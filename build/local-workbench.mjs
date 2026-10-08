@@ -46,7 +46,10 @@ function files(dir) {
   walk(base); return result;
 }
 function questionFromRevision(text,id,fallback) {
-  let question=fallback; const lines=text.split('\n');
+  let question=fallback; const all=text.split('\n');
+  // 只读 Active recall 小节；反馈、补练等小节也以题号开头，不能当题干。
+  let inRecall=false; const scoped=all.filter(l=>{if(/^##\s/.test(l))inRecall=/^##\s+Active recall/i.test(l);return inRecall;});
+  const lines=scoped.length?scoped:all;
   for(let i=0;i<lines.length;i++) { const line=lines[i];
     if(line.includes(id)&&(/(?:^\s*\d+[.)]|^\s*[-*])/.test(line))&&/[：:]/.test(line)) {
       const found=line.match(new RegExp(id+'\\*{0,2}\\s*[：:]\\s*(.+)')); if(found)question=strip(found[1]);
