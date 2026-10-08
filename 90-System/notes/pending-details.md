@@ -1,0 +1,1077 @@
+# 待办详情
+
+稳定 ID 对应完整过程、来源、条件和未知项。历史状态以各小节的最新执行结果为准。
+
+## T-001
+
+### RWAC Diagnostic Writing
+
+**确认并完成 RWAC Diagnostic Writing。** 2026-10-04 已实际读取 Reading and Writing in Academic Contexts（CELEN048 UNNC，AUC1 26-27）的提交页：https://moodle.nottingham.ac.uk/mod/assign/view.php?id=9332736。开放 2026-10-05 09:00，截止 2026-10-09 09:00；页面未明示时区，时间按 Moodle 显示保留。当前 Submission status 为 No submissions have been made yet，Grading status 为 Not marked，Attempt number 为 This is attempt 1；后者【待核实】已作答。提交页及其专属章节没有显示题目、字数、文件格式或允许资料，课程总页也未见本诊断单独说明。2026-10-04 用户明确表示尚未写过。为解释任务，本次下载课程手册（24 页）及练习册（148 页）到 Downloads，进行 diagnostic 关键词检索并读取课程概览、练习册前几页；未定位本诊断的具体题目或评分口径，不声称已经完整阅读两份资料。当前应在开放后／课堂上取得教师具体要求，再由用户本人完成；不代写或提交。
+
+
+### 2026-10-05 13:33 开放后页面核对
+
+已读取Diagnostic Writing提交页及专属章节：已开放，仍无提交、未评分；截止仍显示10月9日09:00。页面与章节均未增加题目、字数、文件格式或允许资料的说明。下一步由用户提供课堂／纸质题目或教师具体要求，再自行写作。
+
+
+- 【用户告知】2026-10-05：老师尚未提供题目，用户选择等待老师；T-001保留待办，当前下一步为等待题目与具体要求。
+
+### 2026-10-07 22:54 提交反馈
+
+【用户告知】RWAC Diagnostic Writing已提交；Notion任务已勾选完成并回读，本地T-001按Notion勾选关闭、移入归档；日历事件cjavd0obl84i5d4cmqak0o3d64已标✅并清空提醒，回读通过。
+
+## T-002
+
+### ECON Quiz 1 题目与作答规则
+
+**补充 Introduction to Economics I 的 Quiz1 题目与完整作答规则。** 2026-10-04 18:08 已按用户要求实际读取 Moodle Quiz 1 说明页：https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9151586。页面所属课程为 Introduction to Economics I（ECONF001 UNNC，AUC1 26-27），面包屑位于 Lecture 1: Economic Principles/Building Blocks (Week 2)。页面显示开放 2026-10-05 16:00、关闭 2026-10-15 18:00，与既有 Notion 日期数值一致；页面未标注时区，本次未核验 Moodle 账户时区，不能把原待办的北京时间标注视为已独立核实。时限 40 分钟，评分方法 Highest grade；说明可重复尝试用于自测复习，截止后尝试不计最终成绩。页面原句称最高成绩“has been added into ITE1 as part of your final grade”，但当前同时显示测验尚不可用，【待核实】用户已作答或已有成绩；可确认其说明涉及最高分计入总评。当前没有开始作答，题型、题量、分值、占比、允许资料、最大尝试次数、完整提交规则及题目仍未知，待开放后由用户查看官方要求并亲自作答。Notion 原页：https://app.notion.com/p/b8028c034f3045678ab964739aa3fe8e；课程关系此前仍为空，。
+
+2026-10-05 14:45 补充：已读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。每次 Quiz 10 道选择题，截止前可无限次尝试，按最高分计；每次占模块总评 3%，10 次共 30%；限时 40 分钟；须独立完成，分享题目和答案按学术不端处理；没按时完成记 0 分，不另补考，有特殊情况联系 CPSO（cpso@nottingham.edu.cn）。Quiz 1 开放 10-05 16:00、关闭 10-15 18:00，与 Notion 一致；页面未写时区，按北京时间理解【推断】。
+考核比例：Lecture 1 课件第1页写 quiz 20%、期末 80%，与 Moodle 不一致；2026-10-05 读 Module Handbook 2026-27 第4页确认：quiz 共 30%（每次 3%），期末考试 70%，课件数字已过时。
+
+2026-10-05 课堂录音补充：`10-Semester-1/ECON/Week03/week03-transcript-01-lecture1-course-overview.md` 第88–91行写20%／80%，第122行说“I think…45 minutes”，与手册p.4的30%／70%及已读取Moodle40分钟冲突【待核实】；以手册与当前测验说明为准，不改已有截止。第94–97行强调没有严重生病及医生证明时不重新开放；正式特殊情况走手册p.7 EC／CPSO程序，有证明不等于自动获准重开。第124–127行要求quiz开放期间不向老师询问题目，截止后可邮件／office hours讨论。
+
+## T-003
+
+### 确认 2026-09-30 归档资料剩余 2 份
+
+**确认 2026-09-30 归档资料中剩余 2 份文件的摘要与路径，并一并核对文件内任务进度。** 剩余为中国文化课学业指南与《与“历史”对话（一）》课程导引两份 PDF，仍为（未）；NeoSchool 操作手册、Writing Lab 通讯、体育引导、FHSS 健康讲座海报及教育部平台新生信息确认指南已于 2026-10-04 分别确认并改为（已）。仅在用户逐项确认后变更对应文件状态。
+
+最新执行结果（2026-10-04）：按 D-05 关闭，2 份资料已确认。资料状态只在 90-System/file-index.md，任务单独追踪。
+
+## T-004
+
+### 参加中国文化课理论课（10-08 PB-329+）
+
+**按已核对的个人课表参加中国文化课理论课：2026-10-08（周四）14:00–15:30，PB-329+。** 用户于 2026-10-04 提供 Smart Scheduling 课程详情截图，显示 `Chinese Culture Course: Theory Module 1–Autumn/12`、`CCCCF001/01`、2026-10-08 Thursday、14:00–15:30、PB-329+，下方另有 `3–6,10–12`（具体含义未核实，不据此推算其他课次）。该节日期、时间及教室已核对；实际参加仍未完成，截图本身不足以证明是否还有更早课次。2026-09-29 教研室邮件说明 10-05 起正式记录考勤，这是全体开课节点，与截图的个人课次日期分别保留。两份课程指南仍在 `20-Admin/Chinese-Culture/ 与 10-Semester-1/CCH1/Guides/`，均为 `（未）` 待确认。 用户于 2026-10-04 确认所有课程时间地点均已导入日历，本项只保留按安排参加课程的后续行动，不再重复要求核对或导入。课表截图已确认并改为 10-Semester-1/CCH1/Guides/other-theory-module1-timetable-2026-10-08.png。
+
+最新执行结果（2026-10-04）：两份指南按 D-05 已确认，位于 20-Admin/Chinese-Culture/ 和 10-Semester-1/CCH1/Guides/；保留历史情况供追溯。
+
+## T-005
+
+### 体育实践课选课
+
+**2026-10-21 13:00 至 10-22 17:00 选择第一学期体育实践课。** 2026-09-29 PE Management 邮件说明通过 `https://timetabling.nottingham.edu.cn/activityselection` 用电脑选课，先到先得，需准备第二、第三选择并避开专业课时间；未选则由系统分配。2026-10-23 09:00–12:00、13:30–17:00 仅供未被系统分配的学生到体育馆 114 办公室现场调剂。附件已归档为 `10-Semester-1/PE/Guides/course-guide-pe-induction-2026-27-s1.pdf`，2026-10-04 已确认摘要与保存位置。
+
+## T-006
+
+### 体育理论课出勤
+
+**按日历安排参加 2026-10-19 至 10-23 之间分配的体育理论课。** 2026-09-29 Ash Wang 邮件说明学校按课表自动分配一次 90 分钟理论课，无需自行选课；缺席会导致本学期体育课重修。用户于 2026-10-04 确认所有课程时间地点已导入日历，时间地点准备按用户反馈视为完成；本项仅保留实际参加，具体体育理论课事件未独立核验。
+
+## T-007
+
+### 第一学期体质健康测试
+
+**关注并参加第一学期体质健康测试。** 2026-10-04 重新核对《PE Induction 202627 S1》26 页文件：体测安排在 2026-11-07 至 11-29 的周末，占第一学期体育总成绩 40%；个人日期、时段及地点需等任课老师通知，当前未知，不编造预约时间。文件第 8 页称各项目体测评分表在 PE e-book 体育教学手册，入口为选课邮件附带链接。2026-10-04 18:30 实际完整检查 9 月 29 日 PE Management 选课邮件及 Ash Wang 理论课邮件：两封均只附同一体育引导 PDF，正文未找到 PE e-book 链接；邮箱 e-book 搜索仅返回前者，不能据此认为手册已经发送或不存在。Moodle 搜索找到 Sports Announcement (UNNC)，用户随后反馈已加入；本次实际进入 https://moodle.nottingham.ac.uk/course/view.php?id=99429 核验可读取内容。课程主页主要是旧疫情期间体育馆开放说明，Topic 2–9 未见资源；Announcements 论坛 https://moodle.nottingham.ac.uk/mod/forum/view.php?id=4166329 明确显示 No announcements have been posted yet，没有找到教学手册或评分表。学校公开体育课程／体测页未找到手册下载或具体分数对照。本地仍未取得手册；加入并检查体育公告这一步已完成；2026-10-04 18:33 用户表示“这个算了吧”，取消继续查找／索取评分表，不再将其列为当前后续行动。体测的关注及实际参加仍保留，未视为完成。未代联系体育部。文件第 6 页写第二、第四学期整体评估 100%，第 7 页第二学期却写 60%，两处矛盾已保留；当前第一学期体测 40%＋整体评估 60%在两页一致，第二学期口径届时以官方澄清为准。来源：`10-Semester-1/PE/Guides/course-guide-pe-induction-2026-27-s1.pdf`。
+
+## T-008
+
+### FHSS 本科生手册与声明
+
+**2026-11-09 前阅读 FHSS 本科生手册并亲自填写声明。** 2026-09-21 的 FHSS 欢迎邮件给出手册 Moodle 入口（https://moodle.nottingham.ac.uk/mod/folder/view.php?id=7350805）和声明表（https://forms.cloud.microsoft/r/1aXMupwTak）；该邮件在 Outlook 中未显示实际附件。与既有的 UG Student Handbook 回执区分，完成前核对是否为不同声明。
+
+## T-009
+
+原文要求：大一学年结束前。具体公历截止日期未知。
+
+### SPDPO 分类学分核对
+
+**大一学年内持续核对实践课 SPDPO 学分。** 已确认的《2026 中国文化课实践课课程指南》要求第一年总分至少 50 分，其中素质拓展、健康安全、新生适应各至少 10 分，国防教育必修 10 分；按学分系统记录核对各类别，避免只有总分达标而单项不足。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-12-31。依据：指南只写大一学年结束前；用户选择2026-12-31先核对一次进度。
+
+### 2026-10-08 改为一次性验收（审计A-13，用户确认）
+
+任务改名“SPDPO 分类学分进度核对（年底一次）”，勾选只代表12-31前核对一次；年度要求（四类各≥10、总分≥50）留在`90-System/courses.md`，下次阶段核对另建任务。Notion改名与正文回读通过。
+
+## S-001
+
+### Moodle → 本地 → Notion 第一阶段
+
+**继续实施 Moodle → 本地项目 → Notion 自动同步第一阶段。** 2026-09-24 已建立本地 `90-System/source-index.md`，定义来源 ID、链接、内容哈希与归档路径的查重记录；尚无实际 Moodle 资料来源记录。用户授权直接控制电脑后，已在 Safari 的 Moodle Dashboard 看到 `Introduction to Economics I (ECONF001 UNNC) (AUC1 26-27)` 课程入口 `https://moodle.nottingham.ac.uk/course/view.php?id=160444`，仅开始打开课程，尚未核对页面或资料。下次从该课程页查找首个实际资源，再验证去重和归档；Notion DDL、待整理任务及“📝 课后反馈”对接尚未实施，正式增加 Notion 字段或定时监控前须先确认。
+
+最新执行结果（2026-10-04）：按 D-18 暂缓一周，2026-10-11 复查；期间用户手动下载放入收到的文件/，AI 按正常流程处理；Moodle 来源仍在 90-System/source-index.md 登记课程 ID、资源链接和内容哈希，结构不改。
+
+## T-010
+
+### 核实 ITSTP 说明会回放或资料
+
+**ITSTP：核实 9 月 28 日课程说明会是否有回放、资料或补看要求。** 原通知时间为 2026-09-28（周一）16:00–17:00，腾讯会议：https://meeting.tencent.com/dm/1YCwACso41uv。用户于 2026-10-04 明确表示未参加，并在课程咨询群搜索“说明会”后反馈没找到相关资料；搜索未找到不等于确认无回放。原时段已经过去，不再保留“参加该次会议”作为可执行待办。现有本地记录未说明会议具体内容、回放及缺席后果，【待核实】必须补看或影响选课。暂保留待核实，后续可从官方通知或平台确认。 2026-10-04 本次补说明时重新读取发现 Notion 原“参加说明会”页已被勾选完成；保留该状态并在正文明确用户此前反馈未参加，关闭不作为出席或已补看证明，原因未知。此页作为历史记录；本地回放／资料核实仍为未解决事项。说明及文件、过程来源日期已补齐。
+
+### 2026-10-08 00:12 取消
+
+用户要求停用，取消；Notion标题标【已取消】并勾选，本地移入pending-archive。
+
+## T-011
+
+### FV 试听、最终选课与测试安排
+
+ITSTP：已进入 Financial Valuation 学习页面，2026-10-17 开课；10-17 至 10-26 可试听并自由更换课程；2026-10-26 23:59 后课程选项完全冻结，须在此之前确定最终课程。NeoSchool 第 6 周标题含 `Mid Term Test`，具体测试安排尚待平台发布或核实。
+
+## T-012
+
+### NeoSchool 设备与签到
+
+ITSTP：NeoSchool 学生手册说明选课期每名学生有 2 次换课机会；直播课开课 10 分钟后发起签到，默认签到窗口持续 10 分钟（教师可调整），错过记缺席。上课前需确认设备可用并留意签到；手册已归档于 `20-Admin/ITSTP/course-guide-neoschool-student-manual-v5.pdf`，用户已于 2026-10-04 确认摘要与归档位置；上课前设备准备及实际签到仍需执行。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-10-16 23:59：ITSTP试听10-17开始前一天确认设备与账号；用户确认。
+
+### 2026-10-08 改为一次性验收（审计A-13，用户确认）
+
+任务改名“NeoSchool 设备与账号确认”，勾选只代表设备与账号已确认；每节课签到改为持续要求，写入ITSTP课程页与`90-System/courses.md` FV备注，不再由本任务勾选。Notion改名与正文回读通过。
+
+## T-013
+
+### 长期通知机制
+
+继续完善长期通知在 Notion 中持续发挥作用的机制，包括有效期、提醒日期、行动事项、完成状态、源文件入口和定期复查；与上述 Moodle 自动同步流程统一设计，避免重复字段和重复任务。2026-10-04 已按本次用户明确授权，将 Writing Lab 通讯中的 4 项活动／服务机会导入现有“作业与截止日期”栏，标为可选／按需并保留源文件路径；本地同步记录为 `90-System/Notion-Inbox/writing-lab-week01-2026-activities.md`（synced）。本次导入不代表长期自动同步或定时提醒机制已部署。 2026-10-04 18:12 Writing Lab 源 PDF 已改为（已）；4 个 Notion 活动页仍引用旧文件名和待确认状态。本地两个相关摘要已更新为 pending，仅待源路径及确认说明同步；此前活动导入已经完成。当前用户只确认本地资料，未明确要求本次修改外部页，保留待明确要求后同步。
+
+最新执行结果（2026-10-04）：按 D-13 并入作业表，不另建通知机制。Writing Lab 4 页路径同步仍 pending，D-17 已授权第 9 组同步。
+
+## T-014
+
+### 教育部中外合作办学平台新生信息核对与确认
+
+**教育部中外合作办学平台新生信息核对与确认。** 2026-10-04 19:02 用户明确表示“做完了”，按本人反馈关闭实际办理待办；【用户告知】，不收集账号、证件或验证码。19:04 用户明确要求将文件确认与任务完成合并处理，已据此前“做完了”及本次流程授权一并确认本份指南，PDF 改为（已）。原截止为 2026-11-30 17:00。 2026-09-28 Academic Services Office 邮件及指南要求访问 `https://bxstu.cscse.edu.cn/`，核对项目、个人、学籍等信息，若有错误发邮件至 `Student-registry@nottingham.edu.cn` 并注明学号。2026-10-04 已补充读取并视觉核对完整 9 页指南（封面 2026 年 08 月）：流程为学生注册→手机／邮箱验证及账号注册→重新登录实人认证→我的待办“信息待确认”→“详情”核对→确认／确认信息及提示确认。指南建议不使用学校邮箱，理由为毕业后 120 天失效；这是指南说明。核对项目、个人信息、招生方式、入学年月／批次、层次、专业与在读状态；附录中经济学（中外合作办学）对应平台“经济学”。指南示例把入学年月写为 2025-09，与 2026 级新生不符，须以本人实际信息为准并向学校核实异常；账号、实名验证及最终确认由用户亲自操作。该 11-30 截止取自原学校邮件，指南正文未给出截止日期。指南归档于 `20-Admin/Registry/other-moe-sino-foreign-registration-guide-2026.pdf`。
+
+## T-015
+
+### FHSS 运动损伤预防讲座海报摘要与保存位置确认
+
+FHSS 运动损伤预防讲座海报摘要与保存位置确认：2026-10-04 18:53 用户明确确认；文件改为 `20-Admin/FHSS/other-health-talk-sports-injury-2026-10-17.png`，内容不变。确认仅涉及资料，报名或实际参加尚未核实，未代报名。
+
+## T-016
+
+### 体育引导文件摘要与归档位置确认
+
+体育引导文件摘要与归档位置确认：2026-10-04 18:49 用户明确回复“可以”；仅此份改为 `10-Semester-1/PE/Guides/course-guide-pe-induction-2026-27-s1.pdf`，内容哈希不变，并更新索引及待办路径。选课、出勤与体测仍为后续行动；评分表查找已按用户决定取消。
+
+## T-017
+
+### Writing Lab 第 1 周通讯详细摘要与现有保存位置确认
+
+Writing Lab 第 1 周通讯详细摘要与现有保存位置确认：2026-10-04 18:12 用户明确确认；文件仅改名为 `20-Admin/Writing-Lab/week03-other-01-writing-lab-newsletter.pdf`，内容不变。活动任务的报名、预约及参加状态未因资料确认而改变。
+
+## T-018
+
+### 补充现有 10 条 Notion 作业页的说明及引用来源
+
+补充现有 10 条 Notion 作业页的说明及引用来源：2026-10-04 按用户授权，为 5 个 ITSTP 空白页、4 个 Writing Lab 活动页和 Quiz1 补充任务目标、规则／时间口径、办理建议、完成依据、未知信息，以及原文件名、绝对路径、版本／邮件／归档／阅读确认日期。未核实发布日期不编造，官方事实与个人建议分开；已逐页回读并核验，保留原属性和资料确认状态。摘要为 90-System/Notion-Inbox/task-page-descriptions-2026-10-04.md（synced）。
+
+## T-019
+
+### 新增 ITSTP 课程及未完成视图
+
+新增 ITSTP 课程及未完成视图：2026-10-04 按用户授权新增 ITSTP，关联现有 5 条 ITSTP 任务，课程代码未知留空；当前表格改名“未完成”并筛选已完成未勾选，保持课程列位于作业名称之前。课程及关系、原完成状态、视图配置均已核验；视图返回 8 条未完成任务，已完成记录保留。同步摘要见 `90-System/Notion-Inbox/itstp-course-and-task-view.md`（synced）。
+
+## T-020
+
+### Writing Lab 通讯行动信息导入 Notion及字段校正
+
+Writing Lab 通讯行动信息导入 Notion及字段校正：2026-10-04 按用户明确授权，在现有“学生计划 → 作业与截止日期”中新建时间管理、学业咨询、UTalk、批判性思维活动共 4 条可选／按需记录；作业名称仅写具体行动，课程均关联用户批准新增的“Writing Lab（学习支持）”分类，课程代码留空。时间管理、UTalk、批判性思维的截止日期分别为 10 月 9 日 13:50、10 月 16 日 13:50、10 月 14 日 19:00，均在正文标明是最后一场活动结束时间，不代表官方报名截止；学业咨询按用户选择不设截止日期。名称、关联、日期与正文已回读验证，本地摘要为 synced。完整 PDF 保留本地；2026-10-04 18:12 已确认摘要与保存位置，未代报名或预约。
+
+## T-021
+
+### 确认 NeoSchool 学生操作手册详细摘要与归档位置
+
+确认 NeoSchool 学生操作手册详细摘要与归档位置：2026-10-04 用户明确确认，仅本份文件改为 20-Admin/ITSTP/course-guide-neoschool-student-manual-v5.pdf；文件索引及待办路径已同步更新。
+
+## T-022
+
+### ITSTP NeoSchool 认证资料核对
+
+ITSTP NeoSchool 认证资料核对：用户于 2026-10-04 在 `Identification` 中核对并确认学校、姓名、学号“都正确”；按用户反馈关闭认证事项，不存储这些具体个人信息。
+
+## T-023
+
+### ITSTP 学生课程咨询群加入
+
+ITSTP 学生课程咨询群加入：用户于 2026-10-04 确认已进入群号 1090433556；按用户反馈记录，【用户告知】。
+
+## T-024
+
+### 中国文化课课表截图摘要与归档位置确认
+
+中国文化课课表截图摘要与归档位置确认：2026-10-04 用户明确确认；截图已改为 10-Semester-1/CCH1/Guides/other-theory-module1-timetable-2026-10-08.png，并更新 90-System/file-index.md；其他 7 份资料不受本次确认影响。
+
+## T-025
+
+### 大一秋季个人课表时间地点准备及日历导入
+
+大一秋季个人课表时间地点准备及日历导入：2026-10-04 用户表示“所有课程的时间地点我都已经导入到日历了”，据此关闭课表准备事项；日历平台、各事件及分组【用户告知】，不代表后续出勤或体育实践课选课已完成。
+
+## T-026
+
+### ITSTP 选课
+
+ITSTP 选课：2026-09-29 用户表示已处理后，Chrome 的 NeoSchool 页面显示 `Stage 1: Learning Courses`、`Financial Valuation` 和 `Change course`，课程页列出 Raghavendra Rau 的 10 次 Lecture；据此确认课程已加入学习列表。10 次 Lecture 已按平台日期和北京时间写入 Google Calendar 主日历，并复查到 10 条事件。
+
+## T-027
+
+### 确认 FHSS 学生邮件政策的详细内容摘要与归档位置
+
+确认 FHSS 学生邮件政策的详细内容摘要与归档位置；2026-09-24 已改为 `20-Admin/FHSS/other-fhss-email-policy-2026.pdf`，并更新 `90-System/file-index.md`。
+
+## T-028
+
+### 确认 UNNC 安全手册的详细内容摘要与归档位置
+
+确认 UNNC 安全手册的详细内容摘要与归档位置；2026-09-24 已改为 `20-Admin/Safety/other-unnc-safety-handbook-2026.pdf`，并更新 `90-System/file-index.md`。
+
+## T-029
+
+### UNNC Safety Handbook 2026 在线签署
+
+UNNC Safety Handbook 2026 在线签署；用户于 2026-09-24 报告已完成，【用户告知】。
+
+## T-030
+
+### 确认学信网新生学籍信息确认指南的详细内容摘要与归档位置
+
+确认学信网新生学籍信息确认指南的详细内容摘要与归档位置；2026-09-24 已改为 `20-Admin/Registry/other-chsi-student-record-check-guide-2026.pdf`，并更新 `90-System/file-index.md`。
+
+## T-031
+
+### 确认《高等学校学生获得学籍及毕业证书政策告知》的详细内容摘要与归档位置
+
+确认《高等学校学生获得学籍及毕业证书政策告知》的详细内容摘要与归档位置；2026-09-24 已改为 `20-Admin/Registry/other-student-status-and-graduation-policy-2026.pdf`，并更新 `90-System/file-index.md`。2026-09-23 收到的 4 份邮件附件现已全部确认。
+
+## T-032
+
+### 学信网学籍信息自查
+
+学信网学籍信息自查；2026-09-24 在学籍在线验证报告中确认宁波诺丁汉大学、经济学（中外合作办学）及“在籍（注册学籍）”状态，用户确认其余证件及照片信息均正确。
+
+## T-033
+
+### UNNCPA 心理协会线下面试预约
+
+UNNCPA 心理协会线下面试预约；用户于 2026-09-23 表示已处理完毕，具体预约时段未提供。
+
+## T-034
+
+### 确认《2026 秋季拔尖计划课程介绍》摘要与归档位置
+
+确认《2026 秋季拔尖计划课程介绍》摘要与归档位置；63 页 PDF 已归档为 `20-Admin/ITSTP/course-guide-itstp-course-catalog-autumn-2026.pdf`。
+
+## T-035
+
+### 确认《中国文化课·实践课学分指南》的内容摘要与归档位置
+
+确认《中国文化课·实践课学分指南》的内容摘要与归档位置；文件已归档为 `20-Admin/Chinese-Culture/course-guide-chinese-culture-practice-course-points-2026.pdf`。
+
+## T-036
+
+### 完成学习工作流规范商定
+
+完成学习工作流规范商定：D1–D13 及全部已识别规则边界已确认；`/Users/provest/Downloads/study-workflow-spec.yaml` 已升级为正式 `0.3`，并与 `AGENTS.md` 对齐及通过 YAML 解析和规则一致性检查。
+
+## T-037
+
+### 确认《2026 秋季国际化拔尖创新人才培养计划选课通知》的摘要，并建立 `20-Admin/ITSTP/ 与 10-Semester-1/FV/Guides/` 长期目录
+
+确认《2026 秋季国际化拔尖创新人才培养计划选课通知》的摘要，并建立 `20-Admin/ITSTP/ 与 10-Semester-1/FV/Guides/` 长期目录；文件已归档为 `（已）course-guide-itstp-autumn-2026.docx`。
+
+## T-038
+
+### 处理本机 Codex 记忆
+
+处理本机 Codex 记忆：已整理并生成本地归档 `90-System/Memory-Archive/2026-09-21-chatgpt-work-memory-archive.md`；云端上传于 2026-09-21 按用户要求取消。
+
+## S-003
+
+### 框架决定第 6 组受阻（2026-10-04 20:07）
+
+- 来源：Notion“📝 课后反馈”数据源 `collection://8cbf1aaf-9828-4ead-9860-f0cfe41c64c5` 的实时结构。
+- “掌握度”：select，实际选项 `稳定 / 有风险 / 明显薄弱 / 未知`；D-03 要求 `未掌握 / 模糊 / 掌握 / unknown`，不一致。
+- “风险等级”：select，实际选项 `低 / 中 / 高 / 未知`；D-03 要求 `低 / 中 / 高 / unknown`，未知值写法不同。
+- D-03 明确要求：“如果选项与本决定不一致……停止修改模板，把实际选项报告给用户，等待用户决定是调整本地写法还是授权修改 Notion 字段”。本轮用户另要求任一验收不通过就停止，因此未依执行顺序第 6 组的跳过分支继续第 7 组。
+- 已完成执行组：1–5；第 6 组只读核对失败；第 7–11 组未执行。分组记录见 [决定文件](../Versions/framework-review/framework-decisions-2026-10-04.md#执行记录)。
+- 已完成：4 份版本快照、两份登记文件、15 份资料迁移与哈希复核、指定目录清理、待办拆分。
+- 等待统一改写：AGENTS.md、两个旧说明文件与反馈模板保持原版；已迁移的资料按 D-04–D-06 组织，规则与说明尚未统一。继续时先完成字段决定，再执行第 7 组，暂不按旧前缀规则重命名资料。
+- Notion-Inbox 的相关摘要保持 pending，等待第 9 组 D-17 写入；本次没有 Notion 写入。
+- D-11 日志修补、D-17 写入、总验收、说明文件合并与审查文件归档均未执行；保留决定文件在根目录便于接续。
+- 待用户决定：调整本地写法以匹配现有字段，或明确授权修改上述字段选项；如保留本地 unknown 并映射 Notion 未知，也须明确映射口径。
+
+### S-003 最新执行结果（2026-10-04 20:18）
+
+用户授权修改课后反馈字段。数据库无既有记录；掌握度与风险等级已按 D-03 修改并回读通过，S-003 归档。第 7 组规则统一和第 8 组日志修补也已通过。
+
+## S-004
+
+### D-17 正文回读不通过（2026-10-04 20:18）
+
+- 页面：【按需】预约25分钟学业咨询，https://app.notion.com/p/3efd47655ea38155be4df2aadd831818 。
+- 第 9 组 D-17.3 写入迁移路径及确认状态后，Notion 将新文字“资料状态见 90-System/file-index.md”自动转换为 `[file-index.md](http://file-index.md)`；错误网址不是本地索引入口。其他路径和资料状态已更新。
+- 预期：文件名以代码样式保留，引用本地 90-System/file-index.md；修复后回读。
+- 已通过：D-17.1 新增5课程并回读及回填；.2 FV改名；.5 类型字段和现有10条类型；.4 新建回放核实任务并回读（未完成、不设截止、关联FV）；.6 Quiz1补ECON关系并回读。
+- D-17.3 已通过：5个ITSTP作业页路径，正文其他文字和属性逐项一致；Writing Lab学业咨询页已写入，错误链接导致验收失败。
+- 未处理：Writing Lab批判性思维／UTalk／时间管理3页路径与确认状态；Quiz1正文“课程关系为空”的旧文字；FV课程页资料入口。
+- 接续位置：先修复学业咨询页错误链接，再继续上述4任务正文及FV正文，不重复建课程或回放任务。第10组总验收、第11组归档未执行。
+- 本地摘要整体仍 pending，5个ITSTP作业页的正文路径已验证；尚未通过的页不记 synced。
+
+### T-010 Notion 对应记录（2026-10-04 20:18）
+
+核实 ITSTP 说明会回放或资料：https://app.notion.com/p/3efd47655ea381519f6ddddfba673e53 。关联 Financial Valuation（ITSTP），类型事务、不设截止、未完成。正文注明本地 T-010；原9/28说明会的日期及完成状态保留。
+
+### S-004 最新执行结果（2026-10-04 20:25）
+
+错误链接已改回代码样式file-index.md并回读通过；4个Writing Lab页、Quiz1正文、FV入口已完成。本轮剩余页面所有本地文件名／路径为代码样式；原属性保留。D-17全部完成，S-004移入pending-archive.md，相关Notion-Inbox摘要synced。AGENTS新增代码样式要求并补齐D-13通知统一入口，修改前只读快照-2／-3均保留。
+
+### 框架决定最终结果（2026-10-04 20:29）
+
+D-01–D-18均通过总验收；执行记录归档入口：`90-System/Versions/framework-review/framework-decisions-2026-10-04.md`。S-003、S-004均关闭；系统待办仅S-001（10-11复查）与S-002（真实lecture触发）保留。课程清单／官方教学周待核实说明按决定保留。
+
+## S-005
+
+### N-03 第1项字段写入失败（2026-10-05 00:39）
+
+- 来源：`notion-decisions-2026-10-04.md` 执行顺序第3步；前两份决定已完成且归档。
+- 写入前已保存 AGENTS／system-guide 当日 -2 只读快照，先生成 `90-System/Notion-Inbox/notion-system-decisions-2026-10-05.md`（pending）。
+- 写入目标：课程库 `collection://febd4765-5ea3-8331-8e51-8712968fb9a4`，仅本次授权的未完成作业数、下一个截止、课程状态、风险等级4字段。
+- 请求：未完成作业数为 `ROLLUP('作业', '已完成', 'unchecked')`；下一个截止为 `FORMULA('prop("作业").filter(not current.prop("已完成") and not empty(current.prop("截止日期"))).map(dateStart(current.prop("截止日期"))).sort().first()')`；两个select为决定规定选项。
+- Notion 返回 `validation_error`（400），原文 `Type error with formula`，request_id：`21f65f1a-5837-42a6-b122-f4dd61339b4f`。
+- 随后回读：schema仍只有作业relation、课程代码text、课程名称title；4个新字段均不存在。不能判定是表达式写法、关联属性解析或工具能力问题，未将错误擅自解释为不支持公式。
+- 验收：不通过；按交接文件“任何一步验收不通过，立即停止”停止，未重试、未继续写入其余字段。
+- 接续：用户决定后先诊断／修复公式并重新验收N-03第1项；随后N-01对齐、N-02今天、N-03模板／页、N-04日历、一次性规则修改与总验收；第4份A决定尚未执行。
+- 只读预查发现：视图DSL缺滚动日期与Top5／10上限；模板新建／设默认无工具；弱项课程字段为text。这些尚未进入对应执行步骤，未生成手动步骤或更改页面。
+
+### C体检数据发现（2026-10-05 00:39，只报告不修复）
+
+- `20-Admin/Writing-Lab/week03-other-01-writing-lab-newsletter.pdf` 缺周资料序号NN。
+- T-008截止 `2026-11-09 前`、T-009截止 `大一学年结束` 不符合体检日期格式。
+- 既有空目录：CALC、ECON、FV、RWAC、Semester-2；第4份A-01拟调整空目录跳过规则，尚未执行。
+- 这些是C-03按规定报告的现有数据问题；C-01–C-03功能／只读／规则验收通过。
+
+### S-005 最新结果（2026-10-05 00:48）
+N-05三字段逐个创建回读通过；下一个截止两种公式失败，按授权放弃，降级验收通过并归档；完整请求与原错误见决定执行记录。
+
+## T-039
+
+### ITSTP：开始试听并评估课程
+
+2026-10-05按N-01从Notion未完成记录补入；页面：https://app.notion.com/3e3d47655ea3804f91f1dce7f28cb02e；截止：2026-10-17。10-17按课程安排开始试听并评估。是否完成以此页面已完成勾选为准。
+
+## T-040
+
+### 【按需】预约25分钟学业咨询
+
+2026-10-05按N-01从Notion未完成记录补入；页面：https://app.notion.com/3efd47655ea38155be4df2aadd831818；截止：无。需要时预约，非强制任务。是否完成以此页面已完成勾选为准。
+
+## T-041
+
+### 【可选】参加批判性思维活动
+
+2026-10-05按N-01从Notion未完成记录补入；页面：https://app.notion.com/3efd47655ea381708a76d881d58831f0；截止：2026-10-14 19:00。按需选择场次；活动结束日期不等于报名截止。是否完成以此页面已完成勾选为准。
+
+## T-042
+
+### 【可选】参加 UTalk 英语交流（新生适应学分）
+
+2026-10-05按N-01从Notion未完成记录补入；页面：https://app.notion.com/3efd47655ea381ae8793ea21df55ac53；截止：2026-10-16 13:50。按需选择场次；活动结束日期不等于报名截止。是否完成以此页面已完成勾选为准。
+
+## T-043
+
+### 【可选】参加时间管理工作坊
+
+2026-10-05按N-01从Notion未完成记录补入；页面：https://app.notion.com/3efd47655ea381c4b9b7eae440fdc0cf；截止：2026-10-09 13:50。按需选择场次；活动结束日期不等于报名截止。是否完成以此页面已完成勾选为准。
+
+### T-011 一次性对齐口径（2026-10-05）
+T-011对应现有最终选课确认页面；开始试听独立对应T-039，沿用原页面10-17节点日期。原T-011来源中提到的测试安排继续作为条件和下一步，不另建未知日期测试。
+
+## T-044
+
+### 按清单完成 Notion 手动设置
+
+按[统一手动清单](notion-manual-steps.md)补今天页滚动日期、5／10条显示上限与课程默认模板，约5分钟；无截止。AI可做的现有页面视图已建立，用户完成后在Notion勾选。
+
+## S-006
+
+### N-04 备注验收失败（2026-10-05 00:58）
+
+- 来源：决定N-04要求备注第一行Notion链接、第二行本地T-ID。
+- 主日历指定窗口查重无事件，随后新建2条符合条件的作业／考试截止。
+- T-002：事件ID `1k7br8764a021p0gol1naicn9o`，标题【DDL】ECON Quiz1，2026-10-15T17:45:00+08:00至2026-10-15T18:00:00+08:00，两次popup提醒1440／120分钟均回读正确。
+- 预期description：`"https://app.notion.com/b8028c034f3045678ab964739aa3fe8e\nT-002"`；实际description：`"https://app.notion.com/b8028c034f3045678ab964739aa3fe8e T-002\n\n"`。
+- T-001：事件ID `cjavd0obl84i5d4cmqak0o3d64`，标题【DDL】RWAC RWAC Diagnostic Writing，2026-10-09T08:45:00+08:00至2026-10-09T09:00:00+08:00，两次popup提醒1440／120分钟均回读正确。
+- 预期description：`"https://app.notion.com/3efd47655ea3812caf43cf490b27dc20\nT-001"`；实际description：`"https://app.notion.com/3efd47655ea3812caf43cf490b27dc20 T-001\n\n"`。
+- 写入时传入普通换行；创建响应呈HTML段落，read_event返回链接与ID同一行；未满足约定两行，验收失败，按交接停止。
+- 不继续改事件；接续必须使用上述现有ID，仅修备注并回读，禁止重复新建。
+- 未执行：N-08改名及日期、AGENTS／system-guide的N规则统一修改、第3份总验收与归档、第4份全部。
+- 已完成：N-05降级字段回读、S-005归档、N-06课程关联、N-01数据对齐（16项）、N-02五视图、N-03现有课程19视图与6路径、N-07清单及T-044对应Notion事务。
+
+### S-006关闭补记（2026-10-05 01:14）
+按N-09，备注包含Notion链接和T-ID即可；现有2条无需修改。既有RWAC事件标题改为【DDL】RWAC Diagnostic Writing并回读通过，ECON保留。窗口查询各链接仅1事件；起止和1440／120分钟弹出提醒正确，S-006归档。
+
+### 2026-10-05 01:35 四份决定执行收尾
+N-09关闭S-006；N-08修正Writing Lab命名、T-008截止与T-009日期未知。四份决定全部验收通过并归档；A-01更新当前入口，原始资料与历史字节保留；A-02颜色、A-03首页完成。T-044手动设置仍待用户完成，清单为 `90-System/notes/notion-manual-steps.md`。当前17T、2S（S-001暂缓、S-002待真实lecture）；无本次同步阻塞。
+
+## S-007
+
+### 启动对齐连接不可用（2026-10-05 12:25）
+
+- 精简启动时本会话连接器仅有 Claude Docs、visualize、scheduled-tasks；Notion 与 Google 日历工具均不可用。
+- 未查询作业表 `collection://c4ed4765-5ea3-834f-9dc2-8739d683ce21`，未关闭／新增 T 项，未检查或改动日历事件。
+- 本地待办以 08:55 最近一次对齐结果为准（17 条 T 与 Notion 逐页对应、截止一致）；对齐状态 pending。
+- 下一步：连接恢复后的下一次启动重试；成功后关闭本项。
+
+### S-007关闭补记（2026-10-05 12:29）
+用户重新连接 Notion 与 Google 日历后精简启动：作业表20条，17条未完成与本地T项逐页链接对应、截止一致，3条完成项不在当前待办；日历2条DDL事件（T-001、T-002）时间、1440／120分钟提醒及备注回读正确，范围内无重复，S-007归档。
+
+## T-045
+
+### OCSA Lesson 1.2 课前作业
+
+- 来源：2026-10-05用户提供的Homework投影和个人课表截图；原图为 `10-Semester-1/OCSA/Week03/week03-coursework-brief-01-lesson1-2-homework.jpg`、`10-Semester-1/OCSA/Week03/week03-other-01-lesson1-2-timetable.jpg`；【用户告知】投影是本节课作业。
+- 原始截止条件：Lesson 1.2前完成。课表截图明确显示 CELEN069/S2 - Group A/22，2026-10-09周五12:00–13:00，地点YANG Fujia Building-325+，教师Sam Newbould。
+- 【推断】用户在询问Lesson 1.2时间后提供上述截图，据此对应Lesson 1.2；本地截止记10-09 12:00（北京时间），含义为上课前完成，非提交系统锁定时间。
+- 任务1：读Module Handbook的“Module intended learning outcomes”，自行选出对自己最重要的三项学习目标，准备在课堂讨论。
+- 任务2：读Module Handbook中“Appendix 2 – Group Discussion Exam information”。【待核实】投影与主页Week 1提醒都写Appendix 2；已读Component 3页指向Appendix 3，应按手册实际标题查找。
+- 任务3：观看OCSa Moodle Week 1的小组讨论示例，主题Academic performance。已读页面视频：https://video.nottingham.edu.cn/Panopto/Pages/Viewer.aspx?id=bb09afc0-5836-404e-b686-ad73001e197f 。
+- 投影未写字数、上传要求、评分权重或是否交书面答案，保留未知；目标选择与理由由用户完成。
+- 2026-10-05查询Notion课程库，CELEN069或完整课程名均无记录；作业库未找到OCSA／Lesson 1.2匹配任务。本地待办与摘要pending，Homework完成情况unknown。
+
+### T-045手册章节核实（2026-10-05 12:42）
+- 实际在Sam Newbould邮件附件预览读到：学习目标在印刷页7；小组讨论考试为Appendix 3，印刷页14–15，Appendix 2是Listening Exam（页13）。投影原文保留，任务2按实际标题读Appendix 3；此前编号冲突已核实。
+- 2026-10-05 12:48：已将页码及附录编号补入既有Notion T-045任务并回读。
+
+### 2026-10-07 23:45 按 Notion 勾选关闭
+
+启动对齐时 Notion 作业表已勾选；本地移入pending-archive。日历事件g8ccs9u1nl05gl0hhmt300slcg标✅并清空提醒。
+
+## S-008
+
+### OCSA 同步缺少现有课程关联
+
+- 查询课程库 `collection://febd4765-5ea3-8331-8e51-8712968fb9a4`，课程代码CELEN069或完整名Oral Communication Skills A均无匹配。
+- 已保存T-045作业详情与 `90-System/Notion-Inbox/OCSA-W03.md`，sync_status为pending。
+- 下一步：现有OCSA课程记录可用后关联／登记作业，按记录ID查询并同步周摘要；若需AI新建课程记录，由用户明确要求后执行。符合日历范围且Notion登记截止后再同步DDL。
+
+### S-008补记（2026-10-05 12:39）
+OCSA-W03 摘要更新为 lecture-review（revision 与 8 道回忆题完成），仍因课程库无 OCSA 记录保持 pending，与本项一并处理。
+
+## T-046
+
+### 可选：申请FHSS ESEB学生代表
+
+- 来源：2026-10-05 10:57 FHSS邮件Call for Student Representatives to FHSS ESEB；邮件已读取，细节见 `90-System/notes/outlook-review-2026-10-05.md`。
+- 招1名本科生、1名研究生；每月参加ESEB会议；用户是否申请unknown，非强制。
+- 申请材料：CV及一页意向说明，包含动机、相关经验和对ESE发展的想法；截止10-12 17:00，Forms提交。
+- Notion同步synced，已回读任务T-046（未完成、事务；截止2026-10-12 09:00Z＝17:00北京时间）：https://app.notion.com/p/3f0d47655ea38139a3c3c5560d1b6f02；报名决定和提交由用户完成。
+
+## T-047
+
+- 2026-10-08 11:10 启动对齐：Notion已勾选完成，页首本地ID与属性回读一致；按 Notion 勾选关闭并归档。
+
+### 核对出勤政策与AMS扫码准备
+
+- 来源：10-05 11:06 FHSS attendance practice和09:48 CELE Welcome & Reminders邮件；已读正文。
+- 阅读学校Student Portal出勤政策／使用指南并核对设备扫码可用；CELE从10-05起正式记出勤，全部CELE课堂必须参加；生病等紧急原因不能参加时及时在Student Portal请假。
+- FHSS扫码失败必须现场向老师报告签登记表，开课后超过10分钟报告不接受；迟到超过10分钟算缺勤，照片不再用于消除FHSS缺勤。
+- 指南：https://portal.nottingham.edu.cn/StudentPortal/share/cms/NewsNotices_details.aspx?key=419770；本次未读取指南正文，阅读／设备核对状态unknown；无具体邮件截止，不设日期。
+- Notion同步synced，已回读任务T-047（未完成、事务、无截止）：https://app.notion.com/p/3f0d47655ea3818b9f90f158028b3884；一次性核对事项，日常出勤仍按个人课表。
+
+### 2026-10-07 邮件补充
+
+- 实际读取2026-10-05 15:53 FHSS Faculty Office代表Derek Irwin的Attendance Policy邮件：没有预先申请Absence Request而缺席整周课程时，学校会联系；收到关怀邮件须回复，否则可能启动紧急核查。持续无有效特殊情况的缺课可升级处理，直至强制退学；非连续周缺课也会计入，期末可检查整门课出勤。
+- 教师可以更正扫码异常及人未到场却有扫码记录的情况；代扫码或虚假签到属于纪律问题。邮件未写精确扣分比例或固定惩罚阈值。
+- 原邮件：https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAPsJNiEoc0CyhBcpWtI6byQ%3D；完整摘要：`90-System/notes/outlook-review-2026-10-07.md`；Notion补充同步synced，正文和原有未完成状态已回读通过。
+
+### S-008关闭补记（2026-10-05 12:43）
+用户要求后在课程库新建 Oral Communication Skills A（OCSA），课程代码CELEN069、风险等级unknown，页内建作业／课后反馈／弱项三个按本页筛选的关联视图，末行本地路径代码样式：https://app.notion.com/p/3f0d47655ea3817b8b24ea4d265ba58b 。T-045作业页（类型作业，截止2026-10-09T04:00Z＝12:00北京时间，关联OCSA，正文首行本地ID）：https://app.notion.com/p/3f0d47655ea38152a2ade544b5b255c0 。课后反馈按记录ID查无后新建OCSA-W03并回读，资料路径保持代码样式。日历同窗口无事件后新建【DDL】OCSA Lesson 1.2 课前作业（2026-10-09 11:45–12:00，提醒1440／120，备注含Notion链接与T-045），事件ID `g8ccs9u1nl05gl0hhmt300slcg`。误建一条空白作业行（https://app.notion.com/p/3f0d47655ea3813db510d28a733e6691），已改名“【误建空白行，请删除】”并勾选完成，待用户删除。S-008归档。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-10-08 09:00：下一次需签到的课（RWAC S3）开课前确认扫码可用；用户确认。
+
+## S-009
+
+### OCSA 邮件手册附件本地归档（2026-10-05 12:55）
+
+- 来源：10-05 09:45 Sam Newbould 邮件 OCSa module handbook，附件 OCSa 2026-27 Module Handbook.pdf，约1MB。
+- 相关页已在Outlook预览读取并整理；浏览器曾显示已下载，但Downloads、项目目录及当前附件目录未找到该原PDF，file-index也未登记。
+- 此前只在邮件摘要和日志记录该缺口，本次补入系统待办以便追踪。
+- 下一步：从原邮件或OCSA Moodle取得原PDF，实际读取并核对课程与版本，按跨周course-guide资料归档、登记file-index；不要把转发摘要PDF当成原手册。
+
+### S-009关闭补记（2026-10-05 13:00）
+已从官方Moodle下载22页2026–2027版原手册，经统一收件入口归档至 `10-Semester-1/OCSA/Guides/course-guide-ocsa-module-handbook-2026-27.pdf`；哈希 `0df9394a95cd87a71da59210978013e294ace4db1e0d509ada648c4ee4f46d65` 前后一致。全篇文本与封面／校历视觉核对；详细摘要 `90-System/notes/ocsa-module-handbook-2026-10-05.md`，file-index与source-index已登记，Guides目录蓝色标签已核对。S-009关闭归档。
+
+## S-010
+
+### CCRT 首节课后建目录与 Notion 课程页
+
+- 来源：2026-10-05 课表订阅发现 CELEN121，用户决定登记简称 CCRT，并决定“等上完第一节课再建”Notion 课程页。
+- 首节：2026-10-09 16:30–18:00，D.H. Lawrence Auditorium+（课表 Lecture L1/01）。
+- 触发后：建本地目录 `10-Semester-1/CCRT/`（Finder 蓝色标签）；在课程库用默认模板“课程页”新建课程页（核对三视图筛选是否已指向新页，未指向则改为新页），结构同 OCSA 页（课程代码 CELEN121，风险等级 unknown，作业／课后反馈／弱项三个本页筛选视图，末行本地路径代码样式），回读后把链接写入 `90-System/courses.md`；Moodle课程ID为164937（2026-10-07由欢迎邮件实际链接核实）。
+
+### T-044完成补记（2026-10-05 13:32）
+- 第1步：用户在今天页「⏰ 7 天内截止」加截止日期相对今天未来7天筛选，AI读回视图配置为“已完成未勾选且截止日期未来7天内”。
+- 第2步：【用户告知】弱项与最近课后反馈的加载上限均设为10；弱项视图名为Top 5，但界面无5条选项，按清单记录实际选项，不另行替代。
+- 第3步：电脑操作因屏幕点击被程序坞层拦截未成功；改经Notion API把课程库现有默认模板（原“新课程”）改名“课程页”，内容换为作业（课程=模板页且未完成，截止升序）、课后反馈（课程=模板页，反馈日期降序）、弱项（课程关联=模板页，错误次数降序）三视图与末行本地路径代码样式，读回通过；默认模板设置未变。【待核实】模板筛选引用模板自身，新建课程时是否自动指向新页面，首次用模板（S-010）时核对。
+- 用户要求完成后AI在Notion勾选已完成并回读。误建空白行仍待用户删除。
+
+### T-004取消补记（2026-10-05 13:35）
+学校课表订阅已含该课次（2026-10-08 14:00–15:30 PB-329+）；用户同意按常规上课取消本任务，AI在Notion勾选已完成并回读，本地归档，结果“常规上课，改由课表日历管理”。同时新增AGENTS规则：常规上课不建任务。
+
+### T-045周次补记（2026-10-05 13:42）
+学校课表订阅显示CELEN069/S2 - Group A/22为2026-10-09 12:00–13:00 YANG Fujia Building-325+，原手册印刷页8课程Week1第二节为小组讨论技能课，课程Week1＝官方W03；Lesson 1.2对应10-09 12:00由【推断】改为已核实。讨论考试说明已核实在手册Appendix 3（印刷页14–15），投影所写Appendix 2有误。
+
+## T-048
+
+### ECON Quiz 2
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 2 位于 ITE1 Lecture 2，开放 2026-10-12 16:00，关闭 2026-10-19 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-049
+
+### ECON Quiz 3
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 3 位于 ITE1 Lecture 3，开放 2026-10-19 16:00，关闭 2026-10-26 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-050
+
+### ECON Quiz 4
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 4 位于 ITE1 Lecture 4，开放 2026-11-02 16:00，关闭 2026-11-09 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-051
+
+### ECON Quiz 5
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 5 位于 ITE1 Lecture 5，开放 2026-11-09 16:00，关闭 2026-11-18 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-052
+
+### ECON Quiz 6
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 6 位于 ITE1 Lecture 6，开放 2026-11-23 16:00，关闭 2026-11-30 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-053
+
+### ECON Quiz 7
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 7 位于 ITE1 Lecture 7，开放 2026-11-30 16:00，关闭 2026-12-07 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-054
+
+### ECON Quiz 8
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 8 位于 ITE1 Lecture 8，开放 2026-12-07 16:00，关闭 2026-12-14 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-055
+
+### ECON Quiz 9
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 9 位于 ITE1 Lecture 9，开放 2026-12-14 16:00，关闭 2026-12-21 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-056
+
+### ECON Quiz 10
+
+来源：2026-10-05 读 ECON Moodle 课程页 Assessment › Moodle Quizzes 标签。Quiz 10 位于 ITE1 Lecture 10，开放 2026-12-21 16:00，关闭 2026-12-28 18:00（页面未写时区，按北京时间理解【推断】）。规则同 T-002：10 道选择题，限时 40 分钟，可无限次尝试，按最高分计，占总评 3%；须独立完成，漏做记 0 分，不补考。
+
+## T-057
+
+### ECON Seminar 1 题目准备
+
+手册印刷页2：seminar 共5次，每次覆盖两讲，Seminar 1 覆盖 Lecture 1 和 2；要带着自己的答案去课上讨论，答案在每两周结束时上传 Moodle。课表 ECONF001/S1/04 首次为 2026-10-13 10:30–12:00 YANG Fujia Building-418。题目 `10-Semester-1/ECON/Week04/week04-seminar-01-questions.pdf`：Q1–4 选择题（positive／normative、需求曲线移动与沿线变动、过剩、供需同时变化），Q5–6 用机会成本和边际分析解释现象，Q7–8 解均衡与给定价格下的过剩／短缺。Q2–4、Q7–8 依赖 Lecture 2（10-12）的供需内容。用户经同意于 2026-10-05 建本任务。
+
+2026-10-05 课堂录音补充T-057：同周transcript第83–85行，老师说明每次seminar增加一道未提前见过的考试类似题，第一场涉及供需；第136–138行提醒周二组在周一供需lecture后准备间隔短。先完成Lecture 1相关题，10-12 Lecture 2后补齐供需题，仍按T-057的10-13 10:30截止。
+
+
+2026-10-05 时段结束保留T-057相关边际补强：用户已听针对性解释，ECON8个弱项的“要记住什么／关键要点／如何答题才算正确”已写入本周revision及Notion8个现有弱项页面，逐页回读通过。尚未作答的练习原题：普通办理$60、3天取件；加急办理$90、1天取件；等待期间每天住宿$40，不考虑其他费用。问加急是否值得，需写额外成本、节省的住宿费和判断。此题为AI补强练习，不是官方Seminar题；下次从用户独立作答继续，尚无答案或新批改结果。2026-10-06按tracker复习ECON8题及OCSA5题。
+
+
+2026-10-05 23:47 T-057关联补强进展：原未答题已作答；经用户澄清基准判定正确，原错误判定为AI误读，误计已撤销；原文与更正保存在ECON Week03/recall-answers.md，边际历史累计错误1次。本题作答不等于完成Seminar准备，继续巩固定义和换基准比较。
+
+## S-002
+
+2026-10-05 16:35 首次完整闭环完成：ECON Week03真实lecture／笔记／手册／转录已归档并整理revision，8题用户闭卷作答后统一批改，原文保存于`10-Semester-1/ECON/Week03/recall-answers.md`，tracker更新至10-06复习；本轮正确0、部分正确3、错误5，8次实质性错误归8个知识点，`mistakes.md`及Notion8条弱项各计1次，既有ECON-XW03反馈更新为需复习／未掌握／错误数8，课程关系与资料代码样式回读一致；本地摘要synced。按原待办“跑完即关闭”从system-backlog移入pending-archive，学习复习继续按tracker处理。
+
+2026-10-05 23:49 T-057关联补强更正：用户明确原答案以加急为基准评估普通办理多等两天，应用推理正确；此前错误判定为AI误读，新增错误计数撤销，本周8次、边际累计1次；原始回答与更正均保留在ECON Week03/recall-answers.md。继续巩固定义与不同基准，Seminar任务仍未完成。
+
+## S-011
+
+2026-10-06 13:09 审计发现：`python3 90-System/scripts/audit.py` 的 logs 检查把 2026-10-05 的 08:55、12:25、12:29、17:35 四个时段报为“仍为进行中”，但日志已追加更正标为中断。原因：脚本只匹配“状态改记为中断／状态更正为中断”，实际更正写法为“正确内容：状态为中断”“正确状态：中断”。影响：每次审计重复误报，可能掩盖真正未关闭时段。建议：脚本兼容这两种写法（按更正中的“原段”时间对应），或统一更正措辞；需用户在“系统优化”时确认。
+
+### S-011结束日志冲突补充（2026-10-07）
+- 09:06既有日志已占满15个非空行，结束时又必须追加状态，不能改写历史；本次优先保存真实结束状态，仅追加最简更正。集中优化时考虑启动／补记为结束记录预留行，并使audit.py识别结束更正；当前规则与脚本不改。
+
+
+
+### S-011 完成（2026-10-08）
+
+- 随审计报告A-10改写`90-System/scripts/audit.py`的logs检查：更正块按“原段”取被更正时段（可带日期），按“正确”后文判定中断／已结束，标题时间类更正忽略；保留旧写法“状态改记为中断”。全量运行logs通过；合成样例验证08:55中断、标题时间更正不改状态、跨日2026-10-05 17:35匹配。
+
+## T-058
+
+### RWAC Lesson 1.2 课前邮件作业
+
+- 来源：10-06 Lesson 1.1 课堂作业照片 `10-Semester-1/RWAC/Week03/week03-other-04-lesson1-1-homework.jpeg`（整理见 `10-Semester-1/RWAC/Week03/revision.md` 第7节）。要求：Lesson 1.2 前先读 Genre in emails PPT，给 RWAC 导师 Jack（`z0712047@nottingham.edu.cn`）发一段、最多100词的自我介绍邮件，有称呼、结束语和姓名。通用课件写两段100–150词，以本班照片为准。
+- 截止：Personal Timetable 显示 CELEN048/S2 - Group A/22 为 2026-10-07 11:00–13:00，YANG Fujia Building-328+；【推断】S2 即 Lesson 1.2（与 OCSA S2 对应 Lesson 1.2 一致），截止记 2026-10-07 11:00，含义为上课前发出。
+- 2026-10-06 16:21 补建：此前只写在首页，未进待办和 Notion。Notion 作业页已建并回读（截止 UTC 2026-10-07 03:00 = 北京 11:00）；Google 主日历事件【DDL】10:45–11:00，提醒1440／120分钟，备注含 Notion 链接与 T-058。
+- 邮件由用户本人写作并发送；完成后在 Notion 勾选。
+
+### 2026-10-06 16:23 结束接续记录
+
+RWAC-W03-RQ01已展示，用户尚未回答即要求结束；9题均保留未作答、到期2026-10-06。下次从RQ01继续；OCSA5题仍到期，今日合计14题。T-058邮件作业仍待用户自行完成，现有Notion与日历同步记录保留。结束详情见`session-close-2026-10-06-1623.md`。
+- 【用户告知】2026-10-06：课堂用名 Provest，RWAC 班号 A22（与课表 CELEN048 Group A/22 一致）。
+
+## S-012
+
+### AI 使用责任规则
+
+2026-10-06 用户提出，选定以下四项全部采用，实施时机为下次“系统优化”。改 AGENTS.md 前先存快照。
+- **考核分级 + 最严默认**：AGENTS.md 新增“AI 使用责任”章节。每次帮忙前判断是否属于考核及所处阶段，按该课已读规则（注明页码）确定帮助边界；规则未知时按最严处理（只解释题意和概念，不校对、不改写），提醒问 module convenor。`90-System/courses.md` 增“AI 规则来源”列。
+- **考核作业 AI 使用记录**：涉及考核的帮助由 AI 追加到该作业目录 `ai-use-record.md`（只追加），字段含日期、阶段、AI 做了什么、用户自己做了什么、规则依据；格式对齐 RWAC“Record of AI Use on RWAC”，便于复制进 Declaration。非考核练习不记。
+- **提交前声明提醒**：用户要求 Declaration of AI use **只在有需要时**做，即仅课程明确要求时提醒；考核类 Notion 任务正文及日历备注加提醒，声明由用户本人填写。
+- **补齐校级政策 + 审计**：从 Moodle 取得 UNNC Artificial Intelligence Student Use Policy 并归档阅读（ECON 手册引用此政策，项目暂缺）；audit.py 增加已提交考核是否有 AI 使用记录的检查。
+- 现有依据：RWAC 手册印刷页10（Record of AI Use、Declaration、写作样本比对）及印刷页10–12 阶段规则；ECON 手册只引用校级政策；OCSA 手册仅有政策入口；其他课程未知。
+
+## S-013
+
+### 去 AI 写作味规则
+
+2026-10-06 用户提出，实施时机为下次“系统优化”，写入 AGENTS.md 前先存快照。
+- 范围：AI 生成的所有文字，以及写入 Notion 的内容。
+- 重点检查并删除：空比喻、三点式排比、热身句、自我鼓掌句、虚假时间范围、结尾复述。
+- 改写原则：按 ASD-STE100（Simplified Technical English）——短词、短句、清楚、不要装饰。
+- 实施时待定：中文文字如何套用 STE100（该标准针对英文）；是否给出句长上限；是否对已有 Notion 页面回溯修改（批量改动须先征得用户同意）。
+- 2026-10-06 17:18：用户告知邮件已发送；Notion 已完成勾选并回读，日历事件标题加✅、提醒已删除；移入 pending-archive。
+
+## T-059
+
+### 寝室室友协议共同签订与上传
+
+- 截止／活动时点：2026-10-07 21:00，Asia/Shanghai。
+- 2026-10-06 16:38 Michelle DING邮件明确：寝室共同签订一份，未领取者由寝室长到宿管前台领取；截止2026-10-07 21:00。微信说明页被浏览器安全策略拦截，上传入口和格式待核实。
+- 下一步：未领取时由寝室长到宿管前台领一份，共同签订后由本人或寝室按官方入口上传。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAGqS9Y%2F98h1Ii1msu1kRSQU%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea38183969dd1537b6bfa65；用户实际办理后按Notion勾选关闭。
+
+### 2026-10-07 23:10 停办反馈
+
+【用户告知】室友协议事项停办；T-059取消。Notion标题标“已取消”，勾选以关闭待办并回读通过；本地已移入pending-archive，不记录为已签订或已上传。
+
+## T-060
+
+### 【可选】参加LCF NAA说明会
+
+- 截止／活动时点：2026-10-07 16:00，Asia/Shanghai。
+- CELE邮件：说明会2026-10-07 16:00，Yangfujia Building 118；可选。所列时间为活动开始，不是报名截止；结束时间未知。参加不等于报名LCF学生代表。
+- 下一步：有兴趣时前往Yangfujia Building 118了解LCF相关NAA培训模块。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQABMOF7TEh0o4mYi1esV4JM4%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea3814ea289df9e79dc82ce；用户实际办理后按Notion勾选关闭。
+
+### 2026-10-07 23:45 按 Notion 勾选关闭
+
+启动对齐时 Notion 作业表已勾选；本地移入pending-archive。
+
+## T-061
+
+### 【可选】报名ICONIC展览志愿者
+
+- 截止／活动时点：2026-10-11，Asia/Shanghai。
+- 2026-10-06 13:40 ICONIC邮件：报名截止10月11日，未注明时刻；展览10月28日至11月12日，UNNC Library Gallery。岗位：布撤展、Gallery Assistant、活动支持、摄影摄像及网站；提供证书和ICONIC周边。
+- 下一步：先决定是否参加，再本人选择志愿岗位并通过邮件中的Forms报名。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAOkLdjRB2cZApWlSUqDL9tk%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea3810ab19bf7a6b57b6455；用户实际办理后按Notion勾选关闭。
+
+## T-062
+
+### 【可选】申请CELE LCF学生代表
+
+- 截止／活动时点：2026-10-16，Asia/Shanghai。
+- 2026-10-06 10:28 CELE邮件：截止10月16日，未注明时刻，邮件称Teaching Week2，项目对应官方Week04。职责为收集反馈、写报告、与教师代表开会和反映问题／积极方面；每学期约6小时，期望两个学期均参与。结束获感谢证书；附件列会议／问卷培训及沟通能力等收益。
+- 下一步：先考虑每学期约6小时、参与两学期的承诺，再本人填写招募表。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQABMOF7TEh0o4mYi1esV4JM4%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea3815c8f84fffffd1cd77c；用户实际办理后按Notion勾选关闭。
+
+## T-063
+
+- 2026-10-08 11:10 启动对齐：Notion已勾选完成，页首本地ID与属性回读一致；按 Notion 勾选关闭并归档。
+
+### 图书馆Project Room 13预约签到
+
+- 截止／活动时点：2026-10-08 20:15，Asia/Shanghai。
+- 2026-10-05 17:04 Booking Notification：图书馆3F Project Room13，10月8日20:00–22:00，状态Booked；若未在开始后15分钟内签到，房间释放。提前15分钟签到只在无人使用时允许。预约已由Xuanran XU提交，用户列为参加人；未知活动用途，不推定属于IMA或HealthyU。
+- 下一步：20:00开始前后在房门旁屏幕签到，最迟开始后15分钟内；空闲时19:45起可签。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAD1MkAZLeRNJuWbAI4vPbJE%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea381559553d453e322f7ef；用户实际办理后按Notion勾选关闭。
+
+## T-064
+
+### 【可选】参加ICONIC开幕夜
+
+- 截止／活动时点：2026-10-28 18:30，Asia/Shanghai。
+- 2026-10-06 13:20邮件：10月28日周三18:30开幕，UNNC Library Gallery；含轻食与现场音乐。所列时间为活动开始，不是报名截止；结束时间未知。展览10月28日至11月12日，参与开幕与志愿报名是不同事项。
+- 下一步：有兴趣时于10月28日18:30前往UNNC Library Gallery。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAIMKW89fFhBLqcKq8mFLr%2BI%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea381a29cfcc55d1f6cbc3d；用户实际办理后按Notion勾选关闭。
+
+## T-065
+
+### 【如需】按入团申请通知自行办理
+
+- 截止／活动时点：2026-10-09 16:00，Asia/Shanghai。
+- 2026-10-05 13:45 Summer He邮件：有意向者10月9日16:00前交辅导员，随后填写团校信息表，已递交者也需填写。使用有格文稿纸。邮件要求落款2026-09-30，与10月5日通知时间不同【待核实】，应向辅导员核实。用户身份、意向及是否已经递交未知；记录为条件性可选事项，不代写、不报名。
+- 下一步：仅有意向且符合条件时自行准备申请书、交辅导员后填问卷；先核实落款日期。
+- [原邮件](https://outlook.cloud.microsoft/mail/inbox/id/AAQkADI0OTdmNGM5LTExZjUtNDNjMi05MDYzLTdhM2JjNTNlZjJjYgAQAHi2GdP%2FeXJJonji69nQMZ0%3D)；完整本次核对摘要：`90-System/notes/outlook-review-2026-10-07.md`。
+- Notion同步：synced；正文、截止／活动时点、类型、未完成状态与代码样式路径已回读通过；https://app.notion.com/p/3f2d47655ea381088e7fe16c1afea411；用户实际办理后按Notion勾选关闭。
+
+### 2026-10-07 23:45 按 Notion 勾选关闭
+
+启动对齐时 Notion 作业表已勾选；本地移入pending-archive。
+
+## T-066
+
+### 整理CALC与RWAC新录音及课堂照片
+
+- 2026-10-07结束时保存3份照片至统一收件入口，实际Notion查询到CALC与学术写作两条新录音记录；【用户告知】录音已上传。完整来源、图片内容及哈希见`90-System/notes/session-end-2026-10-07.md`。
+- 下次学习时正式归档照片、导出原始转录、读取原课件，再完成revision及后续学习状态摘要；本次未开始。无固定截止。
+- Notion同步synced，正文、未完成状态、类型、课程关联（T-067）与无准确截止状态已回读；https://app.notion.com/p/3f2d47655ea381b3951dc907a2b53f2a。
+
+### 2026-10-08 00:03 照片归档
+
+3份照片为RWAC课件week 1 class 2第32–34张（10-07 Lesson1.2拍摄），已移入`10-Semester-1/RWAC/Week03/`，命名other-05至07，哈希与收件时一致，file-index记已确认。剩余：两条录音原转录导出与课后整理。
+
+### 2026-10-08 00:12 完成回读
+
+Notion已勾选完成，回读通过，本地已归档。
+
+## T-067
+
+### RWAC Lesson 1.3 课前准备与测试用品
+
+- 来源：本次实际读取的RWAC课堂照片（第32、33、34张）；详情与原件入口见`90-System/notes/session-end-2026-10-07.md`。
+- Lesson1.3之前：看Understanding genre awareness视频（Moodle Week1）并完成Workbook对应题；下载Moodle Assessment中的Reading List sources；携带笔记本电脑及已下载资料。
+- Level test在Lesson1.3第二部分，60分钟选择题，不计课程成绩，无需专门准备；须带2B铅笔、橡皮，测试时禁止电子设备和词典。
+- 具体课次日期／时刻未知，先核对后更新截止；当前未完成，Notion同步synced，正文、未完成状态、类型、课程关联（T-067）与无准确截止状态已回读；https://app.notion.com/p/3f2d47655ea381d0bfd9cbc0459a9acc。
+
+### 2026-10-07 23:52 截止确定
+
+Personal Timetable：RWAC（CELEN048）Group A/22 每周 S1 周二14:00、S2 周三11:00、S3 周四09:00；Lesson 1.2 截止对应10-07 11:00的S2（T-058），故Lesson 1.3为2026-10-08 09:00–11:00 S3，YANG Fujia Building-328+。截止设为2026-10-08 09:00；同步Notion与日历DDL。
+
+### 2026-10-08 录音处理补充
+
+- 录音第366行要求带ID，与电脑、2B铅笔、橡皮一并准备。Workbook六题在印刷页7／PDF12；归档照片为本课程Week03的other-05至07；精确开课时间已查Personal Timetable。
+
+### 2026-10-08 00:12 完成回读
+
+Notion已勾选完成，回读通过，本地已归档。对应主日历DDL已标✅、提醒清空。
+
+## T-068
+
+### CALC Week1指定32道教材练习
+
+- 来源：Moodle课程160443 Week1 Homework原页面快照；CALC录音转录第112–121行明确recommended、self-checked。页面快照及教材节选均已归档。
+- 1.1：7、9、11、15、17、27；1.2：1、13、17、19、27；1.3：31、35、37、41、43、45、47、55、57；1.5：1、3、5、7、9、11、13、23、25、27、29、31，共32题。
+- 自行作答后用电子教材Appendix H奇数题答案核对；没有上传要求，精确截止未知。1.5第5、7题缺图须用电子教材核对；老师上传答案是教师行动。
+- 本地入口：`10-Semester-1/CALC/Week03/revision.md`；四份教材节选在同目录。
+- 同步状态synced，类型作业，关联现有CALC课程；当前状态以末尾回读记录及待办表为准。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-10-14 09:00。依据：按Personal Timetable，下一次CALC课为2026-10-14（周三）09:00 ECONF003/L1，Siyuan Auditorium+；用户确认在此前完成。
+
+## T-069
+
+### RWAC Lesson1.2 Workbook段落正式表达改写
+
+- 来源：RWAC录音转录第256行明确“for homework…rewrite”；Workbook印刷页3 Extract A／页4 Rewrite，PDF8–9。
+- 用户自行改写为更正式的学术表达，检查缩略形式、第一／第二人称、提问、句首非正式连词与情绪性措辞，保留原含义；AI不提供整段可提交改写。
+- 截止与上传方式未知；建议尽早完成，但不把建议写为官方截止。与Lesson1.3视频／六题T-067分开，避免把两个作业混为一项。
+- 来源：`10-Semester-1/RWAC/Week03/week03-transcript-04-lesson1-2-academic-writing.md`；`10-Semester-1/RWAC/Guides/other-rwac-workbook-2026-27.pdf`。
+- 同步状态synced，类型作业，关联现有RWAC课程；已按Notion勾选关闭。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-10-08 09:00。依据：Lesson1.2布置，下一节为Lesson1.3即2026-10-08 09:00 RWAC S3；用户确认在此前完成。
+
+### 2026-10-08 00:12 完成回读
+
+Notion已勾选完成，回读通过，本地已归档。
+
+## T-070
+
+### CALC计算器型号核对与准备
+
+- 来源：CALC录音转录第86–88、325行；手册PDF4、5、7；Moodle快照Midterm／Final，课程限定认可型号。
+- 先核对现有计算器，符合要求即可，不默认需要购买。课程页面写Casio fx-82ES Plus，手册写fx-82系列，型号图列ES PLUS及版本；期中样卷更宽通用清单【待核实】，不据此扩大许可。
+- 用户本人核对／准备；没有具体截止。原始型号图：`10-Semester-1/CALC/Guides/other-approved-calculator-models.pdf`。
+- 同步状态synced，类型事务，关联现有CALC课程，未完成。
+
+### 2026-10-08 00:05 同步回读
+
+- T-068、T-069、T-070三项均synced，课程关联、类型、未完成及无截止回读正确；Notion链接分别见当前待办。本次新任务不创建无依据的日历日期。
+- T-066处理完成，Notion勾选回读后归档；原转录、照片、revision、15题及课后反馈已核对，完整记录为`90-System/notes/recording-review-2026-10-07.md`。
+- T-067补ID与正式来源入口回读成功，截止仍2026-10-08 09:00。
+
+### 2026-10-08 00:12 截止确定（用户确认）
+
+截止 2026-10-14 09:00。依据：下一次CALC课2026-10-14 09:00前确认型号，不符合仍有时间在期中周（11-16起）前准备；用户确认。
+
+<!-- 2026-10-08 审计第一批补登记，汇总记录见 Notion-Inbox/audit-batch1-2026-10-08.md -->
+
+## T-071
+
+### RWAC IWA计划（Week5 Plan Workshop）
+
+- Class Engagement Task 1（该部分25%）：按导师要求把IWA计划带到Week5 Plan Workshop（Lesson 5.1／5.2），准备回答关于计划的问题。来源：手册PDF第15、17、21页。截止2026-11-03 14:00取最早一节5.1（Personal Timetable A/22，YANG Fujia Building-417+），属个人计划，用户2026-10-08确认。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-072
+
+### RWAC IWA草稿提交
+
+- Class Engagement Task 2第一阶段：Week7在Moodle提交IWA草稿。A组截止2026-11-19 09:00（Lesson 7.3前；课表当时为CELEN048/L1-wk 9讲座）。来源：手册PDF第11、15、17页。勾选只代表草稿已交，不代表Task 2完成。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-073
+
+### RWAC 读草稿反馈并参加IWA Workshop
+
+- Class Engagement Task 2后续：读导师反馈，按导师安排参加Week9 IWA Workshop（Lesson 9.2／9.3），准备提问与回答。截止2026-12-02 11:00取最早一节9.2，属个人计划，用户2026-10-08确认。来源：手册PDF第11、15、17、21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-074
+
+### RWAC 模拟考（Lesson 10.3）
+
+- Class Engagement Task 3（25%）：出席Lesson 10.3，限时写contrast essay。课表2026-12-10 09:00 YANG Fujia Building-328+。正式Reading into Writing Exam在CELE考试周，120分钟、约500词，个人日期未公布。来源：手册PDF第11、15、19、21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-075
+
+### RWAC IWA终稿提交
+
+- IWA占总评40%；2026-12-11 15:00 Moodle提交，截止前可多次提交；迟交每工作日扣5%，最多一周，截止后仅从未提交者可迟交。800词±10%，至少4个Reading List来源，APA。来源：手册PDF第15、17页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-076
+
+### RWAC Reflective Journal Section 1
+
+- 手册要求Lesson 3.2（2026-10-21 11:00）后完成Section 1；截止定于下一节3.3课前2026-10-22 09:00，属个人计划，用户2026-10-08确认。Workbook印刷页137起为Reflective Journal。来源：手册PDF第21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-077
+
+### RWAC Reflective Journal Section 2
+
+- 手册要求Lesson 5.2（2026-11-04 11:00）后完成；截止定于下一节5.3课前2026-11-05 09:00，个人计划，用户确认。来源：手册PDF第21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-078
+
+### RWAC Reflective Journal Section 3
+
+- 手册要求Lesson 9.3（2026-12-03 09:00）后完成；截止定于下一节10.1课前2026-12-08 14:00，个人计划，用户确认。来源：手册PDF第11、21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-079
+
+### RWAC Reflective Journal（含Section 4）提交
+
+- Class Engagement Task 4（25%）：Section 4在／于Lesson 11.1（2026-12-15 14:00）后完成，整份Journal 2026-12-18 15:00交Moodle（官方截止）。四节均须完成才计分。来源：手册PDF第11、15、21页。
+- 手册：`10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf`；Notion与日历均为2026-10-08新建并回读，课程关联RWAC。
+
+## T-080
+
+### 【按需】AWL Quiz 1（Set 1 1–20）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9311476；截止2026-10-11 10:34；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`65k8vhfdvob147m7jcektrlih8`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-081
+
+### 【按需】AWL Quiz 2（Set 1 21–40）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9311480；开放10-12 00:01，截止10-18 23:59；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`72d8m7qh8re0lkt1n8er0a4luo`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-082
+
+### 【按需】AWL Quiz 3（Set 1 41–60）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9311688；开放10-19 00:01，截止10-25 23:59；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`n0cl1e6g0f5nq9q920vgct4lds`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-083
+
+### 【按需】AWL Quiz 4（Set 1 61–80）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9311712；开放10-26 00:01，截止11-01 23:59；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`9mdtl25g9ps7vv35jf254a7els`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-084
+
+### 【按需】AWL Quiz 5（Set 1 81–106）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9311720；开放11-02 00:01，截止11-08 23:59；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`jg23in19ar1jfsnedl77e3tmvs`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-085
+
+### 【按需】AWL Quiz 6（Sublist 2 1–20）
+
+- Writing Lab@UNNC – Y1测验页 https://moodle.nottingham.ac.uk/mod/quiz/view.php?id=9327958；开放11-09 00:01，截止11-15 23:53；一次作答机会，30分钟。
+- 参加要求按需：RWAC手册考核构成未列入；RWAC Lesson 1.1第31张介绍每周AWL Quiz。用户2026-10-08确认按需；Notion课程关联RWAC。
+- 日历沿用10-06已建事件`oe2n8knnrnkq4b53074sb50fp0`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-086
+
+### 【可选】OCSA Pronunciation Quiz（课前）
+
+- OCSA Moodle Week 2 Optional Work：听发音音频自行作答、对照答案，带到Lesson 2.1（Personal Timetable 2026-10-12 09:00，PB-221+）。可选练习，参加要求按需。
+- 日历沿用10-06已建事件`p88aqebna4pm6scg4q28u8g4ps`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-087
+
+### CCRT Quiz 1
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 1，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-10-19 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`oea8ll8g109st0egukt0tf2118`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-088
+
+### CCRT Quiz 2
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 2，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-10-26 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`2jrs2pn21lfih60g72nkq25m2g`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-089
+
+### CCRT Quiz 3
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 3，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-11-02 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`jbspqc2410k0466ctib8199o18`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-090
+
+### CCRT Quiz 4
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 4，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-11-09 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`06vqh8fuutk42seur992jonjtk`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-091
+
+### CCRT Quiz 5
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 5，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-11-16 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`1ont81g63gu9peuc8h5katiuno`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-092
+
+### CCRT Quiz 6
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 6，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-11-23 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`1qreck1eh1puru0mj01sdeqdp8`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-093
+
+### CCRT Quiz 7
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 7，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-11-30 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`025aesk02m9864sv1hro5ir67k`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-094
+
+### CCRT Quiz 8
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 8，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-12-07 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`hc1ivabk7cdion1p6b8lq04dtc`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-095
+
+### CCRT Quiz 9
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 9，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-12-14 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`8ihpdihq0ma6f7n29ntavne4es`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## T-096
+
+### CCRT Quiz 10
+
+- 每次10题，占课程总评2.5%，主要对应Lecture 10，也可能涉及此前内容（10-06读取CCRT手册Moodle资源9331729第9–10、17–19页的记录）。
+- 截止2026-12-21 14:59【推断】：按手册规则“自10月12日起周一15:00开放、下周一14:59截止”推算；Quiz页面开放后核对并去掉标签。参加要求必须（用户2026-10-08确认）。
+- Notion课程关联暂空，待S-010建立CCRT课程页后补。日历沿用事件`8sk36v4f5p3ppc2se2a77dqr5s`，2026-10-08改为规则标题并补Notion链接／T-ID。
+
+## S-014
+
+### 审计报告第二、三批
+
+- 报告：`/Users/provest/Desktop/project-audit-2026-10-08.md`（项目目录外；其中相对链接按`90-System/notes/`位置编写）。
+- 2026-10-08 第一批完成：A-01 RWAC考核节点、A-02 日历17项Quiz登记为T-071至T-096，A-06 OCSA反馈刷新；记录见`90-System/Notion-Inbox/audit-batch1-2026-10-08.md`。
+- 待处理：A-03 录音发现与课后处理的衔接；A-04 每日更新机制；A-05 多对话写入协调；A-07 日期性质区分；A-08 “7天”口径与逾期入口；A-09 回忆题每日选择；A-10 audit.py覆盖与误报（日志部分沿用S-011）；A-11 system-guide等说明与AGENTS.md冲突；A-12 弱项页结构（RWAC IWA页“A组为推断”表述过期，“终稿由Notion和日历提醒”现已成立）；A-13 一次性与持续要求拆分（T-012、T-009）；A-14 日志容量与归档续表解析；A-15 混合已答／未答时的本周掌握度。
+- 涉及规则修改的逐项问用户确认；修改AGENTS.md／system-guide.md前先存快照。
+
+### S-014 完成（2026-10-08 12:15）
+
+用户逐项选推荐方案；实施与回读结果见`90-System/Notion-Inbox/audit-batch2-2026-10-08.md`。唯一未完成部分为工具无法设置的Notion相对日期，转S-015。
+
+## S-015
+
+### Notion“⏰ 7 天内截止”视图改为“未来 6 天”
+
+- 原因：AGENTS.md任务对齐第9条统一为含今天7个自然日；2026-10-08 12:05 查询该视图仍列出10-15 18:00的T-002，说明“未来7天”含今天+7。Notion MCP视图DSL不支持相对日期，AI不能改。
+- 用户操作：学生计划 → 今天 → “⏰ 7 天内截止”→ 筛选 → 截止日期“未来 7 天”改为“未来 6 天”。可选：“⚠️ 逾期与今天到期（未完成）”视图把“截止日期 ≤ 2026-10-08”改为相对“早于 明天”，改后告知AI，AI启动时不再改日期。
+- 完成后AI按视图查询回读：今天+7的任务不再出现。
+
+
+## T-097
+
+- 事项：RWAC Reading List 1阅读与IWA笔记。
+- 来源：10-08 Lesson1.3录音，Notion https://app.notion.com/p/3f3d47655ea38089a111d7dffe01924a；原文 `10-Semester-1/RWAC/Week03/week03-transcript-05-lesson1-3-genre-awareness.md`。
+- 要求：Reading List 1共11个来源，至少读其中一篇；记与IWA essay总题目相关的内容，留意文本结构、特征、目的与受众；阅读和笔记由用户完成。
+- 原文位置：Action Items首项；用户笔记“作业是读readinglist1 并做一点与总任务essay有关的笔记”；转录开头“For next week...”及末尾“When you are reading the article, think about the question and then make notes.”
+- 截止：2026-10-13 14:00；日期性质：个人计划。录音未给具体时刻，依据Personal Timetable下一次RWAC S1 Group A/22（10-13 14:00–16:00，YANG Fujia Building-417+）推定，用户当场确认。
+- 与T-067区别：T-067为Lesson1.3前下载来源／看视频等准备，已完成；本项为课后实际阅读并做笔记。
+- 同步状态：synced；Notion https://app.notion.com/p/3f3d47655ea381bdab8bc83d25dc4504 的本地ID、日期性质、截止、课程关联与代码样式路径回读通过；日历事件 `k6kh85r8fccbb3d78i8o5ho7s0` 为10-13 13:45–14:00，1440／120分钟弹出提醒回读通过。
+
+## S-016
+
+### 整个项目迁到云端
+
+2026-10-08 用户同意，约定 2026-10-09 开始。完整计划、现状实测（84 MB、211 个文件、写死路径位置）、三步步骤与待核实事项见 `90-System/notes/cloud-migration-plan-2026-10-08.md`。
+- 用户需在网页完成：建 GitHub 私有仓库（推送课程资料前再次确认）、在 Cloudflare 建仅限部署该 Worker 的 API 令牌并填入 GitHub Secrets、在 claude.ai/code 连接 GitHub；凭据由用户本人填写。
+- 【待核实】Claude Code 网页版能否使用已连接的 Notion 与 Google 日历。
+- 前置：网页云端批改首轮真实作答（CALC）完成复核与入账。
+
+## S-017
+
+### 工作台“今天”页弱项面板
+
+2026-10-08 提出，用户暂排在云端批改之后。数据来自 ECON、OCSA、RWAC 的 `mistakes.md`（字段：知识点、累计错误次数、复习优先级、下次复习）；面板列前 5 项，显示课程、次数、下次复习日期，链接到对应 mistakes.md。只改“今天”页右侧，不建整页；整页弱项视图按工作台迭代分工交 Gemini。
+
+## S-018
+
+### 工作台页脚版本号
+
+页脚固定写“个人工作台 · v0.1”，实际已到 v0.2.0（见 `UNNC-Workbench/CHANGELOG.md`）。改为构建时读取版本，小改动，随下次代码发布一起做。
+
+## S-019
+
+### 工作台登录安全
+
+现状：云端只存不加盐的 SHA-256 密码摘要；同一 IP 15 分钟限 5 次尝试；会话 Cookie 7 天有效且无法单独撤销。建议：摘要改 PBKDF2（Web Crypto 支持）；加“退出所有设备”（会话带版本号，变更即全部失效）。改密码摘要需用户在 Cloudflare 重新设置密钥，由用户本人操作。
+

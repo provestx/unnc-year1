@@ -1,0 +1,24 @@
+# 云端迁移计划（2026-10-08 拟定，2026-10-09 开始）
+
+【用户告知】2026-10-08 同意迁移，约定 2026-10-09 开始；用户说“开始迁移”时执行。
+
+## 目标
+`UNNC-Year1` 改为 GitHub 私有仓库作为正式资料唯一主版本；学习助手在 Claude Code 网页版（claude.ai/code）运行；每日启动检查用云端定时任务；网站由 GitHub Actions 在仓库更新后自动发布到 Cloudflare。Mac 变为可选。
+
+## 现状要点（2026-10-08 实测）
+- 学习目录 84 MB、211 个文件；最大单文件 `20-Admin/Safety/other-unnc-safety-handbook-2026.pdf`（>20 MB，低于 GitHub 100 MB 限制）。
+- 写死的 Mac 路径：工作台 `build/local-workbench.mjs`、`scripts/launch-local.mjs`、`scripts/prepare-cloud.mjs`；`AGENTS.md` 2 处。
+- 本机未安装 `gh`。
+
+## 步骤
+1. 准备（AI 在 Mac 完成）：路径改为相对或环境变量；Mac 专属规则（Finder 颜色等）改为“仅在 Mac 执行”；工作台并入同一仓库子目录；`.gitignore` 排除临时与私密文件（`.sites-runtime/`、`.env*`、`dist/` 等）。
+2. 用户在网页完成：建 GitHub 私有仓库（推送课程资料前再次确认）；在 Cloudflare 创建仅限部署该 Worker 的 API 令牌并填入 GitHub Secrets；在 claude.ai/code 连接 GitHub 并选择仓库。凭据均由用户本人填写。
+3. 切换验收：云端跑一次完整启动检查与发布，核对 Notion、日历、网站；设置每日定时任务；AGENTS.md 路径与“单一写入者”规则改为以仓库为准（写入前先拉取）。
+
+## 待核实与风险
+- 【待核实】Claude Code 网页版能否使用用户在 claude.ai 已连接的 Notion 与 Google 日历；不能时调整同步位置。
+- Codex 若继续使用，须改为同一仓库工作，遵守单一写入者规则，避免冲突。
+- 隐私：课程资料与作答存入 GitHub 私有仓库。
+
+## 前置
+先完成 2026-10-08 网页云端批改首轮（CALC）的真实验证与入账。

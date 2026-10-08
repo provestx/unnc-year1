@@ -1,0 +1,19 @@
+# macOS 系统文件
+*DS_Store
+._*
+Icon?
+
+# 工作台本机依赖、构建产物与私有数据（密码、Notion 快照、练习数据库、云端发布包）
+90-System/workbench/node_modules/
+90-System/workbench/.sites-runtime/
+90-System/workbench/dist/
+90-System/workbench/.wrangler/
+90-System/workbench/.next/
+90-System/workbench/.vinext/
+90-System/workbench/outputs/
+*.tsbuildinfo
+
+# 凭据
+.env
+.env.*
+*.pem

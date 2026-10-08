@@ -1,0 +1,119 @@
+{
+  "date": "2026-10-06",
+  "files": [
+    {
+      "original": "2026-27 RWAC Module Handbook (1).pdf",
+      "path": "10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf",
+      "type": "course-guide",
+      "week": "跨周",
+      "note": "24页；考核、IWA、考试、参与任务及AI规则。",
+      "url": "https://moodle.nottingham.ac.uk/pluginfile.php/12922813/mod_tabbedcontent/tabcontent/99319/2026-27%20RWAC%20Module%20Handbook.pdf",
+      "id": "12922813/mod_tabbedcontent/tabcontent/99319/2026-27 RWAC Module Handbook.pdf",
+      "sha": "30124237e983ac1804264c199b78a723adaa797787ee3db7081b5dae4a370146",
+      "source": "Moodle",
+      "source_type": "file"
+    },
+    {
+      "original": "RWAC 26-27 Workbook (2).pdf",
+      "path": "10-Semester-1/RWAC/Guides/other-rwac-workbook-2026-27.pdf",
+      "type": "other",
+      "week": "跨周",
+      "note": "148页全学期Workbook；课程第1–11周活动、Reflective Journal与Register附录。",
+      "url": "https://moodle.nottingham.ac.uk/pluginfile.php/12922813/mod_tabbedcontent/tabcontent/99319/RWAC%2026-27%20Workbook.pdf",
+      "id": "12922813/mod_tabbedcontent/tabcontent/99319/RWAC 26-27 Workbook.pdf",
+      "sha": "dc8d529fdd6d61afb0b7bdb437fb8852a03ea68377e74049dece883efae0b9cc",
+      "source": "Moodle",
+      "source_type": "file"
+    },
+    {
+      "original": "RWAC Lesson 1.1.pptx",
+      "path": "10-Semester-1/RWAC/Week03/week03-lecture-01-lesson1-1-introduction-to-rwac.pptx",
+      "type": "lecture",
+      "week": "官方Week03／课程Week1",
+      "note": "32张；课程工具、三项考核、genre/register、reflection与邮件作业；下载时间16:02后。",
+      "url": "https://moodle.nottingham.ac.uk/mod/resource/view.php?id=9313625",
+      "id": "9313625",
+      "sha": "6ae67164990342d9c33022dfd3abb83e95f44a25df25fc8e2d426d4de9522d72",
+      "source": "Moodle",
+      "source_type": "file"
+    },
+    {
+      "original": "Genre in emails (self-study).pptx",
+      "path": "10-Semester-1/RWAC/Week03/week03-other-01-lesson1-email-genre.pptx",
+      "type": "other",
+      "week": "官方Week03／课程Week1",
+      "note": "13张首周自学资料；邮件语域、主题、称呼、写信目的、班号、结束语和署名。",
+      "url": "https://moodle.nottingham.ac.uk/mod/resource/view.php?id=9336014",
+      "id": "9336014",
+      "sha": "9c6f029ad3a3768659e16604f8c1159f0d913a7bd5d8d246f5f6f0d1a6f4a6da",
+      "source": "Moodle",
+      "source_type": "file"
+    },
+    {
+      "original": "Writing Lab Information.pptx",
+      "path": "10-Semester-1/RWAC/Week03/week03-other-02-lesson1-writing-lab-support.pptx",
+      "type": "other",
+      "week": "官方Week03／课程Week1",
+      "note": "1张首周支持资料；学术工作坊、25分钟一对一咨询与自学资源。",
+      "url": "https://moodle.nottingham.ac.uk/mod/resource/view.php?id=9126166",
+      "id": "9126166",
+      "sha": "47fcc835bf3f86dd4511cc5546f9ee71185ddd744d4fca765c8fdc3d00a1b7ae",
+      "source": "Moodle",
+      "source_type": "file"
+    },
+    {
+      "original": "Notion 2026-10-06 学术写作首课｜两段会议记录合并",
+      "path": "10-Semester-1/RWAC/Week03/week03-transcript-01-lesson1-1-merged-notes.md",
+      "type": "transcript",
+      "week": "官方Week03／课程Week1 Lesson1.1",
+      "note": "合并摘要原文；原始两段转录分别保留，官方差异另见资料核对摘要。",
+      "url": "https://app.notion.com/p/57bd3b71872b44659f1ab04560e7de1c",
+      "id": "57bd3b71872b44659f1ab04560e7de1c",
+      "sha": "b88d49b0010b95b42be4ba83a664f259740a546e24114bfcc2029e19dd03dd7d",
+      "source": "Notion",
+      "source_type": "meeting-notes"
+    },
+    {
+      "original": "Notion First Class: Learning, Cognitive Load, and the Dangers of AI",
+      "path": "10-Semester-1/RWAC/Week03/week03-transcript-02-lesson1-1-recording-part1.md",
+      "type": "transcript",
+      "week": "官方Week03／课程Week1 Lesson1.1",
+      "note": "14:02前半段：摘要＋完整转录原文，含原段落脚注与识别错误。",
+      "url": "https://app.notion.com/p/3f1d47655ea3802eaf5cf77d0e3a1468",
+      "id": "3f1d47655ea3802eaf5cf77d0e3a1468",
+      "sha": "f03f4ec966bdb7fe0f7c6b815c6aed5d257e649c1a60dfccc55d7f538afe74c4",
+      "source": "Notion",
+      "source_type": "meeting-notes"
+    },
+    {
+      "original": "Notion University Writing Class: AI Use, Assessments & Academic Writing",
+      "path": "10-Semester-1/RWAC/Week03/week03-transcript-03-lesson1-1-recording-part2.md",
+      "type": "transcript",
+      "week": "官方Week03／课程Week1 Lesson1.1",
+      "note": "14:52后半段：摘要＋完整转录原文，含原段落脚注与识别错误。",
+      "url": "https://app.notion.com/p/3f1d47655ea3806ba5e2cf2ca7872c3b",
+      "id": "3f1d47655ea3806ba5e2cf2ca7872c3b",
+      "sha": "6574dc2a44031d512810252d1d587a4e12fe3103ff60dd551822bad96db030ce",
+      "source": "Notion",
+      "source_type": "meeting-notes"
+    }
+  ],
+  "removed_duplicates": [
+    {
+      "original": "/Users/provest/Downloads/2026-27 RWAC Module Handbook.pdf",
+      "trash": "/Users/provest/.Trash/2026-27 RWAC Module Handbook.pdf",
+      "sha": "30124237e983ac1804264c199b78a723adaa797787ee3db7081b5dae4a370146"
+    },
+    {
+      "original": "/Users/provest/Downloads/RWAC 26-27 Workbook.pdf",
+      "trash": "/Users/provest/.Trash/RWAC 26-27 Workbook.pdf",
+      "sha": "dc8d529fdd6d61afb0b7bdb437fb8852a03ea68377e74049dece883efae0b9cc"
+    },
+    {
+      "original": "/Users/provest/Downloads/RWAC 26-27 Workbook (1).pdf",
+      "trash": "/Users/provest/.Trash/RWAC 26-27 Workbook (1).pdf",
+      "sha": "dc8d529fdd6d61afb0b7bdb437fb8852a03ea68377e74049dece883efae0b9cc"
+    }
+  ],
+  "version_archive": "无不同内容旧版；旧副本与新下载文件哈希一致，归档一份后重复副本移至废纸篓。"
+}
