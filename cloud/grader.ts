@@ -34,7 +34,8 @@ export function unchanged(item:Item,prev:Question|undefined):ReviewItem{
 function parse(content:string){try{return JSON.parse(content);}catch{const m=content.match(/\{[\s\S]*\}/);if(m)return JSON.parse(m[0]);throw new Error('批改结果不是有效 JSON');}}
 export async function gradeItem(env:GraderEnv,item:Item,prev:Question|undefined,courseName:string,revision:string,today:string):Promise<ReviewItem>{
  const dontKnow=item.answer.trim()==='不会'||!item.answer.trim();
- const user=`课程：${item.course}（${courseName}）\n题号：${item.id}\n本次题干：${item.question}\n上次题目掌握度：${prev?.mastery||'未知'}（连续正确 ${prev?.streak||0} 次）\n\n学生原始回答（原样）：\n<<<\n${item.answer}\n>>>\n\n课程整理笔记（revision.md，判定依据）：\n<<<\n${revision.slice(0,60000)}\n>>>\n\n请按规则输出 json。`;
+ // 同一课程的固定资料置前，变化的题目与回答置后，扩大可复用的请求前缀。
+ const user=`课程：${item.course}（${courseName}）\n\n课程整理笔记（revision.md，判定依据）：\n<<<\n${revision.slice(0,60000)}\n>>>\n\n以下是本次作答信息：\n题号：${item.id}\n本次题干：${item.question}\n上次题目掌握度：${prev?.mastery||'未知'}（连续正确 ${prev?.streak||0} 次）\n\n学生原始回答（原样）：\n<<<\n${item.answer}\n>>>\n\n请按规则输出 json。`;
  const r=await fetch((env.GRADER_BASE_URL||'https://api.deepseek.com').replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.GRADER_API_KEY},body:JSON.stringify({model:graderModel(env),messages:[{role:'system',content:SYSTEM},{role:'user',content:user}],response_format:{type:'json_object'},reasoning_effort:env.GRADER_REASONING||'high'}),signal:AbortSignal.timeout(150000)});
  if(!r.ok)throw new Error(`批改服务返回 ${r.status}：${(await r.text()).slice(0,200)}`);
  const body=await r.json() as {choices?:{finish_reason?:string;message?:{content?:string|null}}[]};

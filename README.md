@@ -59,3 +59,11 @@ npm run build
 Notion 内容继续保留，任务完成仍以 Notion 勾选为准。第一版云端读取已导入快照；网页“刷新工作台”只读取当前云端资料，不会从 Mac 或 Notion 自动导入新内容。云端日期、7 天截止和到期回忆随北京时间计算；官方教学周按已导入校历匹配，超出登记区间显示“未登记”。正式批改和弱项／Notion 同步仍交由学习助手处理。
 
 Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)、[所有资源先经过 Worker](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)。
+
+2026-10-08 当前云端模型已通过 `GRADER_MODEL=deepseek-flash` 切换为 DeepSeek V4.1 Flash，正式课程与土豆测试题共用此配置；未设置该变量时，代码仍回退到 `deepseek-v4-pro`。已用临时测试题验证实际返回模型为 `deepseek-flash` 且判定正确，测试结果未持久化。
+
+批改请求已按缓存复用调整为：固定系统规则 → 课程名称与完整来源笔记／题库 → 本题信息与学生原始回答。同课程同来源资料的重复请求具有相同长前缀；缓存由DeepSeek自动管理，首次、并发请求或缓存尚未持久化时仍可能未命中，不承诺固定命中率。
+
+## 测试题（土豆专属）
+
+侧栏专属入口、课程卡片和练习课程下拉框共用现有课程界面。电子封装题库共 10 题，题干与参考答案按用户提供的原文保存；一轮 10 题，结束后依据参考答案统一批改。回答、草稿和批改结果只保留在当前页面的内存，刷新或重新打开后恢复未批改，不写入 D1、SQLite、正式回忆记录或 Notion。专属批改接口 `/api/local/test-grade` 仅接受这 10 个稳定题号，复用现有模型配置；本机预览需要在服务端环境配置同样的批改密钥。
