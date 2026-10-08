@@ -52,6 +52,8 @@ npm run build
 
 构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`，然后运行 `node scripts/prepare-cloud.mjs`。发布包、上传清单及种子数据只写入被忽略的 `dist/` 与 `.sites-runtime/cloud/`，不将资料写入公共代码仓库。导入与发布分别使用 `wrangler d1 execute DB --remote --config dist/server/wrangler.json --file .sites-runtime/cloud/seed.sql` 和 `wrangler deploy --config dist/server/wrangler.json`。重新导入会更新资料与任务快照，保留云端练习记录。
 
+日常发布用 `npm run publish-cloud`：不带参数只列出与上次导入相比新增、变更、移除的资料，以及回忆题和任务的变化；加 `-- --yes` 重新导入学习目录并发布（构建期间保留上次的资料文件，避免导入前短暂缺文件，记录追加到 `.sites-runtime/cloud/publish-log.md`）；加 `-- --code-only --yes` 只发布代码。页面顶部显示“资料更新于”，超过 24 小时标黄。发布授权范围见学习目录 `AGENTS.md`。
+
 Notion 内容继续保留，任务完成仍以 Notion 勾选为准。第一版云端读取已导入快照；网页“刷新工作台”只读取当前云端资料，不会从 Mac 或 Notion 自动导入新内容。云端日期、7 天截止和到期回忆随北京时间计算；官方教学周按已导入校历匹配，超出登记区间显示“未登记”。正式批改和弱项／Notion 同步仍交由学习助手处理。
 
 Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)、[所有资源先经过 Worker](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)。

@@ -89,3 +89,4 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 .focus-secondary-title{font-weight:500;color:var(--foreground)}
 .focus-secondary-due{color:#49646a;font-family:ui-monospace,monospace;font-size:12px}
 .focus-secondary-row>a{color:#7d9399;display:inline-flex;align-items:center;margin-left:auto}
+.stale-tag{color:#8a5a00;background:#fdf1d4;border-radius:4px;padding:1px 6px}

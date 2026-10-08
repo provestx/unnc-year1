@@ -1,20 +1,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {getData} from '../build/local-workbench.mjs';
 const app=process.cwd(),root='/Users/provest/Desktop/UNNC-Year1',state=path.join(app,'.sites-runtime/cloud');
-fs.mkdirSync(state,{recursive:true});
-const data=getData(),fileAssets={},files=data.courses.flatMap(c=>c.files);
-let bytes=0;
-for(const file of files){const source=fs.realpathSync(path.join(root,file.path));if(!source.startsWith(root+'/')||! /^(10-Semester-1|11-Semester-2)\//.test(file.path))throw new Error('资料路径无效');if(file.size>25*1024*1024)throw new Error('资料超过云端单文件限制：'+file.name);const content=fs.readFileSync(source),id=crypto.createHash('sha256').update(content).digest('hex'),ext=path.extname(file.name).toLowerCase(),url='/__private/files/'+id+ext,type={'.md':'text/plain;charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext]||'application/octet-stream';fileAssets[file.path]={url,type};const target=path.join(app,'dist/client',url);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);bytes+=content.length;}
-const weekRanges=[...fs.readFileSync(path.join(root,'90-System/academic-calendar.md'),'utf8').matchAll(/^\| (Week \d+) \| (\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2}) \|/gm)].map(m=>({week:m[1],start:m[2],end:m[3]}));
-data.sessions=[];data.project='云端资料库';data.storageMode='cloud';const payload=JSON.stringify({...data,fileAssets,weekRanges}),quote=s=>"'"+s.replaceAll("'","''")+"'";
-let sql=fs.readFileSync('cloud/schema.sql','utf8')+"\nINSERT INTO workbench_snapshot(id,payload) VALUES('personal','') ON CONFLICT(id) DO UPDATE SET payload='';\n";
-for(let i=0;i<payload.length;i+=12000)sql+='UPDATE workbench_snapshot SET payload=payload||'+quote(payload.slice(i,i+12000))+" WHERE id='personal';\n";
-fs.writeFileSync(path.join(state,'seed.sql'),sql);fs.writeFileSync(path.join(state,'snapshot.json'),payload);
-fs.writeFileSync(path.join(state,'upload-review.md'),`# 云端发布内容\n\n目标：用户自己的 Cloudflare 账户与 unncstudy.online。\n\n${files.length} 份课程资料，${(bytes/1024/1024).toFixed(1)} MB；课程、任务、回忆题及反馈状态快照。\n\n资料通过个人密码登录读取；不上传 .env、凭据、原项目系统日志或系统规则，不导入功能测试回答。\n\n${files.map(f=>'- '+f.path).join('\n')}\n`);
-const config=JSON.parse(fs.readFileSync('dist/server/wrangler.json','utf8'));config.account_id='b47e61f0f5f8d4c78c85f941a07ffa50';config.name='unncstudy-workbench';config.assets={...config.assets,binding:'ASSETS',run_worker_first:true};config.workers_dev=false;config.preview_urls=false;
-const settings=fs.existsSync('.sites-runtime/cloud-settings.json')?JSON.parse(fs.readFileSync('.sites-runtime/cloud-settings.json','utf8')):{};
-if(settings.domain)config.routes=[{pattern:settings.domain,custom_domain:true}];
-fs.writeFileSync('dist/server/wrangler.json',JSON.stringify(config,null,2));
-console.log(`云端发布包已准备：${files.length} 份资料，${(bytes/1024/1024).toFixed(1)} MB；仅保存在本机，尚未上传。`);
+const types={'.md':'text/plain;charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
+// Reads the study directory into the cloud payload; nothing is written here.
+export function collect(){
+ const data=getData(),fileAssets={},contents={},files=data.courses.flatMap(c=>c.files);let bytes=0;
+ for(const file of files){const source=fs.realpathSync(path.join(root,file.path));if(!source.startsWith(root+'/')||! /^(10-Semester-1|11-Semester-2)\//.test(file.path))throw new Error('资料路径无效');if(file.size>25*1024*1024)throw new Error('资料超过云端单文件限制：'+file.name);const content=fs.readFileSync(source),id=crypto.createHash('sha256').update(content).digest('hex'),ext=path.extname(file.name).toLowerCase(),url='/__private/files/'+id+ext;fileAssets[file.path]={url,type:types[ext]||'application/octet-stream'};contents[url]=content;bytes+=content.length;}
+ const weekRanges=[...fs.readFileSync(path.join(root,'90-System/academic-calendar.md'),'utf8').matchAll(/^\| (Week \d+) \| (\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2}) \|/gm)].map(m=>({week:m[1],start:m[2],end:m[3]}));
+ data.sessions=[];data.project='云端资料库';data.storageMode='cloud';data.importedAt=new Date().toISOString();
+ return {data,files,fileAssets,contents,bytes,weekRanges};
+}
+// Points the built wrangler.json at the personal Worker, D1 and domain.
+export function patchConfig(){
+ const config=JSON.parse(fs.readFileSync('dist/server/wrangler.json','utf8'));config.account_id='b47e61f0f5f8d4c78c85f941a07ffa50';config.name='unncstudy-workbench';config.assets={...config.assets,binding:'ASSETS',run_worker_first:true};config.workers_dev=false;config.preview_urls=false;
+ const settings=fs.existsSync('.sites-runtime/cloud-settings.json')?JSON.parse(fs.readFileSync('.sites-runtime/cloud-settings.json','utf8')):{};
+ if(settings.domain)config.routes=[{pattern:settings.domain,custom_domain:true}];
+ fs.writeFileSync('dist/server/wrangler.json',JSON.stringify(config,null,2));
+}
+export function prepare(){
+ fs.mkdirSync(state,{recursive:true});
+ const {data,files,fileAssets,contents,bytes,weekRanges}=collect();
+ for(const [url,content] of Object.entries(contents)){const target=path.join(app,'dist/client',url);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);}
+ const payload=JSON.stringify({...data,fileAssets,weekRanges}),quote=s=>"'"+s.replaceAll("'","''")+"'";
+ let sql=fs.readFileSync('cloud/schema.sql','utf8')+"\nINSERT INTO workbench_snapshot(id,payload) VALUES('personal','') ON CONFLICT(id) DO UPDATE SET payload='';\n";
+ for(let i=0;i<payload.length;i+=12000)sql+='UPDATE workbench_snapshot SET payload=payload||'+quote(payload.slice(i,i+12000))+" WHERE id='personal';\n";
+ fs.writeFileSync(path.join(state,'seed.sql'),sql);fs.writeFileSync(path.join(state,'snapshot.json'),payload);
+ fs.writeFileSync(path.join(state,'upload-review.md'),`# 云端发布内容\n\n目标：用户自己的 Cloudflare 账户与 unncstudy.online。\n\n${files.length} 份课程资料，${(bytes/1024/1024).toFixed(1)} MB；课程、任务、回忆题及反馈状态快照。\n\n资料通过个人密码登录读取；不上传 .env、凭据、原项目系统日志或系统规则，不导入功能测试回答。\n\n${files.map(f=>'- '+f.path).join('\n')}\n`);
+ patchConfig();
+ console.log(`云端发布包已准备：${files.length} 份资料，${(bytes/1024/1024).toFixed(1)} MB；仅保存在本机，尚未上传。`);
+}
+if(process.argv[1]===fileURLToPath(import.meta.url))prepare();
