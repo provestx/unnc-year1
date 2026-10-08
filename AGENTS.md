@@ -30,7 +30,8 @@
 5. 已授权本文件中的课后反馈／弱项同步、任务对齐、周复盘课程状态更新和 Google 日历同步；范围外只有当我明确要求时，才更新 Notion 或其他外部系统。
 6. 事务和学习任务的完成状态以 Notion 作业表“已完成”勾选为唯一依据。用户在 Notion（含手机端）勾选；用户在对话中说任务做完时，AI 勾选对应任务、回读后同步本地。系统开发事项（S-ID）只在本地管理。
 7. Notion 会议记录中的课堂摘要与转录导出到对应 `WeekXX/` 作为 transcript 原始资料（Markdown，按原文保存，保留 Notion 来源链接），Notion 原页只作入口，不另存手动副本。转录可作“老师强调／可能考”的证据，须注明段落位置；与课件、手册冲突时以课件、手册为准并标【待核实】，语音识别错误不改原文、在 revision 中更正。
-8. 学习工作台 `https://unncstudy.online`（应用目录 `/Users/provest/Desktop/UNNC-Workbench`）只作阅读、查看和练习入口，不是正式记录来源。已授权（2026-10-08）：`10-Semester-1/`、`11-Semester-2/` 课程目录中已归档的资料及任务／回忆题状态快照可直接发布，不逐次确认；完整启动检查、课后处理或回忆题批改写入完成后，在应用目录运行 `npm run publish-cloud -- --yes`，差异摘要记入当天日志。网站代码改动须用户确认后才发布（`--code-only`）。发布预览提示 Notion 任务快照早于本地任务对齐时，先只读查询作业表，刷新应用目录 `.sites-runtime/notion-snapshot.json` 后再发布。工作台迭代分工：小改动由 AI 直接完成；需要大量代码分析或整页界面设计的大改动，AI 先告诉我并写好交接包和提示词，由我转交 Gemini，AI 再审查、整合、本机预览，经我确认后发布。
+8. 学习工作台 `https://unncstudy.online`（应用目录 `90-System/workbench/`）只作阅读、查看和练习入口，不是正式记录来源。已授权（2026-10-08）：`10-Semester-1/`、`11-Semester-2/` 课程目录中已归档的资料及任务／回忆题状态快照可直接发布，不逐次确认；完整启动检查、课后处理或回忆题批改写入完成后，在应用目录运行 `npm run publish-cloud -- --yes`，差异摘要记入当天日志。网站代码改动须用户确认后才发布（`--code-only`）。发布预览提示 Notion 任务快照早于本地任务对齐时，先只读查询作业表，刷新应用目录 `.sites-runtime/notion-snapshot.json` 后再发布。工作台迭代分工：小改动由 AI 直接完成；需要大量代码分析或整页界面设计的大改动，AI 先告诉我并写好交接包和提示词，由我转交 Gemini，AI 再审查、整合、本机预览，经我确认后发布。
+9. `UNNC-Year1` 用 Git 管理（S-016 云端迁移进行中，计划见 `90-System/notes/cloud-migration-plan-2026-10-08.md`）：每次写入工作完成时提交一次，提交说明写清改了什么；不提交 `.gitignore` 排除的本机依赖、私有数据和凭据。接入远程仓库后，开始写入前先拉取最新内容，提交后推送。
 
 ## 文件接收、分类与重命名
 1. `01-收到的文件/` 是学习资料统一入口。每次明确开始学习时段、文件整理、课后处理、复习、错题及其他学习自动化时先启动检查。当天第一次完整检查；当天已做完整检查后可以精简启动。启动发现的新文件只报告，当前指令明确要求处理时才进入处理流程；新课堂录音例外，按第 2 条自动导出并提取任务。
@@ -61,7 +62,7 @@
 17. 保留原扩展名，目标存在时先检查；内容相同不再复制，不同则增加 -v2、-v3，不覆盖。
 18. 索引每条记录含日期、原文件名、课程、教学周、类型、确认状态、新路径及备注。
 19. 无法确定官方教学周时按第 8 条处理；首份课程周资料据实际上课日期更新 90-System/academic-calendar.md 换算表。
-20. AGENTS.md、system-guide.md、90-System/courses.md、90-System/academic-calendar.md、90-System/system-backlog.md、90-System/pending-items.md、90-System/pending-archive.md、90-System/file-index.md、90-System/source-index.md、90-System/notes/、90-System/Versions/、90-System/Recall-Reports/、90-System/Notion-Inbox/、90-System/scripts/、说明、模板及配置不按课程资料命名规则改名。
+20. AGENTS.md、system-guide.md、90-System/workbench/（学习工作台代码）、90-System/courses.md、90-System/academic-calendar.md、90-System/system-backlog.md、90-System/pending-items.md、90-System/pending-archive.md、90-System/file-index.md、90-System/source-index.md、90-System/notes/、90-System/Versions/、90-System/Recall-Reports/、90-System/Notion-Inbox/、90-System/scripts/、说明、模板及配置不按课程资料命名规则改名。
 21. 分类只改变组织方式，不修改原始资料、题目或用户笔记内容。
 22. 新版本到达时旧版移入同目录 Archive/，新版留正常目录，索引记录版本关系，不覆盖。
 23. 临时文件（渲染图片、提取文本、草稿 JSON 等）一律放项目目录之外，用完即删。错题只保存在课程的 mistakes.md。
@@ -69,7 +70,7 @@
 ## 文件分类与内容规则
 处理任何文件前先判断类别；课程目录和文件用到时再建，不预建空文件或空目录。
 
-文件夹颜色：`01-收到的文件/` 橙色；`10-Semester-1/`、`11-Semester-2/` 及各课程目录蓝色；`20-Admin/` 绿色；`90-System/` 灰色。以后登记新课程并新建课程目录时，用 macOS Finder 加蓝色标签（label index 4）；只给文件夹加，不给单个文件加。
+文件夹颜色：`01-收到的文件/` 橙色；`10-Semester-1/`、`11-Semester-2/` 及各课程目录蓝色；`20-Admin/` 绿色；`90-System/` 灰色。以后登记新课程并新建课程目录时，用 macOS Finder 加蓝色标签（label index 4）；只给文件夹加，不给单个文件加。颜色标签只在 macOS 本机执行；在云端环境（如 Claude Code 网页版）工作时跳过，不视为遗漏。
 
 | 类别 | 范围 | 规则 |
 |---|---|---|
@@ -148,7 +149,7 @@
    - 本轮写入 Notion“薄弱项突破”（🎯 弱项页正文）的内容合集，按写入后的回读结果整理；本轮没有写入时写“本轮无”。
    - 保存到 `90-System/Recall-Reports/YYYY-MM-DD-recall-report.pdf`，同日多轮加 -2、-3；属于历史记录，生成后不改。中间文件放项目外，用完即删。
 14. 网页作答（`https://unncstudy.online`）：答题过程同第 10 条，一题一答、不即时判定。结束本轮后由云端模型（默认 DeepSeek `deepseek-v4-pro`）依据来源周 revision.md 按第 4、7 条逐题判定，按第 12 条生成下次题干；题目掌握度和下次复习日期由程序按第 6、7 条计算，结果立即在网站生效。网页批改是正式判定来源，入账仍由学习助手完成：
-   - 完整与精简启动检查时，在应用目录 `/Users/provest/Desktop/UNNC-Workbench` 运行 `npm run pull-reviews`，取回已批改、未入账的轮次；有待入账轮次时在启动摘要第 5 行注明“网页批改待入账 n 轮”。
+   - 完整与精简启动检查时，在应用目录 `90-System/workbench/` 运行 `npm run pull-reviews`，取回已批改、未入账的轮次；有待入账轮次时在启动摘要第 5 行注明“网页批改待入账 n 轮”。
    - 对话中开始回忆题引导（第 10 条）前，先运行 `npm run pull-reviews` 并把待入账轮次入账，避免同一题在网页和对话中重复作答、重复记录。
    - 入账前对照来源周 revision.md 和该题以往判定，复核每题的判定、掌握度和下次题干；不符资料或第 7、12 条时更正（例如单项细节误记被判为核心错误、下次题干没有针对本次结果），并在 recall-answers.md 该题下注明“AI复核更正：原判定→新判定；理由”，tracker 按更正后结果更新；再在应用目录运行 `npm run pull-reviews -- --apply <更正文件>`，把更正写回网页报告（保留云端原判），使网页与正式记录一致。
    - 再按第 10 条“报告后一次性写入”：原始回答与判定追加到 recall-answers.md（分节注明“网页作答”及所用题干），更新 tracker，下次题干按第 12 条格式追加到 revision.md，有实质性错误按错题系统更新 mistakes.md，再同步 Notion 课后反馈和弱项；网页轮次的报告已在网页显示，不生成第 13 条复习报告 PDF。

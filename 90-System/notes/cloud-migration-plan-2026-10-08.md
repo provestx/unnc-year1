@@ -22,3 +22,16 @@
 
 ## 前置
 先完成 2026-10-08 网页云端批改首轮（CALC）的真实验证与入账。
+
+## 进度
+### 第 1 步完成（2026-10-08 23:5x，Claude 2026-10-08-2）
+- 工作台先提交 Codex 2026-10-08-6 已上线未提交的改动（POTATO 测试题模块、deepseek-flash、提示词顺序），再把学习目录路径改为相对（`STUDY_ROOT` 可覆盖）。
+- `UNNC-Year1` 初始化为 Git 仓库（main），根目录 `.gitignore` 排除 macOS 元数据、工作台依赖与私有数据、凭据；基线提交后用 `git subtree` 把工作台连同历史与标签 v0.1–v0.2.2 并入 `90-System/workbench/`。
+- 本机依赖与私有数据（node_modules、.sites-runtime、dist、.wrangler 等）移到新位置，npm 包装脚本路径已改；旧目录改名为 `~/Desktop/UNNC-Workbench-已迁移-2026-10-08`（待迁移验收后由用户决定是否删除）。
+- 验证：新位置读取 8 门课 57 份资料 40 题；发布预览与上次导入无差异；类型检查通过；本机服务可启动。
+- AGENTS.md：应用目录改为 `90-System/workbench/`；新增“工具与资料分工”第 9 条（Git 提交规则）；命名规则豁免加入工作台目录；Finder 颜色标签仅在 macOS 执行（改前快照 `AGENTS-2026-10-08-13.md`）。
+### 下一步：第 2 步（用户在网页完成）
+- 建 GitHub 私有仓库；推送课程资料前由 AI 再次确认。
+- Cloudflare 建仅限部署该 Worker 的 API 令牌，填入 GitHub Secrets。
+- claude.ai/code 连接 GitHub 并选择仓库。
+
