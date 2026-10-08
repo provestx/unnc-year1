@@ -1,6 +1,7 @@
 // 拉取云端已批改、尚未写入学习目录的回忆练习，供学习助手按 UNNC-Year1/AGENTS.md 入账。
 //   node scripts/pull-reviews.mjs                         列出待入账轮次，保存到 .sites-runtime/cloud/reviews/
 //   node scripts/pull-reviews.mjs --mark-imported <ID>    写入学习目录和 Notion 后标记，网站显示“已写入记录”
+//   node scripts/pull-reviews.mjs --apply <更正.json>       复核更正写回网页报告（保留云端原判），文件格式见下方 apply()
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -10,6 +11,23 @@ function d1(sql){
  const r=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','d1','execute','DB','--remote','--config','dist/server/wrangler.json','--json','--command',sql],{encoding:'utf8',maxBuffer:64*1024*1024});
  if(r.status!==0)throw new Error('D1 查询失败：'+(r.stderr||r.stdout).slice(0,500));
  return JSON.parse(r.stdout)[0].results;
+}
+// 更正文件：{"id":"<练习ID>","items":{"<题号>":{"verdict":"部分正确","coreError":false,"substantive":false,"mastery":"模糊","streak":0,"next":"YYYY-MM-DD","nextStem":"……","correctionNote":"学习助手复核更正：……"}}}
+const FIELDS=['verdict','coreError','substantive','mastery','streak','last','next','nextStem','correctionNote'];
+const apply=process.argv.indexOf('--apply');
+if(apply>0){
+ const c=JSON.parse(fs.readFileSync(process.argv[apply+1]||'','utf8'));if(!/^[a-f0-9-]{36}$/.test(c.id||''))throw new Error('练习 ID 无效');
+ const row=d1(`SELECT result FROM cloud_reviews WHERE session_id='${c.id}' AND status='graded'`)[0];if(!row)throw new Error('没有找到已批改的轮次');
+ const result=JSON.parse(row.result);
+ for(const [qid,fix] of Object.entries(c.items||{})){
+  const item=result.items.find(i=>i.id===qid);if(!item)throw new Error('本轮没有这道题：'+qid);
+  const bad=Object.keys(fix).filter(k=>!FIELDS.includes(k));if(bad.length)throw new Error('不允许更正的字段：'+bad.join('、'));
+  if(fix.verdict&&!['正确','部分正确','错误'].includes(fix.verdict)||fix.mastery&&!['未掌握','模糊','掌握'].includes(fix.mastery))throw new Error('判定或掌握度无效：'+qid);
+  if(!item.cloudOriginal)item.cloudOriginal={verdict:item.verdict,mastery:item.mastery,next:item.next,substantive:item.substantive,coreError:item.coreError,nextStem:item.nextStem};
+  Object.assign(item,fix);
+ }
+ d1(`UPDATE cloud_reviews SET result='${JSON.stringify(result).replaceAll("'","''")}' WHERE session_id='${c.id}'`);
+ console.log(`已写回 ${Object.keys(c.items||{}).length} 题更正：${c.id}`);process.exit(0);
 }
 const mark=process.argv.indexOf('--mark-imported');
 if(mark>0){
