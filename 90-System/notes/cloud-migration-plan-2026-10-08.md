@@ -37,4 +37,11 @@
 ### 第 2 步部分完成（2026-10-08 23:47）
 - 【用户告知】用户在内置浏览器登录 GitHub 后授权代办：新建私有仓库 `provestx/unnc-year1`（无 README／.gitignore／license），添加只限本仓库的部署密钥“Mac”（读写，私钥 `~/.ssh/unnc_year1_deploy` 留在本机，仓库本地配置 `core.sshCommand` 使用它），推送 main 与 6 个标签；GitHub 页面回读显示 Private、目录完整。
 - 仍待：claude.ai/code 连接 GitHub（OAuth 授权须用户本人同意）并实测 Notion／Google 日历连接；Cloudflare 部署令牌填入 GitHub Secrets（凭据须用户本人填写），与第 3 步自动发布一起做。
+### 第 2 步完成（2026-10-09 00:11）
+- 【用户告知】用户明确同意后，在 claude.ai/code 为 Claude GitHub App 授权“仅所选仓库”`provestx/unnc-year1`；仓库列表出现该仓库。
+- 云端只读连接测试（会话 `session_01BSRPUrxuuvHwLXjKykZyV4`，云端会话自行命名为 2026-10-09）：Notion 可查询（作业表未完成 55 条，与本机一致口径待启动检查核对）；Google 主日历可读（owner 权限）；GitHub 仅能访问本仓库；另有 claude-code-remote（会话与定时 Routine）。待核实事项“网页版能否用 Notion 与日历”结论：能。
+- 仍待测：Personal Timetable 课表日历读取；云端 Linux 环境的 Node／npm 与工作台脚本（需 Cloudflare 令牌，随第 3 步）。
+### 下一步：第 3 步
+- 自动发布：在仓库加 GitHub Actions（推送后构建并发布网站），用户在 Cloudflare 建部署令牌、本人粘贴到 GitHub Secrets；工作台脚本改为可在无 Mac 私有数据时运行（Notion 快照改入仓库或发布时查询）。
+- 每日定时启动检查：用 claude-code-remote Routine 在云端运行；AGENTS.md“单一写入者”改为以仓库为准（写前拉取、写后推送）。
 
