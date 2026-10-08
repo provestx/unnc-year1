@@ -1,0 +1,32 @@
+// 拉取云端已批改、尚未写入学习目录的回忆练习，供学习助手按 UNNC-Year1/AGENTS.md 入账。
+//   node scripts/pull-reviews.mjs                         列出待入账轮次，保存到 .sites-runtime/cloud/reviews/
+//   node scripts/pull-reviews.mjs --mark-imported <ID>    写入学习目录和 Notion 后标记，网站显示“已写入记录”
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+const dir='.sites-runtime/cloud/reviews';
+// wrangler 的 --command 不支持参数绑定；拼进 SQL 的只有校验过的 ID 和本机生成的时间。
+function d1(sql){
+ const r=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','d1','execute','DB','--remote','--config','dist/server/wrangler.json','--json','--command',sql],{encoding:'utf8',maxBuffer:64*1024*1024});
+ if(r.status!==0)throw new Error('D1 查询失败：'+(r.stderr||r.stdout).slice(0,500));
+ return JSON.parse(r.stdout)[0].results;
+}
+const mark=process.argv.indexOf('--mark-imported');
+if(mark>0){
+ const id=process.argv[mark+1]||'';if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
+ d1(`UPDATE cloud_reviews SET imported_at='${new Date().toISOString()}' WHERE session_id='${id}' AND status='graded' AND imported_at IS NULL`);
+ console.log('已标记写入记录：'+id);process.exit(0);
+}
+const rows=d1("SELECT s.id,s.created_at,s.updated_at,s.payload,r.graded_at,r.model,r.result FROM cloud_sessions s JOIN cloud_reviews r ON r.session_id=s.id WHERE r.status='graded' AND r.imported_at IS NULL ORDER BY r.graded_at");
+if(!rows.length){console.log('没有待入账的网页批改。');process.exit(0);}
+fs.mkdirSync(dir,{recursive:true});
+const quote=t=>(t||'（空）').split('\n').map(l=>'  > '+l).join('\n');
+for(const row of rows){
+ const session=JSON.parse(row.payload),{items}=JSON.parse(row.result);
+ const body=items.map(i=>i.verdict?[`## ${i.id} · ${i.verdict}`,`- 所用题干：${i.question}`,`- 原始回答：\n${quote(i.answer)}`,`- 缺漏：${i.gaps||'无'}；误解：${i.misconceptions||'无'}`,`- 正确要点：${i.keyPoints.join('；')}`,`- 知识点：${i.knowledgePoint}；实质性错误：${i.substantive?'是':'否'}；核心错误：${i.coreError?'是':'否'}`,`- 题目掌握度：${i.masteryBefore||'未作答'} → ${i.mastery}；连续正确 ${i.streak}；最近复习 ${i.last}；下次复习 ${i.next}`,`- 下次题干（写入 revision 修订行）：${i.nextStem||'（未生成，按规则自行修订）'}`,`- 依据：${i.basis||'—'}${i.uncertain?`；待核实：${i.uncertain}`:''}`].join('\n'):`## ${i.id} · ${i.state==='skipped'?'跳过':'未回答'}\n- 保持原状态和到期日。`).join('\n\n');
+ const md=`# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
+ fs.writeFileSync(path.join(dir,row.id+'.json'),JSON.stringify({id:row.id,label:session.label,createdAt:row.created_at,answeredAt:row.updated_at,gradedAt:row.graded_at,model:row.model,items},null,2));
+ fs.writeFileSync(path.join(dir,row.id+'.md'),md);
+ console.log(md);
+}
+console.log(`共 ${rows.length} 轮待入账，已保存到 ${dir}/。`);

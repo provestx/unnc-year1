@@ -90,3 +90,11 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 .focus-secondary-due{color:#49646a;font-family:ui-monospace,monospace;font-size:12px}
 .focus-secondary-row>a{color:#7d9399;display:inline-flex;align-items:center;margin-left:auto}
 .stale-tag{color:#8a5a00;background:#fdf1d4;border-radius:4px;padding:1px 6px}
+.verdict{font-size:12px;font-weight:600;padding:1px 7px;border-radius:4px}
+.verdict-正确{background:#e3f1ea;color:#2f6b52}
+.verdict-部分正确{background:#fdf1d4;color:#8a5a00}
+.verdict-错误{background:#fbe7e8;color:var(--destructive)}
+.review-detail{margin-top:12px;padding:14px 16px;background:#f7f9f8;border-radius:10px;font-size:14px;line-height:1.75}
+.review-detail p{margin:4px 0;color:var(--foreground)}
+.review-detail ul{list-style:disc;padding-left:22px;margin:4px 0 8px}
+.review-meta{font-size:13px;color:var(--muted-foreground)!important;margin-top:8px!important}
