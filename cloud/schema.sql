@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS workbench_snapshot (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cloud_sessions (id TEXT PRIMARY KEY, owner TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS cloud_sessions_owner ON cloud_sessions(owner, updated_at);
+CREATE TABLE IF NOT EXISTS login_attempts (id TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL);

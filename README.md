@@ -1,0 +1,57 @@
+# UNNC 学习工作台 · 个人版 v0.1
+
+桌面端用工作台阅读资料和练习，手机端继续用 Notion 查看、勾选任务。
+
+## 打开
+
+双击本目录的 `启动工作台.command`。启动后约需数秒，浏览器会打开 http://127.0.0.1:5173/ 。已经运行时直接打开现有页面，不重复启动。
+
+关闭浏览器不会关闭服务。双击 `停止工作台.command` 可以停止通过启动入口开启的服务；再次双击启动入口即可恢复。
+
+## 已有功能
+
+- **今天**：七天内必须与按需事项、逾期事项、到期回忆题和课程入口。
+- **课程与资料**：读取已登记课程和实际文件，按教学周筛选；阅读 Markdown、PDF、图片，其他格式下载后打开。
+- **回忆练习**：每轮最多 6 题，一次一道；保存草稿、继续、不会、跳过、结束和导出原始回答。已保存草稿刷新后可恢复。
+- **同步与状态**：显示 Notion 任务快照时间、原项目对齐时间，以及课后反馈文件记录的同步结果。
+
+## 数据放在哪里
+
+正式学习资料主目录为 `/Users/provest/Desktop/UNNC-Year1`，工作台按需读取。练习草稿单独保存在本应用 `.sites-runtime/personal/practice.sqlite`，备份应用时保留这份数据库。Notion 任务快照在 `.sites-runtime/notion-snapshot.json`。这些个人数据已排除在代码版本管理之外。
+
+任务完成仍以 Notion 的勾选为准。当前工作台不写正式笔记、tracker、错题、任务记录或 Notion；答案导出后交给学习助手，按原项目 `AGENTS.md` 统一批改、写入正式记录并同步。用户完成评估作业的理解、作答和写作。
+
+**当前 Notion 为快照模式。**“刷新本地资料”重新读取学习目录和已保存快照，不获取手机端最新修改。已预留服务端只读 Notion API 接口；配置连接后，才启用“读取最新 Notion 任务”。当前没有自动双向同步或内置 AI 批改。
+
+练习使用原有稳定题目 ID 和 revision 中最近登记的题干；题干按上次回答进一步优化、批改后重排复习日期仍由学习助手处理。
+
+## 开发和后续上线
+
+界面使用 React、Vinext 和现有组件，读取学习目录的接口在 `build/local-workbench.mjs`，前端在 `app/`。本机地址只监听 `127.0.0.1`。本版通过开发服务运行，适合个人试用和迭代。
+
+本机已有 Node.js 与依赖。启动入口优先使用 Codex 提供的 Node.js；也兼容 PATH 中的 Node.js 24 或以上。依赖安装与代码检查使用 `npm`；本机 npm 包装入口位于 `.sites-runtime/bin/`。
+
+```sh
+npm run dev
+npm exec tsc -- --noEmit
+npm run build
+```
+
+`build` 校验和打包前端；本机文件及 SQLite 接口只在本机开发服务中启用。个人云端版本使用下方独立构建入口。邀请同学前，需要独立账号、每人数据隔离，并把 Notion 适配与学习业务分开。
+
+如已有明确授权的 Notion integration，可在本目录创建被忽略的 `.env.local` 并设置 `NOTION_TOKEN`，重启启动入口。令牌只留在服务端；数据库要先向该 integration 授权访问。接口仅查询既有作业表，不创建或改变字段。
+
+
+## 独立云端版本
+
+域名：`https://unncstudy.online`。已接入 Cloudflare 免费 DNS，Spaceship 名称服务器为 `deborah.ns.cloudflare.com` 与 `leo.ns.cloudflare.com`；Cloudflare 已激活域名并完成工作台绑定。
+
+云端入口在 `cloud/worker.ts`，资料由受登录保护的 Cloudflare 静态资源存储提供，D1 保存任务快照和练习草稿。所有资源先经过 Worker 登录校验；未配置登录密钥时关闭访问。云端不依赖电脑在线，但资料更新需要重新导入当前学习目录；Notion 仍为快照模式。
+
+2026-10-08 用户已批准官方 Wrangler 工具授权、57 份课程资料（35.5 MB）及任务／回忆题状态上传到自己的 Cloudflare 账户。D1 数据库为 `unncstudy-personal`；发布 Worker 为 `unncstudy-workbench`，仅绑定个人域名，预览域名关闭。个人密码保存在 `.sites-runtime/cloud/access-password.txt`（仅当前 macOS 用户可读），云端仅保存密码摘要和会话签名密钥。
+
+构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`，然后运行 `node scripts/prepare-cloud.mjs`。发布包、上传清单及种子数据只写入被忽略的 `dist/` 与 `.sites-runtime/cloud/`，不将资料写入公共代码仓库。导入与发布分别使用 `wrangler d1 execute DB --remote --config dist/server/wrangler.json --file .sites-runtime/cloud/seed.sql` 和 `wrangler deploy --config dist/server/wrangler.json`。重新导入会更新资料与任务快照，保留云端练习记录。
+
+Notion 内容继续保留，任务完成仍以 Notion 勾选为准。第一版云端读取已导入快照；网页“刷新工作台”只读取当前云端资料，不会从 Mac 或 Notion 自动导入新内容。云端日期、7 天截止和到期回忆随北京时间计算；官方教学周按已导入校历匹配，超出登记区间显示“未登记”。正式批改和弱项／Notion 同步仍交由学习助手处理。
+
+Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)、[所有资源先经过 Worker](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/)。
