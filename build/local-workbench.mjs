@@ -5,7 +5,8 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const APP = process.cwd();
-const ROOT = path.resolve(process.env.STUDY_ROOT || '/Users/provest/Desktop/UNNC-Year1');
+// 工作台位于学习目录的 90-System/workbench/；STUDY_ROOT 可覆盖。
+const ROOT = path.resolve(process.env.STUDY_ROOT || path.join(APP, '../..'));
 const STATE = path.resolve(process.env.WORKBENCH_STATE || path.join(APP, '.sites-runtime/personal'));
 fs.mkdirSync(STATE, { recursive: true });
 const db = new DatabaseSync(path.join(STATE, 'practice.sqlite'));

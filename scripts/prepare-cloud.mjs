@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {getData} from '../build/local-workbench.mjs';
-const app=process.cwd(),root='/Users/provest/Desktop/UNNC-Year1',state=path.join(app,'.sites-runtime/cloud');
+const app=process.cwd(),root=path.resolve(process.env.STUDY_ROOT||path.join(app,'../..')),state=path.join(app,'.sites-runtime/cloud');
 const types={'.md':'text/plain;charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
 // Reads the study directory into the cloud payload; nothing is written here.
 export function collect(){

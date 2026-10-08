@@ -17,7 +17,7 @@
 
 ## 数据放在哪里
 
-正式学习资料主目录为 `/Users/provest/Desktop/UNNC-Year1`，工作台按需读取。练习草稿单独保存在本应用 `.sites-runtime/personal/practice.sqlite`，备份应用时保留这份数据库。Notion 任务快照在 `.sites-runtime/notion-snapshot.json`。这些个人数据已排除在代码版本管理之外。
+工作台位于学习目录仓库的 `90-System/workbench/`，正式学习资料就是上两级的学习目录（可用环境变量 `STUDY_ROOT` 指定其他位置），工作台按需读取。练习草稿单独保存在本应用 `.sites-runtime/personal/practice.sqlite`，备份应用时保留这份数据库。Notion 任务快照在 `.sites-runtime/notion-snapshot.json`。这些个人数据已排除在代码版本管理之外。
 
 任务完成仍以 Notion 的勾选为准。当前工作台不写正式笔记、tracker、错题、任务记录或 Notion；答案导出后交给学习助手，按原项目 `AGENTS.md` 统一批改、写入正式记录并同步。用户完成评估作业的理解、作答和写作。
 

@@ -15,7 +15,7 @@ if(process.argv.includes('--stop')) {
   fs.unlinkSync(pidFile);process.exit(0);
 }
 if(fs.existsSync(path.join(app,'.env.local')))process.loadEnvFile(path.join(app,'.env.local'));
-async function ready(){try{const r=await fetch(url+'api/local/data',{signal:AbortSignal.timeout(1000)});if(!r.ok)return false;const d=await r.json();return d.project==='/Users/provest/Desktop/UNNC-Year1'&&Array.isArray(d.courses);}catch{return false;}}
+async function ready(){try{const r=await fetch(url+'api/local/data',{signal:AbortSignal.timeout(1000)});if(!r.ok)return false;const d=await r.json();return d.project===path.resolve(process.env.STUDY_ROOT||path.join(app,'../..'))&&Array.isArray(d.courses);}catch{return false;}}
 if(!await ready()) {
   const log=fs.openSync(path.join(state,'server.log'),'a');
   const child=spawn(process.execPath,['scripts/run-framework.mjs','dev','--port','5173','--strictPort'],{cwd:app,env:process.env,detached:true,stdio:['ignore',log,log]});
