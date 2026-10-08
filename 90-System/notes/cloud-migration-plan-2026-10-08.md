@@ -34,4 +34,7 @@
 - 建 GitHub 私有仓库；推送课程资料前由 AI 再次确认。
 - Cloudflare 建仅限部署该 Worker 的 API 令牌，填入 GitHub Secrets。
 - claude.ai/code 连接 GitHub 并选择仓库。
+### 第 2 步部分完成（2026-10-08 23:47）
+- 【用户告知】用户在内置浏览器登录 GitHub 后授权代办：新建私有仓库 `provestx/unnc-year1`（无 README／.gitignore／license），添加只限本仓库的部署密钥“Mac”（读写，私钥 `~/.ssh/unnc_year1_deploy` 留在本机，仓库本地配置 `core.sshCommand` 使用它），推送 main 与 6 个标签；GitHub 页面回读显示 Private、目录完整。
+- 仍待：claude.ai/code 连接 GitHub（OAuth 授权须用户本人同意）并实测 Notion／Google 日历连接；Cloudflare 部署令牌填入 GitHub Secrets（凭据须用户本人填写），与第 3 步自动发布一起做。
 
