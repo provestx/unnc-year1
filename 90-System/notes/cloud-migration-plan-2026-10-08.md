@@ -41,7 +41,7 @@
 - 【用户告知】用户明确同意后，在 claude.ai/code 为 Claude GitHub App 授权“仅所选仓库”`provestx/unnc-year1`；仓库列表出现该仓库。
 - 云端只读连接测试（会话 `session_01BSRPUrxuuvHwLXjKykZyV4`，云端会话自行命名为 2026-10-09）：Notion 可查询（作业表未完成 55 条，与本机一致口径待启动检查核对）；Google 主日历可读（owner 权限）；GitHub 仅能访问本仓库；另有 claude-code-remote（会话与定时 Routine）。待核实事项“网页版能否用 Notion 与日历”结论：能。
 - 仍待测：Personal Timetable 课表日历读取；云端 Linux 环境的 Node／npm 与工作台脚本（需 Cloudflare 令牌，随第 3 步）。
-### 下一步：第 3 步
+### 下一步：第 3 步（【用户告知】定于 2026-10-09，用户说“继续迁移”时开始）
 - 自动发布：在仓库加 GitHub Actions（推送后构建并发布网站），用户在 Cloudflare 建部署令牌、本人粘贴到 GitHub Secrets；工作台脚本改为可在无 Mac 私有数据时运行（Notion 快照改入仓库或发布时查询）。
 - 每日定时启动检查：用 claude-code-remote Routine 在云端运行；AGENTS.md“单一写入者”改为以仓库为准（写前拉取、写后推送）。
 
