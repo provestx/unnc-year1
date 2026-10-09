@@ -27,7 +27,6 @@
 | T-055 | ECON Quiz 9 | 学习 | 2026-12-21 18:00 | 2026-12-14 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea3817892ebecbbbd758e5b | [详情](notes/pending-details.md#T-055) |
 | T-056 | ECON Quiz 10 | 学习 | 2026-12-28 18:00 | 2026-12-21 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea38173b00ede579eab0e5c | [详情](notes/pending-details.md#T-056) |
 | T-057 | ECON Seminar 1 题目准备 | 学习 | 2026-10-13 10:30 | 继续巩固边际定义与不同基准的比较；自行准备 Seminar 1 的 8 题，Lecture 2 后补齐供需题并带去课堂 | https://app.notion.com/p/3f0d47655ea38170bc13fed7d6d6baaa | [详情](notes/pending-details.md#T-057) |
-| T-061 | 【可选】报名ICONIC展览志愿者 | 事务 | 2026-10-11 | 先决定是否参加，再本人选择志愿岗位并通过邮件中的Forms报名 | https://app.notion.com/p/3f2d47655ea3810ab19bf7a6b57b6455 | [详情](notes/pending-details.md#T-061) |
 | T-062 | 【可选】申请CELE LCF学生代表 | 事务 | 2026-10-16 | 先考虑每学期约6小时、参与两学期的承诺，再本人填写招募表 | https://app.notion.com/p/3f2d47655ea3815c8f84fffffd1cd77c | [详情](notes/pending-details.md#T-062) |
 | T-064 | 【可选】参加ICONIC开幕夜 | 事务 | 2026-10-28 18:30 | 有兴趣时于10月28日18:30前往UNNC Library Gallery | https://app.notion.com/p/3f2d47655ea381a29cfcc55d1f6cbc3d | [详情](notes/pending-details.md#T-064) |
 | T-068 | CALC Week1指定32道教材练习 | 学习 | 2026-10-14 09:00 | 自行完成1.1／1.2／1.3／1.5指定题并核对答案；缺图题查电子教材 | https://app.notion.com/p/3f2d47655ea38144b4d4f3b07d1c2e80 | [详情](notes/pending-details.md#T-068) |
@@ -72,3 +71,7 @@
 | T-111 | 【按需】参加Writing Lab词汇学习工作坊 | 活动 | 2026-10-16 13:50 | 10-12至16选择一天13:00前到PB221，无需报名、24席先到先得 | https://app.notion.com/p/3f4d47655ea381b8b081cd09e63070da | [详情](notes/pending-details.md#T-111) |
 | T-112 | 【按需】选择参加10月12至17日升学与就业活动 | 活动 | 2026-10-17 16:30 | 按兴趣从详细日程选择活动，再本人通过对应入口报名 | https://app.notion.com/p/3f4d47655ea38170a702de3c878a3787 | [详情](notes/pending-details.md#T-112) |
 | T-113 | 【按需】报名广发银行宁波参访 | 事务 | 2026-10-19 | 有兴趣时10-19前本人通过Career入口报名，留意出行安排 | https://app.notion.com/p/3f4d47655ea381378366cbe2b48611d5 | [详情](notes/pending-details.md#T-113) |
+| T-115 | CCRT Seminar 1 课前：复习Lecture 1、读手册并浏览Seminar 1活动清单 | 学习 | 2026-10-20 09:00 | 复习L1录音与课件、读手册、下载浏览Moodle上的Seminar 1活动清单；截止【推断】待确认 | https://app.notion.com/p/3f4d47655ea3813ca976debf44376779 | [详情](notes/pending-details.md#T-115) |
+| T-116 | CCRT Reflection task（Seminar 2 分享，占10%） | 学习 | 2026-11-03 09:00 | Seminar 1（10-20）领取要求后准备，Seminar 2分享；截止【推断】待确认 | https://app.notion.com/p/3f4d47655ea3813e9214e8f56bdc6ac4 | [详情](notes/pending-details.md#T-116) |
+| T-117 | CCRT Source critique presentation（Seminar 5） | 学习 | 2026-12-15 09:00 | 选学术来源并准备课上批判性展示；占比【待核实】 | https://app.notion.com/p/3f4d47655ea381329d07c58b57ca6d3c | [详情](notes/pending-details.md#T-117) |
+| T-118 | CCRT 小组论证分析报告提交（占40%） | 学习 | 2026-12-30 15:00 | 小组论证分析报告，每组一人提交；等后续指引 | https://app.notion.com/p/3f4d47655ea381e5ba70ccaca162ff0b | [详情](notes/pending-details.md#T-118) |

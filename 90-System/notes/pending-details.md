@@ -1345,3 +1345,37 @@ Third International Asian Stardom, Celebrity and Fandom Conference于10-23至25�
 导师10-08 19:45回复：当前先使用适合自己的笔记方式，下周比较并改进；不同来源的笔记集中放同一笔记本或文件夹。用户19:58邮件承诺总结后发班级微信群。【用户告知】已转发至班级微信群（确认时间2026-10-09 17:04）；Notion已完成勾选回读通过。
 
 下一步：无。邮件来源与报名入口：`90-System/notes/outlook-review-2026-10-09.md`。Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea3817480bedb5b2e13c4c3；创建后已回读ID、日期和条件。
+
+## T-115
+
+### CCRT Seminar 1 课前：复习Lecture 1、读手册并浏览Seminar 1活动清单
+
+日期性质：个人计划【推断】——Lecture 1未给截止，按课表Seminar 1（CELEN121/S1/06，2026-10-20 09:00–10:30，YANG Fujia Building-102+）开始前推测，待用户确认。
+
+来源：Lecture 1结尾要求复习本讲（录音与课件）、读手册了解全貌、下载并浏览已上传Moodle的Seminar 1学习／反思活动清单；转录见 `10-Semester-1/CCRT/Week03/week03-transcript-01-lecture1-introduction.md`。
+
+Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea3813ca976debf44376779；创建后已回读。日历事件 `b3a1bgimal5illiimpgvhkfgps`（2026-10-20 09:00前15分钟至截止，提醒1440／120分钟）。课程关联待S-010建CCRT课程页后补。
+
+## T-116
+
+### CCRT Reflection task（Seminar 2 分享，占10%）
+
+日期性质：个人计划【推断】——Lecture 1说明Seminar 1布置reflection task、Seminar 2与同学分享讨论，占10%；按课表Seminar 2（2026-11-03 09:00）开始前推测，Seminar 1公布要求后核对。来源：`10-Semester-1/CCRT/Week03/week03-transcript-01-lecture1-introduction.md` 考核介绍段。
+
+Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea3813e9214e8f56bdc6ac4；创建后已回读。日历事件 `m3ekdjim04gk3uptqq8lvtu9rk`（2026-11-03 09:00前15分钟至截止，提醒1440／120分钟）。课程关联待S-010建CCRT课程页后补。
+
+## T-117
+
+### CCRT Source critique presentation（Seminar 5）
+
+日期性质：活动时点——Lecture 1说明在Seminar 5课上评估；课表Seminar 5为2026-12-15 09:00–10:30，YANG Fujia Building-102+。要求：选取讨论某论证所用的学术来源，课上批判性展示其如何帮助理解所分析论证。占比转录未说明【待核实】（Quiz 25%、反思10%、报告40%，余额【推断】25%）。来源：`10-Semester-1/CCRT/Week03/week03-transcript-01-lecture1-introduction.md`。
+
+Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381329d07c58b57ca6d3c；创建后已回读。日历事件 `pgtdust61hh2dtt0qpaopupbjs`（2026-12-15 09:00前15分钟至截止，提醒1440／120分钟）。课程关联待S-010建CCRT课程页后补。
+
+## T-118
+
+### CCRT 小组论证分析报告提交（占40%）
+
+日期性质：官方截止——Lecture 1口头说明12月30日15:00，每组一人提交论证分析报告，占40%；转录有识别错误，以手册／Moodle为准。来源：`10-Semester-1/CCRT/Week03/week03-transcript-01-lecture1-introduction.md`。
+
+Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70ccaca162ff0b；创建后已回读。日历事件 `5h34hrfcr2ajtthf3282mrg11s`（2026-12-30 15:00前15分钟至截止，提醒1440／120分钟）。课程关联待S-010建CCRT课程页后补。
