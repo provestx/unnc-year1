@@ -23,3 +23,4 @@
 | S-028 | 工作台待办日程模块：AI 输入栏输入要点，自动整理成任务／日程显示在页面 | 系统（想法） | 无 | 待集中优化：先确认网站能否作为任务录入入口（现规则：工作台不是正式记录来源，任务以 Notion 作业表为准） | [详情](notes/pending-details.md#S-028) |
 | S-029 | 工作台回忆练习双入口：掌握检测／精细小问追问 | 系统（待确认发布） | 无 | Gemini 交回后按用户要求由 Codex 修复；14 组回归、类型检查、云端构建与手机／桌面实测通过，待确认预览后合并 | [详情](notes/pending-details.md#S-029) · [交接](notes/gemini-handoff-recall-modes-2026-10-09.md) |
 | S-030 | 预览账号与仅 admin 网页答题结果可上云 | 系统（待用户配置） | 无 | v0.3.9 已发布（main f969c4f，Actions 成功）；用户在 Cloudflare 为 unncstudy-workbench 添加 Secret `PREVIEW_PASSWORD_HASH`（预览密码的 SHA-256）后 preview 才能登录；之后在能访问 unncstudy.online 的环境做线上 preview／admin 实测 | [详情](notes/pending-details.md#S-030) · [交接](notes/gemini-addendum-preview-account-2026-10-09.md) |
+| S-031 | 贡献者系统：首个提交某份课件的人在该课件主页署名，并获赠 3 天体验卡 | 系统（想法） | 无 | 待集中优化：依赖 S-027 B 版（个人账号、课件上传）和付费层；采纳前需用户明确放宽 AGENTS.md 工具与资料分工第 10 条（只放开课件上传），并定“首个”判定、审核、署名、体验卡规则 | [详情](notes/pending-details.md#S-031) |
