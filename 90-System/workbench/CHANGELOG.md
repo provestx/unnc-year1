@@ -1,5 +1,11 @@
 # 上线日志
 
+## v0.3.10 · 2026-10-10（北京时间）
+- 改动：按用户要求开放 preview 的模型批改（不设次数上限）。preview 结束一轮后可点“模型批改（结果仅本页）”，新接口 `POST /api/local/preview/grade` 只接受 preview 会话：题目、题干和小问按服务端快照校验（客户端题干无效），回答只为这一次批改发给模型，结果直接返回页面；不写 D1、不入账、不改变掌握度、复习日期或任何记录，刷新即清空。结果页标注“预览参考，未计入记录”，并显示“若计入”的掌握度和复习日期；不出现“立即入账”。批改逻辑与 admin 共用 `gradeItems`，admin 正式批改流程不变。其他写请求仍由共同守卫在读请求体前 403。
+- 规则：AGENTS.md 工具与资料分工第 10 条同步修改（改前快照 `AGENTS-2026-10-10-4.md`）。
+- 检查：`npm run test:preview` 9 组（新增：本页批改只返回结果、零写库、admin 状态不变、伪造题干被服务端题干替换、未作答不调模型、未知题目拒绝、admin 调用 404、未配置密钥 503）、`npm run test:recall` 14 组、TypeScript 与 Cloudflare 构建通过；本机 Worker（真实快照、本机 D1、本机假模型服务）浏览器验收 44 项通过。
+- 注意：preview 密码易猜，任何登录 preview 的人都会消耗批改模型额度。
+
 ## v0.3.9 · 2026-10-10（北京时间）
 - 改动：新增预览账号（用户名 `preview`）与“仅 admin 答题结果可上云”（S-030）。
   1. 身份：签名会话区分 `admin`／`preview`，改字符串、伪造或过期 Cookie 一律拒绝；S-030 前签发的 `personal` 会话仍按 admin 识别。preview 密码只从 Cloudflare Secret `PREVIEW_PASSWORD_HASH` 校验，未配置时 preview 无法登录、admin 不受影响；错误统一提示，限流照旧。

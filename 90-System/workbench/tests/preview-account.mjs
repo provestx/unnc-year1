@@ -21,9 +21,9 @@ const snapshotData={today:'2026-10-09',importedAt:'2026-10-08T00:00:00Z',courses
  tasks:[{id:'T-001',title:'synthetic task',type:'作业',due:'2026-10-12 23:59',next:'',notion,course:'CALC',optional:false,completed:false,verified:true,overdue:false,withinWeek:true,changed:false}],
  sessions:[],feedback:[{course:'CALC',path:'90-System/Notion-Inbox/CALC-W03.md',status:'synced',updatedAt:null}],sync:{notionReadAt:null,notionComplete:true,notionTotal:1,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0},
  fileAssets:Object.fromEntries(files.map(p=>[p,{url:'/__private/'+p,type:p.endsWith('.pdf')?'application/pdf':'text/markdown;charset=utf-8'}]))};
-let calls=0,assetReads=[];
+let calls=0,assetReads=[],modelInputs=[];
 const originalFetch=globalThis.fetch;
-globalThis.fetch=async()=>{calls++;return Response.json({choices:[{finish_reason:'stop',message:{content:'{}'}}]});};
+globalThis.fetch=async(url,options)=>{calls++;modelInputs.push(String(options?.body||''));return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({verdict:'正确',core_error:false,substantive:false,gaps:'',misconceptions:'',key_points:['synthetic key'],knowledge_point:'synthetic',basis:'synthetic',uncertain:'',next_stem:'换个问法解释 A。'})}}]});};
 const baseEnv={DB:db,SESSION_SECRET:'synthetic-test-only',LOGIN_PASSWORD_HASH:await digest('synthetic-admin'),PREVIEW_PASSWORD_HASH:await digest('synthetic-preview'),GRADER_API_KEY:'synthetic-test-only',GRADER_BASE_URL:'https://model.invalid',IMPORT_ROUTINE_TOKEN:'sk-ant-oat01-synthetic',ROUTINE_FIRE:{idFromName:()=>{calls++;throw new Error('routine must not be called');},get:()=>{calls++;throw new Error('routine must not be called');}},ASSETS:{fetch:async r=>{assetReads.push(new URL(r.url).pathname);return new Response('synthetic file');}}};
 const cookieFor=async(role,env=baseEnv)=>'__Host-workbench='+await sessionToken(env.SESSION_SECRET,role);
 async function call(route,{cookie,method,body,env=baseEnv,headers={}}={}){
@@ -38,7 +38,7 @@ const login=(username,password,env=baseEnv,ip='198.51.100.1')=>call('/auth/login
 const counts=()=>Object.fromEntries(['cloud_sessions','cloud_reviews','task_checks','cloud_sync','recall_followups'].map(t=>[t,sql.prepare(`SELECT count(*) n FROM ${t}`).get().n]));
 const SECRET_ANSWER='SYNTHETIC-ADMIN-ANSWER-TEXT',SECRET_GAP='SYNTHETIC-ADMIN-GAP-TEXT';
 beforeEach(()=>{
- calls=0;assetReads=[];
+ calls=0;assetReads=[];modelInputs=[];
  sql.exec('DELETE FROM cloud_sessions;DELETE FROM cloud_reviews;DELETE FROM task_checks;DELETE FROM cloud_sync;DELETE FROM recall_followups;DELETE FROM login_attempts;');
  sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run('personal',JSON.stringify(snapshotData));
  // 历史 admin（owner=personal）的一轮已批改练习与一条待同步勾选。
@@ -128,4 +128,22 @@ test('admin 回归：新练习归属 admin，旧 personal 练习保留归属，�
 test('退出登录清除 Cookie；preview 也能正常退出',async()=>{
  const r=await call('/auth/logout',{cookie:await cookieFor('preview'),body:''});
  assert.equal(r.status,303);assert.match(r.headers.get('Set-Cookie'),/__Host-workbench=; .*Max-Age=0/);
+});
+
+test('preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准',async()=>{
+ const preview=await cookieFor('preview'),before=counts();
+ const r=await call('/api/local/preview/grade',{cookie:preview,body:{mode:'mastery',items:[{id:qid,course:'CALC',week:'Week03',question:'FORGED STEM',answer:'preview answer',state:'answered'}],index:1}});
+ assert.equal(r.status,200,r.text);assert.equal(r.body.status,'graded');assert.equal(r.body.items[0].verdict,'正确');assert.equal(r.body.items[0].question,'解释 A。');
+ assert.equal(calls,1);assert.ok(modelInputs[0].includes('preview answer')&&!modelInputs[0].includes('FORGED STEM'));
+ assert.deepEqual(counts(),before);
+ const d=await call('/api/local/data',{cookie:preview});assert.equal(d.body.questions[0].mastery,'模糊');assert.equal(d.body.questions[0].next,'2026-10-12');
+ // 未作答不调用模型；未知题目拒绝且不调用模型
+ calls=0;assert.equal((await call('/api/local/preview/grade',{cookie:preview,body:{mode:'mastery',items:[{id:qid,answer:'',state:'skipped'}]}})).status,200);assert.equal(calls,0);
+ assert.equal((await call('/api/local/preview/grade',{cookie:preview,body:{mode:'mastery',items:[{id:'CALC-W99-RQ01',answer:'x',state:'answered'}]}})).status,400);assert.equal(calls,0);
+ // 未登录 401；admin 不走此接口（404），也不写入
+ assert.equal((await call('/api/local/preview/grade',{body:{}})).status,401);
+ assert.equal((await call('/api/local/preview/grade',{cookie:await cookieFor('admin'),body:{mode:'mastery',items:[{id:qid,answer:'x',state:'answered'}]}})).status,404);
+ assert.deepEqual(counts(),before);
+ // 未配置模型密钥时明确提示
+ assert.equal((await call('/api/local/preview/grade',{cookie:preview,env:{...baseEnv,GRADER_API_KEY:undefined},body:{mode:'mastery',items:[{id:qid,answer:'x',state:'answered'}]}})).status,503);
 });
