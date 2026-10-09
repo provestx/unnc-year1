@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T07:34:26.009Z",
-  "source": "Notion 作业表照片任务对齐（Codex 2026-10-09-2）",
+  "readAt": "2026-10-09T08:58:21.917276+00:00",
+  "source": "Notion作业表 Outlook整理及启动对齐（Codex 2026-10-09-2）",
   "complete": true,
   "tasks": [
     {
@@ -110,7 +110,7 @@
     {
       "url": "https://app.notion.com/3efd47655ea381c4b9b7eae440fdc0cf",
       "title": "【可选】参加时间管理工作坊",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-09 05:50:00Z",
       "requirement": "按需",
       "type": "活动"
@@ -626,6 +626,102 @@
       "due": null,
       "requirement": "按需",
       "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381898c08f8759f315b8c",
+      "title": "图书馆Project Room 04预约签到",
+      "completed": "__NO__",
+      "due": "2026-10-09 13:15:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381ccaedaf10cc76d83a2",
+      "title": "【按需】参加Ingenuity Lab Open Fair",
+      "completed": "__NO__",
+      "due": "2026-10-14 06:00:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381f986e8daf608348624",
+      "title": "【按需】参加IS研究讲座",
+      "completed": "__NO__",
+      "due": "2026-10-14 08:00:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea38112b1fcda6ad0610782",
+      "title": "【按需】反馈APTIS英语测试参加意向",
+      "completed": "__NO__",
+      "due": "2026-10-12 05:30:00Z",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381378366cbe2b48611d5",
+      "title": "【按需】报名广发银行宁波参访",
+      "completed": "__NO__",
+      "due": "2026-10-19",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea38146b10eea0ebfab3205",
+      "title": "参加青协LIGHT寻春组部三面",
+      "completed": "__NO__",
+      "due": "2026-10-10 07:00:00Z",
+      "requirement": "必须",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381538237f78742a6091e",
+      "title": "【按需】参加FHSS院长首讲",
+      "completed": "__NO__",
+      "due": "2026-10-18 07:00:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea38170a702de3c878a3787",
+      "title": "【按需】选择参加10月12至17日升学与就业活动",
+      "completed": "__NO__",
+      "due": "2026-10-17 08:30:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3817480bedb5b2e13c4c3",
+      "title": "核对并转达导师笔记建议至班级群",
+      "completed": "__NO__",
+      "due": "2026-10-13 06:00:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3818d8a61fde4035611c9",
+      "title": "【按需】报名亚洲明星与粉丝研究会议志愿者",
+      "completed": "__NO__",
+      "due": "2026-10-14 04:00:00Z",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3819687b2e1e35941a69d",
+      "title": "【按需】参加Agentic AI娱乐产业分享",
+      "completed": "__NO__",
+      "due": "2026-10-14 08:00:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381b8b081cd09e63070da",
+      "title": "【按需】参加Writing Lab词汇学习工作坊",
+      "completed": "__NO__",
+      "due": "2026-10-16 05:50:00Z",
+      "requirement": "按需",
+      "type": "活动"
     }
   ]
 }
