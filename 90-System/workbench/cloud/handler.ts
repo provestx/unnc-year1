@@ -1,5 +1,7 @@
-import type {Data,Review,Session} from '../lib/workbench-types';
-import {chinaDate,gradeItem,graderModel,unchanged,type GraderEnv} from './grader';
+import type {Data,Review,ReviewItem,Session,Verdict,Item} from '../lib/workbench-types';
+import {chinaDate,gradeItem,graderModel,unchanged,schedule,type GraderEnv} from './grader';
+import {splitNumberedSubquestions,canonicalSession,effectiveSubquestions} from '../lib/recall.mjs';
+import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
 export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // “云端同步”定时任务（claude.ai/code/routines）：网页批改入账 + Notion／日历对齐；令牌为 Cloudflare Secret IMPORT_ROUTINE_TOKEN，由用户本人在定时任务页面生成并填写。
@@ -20,25 +22,156 @@ type TaskCheckRow={page_id:string;checked_at:string;synced_at:string|null};
 async function taskCheckRows(env:CloudEnv){try{return (await env.DB.prepare('SELECT page_id,checked_at,synced_at FROM task_checks').all<TaskCheckRow>()).results;}catch{return [];}}
 async function reviewRows(env:CloudEnv){try{return (await env.DB.prepare('SELECT * FROM cloud_reviews').all<ReviewRow>()).results;}catch{return [];}}
 // 快照导入后才批改的轮次尚未写回学习目录，先把新掌握度、复习日期和下次题干叠加到快照上。
-function applyReviews(data:Snapshot,rows:ReviewRow[]){const byId=new Map(data.questions.map(q=>[q.id,q]));for(const r of rows.filter(r=>r.status==='graded'&&r.result&&r.graded_at&&(!data.importedAt||r.graded_at>data.importedAt)).sort((a,b)=>a.graded_at!.localeCompare(b.graded_at!)))for(const i of reviewFromRow(r).items){const q=i.verdict?byId.get(i.id):undefined;if(q){q.mastery=i.mastery;q.streak=i.streak;q.last=i.last;q.next=i.next;if(i.nextStem)q.question=i.nextStem;}}data.courses.forEach(c=>c.mastery=Object.fromEntries(['未作答','未掌握','模糊','掌握'].map(m=>[m,data.questions.filter(q=>q.course===c.id&&q.active&&q.mastery===m).length])));}
+function applyReviews(data:Snapshot,rows:ReviewRow[]){
+ const byId=new Map(data.questions.map(q=>[q.id,q]));
+ for(const r of rows.filter(r=>r.status==='graded'&&r.result&&r.graded_at&&(!data.importedAt||r.graded_at>data.importedAt)).sort((a,b)=>a.graded_at!.localeCompare(b.graded_at!))) {
+  for(const i of reviewFromRow(r).items){
+   const q=i.verdict?byId.get(i.id):undefined;
+   if(q){
+    q.mastery=i.mastery;
+    q.streak=i.streak;
+    q.last=i.last;
+    q.next=i.next;
+    if(i.nextStem) {
+      q.question=i.nextStem;
+      q.revisedQuestion=i.nextStem;
+    }
+    q.drillEvidence={verdict:i.verdict!,gaps:i.gaps,misconceptions:i.misconceptions,basis:i.basis};
+    q.revisionBasis=i.correctionNote||i.basis||'';
+    q.drillQuestions=effectiveSubquestions(i);
+    q.drillReason=q.drillQuestions?.length?'':i.verdict==='正确'?'最近一次已答对':'需要生成精细小问';
+   }
+  }
+ }
+ data.courses.forEach(c=>c.mastery=Object.fromEntries(['未作答','未掌握','模糊','掌握'].map(m=>[m,data.questions.filter(q=>q.course===c.id&&q.active&&q.mastery===m).length])));
+}
 async function snapshot(env:CloudEnv):Promise<Snapshot>{const row=await env.DB.prepare('SELECT payload FROM workbench_snapshot WHERE id=?').bind('personal').first<{payload:string}>();if(!row)throw new Error('云端资料尚未导入');return JSON.parse(row.payload);}
-async function cloudData(env:CloudEnv){const data=await snapshot(env),now=new Date();const date=(d:Date)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);const today=date(now),end=date(new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000));data.today=today;data.end=end;data.week=data.weekRanges?.find(w=>w.start<=today&&w.end>=today)?.week||'未登记';data.readAt=now.toISOString();data.storageMode='cloud';data.project='云端资料库';const reviews=await reviewRows(env),reviewMap=new Map(reviews.map(r=>[r.session_id,reviewFromRow(r)]));applyReviews(data,reviews);data.questions.forEach(q=>q.due=q.active&&q.next<=today);data.courses.forEach(c=>c.due=data.questions.filter(q=>q.course===c.id&&q.due).length);const checks=await taskCheckRows(env),checkMap=new Map(checks.map(c=>[c.page_id,c]));data.tasks.forEach(t=>{const pid=pageId(t.notion);const c=checkMap.get(pid);if(!t.completed&&c){t.webChecked=true;t.webCheckedAt=c.checked_at;t.webSyncedAt=c.synced_at;}t.overdue=!t.completed&&!!t.due&&(t.due.length===10?t.due<today:Date.parse(t.due.replace(' ','T')+':00+08:00')<now.getTime());t.withinWeek=!t.completed&&!!t.due&&t.due.slice(0,10)>=today&&t.due.slice(0,10)<=end;});const rows=await env.DB.prepare('SELECT id,created_at,updated_at,status,payload FROM cloud_sessions WHERE owner=? ORDER BY updated_at DESC LIMIT 100').bind('personal').all<{id:string;created_at:string;updated_at:string;status:string;payload:string}>();data.sessions=rows.results.map(row=>({...JSON.parse(row.payload),id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review:reviewMap.get(row.id)||null}));data.sync.liveConfigured=false;data.cloudSync=await cloudSync(env);const {fileAssets,weekRanges,...publicData}=data;return publicData;}
+async function cloudData(env:CloudEnv){
+  const data=await snapshot(env),now=new Date();
+  const date=(d:Date)=>{try{const s=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;}catch{}return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);};
+  const today=date(now),end=date(new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000));
+  data.today=today;data.end=end;data.week=data.weekRanges?.find(w=>w.start<=today&&w.end>=today)?.week||'未登记';data.readAt=now.toISOString();data.storageMode='cloud';data.project='云端资料库';
+  const reviews=await reviewRows(env),reviewMap=new Map(reviews.map(r=>[r.session_id,reviewFromRow(r)]));
+  applyReviews(data,reviews);
+  await loadFollowups(env,data.questions);
+  data.questions.forEach(q=>q.due=q.active&&q.next<=today);
+  data.courses.forEach(c=>c.due=data.questions.filter(q=>q.course===c.id&&q.due).length);
+  const checks=await taskCheckRows(env),checkMap=new Map(checks.map(c=>[c.page_id,c]));
+  data.tasks.forEach(t=>{const pid=pageId(t.notion);const c=checkMap.get(pid);if(!t.completed&&c){t.webChecked=true;t.webCheckedAt=c.checked_at;t.webSyncedAt=c.synced_at;}t.overdue=!t.completed&&!!t.due&&(t.due.length===10?t.due<today:Date.parse(t.due.replace(' ','T')+':00+08:00')<now.getTime());t.withinWeek=!t.completed&&!!t.due&&t.due.slice(0,10)>=today&&t.due.slice(0,10)<=end;});
+  const rows=await env.DB.prepare('SELECT id,created_at,updated_at,status,payload FROM cloud_sessions WHERE owner=? ORDER BY updated_at DESC LIMIT 100').bind('personal').all<{id:string;created_at:string;updated_at:string;status:string;payload:string}>();
+  data.sessions=rows.results.map(row=>({...JSON.parse(row.payload),id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review:reviewMap.get(row.id)||null}));
+  data.sync.liveConfigured=false;data.cloudSync=await cloudSync(env);
+  const {fileAssets,weekRanges,...publicData}=data;
+  return publicData;
+}
 async function requestBody(request:Request){if(Number(request.headers.get('Content-Length'))>160000)throw new Error('回答过长');const reader=request.body?.getReader();if(!reader)throw new Error('缺少回答');let count=0;const chunks:Uint8Array[]=[];while(true){const {value,done}=await reader.read();if(done)break;count+=value.byteLength;if(count>160000){await reader.cancel();throw new Error('回答过长');}chunks.push(value);}const bytes=new Uint8Array(count);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length;}return JSON.parse(new TextDecoder().decode(bytes));}
-async function saveSession(request:Request,env:CloudEnv){const input=await requestBody(request),snap=await snapshot(env);applyReviews(snap,await reviewRows(env));const known=new Map(snap.questions.filter(q=>q.active).map(q=>[q.id,q]));if(!Array.isArray(input.items)||input.items.length<1||input.items.length>40)throw new Error('练习题目无效');const seen=new Set();const items=input.items.map((item:Session['items'][number])=>{const q=known.get(item.id);if(!q||seen.has(q.id))throw new Error('题目不存在或重复');seen.add(q.id);if(typeof item.answer!=='string'||item.answer.length>10000||!['pending','answered','skipped'].includes(item.state)||(item.state==='answered'&&!item.answer.trim()))throw new Error('回答格式无效');return {...item,question:q.question,course:q.course,week:q.week};});const id=input.id||crypto.randomUUID();if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');const old=await env.DB.prepare('SELECT * FROM cloud_sessions WHERE id=? AND owner=?').bind(id,'personal').first<{created_at:string;status:string;payload:string}>();if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');if(old){const previous=JSON.parse(old.payload);if(previous.items.length!==items.length||previous.items.some((item:Session['items'][number],i:number)=>item.id!==items[i].id))throw new Error('已保存练习的题目不能替换');items.forEach((item:Session['items'][number],i:number)=>item.question=previous.items[i].question);}const payload={workspace:'personal',items,index:Math.max(0,Math.min(Number(input.index)||0,items.length)),label:typeof input.label==='string'?input.label.slice(0,100):'回忆练习'},time=new Date().toISOString(),status=input.finish?'awaiting-review':'draft';const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\'').bind(id,'personal',old?.created_at||time,time,status,JSON.stringify(payload)).run();if(!result.meta.changes)throw new Error('练习已结束或无法保存，请刷新');return json({...payload,id,status,createdAt:old?.created_at||time,updatedAt:time});}
+
+async function saveSession(request:Request,env:CloudEnv){
+ const input=await requestBody(request),snap=await snapshot(env);
+ applyReviews(snap,await reviewRows(env));
+ await loadFollowups(env,snap.questions);
+ const id=input.id||crypto.randomUUID();
+ if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
+ const old=await env.DB.prepare('SELECT * FROM cloud_sessions WHERE id=? AND owner=?').bind(id,'personal').first<{created_at:string;updated_at:string;status:string;payload:string}>();
+ if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');
+ if(old&&input.updatedAt!==old.updated_at)throw new Error('草稿已在其他页面更新，请重新打开');
+ const payload=canonicalSession(input,snap.questions,old?JSON.parse(old.payload):null);
+ const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString(),status=input.finish?'awaiting-review':'draft';
+ const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?').bind(id,'personal',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
+ if(!result.meta.changes)throw new Error('练习已结束或无法保存，请刷新');
+ return json({...payload,id,status,createdAt:old?.created_at||time,updatedAt:time});
+}
+
 async function gradeSession(request:Request,env:CloudEnv){
  const {id}=await requestBody(request);if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
  const row=await env.DB.prepare('SELECT status,payload FROM cloud_sessions WHERE id=? AND owner=?').bind(id,'personal').first<{status:string;payload:string}>();
  if(!row)return json({error:'练习不存在'},404);if(row.status!=='awaiting-review')return json({error:'请先结束本轮再批改'},400);
  const existing=await env.DB.prepare('SELECT * FROM cloud_reviews WHERE session_id=?').bind(id).first<ReviewRow>();
  if(existing?.status==='graded')return json(reviewFromRow(existing));
- if(!env.GRADER_API_KEY)return json({error:'云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY'},503);
+ const sess=JSON.parse(row.payload) as Session;
+ if(sess.items.some(i=>i.state==='answered')&&!env.GRADER_API_KEY)return json({error:'云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY'},503);
  // 同一轮只允许一个批改进行；超过 5 分钟未完成视为中断，可重新开始。
  const startedAt=new Date().toISOString(),claim=await env.DB.prepare("INSERT INTO cloud_reviews(session_id,status,started_at) VALUES(?,'grading',?) ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)").bind(id,startedAt,new Date(Date.now()-300000).toISOString()).run();
  if(!claim.meta.changes)return json(existing?reviewFromRow(existing):{status:'grading'},202);
  try{
   const data=await snapshot(env);applyReviews(data,await reviewRows(env));const today=chinaDate(new Date()),questions=new Map(data.questions.map(q=>[q.id,q])),origin=new URL(request.url).origin,revisions=new Map<string,Promise<string>>();
   const revision=(course:string,week:string)=>{const key=course+'/'+week;if(!revisions.has(key))revisions.set(key,(async()=>{const dir=data.courses.find(c=>c.id===course)?.dir,asset=dir?data.fileAssets[`${dir}/${week}/revision.md`]:undefined;if(!asset)throw new Error(`缺少 ${course} ${week} 的 revision.md，无法批改`);const r=await env.ASSETS.fetch(new Request(new URL(asset.url,origin)));if(!r.ok)throw new Error('revision.md 读取失败');return r.text();})());return revisions.get(key)!;};
-  const items=await Promise.all((JSON.parse(row.payload) as Session).items.map(async item=>{const prev=questions.get(item.id);if(item.state!=='answered')return unchanged(item,prev);return gradeItem(env,item,prev,data.courses.find(c=>c.id===item.course)?.name||'',await revision(item.course,item.week),today);}));
+
+  let items:ReviewItem[]=[];
+
+  if(sess.mode==='drill'){
+    // 精细追问：同一原题的多个小问归并为一条正式题级结果
+    const uniqueIds = [...new Set(sess.items.map(i=>i.id))];
+    items = await Promise.all(uniqueIds.map(async qid=>{
+      const subItems = sess.items.filter(i=>i.id===qid);
+      const first = subItems[0];
+      const prev = questions.get(qid);
+      const allSkipped = subItems.every(s=>s.state!=='answered');
+      const hasSkippedOrPending = subItems.some(s=>s.state!=='answered');
+
+      if(allSkipped){
+        const un = unchanged(first, prev);
+        un.question = subItems.map(s=>`小问 ${s.subIndex||1}：${s.question}`).join('\n');
+        un.answer = subItems.map(s=>`小问 ${s.subIndex}（${s.question}）[${s.state}]：\n${s.answer}`).join('\n\n');
+        un.drillCompleted=false;un.originalQuestion=first.originalQuestion;
+        un.subItems = subItems.map(s=>({subIndex:s.subIndex||1,subTotal:s.subTotal||subItems.length,question:s.question,answer:s.answer,state:s.state}));
+        return un;
+      }
+
+      const consolidatedStem = subItems.map(s=>`小问 ${s.subIndex||1}：${s.question}`).join('\n');
+      const consolidatedAns = subItems.map(s=>`小问 ${s.subIndex||1}（${s.question}）[${s.state==='answered'?'已回答':'跳过/未答'}]：\n${s.answer||'（未作答/跳过）'}`).join('\n\n');
+      const consolidatedItem:Item = {
+        id: qid,
+        question: consolidatedStem,
+        course: first.course,
+        week: first.week,
+        answer: consolidatedAns,
+        state: 'answered'
+      };
+
+      const graded = await gradeItem(env, consolidatedItem, prev, data.courses.find(c=>c.id===first.course)?.name||'', await revision(first.course, first.week), today, true);
+
+      if(subItems.every(s=>s.state==='answered'&&s.answer.trim()==='不会')){
+        Object.assign(graded,{verdict:'错误',coreError:true,substantive:true},schedule(prev,'错误',true,today));
+        graded.nextQuestions=subItems.map(s=>s.question);graded.nextStem=subItems.map((s,i)=>`${i+1}. ${s.question}`).join(' ');graded.nextQuestionsSource=graded.nextStem;
+      }
+      // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就判整题全部掌握或增加连续正确
+      if(hasSkippedOrPending){
+        if(graded.verdict==='正确'){
+          graded.verdict='部分正确';
+          graded.coreError=false;
+          const sched = schedule(prev, '部分正确', false, today);
+          graded.mastery = sched.mastery;
+          graded.streak = 0;
+          graded.next = sched.next;
+          graded.coreError=false;graded.substantive=false;
+          graded.nextQuestions=[];graded.nextQuestionsSource=undefined;
+          graded.nextStem=subItems.filter(s=>s.state!=='answered').map((s,i)=>`${i+1}. ${s.question}`).join(' ');
+        }
+        const skippedItems = subItems.filter(s=>s.state!=='answered');
+        const note = `未完成小问：${skippedItems.map(s=>`小问 ${s.subIndex}（${s.question}）${s.state==='skipped'?'跳过':'未作答'}`).join('、')}`;
+        graded.gaps = graded.gaps ? `${note}；${graded.gaps}` : note;
+        graded.uncertain = graded.uncertain ? `${graded.uncertain}；未完成全部小问` : '未完成全部小问，保留待补状态';
+      }
+
+      if(hasSkippedOrPending){
+        const pending=subItems.filter(s=>s.state!=='answered').map(s=>s.question);
+        const merged=[...new Set([...effectiveSubquestions(graded),...pending])].slice(0,10);
+        graded.nextQuestions=merged;graded.nextStem=merged.map((q,i)=>`${i+1}. ${q}`).join(' ');graded.nextQuestionsSource=graded.nextStem;
+      }
+      graded.subItems = subItems.map(s=>({subIndex:s.subIndex||1,subTotal:s.subTotal||subItems.length,question:s.question,answer:s.answer,state:s.state}));
+      graded.originalQuestion=first.originalQuestion;
+      graded.drillCompleted = !hasSkippedOrPending;
+      return graded;
+    }));
+  }else{
+    items=await Promise.all(sess.items.map(async item=>{
+      const prev=questions.get(item.id);
+      if(item.state!=='answered')return unchanged(item,prev);
+      return gradeItem(env,item,prev,data.courses.find(c=>c.id===item.course)?.name||'',await revision(item.course,item.week),today);
+    }));
+  }
+
   const gradedAt=new Date().toISOString();
   await env.DB.prepare("UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=?").bind(gradedAt,graderModel(env),JSON.stringify({items}),id).run();
   return json({status:'graded',startedAt,gradedAt,importedAt:null,model:graderModel(env),error:null,items} satisfies Review);
@@ -84,6 +217,69 @@ async function checkTask(request:Request,env:CloudEnv){
  if(row)await env.DB.prepare('DELETE FROM task_checks WHERE page_id=? AND synced_at IS NULL').bind(pid).run();
  return json({ok:true});
 }
-export async function cloudRequest(request:Request,env:CloudEnv):Promise<Response|null>{const url=new URL(request.url);if(!env.LOGIN_PASSWORD_HASH||!env.SESSION_SECRET)return json({error:'云端登录尚未配置'},503);if(request.method==='POST'){const origin=request.headers.get('Origin');if(origin&&origin!==url.origin)return json({error:'来源不允许'},403);}if(url.pathname==='/auth/login'&&request.method==='GET')return loginPage();if(url.pathname==='/auth/login'&&request.method==='POST'){if(Number(request.headers.get('Content-Length'))>4096)return json({error:'输入过长'},400);const id=await digest((request.headers.get('CF-Connecting-IP')||'local')+env.SESSION_SECRET),now=Date.now(),row=await env.DB.prepare('SELECT window_start,attempts FROM login_attempts WHERE id=?').bind(id).first<{window_start:number;attempts:number}>();if(row&&now-row.window_start<900000&&row.attempts>=5)return json({error:'尝试次数较多，请 15 分钟后再试'},429);await env.DB.prepare('INSERT INTO login_attempts(id,window_start,attempts) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=900000 THEN 1 ELSE attempts+1 END,window_start=CASE WHEN ?-window_start>=900000 THEN excluded.window_start ELSE window_start END').bind(id,now,now,now).run();const form=await request.formData(),username=form.get('username'),password=form.get('password');if(username!=='admin'||typeof password!=='string'||password.length>200||await digest(password)!==env.LOGIN_PASSWORD_HASH)return new Response('用户名或密码不正确，请返回重试。',{status:401,headers:{'Content-Type':'text/plain;charset=utf-8','Cache-Control':'no-store'}});await env.DB.prepare('DELETE FROM login_attempts WHERE id=?').bind(id).run();return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':`__Host-workbench=${await sessionToken(env.SESSION_SECRET)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,'Cache-Control':'no-store'}});}
-if(!await authenticated(request,env.SESSION_SECRET))return url.pathname.startsWith('/api/')?json({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login','Cache-Control':'no-store'}});if(url.pathname==='/auth/logout'&&request.method==='POST')return new Response(null,{status:303,headers:{Location:'/auth/login','Set-Cookie':'__Host-workbench=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'}});if(url.pathname.startsWith('/__private/'))return json({error:'请从课程资料入口打开'},404);
-try{if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env));if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);if(url.pathname==='/api/local/sessions/grade'&&request.method==='POST')return await gradeSession(request,env);if(url.pathname==='/api/local/sessions/import'&&request.method==='POST')return await importSessions(request,env);if(url.pathname==='/api/local/sync'&&request.method==='POST')return await fireSync(env,'网页按钮：云端同步');if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST')return json({error:'云端 Notion 实时连接尚未接入'},400);if(url.pathname==='/api/local/file'&&request.method==='GET'){const asset=(await snapshot(env)).fileAssets[url.searchParams.get('path')||''];if(!asset)return json({error:'资料不存在'},404);const r=await env.ASSETS.fetch(new Request(new URL(asset.url,url.origin),{headers:request.headers.get('Range')?{Range:request.headers.get('Range')!}:{}}));const headers=new Headers(r.headers);headers.set('Content-Type',asset.type);headers.set('Cache-Control','private, no-store');headers.set('X-Content-Type-Options','nosniff');if(!['application/pdf','image/png','image/jpeg'].includes(asset.type))headers.set('Content-Security-Policy',"sandbox; default-src 'none'");return new Response(r.body,{status:r.status,headers});}if(url.pathname.startsWith('/api/local/'))return json({error:'未找到此功能'},404);}catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},400);}return null;}
+
+async function splitQuestion(request:Request,env:CloudEnv){
+  const {id}=await requestBody(request)||{};
+  if(typeof id!=='string'||!/^[A-Z0-9]+-W\d+-RQ\d+$/.test(id))return json({error:'题目 ID 格式无效'},400);
+  const snap=await snapshot(env);
+  applyReviews(snap,await reviewRows(env));
+ await loadFollowups(env,snap.questions);
+  const q=snap.questions.find(x=>x.id===id&&x.active);
+  if(!q)return json({error:'题目不存在或已停用'},404);
+  if(q.mastery!=='未掌握'&&q.mastery!=='模糊')return json({error:'题目当前无需精细追问'},400);
+  const result=await generateFollowups(env,q,async()=>{
+    const dir=snap.courses.find(c=>c.id===q.course)?.dir;
+    const asset=dir?snap.fileAssets[`${dir}/${q.week}/revision.md`]:undefined;
+    if(!asset)throw new Error('缺少来源周 revision.md，无法拆题');
+    const r=await env.ASSETS.fetch(new Request(new URL(asset.url,request.url)));
+    if(!r.ok)throw new Error('来源资料读取失败');
+    return r.text();
+  });
+  return json({id:q.id,...result},'pending' in result?202:200);
+}
+
+export async function cloudRequest(request:Request,env:CloudEnv):Promise<Response|null>{
+  const url=new URL(request.url);
+  if(!env.LOGIN_PASSWORD_HASH||!env.SESSION_SECRET)return json({error:'云端登录尚未配置'},503);
+  if(request.method==='POST'){
+    const origin=request.headers.get('Origin');
+    if(origin&&origin!==url.origin)return json({error:'来源不允许'},403);
+  }
+  if(url.pathname==='/auth/login'&&request.method==='GET')return loginPage();
+  if(url.pathname==='/auth/login'&&request.method==='POST'){
+    if(Number(request.headers.get('Content-Length'))>4096)return json({error:'输入过长'},400);
+    const id=await digest((request.headers.get('CF-Connecting-IP')||'local')+env.SESSION_SECRET),now=Date.now(),row=await env.DB.prepare('SELECT window_start,attempts FROM login_attempts WHERE id=?').bind(id).first<{window_start:number;attempts:number}>();
+    if(row&&now-row.window_start<900000&&row.attempts>=5)return json({error:'尝试次数较多，请 15 分钟后再试'},429);
+    await env.DB.prepare('INSERT INTO login_attempts(id,window_start,attempts) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=900000 THEN 1 ELSE attempts+1 END,window_start=CASE WHEN ?-window_start>=900000 THEN excluded.window_start ELSE window_start END').bind(id,now,now,now).run();
+    const form=await request.formData(),username=form.get('username'),password=form.get('password');
+    if(username!=='admin'||typeof password!=='string'||password.length>200||await digest(password)!==env.LOGIN_PASSWORD_HASH)return new Response('用户名或密码不正确，请返回重试。',{status:401,headers:{'Content-Type':'text/plain;charset=utf-8','Cache-Control':'no-store'}});
+    await env.DB.prepare('DELETE FROM login_attempts WHERE id=?').bind(id).run();
+    return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':`__Host-workbench=${await sessionToken(env.SESSION_SECRET)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,'Cache-Control':'no-store'}});
+  }
+  if(!await authenticated(request,env.SESSION_SECRET))return url.pathname.startsWith('/api/')?json({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login','Cache-Control':'no-store'}});
+  if(url.pathname==='/auth/logout'&&request.method==='POST')return new Response(null,{status:303,headers:{Location:'/auth/login','Set-Cookie':'__Host-workbench=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'}});
+  if(url.pathname.startsWith('/__private/'))return json({error:'请从课程资料入口打开'},404);
+  try{
+    if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env));
+    if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);
+    if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);
+    if(url.pathname==='/api/local/sessions/grade'&&request.method==='POST')return await gradeSession(request,env);
+    if(url.pathname==='/api/local/sessions/import'&&request.method==='POST')return await importSessions(request,env);
+    if(url.pathname==='/api/local/questions/split'&&request.method==='POST')return await splitQuestion(request,env);
+    if(url.pathname==='/api/local/sync'&&request.method==='POST')return await fireSync(env,'网页按钮：云端同步');
+    if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST')return json({error:'云端 Notion 实时连接尚未接入'},400);
+    if(url.pathname==='/api/local/file'&&request.method==='GET'){
+      const asset=(await snapshot(env)).fileAssets[url.searchParams.get('path')||''];
+      if(!asset)return json({error:'资料不存在'},404);
+      const r=await env.ASSETS.fetch(new Request(new URL(asset.url,url.origin),{headers:request.headers.get('Range')?{Range:request.headers.get('Range')!}:{}}));
+      const headers=new Headers(r.headers);
+      headers.set('Content-Type',asset.type);
+      headers.set('Cache-Control','private, no-store');
+      headers.set('X-Content-Type-Options','nosniff');
+      if(!['application/pdf','image/png','image/jpeg'].includes(asset.type))headers.set('Content-Security-Policy',"sandbox; default-src 'none'");
+      return new Response(r.body,{status:r.status,headers});
+    }
+    if(url.pathname.startsWith('/api/local/'))return json({error:'未找到此功能'},404);
+  }catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},400);}
+  return null;
+}

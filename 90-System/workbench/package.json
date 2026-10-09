@@ -13,7 +13,8 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "publish-cloud": "node scripts/publish-cloud.mjs",
-    "pull-reviews": "node scripts/pull-reviews.mjs"
+    "pull-reviews": "node scripts/pull-reviews.mjs",
+    "test:recall": "node --test tests/recall-modes.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
