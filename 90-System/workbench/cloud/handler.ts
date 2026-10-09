@@ -2,7 +2,8 @@ import type {Data,Review,Session} from '../lib/workbench-types';
 import {withPotatoCourse,potatoFilePath,potatoRevision} from '../lib/potato-bank.mjs';
 import {gradePotatoSession} from './test-grader';
 import {chinaDate,gradeItem,graderModel,unchanged,type GraderEnv} from './grader';
-export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string};
+import {routineFetch,type RoutineFireNamespace} from './routine-fire';
+export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // “云端同步”定时任务（claude.ai/code/routines）：网页批改入账 + Notion／日历对齐；令牌为 Cloudflare Secret IMPORT_ROUTINE_TOKEN，由用户本人在定时任务页面生成并填写。
 const SYNC_ROUTINE='trig_01Wu7eFS64Wx1tkN6jWKMLj9',SYNC_COOLDOWN_MS=600000;
 type Snapshot=Data & {fileAssets:Record<string,{url:string;type:string}>;weekRanges?:{week:string;start:string;end:string}[]};
@@ -52,8 +53,8 @@ async function fireSync(env:CloudEnv,text:string){
  const firedAt=new Date().toISOString(),claim=await env.DB.prepare('INSERT INTO cloud_sync(id,fired_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fired_at=excluded.fired_at,session_url=NULL WHERE cloud_sync.fired_at<? OR cloud_sync.finished_at>=cloud_sync.fired_at').bind('routine',firedAt,new Date(Date.now()-SYNC_COOLDOWN_MS).toISOString()).run();
  if(!claim.meta.changes)return json({...await cloudSync(env),started:false});
  try{
-  const r=await fetch(`https://api.anthropic.com/v1/claude_code/routines/${SYNC_ROUTINE}/fire`,{method:'POST',headers:{Authorization:'Bearer '+token,'anthropic-beta':'experimental-cc-routine-2026-04-01','anthropic-version':'2023-06-01','Content-Type':'application/json'},body:JSON.stringify({text})});
-  if(!r.ok){const detail=await (r.json() as Promise<{error?:{message?:string}}>).then(b=>b.error?.message||'',()=>'');throw new Error((r.status===401||r.status===403?'同步令牌无效，请重新生成':r.status===429?'唤起次数已达每小时上限，请稍后再试':'唤起学习助手失败')+`（${r.status}${detail?'：'+detail.slice(0,120):''}）`);}
+  const r=await routineFetch(env.ROUTINE_FIRE,`https://api.anthropic.com/v1/claude_code/routines/${SYNC_ROUTINE}/fire`,{method:'POST',headers:{Authorization:'Bearer '+token,'anthropic-beta':'experimental-cc-routine-2026-04-01','anthropic-version':'2023-06-01','Content-Type':'application/json'},body:JSON.stringify({text})});
+  if(!r.ok){const detail=await (r.json() as Promise<{error?:{message?:string}}>).then(b=>b.error?.message||'',()=>'');throw new Error((r.status===401?'同步令牌无效，请重新生成':r.status===403?'Anthropic 拒绝了唤起请求':r.status===429?'唤起次数已达每小时上限，请稍后再试':'唤起学习助手失败')+`（${r.status}${detail?'：'+detail.slice(0,120):''}）`);}
   const url=((await r.json()) as {claude_code_session_url?:string}).claude_code_session_url||null;
   await env.DB.prepare('UPDATE cloud_sync SET session_url=? WHERE id=?').bind(url,'routine').run();
   return json({...await cloudSync(env),started:true});

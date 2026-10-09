@@ -1,5 +1,10 @@
 # 上线日志
 
+## v0.4.2 · 2026-10-09（北京时间）
+- 改动：“云端同步”／“立即入账”的唤起请求改由 Durable Object `RoutineFire`（固定放在美国西部，`locationHint: wnam`）转发到 Anthropic；403 报错不再说成“令牌无效”。起因：网站在香港机房（HKG）运行，Anthropic 拒绝该地区请求，按钮报“同步令牌无效（403：Request not allowed）”；同一令牌从本机唤起成功（17:07 运行），说明令牌本身有效。
+- 发布方式：用户确认后合并 main，由 GitHub Actions 完整发布（首次部署会建 Durable Object，迁移标签 `v1-routine-fire`）。
+- 检查：类型检查、云端构建通过（wrangler.json 含 ROUTINE_FIRE 绑定与迁移）；本机 wrangler dev 用假令牌经 Durable Object 到达接口，返回 401 原因、失败回滚。线上效果待合并后点按钮验证。
+
 ## v0.4.1 · 2026-10-09（北京时间）
 - 改动：云端同步令牌自动去除空白与“Bearer ”前缀；不是 `sk-ant-oat` 开头时提示格式不对、不发请求；唤起失败的报错附状态码和接口原因。起因：线上首次点击报“同步令牌无效”。
 - 发布方式：用户确认后合并 main，由 GitHub Actions 完整发布。
