@@ -1,5 +1,10 @@
 # 上线日志
 
+## v0.4.0 · 2026-10-09（北京时间）
+- 改动：顶部“刷新工作台”改为“云端同步”：唤起云端定时任务“云端同步”（routine `trig_01Wu7eFS64Wx1tkN6jWKMLj9`，原“网页批改入账”，另每天 22:30 运行），入账网页批改并在没有进行中时段时对齐 Notion、日历、新录音、首页；顶部显示上次同步时间与同步中进度链接，旁边小图标只重新读取资料。“立即入账”改为唤起同一任务；D1 表 `cloud_sync` 替换 `routine_fires`，上一次已完成时可立即再同步；`npm run pull-reviews -- --sync-done` 记录完成时间。
+- 发布方式：用户确认本机预览后合并 main，由 GitHub Actions 完整发布。
+- 检查：类型检查通过；本机预览验证未配置提示、令牌无效回滚并显示报错、同步中状态与进度链接、上次同步时间。
+
 ## v0.3.0 · 2026-10-09（北京时间）
 - 改动：网页报告在“已批改 · 待写入记录”时显示“立即入账”按钮，Worker 新接口 `POST /api/local/sessions/import` 调用云端定时任务“网页批改入账”（routine `trig_01Wu7eFS64Wx1tkN6jWKMLj9`，另每天 22:30 自动运行）的 API 触发，唤起后显示云端会话进度链接；10 分钟冷却（新 D1 表 `routine_fires`），唤起失败回滚可重试。触发令牌为 Cloudflare Secret `IMPORT_ROUTINE_TOKEN`，由用户本人填写；未配置时提示“尚未配置”。
 - 发布方式：用户确认本机预览后合并 main，由 GitHub Actions 完整发布。

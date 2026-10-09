@@ -1192,3 +1192,17 @@ Notion已勾选完成，回读通过，本地已归档。
 - 下一步：用户在claude.ai/code/routines启用API触发并生成令牌，存入Worker unncstudy-workbench的Secret IMPORT_ROUTINE_TOKEN；首次真实按钮唤起后核对进度链接、练习ID只入账一次、课程文件及Notion回读、mark-imported和Git推送；核对首次22:30运行，无待入账时不写文件、不提交。
 - 截止无：配置及按钮验收由用户操作触发；22:30为既定运行时间，非用户任务截止。
 - 当前状态：系统（待验收）；本项仅本地管理。
+
+### S-022最新状态（2026-10-09 16:08）
+
+- 【用户告知】当天15:53另一对话日志已记录用户创建routine API令牌并存为Worker Secret IMPORT_ROUTINE_TOKEN；当前只剩首次真实按钮入账及22:30定时入账验收，不再要求重复配置。
+
+## S-023
+
+### Codex云端学习备用
+
+- 用户2026-10-09明确要求与Claude并列备用，并选择“电脑关机也运行”的云端方案，接受另配环境与可能的API费用。
+- 实现分支：codex/cloud-study-backup；隔离工作目录：`/Users/provest/.codex/worktrees/codex-cloud-backup/UNNC-Year1`。GitHub Actions运行Codex，07:45启动检查、22:45入账，比Claude错开15分钟；网页报告增加Codex入口；两套共用正式记录、D1租约与练习ID查重。
+- 配置与验收说明在分支`90-System/cloud-backup/README.md`；尚未合并、尚未配置新的云端凭据、尚未真实运行，不记为已启用。
+- 下一步：完成编译及本机界面预览，经用户确认合并网站代码；用户本人配置GitHub Secrets／Variables与Worker触发令牌，逐步验收。Notion会议转录REST可获取性、Google课表共享及主日历写权限须实际验收。
+- 截止无：系统配置与验收由用户操作触发；07:45／22:45为计划运行时刻，不是用户任务截止。

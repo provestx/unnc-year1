@@ -15,4 +15,5 @@
 | S-019 | 工作台登录安全：密码摘要改 PBKDF2，加“退出所有设备” | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-019) |
 | S-020 | 本机网页批改拉取受D1认证阻塞 | 系统（阻塞） | 无 | 恢复本机D1访问后重试；期间可用云端22:30入账，网页按钮需先配置令牌；入账前按练习ID查重 | [详情](notes/pending-details.md#S-020) |
 | S-021 | 迁移后审计扫描范围与旧工作台路径整理 | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-021) |
-| S-022 | 网页立即入账按钮与22:30入账任务 | 系统（待验收） | 无 | 按钮已合并；用户生成routine令牌并存为Cloudflare Secret；验收首次真实按钮入账及22:30定时入账 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
+| S-022 | 网页立即入账按钮与22:30入账任务 | 系统（待验收） | 无 | 按钮已合并、令牌已配置；验收首次真实按钮入账及22:30定时入账 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
+| S-023 | Codex云端学习备用 | 系统（开发中） | 无 | 完成本机预览并经用户确认合并；配置独立API／Notion／日历凭据，验收07:45检查、22:45入账及网页Codex入口 | [详情](notes/pending-details.md#S-023) |
