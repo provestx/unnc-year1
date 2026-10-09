@@ -8,8 +8,8 @@ import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 import fs from 'node:fs';
 
 const cloudBuild = process.env.CLOUDFLARE_DEPLOY === '1';
-const cloudSettings = cloudBuild && fs.existsSync('.sites-runtime/cloud-settings.json')
-  ? JSON.parse(fs.readFileSync('.sites-runtime/cloud-settings.json','utf8')) : {};
+const cloudSettings = cloudBuild && fs.existsSync('data/cloud-settings.json')
+  ? JSON.parse(fs.readFileSync('data/cloud-settings.json','utf8')) : {};
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";

@@ -40,7 +40,7 @@ export function isOverdue(due, now=new Date()) {
   return new Date(due.replace(' ','T')+':00+08:00').getTime()<now.getTime();
 }
 function pageId(url='') { return url.replace(/-/g,'').match(/[a-f0-9]{32}/)?.[0]||url; }
-function snapshot() { try { return JSON.parse(fs.readFileSync(path.join(APP,'.sites-runtime/notion-snapshot.json'),'utf8')); } catch {return {tasks:[],readAt:null,complete:false};} }
+function snapshot() { try { return JSON.parse(fs.readFileSync(path.join(APP,'data/notion-snapshot.json'),'utf8')); } catch {return {tasks:[],readAt:null,complete:false};} }
 function files(dir) {
   const result=[]; const base=path.join(ROOT,dir);
   if(!fs.existsSync(base)) return result;
@@ -106,7 +106,7 @@ async function notionRefresh() {
   if(!process.env.NOTION_TOKEN)throw new Error('实时连接尚未配置，可在 Notion 查看最新任务');
   const tasks=[];let cursor;
   do {const r=await fetch('https://api.notion.com/v1/data_sources/c4ed4765-5ea3-834f-9dc2-8739d683ce21/query',{method:'POST',headers:{Authorization:'Bearer '+process.env.NOTION_TOKEN,'Notion-Version':'2025-09-03','Content-Type':'application/json'},body:JSON.stringify({page_size:100,...(cursor?{start_cursor:cursor}:{})}),signal:AbortSignal.timeout(20000)});if(!r.ok)throw new Error('Notion 读取失败，请检查连接权限');const d=await r.json();for(const row of d.results){const p=row.properties;tasks.push({url:row.url,title:(p['作业名称']?.title||[]).map(t=>t.plain_text).join(''),completed:p['已完成']?.checkbox?'__YES__':'__NO__',due:p['截止日期']?.date?.start||null,requirement:p['参加要求']?.select?.name||null,type:p['类型']?.select?.name||null});}cursor=d.has_more?d.next_cursor:null;}while(cursor);
-  const file=path.join(APP,'.sites-runtime/notion-snapshot.json');fs.writeFileSync(file+'.tmp',JSON.stringify({readAt:new Date().toISOString(),complete:true,source:'Notion API',tasks}));fs.renameSync(file+'.tmp',file);
+  const file=path.join(APP,'data/notion-snapshot.json');fs.writeFileSync(file+'.tmp',JSON.stringify({readAt:new Date().toISOString(),complete:true,source:'Notion API',tasks}));fs.renameSync(file+'.tmp',file);
 }
 export default function localWorkbench() {
  return {name:'local-study-workbench',apply:'serve',configureServer(server) {server.middlewares.use(async(req,res,next)=>{

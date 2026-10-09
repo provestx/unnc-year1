@@ -1,0 +1,66 @@
+# 推送到 main 后，把学习资料和工作台发布到 https://unncstudy.online。
+# 需要仓库 Secret：CLOUDFLARE_API_TOKEN（用户本人在 Cloudflare 创建并粘贴）。未配置时跳过发布、不报错。
+name: 发布学习工作台
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '10-Semester-1/**'
+      - '11-Semester-2/**'
+      - '00-首页.md'
+      - '90-System/courses.md'
+      - '90-System/academic-calendar.md'
+      - '90-System/pending-items.md'
+      - '90-System/Notion-Inbox/**'
+      - '90-System/workbench/**'
+      - '.github/workflows/publish-site.yml'
+  workflow_dispatch:
+
+# 同一时间只发布一次，后到的排队，不取消正在进行的发布。
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+
+      - name: 检查部署令牌
+        id: token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "未配置 CLOUDFLARE_API_TOKEN，跳过发布。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 安装依赖
+        if: steps.token.outputs.ready == 'true'
+        run: npm ci
+
+      - name: 构建、上传资料并导入快照
+        if: steps.token.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
+          TZ: Asia/Shanghai
+        run: node scripts/publish-cloud.mjs --yes
