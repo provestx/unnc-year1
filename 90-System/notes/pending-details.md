@@ -1201,8 +1201,10 @@ Notion已勾选完成，回读通过，本地已归档。
 
 ### Codex云端学习备用
 
-- 用户2026-10-09明确要求与Claude并列备用，并选择“电脑关机也运行”的云端方案，接受另配环境与可能的API费用。
-- 实现分支：codex/cloud-study-backup；隔离工作目录：`/Users/provest/.codex/worktrees/codex-cloud-backup/UNNC-Year1`。GitHub Actions运行Codex，07:45启动检查、22:45入账，比Claude错开15分钟；网页报告增加Codex入口；两套共用正式记录、D1租约与练习ID查重。
-- 配置与验收说明在分支`90-System/cloud-backup/README.md`；尚未合并、尚未配置新的云端凭据、尚未真实运行，不记为已启用。
-- 下一步：完成编译及本机界面预览，经用户确认合并网站代码；用户本人配置GitHub Secrets／Variables与Worker触发令牌，逐步验收。Notion会议转录REST可获取性、Google课表共享及主日历写权限须实际验收。
-- 截止无：系统配置与验收由用户操作触发；07:45／22:45为计划运行时刻，不是用户任务截止。
+- 用户2026-10-09明确要求与Claude并列的云端备用，电脑关机也能运行，接受另配环境与可能的API费用；随后明确只做备用，隐藏新增按钮并恢复“立即入账”原样。
+- 后台代码已合并并推送main（b7f1850）；网页代码保持main原样，本机模拟报告仅显示原“立即入账”。默认关闭，只有CODEX_BACKUP_ENABLED=true才运行；不创建桌面自动化。
+- GitHub Actions独立手动入口支持sync／import／check；启用后的计划为北京时间07:45检查、22:45云端同步。两套共用正式记录，使用D1租约及练习ID查重。
+- 7项模拟测试通过：竞争租约、过期接管、续租、Notion限制／查询、日历限制／签名读取与DDL更新；工作流模式、计划时间和默认关闭校验通过。此前工作台TypeScript及生产构建通过；真实云端端到端未验收。
+- 配置与验收：[cloud-backup/README.md](../cloud-backup/README.md)。新增OpenAI／Notion／Google凭据须用户本人配置，Cloudflare Secret需具备目标D1权限；无需新增Worker触发令牌。Notion会议转录REST可获取性、Google课表共享及主日历写权限须实际验收，不能据模拟测试声称已可完全接替Claude。
+- 下一步：按需配置GitHub Secrets／Variables，先手动import，再验收check及计划运行；备用仍保持关闭，等待需要时启用。
+- 截止无：系统配置由用户操作触发；07:45／22:45是计划运行时刻。
