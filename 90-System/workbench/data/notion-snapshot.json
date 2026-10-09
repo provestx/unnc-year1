@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T07:20:37.601Z",
-  "source": "Notion 作业表启动对齐（Codex 2026-10-09-2）",
+  "readAt": "2026-10-09T07:34:26.009Z",
+  "source": "Notion 作业表照片任务对齐（Codex 2026-10-09-2）",
   "complete": true,
   "tasks": [
     {
@@ -581,10 +581,10 @@
     },
     {
       "url": "https://app.notion.com/3f3d47655ea381bdab8bc83d25dc4504",
-      "title": "RWAC Reading List 1阅读与IWA笔记",
+      "title": "RWAC 阅读EUFIC（2006）并做饮食成因笔记",
       "completed": "__NO__",
       "due": "2026-10-13 06:00:00Z",
-      "requirement": null,
+      "requirement": "必须",
       "type": "作业"
     },
     {
@@ -593,6 +593,38 @@
       "completed": "__NO__",
       "due": "2026-10-12 01:00:00Z",
       "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3810ca20bf9e24337798c",
+      "title": "RWAC Lesson2.1学术诚信词汇配对",
+      "completed": "__NO__",
+      "due": "2026-10-13 06:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3815fb662e6893798d58f",
+      "title": "OCSA 重看小组讨论示例视频",
+      "completed": "__NO__",
+      "due": "2026-10-12 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381659b4de6f57a3b39ad",
+      "title": "RWAC 观看Translation tools视频",
+      "completed": "__NO__",
+      "due": "2026-10-13 06:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381958c47e277ad821f10",
+      "title": "【按需】RWAC Moodle Week1自主学习活动",
+      "completed": "__NO__",
+      "due": null,
+      "requirement": "按需",
       "type": "作业"
     }
   ]

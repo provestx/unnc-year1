@@ -1040,11 +1040,11 @@ Notion已勾选完成，回读通过，本地已归档。
 
 ## T-097
 
-- 事项：RWAC Reading List 1阅读与IWA笔记。
+- 事项：RWAC 阅读EUFIC（2006）并做饮食成因笔记。
 - 来源：10-08 Lesson1.3录音，Notion https://app.notion.com/p/3f3d47655ea38089a111d7dffe01924a；原文 `10-Semester-1/RWAC/Week03/week03-transcript-05-lesson1-3-genre-awareness.md`。
-- 要求：Reading List 1共11个来源，至少读其中一篇；记与IWA essay总题目相关的内容，留意文本结构、特征、目的与受众；阅读和笔记由用户完成。
+- 要求：新作业投影明确读IWA Reading List中的EUFIC（2006），记录不健康饮食的成因，并把笔记带到Lesson2.1；阅读和笔记由用户完成。原录音的文本结构、特征、目的与受众作为补充观察。
 - 原文位置：Action Items首项；用户笔记“作业是读readinglist1 并做一点与总任务essay有关的笔记”；转录开头“For next week...”及末尾“When you are reading the article, think about the question and then make notes.”
-- 截止：2026-10-13 14:00；日期性质：个人计划。录音未给具体时刻，依据Personal Timetable下一次RWAC S1 Group A/22（10-13 14:00–16:00，YANG Fujia Building-417+）推定，用户当场确认。
+- 截止：2026-10-13 14:00；日期性质：官方截止。2026-10-09接收的投影明确Before Lesson2.1，Personal Timetable对应RWAC S1 Group A/22（10-13 14:00–16:00，YANG Fujia Building-417+）。
 - 与T-067区别：T-067为Lesson1.3前下载来源／看视频等准备，已完成；本项为课后实际阅读并做笔记。
 - 同步状态：synced；Notion https://app.notion.com/p/3f3d47655ea381bdab8bc83d25dc4504 的本地ID、日期性质、截止、课程关联与代码样式路径回读通过；日历事件 `k6kh85r8fccbb3d78i8o5ho7s0` 为10-13 13:45–14:00，1440／120分钟弹出提醒回读通过。
 
@@ -1089,9 +1089,9 @@ Notion已勾选完成，回读通过，本地已归档。
 - 来源：2026-10-09 12:00:56创建的Notion会议记录“OCSA Group Discussion Skills — Week 1 Class”，https://app.notion.com/p/3f4d47655ea380f1b13de163bc010d9f 。课末明确要求复习module handbook和Moodle页面。
 - 原始资料：`10-Semester-1/OCSA/Week03/week03-transcript-02-lesson1-2-group-discussion.md`；本次只导出及提取任务，待课后处理。
 - 任务：复习module handbook、浏览并熟悉OCSA Moodle页面；老师未给具体提交物。
-- 截止2026-10-12 09:00（用户确认）：Personal Timetable下一课CELEN069/S1 - Group A/22，2026-10-12 09:00–11:00，PB-221+；以课后巩固和下次课准备性质安排在该课前。日期性质：个人计划。
+- 截止2026-10-12 09:00（投影明确Lesson2.1前完成）：Personal Timetable下一课CELEN069/S1 - Group A/22，2026-10-12 09:00–11:00，PB-221+；以课后巩固和下次课准备性质安排在该课前。日期性质：官方截止。
 - 老师另外鼓励用core units自拟ranking questions和同学按需练习，未规定提交和次数；不把课内练习追记为作业。
-- 【待核实】课末只说可选作业、不检查，未在转录中说明名称；已有T-086为Moodle Week2 Pronunciation Quiz，保留原任务，不另建重复任务。
+- 新照片确认课末可选作业为T-086 Pronunciation Quiz，做完后用Moodle官方ANSWERS核对；保留原任务，不重复登记。
 - Notion：https://app.notion.com/p/3f4d47655ea381999c0be2375c60b93d ；已回读核对首两行、截止、课程关联与代码样式路径。
 - 日历：主日历事件`82f9g48g48dlu4ugadjjas8ucs`，2026-10-12 08:45–09:00（北京时间），提醒1440／120分钟，备注含Notion链接与T-098；确认截止后更新备注并回读。UTC 2026-10-12 01:00 = 北京时间09:00。
 
@@ -1117,7 +1117,7 @@ Notion已勾选完成，回读通过，本地已归档。
 - 投影明确Before Lesson2.1：读IWA Reading List中的EUFIC（2006），记录causes of unhealthy diets，并将笔记带到课堂；据此细化既有T-097，保留ID，不重复建任务。
 - 截止仍为2026-10-13 14:00：Personal Timetable RWAC S1 Group A/22，14:00–16:00，YANG Fujia Building-417+；照片现在给出明确课前要求，日期性质改为官方截止（课前完成）。
 - 原录音的文本结构、特征、目的与受众观察要求作为阅读时的补充检查，指定来源以新投影EUFIC（2006）为准。
-- Notion与日历摘要待更新回读。
+- Notion与日历标题、内容及日期性质已更新回读，保留原任务ID及事件ID。
 
 ### T-098／T-086照片核实（2026-10-09）
 
@@ -1134,7 +1134,10 @@ Notion已勾选完成，回读通过，本地已归档。
 - 来源：RWAC Homework投影，`10-Semester-1/RWAC/Week03/week03-coursework-brief-01-lesson2-1-homework.jpeg`。
 - 要求：Complete the vocabulary matching activity from the Workbook, Lesson 2.1 (Academic integrity)；用户自行作答。
 - 截止：2026-10-13 14:00；日期性质官方截止（投影Before Lesson2.1）；课程时间按Personal Timetable RWAC S1 Group A/22 14:00–16:00，YANG Fujia Building-417+。
-- 类型作业、必须；sync_status: pending。
+- 类型作业、必须；sync_status: synced。
+
+- Notion：https://app.notion.com/p/3f4d47655ea3810ca20bf9e24337798c；首两行、课程关联、截止及路径代码样式已回读。
+- 日历事件：`c7ci5kd8m31kk79keqp3dm8504`；截止前15分钟，1440／120分钟弹出提醒，已回读。
 
 ## T-100
 
@@ -1143,7 +1146,10 @@ Notion已勾选完成，回读通过，本地已归档。
 - 来源：同一RWAC投影“AI at university”部分。
 - 要求：看《AI at university (1) – Translation tools》，链接在Moodle Week1 self-study section。
 - 投影未给具体截止；用户已确认按下一次课前2026-10-13 14:00完成，日期性质个人计划。
-- 类型作业、必须；sync_status: pending。
+- 类型作业、必须；sync_status: synced。
+
+- Notion：https://app.notion.com/p/3f4d47655ea381659b4de6f57a3b39ad；首两行、课程关联、截止及路径代码样式已回读。
+- 日历事件：`og12joj1leqhd8eohjnveiq6t0`；截止前15分钟，1440／120分钟弹出提醒，已回读。
 
 ## T-101
 
@@ -1152,7 +1158,10 @@ Notion已勾选完成，回读通过，本地已归档。
 - 来源：OCSA Homework投影Self-study部分，`10-Semester-1/OCSA/Week03/week03-coursework-brief-02-lesson2-1-homework.heic`。
 - 要求：Watch the sample GD video on Moodle again focusing on the different stages of the discussion。
 - Self-study部分未单独给截止；用户已确认按下一次课前2026-10-12 09:00完成，日期性质个人计划。
-- 类型作业、必须；sync_status: pending。
+- 类型作业、必须；sync_status: synced。
+
+- Notion：https://app.notion.com/p/3f4d47655ea3815fb662e6893798d58f；首两行、课程关联、截止及路径代码样式已回读。
+- 日历事件：`vcr4sinoivvnmu0p1f3mt4ggs8`；截止前15分钟，1440／120分钟弹出提醒，已回读。
 
 ## T-102
 
@@ -1161,4 +1170,7 @@ Notion已勾选完成，回读通过，本地已归档。
 - 来源：RWAC Homework投影“Suggested independent work”部分。
 - 要求：按需完成Moodle Week1 section的self-study activities；投影旁标“SPDPO credits”。
 - 【待核实】投影未给可获得的具体学分、计分分类、完成或登记方式，不据此增加学分记录。
-- 截止无：建议性按需事项，投影无完成时限；类型作业、参加要求按需；sync_status: pending。
+- 截止无：建议性按需事项，投影无完成时限；类型作业、参加要求按需；sync_status: synced。
+
+- Notion：https://app.notion.com/p/3f4d47655ea381958c47e277ad821f10；首两行、课程关联、截止及路径代码样式已回读。
+- 按需且无截止，不建DDL事件。

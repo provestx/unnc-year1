@@ -60,7 +60,7 @@
 | T-096 | CCRT Quiz 10 | 学习 | 2026-12-21 14:59 | 12-14 15:00开放后独立完成（10题，占总评2.5%）；截止【推断】 | https://app.notion.com/p/3f3d47655ea3819b9500d8581a38923a | [详情](notes/pending-details.md#T-096) |
 | T-097 | RWAC 阅读EUFIC（2006）并做饮食成因笔记 | 学习 | 2026-10-13 14:00 | 读IWA Reading List中的EUFIC（2006），记不健康饮食成因，并带笔记到Lesson2.1 | https://app.notion.com/p/3f3d47655ea381bdab8bc83d25dc4504 | [详情](notes/pending-details.md#T-097) |
 | T-098 | OCSA 复习手册与Moodle页面 | 学习 | 2026-10-12 09:00 | 阅读手册并熟悉Moodle；投影明确Lesson2.1前完成 | https://app.notion.com/p/3f4d47655ea381999c0be2375c60b93d | [详情](notes/pending-details.md#T-098) |
-| T-099 | RWAC Lesson2.1学术诚信词汇配对 | 学习 | 2026-10-13 14:00 | 完成Workbook Lesson2.1（Academic integrity）的vocabulary matching activity | pending | [详情](notes/pending-details.md#T-099) |
-| T-100 | RWAC 观看Translation tools视频 | 学习 | 2026-10-13 14:00 | 看Moodle Week1 self-study中的AI at university (1) – Translation tools（个人计划，用户确认） | pending | [详情](notes/pending-details.md#T-100) |
-| T-101 | OCSA 重看小组讨论示例视频 | 学习 | 2026-10-12 09:00 | 重看Moodle sample GD video，关注讨论各阶段（个人计划，用户确认） | pending | [详情](notes/pending-details.md#T-101) |
-| T-102 | 【按需】RWAC Moodle Week1自主学习活动 | 学习 | 无 | 按需完成Week1 self-study activities；投影标有SPDPO credits，具体计分条件待核实 | pending | [详情](notes/pending-details.md#T-102) |
+| T-099 | RWAC Lesson2.1学术诚信词汇配对 | 学习 | 2026-10-13 14:00 | 完成Workbook Lesson2.1（Academic integrity）的vocabulary matching activity | https://app.notion.com/p/3f4d47655ea3810ca20bf9e24337798c | [详情](notes/pending-details.md#T-099) |
+| T-100 | RWAC 观看Translation tools视频 | 学习 | 2026-10-13 14:00 | 看Moodle Week1 self-study中的AI at university (1) – Translation tools（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea381659b4de6f57a3b39ad | [详情](notes/pending-details.md#T-100) |
+| T-101 | OCSA 重看小组讨论示例视频 | 学习 | 2026-10-12 09:00 | 重看Moodle sample GD video，关注讨论各阶段（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea3815fb662e6893798d58f | [详情](notes/pending-details.md#T-101) |
+| T-102 | 【按需】RWAC Moodle Week1自主学习活动 | 学习 | 无 | 按需完成Week1 self-study activities；投影标有SPDPO credits，具体计分条件待核实 | https://app.notion.com/p/3f4d47655ea381958c47e277ad821f10 | [详情](notes/pending-details.md#T-102) |
