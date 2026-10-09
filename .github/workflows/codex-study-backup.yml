@@ -1,0 +1,94 @@
+name: Codex云端学习备用
+run-name: Codex备用 · ${{ inputs.mode || github.event.schedule }}
+on:
+  schedule:
+    # 北京时间07:45与22:45，比Claude错开15分钟。
+    - cron: '45 23 * * *'
+    - cron: '45 14 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'sync＝云端同步；check＝启动检查；import＝只入账'
+        type: choice
+        options: [sync, import, check]
+        default: sync
+      session_id:
+        description: '来源练习ID（仅来源说明，实际按全量待入账队列查重）'
+        required: false
+concurrency:
+  group: codex-study-backup
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  study:
+    if: vars.CODEX_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TZ: Asia/Shanghai
+      UNNC_LEASE_OWNER: codex-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: 检查OpenAI密钥是否配置
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo '缺少GitHub Secret OPENAI_API_KEY，尚未启用Codex云端备用。'
+            exit 1
+          fi
+      - name: 安装入账脚本依赖
+        run: npm ci --ignore-scripts
+        working-directory: 90-System/workbench
+      - name: Git身份
+        run: |
+          git config user.name 'Codex Study Backup'
+          git config user.email 'codex-study-backup@users.noreply.github.com'
+      - name: 校验服务与取得共享租约
+        id: prepare
+        env:
+          UNNC_MODE: ${{ inputs.mode }}
+          GITHUB_EVENT_SCHEDULE: ${{ github.event.schedule }}
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_CALENDAR_ID: ${{ vars.GOOGLE_CALENDAR_ID }}
+        run: node 90-System/cloud-backup/prepare.mjs
+      - name: 运行Codex学习助手
+        if: steps.prepare.outputs.ready == 'true'
+        uses: openai/codex-action@v1
+        env:
+          NOTION_API_TOKEN: ${{ secrets.NOTION_API_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_CALENDAR_ID: ${{ vars.GOOGLE_CALENDAR_ID }}
+          GH_TOKEN: ${{ github.token }}
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt-file: ${{ steps.prepare.outputs.prompt }}
+          output-file: ${{ runner.temp }}/codex-study-result.md
+          model: ${{ vars.CODEX_BACKUP_MODEL || 'gpt-6.1-sol' }}
+          effort: high
+          sandbox: danger-full-access
+          safety-strategy: drop-sudo
+      - name: 释放本轮租约
+        if: always() && steps.prepare.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node 90-System/cloud-backup/lease.mjs release
+      - name: 保存执行摘要
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/codex-study-result.md" ]; then
+            cat "$RUNNER_TEMP/codex-study-result.md" >> "$GITHUB_STEP_SUMMARY"
+          fi

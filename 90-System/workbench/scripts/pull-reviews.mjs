@@ -2,6 +2,7 @@
 //   node scripts/pull-reviews.mjs                         列出待入账轮次，保存到 .sites-runtime/cloud/reviews/
 //   node scripts/pull-reviews.mjs --mark-imported <ID>    写入学习目录和 Notion 后标记，网站显示“已写入记录”
 //   node scripts/pull-reviews.mjs --apply <更正.json>       复核更正写回网页报告（保留云端原判），文件格式见下方 apply()
+//   node scripts/pull-reviews.mjs --sync-done             云端同步全部结束后记录完成时间，网站顶部显示“上次云端同步”
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -38,6 +39,11 @@ if(apply>0){
  }
  d1(`UPDATE cloud_reviews SET result='${JSON.stringify(result).replaceAll("'","''")}' WHERE session_id='${c.id}'`);
  console.log(`已写回 ${Object.keys(c.items||{}).length} 题更正：${c.id}`);process.exit(0);
+}
+if(process.argv.includes('--sync-done')){
+ const now=new Date().toISOString();
+ d1(`INSERT INTO cloud_sync(id,fired_at,finished_at) VALUES('routine','${now}','${now}') ON CONFLICT(id) DO UPDATE SET finished_at='${now}'`);
+ console.log('已记录云端同步完成：'+now);process.exit(0);
 }
 const mark=process.argv.indexOf('--mark-imported');
 if(mark>0){
