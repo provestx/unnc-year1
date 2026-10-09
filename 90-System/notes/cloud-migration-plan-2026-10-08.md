@@ -44,4 +44,13 @@
 ### 下一步：第 3 步（【用户告知】定于 2026-10-09，用户说“继续迁移”时开始）
 - 自动发布：在仓库加 GitHub Actions（推送后构建并发布网站），用户在 Cloudflare 建部署令牌、本人粘贴到 GitHub Secrets；工作台脚本改为可在无 Mac 私有数据时运行（Notion 快照改入仓库或发布时查询）。
 - 每日定时启动检查：用 claude-code-remote Routine 在云端运行；AGENTS.md“单一写入者”改为以仓库为准（写前拉取、写后推送）。
+### 第 3 步完成（2026-10-09 12:18）
+- 自动发布：Notion 任务快照与云端设置移入 `90-System/workbench/data/`；`.github/workflows/publish-site.yml`（推送 main 且涉及学习资料或工作台时发布）；用户本人创建 Cloudflare 令牌并存为 GitHub Secret `CLOUDFLARE_API_TOKEN`；手动触发 Run #2 成功，Cloudflare 版本 `09ae1dda`，D1 快照导入 2026-10-09T04:16Z（40 题、73 任务），线上登录与接口检查正常；`GRADER_MODEL` 为 Secret，发布后保留。
+- 每日启动检查：routine `trig_01SAyaqUVghvnLRiFyvrBQp1`（https://claude.ai/code/routines/trig_01SAyaqUVghvnLRiFyvrBQp1），cron `30 23 * * *`（北京时间 07:30），模型 claude-opus-5-5，仓库 `provestx/unnc-year1`，自动附带 Notion、Google Calendar 连接；首次计划运行 2026-10-10 07:33。
+- AGENTS.md：发布方式、Git 远程与写前拉取（快照 `AGENTS-2026-10-09.md`）；定时启动检查无人值守规则“自动化启动与结束日志”第 10 条（快照 `AGENTS-2026-10-09-2.md`）。
+### 收尾待办
+- 验收 2026-10-10 首次定时运行（日志、首页、Notion、日历、推送、自动发布）。
+- 云端网页批改入账需要 Cloudflare 凭据：可选由用户在 claude.ai/code 环境变量中加入同一令牌；未加时由 Mac 对话入账。
+- 测 Personal Timetable 课表日历在云端可读。
+- 旧目录 `~/Desktop/UNNC-Workbench-已迁移-2026-10-08` 是否删除由用户决定。
 
