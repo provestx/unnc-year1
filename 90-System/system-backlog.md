@@ -25,3 +25,4 @@
 | S-030 | 预览账号与仅 admin 网页答题结果可上云 | 系统（待用户配置） | 无 | v0.3.9 已发布（main f969c4f，Actions 成功）；用户在 Cloudflare 为 unncstudy-workbench 添加 Secret `PREVIEW_PASSWORD_HASH`（预览密码的 SHA-256）后 preview 才能登录；之后在能访问 unncstudy.online 的环境做线上 preview／admin 实测 | [详情](notes/pending-details.md#S-030) · [交接](notes/gemini-addendum-preview-account-2026-10-09.md) |
 | S-031 | 贡献者系统：首个提交某份课件的人在该课件主页署名，并获赠 3 天体验卡 | 系统（想法） | 无 | 远期（用户 10-10 明确是未来的事）：集中优化时不处理，S-027 B／C 版上线后再议；依赖 S-027 B 版（个人账号、课件上传）和付费层；采纳前需用户明确放宽 AGENTS.md 工具与资料分工第 10 条（只放开课件上传），并定“首个”判定、审核、署名、体验卡规则 | [详情](notes/pending-details.md#S-031) |
 | S-032 | 闲聊或提到“这个项目”时先读日志再回答（Claude／Codex 共用规则） | 系统（想法） | 无 | 待集中优化：在 AGENTS.md 加一条：用户提到“这个项目”或聊近况时，先读当天日志和 backlog 再回答 | [详情](notes/pending-details.md#S-032) |
+| S-033 | 产品化时突出“正在更新中”，让用户保持热情 | 系统（想法） | 无 | 远期：集中优化时不处理，S-027 B／C 版上线后再议 | [详情](notes/pending-details.md#S-033) |
