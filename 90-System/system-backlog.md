@@ -13,3 +13,5 @@
 | S-017 | 工作台“今天”页弱项面板（读各课程 mistakes.md，列累计错误最多、优先级最高的 5 个知识点） | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-017) |
 | S-018 | 工作台页脚版本号改为从 CHANGELOG 读取（现固定显示 v0.1） | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-018) |
 | S-019 | 工作台登录安全：密码摘要改 PBKDF2，加“退出所有设备” | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-019) |
+| S-020 | 网页批改拉取受D1认证阻塞 | 系统（阻塞） | 无 | 恢复本机D1访问权限后重试pull-reviews，入账后再开始对话回忆题 | [详情](notes/pending-details.md#S-020) |
+| S-021 | 迁移后审计扫描范围与旧工作台路径整理 | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-021) |

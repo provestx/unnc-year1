@@ -1081,3 +1081,32 @@ Notion已勾选完成，回读通过，本地已归档。
 ### T-070 2026-10-09 12:25 关闭
 
 - 定时启动检查：Notion作业表已勾选完成，按 Notion 勾选关闭并归档；类型事务，无日历事件。
+
+## T-098
+
+### OCSA 复习手册与Moodle页面
+
+- 来源：2026-10-09 12:00:56创建的Notion会议记录“OCSA Group Discussion Skills — Week 1 Class”，https://app.notion.com/p/3f4d47655ea380f1b13de163bc010d9f 。课末明确要求复习module handbook和Moodle页面。
+- 原始资料：`10-Semester-1/OCSA/Week03/week03-transcript-02-lesson1-2-group-discussion.md`；本次只导出及提取任务，待课后处理。
+- 任务：复习module handbook、浏览并熟悉OCSA Moodle页面；老师未给具体提交物。
+- 截止2026-10-12 09:00（用户确认）：Personal Timetable下一课CELEN069/S1 - Group A/22，2026-10-12 09:00–11:00，PB-221+；以课后巩固和下次课准备性质安排在该课前。日期性质：个人计划。
+- 老师另外鼓励用core units自拟ranking questions和同学按需练习，未规定提交和次数；不把课内练习追记为作业。
+- 【待核实】课末只说可选作业、不检查，未在转录中说明名称；已有T-086为Moodle Week2 Pronunciation Quiz，保留原任务，不另建重复任务。
+- Notion：https://app.notion.com/p/3f4d47655ea381999c0be2375c60b93d ；已回读核对首两行、截止、课程关联与代码样式路径。
+- 日历：主日历事件`82f9g48g48dlu4ugadjjas8ucs`，2026-10-12 08:45–09:00（北京时间），提醒1440／120分钟，备注含Notion链接与T-098；确认截止后更新备注并回读。UTC 2026-10-12 01:00 = 北京时间09:00。
+
+## S-020
+
+### 网页批改拉取受D1认证阻塞
+
+- 2026-10-09精简启动实际运行`npm run pull-reviews`，已用本机现有Node/npm包装入口执行。
+- 返回Cloudflare API错误7403：账户无效或无权限，目标为现有unncstudy-personal D1；本机环境无CLOUDFLARE_API_TOKEN，应用无.env.local。待入账轮次数量未取得，不记为0。
+- 下一步：恢复已有Cloudflare账户对D1的认证，或由用户配置仅限D1的令牌后重试；取回并复核入账后再开始对话回忆题，避免重复作答。凭据不写入仓库。
+
+## S-021
+
+### 迁移后审计扫描范围与旧工作台路径整理
+
+- 2026-10-09精简启动后运行index、links、pending只读核查：index与pending通过，links报3787项；输出绝大部分是并入项目的workbench/node_modules与dist构建资料被按学习Markdown检查，属于扫描口径问题，另有workbench-launch历史说明指向已迁移旧路径。
+- 建议集中优化时排除依赖和构建产物，再核对仍有用的旧入口；收益是恢复学习资料链接审计的可读性，风险是排除过宽可能遗漏正式学习资料，须限定node_modules与dist等明确生成目录。
+- 类型：系统（想法），待集中优化；本轮不修改audit.py和历史记录。

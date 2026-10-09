@@ -1,591 +1,599 @@
 {
- "readAt": "2026-10-09T04:19:30.000Z",
- "source": "Claude Notion connector",
- "complete": true,
- "tasks": [
-  {
-   "url": "https://app.notion.com/b8028c034f3045678ab964739aa3fe8e",
-   "title": "Quiz1",
-   "completed": "__NO__",
-   "due": "2026-10-15 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3e3d47655ea380fa84defa94a465ec17",
-   "title": "ITSTP：完成身份认证",
-   "completed": "__YES__",
-   "due": "2026-09-28",
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3e3d47655ea3802caa69e55621bdc917",
-   "title": "ITSTP：选择金融学课程",
-   "completed": "__YES__",
-   "due": "2026-09-28",
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3e3d47655ea380d6a61fed1f9e23f4a2",
-   "title": "ITSTP：参加课程说明会（16:00-17:00）",
-   "completed": "__YES__",
-   "due": "2026-09-28",
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3e3d47655ea3804f91f1dce7f28cb02e",
-   "title": "ITSTP：开始试听并评估课程",
-   "completed": "__NO__",
-   "due": "2026-10-17",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3e3d47655ea380df9fdfecaed7bfb633",
-   "title": "ITSTP：完成最终选课确认（10月26日23:59前）",
-   "completed": "__NO__",
-   "due": "2026-10-26 15:59:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea38155be4df2aadd831818",
-   "title": "【按需】预约25分钟学业咨询",
-   "completed": "__NO__",
-   "due": null,
-   "requirement": "按需",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381708a76d881d58831f0",
-   "title": "【可选】参加批判性思维活动",
-   "completed": "__NO__",
-   "due": "2026-10-14 11:00:00Z",
-   "requirement": "按需",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381ae8793ea21df55ac53",
-   "title": "【可选】参加 UTalk 英语交流（新生适应学分）",
-   "completed": "__NO__",
-   "due": "2026-10-16 05:50:00Z",
-   "requirement": "按需",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381c4b9b7eae440fdc0cf",
-   "title": "【可选】参加时间管理工作坊",
-   "completed": "__NO__",
-   "due": "2026-10-09 05:50:00Z",
-   "requirement": "按需",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381519f6ddddfba673e53",
-   "title": "【已取消】核实 ITSTP 说明会回放或资料",
-   "completed": "__YES__",
-   "due": null,
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea3812caf43cf490b27dc20",
-   "title": "RWAC Diagnostic Writing",
-   "completed": "__YES__",
-   "due": "2026-10-09 01:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea38146b40fd8a64643cbe6",
-   "title": "NeoSchool 设备与账号确认",
-   "completed": "__NO__",
-   "due": "2026-10-16 15:59:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381509194dff8fa1d73bd",
-   "title": "参加中国文化课理论课（10-08 PB-329+）",
-   "completed": "__YES__",
-   "due": "2026-10-08 06:00:00Z",
-   "requirement": null,
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381a49fb3e29c6690de04",
-   "title": "体育实践课选课",
-   "completed": "__NO__",
-   "due": "2026-10-22 09:00:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381e9bcc0d9d777897fc1",
-   "title": "FHSS 本科生手册与声明",
-   "completed": "__NO__",
-   "due": "2026-11-09",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381eca498c7cf59d2e4bf",
-   "title": "SPDPO 分类学分进度核对（年底一次）",
-   "completed": "__NO__",
-   "due": "2026-12-31",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381f1b304d6454b5c8271",
-   "title": "第一学期体质健康测试",
-   "completed": "__NO__",
-   "due": "2026-11-29",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381f7a05bc5c2b5a93c3f",
-   "title": "体育理论课出勤",
-   "completed": "__NO__",
-   "due": "2026-10-23",
-   "requirement": "必须",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3efd47655ea381f9bfb2e9b3d6a1d7b9",
-   "title": "按清单完成 Notion 手动设置",
-   "completed": "__YES__",
-   "due": null,
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38152a2ade544b5b255c0",
-   "title": "OCSA Lesson 1.2 课前作业",
-   "completed": "__YES__",
-   "due": "2026-10-09 04:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38139a3c3c5560d1b6f02",
-   "title": "【可选】申请 FHSS ESEB 学生代表",
-   "completed": "__NO__",
-   "due": "2026-10-12 09:00:00Z",
-   "requirement": "按需",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea3818b9f90f158028b3884",
-   "title": "核对出勤政策与 AMS 扫码准备",
-   "completed": "__YES__",
-   "due": "2026-10-08 01:00:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea3810197b5e9e911557628",
-   "title": "Quiz2",
-   "completed": "__NO__",
-   "due": "2026-10-19 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38173b00ede579eab0e5c",
-   "title": "Quiz10",
-   "completed": "__NO__",
-   "due": "2026-12-28 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38176b0d7cb905be6215e",
-   "title": "Quiz5",
-   "completed": "__NO__",
-   "due": "2026-11-18 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea3817892ebecbbbd758e5b",
-   "title": "Quiz9",
-   "completed": "__NO__",
-   "due": "2026-12-21 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea3817c8ac5dd4efdfbd833",
-   "title": "Quiz7",
-   "completed": "__NO__",
-   "due": "2026-12-07 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38187a823f4d60abf9829",
-   "title": "Quiz8",
-   "completed": "__NO__",
-   "due": "2026-12-14 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38195a9bacc446ef4c971",
-   "title": "Quiz3",
-   "completed": "__NO__",
-   "due": "2026-10-26 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea381a3bde1cf09615f67b7",
-   "title": "Quiz4",
-   "completed": "__NO__",
-   "due": "2026-11-09 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea381d1af6edb1c1fadda90",
-   "title": "Quiz6",
-   "completed": "__NO__",
-   "due": "2026-11-30 10:00:00Z",
-   "requirement": null,
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f0d47655ea38170bc13fed7d6d6baaa",
-   "title": "ECON Seminar 1 题目准备",
-   "completed": "__NO__",
-   "due": "2026-10-13 02:30:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f1d47655ea381238fe9f2c19d5488db",
-   "title": "RWAC Lesson 1.2 课前邮件作业",
-   "completed": "__YES__",
-   "due": "2026-10-07 03:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381088e7fe16c1afea411",
-   "title": "【如需】按入团申请通知自行办理",
-   "completed": "__YES__",
-   "due": "2026-10-09 08:00:00Z",
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea3810ab19bf7a6b57b6455",
-   "title": "【可选】报名ICONIC展览志愿者",
-   "completed": "__NO__",
-   "due": "2026-10-11",
-   "requirement": "按需",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea3814ea289df9e79dc82ce",
-   "title": "【可选】参加LCF NAA说明会",
-   "completed": "__YES__",
-   "due": "2026-10-07 08:00:00Z",
-   "requirement": null,
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381559553d453e322f7ef",
-   "title": "图书馆Project Room 13预约签到",
-   "completed": "__YES__",
-   "due": "2026-10-08 12:15:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea3815c8f84fffffd1cd77c",
-   "title": "【可选】申请CELE LCF学生代表",
-   "completed": "__NO__",
-   "due": "2026-10-16",
-   "requirement": "按需",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea38183969dd1537b6bfa65",
-   "title": "【已取消】寝室室友协议共同签订与上传",
-   "completed": "__YES__",
-   "due": "2026-10-07 13:00:00Z",
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381a29cfcc55d1f6cbc3d",
-   "title": "【可选】参加ICONIC开幕夜",
-   "completed": "__NO__",
-   "due": "2026-10-28 10:30:00Z",
-   "requirement": "按需",
-   "type": "活动"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381b3951dc907a2b53f2a",
-   "title": "整理CALC与RWAC新录音及课堂照片",
-   "completed": "__YES__",
-   "due": null,
-   "requirement": null,
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381d0bfd9cbc0459a9acc",
-   "title": "RWAC Lesson 1.3 课前准备与测试用品",
-   "completed": "__YES__",
-   "due": "2026-10-08 01:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea38144b4d4f3b07d1c2e80",
-   "title": "CALC Week1指定32道教材练习",
-   "completed": "__NO__",
-   "due": "2026-10-14 01:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea381708c1df0a0680dae75",
-   "title": "RWAC Lesson1.2 Workbook段落正式表达改写",
-   "completed": "__YES__",
-   "due": "2026-10-08 01:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f2d47655ea3818690a8ce0040c81b93",
-   "title": "CALC计算器型号核对与准备",
-   "completed": "__YES__",
-   "due": "2026-10-14 01:00:00Z",
-   "requirement": "必须",
-   "type": "事务"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381209aecc91571c78060",
-   "title": "RWAC IWA计划（Week5 Plan Workshop）",
-   "completed": "__NO__",
-   "due": "2026-11-03 06:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381769125e14b6c47f879",
-   "title": "RWAC 模拟考（Lesson 10.3）",
-   "completed": "__NO__",
-   "due": "2026-12-10 01:00:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381769c57f39efa97a255",
-   "title": "RWAC 读草稿反馈并参加IWA Workshop",
-   "completed": "__NO__",
-   "due": "2026-12-02 03:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381948b1acfc33efb6ead",
-   "title": "RWAC Reflective Journal Section 1",
-   "completed": "__NO__",
-   "due": "2026-10-22 01:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381d7ae53efbdba091022",
-   "title": "RWAC Reflective Journal Section 3",
-   "completed": "__NO__",
-   "due": "2026-12-08 06:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381db9bf2f3f43a84df27",
-   "title": "RWAC Reflective Journal（含Section 4）提交",
-   "completed": "__NO__",
-   "due": "2026-12-18 07:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381e39449f193a0809ba2",
-   "title": "RWAC IWA终稿提交",
-   "completed": "__NO__",
-   "due": "2026-12-11 07:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381ef8f4fd6e7c4c8923f",
-   "title": "RWAC IWA草稿提交",
-   "completed": "__NO__",
-   "due": "2026-11-19 01:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381f2855be67540a71b6d",
-   "title": "RWAC Reflective Journal Section 2",
-   "completed": "__NO__",
-   "due": "2026-11-05 01:00:00Z",
-   "requirement": "必须",
-   "type": "作业"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea3812081c4d42d2554bcb1",
-   "title": "【按需】AWL Quiz 6（Sublist 2 1–20）",
-   "completed": "__NO__",
-   "due": "2026-11-15 15:53:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381f5984fcb793aedf413",
-   "title": "【按需】AWL Quiz 5（Set 1 81–106）",
-   "completed": "__NO__",
-   "due": "2026-11-08 15:59:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381fe8622c7234c666433",
-   "title": "【可选】Pronunciation Quiz（课前）",
-   "completed": "__NO__",
-   "due": "2026-10-12 01:00:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea3818da357f4d0473208df",
-   "title": "【按需】AWL Quiz 2（Set 1 21–40）",
-   "completed": "__NO__",
-   "due": "2026-10-18 15:59:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381a1b745f87015e68365",
-   "title": "【按需】AWL Quiz 3（Set 1 41–60）",
-   "completed": "__NO__",
-   "due": "2026-10-25 15:59:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381c48c13d66776c2fcf4",
-   "title": "【按需】AWL Quiz 4（Set 1 61–80）",
-   "completed": "__NO__",
-   "due": "2026-11-01 15:59:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381db972cefdf1aa5f7e0",
-   "title": "【按需】AWL Quiz 1（Set 1 1–20）",
-   "completed": "__NO__",
-   "due": "2026-10-11 02:34:00Z",
-   "requirement": "按需",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea38122ba21e00622af243c",
-   "title": "CCRT Quiz 2",
-   "completed": "__NO__",
-   "due": "2026-10-26 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381428c21cdcf2d0a2510",
-   "title": "CCRT Quiz 3",
-   "completed": "__NO__",
-   "due": "2026-11-02 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381989d72f966c7db90ca",
-   "title": "CCRT Quiz 5",
-   "completed": "__NO__",
-   "due": "2026-11-16 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381998babe7daec4639cf",
-   "title": "CCRT Quiz 9",
-   "completed": "__NO__",
-   "due": "2026-12-14 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea3819b9500d8581a38923a",
-   "title": "CCRT Quiz 10",
-   "completed": "__NO__",
-   "due": "2026-12-21 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381a99ff1fba099d5c376",
-   "title": "CCRT Quiz 6",
-   "completed": "__NO__",
-   "due": "2026-11-23 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381c38a1cd6060d9e9a8d",
-   "title": "CCRT Quiz 7",
-   "completed": "__NO__",
-   "due": "2026-11-30 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381cd97edd912f893949b",
-   "title": "CCRT Quiz 1",
-   "completed": "__NO__",
-   "due": "2026-10-19 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea3811c87e0ddb9e579eb19",
-   "title": "CCRT Quiz 4",
-   "completed": "__NO__",
-   "due": "2026-11-09 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea3811e8719e615ac84c720",
-   "title": "CCRT Quiz 8",
-   "completed": "__NO__",
-   "due": "2026-12-07 06:59:00Z",
-   "requirement": "必须",
-   "type": "考试"
-  },
-  {
-   "url": "https://app.notion.com/3f3d47655ea381bdab8bc83d25dc4504",
-   "title": "RWAC Reading List 1阅读与IWA笔记",
-   "completed": "__NO__",
-   "due": "2026-10-13 06:00:00Z",
-   "requirement": null,
-   "type": "作业"
-  }
- ]
+  "readAt": "2026-10-09T07:20:37.601Z",
+  "source": "Notion 作业表启动对齐（Codex 2026-10-09-2）",
+  "complete": true,
+  "tasks": [
+    {
+      "url": "https://app.notion.com/3e3d47655ea3802caa69e55621bdc917",
+      "title": "ITSTP：选择金融学课程",
+      "completed": "__YES__",
+      "due": "2026-09-28",
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3e3d47655ea3804f91f1dce7f28cb02e",
+      "title": "ITSTP：开始试听并评估课程",
+      "completed": "__NO__",
+      "due": "2026-10-17",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3e3d47655ea380d6a61fed1f9e23f4a2",
+      "title": "ITSTP：参加课程说明会（16:00-17:00）",
+      "completed": "__YES__",
+      "due": "2026-09-28",
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3e3d47655ea380df9fdfecaed7bfb633",
+      "title": "ITSTP：完成最终选课确认（10月26日23:59前）",
+      "completed": "__NO__",
+      "due": "2026-10-26 15:59:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3e3d47655ea380fa84defa94a465ec17",
+      "title": "ITSTP：完成身份认证",
+      "completed": "__YES__",
+      "due": "2026-09-28",
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea3812caf43cf490b27dc20",
+      "title": "RWAC Diagnostic Writing",
+      "completed": "__YES__",
+      "due": "2026-10-09 01:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea38146b40fd8a64643cbe6",
+      "title": "NeoSchool 设备与账号确认",
+      "completed": "__NO__",
+      "due": "2026-10-16 15:59:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381509194dff8fa1d73bd",
+      "title": "参加中国文化课理论课（10-08 PB-329+）",
+      "completed": "__YES__",
+      "due": "2026-10-08 06:00:00Z",
+      "requirement": null,
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381519f6ddddfba673e53",
+      "title": "【已取消】核实 ITSTP 说明会回放或资料",
+      "completed": "__YES__",
+      "due": null,
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea38155be4df2aadd831818",
+      "title": "【按需】预约25分钟学业咨询",
+      "completed": "__NO__",
+      "due": null,
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381708a76d881d58831f0",
+      "title": "【可选】参加批判性思维活动",
+      "completed": "__NO__",
+      "due": "2026-10-14 11:00:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381a49fb3e29c6690de04",
+      "title": "体育实践课选课",
+      "completed": "__NO__",
+      "due": "2026-10-22 09:00:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381ae8793ea21df55ac53",
+      "title": "【可选】参加 UTalk 英语交流（新生适应学分）",
+      "completed": "__NO__",
+      "due": "2026-10-16 05:50:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381c4b9b7eae440fdc0cf",
+      "title": "【可选】参加时间管理工作坊",
+      "completed": "__NO__",
+      "due": "2026-10-09 05:50:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381e9bcc0d9d777897fc1",
+      "title": "FHSS 本科生手册与声明",
+      "completed": "__NO__",
+      "due": "2026-11-09",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381eca498c7cf59d2e4bf",
+      "title": "SPDPO 分类学分进度核对（年底一次）",
+      "completed": "__NO__",
+      "due": "2026-12-31",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381f1b304d6454b5c8271",
+      "title": "第一学期体质健康测试",
+      "completed": "__NO__",
+      "due": "2026-11-29",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381f7a05bc5c2b5a93c3f",
+      "title": "体育理论课出勤",
+      "completed": "__NO__",
+      "due": "2026-10-23",
+      "requirement": "必须",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3efd47655ea381f9bfb2e9b3d6a1d7b9",
+      "title": "按清单完成 Notion 手动设置",
+      "completed": "__YES__",
+      "due": null,
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea3810197b5e9e911557628",
+      "title": "Quiz2",
+      "completed": "__NO__",
+      "due": "2026-10-19 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38139a3c3c5560d1b6f02",
+      "title": "【可选】申请 FHSS ESEB 学生代表",
+      "completed": "__NO__",
+      "due": "2026-10-12 09:00:00Z",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38152a2ade544b5b255c0",
+      "title": "OCSA Lesson 1.2 课前作业",
+      "completed": "__YES__",
+      "due": "2026-10-09 04:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38170bc13fed7d6d6baaa",
+      "title": "ECON Seminar 1 题目准备",
+      "completed": "__NO__",
+      "due": "2026-10-13 02:30:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38173b00ede579eab0e5c",
+      "title": "Quiz10",
+      "completed": "__NO__",
+      "due": "2026-12-28 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38176b0d7cb905be6215e",
+      "title": "Quiz5",
+      "completed": "__NO__",
+      "due": "2026-11-18 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea3817892ebecbbbd758e5b",
+      "title": "Quiz9",
+      "completed": "__NO__",
+      "due": "2026-12-21 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea3817c8ac5dd4efdfbd833",
+      "title": "Quiz7",
+      "completed": "__NO__",
+      "due": "2026-12-07 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38187a823f4d60abf9829",
+      "title": "Quiz8",
+      "completed": "__NO__",
+      "due": "2026-12-14 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea3818b9f90f158028b3884",
+      "title": "核对出勤政策与 AMS 扫码准备",
+      "completed": "__YES__",
+      "due": "2026-10-08 01:00:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea38195a9bacc446ef4c971",
+      "title": "Quiz3",
+      "completed": "__NO__",
+      "due": "2026-10-26 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea381a3bde1cf09615f67b7",
+      "title": "Quiz4",
+      "completed": "__NO__",
+      "due": "2026-11-09 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f0d47655ea381d1af6edb1c1fadda90",
+      "title": "Quiz6",
+      "completed": "__NO__",
+      "due": "2026-11-30 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f1d47655ea381238fe9f2c19d5488db",
+      "title": "RWAC Lesson 1.2 课前邮件作业",
+      "completed": "__YES__",
+      "due": "2026-10-07 03:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381088e7fe16c1afea411",
+      "title": "【如需】按入团申请通知自行办理",
+      "completed": "__YES__",
+      "due": "2026-10-09 08:00:00Z",
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea3810ab19bf7a6b57b6455",
+      "title": "【可选】报名ICONIC展览志愿者",
+      "completed": "__NO__",
+      "due": "2026-10-11",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea38144b4d4f3b07d1c2e80",
+      "title": "CALC Week1指定32道教材练习",
+      "completed": "__NO__",
+      "due": "2026-10-14 01:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea3814ea289df9e79dc82ce",
+      "title": "【可选】参加LCF NAA说明会",
+      "completed": "__YES__",
+      "due": "2026-10-07 08:00:00Z",
+      "requirement": null,
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381559553d453e322f7ef",
+      "title": "图书馆Project Room 13预约签到",
+      "completed": "__YES__",
+      "due": "2026-10-08 12:15:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea3815c8f84fffffd1cd77c",
+      "title": "【可选】申请CELE LCF学生代表",
+      "completed": "__NO__",
+      "due": "2026-10-16",
+      "requirement": "按需",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381708c1df0a0680dae75",
+      "title": "RWAC Lesson1.2 Workbook段落正式表达改写",
+      "completed": "__YES__",
+      "due": "2026-10-08 01:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea38183969dd1537b6bfa65",
+      "title": "【已取消】寝室室友协议共同签订与上传",
+      "completed": "__YES__",
+      "due": "2026-10-07 13:00:00Z",
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea3818690a8ce0040c81b93",
+      "title": "CALC计算器型号核对与准备",
+      "completed": "__YES__",
+      "due": "2026-10-14 01:00:00Z",
+      "requirement": "必须",
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381a29cfcc55d1f6cbc3d",
+      "title": "【可选】参加ICONIC开幕夜",
+      "completed": "__NO__",
+      "due": "2026-10-28 10:30:00Z",
+      "requirement": "按需",
+      "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381b3951dc907a2b53f2a",
+      "title": "整理CALC与RWAC新录音及课堂照片",
+      "completed": "__YES__",
+      "due": null,
+      "requirement": null,
+      "type": "事务"
+    },
+    {
+      "url": "https://app.notion.com/3f2d47655ea381d0bfd9cbc0459a9acc",
+      "title": "RWAC Lesson 1.3 课前准备与测试用品",
+      "completed": "__YES__",
+      "due": "2026-10-08 01:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/b8028c034f3045678ab964739aa3fe8e",
+      "title": "Quiz1",
+      "completed": "__NO__",
+      "due": "2026-10-15 10:00:00Z",
+      "requirement": null,
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381209aecc91571c78060",
+      "title": "RWAC IWA计划（Week5 Plan Workshop）",
+      "completed": "__NO__",
+      "due": "2026-11-03 06:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381769125e14b6c47f879",
+      "title": "RWAC 模拟考（Lesson 10.3）",
+      "completed": "__NO__",
+      "due": "2026-12-10 01:00:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381769c57f39efa97a255",
+      "title": "RWAC 读草稿反馈并参加IWA Workshop",
+      "completed": "__NO__",
+      "due": "2026-12-02 03:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381948b1acfc33efb6ead",
+      "title": "RWAC Reflective Journal Section 1",
+      "completed": "__NO__",
+      "due": "2026-10-22 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381d7ae53efbdba091022",
+      "title": "RWAC Reflective Journal Section 3",
+      "completed": "__NO__",
+      "due": "2026-12-08 06:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381db9bf2f3f43a84df27",
+      "title": "RWAC Reflective Journal（含Section 4）提交",
+      "completed": "__NO__",
+      "due": "2026-12-18 07:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381e39449f193a0809ba2",
+      "title": "RWAC IWA终稿提交",
+      "completed": "__NO__",
+      "due": "2026-12-11 07:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381ef8f4fd6e7c4c8923f",
+      "title": "RWAC IWA草稿提交",
+      "completed": "__NO__",
+      "due": "2026-11-19 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381f2855be67540a71b6d",
+      "title": "RWAC Reflective Journal Section 2",
+      "completed": "__NO__",
+      "due": "2026-11-05 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea3812081c4d42d2554bcb1",
+      "title": "【按需】AWL Quiz 6（Sublist 2 1–20）",
+      "completed": "__NO__",
+      "due": "2026-11-15 15:53:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea3818da357f4d0473208df",
+      "title": "【按需】AWL Quiz 2（Set 1 21–40）",
+      "completed": "__NO__",
+      "due": "2026-10-18 15:59:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381a1b745f87015e68365",
+      "title": "【按需】AWL Quiz 3（Set 1 41–60）",
+      "completed": "__NO__",
+      "due": "2026-10-25 15:59:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381c48c13d66776c2fcf4",
+      "title": "【按需】AWL Quiz 4（Set 1 61–80）",
+      "completed": "__NO__",
+      "due": "2026-11-01 15:59:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381db972cefdf1aa5f7e0",
+      "title": "【按需】AWL Quiz 1（Set 1 1–20）",
+      "completed": "__NO__",
+      "due": "2026-10-11 02:34:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381f5984fcb793aedf413",
+      "title": "【按需】AWL Quiz 5（Set 1 81–106）",
+      "completed": "__NO__",
+      "due": "2026-11-08 15:59:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381fe8622c7234c666433",
+      "title": "【可选】Pronunciation Quiz（课前）",
+      "completed": "__NO__",
+      "due": "2026-10-12 01:00:00Z",
+      "requirement": "按需",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea3811e8719e615ac84c720",
+      "title": "CCRT Quiz 8",
+      "completed": "__NO__",
+      "due": "2026-12-07 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381c38a1cd6060d9e9a8d",
+      "title": "CCRT Quiz 7",
+      "completed": "__NO__",
+      "due": "2026-11-30 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381cd97edd912f893949b",
+      "title": "CCRT Quiz 1",
+      "completed": "__NO__",
+      "due": "2026-10-19 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea3811c87e0ddb9e579eb19",
+      "title": "CCRT Quiz 4",
+      "completed": "__NO__",
+      "due": "2026-11-09 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea38122ba21e00622af243c",
+      "title": "CCRT Quiz 2",
+      "completed": "__NO__",
+      "due": "2026-10-26 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381428c21cdcf2d0a2510",
+      "title": "CCRT Quiz 3",
+      "completed": "__NO__",
+      "due": "2026-11-02 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381989d72f966c7db90ca",
+      "title": "CCRT Quiz 5",
+      "completed": "__NO__",
+      "due": "2026-11-16 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381998babe7daec4639cf",
+      "title": "CCRT Quiz 9",
+      "completed": "__NO__",
+      "due": "2026-12-14 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea3819b9500d8581a38923a",
+      "title": "CCRT Quiz 10",
+      "completed": "__NO__",
+      "due": "2026-12-21 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381a99ff1fba099d5c376",
+      "title": "CCRT Quiz 6",
+      "completed": "__NO__",
+      "due": "2026-11-23 06:59:00Z",
+      "requirement": "必须",
+      "type": "考试"
+    },
+    {
+      "url": "https://app.notion.com/3f3d47655ea381bdab8bc83d25dc4504",
+      "title": "RWAC Reading List 1阅读与IWA笔记",
+      "completed": "__NO__",
+      "due": "2026-10-13 06:00:00Z",
+      "requirement": null,
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381999c0be2375c60b93d",
+      "title": "OCSA 复习手册与Moodle页面",
+      "completed": "__NO__",
+      "due": "2026-10-12 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    }
+  ]
 }

@@ -59,3 +59,4 @@
 | T-095 | CCRT Quiz 9 | 学习 | 2026-12-14 14:59 | 12-07 15:00开放后独立完成（10题，占总评2.5%）；截止【推断】 | https://app.notion.com/p/3f3d47655ea381998babe7daec4639cf | [详情](notes/pending-details.md#T-095) |
 | T-096 | CCRT Quiz 10 | 学习 | 2026-12-21 14:59 | 12-14 15:00开放后独立完成（10题，占总评2.5%）；截止【推断】 | https://app.notion.com/p/3f3d47655ea3819b9500d8581a38923a | [详情](notes/pending-details.md#T-096) |
 | T-097 | RWAC Reading List 1阅读与IWA笔记 | 学习 | 2026-10-13 14:00 | 至少读一篇Reading List 1来源，围绕IWA总题目做相关笔记；个人计划，用户确认 | https://app.notion.com/p/3f3d47655ea381bdab8bc83d25dc4504 | [详情](notes/pending-details.md#T-097) |
+| T-098 | OCSA 复习手册与Moodle页面 | 学习 | 2026-10-12 09:00 | 阅读手册并熟悉Moodle；下次课前完成（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea381999c0be2375c60b93d | [详情](notes/pending-details.md#T-098) |
