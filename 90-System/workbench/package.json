@@ -14,7 +14,8 @@
     "db:generate": "drizzle-kit generate",
     "publish-cloud": "node scripts/publish-cloud.mjs",
     "pull-reviews": "node scripts/pull-reviews.mjs",
-    "test:recall": "node --test tests/recall-modes.mjs"
+    "test:recall": "node --test tests/recall-modes.mjs",
+    "test:preview": "node --test tests/preview-account.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

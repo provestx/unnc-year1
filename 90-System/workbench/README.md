@@ -58,6 +58,8 @@ npm run build
 
 云端批改：网页结束一轮回忆练习后，Worker 按学习目录 `AGENTS.md` 的批改规则逐题调用模型（默认 DeepSeek `deepseek-v4-pro`，OpenAI 兼容接口；密钥为 Cloudflare Secret `GRADER_API_KEY`，可选 `GRADER_BASE_URL`、`GRADER_MODEL`、`GRADER_REASONING`），依据来源周 `revision.md` 给出判定、缺漏、正确要点和下次题干；题目掌握度与下次复习日期由代码按规则计算，结果存入 D1 `cloud_reviews` 并立即叠加到网站。学习助手用 `npm run pull-reviews` 取回已批改未入账的轮次写入学习目录和 Notion，完成后 `npm run pull-reviews -- --mark-imported <ID>`。没有构建产物（如云端新克隆）时，`pull-reviews` 用 `data/cloud-settings.json` 生成只含 D1 绑定的临时配置，需要先 `npm ci` 和环境变量 `CLOUDFLARE_API_TOKEN`（云端建议用仅限 D1 编辑权限的令牌）。复核需要更正时，用 `npm run pull-reviews -- --apply <更正.json>` 写回网页报告，原判保存在 `cloudOriginal`，报告显示更正说明。未配置密钥时批改接口返回“尚未配置”，其余功能不受影响。
 
+预览账号（S-030）：用户名 `preview`，密码摘要只存 Cloudflare Secret `PREVIEW_PASSWORD_HASH`（未配置时 preview 无法登录）。服务端按签名会话识别 admin／preview：非 admin 的所有 `/api/` 写请求在读取请求体前 403；`/api/local/data` 给 preview 返回 admin 当前的掌握度、复习日期、题干和任务勾选，但不含练习记录、原始回答、批改依据、反馈摘要和同步链接，作答与报告类资料（见 `cloud/handler.ts` 的 `PREVIEW_HIDDEN`）隐藏且直接请求 403。前端在 preview 下把勾选和答题只放在页面内存，刷新即恢复 admin 状态。这条“仅 admin 答题结果可上云”的限制只有用户明确解除时才能改（`AGENTS.md` 工具与资料分工第 10 条）；测试见 `npm run test:preview`。
+
 云端同步：顶部“云端同步”按钮和网页报告的“立即入账”按钮都调用云端定时任务“云端同步”（routine `trig_01Wu7eFS64Wx1tkN6jWKMLj9`，另每天北京时间 22:30 自动运行）的 API 触发：学习助手入账网页批改，并在没有进行中时段时做启动检查同步（Notion 作业表、日历、新录音、任务快照、首页），推送后由 GitHub Actions 发布，约 1 分钟后刷新可见。结束时运行 `npm run pull-reviews -- --sync-done`，顶部显示“上次云端同步”时间；唤起后未完成时显示进度链接。触发令牌由用户本人在 claude.ai/code/routines 生成，存为 Cloudflare Secret `IMPORT_ROUTINE_TOKEN`。上一次同步未完成时 10 分钟内只唤起一次（D1 表 `cloud_sync`），唤起失败会撤销记录、可立即重试。顶部旁边的小图标按钮只重新读取网站资料。
 
 Notion 内容继续保留，任务完成仍以 Notion 勾选为准。第一版云端读取已导入快照；网页“刷新工作台”只读取当前云端资料，不会从 Mac 或 Notion 自动导入新内容。云端日期、7 天截止和到期回忆随北京时间计算；官方教学周按已导入校历匹配，超出登记区间显示“未登记”。正式批改和弱项／Notion 同步仍交由学习助手处理。

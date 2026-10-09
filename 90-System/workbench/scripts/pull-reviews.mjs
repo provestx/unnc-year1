@@ -70,15 +70,18 @@ if(process.argv.includes('--tasks')){
  for(const r of rows)console.log(`- ${r.page_id} [${r.task_id||'Notion'}] ${r.title}（${r.notion}，勾选于 ${r.checked_at}）`);
  process.exit(0);
 }
-const rows=d1("SELECT s.id,s.created_at,s.updated_at,s.payload,r.graded_at,r.model,r.result FROM cloud_sessions s JOIN cloud_reviews r ON r.session_id=s.id WHERE r.status='graded' AND r.imported_at IS NULL ORDER BY r.graded_at");
+// 只入账 admin 结果；owner=personal 是 S-030 之前唯一 admin 账号产生的历史记录（2026-10-09 核对 D1 全部为此），其他或归属不明的不入账。
+const rows=d1("SELECT s.id,s.owner,s.created_at,s.updated_at,s.payload,r.graded_at,r.model,r.result FROM cloud_sessions s JOIN cloud_reviews r ON r.session_id=s.id WHERE s.owner IN ('admin','personal') AND r.status='graded' AND r.imported_at IS NULL ORDER BY r.graded_at");
 if(!rows.length){console.log('没有待入账的网页批改。');process.exit(0);}
 fs.mkdirSync(dir,{recursive:true});
 const quote=t=>(t||'（空）').split('\n').map(l=>'  > '+l).join('\n');
 for(const row of rows){
+ if(row.owner!=='admin'&&row.owner!=='personal')continue;
+ const owner=row.owner==='personal'?'admin（S-030 前的历史 personal 记录）':'admin';
  const session=JSON.parse(row.payload),{items}=JSON.parse(row.result);
  const body=items.map(i=>i.verdict?[`## ${i.id} · ${i.verdict}`,`- 模式：${session.mode==='drill'?'精细追问':session.mode==='mastery'?'掌握检测':'旧版练习'}`,...(i.originalQuestion?[`- 对应原题：${i.originalQuestion}`]:[]),`- 所用题干：${i.question}`,`- 原始回答：\n${quote(i.answer)}`,`- 缺漏：${i.gaps||'无'}；误解：${i.misconceptions||'无'}`,`- 正确要点：${i.keyPoints.join('；')}`,`- 知识点：${i.knowledgePoint}；实质性错误：${i.substantive?'是':'否'}；核心错误：${i.coreError?'是':'否'}`,`- 题目掌握度：${i.masteryBefore||'未作答'} → ${i.mastery}；连续正确 ${i.streak}；最近复习 ${i.last}；下次复习 ${i.next}`,`- 下次题干（写入 revision 修订行）：${i.nextStem||'（未生成，按规则自行修订）'}`,`- 依据：${i.basis||'—'}${i.uncertain?`；待核实：${i.uncertain}`:''}`].join('\n'):`## ${i.id} · ${i.state==='skipped'?'跳过':'未回答'}\n- 保持原状态和到期日。`).join('\n\n');
- const md=`# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
- fs.writeFileSync(path.join(dir,row.id+'.json'),JSON.stringify({id:row.id,label:session.label,createdAt:row.created_at,answeredAt:row.updated_at,gradedAt:row.graded_at,model:row.model,mode:session.mode,stemVersion:session.stemVersion,items},null,2));
+ const md=`# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n账号归属：${owner}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
+ fs.writeFileSync(path.join(dir,row.id+'.json'),JSON.stringify({id:row.id,owner:row.owner,label:session.label,createdAt:row.created_at,answeredAt:row.updated_at,gradedAt:row.graded_at,model:row.model,mode:session.mode,stemVersion:session.stemVersion,items},null,2));
  fs.writeFileSync(path.join(dir,row.id+'.md'),md);
  console.log(md);
 }
