@@ -16,7 +16,6 @@
 | T-040 | 【按需】预约25分钟学业咨询 | 事务 | 无 | 需要时预约，非强制任务 | https://app.notion.com/p/3efd47655ea38155be4df2aadd831818 | [详情](notes/pending-details.md#T-040) |
 | T-041 | 【可选】参加批判性思维活动 | 事务 | 2026-10-14 19:00 | 按需选择场次；活动结束日期不等于报名截止 | https://app.notion.com/p/3efd47655ea381708a76d881d58831f0 | [详情](notes/pending-details.md#T-041) |
 | T-042 | 【可选】参加 UTalk 英语交流（新生适应学分） | 事务 | 2026-10-16 13:50 | 按需选择场次；活动结束日期不等于报名截止 | https://app.notion.com/p/3efd47655ea381ae8793ea21df55ac53 | [详情](notes/pending-details.md#T-042) |
-| T-043 | 【可选】参加时间管理工作坊 | 事务 | 2026-10-09 13:50 | 按需选择场次；活动结束日期不等于报名截止 | https://app.notion.com/p/3efd47655ea381c4b9b7eae440fdc0cf | [详情](notes/pending-details.md#T-043) |
 | T-046 | 【可选】申请 FHSS ESEB 学生代表 | 事务 | 2026-10-12 17:00 | 先决定是否申请；申请需CV和一页意向说明，经Forms提交 | https://app.notion.com/p/3f0d47655ea38139a3c3c5560d1b6f02 | [详情](notes/pending-details.md#T-046) |
 | T-048 | ECON Quiz 2 | 学习 | 2026-10-19 18:00 | 2026-10-12 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea3810197b5e9e911557628 | [详情](notes/pending-details.md#T-048) |
 | T-049 | ECON Quiz 3 | 学习 | 2026-10-26 18:00 | 2026-10-19 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea38195a9bacc446ef4c971 | [详情](notes/pending-details.md#T-049) |
@@ -64,3 +63,13 @@
 | T-100 | RWAC 观看Translation tools视频 | 学习 | 2026-10-13 14:00 | 看Moodle Week1 self-study中的AI at university (1) – Translation tools（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea381659b4de6f57a3b39ad | [详情](notes/pending-details.md#T-100) |
 | T-101 | OCSA 重看小组讨论示例视频 | 学习 | 2026-10-12 09:00 | 重看Moodle sample GD video，关注讨论各阶段（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea3815fb662e6893798d58f | [详情](notes/pending-details.md#T-101) |
 | T-102 | 【按需】RWAC Moodle Week1自主学习活动 | 学习 | 无 | 按需完成Week1 self-study activities；投影标有SPDPO credits，具体计分条件待核实 | https://app.notion.com/p/3f4d47655ea381958c47e277ad821f10 | [详情](notes/pending-details.md#T-102) |
+| T-104 | 参加青协LIGHT寻春组部三面 | 活动 | 2026-10-10 15:00 | 确认负责人收到改期选择；15:00带电脑到图书馆1F Project Room02 | https://app.notion.com/p/3f4d47655ea38146b10eea0ebfab3205 | [详情](notes/pending-details.md#T-104) |
+| T-105 | 【按需】反馈APTIS英语测试参加意向 | 事务 | 2026-10-12 13:30 | 自行填写问卷确认能否参加；有意参加时尽早确认剩余名额 | https://app.notion.com/p/3f4d47655ea38112b1fcda6ad0610782 | [详情](notes/pending-details.md#T-105) |
+| T-106 | 【按需】报名亚洲明星与粉丝研究会议志愿者 | 事务 | 2026-10-14 12:00 | 确认10-23至25可用时段后本人填写志愿者表 | https://app.notion.com/p/3f4d47655ea3818d8a61fde4035611c9 | [详情](notes/pending-details.md#T-106) |
+| T-107 | 【按需】参加Ingenuity Lab Open Fair | 活动 | 2026-10-14 14:00 | 有兴趣时选择参加，核对与14日下午其他活动的冲突 | https://app.notion.com/p/3f4d47655ea381ccaedaf10cc76d83a2 | [详情](notes/pending-details.md#T-107) |
+| T-108 | 【按需】参加FHSS院长首讲 | 活动 | 2026-10-18 15:00 | 本人填写参加表；需要SPDPO学分时另在学分系统登记 | https://app.notion.com/p/3f4d47655ea381538237f78742a6091e | [详情](notes/pending-details.md#T-108) |
+| T-109 | 【按需】参加IS研究讲座 | 活动 | 2026-10-14 16:00 | 决定是否参加并本人填报名表，避开同时段AI行业分享 | https://app.notion.com/p/3f4d47655ea381f986e8daf608348624 | [详情](notes/pending-details.md#T-109) |
+| T-110 | 【按需】参加Agentic AI娱乐产业分享 | 活动 | 2026-10-14 16:00 | 有兴趣时参加IEB131场次，避开同时段IS讲座 | https://app.notion.com/p/3f4d47655ea3819687b2e1e35941a69d | [详情](notes/pending-details.md#T-110) |
+| T-111 | 【按需】参加Writing Lab词汇学习工作坊 | 活动 | 2026-10-16 13:50 | 10-12至16选择一天13:00前到PB221，无需报名、24席先到先得 | https://app.notion.com/p/3f4d47655ea381b8b081cd09e63070da | [详情](notes/pending-details.md#T-111) |
+| T-112 | 【按需】选择参加10月12至17日升学与就业活动 | 活动 | 2026-10-17 16:30 | 按兴趣从详细日程选择活动，再本人通过对应入口报名 | https://app.notion.com/p/3f4d47655ea38170a702de3c878a3787 | [详情](notes/pending-details.md#T-112) |
+| T-113 | 【按需】报名广发银行宁波参访 | 事务 | 2026-10-19 | 有兴趣时10-19前本人通过Career入口报名，留意出行安排 | https://app.notion.com/p/3f4d47655ea381378366cbe2b48611d5 | [详情](notes/pending-details.md#T-113) |
