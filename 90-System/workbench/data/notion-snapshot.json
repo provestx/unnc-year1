@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T09:30:28.216915+00:00",
-  "source": "Notion作业表 云端同步对齐（Claude 2026-10-09-3）",
+  "readAt": "2026-10-09T10:16:00+00:00",
+  "source": "Notion作业表 云端同步对齐（Claude 2026-10-09-4）",
   "complete": true,
   "tasks": [
     {
@@ -278,7 +278,7 @@
     {
       "url": "https://app.notion.com/3f2d47655ea3810ab19bf7a6b57b6455",
       "title": "【可选】报名ICONIC展览志愿者",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-11",
       "requirement": "按需",
       "type": "事务"
@@ -722,6 +722,38 @@
       "due": "2026-10-16 05:50:00Z",
       "requirement": "按需",
       "type": "活动"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3813ca976debf44376779",
+      "title": "CCRT Seminar 1 课前：复习Lecture 1、读手册并浏览Seminar 1活动清单",
+      "completed": "__NO__",
+      "due": "2026-10-20 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea3813e9214e8f56bdc6ac4",
+      "title": "CCRT Reflection task（Seminar 2 分享，占10%）",
+      "completed": "__NO__",
+      "due": "2026-11-03 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381329d07c58b57ca6d3c",
+      "title": "CCRT Source critique presentation（Seminar 5）",
+      "completed": "__NO__",
+      "due": "2026-12-15 01:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
+    },
+    {
+      "url": "https://app.notion.com/3f4d47655ea381e5ba70ccaca162ff0b",
+      "title": "CCRT 小组论证分析报告提交（占40%）",
+      "completed": "__NO__",
+      "due": "2026-12-30 07:00:00Z",
+      "requirement": "必须",
+      "type": "作业"
     }
   ]
 }

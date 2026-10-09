@@ -1379,3 +1379,9 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381329d07c5
 日期性质：官方截止——Lecture 1口头说明12月30日15:00，每组一人提交论证分析报告，占40%；转录有识别错误，以手册／Moodle为准。来源：`10-Semester-1/CCRT/Week03/week03-transcript-01-lecture1-introduction.md`。
 
 Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70ccaca162ff0b；创建后已回读。日历事件 `5h34hrfcr2ajtthf3282mrg11s`（2026-12-30 15:00前15分钟至截止，提醒1440／120分钟）。课程关联待S-010建CCRT课程页后补。
+
+## S-024
+
+### 云端租约脚本经代理连接失败
+
+2026-10-09 18:12 云端同步（Claude 2026-10-09-4）：`node 90-System/cloud-backup/lease.mjs acquire` 报 “fetch failed”（Node 内置 fetch 不走 HTTPS_PROXY），而 `npm run pull-reviews`（经 wrangler）正常。加环境变量 `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` 后取得租约（held=true）。下一步：待集中优化——在 `cloud-api.mjs` 或 AGENTS.md 第12条注明云端运行方式。

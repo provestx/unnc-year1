@@ -16,3 +16,4 @@
 | S-021 | 迁移后审计扫描范围与旧工作台路径整理 | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-021) |
 | S-022 | 网页云端同步／立即入账与22:30同步任务 | 系统（待验收） | 无 | v0.4.2已发布（按钮403地区拦截改经美国转发）；点“云端同步”验收，再验首次真实入账及22:30定时同步 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
 | S-023 | Codex云端学习备用 | 系统（待配置） | 无 | 后台已合并、默认关闭；用户配置独立API／Notion／日历凭据后验收，保持原网页入口 | [详情](notes/pending-details.md#S-023) |
+| S-024 | 云端租约脚本经代理连接失败 | 系统（想法） | 无 | 待集中优化：lease.mjs在云端需加 NODE_USE_ENV_PROXY=1（及代理CA）才能连Cloudflare；考虑写入脚本或routine说明 | [详情](notes/pending-details.md#S-024) |
