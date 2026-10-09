@@ -51,6 +51,8 @@
 ### 收尾待办
 - 验收 2026-10-10 首次定时运行（日志、首页、Notion、日历、推送、自动发布）。
 - 云端网页批改入账需要 Cloudflare 凭据：可选由用户在 claude.ai/code 环境变量中加入同一令牌；未加时由 Mac 对话入账。
-- 测 Personal Timetable 课表日历在云端可读。
 - 旧目录 `~/Desktop/UNNC-Workbench-已迁移-2026-10-08` 是否删除由用户决定。
+### 定时任务试运行（2026-10-09 12:22）
+- 手动触发 routine 一次作当天完整启动检查（云端会话 `cse_016f7Z2nSBWgsGGVJY4Yss7u`，自命名 2026-10-09-2，12:19–12:30）：读取 Notion 作业表与会议记录、Google 主日历与 Personal Timetable；关闭 T-070；更新首页、Notion“今天”页、notion-snapshot；建立并关闭时段；提交推送 `8d50048`，触发自动发布 Run #3 成功。整条链路无需 Mac。
+- Personal Timetable 云端可读（首页列出 OCSA 12:00、CCRT 16:30）。
 
