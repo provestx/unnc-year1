@@ -99,3 +99,5 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 .review-detail ul{list-style:disc;padding-left:22px;margin:4px 0 8px}
 .review-meta{font-size:13px;color:var(--muted-foreground)!important;margin-top:8px!important}
 .review-correction{margin-top:8px!important;padding:8px 10px;border-left:3px solid #94b3a6;background:#eef5f1;font-size:13px}
+.topbar>.topbar-actions{gap:6px}
+.sync-time{font-size:12px;color:var(--muted-foreground);white-space:nowrap}@media(max-width:640px){.sync-time{display:none}}

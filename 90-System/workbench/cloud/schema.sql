@@ -3,4 +3,5 @@ CREATE TABLE IF NOT EXISTS cloud_sessions (id TEXT PRIMARY KEY, owner TEXT NOT N
 CREATE INDEX IF NOT EXISTS cloud_sessions_owner ON cloud_sessions(owner, updated_at);
 CREATE TABLE IF NOT EXISTS login_attempts (id TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_reviews (session_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT, graded_at TEXT, imported_at TEXT, model TEXT, result TEXT, error TEXT);
-CREATE TABLE IF NOT EXISTS routine_fires (id TEXT PRIMARY KEY, fired_at TEXT NOT NULL, session_url TEXT);
+DROP TABLE IF EXISTS routine_fires;
+CREATE TABLE IF NOT EXISTS cloud_sync (id TEXT PRIMARY KEY, fired_at TEXT NOT NULL, session_url TEXT, finished_at TEXT);
