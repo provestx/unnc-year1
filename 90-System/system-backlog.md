@@ -14,5 +14,5 @@
 | S-018 | 工作台页脚版本号改为从 CHANGELOG 读取（现固定显示 v0.1） | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-018) |
 | S-019 | 工作台登录安全：密码摘要改 PBKDF2，加“退出所有设备” | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-019) |
 | S-021 | 迁移后审计扫描范围与旧工作台路径整理 | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-021) |
-| S-022 | 网页云端同步／立即入账与22:30同步任务 | 系统（待验收） | 无 | 按钮已合并、令牌已配置；验收云端同步、首次真实入账及22:30定时同步 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
+| S-022 | 网页云端同步／立即入账与22:30同步任务 | 系统（待验收） | 无 | v0.4.2已发布（按钮403地区拦截改经美国转发）；点“云端同步”验收，再验首次真实入账及22:30定时同步 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
 | S-023 | Codex云端学习备用 | 系统（待配置） | 无 | 后台已合并、默认关闭；用户配置独立API／Notion／日历凭据后验收，保持原网页入口 | [详情](notes/pending-details.md#S-023) |

@@ -1207,6 +1207,11 @@ Notion已勾选完成，回读通过，本地已归档。
 
 - 【用户告知】当天15:53另一对话日志已记录用户创建routine API令牌并存为Worker Secret IMPORT_ROUTINE_TOKEN；当前只剩首次真实按钮入账及22:30定时入账验收，不再要求重复配置。
 
+### S-022按钮403修复（2026-10-09 17:27）
+
+- 网页按钮报“同步令牌无效（403：Request not allowed）”：网站在香港机房（HKG）运行，被 Anthropic 按地区拒绝；令牌有效（17:07 本机唤起成功），无需重新生成。
+- v0.4.2 改经美国西部 Durable Object `RoutineFire` 转发唤起请求，已合并 main（3cb251f），Cloudflare 版本 `4a6c1e2b-2c0c-4cc7-b2c2-48e7f37b84c7` 含 ROUTINE_FIRE 绑定。待用户点“云端同步”验收；仍 403 时改用其他转发方式。
+
 ## S-023
 
 ### Codex云端学习备用
