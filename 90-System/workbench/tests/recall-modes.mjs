@@ -126,6 +126,7 @@ test('cloud saved drill keeps original stems when latest eligibility changes',as
 });
 test('cloud corrected latest review replaces stale questions; older reviews cannot override fresh snapshot',async()=>{
  reset();const review={id,verdict:'部分正确',mastery:'模糊',streak:0,last:'2026-10-09',next:'2026-10-12',nextStem:'1. 更正后的问题？',nextQuestions:['旧问题'],gaps:'synthetic',misconceptions:'',basis:'synthetic',correctionNote:'correction'};
+ sql.prepare("INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,'personal',?,?,'awaiting-review','{}')").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z','2099-10-09T00:00:00Z');
  sql.prepare("INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,'graded',?,?)").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z',JSON.stringify({items:[review]}));
  assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,['更正后的问题？']);
  sql.prepare('UPDATE cloud_reviews SET graded_at=?').run('2026-10-07T00:00:00Z');assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,q.drillQuestions);

@@ -3,7 +3,12 @@ import {chinaDate,gradeItem,graderModel,unchanged,schedule,type GraderEnv} from 
 import {splitNumberedSubquestions,canonicalSession,effectiveSubquestions} from '../lib/recall.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
-export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+// 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
+export type SessionRole='admin'|'preview';
+// preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。
+const PREVIEW_HIDDEN=/recall-answers|recall-tracker|mistakes|report|notion-inbox|(^|\/)feedback\/|(^|\/)(week\d+-)?draft-/i;
+export const previewHidden=(path:string)=>PREVIEW_HIDDEN.test(path);
 // “云端同步”定时任务（claude.ai/code/routines）：网页批改入账 + Notion／日历对齐；令牌为 Cloudflare Secret IMPORT_ROUTINE_TOKEN，由用户本人在定时任务页面生成并填写。
 const SYNC_ROUTINE='trig_01Wu7eFS64Wx1tkN6jWKMLj9',SYNC_COOLDOWN_MS=600000;
 type Snapshot=Data & {fileAssets:Record<string,{url:string;type:string}>;weekRanges?:{week:string;start:string;end:string}[]};
@@ -11,8 +16,10 @@ const encoder=new TextEncoder();
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 export async function digest(value:string){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function key(secret:string){return crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);}
-export async function sessionToken(secret:string,expires=Math.floor(Date.now()/1000)+604800){const payload='personal.'+expires;const signature=new Uint8Array(await crypto.subtle.sign('HMAC',await key(secret),encoder.encode(payload)));return payload+'.'+[...signature].map(x=>x.toString(16).padStart(2,'0')).join('');}
-export async function authenticated(request:Request,secret:string){const cookie=request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-workbench=([^;]+)/)?.[1]||'',parts=cookie.split('.');if(parts.length!==3||parts[0]!=='personal'||!/^\d+$/.test(parts[1])||Number(parts[1])<=Date.now()/1000||! /^[a-f0-9]{64}$/.test(parts[2]))return false;const signature=Uint8Array.from(parts[2].match(/../g)!,h=>parseInt(h,16));return crypto.subtle.verify('HMAC',await key(secret),signature,encoder.encode(parts.slice(0,2).join('.')));}
+export async function sessionToken(secret:string,role:SessionRole='admin',expires=Math.floor(Date.now()/1000)+604800){const payload=role+'.'+expires;const signature=new Uint8Array(await crypto.subtle.sign('HMAC',await key(secret),encoder.encode(payload)));return payload+'.'+[...signature].map(x=>x.toString(16).padStart(2,'0')).join('');}
+// 旧版只签发给唯一 admin 的 personal 会话在签名有效时视为 admin；未知角色、过期或签名不符一律拒绝。
+export async function sessionRole(request:Request,secret:string):Promise<SessionRole|null>{const cookie=request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-workbench=([^;]+)/)?.[1]||'',parts=cookie.split('.');if(parts.length!==3||!['admin','preview','personal'].includes(parts[0])||!/^\d+$/.test(parts[1])||Number(parts[1])<=Date.now()/1000||!/^[a-f0-9]{64}$/.test(parts[2]))return null;const signature=Uint8Array.from(parts[2].match(/../g)!,h=>parseInt(h,16));if(!await crypto.subtle.verify('HMAC',await key(secret),signature,encoder.encode(parts.slice(0,2).join('.'))))return null;return parts[0]==='preview'?'preview':'admin';}
+export async function authenticated(request:Request,secret:string){return (await sessionRole(request,secret))!==null;}
 function loginPage(){return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · UNNC 学习工作台</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui;background:#f4f6f5;color:#203b35}main{background:white;padding:40px;max-width:360px;width:calc(100% - 100px);border:1px solid #e1e7e4;border-radius:20px}small{letter-spacing:2px;color:#70837c}h1{font-size:28px}p{line-height:1.7;color:#66766f}label{display:block;margin:24px 0 8px}input,button{width:100%;box-sizing:border-box;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cfd9d3}button{margin-top:18px;border:0;background:#203b35;color:white;cursor:pointer}a{color:#203b35}</style><main><small>UNNC · PERSONAL WORKSPACE</small><h1>登录学习工作台</h1><p>你的课程资料和练习记录，登录后查看。</p><form method="post" action="/auth/login"><label for="username">用户名</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"><button>进入工作台</button></form><p><a href="https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58">打开 Notion 手机入口</a></p></main></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'X-Robots-Tag':'noindex, nofollow'}});}
 type ReviewRow={session_id:string;status:Review['status'];started_at:string|null;graded_at:string|null;imported_at:string|null;model:string|null;result:string|null;error:string|null};
 const reviewFromRow=(r:ReviewRow):Review=>({status:r.status,startedAt:r.started_at,gradedAt:r.graded_at,importedAt:r.imported_at,model:r.model,error:r.error,items:r.result?JSON.parse(r.result).items:[]});
@@ -20,7 +27,7 @@ const reviewFromRow=(r:ReviewRow):Review=>({status:r.status,startedAt:r.started_
 const pageId=(url='')=>url.toLowerCase().replace(/-/g,'').match(/[a-f0-9]{32}/)?.[0]||'';
 type TaskCheckRow={page_id:string;checked_at:string;synced_at:string|null};
 async function taskCheckRows(env:CloudEnv){try{return (await env.DB.prepare('SELECT page_id,checked_at,synced_at FROM task_checks').all<TaskCheckRow>()).results;}catch{return [];}}
-async function reviewRows(env:CloudEnv){try{return (await env.DB.prepare('SELECT * FROM cloud_reviews').all<ReviewRow>()).results;}catch{return [];}}
+async function reviewRows(env:CloudEnv){try{return (await env.DB.prepare("SELECT r.* FROM cloud_reviews r JOIN cloud_sessions s ON s.id=r.session_id WHERE s.owner IN ('admin','personal')").all<ReviewRow>()).results;}catch{return [];}}
 // 快照导入后才批改的轮次尚未写回学习目录，先把新掌握度、复习日期和下次题干叠加到快照上。
 function applyReviews(data:Snapshot,rows:ReviewRow[]){
  const byId=new Map(data.questions.map(q=>[q.id,q]));
@@ -46,7 +53,7 @@ function applyReviews(data:Snapshot,rows:ReviewRow[]){
  data.courses.forEach(c=>c.mastery=Object.fromEntries(['未作答','未掌握','模糊','掌握'].map(m=>[m,data.questions.filter(q=>q.course===c.id&&q.active&&q.mastery===m).length])));
 }
 async function snapshot(env:CloudEnv):Promise<Snapshot>{const row=await env.DB.prepare('SELECT payload FROM workbench_snapshot WHERE id=?').bind('personal').first<{payload:string}>();if(!row)throw new Error('云端资料尚未导入');return JSON.parse(row.payload);}
-async function cloudData(env:CloudEnv){
+async function cloudData(env:CloudEnv,role:SessionRole){
   const data=await snapshot(env),now=new Date();
   const date=(d:Date)=>{try{const s=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;}catch{}return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);};
   const today=date(now),end=date(new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000));
@@ -58,9 +65,17 @@ async function cloudData(env:CloudEnv){
   data.courses.forEach(c=>c.due=data.questions.filter(q=>q.course===c.id&&q.due).length);
   const checks=await taskCheckRows(env),checkMap=new Map(checks.map(c=>[c.page_id,c]));
   data.tasks.forEach(t=>{const pid=pageId(t.notion);const c=checkMap.get(pid);if(!t.completed&&c){t.webChecked=true;t.webCheckedAt=c.checked_at;t.webSyncedAt=c.synced_at;}t.overdue=!t.completed&&!!t.due&&(t.due.length===10?t.due<today:Date.parse(t.due.replace(' ','T')+':00+08:00')<now.getTime());t.withinWeek=!t.completed&&!!t.due&&t.due.slice(0,10)>=today&&t.due.slice(0,10)<=end;});
-  const rows=await env.DB.prepare('SELECT id,created_at,updated_at,status,payload FROM cloud_sessions WHERE owner=? ORDER BY updated_at DESC LIMIT 100').bind('personal').all<{id:string;created_at:string;updated_at:string;status:string;payload:string}>();
+  const rows=await env.DB.prepare("SELECT id,created_at,updated_at,status,payload FROM cloud_sessions WHERE owner IN ('admin','personal') ORDER BY updated_at DESC LIMIT 100").all<{id:string;created_at:string;updated_at:string;status:string;payload:string}>();
   data.sessions=rows.results.map(row=>({...JSON.parse(row.payload),id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review:reviewMap.get(row.id)||null}));
-  data.sync.liveConfigured=false;data.cloudSync=await cloudSync(env);
+  data.sync.liveConfigured=false;data.cloudSync=await cloudSync(env);data.userRole=role;
+  if(role!=='admin'){
+   // preview 看到 admin 当前的掌握度、复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
+   data.sessions=[];data.project='云端资料库 · 预览';
+   data.questions.forEach(q=>{q.drillEvidence=null;q.revisionBasis=null;});
+   data.courses.forEach(c=>{c.files=c.files.filter(f=>!previewHidden(f.path));});
+   data.feedback=[];
+   if(data.cloudSync)data.cloudSync={...data.cloudSync,url:null};
+  }
   const {fileAssets,weekRanges,...publicData}=data;
   return publicData;
 }
@@ -72,19 +87,19 @@ async function saveSession(request:Request,env:CloudEnv){
  await loadFollowups(env,snap.questions);
  const id=input.id||crypto.randomUUID();
  if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
- const old=await env.DB.prepare('SELECT * FROM cloud_sessions WHERE id=? AND owner=?').bind(id,'personal').first<{created_at:string;updated_at:string;status:string;payload:string}>();
+ const old=await env.DB.prepare("SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(id).first<{owner:string;created_at:string;updated_at:string;status:string;payload:string}>();
  if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');
  if(old&&input.updatedAt!==old.updated_at)throw new Error('草稿已在其他页面更新，请重新打开');
  const payload=canonicalSession(input,snap.questions,old?JSON.parse(old.payload):null);
  const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString(),status=input.finish?'awaiting-review':'draft';
- const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?').bind(id,'personal',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
+ const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?').bind(id,old?.owner||'admin',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
  if(!result.meta.changes)throw new Error('练习已结束或无法保存，请刷新');
  return json({...payload,id,status,createdAt:old?.created_at||time,updatedAt:time});
 }
 
 async function gradeSession(request:Request,env:CloudEnv){
  const {id}=await requestBody(request);if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
- const row=await env.DB.prepare('SELECT status,payload FROM cloud_sessions WHERE id=? AND owner=?').bind(id,'personal').first<{status:string;payload:string}>();
+ const row=await env.DB.prepare("SELECT status,payload FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(id).first<{status:string;payload:string}>();
  if(!row)return json({error:'练习不存在'},404);if(row.status!=='awaiting-review')return json({error:'请先结束本轮再批改'},400);
  const existing=await env.DB.prepare('SELECT * FROM cloud_reviews WHERE session_id=?').bind(id).first<ReviewRow>();
  if(existing?.status==='graded')return json(reviewFromRow(existing));
@@ -196,7 +211,7 @@ async function fireSync(env:CloudEnv,text:string){
 }
 async function importSessions(request:Request,env:CloudEnv){
  const {id}=await requestBody(request);if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
- const review=await env.DB.prepare('SELECT status,imported_at FROM cloud_reviews WHERE session_id=?').bind(id).first<{status:string;imported_at:string|null}>();
+ const review=await env.DB.prepare("SELECT r.status,r.imported_at FROM cloud_reviews r JOIN cloud_sessions s ON s.id=r.session_id WHERE r.session_id=? AND s.owner IN ('admin','personal')").bind(id).first<{status:string;imported_at:string|null}>();
  if(review?.status!=='graded')return json({error:'本轮尚未批改完成'},400);if(review.imported_at)return json({error:'本轮已写入学习记录'},400);
  return fireSync(env,'网页按钮：立即入账（练习 '+id+'）');
 }
@@ -252,15 +267,21 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     if(row&&now-row.window_start<900000&&row.attempts>=5)return json({error:'尝试次数较多，请 15 分钟后再试'},429);
     await env.DB.prepare('INSERT INTO login_attempts(id,window_start,attempts) VALUES(?,?,1) ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=900000 THEN 1 ELSE attempts+1 END,window_start=CASE WHEN ?-window_start>=900000 THEN excluded.window_start ELSE window_start END').bind(id,now,now,now).run();
     const form=await request.formData(),username=form.get('username'),password=form.get('password');
-    if(username!=='admin'||typeof password!=='string'||password.length>200||await digest(password)!==env.LOGIN_PASSWORD_HASH)return new Response('用户名或密码不正确，请返回重试。',{status:401,headers:{'Content-Type':'text/plain;charset=utf-8','Cache-Control':'no-store'}});
+    const hash=typeof password==='string'&&password.length<=200?await digest(password):'';
+    // preview 密码摘要只来自 Cloudflare Secret PREVIEW_PASSWORD_HASH；未配置时 preview 无法登录，admin 不受影响。
+    const role:SessionRole|null=username==='admin'&&hash===env.LOGIN_PASSWORD_HASH?'admin':username==='preview'&&!!env.PREVIEW_PASSWORD_HASH&&hash===env.PREVIEW_PASSWORD_HASH?'preview':null;
+    if(!role)return new Response('用户名或密码不正确，请返回重试。',{status:401,headers:{'Content-Type':'text/plain;charset=utf-8','Cache-Control':'no-store'}});
     await env.DB.prepare('DELETE FROM login_attempts WHERE id=?').bind(id).run();
-    return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':`__Host-workbench=${await sessionToken(env.SESSION_SECRET)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,'Cache-Control':'no-store'}});
+    return new Response(null,{status:303,headers:{Location:'/', 'Set-Cookie':`__Host-workbench=${await sessionToken(env.SESSION_SECRET,role)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,'Cache-Control':'no-store'}});
   }
-  if(!await authenticated(request,env.SESSION_SECRET))return url.pathname.startsWith('/api/')?json({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login','Cache-Control':'no-store'}});
+  const role=await sessionRole(request,env.SESSION_SECRET);
+  if(!role)return url.pathname.startsWith('/api/')?json({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login','Cache-Control':'no-store'}});
   if(url.pathname==='/auth/logout'&&request.method==='POST')return new Response(null,{status:303,headers:{Location:'/auth/login','Set-Cookie':'__Host-workbench=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'}});
   if(url.pathname.startsWith('/__private/'))return json({error:'请从课程资料入口打开'},404);
+  // 共同权限守卫：非 admin 的任何写入、批改、入账、拆题、同步请求在读取请求体之前拒绝；以后新增的写接口同样经过这里（退出登录已在上方处理）。
+  if(role!=='admin'&&request.method!=='GET'&&request.method!=='HEAD')return json({error:'预览模式：此操作只在当前页面体验，不会提交云端'},403);
   try{
-    if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env));
+    if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env,role));
     if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);
     if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);
     if(url.pathname==='/api/local/sessions/grade'&&request.method==='POST')return await gradeSession(request,env);
@@ -269,7 +290,9 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     if(url.pathname==='/api/local/sync'&&request.method==='POST')return await fireSync(env,'网页按钮：云端同步');
     if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST')return json({error:'云端 Notion 实时连接尚未接入'},400);
     if(url.pathname==='/api/local/file'&&request.method==='GET'){
-      const asset=(await snapshot(env)).fileAssets[url.searchParams.get('path')||''];
+      const filePath=url.searchParams.get('path')||'';
+      if(role!=='admin'&&previewHidden(filePath))return json({error:'预览账号不能打开这份资料'},403);
+      const asset=(await snapshot(env)).fileAssets[filePath];
       if(!asset)return json({error:'资料不存在'},404);
       const r=await env.ASSETS.fetch(new Request(new URL(asset.url,url.origin),{headers:request.headers.get('Range')?{Range:request.headers.get('Range')!}:{}}));
       const headers=new Headers(r.headers);
