@@ -67,7 +67,6 @@
 | T-105 | 【按需】反馈APTIS英语测试参加意向 | 事务 | 2026-10-12 13:30 | 自行填写问卷确认能否参加；有意参加时尽早确认剩余名额 | https://app.notion.com/p/3f4d47655ea38112b1fcda6ad0610782 | [详情](notes/pending-details.md#T-105) |
 | T-106 | 【按需】报名亚洲明星与粉丝研究会议志愿者 | 事务 | 2026-10-14 12:00 | 确认10-23至25可用时段后本人填写志愿者表 | https://app.notion.com/p/3f4d47655ea3818d8a61fde4035611c9 | [详情](notes/pending-details.md#T-106) |
 | T-107 | 【按需】参加Ingenuity Lab Open Fair | 活动 | 2026-10-14 14:00 | 有兴趣时选择参加，核对与14日下午其他活动的冲突 | https://app.notion.com/p/3f4d47655ea381ccaedaf10cc76d83a2 | [详情](notes/pending-details.md#T-107) |
-| T-108 | 【按需】参加FHSS院长首讲 | 活动 | 2026-10-18 15:00 | 本人填写参加表；需要SPDPO学分时另在学分系统登记 | https://app.notion.com/p/3f4d47655ea381538237f78742a6091e | [详情](notes/pending-details.md#T-108) |
 | T-109 | 【按需】参加IS研究讲座 | 活动 | 2026-10-14 16:00 | 决定是否参加并本人填报名表，避开同时段AI行业分享 | https://app.notion.com/p/3f4d47655ea381f986e8daf608348624 | [详情](notes/pending-details.md#T-109) |
 | T-110 | 【按需】参加Agentic AI娱乐产业分享 | 活动 | 2026-10-14 16:00 | 有兴趣时参加IEB131场次，避开同时段IS讲座 | https://app.notion.com/p/3f4d47655ea3819687b2e1e35941a69d | [详情](notes/pending-details.md#T-110) |
 | T-111 | 【按需】参加Writing Lab词汇学习工作坊 | 活动 | 2026-10-16 13:50 | 10-12至16选择一天13:00前到PB221，无需报名、24席先到先得 | https://app.notion.com/p/3f4d47655ea381b8b081cd09e63070da | [详情](notes/pending-details.md#T-111) |

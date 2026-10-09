@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T09:04:56.766739+00:00",
-  "source": "Notion作业表 T-114用户确认完成后对齐（Codex 2026-10-09-2）",
+  "readAt": "2026-10-09T09:30:28.216915+00:00",
+  "source": "Notion作业表 云端同步对齐（Claude 2026-10-09-3）",
   "complete": true,
   "tasks": [
     {
@@ -678,7 +678,7 @@
     {
       "url": "https://app.notion.com/3f4d47655ea381538237f78742a6091e",
       "title": "【按需】参加FHSS院长首讲",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-18 07:00:00Z",
       "requirement": "按需",
       "type": "活动"
