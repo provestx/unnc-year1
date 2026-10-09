@@ -1388,3 +1388,22 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 ### 云端租约脚本经代理连接失败
 
 2026-10-09 18:12 云端同步（Claude 2026-10-09-4）：`node 90-System/cloud-backup/lease.mjs acquire` 报 “fetch failed”（Node 内置 fetch 不走 HTTPS_PROXY），而 `npm run pull-reviews`（经 wrangler）正常。加环境变量 `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` 后取得租约（held=true）。下一步：待集中优化——在 `cloud-api.mjs` 或 AGENTS.md 第12条注明云端运行方式。
+
+## S-025
+
+### 网页批改降本
+
+2026-10-09 Claude 2026-10-09-7 讨论（用户：“先记待办”）。现状读自 `90-System/workbench/cloud/grader.ts`、`cloud/handler.ts`：每题发送 revision 全文（最多 6 万字）、一轮各题并发调用（不易命中缓存）、`reasoning_effort` 默认 high、“不会”／空白仍调用模型。建议：只发本题评分要点；一轮合并为一次调用；思考档位试降并对比判定一致性；“不会”不单独调用。属工作台小改动，分支实施、本机预览、用户确认后合并。完整方案：`90-System/notes/productization-plan-2026-10-09.md`“批改降本”。
+
+## S-026
+
+### 课程层整理试点脚本
+
+2026-10-09 Claude 2026-10-09-7 讨论。目标：验证“同课程同课件只整理一次、所有人共享”的质量与成本。脚本读取 CALC Week03 课件文字（按页加页码标记），结构化输出 sections／pitfalls／recall（含评分要点），先 `count_tokens` 再真跑，与 `10-Semester-1/CALC/Week03/revision.md` 对照页码、遗漏、题目质量与实际费用；不改正式记录。前置：用户本人开 Anthropic API 账号并配置密钥，或先用现有 DeepSeek 密钥。估算约 $0.15／课程周【推断】。完整流程与数据表：`90-System/notes/productization-plan-2026-10-09.md`“课程层整理”。
+
+## S-027
+
+### 学习服务产品化路线
+
+2026-10-09 Claude 2026-10-09-7 讨论。路线：A 模板（用户自带 AI 订阅，零算力成本）；B 同学内测版（建议先做，本年级公共课 10–20 人，不做 Notion／日历同步）；C 付费个人版（B 验证后）。要点：课件存 R2 按哈希去重、每人只能访问自己上传的文件；规则步骤改 Worker Cron；定价建议月付 ¥19–29、学期卡 ¥79–99（待内测验证）；收费前确认收款主体、备案、学术诚信定位与隐私【待核实】。大改动按 AGENTS.md 交 Gemini。完整方案：`90-System/notes/productization-plan-2026-10-09.md`。
+

@@ -17,3 +17,6 @@
 | S-022 | 网页云端同步／立即入账与22:30同步任务 | 系统（待验收） | 无 | v0.4.2已发布（按钮403地区拦截改经美国转发）；点“云端同步”验收，再验首次真实入账及22:30定时同步 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
 | S-023 | Codex云端学习备用 | 系统（待配置） | 无 | 后台已合并、默认关闭；用户配置独立API／Notion／日历凭据后验收，保持原网页入口 | [详情](notes/pending-details.md#S-023) |
 | S-024 | 云端租约脚本经代理连接失败 | 系统（想法） | 无 | 待集中优化：lease.mjs在云端需加 NODE_USE_ENV_PROXY=1（及代理CA）才能连Cloudflare；考虑写入脚本或routine说明 | [详情](notes/pending-details.md#S-024) |
+| S-025 | 网页批改降本（只发评分要点、一轮合并调用、降低思考档位、“不会”不单独调用） | 系统（想法） | 无 | 待集中优化：改前先记录现有轮次 token 用量，改后对比；评分要点依赖 S-026 | [详情](notes/pending-details.md#S-025) |
+| S-026 | 课程层整理试点脚本（CALC Week03 对照现有 revision，测质量与成本） | 系统（想法） | 无 | 待集中优化：需用户开 Anthropic API 账号或先用 DeepSeek 密钥；只出对照报告，不改正式记录 | [详情](notes/pending-details.md#S-026) |
+| S-027 | 学习服务产品化路线（A 模板／B 同学内测版／C 付费个人版；R2 去重、多用户、定价） | 系统（想法） | 无 | 待集中优化：S-026 试点结果出来后再决定是否做 B | [详情](notes/pending-details.md#S-027) |
