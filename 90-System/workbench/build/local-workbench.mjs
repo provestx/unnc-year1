@@ -1,4 +1,3 @@
-import {withPotatoCourse,potatoFilePath,potatoRevision} from '../lib/potato-bank.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -116,10 +115,9 @@ export default function localWorkbench() {
   if(req.headers.origin&&req.headers.origin!==expected)return send(res,403,{error:'来源不允许'});
   res.setHeader('X-Content-Type-Options','nosniff');
   try{const u=new URL(req.url,expected);
-   if(u.pathname==='/api/local/data'&&req.method==='GET')return send(res,200,withPotatoCourse(getData()));
-   if(u.pathname==='/api/local/notion-refresh'&&req.method==='POST'){await notionRefresh();return send(res,200,withPotatoCourse(getData()));}
-   if(u.pathname==='/api/local/test-grade'&&req.method==='POST'){const input=await body(req);const {gradePotatoSession}=await server.ssrLoadModule('/cloud/test-grader.ts');return send(res,200,await gradePotatoSession(input,process.env));}
-   if(u.pathname==='/api/local/file'&&req.method==='GET'){if(u.searchParams.get('path')===potatoFilePath){res.setHeader('Content-Type','text/plain;charset=utf-8');res.setHeader('Cache-Control','no-store');return res.end(potatoRevision);}const file=safeFile(u.searchParams.get('path'));const ext=path.extname(file);const type={'.md':'text/plain; charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext]||'application/octet-stream';res.setHeader('Content-Type',type);res.setHeader('Cache-Control','no-store');if(ext!=='.pdf')res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");return fs.createReadStream(file).pipe(res);}
+   if(u.pathname==='/api/local/data'&&req.method==='GET')return send(res,200,getData());
+   if(u.pathname==='/api/local/notion-refresh'&&req.method==='POST'){await notionRefresh();return send(res,200,getData());}
+   if(u.pathname==='/api/local/file'&&req.method==='GET'){const file=safeFile(u.searchParams.get('path'));const ext=path.extname(file);const type={'.md':'text/plain; charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext]||'application/octet-stream';res.setHeader('Content-Type',type);res.setHeader('Cache-Control','no-store');if(ext!=='.pdf')res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");return fs.createReadStream(file).pipe(res);}
    if(u.pathname==='/api/local/sessions'&&req.method==='POST'){const input=await body(req),payload=validateSession(input),id=input.id||crypto.randomUUID();if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');const old=db.prepare('SELECT * FROM sessions WHERE id=?').get(id);if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');if(old){const previous=JSON.parse(old.payload);if(previous.items.length!==payload.items.length||previous.items.some((item,i)=>item.id!==payload.items[i].id))throw new Error('已保存练习的题目不能替换');payload.items.forEach((item,i)=>{item.question=previous.items[i].question;});}const time=new Date().toISOString();const status=input.finish?'awaiting-review':'draft';db.prepare('INSERT INTO sessions(id,created_at,updated_at,status,payload) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload').run(id,old?.created_at||time,time,status,JSON.stringify(payload));return send(res,200,{...payload,id,createdAt:old?.created_at||time,updatedAt:time,status});}
    return send(res,404,{error:'未找到此功能'});
   }catch(e){return send(res,400,{error:e.message||'读取失败，请重试'});}
