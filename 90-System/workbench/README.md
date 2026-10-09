@@ -17,7 +17,7 @@
 
 ## 数据放在哪里
 
-工作台位于学习目录仓库的 `90-System/workbench/`，正式学习资料就是上两级的学习目录（可用环境变量 `STUDY_ROOT` 指定其他位置），工作台按需读取。练习草稿单独保存在本应用 `.sites-runtime/personal/practice.sqlite`，备份应用时保留这份数据库。练习数据库已排除在代码版本管理之外。Notion 任务快照在 `data/notion-snapshot.json`（只含任务标题、截止与完成状态），随仓库提交，云端自动发布时也能读取。
+工作台位于学习目录仓库的 `90-System/workbench/`，正式学习资料就是上两级的学习目录（可用环境变量 `STUDY_ROOT` 指定其他位置），工作台按需读取。练习草稿单独保存在本应用 `.sites-runtime/personal/practice.sqlite`，备份应用时保留这份数据库。练习数据库已排除在代码版本管理之外。Notion 任务快照在 `data/notion-snapshot.json`（只含任务标题、截止与完成状态），随仓库提交，云端自动发布时也能读取。格式：`{"readAt":"ISO 时间","source":"来源","complete":true,"tasks":[{"url":"Notion 页面链接","title":"作业名称","completed":"__YES__ 或 __NO__","due":"YYYY-MM-DD 或 YYYY-MM-DD HH:mm:ssZ（UTC）","requirement":"必须／按需／null","type":"作业／考试／活动／事务"}]}`，即作业表 SQL 查询 url、作业名称、已完成、截止日期 start、参加要求、类型的结果。
 
 任务完成仍以 Notion 的勾选为准。当前工作台不写正式笔记、tracker、错题、任务记录或 Notion；答案导出后交给学习助手，按原项目 `AGENTS.md` 统一批改、写入正式记录并同步。用户完成评估作业的理解、作答和写作。
 
