@@ -22,4 +22,4 @@
 | S-027 | 学习服务产品化路线（A 模板／B 同学内测版／C 付费个人版；R2 去重、多用户、定价） | 系统（想法） | 无 | 待集中优化：S-026 试点结果出来后再决定是否做 B | [详情](notes/pending-details.md#S-027) |
 | S-028 | 工作台待办日程模块：AI 输入栏输入要点，自动整理成任务／日程显示在页面 | 系统（想法） | 无 | 待集中优化：先确认网站能否作为任务录入入口（现规则：工作台不是正式记录来源，任务以 Notion 作业表为准） | [详情](notes/pending-details.md#S-028) |
 | S-029 | 工作台回忆练习双入口：掌握检测／精细小问追问 | 系统（待实现） | 无 | Gemini 交接包已准备，包含 S-018；用户转交后由 Gemini 写代码，再审查、预览及确认发布 | [详情](notes/pending-details.md#S-029) · [交接](notes/gemini-handoff-recall-modes-2026-10-09.md) |
-| S-030 | 预览账号与仅 admin 网页答题结果可上云 | 系统（待实现） | 无 | 规则已写入；preview 凭据已生成但未启用，已补入 Gemini 第二版包，待交回后验证并确认发布 | [详情](notes/pending-details.md#S-030) · [交接](notes/gemini-addendum-preview-account-2026-10-09.md) |
+| S-030 | 预览账号与仅 admin 网页答题结果可上云 | 系统（待实现） | 无 | 规则已写入；预览密码按用户最新要求更换，独立 Gemini 新包已准备；原 S-029 继续，待交回后验证发布 | [详情](notes/pending-details.md#S-030) · [交接](notes/gemini-addendum-preview-account-2026-10-09.md) |
