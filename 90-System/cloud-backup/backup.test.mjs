@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {generateKeyPairSync,verify} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {lease} from './lease.mjs';
@@ -35,4 +36,26 @@ test('Notion正确传递查询体和固定版本，不跟随重定向',async()=>
 test('Calendar禁止改课表、陌生日历、发通知和不带来源的新事件',async()=>{
  const options={env:{GOOGLE_CALENDAR_ID:'owner@example.test'},fetcher:()=>{throw new Error('不应发起网络');}};
  for(const [method,route,body] of [['POST','/calendars/'+encodeURIComponent(TIMETABLE)+'/events',{}],['GET','/calendars/stranger/events',null],['POST','/calendars/owner%40example.test/events?sendUpdates=all',{}],['POST','/calendars/owner%40example.test/events',{summary:'普通事件'}]])await assert.rejects(calendar(method,route,body,options));
+});
+
+test('Calendar以签名服务账号令牌读取课表，并只更新有学习来源的事件',async()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const env={GOOGLE_CALENDAR_ID:'owner@example.test',GOOGLE_SERVICE_ACCOUNT_JSON:JSON.stringify({client_email:'study@example.test',private_key:privateKey.export({type:'pkcs8',format:'pem'})})};
+ const calls=[];
+ const fetcher=async(url,options)=>{
+  calls.push({url,options});
+  if(url==='https://oauth2.googleapis.com/token'){
+   const assertion=options.body.get('assertion'),parts=assertion.split('.');
+   assert.equal(verify('RSA-SHA256',Buffer.from(parts.slice(0,2).join('.')),publicKey,Buffer.from(parts[2],'base64url')),true);
+   const claims=JSON.parse(Buffer.from(parts[1],'base64url'));
+   assert.equal(claims.scope,'https://www.googleapis.com/auth/calendar.events');
+   return Response.json({access_token:'fixture-token'});
+  }
+  assert.equal(options.headers.Authorization,'Bearer fixture-token');
+  return Response.json({id:'event1',description:'T-098 https://app.notion.com/p/example'});
+ };
+ await calendar('GET','/calendars/'+encodeURIComponent(TIMETABLE)+'/events?maxResults=1',undefined,{env,fetcher});
+ await calendar('PATCH','/calendars/owner%40example.test/events/event1',{summary:'✅【DDL】OCSA复习',reminders:{useDefault:false,overrides:[]}},{env,fetcher});
+ assert.equal(calls.filter(c=>c.options.method==='PATCH').length,1);
+ assert.equal(calls.filter(c=>c.options.method==='GET').length,2);
 });
