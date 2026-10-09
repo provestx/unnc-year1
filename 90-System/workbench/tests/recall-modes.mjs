@@ -1,0 +1,132 @@
+// Synthetic integration tests. Never connects to D1, Notion, or a real model.
+import {test,after} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import {parseRevisionForQuestion,splitNumberedSubquestions,canonicalSession,effectiveSubquestions} from '../lib/recall.mjs';
+import {correctReview} from '../lib/review-corrections.mjs';
+import {parseChangelogVersion} from '../build/version-plugin.mjs';
+const app=path.resolve(import.meta.dirname,'..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'unnc-recall-tests-'));
+const require=createRequire(path.join(app,'package.json'));
+const toolRequire=createRequire(require.resolve('wrangler/package.json'));
+const {build}=toolRequire('esbuild');
+await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}}]});
+const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
+const sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));
+const db={prepare(query){const statement=sql.prepare(query);let values=[];const api={bind(...v){values=v;return api;},async first(){return statement.get(...values)||null;},async all(){return {results:statement.all(...values)};},async run(){const r=statement.run(...values);return {meta:{changes:Number(r.changes)}};}};return api;}};
+const id='CALC-W03-RQ01';
+const original='解释 A、B、C。';
+const q={id,course:'CALC',week:'Week03',short:'synthetic',question:'1. 解释 B？2. 解释 C？',originalQuestion:original,hasReliableOriginal:true,revisedQuestion:'1. 解释 B？2. 解释 C？',revisionBasis:'A 已答对；B/C 漏答',drillEvidence:{verdict:'部分正确',gaps:'B/C 漏答',basis:'synthetic'},drillQuestions:['解释 B？','解释 C？'],mastery:'未掌握',streak:0,last:'2026-10-08',next:'2026-10-09',active:true,due:true};
+const data={today:'2026-10-09',importedAt:'2026-10-08T00:00:00Z',courses:[{id:'CALC',name:'synthetic',dir:'synthetic',mastery:{},questions:1}],questions:[q],tasks:[],sessions:[],sync:{},fileAssets:{'synthetic/Week03/revision.md':{url:'/synthetic'}}};
+function reset(){sql.exec('DELETE FROM cloud_sessions;DELETE FROM cloud_reviews;DELETE FROM recall_followups;');sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run('personal',JSON.stringify(data));}
+const env={DB:db,SESSION_SECRET:'synthetic-test-only',LOGIN_PASSWORD_HASH:await digest('synthetic-test-only'),GRADER_API_KEY:'synthetic-test-only',GRADER_BASE_URL:'https://model.invalid',ASSETS:{fetch:async()=>new Response('synthetic revision: A/B/C')}};
+const cookie='__Host-workbench='+await sessionToken(env.SESSION_SECRET);
+async function request(route,body,options={}){
+ const r=await cloudRequest(new Request('https://workbench.invalid'+route,{method:body===undefined?'GET':'POST',headers:{Cookie:cookie,Origin:'https://workbench.invalid','Content-Type':'application/json',...options.headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+ return {status:r.status,body:await r.json()};
+}
+const items=(states=['pending','pending'])=>q.drillQuestions.map((question,i)=>({id,course:q.course,week:q.week,subIndex:i+1,subTotal:2,question,answer:states[i]==='answered'?'synthetic answer':'',state:states[i]}));
+let calls=0,modelVerdict='正确',modelQuestions=[],modelGate=null;
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async(url,options)=>{
+ assert.equal(url,'https://model.invalid/chat/completions');calls++;
+ const input=JSON.parse(options.body);
+ if(modelGate)await modelGate;
+ const generate=input.messages[0].content.includes('你只生成');
+ return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(generate?{questions:modelQuestions}:{verdict:modelVerdict,core_error:false,substantive:false,gaps:'',misconceptions:'',key_points:['synthetic key'],knowledge_point:'synthetic',basis:'synthetic',uncertain:'',next_stem:modelVerdict==='正确'?'换问法。':'1. 解释 B？',next_questions:modelVerdict==='正确'?[]:['解释 B？']})}}]});
+};
+after(()=>{globalThis.fetch=originalFetch;sql.close();fs.rmSync(temp,{recursive:true,force:true});});
+test('parser preserves multiline, inner parentheses, exact ID and section boundary',()=>{
+ const text=`## Active recall\n- ${id}：解释 A。\n  比较 B 与 C。\n  - （2026-10-08 修订：（1）解释 B？（2）解释 C？；依据：漏答 B/C）\n- CALC-W03-RQ010：不要误认\n## 反馈\n- ${id}：反馈文字`;
+ const p=parseRevisionForQuestion(text,id);assert.equal(p.originalQuestion,'解释 A。\n比较 B 与 C。');assert.equal(p.latestRevision,'（1）解释 B？（2）解释 C？');assert.equal(p.revisionBasis,'漏答 B/C');
+ assert.equal(parseRevisionForQuestion('## 反馈\n- '+id+'：fake',id).originalQuestion,null);
+});
+test('only sequential numbered, complete subquestions are parsed; decimals rejected',()=>{
+ for(const text of ['1. 解释 B？2. 解释 C？','(1) 解释 B？(2) 解释 C？','（1）解释 B？（2）解释 C？','1、解释 B？2、解释 C？'])assert.deepEqual(splitNumberedSubquestions(text),q.drillQuestions);
+ for(const text of ['比较 1.5 与 2.5 的不同？','1.5 是什么？','2. 解释 B？','1. 解释 B？3. 解释 C？'])assert.deepEqual(splitNumberedSubquestions(text),[]);
+});
+test('version ignores comments, backtick and tilde code fences and malformed headings',()=>{
+ for(const content of ['<!-- ## v9.9.9 -->\n','```md\n## v9.9.9\n```\n','~~~\n## v9.9.9\n~~~\n','## v9.9.9.9\n'])assert.equal(parseChangelogVersion(content+'## v0.3.8 草稿\n## v0.5.1'),'v0.3.8');
+ assert.equal(parseChangelogVersion(''),'v0.1');
+});
+test('canonical validation rejects invalid mode, inactive parent, duplicates and forged course/subindex',()=>{
+ for(const mode of [false,0,'invalid'])assert.throws(()=>canonicalSession({mode,items:items()},[q]));
+ assert.throws(()=>canonicalSession({mode:'drill',items:items()},[{...q,active:false}]));
+ for(const patch of [{subIndex:1},{course:'FORGED'},{week:'Week99'}]){const a=items();Object.assign(a[1],patch);assert.throws(()=>canonicalSession({mode:'drill',items:a},[q]));}
+ assert.throws(()=>canonicalSession({mode:'drill',items:items().slice(0,1)},[q]));
+ const a=[{id,question:'forged',answer:'answer',state:'answered'}];assert.equal(canonicalSession({items:a},[q]).items[0].question,q.question);
+ assert.equal(canonicalSession({mode:'mastery',items:a},[q]).items[0].question,original);
+ assert.throws(()=>canonicalSession({mode:'mastery',items:a},[{...q,hasReliableOriginal:false}]));
+});
+test('existing draft freezes stems and mode even when current question becomes ineligible',()=>{
+ const draft=canonicalSession({mode:'drill',items:items()},[q]);
+ const saved=canonicalSession({...draft,items:items(['answered','pending'])},[],draft);assert.equal(saved.items[0].question,'解释 B？');
+ assert.throws(()=>canonicalSession({...draft,mode:undefined},[q],draft));
+ const legacy=canonicalSession({items:[{id,answer:'',state:'pending'}]},[q]);assert.equal(canonicalSession(legacy,[],legacy).mode,undefined);
+});
+test('review correction retains original and invalidates stale followups',()=>{
+ const review={verdict:'部分正确',mastery:'模糊',nextStem:'旧问题',nextQuestions:['旧问题']};
+ correctReview(review,{nextStem:'1. 更正后的问题？',correctionNote:'correction'});assert.equal(review.nextQuestions,undefined);assert.deepEqual(effectiveSubquestions(review),['更正后的问题？']);assert.deepEqual(review.cloudOriginal.nextQuestions,['旧问题']);
+ assert.deepEqual(effectiveSubquestions({...review,verdict:'正确'}),[]);
+});
+test('cloud API requires signed existing admin session and matching Origin',async()=>{
+ reset();assert.equal((await request('/api/local/data',undefined,{headers:{Cookie:''}})).status,401);
+ assert.equal((await request('/api/local/sessions',{},{headers:{Origin:'https://foreign.invalid'}})).status,403);
+ assert.equal((await request('/api/local/data',undefined,{headers:{Cookie:'__Host-workbench=preview.9999999999.fake'}})).status,401);
+});
+test('cloud canonicalization, mode freeze, stale save and read-only finish',async()=>{
+ reset();const a={mode:'mastery',items:[{id,course:'CALC',week:'Week03',question:'forged',answer:'',state:'pending'}]};
+ const first=await request('/api/local/sessions',a);assert.equal(first.status,200);assert.equal(first.body.items[0].question,original);
+ assert.equal((await request('/api/local/sessions',{...first.body,mode:undefined})).status,400);
+ assert.equal((await request('/api/local/sessions',{...first.body,updatedAt:'stale'})).status,400);
+ const races=await Promise.all(['A','B'].map(answer=>request('/api/local/sessions',{...first.body,items:first.body.items.map(i=>({...i,answer}))})));assert.deepEqual(races.map(r=>r.status).sort(),[200,400]);
+ const latest=races.find(r=>r.status===200).body;
+ const finish=await request('/api/local/sessions',{...latest,finish:true});assert.equal(finish.status,200);
+ assert.equal((await request('/api/local/sessions',finish.body)).status,400);
+});
+test('wholly unanswered or skipped drill preserves state with zero grading calls',async()=>{
+ for(const states of [['pending','pending'],['skipped','pending'],['skipped','skipped']]){
+  reset();calls=0;const s=await request('/api/local/sessions',{mode:'drill',items:items(states),finish:true});assert.equal(s.status,200);
+  const r=await request('/api/local/sessions/grade',{id:s.body.id});assert.equal(r.status,200);assert.equal(calls,0);assert.equal(r.body.items.length,1);assert.equal(r.body.items[0].verdict,null);assert.equal(r.body.items[0].next,q.next);
+ }
+});
+test('partial drill cannot become mastered; skipped question stays in next questions; grading idempotent',async()=>{
+ reset();calls=0;modelVerdict='正确';const s=await request('/api/local/sessions',{mode:'drill',items:items(['answered','skipped']),finish:true});
+ const r=await request('/api/local/sessions/grade',{id:s.body.id});assert.equal(r.status,200);assert.equal(r.body.items.length,1);
+ const result=r.body.items[0];assert.equal(result.verdict,'部分正确');assert.equal(result.mastery,'模糊');assert.equal(result.streak,0);assert.equal(result.substantive,false);assert.equal(result.subItems.length,2);assert.ok(result.nextQuestions.includes('解释 C？'));assert.equal(result.drillCompleted,false);
+ assert.equal((await request('/api/local/sessions/grade',{id:s.body.id})).status,200);assert.equal(calls,1);
+});
+test('all correct drill counts one parent result and one streak; all dont-know forced wrong',async()=>{
+ for(const unknown of [false,true]){
+  reset();calls=0;modelVerdict='正确';const a=items(['answered','answered']);if(unknown)a.forEach(i=>i.answer='不会');
+  const s=await request('/api/local/sessions',{mode:'drill',items:a,finish:true});const r=await request('/api/local/sessions/grade',{id:s.body.id});assert.equal(r.status,200);assert.equal(calls,1);assert.equal(r.body.items.length,1);assert.equal(r.body.items[0].verdict,unknown?'错误':'正确');assert.equal(r.body.items[0].streak,unknown?0:1);
+ }
+});
+test('unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable',async()=>{
+ reset();calls=0;const changed=structuredClone(data);changed.questions[0].drillQuestions=[];changed.questions[0].revisedQuestion='解释遗漏的 B 和 C。';sql.prepare('UPDATE workbench_snapshot SET payload=?').run(JSON.stringify(changed));
+ let release;modelGate=new Promise(r=>release=r);modelQuestions=['解释 B？','解释 C？'];
+ const first=request('/api/local/questions/split',{id});
+ while(calls===0)await new Promise(r=>setImmediate(r));
+ assert.equal((await request('/api/local/questions/split',{id})).status,202);release();assert.equal((await first).status,200);modelGate=null;
+ assert.equal((await request('/api/local/questions/split',{id})).status,200);assert.equal(calls,1);
+ assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,q.drillQuestions);
+ sql.exec('DELETE FROM recall_followups');modelQuestions=[''];assert.equal((await request('/api/local/questions/split',{id})).status,400);modelQuestions=['解释 B？'];assert.equal((await request('/api/local/questions/split',{id})).status,200);
+});
+
+test('cloud saved drill keeps original stems when latest eligibility changes',async()=>{
+ reset();const first=await request('/api/local/sessions',{mode:'drill',items:items()});assert.equal(first.status,200);
+ const changed=structuredClone(data);changed.questions[0].mastery='掌握';changed.questions[0].drillQuestions=[];
+ sql.prepare('UPDATE workbench_snapshot SET payload=?').run(JSON.stringify(changed));
+ const resumed=await request('/api/local/sessions',{...first.body,items:first.body.items.map(i=>({...i,answer:'still valid draft'}))});assert.equal(resumed.status,200);assert.equal(resumed.body.items[0].question,'解释 B？');
+ assert.equal((await request('/api/local/sessions',{mode:'drill',items:items()})).status,400);
+});
+test('cloud corrected latest review replaces stale questions; older reviews cannot override fresh snapshot',async()=>{
+ reset();const review={id,verdict:'部分正确',mastery:'模糊',streak:0,last:'2026-10-09',next:'2026-10-12',nextStem:'1. 更正后的问题？',nextQuestions:['旧问题'],gaps:'synthetic',misconceptions:'',basis:'synthetic',correctionNote:'correction'};
+ sql.prepare("INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,'graded',?,?)").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z',JSON.stringify({items:[review]}));
+ assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,['更正后的问题？']);
+ sql.prepare('UPDATE cloud_reviews SET graded_at=?').run('2026-10-07T00:00:00Z');assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,q.drillQuestions);
+});

@@ -1,6 +1,7 @@
 import vinext from "vinext";
 import localWorkbench from "./build/local-workbench.mjs";
 import quotesPlugin from "./build/quotes-plugin.mjs";
+import versionPlugin from "./build/version-plugin.mjs";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/execution-profile.mjs";
@@ -71,6 +72,7 @@ export default defineConfig(async ({ command }) => {
     plugins: [
       localWorkbench(),
       quotesPlugin(),
+      versionPlugin(),
       vinext(),
       sites({ mockAuth: !managedLinux }),
       connectorPreview(),

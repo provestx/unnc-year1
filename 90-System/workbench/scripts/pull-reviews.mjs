@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
+import {correctReview} from '../lib/review-corrections.mjs';
 const dir='.sites-runtime/cloud/reviews';
 // 云端新克隆没有构建产物：没有 dist 时用 data/cloud-settings.json 生成只含 D1 绑定的临时配置。
 function wranglerConfig(){
@@ -26,7 +27,6 @@ function d1(sql){
  return JSON.parse(r.stdout)[0].results;
 }
 // 更正文件：{"id":"<练习ID>","items":{"<题号>":{"verdict":"部分正确","coreError":false,"substantive":false,"mastery":"模糊","streak":0,"next":"YYYY-MM-DD","nextStem":"……","correctionNote":"学习助手复核更正：……"}}}
-const FIELDS=['verdict','coreError','substantive','mastery','streak','last','next','nextStem','correctionNote'];
 const apply=process.argv.indexOf('--apply');
 if(apply>0){
  const c=JSON.parse(fs.readFileSync(process.argv[apply+1]||'','utf8'));if(!/^[a-f0-9-]{36}$/.test(c.id||''))throw new Error('练习 ID 无效');
@@ -34,10 +34,7 @@ if(apply>0){
  const result=JSON.parse(row.result);
  for(const [qid,fix] of Object.entries(c.items||{})){
   const item=result.items.find(i=>i.id===qid);if(!item)throw new Error('本轮没有这道题：'+qid);
-  const bad=Object.keys(fix).filter(k=>!FIELDS.includes(k));if(bad.length)throw new Error('不允许更正的字段：'+bad.join('、'));
-  if(fix.verdict&&!['正确','部分正确','错误'].includes(fix.verdict)||fix.mastery&&!['未掌握','模糊','掌握'].includes(fix.mastery))throw new Error('判定或掌握度无效：'+qid);
-  if(!item.cloudOriginal)item.cloudOriginal={verdict:item.verdict,mastery:item.mastery,next:item.next,substantive:item.substantive,coreError:item.coreError,nextStem:item.nextStem};
-  Object.assign(item,fix);
+  correctReview(item,fix);
  }
  d1(`UPDATE cloud_reviews SET result='${JSON.stringify(result).replaceAll("'","''")}' WHERE session_id='${c.id}'`);
  console.log(`已写回 ${Object.keys(c.items||{}).length} 题更正：${c.id}`);process.exit(0);
@@ -79,9 +76,9 @@ fs.mkdirSync(dir,{recursive:true});
 const quote=t=>(t||'（空）').split('\n').map(l=>'  > '+l).join('\n');
 for(const row of rows){
  const session=JSON.parse(row.payload),{items}=JSON.parse(row.result);
- const body=items.map(i=>i.verdict?[`## ${i.id} · ${i.verdict}`,`- 所用题干：${i.question}`,`- 原始回答：\n${quote(i.answer)}`,`- 缺漏：${i.gaps||'无'}；误解：${i.misconceptions||'无'}`,`- 正确要点：${i.keyPoints.join('；')}`,`- 知识点：${i.knowledgePoint}；实质性错误：${i.substantive?'是':'否'}；核心错误：${i.coreError?'是':'否'}`,`- 题目掌握度：${i.masteryBefore||'未作答'} → ${i.mastery}；连续正确 ${i.streak}；最近复习 ${i.last}；下次复习 ${i.next}`,`- 下次题干（写入 revision 修订行）：${i.nextStem||'（未生成，按规则自行修订）'}`,`- 依据：${i.basis||'—'}${i.uncertain?`；待核实：${i.uncertain}`:''}`].join('\n'):`## ${i.id} · ${i.state==='skipped'?'跳过':'未回答'}\n- 保持原状态和到期日。`).join('\n\n');
+ const body=items.map(i=>i.verdict?[`## ${i.id} · ${i.verdict}`,`- 模式：${session.mode==='drill'?'精细追问':session.mode==='mastery'?'掌握检测':'旧版练习'}`,...(i.originalQuestion?[`- 对应原题：${i.originalQuestion}`]:[]),`- 所用题干：${i.question}`,`- 原始回答：\n${quote(i.answer)}`,`- 缺漏：${i.gaps||'无'}；误解：${i.misconceptions||'无'}`,`- 正确要点：${i.keyPoints.join('；')}`,`- 知识点：${i.knowledgePoint}；实质性错误：${i.substantive?'是':'否'}；核心错误：${i.coreError?'是':'否'}`,`- 题目掌握度：${i.masteryBefore||'未作答'} → ${i.mastery}；连续正确 ${i.streak}；最近复习 ${i.last}；下次复习 ${i.next}`,`- 下次题干（写入 revision 修订行）：${i.nextStem||'（未生成，按规则自行修订）'}`,`- 依据：${i.basis||'—'}${i.uncertain?`；待核实：${i.uncertain}`:''}`].join('\n'):`## ${i.id} · ${i.state==='skipped'?'跳过':'未回答'}\n- 保持原状态和到期日。`).join('\n\n');
  const md=`# 网页批改待入账 · ${session.label}\n\n练习 ID：${row.id}\n作答完成：${row.updated_at}；批改：${row.graded_at}（${row.model}）\n入账完成后运行：node scripts/pull-reviews.mjs --mark-imported ${row.id}\n\n${body}\n`;
- fs.writeFileSync(path.join(dir,row.id+'.json'),JSON.stringify({id:row.id,label:session.label,createdAt:row.created_at,answeredAt:row.updated_at,gradedAt:row.graded_at,model:row.model,items},null,2));
+ fs.writeFileSync(path.join(dir,row.id+'.json'),JSON.stringify({id:row.id,label:session.label,createdAt:row.created_at,answeredAt:row.updated_at,gradedAt:row.graded_at,model:row.model,mode:session.mode,stemVersion:session.stemVersion,items},null,2));
  fs.writeFileSync(path.join(dir,row.id+'.md'),md);
  console.log(md);
 }
