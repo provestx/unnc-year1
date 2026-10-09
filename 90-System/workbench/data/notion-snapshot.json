@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T08:58:21.917276+00:00",
-  "source": "Notion作业表 Outlook整理及启动对齐（Codex 2026-10-09-2）",
+  "readAt": "2026-10-09T09:04:56.766739+00:00",
+  "source": "Notion作业表 T-114用户确认完成后对齐（Codex 2026-10-09-2）",
   "complete": true,
   "tasks": [
     {
@@ -630,7 +630,7 @@
     {
       "url": "https://app.notion.com/3f4d47655ea381898c08f8759f315b8c",
       "title": "图书馆Project Room 04预约签到",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-09 13:15:00Z",
       "requirement": "必须",
       "type": "事务"
@@ -694,7 +694,7 @@
     {
       "url": "https://app.notion.com/3f4d47655ea3817480bedb5b2e13c4c3",
       "title": "核对并转达导师笔记建议至班级群",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-13 06:00:00Z",
       "requirement": "必须",
       "type": "事务"
