@@ -1,5 +1,5 @@
 {
- "readAt": "2026-10-08T09:15:39.602Z",
+ "readAt": "2026-10-09T04:19:30.000Z",
  "source": "Claude Notion connector",
  "complete": true,
  "tasks": [
@@ -366,7 +366,7 @@
   {
    "url": "https://app.notion.com/3f2d47655ea3818690a8ce0040c81b93",
    "title": "CALC计算器型号核对与准备",
-   "completed": "__NO__",
+   "completed": "__YES__",
    "due": "2026-10-14 01:00:00Z",
    "requirement": "必须",
    "type": "事务"

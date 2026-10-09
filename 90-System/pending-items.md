@@ -32,7 +32,6 @@
 | T-062 | 【可选】申请CELE LCF学生代表 | 事务 | 2026-10-16 | 先考虑每学期约6小时、参与两学期的承诺，再本人填写招募表 | https://app.notion.com/p/3f2d47655ea3815c8f84fffffd1cd77c | [详情](notes/pending-details.md#T-062) |
 | T-064 | 【可选】参加ICONIC开幕夜 | 事务 | 2026-10-28 18:30 | 有兴趣时于10月28日18:30前往UNNC Library Gallery | https://app.notion.com/p/3f2d47655ea381a29cfcc55d1f6cbc3d | [详情](notes/pending-details.md#T-064) |
 | T-068 | CALC Week1指定32道教材练习 | 学习 | 2026-10-14 09:00 | 自行完成1.1／1.2／1.3／1.5指定题并核对答案；缺图题查电子教材 | https://app.notion.com/p/3f2d47655ea38144b4d4f3b07d1c2e80 | [详情](notes/pending-details.md#T-068) |
-| T-070 | CALC计算器型号核对与准备 | 事务 | 2026-10-14 09:00 | 核对现有型号；符合课程要求即可，尚无则本人准备允许型号 | https://app.notion.com/p/3f2d47655ea3818690a8ce0040c81b93 | [详情](notes/pending-details.md#T-070) |
 | T-071 | RWAC IWA计划（Week5 Plan Workshop） | 学习 | 2026-11-03 14:00 | 按导师要求准备IWA计划带到Lesson 5.1／5.2（个人计划，用户确认） | https://app.notion.com/p/3f3d47655ea381209aecc91571c78060 | [详情](notes/pending-details.md#T-071) |
 | T-072 | RWAC IWA草稿提交 | 学习 | 2026-11-19 09:00 | Lesson 7.3前在Moodle提交草稿（A组官方截止） | https://app.notion.com/p/3f3d47655ea381ef8f4fd6e7c4c8923f | [详情](notes/pending-details.md#T-072) |
 | T-073 | RWAC 读草稿反馈并参加IWA Workshop | 学习 | 2026-12-02 11:00 | 读完导师反馈，准备问题，参加Lesson 9.2／9.3（个人计划，用户确认） | https://app.notion.com/p/3f3d47655ea381769c57f39efa97a255 | [详情](notes/pending-details.md#T-073) |
