@@ -1,5 +1,9 @@
 # 交接包：工作台“任务可勾选完成”（v0.5.0）
 
+## 0. 开工前必读
+
+开始任何解压、读文件、工具调用或代码修改前，完整阅读 `90-System/notes/gemini-self-review-checklist.md`；源码包应同时携带副本 `reference/GEMINI-SELF-REVIEW.md`。第一份进展回复必须确认真实代码树、基线提交、工作分支、任务边界、验证命令和明确不做的事项。清单中的测试真实性、临时文件、权限审查和“未验证不得宣称通过”要求适用于本包，但不替代本包 HANDOFF、`AGENTS.md` 或用户明确要求。
+
 基线：仓库 `provestx/unnc-year1` main `7e8798c`，应用目录 `90-System/workbench/`。`src/` 下的文件就是这些路径的当前原文；`src/data/notion-snapshot.sample.json` 是截取的样例数据。
 
 ## 1. 背景
