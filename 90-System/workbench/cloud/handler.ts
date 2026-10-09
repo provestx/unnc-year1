@@ -47,11 +47,13 @@ async function cloudSync(env:CloudEnv){try{const r=await env.DB.prepare('SELECT 
 // 唤起云端学习助手做一次云端同步；上一次未完成时 10 分钟内只唤起一次，重复点击返回上次的进度链接。
 async function fireSync(env:CloudEnv,text:string){
  if(!env.IMPORT_ROUTINE_TOKEN)return json({error:'云端同步尚未配置：请在 Cloudflare 添加 IMPORT_ROUTINE_TOKEN'},503);
+ // 容忍粘贴时带上的空白和“Bearer ”前缀；格式不对时直接说明，不发请求。
+ const token=env.IMPORT_ROUTINE_TOKEN.trim().replace(/^Bearer\s+/i,'');if(!token.startsWith('sk-ant-oat'))return json({error:'同步令牌格式不对：应以 sk-ant-oat01- 开头，请在定时任务页面重新生成并粘贴'},503);
  const firedAt=new Date().toISOString(),claim=await env.DB.prepare('INSERT INTO cloud_sync(id,fired_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fired_at=excluded.fired_at,session_url=NULL WHERE cloud_sync.fired_at<? OR cloud_sync.finished_at>=cloud_sync.fired_at').bind('routine',firedAt,new Date(Date.now()-SYNC_COOLDOWN_MS).toISOString()).run();
  if(!claim.meta.changes)return json({...await cloudSync(env),started:false});
  try{
-  const r=await fetch(`https://api.anthropic.com/v1/claude_code/routines/${SYNC_ROUTINE}/fire`,{method:'POST',headers:{Authorization:'Bearer '+env.IMPORT_ROUTINE_TOKEN,'anthropic-beta':'experimental-cc-routine-2026-04-01','anthropic-version':'2023-06-01','Content-Type':'application/json'},body:JSON.stringify({text})});
-  if(!r.ok)throw new Error(r.status===401||r.status===403?'同步令牌无效，请重新生成':r.status===429?'唤起次数已达每小时上限，请稍后再试':`唤起学习助手失败（${r.status}）`);
+  const r=await fetch(`https://api.anthropic.com/v1/claude_code/routines/${SYNC_ROUTINE}/fire`,{method:'POST',headers:{Authorization:'Bearer '+token,'anthropic-beta':'experimental-cc-routine-2026-04-01','anthropic-version':'2023-06-01','Content-Type':'application/json'},body:JSON.stringify({text})});
+  if(!r.ok){const detail=await (r.json() as Promise<{error?:{message?:string}}>).then(b=>b.error?.message||'',()=>'');throw new Error((r.status===401||r.status===403?'同步令牌无效，请重新生成':r.status===429?'唤起次数已达每小时上限，请稍后再试':'唤起学习助手失败')+`（${r.status}${detail?'：'+detail.slice(0,120):''}）`);}
   const url=((await r.json()) as {claude_code_session_url?:string}).claude_code_session_url||null;
   await env.DB.prepare('UPDATE cloud_sync SET session_url=? WHERE id=?').bind(url,'routine').run();
   return json({...await cloudSync(env),started:true});
