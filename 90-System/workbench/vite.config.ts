@@ -77,7 +77,8 @@ export default defineConfig(async ({ command }) => {
         inspectorPort: false,
         config: {
           ...localBindingConfig,
-          ...(cloudBuild ? {name:'unncstudy-workbench',assets:{binding:'ASSETS',run_worker_first:true},workers_dev:false,preview_urls:false} : {}),
+          // ROUTINE_FIRE：转发云端同步唤起请求的 Durable Object（见 cloud/routine-fire.ts）。
+          ...(cloudBuild ? {name:'unncstudy-workbench',assets:{binding:'ASSETS',run_worker_first:true},workers_dev:false,preview_urls:false,durable_objects:{bindings:[{name:'ROUTINE_FIRE',class_name:'RoutineFire'}]},migrations:[{tag:'v1-routine-fire',new_sqlite_classes:['RoutineFire']}]} : {}),
           ...(command === "serve"
             ? {
                 services: [

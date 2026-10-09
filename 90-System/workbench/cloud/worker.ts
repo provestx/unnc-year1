@@ -1,3 +1,4 @@
 import handler from 'vinext/server/fetch-handler';
 import {cloudRequest,type CloudEnv} from './handler';
+export {RoutineFire} from './routine-fire';
 export default {async fetch(request:Request,env:CloudEnv,ctx:ExecutionContext){const url=new URL(request.url);if(url.protocol==='http:'&&!['localhost','127.0.0.1'].includes(url.hostname)){url.protocol='https:';return Response.redirect(url.toString(),308);}const response=await cloudRequest(request,env);if(response)return response;const path=url.pathname;const result=path.startsWith('/_next/static/')||['/favicon.svg','/pdf.worker.min.mjs','/pdfjs-LICENSE.txt'].includes(path)?await env.ASSETS.fetch(request):await handler.fetch(request,env,ctx);const headers=new Headers(result.headers);headers.set('X-Robots-Tag','noindex, nofollow');return new Response(result.body,{status:result.status,headers});}};
