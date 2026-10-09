@@ -1174,3 +1174,21 @@ Notion已勾选完成，回读通过，本地已归档。
 
 - Notion：https://app.notion.com/p/3f4d47655ea381958c47e277ad821f10；首两行、课程关联、截止及路径代码样式已回读。
 - 按需且无截止，不建DDL事件。
+
+### S-020同步补充（2026-10-09 15:53）
+
+- 阻塞范围为本机pull-reviews；此前实测Cloudflare 7403、本机未配置CLOUDFLARE_API_TOKEN，原因尚未定位，不将交接文件中的令牌权限猜测记为事实。
+- 云端UNNC环境15:31拉取成功、当时无待入账轮次，见迁移计划及日志；这不代表本机访问已恢复，也不代表之后一直没有新轮次。
+- 云端22:30入账可作为替代入口；网页按钮待配置IMPORT_ROUTINE_TOKEN，验收见S-022。所有入口均按当前AGENTS.md以练习ID查重；拉取后、入账写文件前先git pull，再查来源周recall-answers.md，已存在只补mark-imported。
+
+## S-022
+
+### 网页立即入账按钮与22:30入账任务
+
+- 接收交接：`90-System/notes/codex-sync-2026-10-09-manual-import.md`；规则以当前AGENTS.md Active recall第14条及日志第11条为准。
+- 已核对：提交1d1bfdb已在main历史中，合并提交649ea35；交接文件“还没生效／等确认合并”段已过时，不再登记待合并步骤。
+- 【用户告知】15:52日志记录用户确认预览、Actions #8发布成功；令牌待本人配置。
+- 云端routine：trig_01Wu7eFS64Wx1tkN6jWKMLj9，UNNC环境，每天北京时间22:30；今晚2026-10-09首次运行待验收，网页按钮经API触发且10分钟冷却。
+- 下一步：用户在claude.ai/code/routines启用API触发并生成令牌，存入Worker unncstudy-workbench的Secret IMPORT_ROUTINE_TOKEN；首次真实按钮唤起后核对进度链接、练习ID只入账一次、课程文件及Notion回读、mark-imported和Git推送；核对首次22:30运行，无待入账时不写文件、不提交。
+- 截止无：配置及按钮验收由用户操作触发；22:30为既定运行时间，非用户任务截止。
+- 当前状态：系统（待验收）；本项仅本地管理。

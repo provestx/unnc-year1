@@ -13,5 +13,6 @@
 | S-017 | 工作台“今天”页弱项面板（读各课程 mistakes.md，列累计错误最多、优先级最高的 5 个知识点） | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-017) |
 | S-018 | 工作台页脚版本号改为从 CHANGELOG 读取（现固定显示 v0.1） | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-018) |
 | S-019 | 工作台登录安全：密码摘要改 PBKDF2，加“退出所有设备” | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-019) |
-| S-020 | 网页批改拉取受D1认证阻塞 | 系统（阻塞） | 无 | 恢复本机D1访问权限后重试pull-reviews，入账后再开始对话回忆题 | [详情](notes/pending-details.md#S-020) |
+| S-020 | 本机网页批改拉取受D1认证阻塞 | 系统（阻塞） | 无 | 恢复本机D1访问后重试；期间可用云端22:30入账，网页按钮需先配置令牌；入账前按练习ID查重 | [详情](notes/pending-details.md#S-020) |
 | S-021 | 迁移后审计扫描范围与旧工作台路径整理 | 系统（想法） | 无 | 待集中优化 | [详情](notes/pending-details.md#S-021) |
+| S-022 | 网页立即入账按钮与22:30入账任务 | 系统（待验收） | 无 | 按钮已合并；用户生成routine令牌并存为Cloudflare Secret；验收首次真实按钮入账及22:30定时入账 | [详情](notes/pending-details.md#S-022) · [交接](notes/codex-sync-2026-10-09-manual-import.md) |
