@@ -59,3 +59,7 @@
 - 云端只读测试（会话 `session_01QBYCjZhK3pctTHZoV5xizN`）：令牌经代理验证有效，`npm ci` 成功，`pull-reviews` 退出码 0、当前无待入账轮次，`git status` 无改动；`--apply`／`--mark-imported` 写回尚待首次真实轮次验证。
 ### 旧工作台目录（2026-10-09 15:33）
 - 【用户告知】用户要求删除。核对旧目录无未提交改动、最后提交 `14549af` 已在本仓库后，移入废纸篓 `~/.Trash/UNNC-Workbench-已迁移-2026-10-08`（未清空废纸篓，可恢复）。
+### 网页立即入账与 22:30 入账任务（2026-10-09 15:45）
+- 【用户告知】用户同意加“立即入账”按钮和每晚自动入账。新建 routine“网页批改入账”`trig_01Wu7eFS64Wx1tkN6jWKMLj9`（UNNC 环境，cron `30 14 * * *` 即北京时间 22:30，连接 Notion），也供按钮经 API 触发。
+- 网站代码在分支 `workbench/manual-import`（`1d1bfdb`），本机预览通过，待用户确认后合并发布；用户本人需生成 routine API 令牌并存为 Cloudflare Secret `IMPORT_ROUTINE_TOKEN`。
+- AGENTS.md 已改（快照 `AGENTS-2026-10-09-4.md`）；给 Codex 的同步：`90-System/notes/codex-sync-2026-10-09-manual-import.md`。
