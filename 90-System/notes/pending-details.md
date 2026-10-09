@@ -1451,3 +1451,7 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 - 待实现并审查本机预览，用户确认后配置 PREVIEW_PASSWORD_HASH 并发布；生成凭据不等于可登录，文档验证不等于服务端隔离已验收。
 
 - 2026-10-09【用户告知】原 Gemini 包已经执行，要求另给独立新包并更改预览密码。S-030 已拆成独立包 `/Users/provest/Downloads/Gemini-预览账号与云端隔离-2026-10-09.zip`，版本草稿 v0.3.9；S-029 仍按原包继续，不能重置或重跑。
+
+- 2026-10-10 Claude（2026-10-09-8）：Gemini 交付包的 `patch.diff` 方向反了，`modified_files` 与基线相同，审查时反向应用还原，未直接覆盖已上线的 v0.3.8 双入口代码。按 2026-10-10 新分工在仓库内合并并补齐：拆题接口及所有非 GET 请求的共同守卫（读请求体前 403）、批改叠加／读取／入账的归属过滤（admin 与 S-030 前 personal；当日核对 D1 全部 3 轮为 personal）、错题／反馈／草稿隐藏。【用户告知】preview 可在内存体验全部功能，每次打开显示 admin 当前状态；已写入 AGENTS.md 第 10 条（快照 `AGENTS-2026-10-10-2.md`）。
+- 验收：`npm run test:preview` 8 组、`npm run test:recall` 14 组、TypeScript、Cloudflare 构建通过（lint 9 个错误与 main 相同，非本次引入）；本机 Worker（真实快照、本机 D1、本机测试凭据）浏览器 42 项通过。发布 main `f969c4f`，GitHub Actions run 37957724642 成功，D1 快照导入 2026-10-09T16:15:29Z，线上 admin 历史数据未变，`pull-reviews` 带归属过滤可运行。
+- 未完成：本容器网络策略拦截 unncstudy.online，线上页面与 preview 登录未实测；preview Secret 未配置（本环境的 Cloudflare 令牌只有 D1 权限）。
