@@ -50,9 +50,12 @@
 - AGENTS.md：发布方式、Git 远程与写前拉取（快照 `AGENTS-2026-10-09.md`）；定时启动检查无人值守规则“自动化启动与结束日志”第 10 条（快照 `AGENTS-2026-10-09-2.md`）。
 ### 收尾待办
 - 验收 2026-10-10 首次定时运行（日志、首页、Notion、日历、推送、自动发布）。
-- 云端网页批改入账需要 Cloudflare 凭据：可选由用户在 claude.ai/code 环境变量中加入同一令牌；未加时由 Mac 对话入账。
 - 旧目录 `~/Desktop/UNNC-Workbench-已迁移-2026-10-08` 是否删除由用户决定。
 ### 定时任务试运行（2026-10-09 12:22）
 - 手动触发 routine 一次作当天完整启动检查（云端会话 `cse_016f7Z2nSBWgsGGVJY4Yss7u`，自命名 2026-10-09-2，12:19–12:30）：读取 Notion 作业表与会议记录、Google 主日历与 Personal Timetable；关闭 T-070；更新首页、Notion“今天”页、notion-snapshot；建立并关闭时段；提交推送 `8d50048`，触发自动发布 Run #3 成功。整条链路无需 Mac。
 - Personal Timetable 云端可读（首页列出 OCSA 12:00、CCRT 16:30）。
+### 云端入账接通（2026-10-09 15:31）
+- 用户本人创建仅限 D1 编辑的 Cloudflare 令牌 `unnc-cloud-d1`（首次值遗失后 Roll 重新生成，旧值失效），存为新云端环境 `UNNC`（`env_014nuiQzujxS8MpFQ7zHEr6E`）的网络密钥（Bearer，仅 `api.cloudflare.com`），令牌不进入会话环境变量或文件；环境变量只有 `CLOUDFLARE_ACCOUNT_ID` 与占位 `CLOUDFLARE_API_TOKEN=proxy-injected`。
+- `pull-reviews.mjs` 无构建产物时生成只含 D1 绑定的临时配置；每日启动检查 routine 改用 `UNNC` 环境，提示词加“入账前 npm ci”。
+- 云端只读测试（会话 `session_01QBYCjZhK3pctTHZoV5xizN`）：令牌经代理验证有效，`npm ci` 成功，`pull-reviews` 退出码 0、当前无待入账轮次，`git status` 无改动；`--apply`／`--mark-imported` 写回尚待首次真实轮次验证。
 

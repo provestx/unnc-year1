@@ -1110,3 +1110,55 @@ Notion已勾选完成，回读通过，本地已归档。
 - 2026-10-09精简启动后运行index、links、pending只读核查：index与pending通过，links报3787项；输出绝大部分是并入项目的workbench/node_modules与dist构建资料被按学习Markdown检查，属于扫描口径问题，另有workbench-launch历史说明指向已迁移旧路径。
 - 建议集中优化时排除依赖和构建产物，再核对仍有用的旧入口；收益是恢复学习资料链接审计的可读性，风险是排除过宽可能遗漏正式学习资料，须限定node_modules与dist等明确生成目录。
 - 类型：系统（想法），待集中优化；本轮不修改audit.py和历史记录。
+
+### T-097照片细化（2026-10-09）
+
+- 新来源：`10-Semester-1/RWAC/Week03/week03-coursework-brief-01-lesson2-1-homework.jpeg`，已视觉读取。
+- 投影明确Before Lesson2.1：读IWA Reading List中的EUFIC（2006），记录causes of unhealthy diets，并将笔记带到课堂；据此细化既有T-097，保留ID，不重复建任务。
+- 截止仍为2026-10-13 14:00：Personal Timetable RWAC S1 Group A/22，14:00–16:00，YANG Fujia Building-417+；照片现在给出明确课前要求，日期性质改为官方截止（课前完成）。
+- 原录音的文本结构、特征、目的与受众观察要求作为阅读时的补充检查，指定来源以新投影EUFIC（2006）为准。
+- Notion与日历摘要待更新回读。
+
+### T-098／T-086照片核实（2026-10-09）
+
+- 新来源：`10-Semester-1/OCSA/Week03/week03-coursework-brief-02-lesson2-1-homework.heic`，已视觉读取。
+- Homework表Due明确Lesson2.1：复习Module Handbook和Moodle页面；可选下载完成OCSa Pronunciation Quiz，然后用Moodle上的OCSa Pronunciation Quiz (ANSWERS)核对。
+- 因此T-098、T-086截止均为2026-10-12 09:00，日期性质官方截止（课前完成）；Personal Timetable对应OCSA S1 Group A/22 09:00–11:00，PB-221+。
+- T-086仍按需，照片确认录音末尾可选作业就是该Quiz，去掉原待核实说明。
+- 原录音原文保留；任务与状态记录按新照片补充。Self-study示例视频另列T-101。
+
+## T-099
+
+### RWAC Lesson2.1学术诚信词汇配对
+
+- 来源：RWAC Homework投影，`10-Semester-1/RWAC/Week03/week03-coursework-brief-01-lesson2-1-homework.jpeg`。
+- 要求：Complete the vocabulary matching activity from the Workbook, Lesson 2.1 (Academic integrity)；用户自行作答。
+- 截止：2026-10-13 14:00；日期性质官方截止（投影Before Lesson2.1）；课程时间按Personal Timetable RWAC S1 Group A/22 14:00–16:00，YANG Fujia Building-417+。
+- 类型作业、必须；sync_status: pending。
+
+## T-100
+
+### RWAC 观看Translation tools视频
+
+- 来源：同一RWAC投影“AI at university”部分。
+- 要求：看《AI at university (1) – Translation tools》，链接在Moodle Week1 self-study section。
+- 投影未给具体截止；用户已确认按下一次课前2026-10-13 14:00完成，日期性质个人计划。
+- 类型作业、必须；sync_status: pending。
+
+## T-101
+
+### OCSA 重看小组讨论示例视频
+
+- 来源：OCSA Homework投影Self-study部分，`10-Semester-1/OCSA/Week03/week03-coursework-brief-02-lesson2-1-homework.heic`。
+- 要求：Watch the sample GD video on Moodle again focusing on the different stages of the discussion。
+- Self-study部分未单独给截止；用户已确认按下一次课前2026-10-12 09:00完成，日期性质个人计划。
+- 类型作业、必须；sync_status: pending。
+
+## T-102
+
+### 【按需】RWAC Moodle Week1自主学习活动
+
+- 来源：RWAC Homework投影“Suggested independent work”部分。
+- 要求：按需完成Moodle Week1 section的self-study activities；投影旁标“SPDPO credits”。
+- 【待核实】投影未给可获得的具体学分、计分分类、完成或登记方式，不据此增加学分记录。
+- 截止无：建议性按需事项，投影无完成时限；类型作业、参加要求按需；sync_status: pending。
