@@ -5,3 +5,4 @@ CREATE TABLE IF NOT EXISTS login_attempts (id TEXT PRIMARY KEY, window_start INT
 CREATE TABLE IF NOT EXISTS cloud_reviews (session_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT, graded_at TEXT, imported_at TEXT, model TEXT, result TEXT, error TEXT);
 DROP TABLE IF EXISTS routine_fires;
 CREATE TABLE IF NOT EXISTS cloud_sync (id TEXT PRIMARY KEY, fired_at TEXT NOT NULL, session_url TEXT, finished_at TEXT);
+CREATE TABLE IF NOT EXISTS task_checks (page_id TEXT PRIMARY KEY, task_id TEXT, title TEXT NOT NULL, notion TEXT NOT NULL, checked_at TEXT NOT NULL, synced_at TEXT);

@@ -1,5 +1,10 @@
 # 上线日志
 
+## v0.5.0 · 2026-10-09（北京时间，草稿：待用户确认后合并）
+- 改动：“今天”页任务可在网站勾选完成（仅云端模式）：任务行左侧圆形勾选框，勾选后删除线、整行淡化、标“已勾选 · 待同步 Notion”（已写入 Notion 后标“已勾选 · 已写入 Notion”），仍留在原列表；七天统计、必须／按需数、逾期焦点和 48 小时焦点排除已勾选项；有待同步项时提示下次云端同步写入。未同步时可撤销，已写入 Notion 的撤销返回 409 并提示去 Notion 取消。D1 新表 `task_checks`，接口 `POST /api/local/tasks/check`（只接受快照中未完成的任务，标题等取自快照）。`npm run pull-reviews -- --tasks` 列出待写入 Notion 的勾选（含 page_id，存 `.sites-runtime/cloud/tasks/pending.json`），`-- --mark-task-synced <page_id>` 标记已同步。实现由 Gemini 按交接包完成，学习助手审查后补：已同步状态显示、`--tasks` 输出 page_id、空请求体处理、去掉重复 aria-label。
+- 发布方式：用户确认后合并 main，由 GitHub Actions 完整发布（导入时建 `task_checks` 表）；同时更新 AGENTS.md 与“云端同步” routine 提示词。
+- 检查：类型检查、云端构建通过；本机 wrangler dev（本地 D1）验证：未登录 401、跨来源 403、伪造／已完成链接 400、无表时数据接口 200、勾选后刷新仍显示且七天统计 18→17、重复勾选不重复、未同步撤销成功、已同步撤销 409 并显示错误、`--tasks`／`--mark-task-synced`（本地库）输出正确且非法 ID 被拒；375px 无横向滚动，勾选点击区 40×40。本机模式无勾选框按代码判断（`storageMode==='cloud'` 才渲染），未实际启动本机版。
+
 ## v0.4.2 · 2026-10-09（北京时间）
 - 改动：“云端同步”／“立即入账”的唤起请求改由 Durable Object `RoutineFire`（固定放在美国西部，`locationHint: wnam`）转发到 Anthropic；403 报错不再说成“令牌无效”。起因：网站在香港机房（HKG）运行，Anthropic 拒绝该地区请求，按钮报“同步令牌无效（403：Request not allowed）”；同一令牌从本机唤起成功（17:07 运行），说明令牌本身有效。
 - 发布方式：用户确认后合并 main，由 GitHub Actions 完整发布（首次部署会建 Durable Object，迁移标签 `v1-routine-fire`）。

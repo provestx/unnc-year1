@@ -1,5 +1,7 @@
 // 拉取云端已批改、尚未写入学习目录的回忆练习，供学习助手按 UNNC-Year1/AGENTS.md 入账。
 //   node scripts/pull-reviews.mjs                         列出待入账轮次，保存到 .sites-runtime/cloud/reviews/
+//   node scripts/pull-reviews.mjs --tasks                 列出待写入 Notion 的网页勾选，保存到 .sites-runtime/cloud/tasks/pending.json
+//   node scripts/pull-reviews.mjs --mark-task-synced <ID> Notion 勾选后标记已同步（ID 为 32 位十六进制 page_id）
 //   node scripts/pull-reviews.mjs --mark-imported <ID>    写入学习目录和 Notion 后标记，网站显示“已写入记录”
 //   node scripts/pull-reviews.mjs --apply <更正.json>       复核更正写回网页报告（保留云端原判），文件格式见下方 apply()
 //   node scripts/pull-reviews.mjs --sync-done             云端同步全部结束后记录完成时间，网站顶部显示“上次云端同步”
@@ -50,6 +52,26 @@ if(mark>0){
  const id=process.argv[mark+1]||'';if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
  d1(`UPDATE cloud_reviews SET imported_at='${new Date().toISOString()}' WHERE session_id='${id}' AND status='graded' AND imported_at IS NULL`);
  console.log('已标记写入记录：'+id);process.exit(0);
+}
+const markTask=process.argv.indexOf('--mark-task-synced');
+if(markTask>0){
+ const id=(process.argv[markTask+1]||'').toLowerCase();
+ if(!/^[a-f0-9]{32}$/.test(id))throw new Error('page_id 无效：应为 32 位十六进制');
+ const row=d1(`SELECT page_id FROM task_checks WHERE page_id='${id}'`)[0];
+ if(!row)throw new Error('未找到该任务的勾选记录：'+id);
+ const now=new Date().toISOString();
+ d1(`UPDATE task_checks SET synced_at='${now}' WHERE page_id='${id}'`);
+ console.log('已标记任务同步：'+id);process.exit(0);
+}
+if(process.argv.includes('--tasks')){
+ const rows=d1("SELECT page_id,task_id,title,notion,checked_at FROM task_checks WHERE synced_at IS NULL ORDER BY checked_at");
+ const taskDir='.sites-runtime/cloud/tasks';
+ fs.mkdirSync(taskDir,{recursive:true});
+ fs.writeFileSync(path.join(taskDir,'pending.json'),JSON.stringify(rows,null,2));
+ if(!rows.length){console.log('没有待写入 Notion 的网页勾选。');process.exit(0);}
+ console.log(`待写入 Notion 的网页勾选 ${rows.length} 项：`);
+ for(const r of rows)console.log(`- ${r.page_id} [${r.task_id||'Notion'}] ${r.title}（${r.notion}，勾选于 ${r.checked_at}）`);
+ process.exit(0);
 }
 const rows=d1("SELECT s.id,s.created_at,s.updated_at,s.payload,r.graded_at,r.model,r.result FROM cloud_sessions s JOIN cloud_reviews r ON r.session_id=s.id WHERE r.status='graded' AND r.imported_at IS NULL ORDER BY r.graded_at");
 if(!rows.length){console.log('没有待入账的网页批改。');process.exit(0);}

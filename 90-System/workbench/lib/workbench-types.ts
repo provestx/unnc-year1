@@ -1,7 +1,7 @@
 export type StudyFile={path:string;name:string;week:string;size:number};
 export type Course={ephemeral?:boolean;id:string;name:string;code:string;semester:string;dir:string;notion:string|null;files:StudyFile[];questions:number;due:number;mastery:Record<string,number>};
 export type Question={id:string;course:string;week:string;short:string;question:string;mastery:string;streak:number;last:string;next:string;active:boolean;due:boolean};
-export type Task={id:string|null;title:string;type:string;due:string|null;next:string;notion:string;course:string|null;optional:boolean;completed:boolean;verified:boolean;overdue:boolean;withinWeek:boolean;changed:boolean};
+export type Task={id:string|null;title:string;type:string;due:string|null;next:string;notion:string;course:string|null;optional:boolean;completed:boolean;verified:boolean;overdue:boolean;withinWeek:boolean;changed:boolean;webChecked?:boolean;webCheckedAt?:string|null;webSyncedAt?:string|null};
 export type Item={id:string;question:string;course:string;week:string;answer:string;state:'pending'|'answered'|'skipped'};
 export type Verdict='正确'|'部分正确'|'错误';
 export type ReviewItem={id:string;question:string;answer:string;state:Item['state'];verdict:Verdict|null;coreError:boolean;substantive:boolean;gaps:string;misconceptions:string;keyPoints:string[];knowledgePoint:string;basis:string;uncertain:string;nextStem:string;masteryBefore:string;mastery:string;streak:number;last:string;next:string;correctionNote?:string;cloudOriginal?:{verdict:Verdict|null;mastery:string;next:string;substantive:boolean;coreError:boolean;nextStem:string}};
