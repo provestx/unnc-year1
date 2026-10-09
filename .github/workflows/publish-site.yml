@@ -9,6 +9,7 @@ on:
       - '10-Semester-1/**'
       - '11-Semester-2/**'
       - '00-首页.md'
+      - '金句.md'
       - '90-System/courses.md'
       - '90-System/academic-calendar.md'
       - '90-System/pending-items.md'
