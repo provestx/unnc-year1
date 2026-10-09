@@ -4,11 +4,21 @@
 //   node scripts/pull-reviews.mjs --apply <更正.json>       复核更正写回网页报告（保留云端原判），文件格式见下方 apply()
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {spawnSync} from 'node:child_process';
 const dir='.sites-runtime/cloud/reviews';
+// 云端新克隆没有构建产物：没有 dist 时用 data/cloud-settings.json 生成只含 D1 绑定的临时配置。
+function wranglerConfig(){
+ if(fs.existsSync('dist/server/wrangler.json'))return 'dist/server/wrangler.json';
+ const s=JSON.parse(fs.readFileSync('data/cloud-settings.json','utf8')),file=path.join(os.tmpdir(),'unncstudy-d1.wrangler.json');
+ fs.writeFileSync(file,JSON.stringify({name:'unncstudy-workbench',account_id:process.env.CLOUDFLARE_ACCOUNT_ID||'b47e61f0f5f8d4c78c85f941a07ffa50',compatibility_date:'2026-05-15',d1_databases:[{binding:'DB',database_name:'unncstudy-personal',database_id:s.database_id}]}));
+ return file;
+}
+if(!fs.existsSync('node_modules/wrangler/bin/wrangler.js'))throw new Error('缺少 wrangler：先在应用目录运行 npm ci。');
+const config=wranglerConfig();
 // wrangler 的 --command 不支持参数绑定；拼进 SQL 的只有校验过的 ID 和本机生成的时间。
 function d1(sql){
- const r=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','d1','execute','DB','--remote','--config','dist/server/wrangler.json','--json','--command',sql],{encoding:'utf8',maxBuffer:64*1024*1024});
+ const r=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','d1','execute','DB','--remote','--config',config,'--json','--command',sql],{encoding:'utf8',maxBuffer:64*1024*1024});
  if(r.status!==0)throw new Error('D1 查询失败：'+(r.stderr||r.stdout).slice(0,500));
  return JSON.parse(r.stdout)[0].results;
 }
