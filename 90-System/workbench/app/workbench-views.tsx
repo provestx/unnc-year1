@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from 'react';
 import {useDraftSave} from '@/hooks/use-draft-save';
-import {syncState} from '@/lib/workbench-state.mjs';
+import {convergeSessionReview,syncState} from '@/lib/workbench-state.mjs';
 import {BookOpen,ExternalLink,Brain,Save,Download,CheckCircle2,RefreshCw,Link2,NotebookPen,Target,ArrowLeft} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
@@ -106,6 +106,10 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
  // preview：练习只存在本组件内存，刷新或退出即清空；不读取也不显示 admin 的练习记录。
  const preview=data.userRole==='preview';
  const [previewSessions,setPreviewSessions]=useState<Session[]>([]);
+ // Reconcile the external snapshot only for completed reports; never reload
+ // draft answers or reset the editor's debounce/failure state during a refresh.
+ // eslint-disable-next-line react-hooks/set-state-in-effect
+ useEffect(()=>{if(preview)return;const reconcile=(local:Session|null)=>convergeSessionReview(local,data.sessions.find(s=>s.id===local?.id));setMasterySession(reconcile);setDrillSession(reconcile);setLegacySession(reconcile);},[data.sessions,preview]);
  const locallySaved=[masterySession,drillSession,legacySession].filter((s):s is Session=>!!s?.id&&!!s.updatedAt);
  const visibleSessions=preview?previewSessions:[...locallySaved,...data.sessions.filter(s=>!locallySaved.some(local=>local.id===s.id))].sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
  const roundSize=6;
@@ -198,20 +202,24 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
  // A selected history record is loaded once; ordinary navigation keeps unsaved inputs.
  useEffect(()=>{if(initialSession)resume(initialSession);},[initialSession]);
  function resume(s:Session){
+  if(session?.id&&session.id===s.id)return;
   if(session&&session.id!==s.id&&answer!==(session.items[session.index]?.answer||'')&&!window.confirm('当前练习有未保存的回答。切换到另一轮练习会丢弃这些改动，是否继续？'))return;
   if(!s.mode){
+    if(legacySession?.id===s.id)return;
     setLegacySession(s);
     setLegacyAnswer(s.items[s.index]?.answer||'');
     setLegacySaved(s.updatedAt?`上次保存 ${formatTime(s.updatedAt)}`:'');
   }else if(s.mode==='drill'){
     setLegacySession(null);
     onModeChange?.('drill');
+    if(drillSession?.id===s.id)return;
     setDrillSession(s.status==='draft'?{...s,drillFlow:'guided-v1'}:s);
     setDrillAnswer(s.items[s.index]?.answer||'');
     setDrillSaved(s.updatedAt?`上次保存 ${formatTime(s.updatedAt)}`:'');
   }else{
     setLegacySession(null);
     onModeChange?.('mastery');
+    if(masterySession?.id===s.id)return;
     setMasterySession(s);
     setMasteryAnswer(s.items[s.index]?.answer||'');
     setMasterySaved(s.updatedAt?`上次保存 ${formatTime(s.updatedAt)}`:'');

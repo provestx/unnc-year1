@@ -55,3 +55,14 @@ export function deadlineFocus(tasks,end,now){
  const nearest=mandatory[0],overdue=mandatory.find(t=>parseDue(t.due)<now);
  return {nearest,overdue,within48h:!!nearest&&parseDue(nearest.due)>=now&&parseDue(nearest.due)-now<=48*60*60*1000,week:mandatory.filter(t=>t.due&&t.due.slice(0,10)<=end)};
 }
+// Drafts remain owned by their editor. Completed answers are immutable, while
+// their separate review/import metadata can advance without a session timestamp.
+export function convergeSessionReview(local,server){
+ if(!local?.id||local.status!=='awaiting-review'||server?.id!==local.id||server.status!=='awaiting-review'||!server.review)return local;
+ const previous=local.review,next=server.review;
+ if(previous?.importedAt&&!next.importedAt)return local;
+ const time=r=>Math.max(0,...['startedAt','gradedAt','importedAt'].map(k=>Date.parse(r?.[k]||'')||0));
+ const oldTime=time(previous),newTime=time(next),phase={grading:1,failed:2,graded:3};
+ if(newTime<oldTime||newTime===oldTime&&(phase[next.status]||0)<(phase[previous?.status]||0))return local;
+ return JSON.stringify(previous)===JSON.stringify(next)?local:{...local,review:next};
+}

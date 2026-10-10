@@ -1,12 +1,29 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readLocation,locationSearch,studyFileType,filterStudyFiles,clampPage,convergeSync,syncState,deadlineFocus,SYNC_TIMEOUT_MS} from '../lib/workbench-state.mjs';
+import {readLocation,locationSearch,studyFileType,filterStudyFiles,clampPage,convergeSync,syncState,deadlineFocus,SYNC_TIMEOUT_MS,convergeSessionReview} from '../lib/workbench-state.mjs';
 
 test('URL round-trip restores only whitelisted navigation state',()=>{
  const state=readLocation('?view=courses&mode=drill&course=CALC&week=Week03&type=lecture&q=intro&file=synthetic%2FWeek03%2Fa.pdf&page=5&pcourse=ECON');
  assert.deepEqual(readLocation(locationSearch(state)),state);
  const clean=locationSearch(readLocation('?view=invalid&course=admin&week=Week99&file=..%2Fsecret&answer=private&password=private&token=private&owner=admin&page=-3'));
  assert.ok(!/answer|password|token|owner|secret|admin/.test(clean));assert.equal(readLocation(clean).view,'today');assert.equal(readLocation(clean).page,1);
+});
+test('finished review/import state advances independently of the immutable session timestamp',()=>{
+ const review={status:'graded',startedAt:'2026-10-10T08:00:00Z',gradedAt:'2026-10-10T08:01:00Z',importedAt:null,items:[{keyPoints:['old']}]};
+ const local={id:'finished',status:'awaiting-review',updatedAt:'2026-10-10T07:59:00Z',items:[{answer:'original'}],review};
+ const server={...local,items:[{answer:'different'}],review:{...review,importedAt:'2026-10-10T08:05:00Z',items:[{keyPoints:['corrected']}]}};
+ const result=convergeSessionReview(local,server);assert.equal(result.review,server.review);assert.equal(result.items,local.items);assert.equal(result.updatedAt,local.updatedAt);
+ assert.equal(convergeSessionReview(result,structuredClone(server)),result);assert.equal(convergeSessionReview(result,local),result);
+ assert.equal(convergeSessionReview(local,{...server,id:'another'}),local);assert.equal(convergeSessionReview(local,{...server,review:null}),local);
+});
+test('snapshot reconciliation preserves drafts and never regresses grading or imported state',()=>{
+ const draft={id:'draft',status:'draft',items:[{answer:'local'}]},server={...draft,status:'awaiting-review',review:{status:'graded',gradedAt:'2026-10-10T08:01:00Z',items:[]}};
+ assert.equal(convergeSessionReview(draft,server),draft);assert.equal(convergeSessionReview(null,server),null);
+ const local={...server,review:{...server.review,startedAt:'2026-10-10T08:00:00Z'}};
+ assert.equal(convergeSessionReview(local,{...server,review:{status:'grading',startedAt:'2026-10-10T08:00:00Z'}}),local);
+ const retry={...server,review:{status:'grading',startedAt:'2026-10-10T08:02:00Z'}};assert.equal(convergeSessionReview(local,retry).review,retry.review);
+ const imported={...local,review:{...local.review,importedAt:'2026-10-10T08:05:00Z'}};
+ assert.equal(convergeSessionReview(imported,{...retry,review:{...retry.review,startedAt:'2026-10-10T08:06:00Z'}}),imported);
 });
 test('filename types use existing naming conventions and filters compose',()=>{
  const files=['week03-lecture-01-intro.pdf','revision.md','week03-transcript-01-class.md','coursework-brief-essay.pdf','formula-sheet-main.pdf','mystery.pdf'].map((name,i)=>({name,path:String(i),week:i===1?'Week04':'Week03'}));
