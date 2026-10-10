@@ -4,8 +4,10 @@ import {splitNumberedSubquestions,canonicalSession,effectiveSubquestions,drillPa
 import {guidedReviewItems} from '../lib/drill.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
+import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,type TaskEnv} from './tasks';
+import {archivePractice,isArchived,archiveGuard,archiveCapability} from './archives';
 import {historyApi} from '../lib/history.mjs';
-export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole='admin'|'preview';
 // preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。
@@ -67,15 +69,17 @@ async function cloudData(env:CloudEnv,role:SessionRole){
   data.courses.forEach(c=>c.due=data.questions.filter(q=>q.course===c.id&&q.due).length);
   const checks=await taskCheckRows(env),checkMap=new Map(checks.map(c=>[c.page_id,c]));
   data.tasks.forEach(t=>{const pid=pageId(t.notion);const c=checkMap.get(pid);if(!t.completed&&c){t.webChecked=true;t.webCheckedAt=c.checked_at;t.webSyncedAt=c.synced_at;}t.overdue=!t.completed&&!!t.due&&(t.due.length===10?t.due<today:Date.parse(t.due.replace(' ','T')+':00+08:00')<now.getTime());t.withinWeek=!t.completed&&!!t.due&&t.due.slice(0,10)>=today&&t.due.slice(0,10)<=end;});
+  await overlayTasks(env,data);
   const rows=await env.DB.prepare("SELECT id,created_at,updated_at,status,payload FROM cloud_sessions WHERE owner IN ('admin','personal') ORDER BY updated_at DESC LIMIT 100").all<{id:string;created_at:string;updated_at:string;status:string;payload:string}>();
-  data.sessions=rows.results.map(row=>({...JSON.parse(row.payload),id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review:reviewMap.get(row.id)||null}));
-  data.sync.liveConfigured=false;data.cloudSync=await cloudSync(env);data.userRole=role;
+  let archivedIds=new Set<string>();try{archivedIds=new Set((await env.DB.prepare('SELECT session_id FROM practice_archives WHERE restored_at IS NULL').all<{session_id:string}>()).results.map(r=>r.session_id));}catch(e){if(!String(e).includes('no such table'))throw e;}const visibleRows=rows.results.filter(row=>!archivedIds.has(row.id));
+  data.sessions=visibleRows.map(row=>({...JSON.parse(row.payload),id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review:reviewMap.get(row.id)||null}));
+  data.sync.liveConfigured=taskConnected(env);data.cloudSync=await cloudSync(env);data.userRole=role;
   if(role!=='admin'){
    // preview 看到 admin 当前的掌握度、复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
    data.sessions=[];data.project='云端资料库 · 预览';
    data.questions.forEach(q=>{q.drillEvidence=null;q.revisionBasis=null;});
    data.courses.forEach(c=>{c.files=c.files.filter(f=>!previewHidden(f.path));});
-   data.feedback=[];
+   data.feedback=[];delete data.taskSync;data.sync.liveConfigured=false;data.tasks.forEach(t=>{delete t.conflict;delete t.syncError;delete t.operationId;});
    if(data.cloudSync)data.cloudSync={...data.cloudSync,url:null};
   }
   const {fileAssets,weekRanges,...publicData}=data;
@@ -89,6 +93,7 @@ async function saveSession(request:Request,env:CloudEnv){
  await loadFollowups(env,snap.questions);
  const id=input.id||crypto.randomUUID();
  if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
+ if(await isArchived(env.DB,id))throw new Error('本轮已在回收站，请先恢复');
  const old=await env.DB.prepare("SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(id).first<{owner:string;created_at:string;updated_at:string;status:string;payload:string}>();
  // A network retry may arrive after the original write succeeded. Only a UUID
  // request token already stored in this admin session can replay that response.
@@ -99,7 +104,8 @@ async function saveSession(request:Request,env:CloudEnv){
  const payload={...canonicalSession(input,snap.questions,old?JSON.parse(old.payload):null),...(input.requestId?{requestId:input.requestId}:{})};
  validateDrillProgress(input,payload,old?JSON.parse(old.payload):null);
  const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString(),status=input.finish?'awaiting-review':'draft';
- const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?').bind(id,old?.owner||'admin',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
+ const archiveCondition=await archiveGuard(env.DB,'cloud_sessions.id');
+ const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?'+archiveCondition).bind(id,old?.owner||'admin',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
  if(!result.meta.changes)throw new Error('练习已结束或无法保存，请刷新');
  return json({...payload,id,status,createdAt:old?.created_at||time,updatedAt:time});
 }
@@ -122,6 +128,7 @@ async function checkDrill(env:CloudEnv,sess:Session,answer:unknown,origin:string
 async function drillAnswer(request:Request,env:CloudEnv){
  const input=await requestBody(request);
  if(typeof input.id!=='string'||!/^[a-f0-9-]{36}$/.test(input.id))throw new Error('练习 ID 无效');
+ if(await isArchived(env.DB,input.id))throw new Error('本轮已在回收站，请先恢复');
  const row=await env.DB.prepare("SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(input.id).first<{owner:string;created_at:string;updated_at:string;status:string;payload:string}>();
  if(!row)return json({error:'练习不存在'},404);
  if(row.status!=='draft')throw new Error('已结束的练习保留原文，请开始新一轮');
@@ -133,7 +140,8 @@ async function drillAnswer(request:Request,env:CloudEnv){
  try{attempt=await checkDrill(env,sess,input.answer,new URL(request.url).origin);}catch(e){return json({error:e instanceof Error?e.message:'批改失败，可以重试'},502);}
  current.answer=attempt.answer;current.state='answered';current.drillAttempts=[...(current.drillAttempts||[]),attempt];sess.drillFlow='guided-v1';
  const time=new Date(Math.max(Date.now(),Date.parse(row.updated_at)+1)).toISOString();
- const saved=await env.DB.prepare("UPDATE cloud_sessions SET payload=?,updated_at=? WHERE id=? AND owner=? AND status='draft' AND updated_at=?").bind(JSON.stringify(sess),time,input.id,row.owner,row.updated_at).run();
+ const archiveCondition=await archiveGuard(env.DB,'cloud_sessions.id');
+ const saved=await env.DB.prepare("UPDATE cloud_sessions SET payload=?,updated_at=? WHERE id=? AND owner=? AND status='draft' AND updated_at=?"+archiveCondition).bind(JSON.stringify(sess),time,input.id,row.owner,row.updated_at).run();
  if(!saved.meta.changes)throw new Error('草稿已在其他页面更新，请重新打开');
  return json({...sess,id:input.id,createdAt:row.created_at,updatedAt:time,status:'draft'});
 }
@@ -240,6 +248,7 @@ async function previewGrade(request:Request,env:CloudEnv){
 }
 async function gradeSession(request:Request,env:CloudEnv){
  const {id}=await requestBody(request);if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
+ if(await isArchived(env.DB,id))throw new Error('本轮已在回收站，请先恢复');
  const row=await env.DB.prepare("SELECT status,payload FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(id).first<{status:string;payload:string}>();
  if(!row)return json({error:'练习不存在'},404);if(row.status!=='awaiting-review')return json({error:'请先结束本轮再批改'},400);
  const existing=await env.DB.prepare('SELECT * FROM cloud_reviews WHERE session_id=?').bind(id).first<ReviewRow>();
@@ -247,7 +256,7 @@ async function gradeSession(request:Request,env:CloudEnv){
  const sess=JSON.parse(row.payload) as Session;
  if(sess.drillFlow!=='guided-v1'&&sess.items.some(i=>i.state==='answered')&&!env.GRADER_API_KEY)return json({error:'云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY'},503);
  // 同一轮只允许一个批改进行；超过 5 分钟未完成视为中断，可重新开始。
- const startedAt=new Date().toISOString(),claim=await env.DB.prepare("INSERT INTO cloud_reviews(session_id,status,started_at) VALUES(?,'grading',?) ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)").bind(id,startedAt,new Date(Date.now()-300000).toISOString()).run();
+ const startedAt=new Date().toISOString(),insertGuard=await archiveGuard(env.DB,'s.id'),updateGuard=await archiveGuard(env.DB,'cloud_reviews.session_id'),claim=await env.DB.prepare("INSERT INTO cloud_reviews(session_id,status,started_at) SELECT s.id,'grading',? FROM cloud_sessions s WHERE s.id=? AND s.owner IN ('admin','personal') AND s.status='awaiting-review'"+insertGuard+" ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?))"+updateGuard).bind(startedAt,id,new Date(Date.now()-300000).toISOString()).run();
  if(!claim.meta.changes)return json(existing?reviewFromRow(existing):{status:'grading'},202);
  try{
   const items=await gradeItems(env,sess,new URL(request.url).origin);
@@ -346,12 +355,19 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
  if(role==='preview'&&url.pathname==='/api/local/preview/drill-answer'&&request.method==='POST'){try{return await previewDrillAnswer(request,env);}catch(e){return json({error:e instanceof Error?e.message:'批改失败，可以重试'},400);}}
   // 共同权限守卫：非 admin 的任何写入、批改、入账、拆题、同步请求在读取请求体之前拒绝；以后新增的写接口同样经过这里（退出登录已在上方处理）。
   if(role!=='admin'&&request.method!=='GET'&&request.method!=='HEAD')return json({error:'预览模式：此操作只在当前页面体验，不会提交云端'},403);
+  if(url.pathname.startsWith('/api/local/tasks/')&&request.method==='GET'&&role!=='admin')return json({error:'预览账号不能读取私人任务详情'},403);
   if(url.pathname.startsWith('/api/local/history')&&role!=='admin')return json({error:'预览模式不读取个人练习记录'},403);
   try{
     if(['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question'].includes(url.pathname)&&request.method==='GET'){
       const db={all:async(sql:string,values:unknown[])=>(await env.DB.prepare(sql).bind(...values).all()).results,first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};
       const result=await historyApi(db,url,true);return json(result,'notFound' in result?404:200);
     }
+    if(url.pathname==='/api/local/history/capabilities'&&request.method==='GET')return json(await archiveCapability(env.DB));
+    if(url.pathname==='/api/local/history/archive'&&request.method==='POST'){const capability=await archiveCapability(env.DB);if(capability.state!=='ready')return json({error:capability.state==='migration-required'?'回收站尚未完成升级，暂不能归档或恢复':'暂时无法确认回收站可用状态，请重试',capability},capability.state==='migration-required'?409:503);return json(await archivePractice(env.DB,await requestBody(request)));}
+    if(url.pathname==='/api/local/tasks/body'&&request.method==='GET')return json(await taskBody(env,url.searchParams.get('id')||''));
+    if(url.pathname==='/api/local/tasks/operations'&&request.method==='POST'){const data=await cloudData(env,'admin') as Data;const operation=await queueTask(env,data,await requestBody(request));return json({operation},202);}
+    if(url.pathname==='/api/local/tasks/retry'&&request.method==='POST'){await retryTask(env,await requestBody(request));return json({ok:true},202);}
+    if(url.pathname==='/api/local/tasks/sync'&&request.method==='POST'){const data=await cloudData(env,'admin') as Data;const input=await requestBody(request);return json(await syncTasks(env,data,false,input.background===true));}
     if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env,role));
     if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);
     if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);
@@ -360,7 +376,7 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     if(url.pathname==='/api/local/sessions/import'&&request.method==='POST')return await importSessions(request,env);
     if(url.pathname==='/api/local/questions/split'&&request.method==='POST')return await splitQuestion(request,env);
     if(url.pathname==='/api/local/sync'&&request.method==='POST')return await fireSync(env,'网页按钮：云端同步');
-    if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST')return json({error:'云端 Notion 实时连接尚未接入'},400);
+    if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST'){const data=await cloudData(env,'admin') as Data;await syncTasks(env,data);return json(await cloudData(env,'admin'));}
     if(url.pathname==='/api/local/file'&&request.method==='GET'){
       const filePath=url.searchParams.get('path')||'';
       if(role!=='admin'&&previewHidden(filePath))return json({error:'预览账号不能打开这份资料'},403);

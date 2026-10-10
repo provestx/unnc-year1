@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 export async function testWorker(){
  const app=path.resolve(import.meta.dirname,'../..'),temp=fs.mkdtempSync(path.join(os.tmpdir(),'unnc-browser-'));
- const env={...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',CLOUDFLARE_CF_FETCH_ENABLED:'false',WRANGLER_LOG_PATH:path.join(temp,'logs')};
+ const env={...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',CLOUDFLARE_CF_FETCH_ENABLED:'false',WRANGLER_LOG_PATH:path.join(temp,'logs'),XDG_CONFIG_HOME:path.join(temp,'config'),WRANGLER_REGISTRY_PATH:path.join(temp,'registry'),MINIFLARE_REGISTRY_PATH:path.join(temp,'miniflare')};
  // Do not inherit credentials even if the calling shell has them configured.
  for(const name of ['CLOUDFLARE_API_TOKEN','CLOUDFLARE_API_KEY','CLOUDFLARE_EMAIL','GRADER_API_KEY','IMPORT_ROUTINE_TOKEN','NOTION_TOKEN'])delete env[name];
  const assets=path.join(temp,'assets');fs.cpSync(path.join(app,'dist/client'),assets,{recursive:true});fs.mkdirSync(path.join(assets,'__synthetic'));

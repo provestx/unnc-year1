@@ -8,6 +8,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {collect,prepare,patchConfig} from './prepare-cloud.mjs';
 import {lease} from '../../cloud-backup/lease.mjs';
+import {migrateTaskSchema} from './migrate-cloud.mjs';
+import {readCurrentVersion} from '../build/version-plugin.mjs';
 const args=process.argv.slice(2),yes=args.includes('--yes'),codeOnly=args.includes('--code-only');
 const state='.sites-runtime/cloud',snapshotFile=path.join(state,'snapshot.json'),privateDir='dist/client/__private';
 const previous=fs.existsSync(snapshotFile)?JSON.parse(fs.readFileSync(snapshotFile,'utf8')):null;
@@ -31,6 +33,30 @@ function backupPrivate(strict){if(!previous)return null;const dir=fs.mkdtempSync
 function restorePrivate(dir){if(!dir||!fs.existsSync(path.join(dir,'__private')))return;fs.cpSync(path.join(dir,'__private'),privateDir,{recursive:true});fs.rmSync(dir,{recursive:true,force:true});}
 function build(){run(process.execPath,['scripts/run-framework.mjs','build'],{CLOUDFLARE_DEPLOY:'1'});}
 async function assertPublishLease(){if(process.env.UNNC_LEASE_OWNER){await lease('renew',process.env.UNNC_LEASE_OWNER);await lease('assert',process.env.UNNC_LEASE_OWNER);}}
+function readWranglerJson(args){const result=spawnSync(process.execPath,['node_modules/wrangler/bin/wrangler.js',...args],{encoding:'utf8',env:process.env});if(result.status!==0)throw new Error('发布只读预检失败：'+args.slice(0,3).join(' '));try{return JSON.parse(result.stdout);}catch{throw new Error('发布只读预检未返回有效JSON，停止');}}
+async function migrateBeforeDeploy(){
+ if(!process.env.UNNC_LEASE_OWNER)throw new Error('正式迁移必须在共享D1租约下进行');
+ await assertPublishLease();
+ const recovery=readWranglerJson(['d1','time-travel','info','DB','--config','dist/server/wrangler.json','--json']);
+ if(typeof recovery.bookmark!=='string'||!recovery.bookmark)throw new Error('未取得迁移前恢复书签，停止');
+ console.log('迁移前D1恢复书签：'+recovery.bookmark);
+ console.log('新增表迁移回读：'+JSON.stringify(await migrateTaskSchema()));
+ let notionSecret='unknown';try{const names=readWranglerJson(['secret','list','--config','dist/server/wrangler.json','--format','json']);if(Array.isArray(names))notionSecret=names.some(s=>s.name==='NOTION_TOKEN')?'present':'absent';}catch{ /* Credential metadata is optional; never infer successful Notion access. */ }
+ console.log('Worker NOTION_TOKEN Secret名称检查：'+notionSecret+'；未读取值，持续连接仍需admin实测。');
+}
+async function verifyPublicRelease(){
+ const {domain}=JSON.parse(fs.readFileSync('data/cloud-settings.json','utf8')),expected=readCurrentVersion();
+ for(let attempt=0;attempt<6;attempt++){
+  const response=await fetch('https://'+domain+'/auth/login',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+  if(response.status===200&&response.headers.get('X-Workbench-Version')===expected){
+   const unauthorized=await fetch('https://'+domain+'/api/local/history/capabilities',{redirect:'manual',signal:AbortSignal.timeout(15000)});
+   if(unauthorized.status!==401)throw new Error('线上个人历史权限验证失败');
+   console.log('线上只读验证：'+expected+'，登录页200，未登录历史接口401');return;
+  }
+  await new Promise(resolve=>setTimeout(resolve,5000));
+ }
+ throw new Error('线上版本未回读到本次发布，待核对部署传播／域名');
+}
 
 if(codeOnly){
  if(!previous)throw new Error('还没有完整发布过，不能只发布代码。');
@@ -39,16 +65,20 @@ if(codeOnly){
  const kept=backupPrivate(true);build();restorePrivate(kept);patchConfig();
  const missing=Object.values(previous.fileAssets).filter(a=>!fs.existsSync(path.join('dist/client',a.url)));if(missing.length)throw new Error(`缺少 ${missing.length} 份上次发布的资料，已停止。`);
  await assertPublishLease();
+ await migrateBeforeDeploy();
  wrangler('deploy','--config','dist/server/wrangler.json');
+ await verifyPublicRelease();
  console.log('代码已发布；资料与快照未改变。');
 }else{
  const d=diff();console.log(report(d));
  if(!yes){console.log('\n以上为预览，未上传。确认后加 --yes 发布。');process.exit(0);}
  const kept=backupPrivate(false);build();restorePrivate(kept);prepare();
  await assertPublishLease();
+ await migrateBeforeDeploy();
  wrangler('deploy','--config','dist/server/wrangler.json');
  await assertPublishLease();
  wrangler('d1','execute','DB','--remote','--config','dist/server/wrangler.json','--file',path.join(state,'seed.sql'),'-y');
+ await verifyPublicRelease();
  const record=`## ${new Date().toISOString()}\n${report(d)}\n\n`;fs.appendFileSync(path.join(state,'publish-log.md'),record);
  console.log('\n已发布并导入新快照；记录追加到 '+path.join(state,'publish-log.md'));
 }

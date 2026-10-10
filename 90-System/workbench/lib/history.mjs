@@ -4,7 +4,7 @@ const states=['draft','pending','grading','failed','unimported','imported'];
 const text=(v,fallback='')=>typeof v==='string'?v:fallback;
 const safePayload="CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END";
 const safeItems=`CASE WHEN json_type(${safePayload},'$.items')='array' THEN json_extract(${safePayload},'$.items') ELSE '[]' END`;
-function source(cloud){
+function source(cloud,archives=false,trash=false){
  const review=cloud?"CASE WHEN json_valid(r.result) THEN r.result ELSE '{}' END":"'{}'";
  return `WITH stored AS (
   SELECT s.id,s.created_at,s.updated_at,s.status,${safePayload} payload,
@@ -13,7 +13,7 @@ function source(cloud){
    CASE WHEN json_extract(${safePayload},'$.mode') IN ('mastery','drill') THEN json_extract(${safePayload},'$.mode') ELSE 'legacy' END mode,
    CASE WHEN s.status='draft' THEN 'draft' ${cloud?"WHEN r.status='graded' THEN CASE WHEN r.imported_at IS NOT NULL THEN 'imported' ELSE 'unimported' END WHEN r.status='grading' THEN 'grading' WHEN r.status='failed' THEN 'failed'":''} ELSE 'pending' END state
   FROM ${cloud?'cloud_sessions':'sessions'} s ${cloud?'LEFT JOIN cloud_reviews r ON r.session_id=s.id':''}
-  ${cloud?"WHERE s.owner IN ('admin','personal')":''}
+  ${cloud?"WHERE s.owner IN ('admin','personal')":'WHERE 1=1'} ${archives?`AND ${trash?'':'NOT '}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)`:''}
  ), entries AS (
   SELECT s.*,i.key item_key,i.value item,
    COALESCE(NULLIF(json_extract(i.value,'$.id'),''),'') question_id,
@@ -66,7 +66,8 @@ function session(row,cloud){
  return {...payload,label:text(payload.label,'练习记录'),items,index:Number.isInteger(payload.index)?payload.index:0,id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review};
 }
 export async function historyApi(db,url,cloud=false){
- const base=source(cloud);
+ let archives=false;try{await db.first('SELECT session_id FROM practice_archives LIMIT 1',[]);archives=true;}catch(e){if(!String(e).includes('no such table'))throw e;}
+ const base=source(cloud,archives,url.searchParams.get('trash')==='1');
  if(url.pathname.endsWith('/meta')){
   const courses=await db.all(`${base} SELECT course,COUNT(DISTINCT id) count FROM entries GROUP BY course ORDER BY course`,[]);
   const weeks=await db.all(`${base} SELECT DISTINCT course,week FROM entries ORDER BY week,course`,[]);
@@ -76,7 +77,7 @@ export async function historyApi(db,url,cloud=false){
  if(url.pathname.endsWith('/session')){
   const id=url.searchParams.get('id');if(!id||id.length>120)throw new Error('练习 ID 无效');
   const row=await db.first(cloud?"SELECT s.*,r.status review_status,r.started_at,r.graded_at,r.imported_at,r.model,r.result,r.error FROM cloud_sessions s LEFT JOIN cloud_reviews r ON r.session_id=s.id WHERE s.id=? AND s.owner IN ('admin','personal')":"SELECT * FROM sessions WHERE id=?",[id]);
-  if(!row)return {notFound:true};return {session:session(row,cloud)};
+  if(!row)return {notFound:true};const a=archives?await db.first('SELECT archived_at,restored_at,version FROM practice_archives WHERE session_id=?',[id]):null;return {session:{...session(row,cloud),archivedAt:a&&!a.restored_at?a.archived_at:null,archiveVersion:a?.version||''}};
  }
  const f=parse(url.searchParams),matching=f.clauses.length?' WHERE '+f.clauses.join(' AND '):'';
  const matched=base+`, matched AS (SELECT * FROM entries${matching})`;
