@@ -1,6 +1,6 @@
 // Only non-sensitive reading/navigation state belongs in a location link.
 export const locationDefaults={view:'today',mode:'mastery',course:'',week:'all',file:'',page:1,type:'all',q:'',pcourse:'CALC',hcourse:'',hstatus:'',hweek:'',hmode:''};
-const views=['today','courses','practice','history','sync'];
+const views=['today','tasks','courses','practice','history','sync'];
 export function readLocation(search){
  const p=new URLSearchParams(search),state={...locationDefaults};
  if(views.includes(p.get('view')))state.view=p.get('view');
