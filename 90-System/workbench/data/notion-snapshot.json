@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-10T09:10:00+00:00",
-  "source": "Notion作业表 云端同步（Claude 2026-10-10-5）",
+  "readAt": "2026-10-10T14:42:00+00:00",
+  "source": "Notion作业表 云端同步（Claude 2026-10-10-4）",
   "complete": true,
   "tasks": [
     {
@@ -478,7 +478,7 @@
     {
       "url": "https://app.notion.com/3f3d47655ea381db972cefdf1aa5f7e0",
       "title": "【按需】AWL Quiz 1（Set 1 1–20）",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-11 02:34:00Z",
       "requirement": "按需",
       "type": "考试"

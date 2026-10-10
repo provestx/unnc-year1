@@ -39,7 +39,6 @@
 | T-077 | RWAC Reflective Journal Section 2 | 学习 | 2026-11-05 09:00 | Lesson 5.2后完成Section 2（个人计划，用户确认） | https://app.notion.com/p/3f3d47655ea381f2855be67540a71b6d | [详情](notes/pending-details.md#T-077) |
 | T-078 | RWAC Reflective Journal Section 3 | 学习 | 2026-12-08 14:00 | Lesson 9.3后完成Section 3（个人计划，用户确认） | https://app.notion.com/p/3f3d47655ea381d7ae53efbdba091022 | [详情](notes/pending-details.md#T-078) |
 | T-079 | RWAC Reflective Journal（含Section 4）提交 | 学习 | 2026-12-18 15:00 | Lesson 11.1后完成Section 4并提交整份Journal（官方截止） | https://app.notion.com/p/3f3d47655ea381db9bf2f3f43a84df27 | [详情](notes/pending-details.md#T-079) |
-| T-080 | 【按需】AWL Quiz 1（Set 1 1–20） | 学习 | 2026-10-11 10:34 | 按需在Writing Lab完成（一次机会，30分钟） | https://app.notion.com/p/3f3d47655ea381db972cefdf1aa5f7e0 | [详情](notes/pending-details.md#T-080) |
 | T-081 | 【按需】AWL Quiz 2（Set 1 21–40） | 学习 | 2026-10-18 23:59 | 10-12开放后按需完成 | https://app.notion.com/p/3f3d47655ea3818da357f4d0473208df | [详情](notes/pending-details.md#T-081) |
 | T-082 | 【按需】AWL Quiz 3（Set 1 41–60） | 学习 | 2026-10-25 23:59 | 10-19开放后按需完成 | https://app.notion.com/p/3f3d47655ea381a1b745f87015e68365 | [详情](notes/pending-details.md#T-082) |
 | T-083 | 【按需】AWL Quiz 4（Set 1 61–80） | 学习 | 2026-11-01 23:59 | 10-26开放后按需完成 | https://app.notion.com/p/3f3d47655ea381c48c13d66776c2fcf4 | [详情](notes/pending-details.md#T-083) |
