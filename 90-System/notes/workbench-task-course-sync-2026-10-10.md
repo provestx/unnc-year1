@@ -133,4 +133,23 @@ Notion官方更新接口没有提供可用的原子If-Match条件写入。本实
 - 静态资源：`/_next/static/*`、`/favicon.svg`、`/pdf.worker.min.mjs`、`/pdfjs-LICENSE.txt`；直接访问`/__private/*`拒绝。HTTP正式域名重定向HTTPS。
 - 后台：22:30北京时间全量任务对账，22:50／23:10租约竞争补跑；显式连接未开启时不调用Notion。既有routine及07:30／22:30助手流程保留，不能把整个学习服务称为零模型。
 
-审计依据：`app/page.tsx`／workbench-navigation、tasks-view、courses-view、workbench-views、history-view、sync-view；`cloud/handler.ts`／tasks.ts／archives.ts／worker.ts；`lib/tasks.mjs`／history.mjs／workbench-state.mjs`及本报告“实际边界”。重点比较前端文案与服务端事实，不把mock验收视为正式Notion连通或真实夜间验收。
+审计依据：`app/page.tsx`（含WorkbenchNavigation）、`app/tasks-view.tsx`、`app/courses-view.tsx`、`app/workbench-views.tsx`（PracticeView／SyncView）、`app/history-view.tsx`；`cloud/handler.ts`、`cloud/tasks.ts`、`cloud/archives.ts`、`cloud/worker.ts`；`lib/tasks.mjs`、`lib/history.mjs`、`lib/workbench-state.mjs`及本报告“实际边界”。重点比较前端文案与服务端事实，不把mock验收视为正式Notion连通或真实夜间验收。
+
+## 发布实际结果（18:21北京时间）
+
+- PR [#1](https://github.com/provestx/unnc-year1/pull/1) 合并main `1032df5501f02f89502e795fd7d56c7b9afd7ef6`；实现与发布准备提交为de64e44、3b786b1、1421519。沿既有认证发布，没有配置新的Cloudflare认证。
+- [Actions #44](https://github.com/provestx/unnc-year1/actions/runs/38044516044)／job114191234818全部成功：依赖、71项测试与类型检查、共享租约、最新发布来源检查、增量迁移、代码发布／快照导入、线上版本回读以及释放本人租约。
+- 取得租约后迁移前恢复书签 `0000007f-00000006-00005100-4abda7ff0be5c54ffde7b1ffdd1d0243`；未执行恢复。0001固定SHA-256与已评审文件一致；新增task_cache、task_versions、task_operations、task_sync_state、practice_archives五张业务表，study_writer_lease原已存在；新增三个操作索引。
+- 迁移回读：cloud_sessions为6→6、cloud_reviews为5→5；其他新表此前不存在。没有清空或删除真实记录，没有写入合成seed，没有真实任务验收写入。
+- Cloudflare正式版本 `5bcd31ba-e54b-43c5-a1f0-a57851997e05` 已绑定unncstudy.online，8资产上传／74复用；D1快照导入27条查询成功。CI没有上次导入记录，导入摘要仍按全量统计，不能把它视为本轮新增学习资料。
+- CI从正式域名只读回读：`X-Workbench-Version: v0.3.15`、登录页HTTP200、未登录私人回收站能力接口HTTP401。开发环境对网站的CONNECT仍403，未绕过出站限制；本人没有正式admin／preview浏览器会话验收。父任务可用其已有安全会话做独立全站审计。
+- Worker Secret名称只读检查明确NOTION_TOKEN absent。因此持续Notion读／写、正式课程relation初始化、Notion回读确认及真实夜间对账都尚未验收／未启用；任务中心明确显示持续连接未配置和待同步。已发布的是功能与队列，不能表述为Notion连接成功。
+- 课程资料、Git反馈摘要／弱项／最近练习和可恢复回收站已发布；稳定任务课程映射仍需安全配置后首次Notion拉取。正式已入账统计与原答保留，回收站没有永久删除路径。
+
+安全接管最小步骤（已有授权，不把令牌发聊天）：
+
+1. 用户在Notion现有符合范围或专用integration中开启读取／新增／更新内容；仅共享已有作业库及关联课程库，不共享上级页面或其他库，不改数据库结构。课程凭据能力并非严格只读，网站代码只写作业。
+2. 用户在Cloudflare已有账户的 Workers & Pages → unncstudy-workbench → Settings → Variables and Secrets，通过Secret输入框安全配置 `NOTION_TOKEN`；同时设置普通变量 `NOTION_TASK_SYNC_ENABLED` 为 `true`。无需重设现有登录、评分、routine Secret或把任何值交给助手；keep_vars保证以后发布保留该变量。
+3. 在已有admin网页会话“任务中心”点击“读取并同步Notion”，首次只核对现有任务数量／课程relation、编辑版本、截止及连接状态。父任务记录回读证据后才报告连通；真实创建／修改／重开验收若需测试任务，先另报可恢复且不干扰课程／日历的计划，当前不执行。
+
+上线审计可立即读取所有已发布页面和角色边界；Notion外部写入链路与22:30真实定时对账列为因安全配置待验收，禁止以mock结果代替。此次新代码涉及的Notion失败、冲突和幂等路径已在合成环境验证，不能证明真实integration具有所需权限。
