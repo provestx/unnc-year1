@@ -6,6 +6,7 @@ export {splitNumberedSubquestions,parseRevisionForQuestion} from '../lib/recall.
 import {DatabaseSync} from 'node:sqlite';
 import {relationIds,courseFor,notionId} from '../lib/tasks.mjs';
 import {historyApi} from '../lib/history.mjs';
+import {answerLedger,sessionSummary} from '../lib/review-ledger.mjs';
 
 const APP = process.cwd();
 // 工作台位于学习目录的 90-System/workbench/；STUDY_ROOT 可覆盖。
@@ -56,6 +57,7 @@ export function getData() {
   const now=new Date(), today=chinaDate(now), end=chinaDate(new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000));
   const home=read('00-首页.md'); const notion=snapshot();
   const courseRows=tables(read('90-System/courses.md')).filter(r=>r['简称']);
+  const reviewCoverage={},formalEvents={};
   const courses=courseRows.map(r=>({id:r['简称'],name:r['正式名'],code:r['代码'],semester:r['学期'],dir:strip(r['目录']).replace(/\/$/,''),notion:r['Notion 课程页'].match(/https:\/\/[^\s|]+/)?.[0]||null}));
   const questions=[];
   for(const c of courses) {
@@ -74,8 +76,11 @@ export function getData() {
       q.question = revInfo.latestRevision || revInfo.originalQuestion || q.short;
 
       const answers=optional(c.dir+'/'+week+'/recall-answers.md');
+      const ledger=answerLedger(answers);
+      for(const [sessionId,entry] of Object.entries(ledger.coverage)){const old=reviewCoverage[sessionId];reviewCoverage[sessionId]={questionIds:[...new Set([...(old?.questionIds||[]),...entry.questionIds])],recordedAt:[old?.recordedAt||'',entry.recordedAt].sort().at(-1)};}
+      for(const [questionId,at] of Object.entries(ledger.events))if(!formalEvents[questionId]||at>formalEvents[questionId])formalEvents[questionId]=at;
       const blocks=answers.split(/^###\s+/m).filter(b=>new RegExp('^'+q.id+'(?:\\s|$)').test(b));
-      const latest=blocks.at(-1)||'';
+      const latest=blocks.filter(block=>/^- 判定[：:]\s*(正确|部分正确|错误)/m.test(block)).at(-1)||'';
       const verdict=latest.match(/^- 判定[：:]\s*(正确|部分正确|错误)/m)?.[1]||null;
       const gaps=latest.match(/^- (?:缺漏[^：:]*|误解)[：:]\s*(.*)/m)?.[1]||'';
       q.drillEvidence=verdict?{verdict,gaps,basis:q.revisionBasis||''}:null;
@@ -97,8 +102,8 @@ export function getData() {
   tasks.forEach(t=>{t.overdue=!t.completed&&isOverdue(t.due,now);t.withinWeek=!t.completed&&!!t.due&&t.due.slice(0,10)>=today&&t.due.slice(0,10)<=end;});tasks.sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
   const feedback=fs.readdirSync(path.join(ROOT,'90-System/Notion-Inbox')).filter(f=>/^[A-Z0-9]+-W\d+\.md$/.test(f)).map(f=>{const text=optional('90-System/Notion-Inbox/'+f);const summary=text.replace(/^---[\s\S]*?---\s*/, '').trim();return {summary:summary.slice(0,2400),summaryTruncated:summary.length>2400,course:f.split('-')[0],path:'90-System/Notion-Inbox/'+f,status:text.match(/sync_status:\s*"?([^"\n]+)/)?.[1]?.trim()||'unknown',updatedAt:text.match(/updated_at:\s*"?([^"\n]+)/)?.[1]||null};});
   const week=tables(read('90-System/academic-calendar.md')).find(r=>r['官方周']&&r['起止日期']?.slice(0,10)<=today&&r['起止日期']?.slice(-10)>=today)?.['官方周']||'未登记';
-  const sessions=db.prepare('SELECT id, created_at, updated_at, status, payload FROM sessions ORDER BY updated_at DESC').all().map(r=>({...JSON.parse(r.payload),id:r.id,createdAt:r.created_at,updatedAt:r.updated_at,status:r.status}));
-  return {today,end,week,readAt:now.toISOString(),project:ROOT,courses,tasks,questions,feedback,sessions,sync:{notionReadAt:notion.readAt,notionComplete:notion.complete,notionTotal:notion.tasks.length,localAlignedAt:home.match(/任务对齐\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1]||null,recordingsCheckedAt:home.match(/录音检查\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1]||null,liveConfigured:!!process.env.NOTION_TOKEN,differences:tasks.filter(t=>t.changed).length},recordings:(home.match(/录音已导出、待课后处理：([^\n]+)/)||[])[1]||null};
+  const sessions=db.prepare('SELECT id, created_at, updated_at, status, payload FROM sessions ORDER BY updated_at DESC LIMIT 100').all().map(r=>sessionSummary(JSON.parse(r.payload),r));
+  return {reviewCoverage,formalEvents,today,end,week,readAt:now.toISOString(),project:ROOT,courses,tasks,questions,feedback,sessions,sync:{notionReadAt:notion.readAt,notionComplete:notion.complete,notionTotal:notion.tasks.length,localAlignedAt:home.match(/任务对齐\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1]||null,recordingsCheckedAt:home.match(/录音检查\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})/)?.[1]||null,liveConfigured:!!process.env.NOTION_TOKEN,differences:tasks.filter(t=>t.changed).length},recordings:(home.match(/录音已导出、待课后处理：([^\n]+)/)||[])[1]||null};
 }
 function send(res,status,data) { res.statusCode=status;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data)); }
 function safeFile(relative) {
@@ -133,7 +138,7 @@ export default function localWorkbench() {
     const query={all:async(sql,values)=>db.prepare(sql).all(...values),first:async(sql,values)=>db.prepare(sql).get(...values)||null};
     const result=await historyApi(query,u);return send(res,result.notFound?404:200,result);
    }
-   if(u.pathname==='/api/local/data'&&req.method==='GET')return send(res,200,getData());
+   if(u.pathname==='/api/local/data'&&req.method==='GET'){const {reviewCoverage,formalEvents,...data}=getData();void reviewCoverage;void formalEvents;return send(res,200,data);}
    if(u.pathname==='/api/local/notion-refresh'&&req.method==='POST'){await notionRefresh();return send(res,200,getData());}
    if(u.pathname==='/api/local/file'&&req.method==='GET'){const file=safeFile(u.searchParams.get('path'));const ext=path.extname(file);const type={'.md':'text/plain; charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext]||'application/octet-stream';res.setHeader('Content-Type',type);res.setHeader('Cache-Control','no-store');if(ext!=='.pdf')res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");return fs.createReadStream(file).pipe(res);}
    if(u.pathname==='/api/local/questions/split'&&req.method==='POST'){

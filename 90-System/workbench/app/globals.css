@@ -249,3 +249,12 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 
 .files-toolbar{flex-wrap:wrap;gap:12px}.files-toolbar>input{flex:1 1 220px;min-width:0;max-width:420px}.files-toolbar [data-slot=select-trigger]{max-width:100%;min-width:150px}.pdf-jump{display:flex;gap:6px;align-items:center}.pdf-jump input{width:72px}.save-status button{margin-left:8px}.sync-warning{padding:12px 16px;background:#fff4df;border-radius:8px;margin-bottom:16px;font-size:14px;overflow-wrap:anywhere}
 @media(max-width:640px){.files-toolbar>span{width:100%}.files-toolbar>input{flex-basis:100%;max-width:none}.files-toolbar [data-slot=select-trigger]{flex:1 1 140px;min-width:0}.pdf-toolbar{gap:6px}.pdf-toolbar button{padding-left:9px;padding-right:9px}.pdf-jump input{width:60px}.save-status button{margin:8px 0 0;display:flex}.course-history-actions{flex-wrap:wrap}.topbar-actions{flex-wrap:wrap}}
+
+/* Independent page and course navigation; list controls share a stable layout. */
+[hidden]{display:none!important}
+.course-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}
+.course-overview{grid-template-columns:minmax(0,1fr)}
+.list-pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;color:var(--muted-foreground);font-size:13px}
+.list-pagination>div{display:flex;align-items:center;gap:10px}
+.task-queue-summary{font-size:13px;line-height:1.7;color:var(--muted-foreground)}
+@media(max-width:600px){.list-pagination{align-items:flex-start;flex-direction:column}.course-tabs button{min-height:44px}.list-pagination button{min-height:44px}}

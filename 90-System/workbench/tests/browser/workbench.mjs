@@ -14,7 +14,7 @@ async function context(role,width=1280){
 }
 async function text(page,needle){await page.getByText(needle,{exact:false}).first().waitFor();}
 async function settle(page){await page.waitForFunction(()=>document.querySelector('.save-status')?.textContent?.includes('已保存'));await page.waitForTimeout(100);}
-async function nav(page,name){await page.getByRole('button',{name,exact:true}).first().click();}
+async function nav(page,name){await page.getByRole('link',{name,exact:true}).first().click();}
 async function noOverflow(page){assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);}
 try{
  const {ctx,page}=await context('admin');
@@ -40,11 +40,11 @@ try{
  });
  await check('admin未保存导航/刷新保护与草稿保存中仍可输入',async()=>{
   await nav(page,'掌握检测');await page.getByRole('button',{name:'开始掌握检测',exact:true}).click();const answer=page.getByLabel('我的回答');await answer.fill('First draft');
-  page.once('dialog',d=>d.dismiss());await nav(page,'课程与资料');assert.ok(page.url().includes('view=practice'));assert.equal(await answer.inputValue(),'First draft');
+  page.once('dialog',d=>d.dismiss());await nav(page,'课程与资料');assert.ok(new URL(page.url()).pathname.startsWith('/practice/'));assert.equal(await answer.inputValue(),'First draft');
   page.once('dialog',d=>d.dismiss());await page.reload().catch(()=>{});assert.equal(await answer.inputValue(),'First draft');
   let held=true;await page.route('**/api/local/sessions',async route=>{const response=await route.fetch();if(held){held=false;await new Promise(r=>setTimeout(r,600));}await route.fulfill({response});});
   await answer.fill('Auto saved');await text(page,'正在保存草稿');assert.equal(await answer.isEnabled(),true);await answer.fill('Auto saved with later typing');await settle(page);await page.unroute('**/api/local/sessions');
-  const data=await (await ctx.request.get(worker.url+'/api/local/data')).json();assert.equal(data.sessions.length,1);assert.equal(data.sessions[0].items[0].answer,'Auto saved with later typing');
+  const data=await (await ctx.request.get(worker.url+'/api/local/data')).json();assert.equal(data.sessions.length,1);assert.equal((await (await ctx.request.get(worker.url+'/api/local/history/session?id='+data.sessions[0].id)).json()).session.items[0].answer,'Auto saved with later typing');
  });
  await check('保存失败重试、响应丢失查重、下一题同一轮次、刷新恢复',async()=>{
   await page.getByRole('button',{name:'保存并进入下一题'}).click();await page.getByText('第 2 / 6 题',{exact:true}).waitFor();const answer=page.getByLabel('我的回答');let fail=true;
@@ -52,7 +52,7 @@ try{
   await answer.fill('Second draft');await text(page,'保存失败：合成失败');assert.equal(await answer.inputValue(),'Second draft');await page.getByRole('button',{name:'重试保存'}).click();await settle(page);await page.unroute('**/api/local/sessions');
   let lost=true;const tokens=[];await page.route('**/api/local/sessions',async route=>{tokens.push(route.request().postDataJSON().requestId);if(lost){lost=false;await route.fetch();await route.abort('failed');}else await route.continue();});
   await answer.fill('Second draft after lost response');await text(page,'保存失败：');await page.getByRole('button',{name:'重试保存'}).click();await settle(page);assert.equal(tokens[0],tokens[1]);await page.unroute('**/api/local/sessions');
-  const data=await (await ctx.request.get(worker.url+'/api/local/data')).json();assert.equal(data.sessions.length,1);assert.equal(data.sessions[0].items[1].answer,'Second draft after lost response');
+  const data=await (await ctx.request.get(worker.url+'/api/local/data')).json();assert.equal(data.sessions.length,1);assert.equal((await (await ctx.request.get(worker.url+'/api/local/history/session?id='+data.sessions[0].id)).json()).session.items[1].answer,'Second draft after lost response');
   await page.reload();await page.locator('.saved-session').first().click();assert.equal(await page.getByLabel('我的回答').inputValue(),'Second draft after lost response');assert.ok(!/answer|requestId|owner|password/.test(new URL(page.url()).search));
  });
  await page.screenshot({path:path.join(worker.temp,'admin-desktop.png')});
@@ -60,7 +60,7 @@ try{
  const preview=await context('preview',375),p=preview.page;const writes=[];p.on('request',r=>{if(r.method()!=='GET')writes.push(r.url());});
  await check('375px preview只在内存作答/勾选，离开与前进后退可取消',async()=>{
   await p.getByRole('button',{name:'开始掌握检测',exact:true}).click();await p.getByRole('button',{name:'开始掌握检测',exact:true}).click();await p.getByLabel('我的回答').fill('Preview memory only');await p.waitForTimeout(1300);assert.deepEqual(writes,[]);
-  p.once('dialog',d=>d.dismiss());await p.goBack().catch(()=>{});await p.waitForTimeout(150);assert.ok(p.url().includes('view=practice'));assert.equal(await p.getByLabel('我的回答').inputValue(),'Preview memory only');
+  p.once('dialog',d=>d.dismiss());await p.goBack().catch(()=>{});await p.waitForTimeout(150);assert.ok(new URL(p.url()).pathname.startsWith('/practice/'));assert.equal(await p.getByLabel('我的回答').inputValue(),'Preview memory only');
   await p.getByRole('button',{name:'保存草稿'}).click();assert.deepEqual(writes,[]);await noOverflow(p);assert.deepEqual(await p.evaluate(()=>Object.keys(localStorage)),[]);
   await p.screenshot({path:path.join(worker.temp,'preview-mobile.png')});
   p.once('dialog',d=>d.accept());await p.reload();await p.waitForSelector('.page-heading');assert.equal(await p.locator('.saved-session').count(),0);

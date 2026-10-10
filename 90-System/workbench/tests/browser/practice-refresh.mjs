@@ -14,7 +14,7 @@ async function login(page,role='admin'){
 }
 const saved=page=>page.waitForFunction(()=>document.querySelector('.save-status')?.textContent?.includes('已保存'));
 async function begin(page){await page.goto(worker.url+'/?view=practice');await page.getByRole('button',{name:'开始掌握检测',exact:true}).click();}
-async function data(ctx){return (await ctx.request.get(worker.url+'/api/local/data')).json();}
+async function data(ctx){const d=await(await ctx.request.get(worker.url+'/api/local/data')).json();for(let n=0;n<d.sessions.length;n++){assert.equal(d.sessions[n].summaryOnly,true);d.sessions[n]=(await(await ctx.request.get(worker.url+'/api/local/history/session?id='+d.sessions[n].id)).json()).session;}return d;}
 async function refresh(page){
  await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/local/data'),page.getByRole('button',{name:'重新读取网站资料'}).click()]);
  await page.waitForFunction(()=>!document.querySelector('button[aria-label="重新读取网站资料"]').disabled);
@@ -38,6 +38,7 @@ try{
   const startedAt=new Date().toISOString(),gradedAt=new Date(Date.parse(startedAt)+1000).toISOString(),importedAt=new Date(Date.parse(startedAt)+2000).toISOString();
   const initial={status:'graded',startedAt,gradedAt,importedAt:null,model:'synthetic-only',error:null,items:[{id:'CALC-W03-RQ01',verdict:'正确',keyPoints:['Synthetic original review'],masteryBefore:'未作答',mastery:'掌握',next:'2026-10-17'}]};
   await page.route('**/api/local/sessions/grade',route=>{review=initial;return route.fulfill({json:review});});
+  await page.route('**/api/local/history/session?*',async route=>{const response=await route.fetch(),d=await response.json();if(d.session?.status==='awaiting-review')d.session.review=stale?initial:review;await route.fulfill({json:d});});
   await page.route('**/api/local/data',async route=>{const response=await route.fetch(),d=await response.json();reads++;d.sessions=d.sessions.map(s=>s.status==='awaiting-review'?{...s,review:stale?initial:review}:s);if(run)d.cloudSync=run;await route.fulfill({json:d});});
   await page.getByLabel('我的回答').fill('Synthetic finished answer');await page.getByRole('button',{name:'结束本轮',exact:true}).click();await page.locator('.practice-aside .saved-session').filter({hasText:'已批改 · 待写入记录'}).first().waitFor();
   run={firedAt:startedAt,url:null,finishedAt:null};await refresh(page);await page.getByText('学习助手同步中',{exact:true}).waitFor();
@@ -54,7 +55,7 @@ try{
   await login(page);await begin(page);await page.getByLabel('我的回答').fill('Local saved draft');await saved(page);await page.clock.install();await page.clock.pauseAt(new Date());
   await page.getByLabel('我的回答').fill('Local unsaved draft');await page.route('**/api/local/data',async route=>{const response=await route.fetch(),d=await response.json();d.sessions=d.sessions.map(s=>s.status==='draft'?{...s,items:s.items.map(i=>({...i,answer:'Different server draft'}))}:s);await route.fulfill({json:d});});
   for(let n=0;n<2;n++){await refresh(page);assert.equal(await page.getByLabel('我的回答').inputValue(),'Local unsaved draft');}
-  page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'课程与资料',exact:true}).click();assert.equal(await page.getByLabel('我的回答').inputValue(),'Local unsaved draft');assert.ok(page.url().includes('view=practice'));
+  page.once('dialog',d=>d.dismiss());await page.getByRole('link',{name:'课程与资料',exact:true}).click();assert.equal(await page.getByLabel('我的回答').inputValue(),'Local unsaved draft');assert.ok(new URL(page.url()).pathname.startsWith('/practice/'));
  });
  await check('375px preview点击当前内存草稿保留输入，刷新清空且无持久化',async({ctx,page})=>{
   await page.setViewportSize({width:375,height:812});await login(page,'preview');await begin(page);const writes=[];page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url());});

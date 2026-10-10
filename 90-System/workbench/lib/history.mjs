@@ -1,6 +1,8 @@
+import {inspectArchiveSchema,archiveReadWarning} from './archive-schema.mjs';
+import {validAnswered} from './review-ledger.mjs';
 // Read-only history queries shared by D1 and local SQLite. Values are always bound.
 const modes=['mastery','drill','legacy'];
-const states=['draft','pending','grading','failed','unimported','imported'];
+const states=['draft','pending','grading','failed','unimported','imported','no-answer'];
 const text=(v,fallback='')=>typeof v==='string'?v:fallback;
 const safePayload="CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END";
 const safeItems=`CASE WHEN json_type(${safePayload},'$.items')='array' THEN json_extract(${safePayload},'$.items') ELSE '[]' END`;
@@ -11,7 +13,7 @@ function source(cloud,archives=false,trash=false){
    ${cloud?'r.status':'NULL'} review_status,${cloud?'r.imported_at':'NULL'} imported_at,
    ${review} review_result,
    CASE WHEN json_extract(${safePayload},'$.mode') IN ('mastery','drill') THEN json_extract(${safePayload},'$.mode') ELSE 'legacy' END mode,
-   CASE WHEN s.status='draft' THEN 'draft' ${cloud?"WHEN r.status='graded' THEN CASE WHEN r.imported_at IS NOT NULL THEN 'imported' ELSE 'unimported' END WHEN r.status='grading' THEN 'grading' WHEN r.status='failed' THEN 'failed'":''} ELSE 'pending' END state
+   CASE WHEN s.status='draft' THEN 'draft' WHEN NOT EXISTS(SELECT 1 FROM json_each(${safeItems}) ai WHERE ai.type='object' AND json_extract(ai.value,'$.state')='answered' AND trim(COALESCE(json_extract(ai.value,'$.answer'),''))!='') THEN 'no-answer' ${cloud?"WHEN r.status='graded' THEN CASE WHEN r.imported_at IS NOT NULL THEN 'imported' ELSE 'unimported' END WHEN r.status='grading' THEN 'grading' WHEN r.status='failed' THEN 'failed'":''} ELSE 'pending' END state
   FROM ${cloud?'cloud_sessions':'sessions'} s ${cloud?'LEFT JOIN cloud_reviews r ON r.session_id=s.id':''}
   ${cloud?"WHERE s.owner IN ('admin','personal')":'WHERE 1=1'} ${archives?`AND ${trash?'':'NOT '}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)`:''}
  ), entries AS (
@@ -49,7 +51,9 @@ function parse(params){
  if(query){clauses.push('(instr(lower(question_id),lower(?))>0 OR instr(lower(question),lower(?))>0 OR instr(lower(original_question),lower(?))>0 OR instr(lower(knowledge),lower(?))>0)');values.push(query,query,query,query);}
  let cursor=null;
  if(get('cursor')){try{if(get('cursor').length>1200)throw 0;cursor=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(get('cursor')),c=>c.charCodeAt(0))));if(!cursor||typeof cursor.at!=='string'||typeof cursor.id!=='string'||cursor.at.length>80||cursor.id.length>120)throw 0;}catch{throw new Error('分页位置无效，请重新查询');}}
- return {clauses,values,cursor,kind:get('kind')==='questions'?'questions':'rounds'};
+ const pageNumber=get('pageNumber')?Number(get('pageNumber')):1;
+ if(!Number.isSafeInteger(pageNumber)||pageNumber<1||pageNumber>100000)throw new Error('页码无效');
+ return {clauses,values,cursor,pageNumber,kind:get('kind')==='questions'?'questions':'rounds'};
 }
 const cursorFor=(at,id)=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({at,id}))));
 function summary(row){
@@ -63,35 +67,44 @@ function session(row,cloud){
  let review=null;
  if(cloud&&row.review_status){let result={};try{result=JSON.parse(row.result||'{}');}catch{/* Keep the original record unchanged. */}
   review={status:row.review_status,startedAt:row.started_at,gradedAt:row.graded_at,importedAt:row.imported_at,model:row.model,error:row.error,items:Array.isArray(result.items)?result.items:[]};}
- return {...payload,label:text(payload.label,'练习记录'),items,index:Number.isInteger(payload.index)?payload.index:0,id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review};
+ const answeredCount=items.filter(validAnswered).length;
+ const historyStatus=row.status==='draft'?'draft':!answeredCount?'no-answer':review?.status==='graded'?(review.importedAt?'imported':'unimported'):review?.status==='grading'?'grading':review?.status==='failed'?'failed':'pending';
+ return {...payload,label:text(payload.label,'练习记录'),items,answeredCount,hasValidAnswer:answeredCount>0,historyStatus,index:Number.isInteger(payload.index)?payload.index:0,id:row.id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,review};
 }
-export async function historyApi(db,url,cloud=false){
- let archives=false;try{await db.first('SELECT session_id FROM practice_archives LIMIT 1',[]);archives=true;}catch(e){if(!String(e).includes('no such table'))throw e;}
- const base=source(cloud,archives,url.searchParams.get('trash')==='1');
+export async function historyApi(db,url,cloud=false,knownCapability=null){
+ const archiveCapability=knownCapability||await inspectArchiveSchema(db),archives=archiveCapability.state==='ready',trash=url.searchParams.get('trash')==='1';
+ const readWarnings=archiveReadWarning(archiveCapability);
+ const metadata={archiveCapability,readWarnings};
+ // An unavailable archive contract cannot produce a trustworthy trash list.
+ // Ordinary history remains readable, with an explicit warning.
+ const base=source(cloud,archives,trash);
  if(url.pathname.endsWith('/meta')){
   const courses=await db.all(`${base} SELECT course,COUNT(DISTINCT id) count FROM entries GROUP BY course ORDER BY course`,[]);
   const weeks=await db.all(`${base} SELECT DISTINCT course,week FROM entries ORDER BY week,course`,[]);
-  const bad=await db.first(`SELECT COUNT(*) count FROM ${cloud?'cloud_sessions':'sessions'} s WHERE ${cloud?"s.owner IN ('admin','personal') AND ":''}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object'))`,[]);
-  return {courses,weeks,unreadable:Number(bad?.count||0)};
+  const bad=await db.first(`SELECT COUNT(*) count FROM ${cloud?'cloud_sessions':'sessions'} s WHERE ${cloud?"s.owner IN ('admin','personal') AND ":''}(json_type(${safePayload},'$.items') IS NOT 'array' OR json_array_length(${safeItems})=0 OR EXISTS(SELECT 1 FROM json_each(${safeItems}) i WHERE i.type!='object')) ${archives?`AND ${trash?'':'NOT '}EXISTS(SELECT 1 FROM practice_archives a WHERE a.session_id=s.id AND a.restored_at IS NULL)`:''}`,[]);
+  return {courses:trash&&!archives?[]:courses,weeks:trash&&!archives?[]:weeks,unreadable:trash&&!archives?0:Number(bad?.count||0),...metadata};
  }
  if(url.pathname.endsWith('/session')){
   const id=url.searchParams.get('id');if(!id||id.length>120)throw new Error('练习 ID 无效');
   const row=await db.first(cloud?"SELECT s.*,r.status review_status,r.started_at,r.graded_at,r.imported_at,r.model,r.result,r.error FROM cloud_sessions s LEFT JOIN cloud_reviews r ON r.session_id=s.id WHERE s.id=? AND s.owner IN ('admin','personal')":"SELECT * FROM sessions WHERE id=?",[id]);
-  if(!row)return {notFound:true};const a=archives?await db.first('SELECT archived_at,restored_at,version FROM practice_archives WHERE session_id=?',[id]):null;return {session:{...session(row,cloud),archivedAt:a&&!a.restored_at?a.archived_at:null,archiveVersion:a?.version||''}};
+  if(!row)return {notFound:true,...metadata};const a=archives?await db.first('SELECT archived_at,restored_at,version FROM practice_archives WHERE session_id=?',[id]):null;return {session:{...session(row,cloud),archivedAt:a&&!a.restored_at?a.archived_at:null,archiveVersion:a?.version||''},...metadata};
  }
+ if(trash&&!archives)return {records:[],questions:[],attempts:[],total:0,nextCursor:null,pageNumber:1,pageCount:1,...metadata};
  const f=parse(url.searchParams),matching=f.clauses.length?' WHERE '+f.clauses.join(' AND '):'';
  const matched=base+`, matched AS (SELECT * FROM entries${matching})`;
  const pageSize=12;
  if(f.kind==='questions'){
   const grouped=matched+`, ranked AS (SELECT *,row_number() OVER(PARTITION BY question_id ORDER BY updated_at DESC,id DESC,item_key) rn FROM matched WHERE question_id!=''), grouped AS (SELECT question_id,COUNT(DISTINCT id) attempts,MAX(updated_at) last_at FROM matched WHERE question_id!='' GROUP BY question_id)`;
   const count=await db.first(grouped+' SELECT COUNT(*) total FROM grouped',f.values);
+  const pageCount=Math.max(1,Math.ceil(Number(count?.total||0)/pageSize)),pageNumber=Math.min(f.pageNumber,pageCount);
   const values=[...f.values],after=f.cursor?' WHERE (g.last_at<? OR (g.last_at=? AND g.question_id<?))':'';
   if(f.cursor)values.push(f.cursor.at,f.cursor.at,f.cursor.id);
-  const rows=await db.all(grouped+` SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after} ORDER BY g.last_at DESC,g.question_id DESC LIMIT ?`,[...values,pageSize+1]);
+  const rows=await db.all(grouped+` SELECT g.question_id id,g.attempts,g.last_at lastAt,e.course,e.week,e.original_question originalQuestion,e.question,e.knowledge knowledgePoint FROM grouped g JOIN ranked e ON e.question_id=g.question_id AND e.rn=1${after} ORDER BY g.last_at DESC,g.question_id DESC LIMIT ?${f.cursor?'':' OFFSET ?'}`,[...values,pageSize+1,...(f.cursor?[]:[(pageNumber-1)*pageSize])]);
   const more=rows.length>pageSize,questions=rows.slice(0,pageSize),last=questions.at(-1);
-  return {questions,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.lastAt,last.id):null};
+  return {questions,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.lastAt,last.id):null,pageNumber,pageCount,...metadata};
  }
  const count=await db.first(matched+' SELECT COUNT(DISTINCT id) total FROM matched',f.values);
+ const pageCount=Math.max(1,Math.ceil(Number(count?.total||0)/pageSize)),pageNumber=Math.min(f.pageNumber,pageCount);
  const values=[...f.values],after=f.cursor?' WHERE (m.updated_at<? OR (m.updated_at=? AND m.id<?))':'';
  if(f.cursor)values.push(f.cursor.at,f.cursor.at,f.cursor.id);
  const rows=await db.all(matched+` SELECT m.id,m.created_at,m.updated_at,m.mode,m.state,json_extract(m.payload,'$.label') label,
@@ -99,15 +112,15 @@ export async function historyApi(db,url,cloud=false){
   (SELECT COUNT(DISTINCT CASE WHEN question_id!='' THEN question_id ELSE question END) FROM entries all_items WHERE all_items.id=m.id) total_question_count,
   (SELECT json_group_array(DISTINCT course) FROM entries all_items WHERE all_items.id=m.id) courses,
   json_group_array(json_object('id',m.question_id,'course',m.course,'week',m.week,'question',m.question,'knowledgePoint',m.knowledge,'subIndex',json_extract(m.item,'$.subIndex'))) items
-  FROM matched m${after} GROUP BY m.id ORDER BY m.updated_at DESC,m.id DESC LIMIT ?`,[...values,pageSize+1]);
+  FROM matched m${after} GROUP BY m.id ORDER BY m.updated_at DESC,m.id DESC LIMIT ?${f.cursor?'':' OFFSET ?'}`,[...values,pageSize+1,...(f.cursor?[]:[(pageNumber-1)*pageSize])]);
  const more=rows.length>pageSize,records=rows.slice(0,pageSize).map(summary),last=records.at(-1);
  // The question timeline loads only the matching parent and its subquestions.
  if(url.pathname.endsWith('/question')){
   if(!url.searchParams.get('question'))throw new Error('题目 ID 无效');
   const attempts=[];
-  for(const r of records){const result=await historyApi(db,new URL('/api/local/history/session?id='+encodeURIComponent(r.id),url),cloud);const s=result.session;
+  for(const r of records){const result=await historyApi(db,new URL('/api/local/history/session?id='+encodeURIComponent(r.id),url),cloud,archiveCapability);const s=result.session;
    if(s){s.items=s.items.filter(i=>i.id===url.searchParams.get('question'));if(s.review)s.review.items=s.review.items.filter(i=>i.id===url.searchParams.get('question'));attempts.push(s);}}
-  return {attempts,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.updatedAt,last.id):null};
+  return {attempts,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.updatedAt,last.id):null,pageNumber,pageCount,...metadata};
  }
- return {records,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.updatedAt,last.id):null};
+ return {records,total:Number(count?.total||0),nextCursor:more&&last?cursorFor(last.updatedAt,last.id):null,pageNumber,pageCount,...metadata};
 }

@@ -17,11 +17,11 @@ const {build}=toolRequire('esbuild');
 await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}}]});
 const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));
-const db={prepare(query){const statement=sql.prepare(query);let values=[];const api={bind(...v){values=v;return api;},async first(){return statement.get(...values)||null;},async all(){return {results:statement.all(...values)};},async run(){const r=statement.run(...values);return {meta:{changes:Number(r.changes)}};}};return api;}};
+const db={prepare(query){const statement=sql.prepare(query);let values=[];const api={bind(...v){values=v;return api;},async first(){return statement.get(...values)||null;},async all(){return {success:true,results:statement.all(...values)};},async run(){const r=statement.run(...values);return {meta:{changes:Number(r.changes)}};}};return api;}};
 const id='CALC-W03-RQ01';
 const original='解释 A、B、C。';
 const q={id,course:'CALC',week:'Week03',short:'synthetic',question:'1. 解释 B？2. 解释 C？',originalQuestion:original,hasReliableOriginal:true,revisedQuestion:'1. 解释 B？2. 解释 C？',revisionBasis:'A 已答对；B/C 漏答',drillEvidence:{verdict:'部分正确',gaps:'B/C 漏答',basis:'synthetic'},drillQuestions:['解释 B？','解释 C？'],mastery:'未掌握',streak:0,last:'2026-10-08',next:'2026-10-09',active:true,due:true};
-const data={today:'2026-10-09',importedAt:'2026-10-08T00:00:00Z',courses:[{id:'CALC',name:'synthetic',dir:'synthetic',mastery:{},questions:1}],questions:[q],tasks:[],sessions:[],sync:{},fileAssets:{'synthetic/Week03/revision.md':{url:'/synthetic'}}};
+const data={today:'2026-10-09',importedAt:'2026-10-08T00:00:00Z',courses:[{id:'CALC',name:'synthetic',dir:'synthetic',mastery:{},questions:1}],questions:[q],tasks:[],sessions:[],sync:{},fileAssets:{'synthetic/Week03/revision.md':{url:'/synthetic'}},previewAssets:{'synthetic/Week03/revision.md':{url:'/synthetic-public',type:'text/markdown',version:'synthetic-reviewed'}}};
 function reset(){sql.exec('DELETE FROM cloud_sessions;DELETE FROM cloud_reviews;DELETE FROM recall_followups;');sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run('personal',JSON.stringify(data));}
 const env={DB:db,SESSION_SECRET:'synthetic-test-only',LOGIN_PASSWORD_HASH:await digest('synthetic-test-only'),GRADER_API_KEY:'synthetic-test-only',GRADER_BASE_URL:'https://model.invalid',ASSETS:{fetch:async()=>new Response('synthetic revision: A/B/C')}};
 const cookie='__Host-workbench='+await sessionToken(env.SESSION_SECRET);
@@ -131,6 +131,7 @@ test('cloud corrected latest review replaces stale questions; older reviews cann
  sql.prepare("INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,'personal',?,?,'awaiting-review','{}')").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z','2099-10-09T00:00:00Z');
  sql.prepare("INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,'graded',?,?)").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z',JSON.stringify({items:[review]}));
  assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,['更正后的问题？']);
+ const formal=structuredClone(data);formal.formalEvents={[id]:'2026-10-08T12:00:00Z'};sql.prepare('UPDATE workbench_snapshot SET payload=?').run(JSON.stringify(formal));
  sql.prepare('UPDATE cloud_reviews SET graded_at=?').run('2026-10-07T00:00:00Z');assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,q.drillQuestions);
 });
 
@@ -149,7 +150,7 @@ test('guided drill checks one subquestion, stays on it until correct, stores ret
  const changed=structuredClone(s);changed.items[0].answer='modified after check';assert.equal((await request('/api/local/sessions',{...changed,index:1,advanceDrill:true})).status,400);
  assert.equal((await request('/api/local/sessions',{...s,index:2,advanceDrill:true})).status,400);
  const advanced=await request('/api/local/sessions',{...s,index:1,advanceDrill:true});assert.equal(advanced.status,200);assert.equal(advanced.body.index,1);assert.equal(advanced.body.items[0].drillAttempts.length,3);
- const reopened=(await request('/api/local/data')).body.sessions[0];assert.equal(reopened.index,1);assert.equal(reopened.items[0].drillAttempts[0].answer,'first raw answer');
+ const summary=(await request('/api/local/data')).body.sessions[0];assert.equal(summary.summaryOnly,true);assert.equal(summary.items[0].drillAttempts,undefined);const reopened=(await request('/api/local/history/session?id='+summary.id)).body.session;assert.equal(reopened.index,1);assert.equal(reopened.items[0].drillAttempts[0].answer,'first raw answer');
 });
 test('client cannot forge guided approval, strip flow, replace prior answers or race the saved draft',async()=>{
  reset();modelVerdict='正确';const forged=guided();forged.items[0].answer='forged';forged.items[0].drillAttempts=[{answer:'forged',verdict:'正确',keyPoints:['forged']}];

@@ -1,5 +1,6 @@
 import type {Item,Question,ReviewItem,Verdict} from '../lib/workbench-types';
 import {splitNumberedSubquestions,validSubquestions} from '../lib/recall.mjs';
+import {reportedModelUsage} from '../lib/model-usage.mjs';
 export type GraderEnv={GRADER_API_KEY?:string;GRADER_BASE_URL?:string;GRADER_MODEL?:string;GRADER_REASONING?:string};
 export const graderModel=(env:GraderEnv)=>env.GRADER_MODEL||'deepseek-v4-pro';
 // 规则摘自 UNNC-Year1/AGENTS.md“Active recall 与答案检查”第 4、7、12 条；掌握度与复习日期由下方代码按第 6 条计算，不交给模型。
@@ -41,7 +42,7 @@ export async function gradeItem(env:GraderEnv,item:Item,prev:Question|undefined,
  const user=`${scope}课程：${item.course}（${courseName}）\n\n课程整理笔记（revision.md，判定依据）：\n<<<\n${revision.slice(0,60000)}\n>>>\n\n以下是本次作答信息：\n题号：${item.id}\n本次题干：${item.question}\n上次题目掌握度：${prev?.mastery||'未知'}（连续正确 ${prev?.streak||0} 次）\n\n学生原始回答（原样）：\n<<<\n${item.answer}\n>>>\n\n请按规则输出 json。`;
  const r=await fetch((env.GRADER_BASE_URL||'https://api.deepseek.com').replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.GRADER_API_KEY},body:JSON.stringify({model:graderModel(env),messages:[{role:'system',content:SYSTEM},{role:'user',content:user}],response_format:{type:'json_object'},reasoning_effort:env.GRADER_REASONING||'high'}),signal:AbortSignal.timeout(150000)});
  if(!r.ok)throw new Error(`批改服务返回 ${r.status}：${(await r.text()).slice(0,200)}`);
- const body=await r.json() as {choices?:{finish_reason?:string;message?:{content?:string|null}}[]};
+ const body=await r.json() as {model?:string;usage?:unknown;choices?:{finish_reason?:string;message?:{content?:string|null}}[]};
  const choice=body.choices?.[0];if(choice?.finish_reason==='length')throw new Error('批改结果被截断');
  const g=parse(choice?.message?.content||'');
  const verdict:Verdict=dontKnow?'错误':VERDICTS.includes(g.verdict)?g.verdict:(()=>{throw new Error('批改结果缺少有效判定');})();
@@ -52,5 +53,5 @@ export async function gradeItem(env:GraderEnv,item:Item,prev:Question|undefined,
   if(validSubquestions(g.next_questions))nextQuestions=g.next_questions.map((q:string)=>q.trim());
   else nextQuestions=splitNumberedSubquestions(nextStem);
  }
- return {id:item.id,question:item.question,answer:item.answer,state:item.state,verdict,coreError,substantive:verdict==='错误'||(verdict==='部分正确'&&!!g.substantive),gaps:text(g.gaps),misconceptions:text(g.misconceptions),keyPoints:Array.isArray(g.key_points)?g.key_points.map((p:unknown)=>text(p,300)).filter(Boolean).slice(0,8):[],knowledgePoint:text(g.knowledge_point,80),basis:text(g.basis,300),uncertain:text(g.uncertain,500),nextStem,nextQuestions,nextQuestionsSource:nextStem,masteryBefore:prev?.mastery||'',...schedule(prev,verdict,coreError,today)};
+ return {id:item.id,question:item.question,answer:item.answer,state:item.state,verdict,coreError,substantive:verdict==='错误'||(verdict==='部分正确'&&!!g.substantive),gaps:text(g.gaps),misconceptions:text(g.misconceptions),keyPoints:Array.isArray(g.key_points)?g.key_points.map((p:unknown)=>text(p,300)).filter(Boolean).slice(0,8):[],knowledgePoint:text(g.knowledge_point,80),basis:text(g.basis,300),uncertain:text(g.uncertain,500),nextStem,nextQuestions,nextQuestionsSource:nextStem,masteryBefore:prev?.mastery||'',usage:reportedModelUsage(body,env.GRADER_BASE_URL),...schedule(prev,verdict,coreError,today)};
 }

@@ -1,19 +1,35 @@
-// Only non-sensitive reading/navigation state belongs in a location link.
-export const locationDefaults={view:'today',mode:'mastery',course:'',week:'all',file:'',page:1,type:'all',q:'',pcourse:'CALC',hcourse:'',hstatus:'',hweek:'',hmode:''};
+// Only reading/navigation state belongs in a location link. Answers and credentials
+// stay in the editor; opaque history IDs are still checked by the admin API.
+export const locationDefaults={view:'today',mode:'mastery',course:'',week:'all',file:'',page:1,fpage:1,ctab:'materials',type:'all',q:'',pcourse:'CALC',tcourse:'',tq:'',tshow:'open',tview:'list',month:'',tpage:1,tdetail:'',hcourse:'',hstatus:'',hweek:'',hmode:'',hq:'',hfrom:'',hto:'',htab:'rounds',trash:false,hpage:1,hsid:'',hquestion:'',hfull:false,htpage:1};
 const views=['today','tasks','courses','practice','history','sync'];
-export function readLocation(search){
+const paths={today:'/',tasks:'/tasks',courses:'/courses',practice:'/practice',history:'/history',sync:'/sync'};
+const dateValue=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')&&!isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+export function readLocation(search,pathname=''){
  const p=new URLSearchParams(search),state={...locationDefaults};
  if(views.includes(p.get('view')))state.view=p.get('view');
- if(p.get('mode')==='drill')state.mode='drill';
- for(const key of ['course','pcourse','hcourse']){const value=p.get(key);if(value&&/^(all|[A-Z0-9]{1,16})$/.test(value))state[key]=value;}
+ const path=pathname.replace(/\/$/,'')||'/';
+ const mapped=Object.entries(paths).find(([key,value])=>key!=='today'&&value===path);
+ if(mapped)state.view=mapped[0];
+ if(/^\/practice\/(mastery|drill)$/.test(path)){state.view='practice';state.mode=path.split('/').at(-1);}
+ else if(p.get('mode')==='drill')state.mode='drill';
+ for(const key of ['course','pcourse','hcourse','tcourse']){const value=p.get(key);if(value&&/^(all|[A-Z0-9]{1,16})$/.test(value))state[key]=value;}
  const week=p.get('week');if(week&&/^(all|Week\d{2}|长期资料)$/.test(week))state.week=week;
  const file=p.get('file');if(file&&file.length<=600&&!file.split('/').includes('..')&&!/[\x00-\x1f]/.test(file))state.file=file;
- const page=Number(p.get('page'));if(Number.isSafeInteger(page)&&page>0&&page<=10000)state.page=page;
+ for(const key of ['page','fpage','tpage','hpage','htpage']){const value=Number(p.get(key));if(Number.isSafeInteger(value)&&value>0&&value<=10000)state[key]=value;}
  if(fileTypes.includes(p.get('type')))state.type=p.get('type');
- state.q=(p.get('q')||'').slice(0,100);
- if(['draft','pending','grading','failed','unimported','imported'].includes(p.get('hstatus')))state.hstatus=p.get('hstatus');
- if(/^Week\d{2}$/.test(p.get('hweek')||''))state.hweek=p.get('hweek');
+ for(const key of ['q','tq','hq'])state[key]=(p.get(key)||'').slice(0,key==='hq'?160:100);
+ if(['materials','tasks','feedback','weakness','practice'].includes(p.get('ctab')))state.ctab=p.get('ctab');
+ if(['open','done','all'].includes(p.get('tshow')))state.tshow=p.get('tshow');
+ if(['list','board','calendar'].includes(p.get('tview')))state.tview=p.get('tview');
+ if(/^\d{4}-(0[1-9]|1[0-2])$/.test(p.get('month')||''))state.month=p.get('month');
+ if(/^[0-9a-f-]{32,36}$/i.test(p.get('tdetail')||''))state.tdetail=p.get('tdetail');
+ if(['draft','pending','grading','failed','unimported','imported','no-answer'].includes(p.get('hstatus')))state.hstatus=p.get('hstatus');
+ if(/^(Week\d{2}|未标注)$/.test(p.get('hweek')||''))state.hweek=p.get('hweek');
  if(['mastery','drill','legacy'].includes(p.get('hmode')))state.hmode=p.get('hmode');
+ if(p.get('htab')==='questions')state.htab='questions';
+ for(const key of ['hfrom','hto'])if(dateValue(p.get(key)))state[key]=p.get(key);
+ for(const key of ['hsid','hquestion'])if(/^[A-Za-z0-9_.:-]{1,120}$/.test(p.get(key)||''))state[key]=p.get(key);
+ state.trash=p.get('trash')==='true'||p.get('trash')==='1';state.hfull=p.get('hfull')==='true'||p.get('hfull')==='1';
  return state;
 }
 export function locationSearch(state){
@@ -21,6 +37,8 @@ export function locationSearch(state){
  for(const key of Object.keys(locationDefaults))if(state[key]!==locationDefaults[key])p.set(key,String(state[key]));
  return p.size?'?'+p.toString():'';
 }
+export function locationPath(state){return state.view==='practice'?'/practice/'+(state.mode==='drill'?'drill':'mastery'):paths[state.view]||'/';}
+export function locationHref(state){const p=new URLSearchParams(locationSearch(state));p.delete('view');if(state.view==='practice')p.delete('mode');return locationPath(state)+(p.size?'?'+p.toString():'');}
 export const fileTypes=['lecture','revision','transcript','seminar','tutorial','reading','course-guide','coursework-brief','rubric','my-notes','recall','quiz','draft','feedback','exam','formula-sheet','other'];
 export function studyFileType(name){
  const stem=name.toLowerCase().replace(/\.[^.]+$/,'').replace(/^week\d+-/,'');
