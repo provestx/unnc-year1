@@ -130,6 +130,21 @@ test('退出登录清除 Cookie；preview 也能正常退出',async()=>{
  assert.equal(r.status,303);assert.match(r.headers.get('Set-Cookie'),/__Host-workbench=; .*Max-Age=0/);
 });
 
+test('草稿网络重试保留同一轮：请求查重、连续保存版本和跨页面冲突',async()=>{
+ const admin=await cookieFor('admin'),id=crypto.randomUUID(),requestId=crypto.randomUUID();
+ const input={id,requestId,mode:'mastery',index:0,items:[{id:qid,answer:'typed draft',state:'pending'}]};
+ const first=await call('/api/local/sessions',{cookie:admin,body:input});assert.equal(first.status,200,first.text);
+ const replay=await call('/api/local/sessions',{cookie:admin,body:input});assert.equal(replay.status,200,replay.text);assert.deepEqual(replay.body,first.body);
+ assert.equal(sql.prepare('SELECT count(*) n FROM cloud_sessions WHERE id=?').get(id).n,1);
+ const nextInput={...input,requestId:crypto.randomUUID(),updatedAt:first.body.updatedAt,items:[{id:qid,answer:'newer draft',state:'pending'}]};
+ const next=await call('/api/local/sessions',{cookie:admin,body:nextInput});assert.equal(next.status,200,next.text);assert.ok(next.body.updatedAt>first.body.updatedAt);
+ const conflict=await call('/api/local/sessions',{cookie:admin,body:{...nextInput,requestId:crypto.randomUUID()}});assert.equal(conflict.status,400);assert.match(conflict.text,/其他页面/);
+ const finish={...nextInput,updatedAt:next.body.updatedAt,requestId:crypto.randomUUID(),finish:true};
+ const ended=await call('/api/local/sessions',{cookie:admin,body:finish});assert.equal(ended.status,200,ended.text);
+ assert.deepEqual((await call('/api/local/sessions',{cookie:admin,body:finish})).body,ended.body);
+ assert.equal((await call('/api/local/sessions',{cookie:await cookieFor('preview'),body:input})).status,403);
+});
+
 test('preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准',async()=>{
  const preview=await cookieFor('preview'),before=counts();
  const r=await call('/api/local/preview/grade',{cookie:preview,body:{mode:'mastery',items:[{id:qid,course:'CALC',week:'Week03',question:'FORGED STEM',answer:'preview answer',state:'answered'}],index:1}});

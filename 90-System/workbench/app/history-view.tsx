@@ -40,7 +40,7 @@ function Answers({session:s,items,onQuestion}:{session:Session;items:Item[];onQu
   </article>;
  })}</div>;
 }
-export function HistoryView({data,initialCourse='',initialStatus='',onPractice}:{data:Data;initialCourse?:string;initialStatus?:string;onPractice:(session?:Session)=>void}){
+export function HistoryView({data,initialCourse='',initialStatus='',initialWeek='',initialMode='',onFiltersChange,onPractice}:{data:Data;initialCourse?:string;initialStatus?:string;initialWeek?:string;initialMode?:string;onFiltersChange?:(filters:Partial<Filters>)=>void;onPractice:(session?:Session)=>void}){
  const preview=data.userRole==='preview';
  const [filters,setFilters]=useState<Filters>({...emptyFilters,course:initialCourse,status:initialStatus}),[tab,setTab]=useState<'rounds'|'questions'>('rounds'),[cursors,setCursors]=useState<string[]>(['']),[page,setPage]=useState(0),[expanded,setExpanded]=useState(false);
  const [sessionId,setSessionId]=useState(''),[full,setFull]=useState(false),[questionId,setQuestionId]=useState(''),[timelineCursors,setTimelineCursors]=useState<string[]>(['']),[timelinePage,setTimelinePage]=useState(0);
@@ -49,11 +49,13 @@ export function HistoryView({data,initialCourse='',initialStatus='',onPractice}:
  const list=useResource<HistoryPage>('/api/local/history?'+params,!preview);
  const detail=useResource<{session:Session}>('/api/local/history/session?id='+encodeURIComponent(sessionId)+'&readAt='+encodeURIComponent(data.readAt),!preview&&!!sessionId);
  const timeline=useResource<HistoryPage>('/api/local/history/question?'+new URLSearchParams({question:questionId,cursor:timelineCursors[timelinePage]||'',readAt:data.readAt}),!preview&&!!questionId&&!sessionId);
- function change(next:Partial<Filters>){setFilters(f=>({...f,...next}));setPage(0);setCursors(['']);}
+ function change(next:Partial<Filters>){onFiltersChange?.(next);setFilters(f=>({...f,...next}));setPage(0);setCursors(['']);}
  function openQuestion(id:string){setSessionId('');setQuestionId(id);setTimelinePage(0);setTimelineCursors(['']);}
  function openSession(id:string,complete=false){setFull(complete);setSessionId(id);}
  function close(){setQuestionId('');setSessionId('');}
- useEffect(()=>{setFilters({...emptyFilters,course:initialCourse,status:initialStatus});setPage(0);setCursors(['']);},[initialCourse,initialStatus,data.readAt]);
+ // Parent navigation restores these external URL filters on back/forward.
+ // eslint-disable-next-line react-hooks/set-state-in-effect
+ useEffect(()=>{setFilters(f=>({...f,course:initialCourse,status:initialStatus,week:initialWeek,mode:initialMode}));setPage(0);setCursors(['']);},[initialCourse,initialStatus,initialWeek,initialMode]);
  const courseIds=[...new Set([...data.courses.map(c=>c.id),...(meta.data?.courses.map(c=>c.course)||[])])];
  const weeks=[...new Set(meta.data?.weeks.filter(w=>!filters.course||w.course===filters.course).map(w=>w.week)||[])].sort();
  const currentSession=detail.data?.session,visibleItems=currentSession?(full?currentSession.items:currentSession.items.filter(i=>itemMatches(i,currentSession,filters))):[];
