@@ -36,7 +36,7 @@ export async function testWorker(){
  const seed=spawnSync(process.execPath,[wrangler,'d1','execute','DB','--local','--config',configPath,'--persist-to',persist,'--file',path.join(temp,'seed.sql')],{cwd:temp,env,encoding:'utf8'});if(seed.status!==0)throw new Error('Local fixture setup failed: '+seed.stderr);
  const log=fs.openSync(path.join(temp,'worker.log'),'w');
  const port=process.env.TEST_PORT?Number(process.env.TEST_PORT):await new Promise((resolve,reject)=>{const listener=net.createServer();listener.once('error',reject);listener.listen(0,'127.0.0.1',()=>{const port=listener.address().port;listener.close(error=>error?reject(error):resolve(port));});});
- const server=spawn(process.execPath,[wrangler,'dev','--config',configPath,'--local','--persist-to',persist,'--port',String(port),'--ip','127.0.0.1','--inspector-port','0'],{cwd:temp,env,detached:true,stdio:['ignore',log,log]});
+ const server=spawn(process.execPath,[path.join(app,'tests/browser/worker-runtime.mjs'),configPath,persist,String(port)],{cwd:temp,env,detached:true,stdio:['ignore',log,log]});
  const url=`http://localhost:${port}`;
  const logs=()=>fs.readFileSync(path.join(temp,'worker.log'),'utf8');
  const retain=()=>{const output=path.join(os.tmpdir(),'unnc-browser-failures');fs.mkdirSync(output,{recursive:true});const retained=path.join(output,path.basename(temp)+'-worker.log');fs.copyFileSync(path.join(temp,'worker.log'),retained);return retained;};
