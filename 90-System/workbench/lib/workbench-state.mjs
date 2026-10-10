@@ -38,7 +38,18 @@ export function locationSearch(state){
  return p.size?'?'+p.toString():'';
 }
 export function locationPath(state){return state.view==='practice'?'/practice/'+(state.mode==='drill'?'drill':'mastery'):paths[state.view]||'/';}
-export function locationHref(state){const p=new URLSearchParams(locationSearch(state));p.delete('view');if(state.view==='practice')p.delete('mode');return locationPath(state)+(p.size?'?'+p.toString():'');}
+const taskLocationKeys=['tcourse','tq','tshow','tview','month','tpage','tdetail'];
+const pageLocationKeys={today:[],sync:[],tasks:taskLocationKeys,courses:['course','week','file','page','fpage','ctab','type','q'],practice:['mode','pcourse'],history:['hcourse','hstatus','hweek','hmode','hq','hfrom','hto','htab','trash','hpage','hsid','hquestion','hfull','htpage']};
+function activeLocationKeys(state){return [...(pageLocationKeys[state.view]||[]),...(state.view==='courses'&&state.ctab==='tasks'?taskLocationKeys.filter(key=>key!=='tcourse'):[])];}
+// Keep inactive module filters in browser history state, not in another page's
+// shareable link. Course task tabs still include their nested task controls.
+export function locationHref(state){const p=new URLSearchParams();for(const key of activeLocationKeys(state))if(key!=='mode'&&state[key]!==locationDefaults[key])p.set(key,String(state[key]));return locationPath(state)+(p.size?'?'+p.toString():'');}
+export function restoreLocation(search,pathname='',saved){
+ const linked=readLocation(search,pathname);if(!saved||typeof saved!=='object')return linked;
+ const restored=readLocation(locationSearch({...locationDefaults,...saved}));restored.view=linked.view;
+ for(const key of activeLocationKeys(linked))restored[key]=linked[key];
+ return restored;
+}
 export const fileTypes=['lecture','revision','transcript','seminar','tutorial','reading','course-guide','coursework-brief','rubric','my-notes','recall','quiz','draft','feedback','exam','formula-sheet','other'];
 export function studyFileType(name){
  const stem=name.toLowerCase().replace(/\.[^.]+$/,'').replace(/^week\d+-/,'');
