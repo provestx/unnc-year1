@@ -1542,3 +1542,9 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 发布按现有 main → GitHub Actions；上线结果核对后追加本节并归档 S-034。
 
 补充验收（2026-10-10 13:15）：最终构建实际 Worker 浏览器 11 类检查全部通过，JS 错误 0、写请求 0；preview 页面读取历史请求 0，直接访问历史 403。375／700／769／800／900／1024px 均无横向溢出。新增 Unicode 旧题号游标与 personal 历史兼容测试，历史测试现为 9 组，总计 32 组通过。最终构建页脚版本 v0.3.11。
+
+### S-034 发布完成（2026-10-10 13:17）
+
+实现提交 `cd02a84`，合并 main 提交 `d567fcf`；GitHub Actions [Run 38026880791](https://github.com/provestx/unnc-year1/actions/runs/38026880791) 的安装、构建、上传与导入步骤均成功，无跳过。日志确认部署域名 `unncstudy.online`，Cloudflare 版本 `61a253a5-4e87-4288-b618-1c33aeb67beb`，远端 D1 schema／快照导入完成（北京时间 13:16）；8 个新资产上传成功，74 个资产复用。仅合成测试数据在独立本机 D1 验收，测试服务器和临时资料已删除。
+
+网络验收边界：本云端访问站点被出站代理拒绝（CONNECT 403），未直接登录线上账号；发布结果由实际 Cloudflare 部署与远端 D1 执行日志确认，交互验收在实际本机 Worker 完成。S-034 已从系统待办移至归档。
