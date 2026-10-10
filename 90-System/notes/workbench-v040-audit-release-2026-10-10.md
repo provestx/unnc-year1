@@ -91,3 +91,9 @@ PR [#2](https://github.com/provestx/unnc-year1/pull/2) 已合并，功能提交 
 - 12:02:47 UTC 的迁移前恢复书签：`00000089-00000006-00005100-5a824aa07e809eeccf7e0227e80e9333`。原迁移 SHA256 仍为 `89e04694ef674363e3df0549660af64e2da071968a33730c0a80b8a9ab8e619a`；新增表／索引均为空。前后 sessions 6、reviews 5、archives 1，四张任务表均 0，数量保持。
 - 共享租约取得、最新 main 核对及发布步骤全部成功；12:03:11 UTC `released: true`。`NOTION_TOKEN` 名称仍为 absent，仅核验名称，没有读取值或启用连接。
 - 正式认证会话对导航补修的最后交互回验由父任务继续；此环境已完成实际 Worker／隔离数据库的桌面和手机验证及 CI 线上版本回读，未删除真实练习记录。
+
+## 夜间快照触发的 CI 再次失败与修复（追加）
+
+run #49／50 由夜间入账和快照更新触发，在隐私测试出现应用入口之前的 503 或 GET 超时，均未部署。原 `wrangler dev` 代理上本地复现第三轮 GET 超时；fixture 改为固定 Miniflare/workerd、保留全部 403 断言及请求顺序后，本地 100 轮序列全部通过，[PR #6](https://github.com/provestx/unnc-year1/pull/6) 合并为 `9708b0e92c87a788f0164bb6529920d4624d2654`。[run #51](https://github.com/provestx/unnc-year1/actions/runs/38062444136) 于北京时间 23:13 成功完成 128 单测和 46 浏览器检查并发布，0 页面错误；Cloudflare 版本 `49e03832-22fa-4992-942f-5ae76f3a9d8b`，线上 v0.4.0／登录 200／未认证历史 401，业务数量 6／5／1 保持，租约已释放。正式学习记录和最新快照保留；Notion 仍未启用。
+
+精确证据、旧响应正文缺失及底层触发点未唯一确认的边界见 [CI 再次失败的定位与修复](workbench-ci-recurrence-2026-10-10.md)。本段只补最终凭证，不触发额外部署。
