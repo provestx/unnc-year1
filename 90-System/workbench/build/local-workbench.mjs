@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {splitNumberedSubquestions,parseRevisionForQuestion,canonicalSession} from '../lib/recall.mjs';
+import {splitNumberedSubquestions,parseRevisionForQuestion,canonicalSession,validateDrillProgress} from '../lib/recall.mjs';
 export {splitNumberedSubquestions,parseRevisionForQuestion} from '../lib/recall.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {historyApi} from '../lib/history.mjs';
@@ -154,6 +154,7 @@ export default function localWorkbench() {
      if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');
      if(old&&input.updatedAt!==old.updated_at)throw new Error('草稿已在其他页面更新，请重新打开');
      const payload=validateSession(input,old?JSON.parse(old.payload):null);
+     validateDrillProgress(input,payload,old?JSON.parse(old.payload):null);
      const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString();
      const status=input.finish?'awaiting-review':'draft';
      db.prepare('INSERT INTO sessions(id,created_at,updated_at,status,payload) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload').run(id,old?.created_at||time,time,status,JSON.stringify(payload));

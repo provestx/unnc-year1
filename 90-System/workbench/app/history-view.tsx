@@ -5,6 +5,7 @@ import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import type {Data,Session,Item,ReviewItem,HistoryPage,HistoryMeta,HistoryRecord} from '@/lib/workbench-types';
 import './history.css';
+import {DrillAttempts} from './drill-feedback';
 
 const modeName=(mode:string|undefined)=>mode==='drill'?'精细追问':mode==='mastery'?'掌握检测':'旧版练习';
 const statuses:Record<string,string>={draft:'草稿 · 未完成',pending:'待批改',grading:'批改中',failed:'批改失败',unimported:'已批改 · 待入账',imported:'已批改 · 已入账'};
@@ -26,14 +27,15 @@ function Evidence({result:r}:{result:ReviewItem|undefined}){if(!r||!r.verdict)re
  {r.uncertain&&<p>【待核实】{r.uncertain}</p>}
  {r.correctionNote&&<p>{r.correctionNote}{r.cloudOriginal?`（云端原判：${r.cloudOriginal.verdict||'未判定'}／${r.cloudOriginal.mastery}）`:''}</p>}
  {r.drillCompleted===false&&<p>本轮精细追问仍有未完成小问。</p>}
- {r.mastery&&<p className="muted">本轮判定：{r.masteryBefore||'未作答'} → {r.mastery}{r.next?' · 下次复习 '+r.next:''}{r.substantive?' · 实质性错误':''}</p>}
+ {r.guidedPractice&&<p className="muted">引导补练，掌握度与复习安排沿用原记录。</p>}
+ {r.mastery&&!r.guidedPractice&&<p className="muted">本轮判定：{r.masteryBefore||'未作答'} → {r.mastery}{r.next?' · 下次复习 '+r.next:''}{r.substantive?' · 实质性错误':''}</p>}
  </div>;}
 function Answers({session:s,items,onQuestion}:{session:Session;items:Item[];onQuestion?:(id:string)=>void}){
  const groups=[...new Set(items.map(i=>i.id))];
  return <div className="history-answers">{groups.map((id,n)=>{const parts=items.filter(i=>i.id===id),first=parts[0],r=s.review?.status==='graded'?s.review.items.find(r=>r.id===id):undefined;
   return <article className="history-answer" key={id||n}><div className="history-answer-heading"><span>{id||'题号未标注'}</span><span className={'verdict verdict-'+(r?.verdict||'未判定')}>{r?.verdict||'未判定'}</span></div>
    {s.mode==='drill'&&first.originalQuestion&&<h3>{first.originalQuestion}</h3>}
-   {parts.map((i,k)=><div key={k}><h3>{s.mode==='drill'?`小问 ${i.subIndex||k+1}/${i.subTotal||parts.length}：`:''}{i.question||'题干未标注'}</h3><p className="history-original">{i.answer|| (i.state==='skipped'?'【跳过】':'【未作答】')}</p></div>)}
+   {parts.map((i,k)=><div key={k}><h3>{s.mode==='drill'?`小问 ${i.subIndex||k+1}/${i.subTotal||parts.length}：`:''}{i.question||'题干未标注'}</h3><p className="history-original">{i.answer|| (i.state==='skipped'?'【跳过】':'【未作答】')}</p><DrillAttempts attempts={i.drillAttempts}/></div>)}
    <Evidence result={r}/><div className="history-answer-footer"><span>{first.course} · {first.week}</span>{onQuestion&&id&&<button className="history-text-button" onClick={()=>onQuestion(id)}>历次作答 <ArrowRight size={13}/></button>}</div>
   </article>;
  })}</div>;

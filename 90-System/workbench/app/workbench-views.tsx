@@ -8,10 +8,14 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogHeader} from '@
 import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
 import {Textarea} from '@/components/ui/textarea';
 import {Progress} from '@/components/ui/progress';
-import type {Data,Course,StudyFile,Session,Review,CloudSync,RecallMode,Item} from '@/lib/workbench-types';
+import type {Data,Course,StudyFile,Session,Review,CloudSync,RecallMode,Item,DrillAttempt,ReviewItem} from '@/lib/workbench-types';
+import {drillPassed} from '@/lib/recall.mjs';
+import {guidedReviewItems} from '@/lib/drill.mjs';
+import {DrillFeedback,DrillAttempts} from './drill-feedback';
 import {PdfReader} from './pdf-reader';
 const formatTime=(s:string|null|undefined)=>s?new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未读取';
 function fileUrl(p:string){return '/api/local/file?path='+encodeURIComponent(p)}
+function sessionInput(s:Session){return {...s,items:s.items.map(({drillAttempts,...i})=>i)};}
 function download(name:string,text:string,type='text/markdown;charset=utf-8'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
 export function CoursesView({data,onHistory}:{data:Data;onHistory?:(course:string)=>void}) {
  const [selected,setSelected]=useState<Course|null>(null),[week,setWeek]=useState('all'),[preview,setPreview]=useState<StudyFile|null>(null),[text,setText]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('');
@@ -27,9 +31,10 @@ export async function startSync(path:string,body?:unknown){const r=await fetch(p
 function ReviewPanel({session,cloud,preview,grading,error,onGrade,onBack,sync,now,importing,onImport}:{session:Session;cloud:boolean;preview?:boolean;grading:boolean;error:string;onGrade:()=>void;onBack:()=>void;sync:CloudSync|null;now:string;importing:boolean;onImport:()=>void}){
  const review=session.review,graded=review?.status==='graded',awaitingImport=cloud&&!preview&&graded&&!review.importedAt,running=syncRunning(sync,now),count=(v:string)=>review?.items.filter(i=>i.verdict===v).length||0,skipped=session.items.filter(i=>i.state!=='answered').length;
  const isDrill = session.mode === 'drill';
+ const guided=session.drillFlow==='guided-v1';
  const uniqueIds = [...new Set(session.items.map(i=>i.id))];
 
- return <>{preview?<div className="finished-heading"><CheckCircle2 size={28}/><h2>{graded?'预览批改结果（仅本页）':grading?'模型批改中…':'预览模式：回答仅在当前页面保留'}</h2><p>{graded?`正确 ${count('正确')} · 部分正确 ${count('部分正确')} · 错误 ${count('错误')}${skipped?` · 未作答/跳过 ${skipped}`:''}。结果只显示在本页，不保存、不入账，掌握度和复习日期仍是 admin 当前状态；刷新或退出即清空。`:grading?'按课程整理笔记逐题批改，通常一两分钟，请留在此页。':'本轮回答只在当前页面。可以请云端模型批改：回答只为这次批改发送给模型，结果只显示在本页，不保存、不入账、不改变任何记录。刷新或退出即清空；需要保留可以导出到本机。'}</p></div>:<div className="finished-heading"><CheckCircle2 size={28}/><h2>{graded?(isDrill?'精细追问批改结果':session.mode==='mastery'?'掌握检测批改结果':'旧版练习批改结果'):grading||review?.status==='grading'?'云端批改中…':(isDrill?'精细追问回答已保存':session.mode==='mastery'?'掌握检测回答已保存':'旧版练习回答已保存')}</h2><p>{graded?`正确 ${count('正确')} · 部分正确 ${count('部分正确')} · 错误 ${count('错误')}${skipped?` · 未作答/跳过 ${skipped}`:''}。${isDrill?'本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。':''}${review.importedAt?'已写入学习记录和 Notion。':running?'掌握度和下次复习日期已在网站更新；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。':'掌握度和下次复习日期已在网站更新。点“立即入账”由学习助手写入正式记录和 Notion；不点也会在今晚 22:30 或明早启动检查时写入。'}`:grading||review?.status==='grading'?'按课程整理笔记逐题批改，通常一两分钟。请留在此页等待；如超过 5 分钟没有结果，可以重新批改。':cloud?'由云端按批改规则逐题判定。':'待学习助手统一批改，掌握度和复习日期沿用原记录。'}</p></div>}
+ return <>{preview?<div className="finished-heading"><CheckCircle2 size={28}/><h2>{graded?'预览批改结果（仅本页）':grading?'模型批改中…':'预览模式：回答仅在当前页面保留'}</h2><p>{graded&&guided?`本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${preview?'结果只保留在当前页面。':review.importedAt?'补练原文已写入学习记录。':'每次原答、补答和反馈已保存在云端；可点“立即入账”追加补练记录。'}`:graded?`正确 ${count('正确')} · 部分正确 ${count('部分正确')} · 错误 ${count('错误')}${skipped?` · 未作答/跳过 ${skipped}`:''}。结果只显示在本页，不保存、不入账，掌握度和复习日期仍是 admin 当前状态；刷新或退出即清空。`:grading?'按课程整理笔记逐题批改，通常一两分钟，请留在此页。':'本轮回答只在当前页面。可以请云端模型批改：回答只为这次批改发送给模型，结果只显示在本页，不保存、不入账、不改变任何记录。刷新或退出即清空；需要保留可以导出到本机。'}</p></div>:<div className="finished-heading"><CheckCircle2 size={28}/><h2>{graded?(guided?'精细追问补练结果':isDrill?'精细追问批改结果':session.mode==='mastery'?'掌握检测批改结果':'旧版练习批改结果'):grading||review?.status==='grading'?'云端批改中…':(isDrill?'精细追问回答已保存':session.mode==='mastery'?'掌握检测回答已保存':'旧版练习回答已保存')}</h2><p>{graded&&guided?`本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${review.importedAt?'补练原文已写入学习记录。':running?'学习助手正在同步补练原文。':'每次原答、补答和反馈已保存在云端；可点“立即入账”追加补练记录。'}`:graded?`正确 ${count('正确')} · 部分正确 ${count('部分正确')} · 错误 ${count('错误')}${skipped?` · 未作答/跳过 ${skipped}`:''}。${isDrill?'本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。':''}${review.importedAt?'已写入学习记录和 Notion。':running?'掌握度和下次复习日期已在网站更新；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。':'掌握度和下次复习日期已在网站更新。点“立即入账”由学习助手写入正式记录和 Notion；不点也会在今晚 22:30 或明早启动检查时写入。'}`:grading||review?.status==='grading'?'按课程整理笔记逐题批改，通常一两分钟。请留在此页等待；如超过 5 分钟没有结果，可以重新批改。':cloud?'由云端按批改规则逐题判定。':'待学习助手统一批改，掌握度和复习日期沿用原记录。'}</p></div>}
  {error&&<p className="danger" role="alert">{error}</p>}{review?.status==='failed'&&review.error&&!error&&<p className="danger">上次批改失败：{review.error}</p>}
  <div className="session-actions">{cloud&&!graded&&<Button onClick={onGrade} disabled={grading}>{grading?<RefreshCw className="spin" size={16}/>:<Brain size={16}/>}{review?.status==='failed'?'重新批改':preview?'模型批改（结果仅本页）':'开始批改'}</Button>}{awaitingImport&&(running?<a className="notion-link" href={sync?.url||'https://claude.ai/code/routines'} target="_blank" rel="noreferrer">入账进行中 · 查看进度<ExternalLink size={15}/></a>:<Button onClick={onImport} disabled={importing}>{importing?<RefreshCw className="spin" size={16}/>:<NotebookPen size={16}/>}立即入账</Button>)}<Button variant="outline" onClick={()=>download(`recall-${session.id}.md`,exportSession(session))}><Download size={16}/>{preview?'导出本轮回答到本机':cloud?'导出原始回答':'导出给学习助手批改'}</Button><Button variant="outline" onClick={onBack} disabled={grading}>返回练习列表</Button></div>
  <div className="answer-list">
@@ -44,6 +49,7 @@ function ReviewPanel({session,cloud,preview,grading,error,onGrade,onBack,sync,no
             <div key={sub.subIndex||sub.question} className="drill-sub-row">
               <span className="drill-sub-label">小问 {sub.subIndex}/{sub.subTotal}：{sub.question}</span>
               <p className="drill-sub-answer">{sub.answer || (sub.state==='skipped'?'【此小问跳过】':'【未回答】')}</p>
+              <DrillAttempts attempts={sub.drillAttempts}/>
             </div>
           ))}
         </div>
@@ -54,7 +60,7 @@ function ReviewPanel({session,cloud,preview,grading,error,onGrade,onBack,sync,no
           {r.uncertain&&<p className="muted">【待核实】{r.uncertain}</p>}
           {r.nextStem&&<p><strong>下次题干：</strong>{r.nextStem}</p>}
           {r.correctionNote&&<p className="review-correction">{r.correctionNote}{r.cloudOriginal?`（云端原判：${r.cloudOriginal.verdict||'—'}／${r.cloudOriginal.mastery}${r.cloudOriginal.substantive?'，计入实质性错误':''}）`:''}</p>}
-          <p className="review-meta">{preview?'预览参考，未计入记录 · ':''}本轮追问漏点已评定 · 题目掌握度 {r.masteryBefore||'未作答'} → {r.mastery} · 下次复习 {r.next}{r.substantive?' · 计入实质性错误':''}</p>
+          <p className="review-meta">{preview?'预览参考，未计入记录 · ':''}{r.guidedPractice?'引导补练 · 掌握度与复习安排沿用原记录':`本轮追问漏点已评定 · 题目掌握度 ${r.masteryBefore||'未作答'} → ${r.mastery} · 下次复习 ${r.next}${r.substantive?' · 计入实质性错误':''}`}</p>
         </div>}
       </article>;
     })
@@ -77,11 +83,11 @@ function exportSession(s:Session){
     const body = qIds.map(qid => {
       const subItems = s.items.filter(i=>i.id===qid);
       const first = subItems[0];
-      const subs = subItems.map(sub => `### 小问 ${sub.subIndex||1}/${sub.subTotal||subItems.length}：${sub.question}\n\n状态：${sub.state==='answered'?'已回答':sub.state==='skipped'?'跳过':'未回答'}\n\n原始回答：\n\n${sub.answer||'（未作答/跳过）'}`).join('\n\n');
+      const subs = subItems.map(sub => `### 小问 ${sub.subIndex||1}/${sub.subTotal||subItems.length}：${sub.question}\n\n状态：${sub.state==='answered'?'已回答':sub.state==='skipped'?'跳过':'未回答'}\n\n原始回答：\n\n${sub.answer||'（未作答/跳过）'}${sub.drillAttempts?.map((a,n)=>`\n\n第 ${n+1} 次回答（${a.verdict}）：\n\n${a.answer}\n\n对应要点：${a.keyPoints.join('；')}\n缺漏：${a.gaps||'无'}；误解：${a.misconceptions||'无'}`).join('')||''}`).join('\n\n');
       return `## ${qid}\n\n${first.originalQuestion?`原题：${first.originalQuestion}\n\n`:''}${subs}`;
     }).join('\n\n---\n\n');
 
-    return `# 回忆练习 · 精细追问 · 待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n模式：精细追问\n原题数：${qIds.length}；小问数：${s.items.length}（已回答：${done}；跳过：${skipped}；未回答：${pending}）\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。同一原题的多个小问归并为一条正式题级结果；整题未答保持原状态，部分作答不得仅凭已答部分判整题掌握。\n\n${body}`;
+    return `# 回忆练习 · 精细追问 · 待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n模式：精细追问\n原题数：${qIds.length}；小问数：${s.items.length}（已回答：${done}；跳过：${skipped}；未回答：${pending}）\n\n${s.drillFlow==='guided-v1'?'本轮为逐项反馈后的引导补练；仅追加补练原文和诊断，不更新 tracker、题干、复习日期或错误次数。':'请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。'}同一原题的多个小问归并为一条正式题级结果；整题未答保持原状态，部分作答不得仅凭已答部分判整题掌握。\n\n${body}`;
   }
 
   const done=s.items.filter(i=>i.state==='answered').length;
@@ -173,7 +179,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
       });
     }
     if(!items.length)return;
-    setDrillSession({mode:'drill',label:course==='all'?'跨课程精细追问':course+' 精细追问',items,index:0});
+    setDrillSession({mode:'drill',drillFlow:'guided-v1',label:course==='all'?'跨课程精细追问':course+' 精细追问',items,index:0});
     setDrillAnswer('');
     setDrillSaved('');
     setError('');
@@ -198,7 +204,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
   }else if(s.mode==='drill'){
     setLegacySession(null);
     onModeChange?.('drill');
-    setDrillSession(s);
+    setDrillSession(s.status==='draft'?{...s,drillFlow:'guided-v1'}:s);
     setDrillAnswer(s.items[s.index]?.answer||'');
     setDrillSaved(s.updatedAt?`上次保存 ${formatTime(s.updatedAt)}`:'');
   }else{
@@ -215,13 +221,37 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
   if(preview){setGrading(true);setError('');try{const r=await fetch('/api/local/preview/grade',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:s.mode,label:s.label,items:s.items,index:s.index})});const review=await r.json() as Review & {error?:string};if(!r.ok)throw new Error(review.error||'批改失败，可以重新批改');const next={...s,review};setSession(next);setPreviewSessions(list=>list.map(x=>x.id===next.id?next:x));}catch(e){setError(e instanceof Error?e.message:'批改失败，可以重新批改');}finally{setGrading(false);}return;}setGrading(true);setError('');try{for(let tries=0;tries<40;tries++){const r=await fetch('/api/local/sessions/grade',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:s.id})});const review=await r.json() as Review & {error?:string};if(r.status===202){setSession({...s,review});await new Promise(res=>setTimeout(res,5000));continue;}if(!r.ok)throw new Error(review.error);setSession({...s,review});onChanged();return;}throw new Error('批改时间过长，请稍后在练习列表查看');}catch(e){setError(e instanceof Error?e.message:'批改失败，可以重新批改');}finally{setGrading(false);}}
  async function importNow(s:Session){if(!s.id||importing||preview)return;setImporting(true);setError('');try{setFired(await startSync('/api/local/sessions/import',{id:s.id}));onChanged();}catch(e){setError(e instanceof Error?e.message:'唤起学习助手失败，可以稍后再试');}finally{setImporting(false);}}
 
- async function save(action:'draft'|'answer'|'skip'|'unknown'|'finish') {
-  if(!session||busy)return;const items=session.items.map(i=>({...i}));const current=items[session.index];
-  if(current){if(action==='answer'&&!answer.trim()){setError('请写下回答，或选择“不会”或“跳过”。');return;}current.answer=action==='unknown'?'不会':action==='skip'?'':answer;current.state=action==='skip'?'skipped':action==='answer'||action==='unknown'||(action==='finish'&&!!answer.trim())?'answered':current.state;}
-  const advance=['answer','skip','unknown'].includes(action);const index=advance?session.index+1:session.index;const finish=action==='finish'||index>=items.length;
-  if(preview){const time=new Date().toISOString(),s:Session={...session,id:session.id||crypto.randomUUID(),items,index:Math.min(index,items.length),status:finish?'awaiting-review':'draft',createdAt:session.createdAt||time,updatedAt:time,review:null};setSession(s);setPreviewSessions(list=>[s,...list.filter(x=>x.id!==s.id)]);setSaved(`仅保留在当前页面 ${formatTime(time)}`);setError('');if(advance)setAnswer(items[index]?.answer||'');return;}
+ async function checkAnswer(value:string){
+  if(!session||busy)return;
+  if(!value.trim()){setError('请写下回答，或选择“不会”。');return;}
+  if(!cloud){setError('请在云端工作台使用逐项批改。');return;}
   setBusy(true);setError('');
-  try{const r=await fetch('/api/local/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,items,index,finish})});const s=await r.json() as Session & {error:string};if(!r.ok)throw new Error(s.error);setSession(s);setSaved(`已保存 ${formatTime(s.updatedAt)}`);if(advance)setAnswer(items[index]?.answer||'');if(finish){onChanged();if(cloud)void grade(s);}}catch(e){setError(e instanceof Error?e.message:'保存失败，回答仍保留在输入框');}finally{setBusy(false);}
+  try{
+   let draft:Session={...session,drillFlow:'guided-v1' as const};
+   if(!preview&&!draft.id){
+    const r=await fetch('/api/local/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sessionInput(draft))});
+    const result=await r.json() as Session & {error?:string};if(!r.ok)throw new Error(result.error||'保存失败');draft=result;setDrillSession(draft);
+   }
+   const input=preview?sessionInput({...draft,items:draft.items.map((i,n)=>n===draft.index?{...i,answer:value,state:'answered'}:i)}):{id:draft.id,updatedAt:draft.updatedAt,answer:value};
+   const r=await fetch(preview?'/api/local/preview/drill-answer':'/api/local/sessions/drill-answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)});
+   const result=await r.json() as Session & DrillAttempt & {error?:string};if(!r.ok)throw new Error(result.error||'批改失败，可以重试');
+   let next:Session=result;
+   if(preview){const time=new Date().toISOString();next={...draft,id:draft.id||crypto.randomUUID(),status:'draft',createdAt:draft.createdAt||time,updatedAt:time,items:draft.items.map((i,n)=>n===draft.index?{...i,answer:value,state:'answered',drillAttempts:[...(i.drillAttempts||[]),result]}:i)};setPreviewSessions(list=>[next,...list.filter(s=>s.id!==next.id)]);}
+   setDrillSession(next);setDrillAnswer(value);setDrillSaved(preview?'检查结果仅保留在当前页面':`回答与反馈已保存 ${formatTime(next.updatedAt)}`);
+  }catch(e){setError(e instanceof Error?e.message:'批改失败，回答仍保留，可以重试');}finally{setBusy(false);}
+ }
+
+ async function save(action:'draft'|'answer'|'skip'|'unknown'|'finish'|'next') {
+  if(!session||busy)return;const items=session.items.map(i=>({...i}));const current=items[session.index];
+  const guided=session.mode==='drill'&&session.drillFlow==='guided-v1';
+  if(guided&&(action==='answer'||action==='unknown')){await checkAnswer(action==='unknown'?'不会':answer);return;}
+  if(guided&&action==='skip'){setError('当前要点答对后才能进入下一问。');return;}
+  if(action==='next'&&!drillPassed({...current,answer})){setError('请先答对当前要点。');return;}
+  if(current){if(action==='answer'&&!answer.trim()){setError('请写下回答，或选择“不会”或“跳过”。');return;}current.answer=action==='unknown'?'不会':action==='skip'?'':answer;current.state=action==='skip'?'skipped':action==='answer'||action==='unknown'||(action==='finish'&&!!answer.trim())?'answered':current.state;}
+  const advance=['answer','skip','unknown','next'].includes(action);const index=advance?session.index+1:session.index;const finish=action==='finish'||index>=items.length;
+  if(preview){const time=new Date().toISOString(),s:Session={...session,id:session.id||crypto.randomUUID(),items,index:Math.min(index,items.length),status:finish?'awaiting-review':'draft',createdAt:session.createdAt||time,updatedAt:time,review:finish&&guided?{status:'graded',startedAt:time,gradedAt:time,importedAt:null,model:null,error:null,items:guidedReviewItems({...session,items},data.questions) as ReviewItem[]}:null};setSession(s);setPreviewSessions(list=>[s,...list.filter(x=>x.id!==s.id)]);setSaved(`仅保留在当前页面 ${formatTime(time)}`);setError('');if(advance)setAnswer(items[index]?.answer||'');return;}
+  setBusy(true);setError('');
+  try{const r=await fetch('/api/local/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...sessionInput({...session,items}),index,finish,advanceDrill:action==='next'})});const s=await r.json() as Session & {error:string};if(!r.ok)throw new Error(s.error);setSession(s);setSaved(`已保存 ${formatTime(s.updatedAt)}`);if(advance)setAnswer(items[index]?.answer||'');if(finish){onChanged();if(cloud)void grade(s);}}catch(e){setError(e instanceof Error?e.message:'保存失败，回答仍保留在输入框');}finally{setBusy(false);}
  }
 
  const current=session?.items[session.index];
@@ -236,7 +266,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
           <div className="practice-intro">
             <div className="practice-icon"><Target size={29}/></div>
             <h2>精细追问 · 查漏补缺</h2>
-            <p>只追问上次漏答或答错的要点，一次一个小问。已答对部分不再重复。</p>
+            <p>只追问上次漏答或答错的要点，一次一个小问。每次提交后显示判定与对应要点，答对后才能进入下一问。</p>
           </div>
           <div className="practice-setup">
             <label>选择课程</label>
@@ -302,13 +332,14 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
           <div className="eyebrow">{current.subIndex&&current.subTotal ? `${current.id} · 小问 ${current.subIndex}/${current.subTotal}` : current.id}</div>
           <h2>{current.question}</h2>
           <label htmlFor={`recall-answer-${initialCourse}`} className="sr-only">我的回答</label>
-          <Textarea id={`recall-answer-${initialCourse}`} value={answer} onChange={e=>{setAnswer(e.target.value);setSaved('尚有未保存内容')}} placeholder={session.mode==='drill'?'针对本小问回答…':'用自己的话回答…'} className="answer-input" maxLength={10000}/>
+          <Textarea id={`recall-answer-${initialCourse}`} value={answer} disabled={busy||grading} onChange={e=>{setAnswer(e.target.value);setSaved('尚有未保存内容')}} placeholder={session.mode==='drill'?'针对本小问回答…':'用自己的话回答…'} className="answer-input" maxLength={10000}/>
           <div className="save-status" aria-live="polite">{saved||(preview?'预览模式：回答仅在当前页面保留，不会同步云端。':'回答会在保存或进入下一题时保留。')}</div>
+          {session.drillFlow==='guided-v1'&&!!current.drillAttempts?.length&&<DrillFeedback attempt={current.drillAttempts.at(-1)!} changed={current.drillAttempts.at(-1)!.answer!==answer}/>}
           {error&&<p className="danger" role="alert">{error}</p>}
           <div className="question-actions">
-            <Button onClick={()=>save('answer')} disabled={busy}>保存并进入下一{session.mode==='drill'?'问':'题'}</Button>
+            {session.drillFlow==='guided-v1'?<>{drillPassed({...current,answer})?<Button onClick={()=>save('next')} disabled={busy||grading}>{session.index+1===session.items.length?'完成本轮':'进入下一问'}</Button>:<Button onClick={()=>save('answer')} disabled={busy||grading}>{busy?<><RefreshCw className="spin" size={15}/>正在检查…</>:current.drillAttempts?.length?'补答并检查':'提交并查看要点'}</Button>}</>:<Button onClick={()=>save('answer')} disabled={busy||grading}>保存并进入下一{session.mode==='drill'?'问':'题'}</Button>}
             <Button variant="outline" onClick={()=>save('unknown')} disabled={busy}>不会</Button>
-            <Button variant="ghost" onClick={()=>save('skip')} disabled={busy}>跳过</Button>
+            {session.drillFlow!=='guided-v1'&&<Button variant="ghost" onClick={()=>save('skip')} disabled={busy}>跳过</Button>}
           </div>
           <div className="secondary-actions">
             <Button variant="ghost" onClick={()=>save('draft')} disabled={busy}><Save size={15}/>保存草稿</Button>
@@ -320,7 +351,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
   </section>
   <aside className="practice-aside">
     <div className="practice-history-heading"><h3>未完成练习</h3>{!preview&&onHistory&&<button className="history-text-button" onClick={()=>onHistory('','draft')}>查看全部</button>}</div>
-    {visibleSessions.filter(s=>s.status==='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={grading} onClick={()=>resume(s)}>
+    {visibleSessions.filter(s=>s.status==='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={busy||grading} onClick={()=>resume(s)}>
       <div className="session-title-line">
         <span className={'session-mode-tag '+(s.mode==='drill'?'session-mode-drill':s.mode==='mastery'?'session-mode-mastery':'session-mode-legacy')}>
           {s.mode==='drill'?'精细追问':s.mode==='mastery'?'掌握检测':'旧版练习'}
@@ -332,7 +363,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
     </button>)}
     {!visibleSessions.some(s=>s.status==='draft')&&<p className="muted">暂无未完成练习。</p>}
     <div className="practice-history-heading"><h3>最近 3 轮</h3></div>
-    {visibleSessions.filter(s=>s.status!=='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={grading} onClick={()=>resume(s)}>
+    {visibleSessions.filter(s=>s.status!=='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={busy||grading} onClick={()=>resume(s)}>
       <div className="session-title-line">
         <span className={'session-mode-tag '+(s.mode==='drill'?'session-mode-drill':s.mode==='mastery'?'session-mode-mastery':'session-mode-legacy')}>
           {s.mode==='drill'?'精细追问':s.mode==='mastery'?'掌握检测':'旧版练习'}
@@ -346,7 +377,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
     {!preview&&onHistory&&<Button variant="outline" className="history-all-button" onClick={()=>onHistory()}>查看全部练习记录<ArrowLeft size={14} className="rotate-180"/></Button>}
     <div className="practice-rule">
       <h3>{preview?'预览模式':'保留真实学习记录'}</h3>
-      <p>{preview?'可以完整体验一题一答、跳过、不会、保存草稿、结束本轮和模型批改；回答只在请求批改时发给模型，结果只显示在本页，不保存，也不改变正式记录。':cloud?'结束本轮后由云端按批改规则逐题判定，掌握度和下次复习日期立即在网站生效；学习助手随后把原文和结果写入正式记录、错题和 Notion。':'练习草稿单独保存。批改确认后，学习助手再更新正式作答、错题和 Notion 摘要。'}</p>
+      <p>{session?.drillFlow==='guided-v1'||isDrill?'每次提交后显示当前要点，答对后再进入下一问。原答与补答都保留；补练不改变独立掌握度或复习日期。':preview?'可以完整体验一题一答、跳过、不会、保存草稿、结束本轮和模型批改；回答只在请求批改时发给模型，结果只显示在本页，不保存，也不改变正式记录。':cloud?'结束本轮后由云端按批改规则逐题判定，掌握度和下次复习日期立即在网站生效；学习助手随后把原文和结果写入正式记录、错题和 Notion。':'练习草稿单独保存。批改确认后，学习助手再更新正式作答、错题和 Notion 摘要。'}</p>
     </div>
   </aside>
  </div>;

@@ -77,7 +77,7 @@ test('篡改、伪造、过期、未知角色的 Cookie 一律拒绝；旧 perso
 });
 test('preview 的所有写入、批改、入账、拆题、同步请求在读取请求体前 403，零写库、零模型、零 routine',async()=>{
  const cookie=await cookieFor('preview'),before=counts(),sid='22222222-2222-4222-8222-222222222222';
- const routes=[['/api/local/sessions',{mode:'mastery',items:[{id:qid,question:'x',course:'CALC',week:'Week03',answer:'preview answer',state:'answered'}],index:1,finish:true,role:'admin',owner:'personal',canSync:true}],['/api/local/sessions/grade',{id:sid,role:'admin'}],['/api/local/sessions/import',{id:sid,owner:'admin'}],['/api/local/questions/split',{id:qid}],['/api/local/tasks/check',{notion,checked:true,canSync:true}],['/api/local/sync',{}],['/api/local/notion-refresh',{}],['/api/local/future-endpoint',{}]];
+ const routes=[['/api/local/sessions/drill-answer',{id:sid,answer:'preview answer',role:'admin'}],['/api/local/sessions',{mode:'mastery',items:[{id:qid,question:'x',course:'CALC',week:'Week03',answer:'preview answer',state:'answered'}],index:1,finish:true,role:'admin',owner:'personal',canSync:true}],['/api/local/sessions/grade',{id:sid,role:'admin'}],['/api/local/sessions/import',{id:sid,owner:'admin'}],['/api/local/questions/split',{id:qid}],['/api/local/tasks/check',{notion,checked:true,canSync:true}],['/api/local/sync',{}],['/api/local/notion-refresh',{}],['/api/local/future-endpoint',{}]];
  for(const [route,body] of routes){
   let pulled=false;const stream=new ReadableStream({pull(c){pulled=true;c.enqueue(new TextEncoder().encode(JSON.stringify(body)));c.close();}},{highWaterMark:0});
   const r=await call(route,{cookie,body:stream,headers:{'Content-Type':'application/json','X-Role':'admin'}});
