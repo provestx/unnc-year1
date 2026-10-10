@@ -66,6 +66,17 @@ jobs:
           node --test tests/*.mjs
           npm exec tsc -- --noEmit
 
+      - name: 浏览器回归（隔离合成数据库）
+        if: steps.token.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_DEPLOY: '1'
+          WRANGLER_SEND_METRICS: 'false'
+          WRANGLER_WRITE_LOGS: 'false'
+        run: |
+          npm exec playwright -- install --with-deps chromium
+          npm run build
+          node scripts/browser-regression.mjs
+
       - name: 取得 D1 共享写入租约
         if: steps.token.outputs.ready == 'true'
         env:

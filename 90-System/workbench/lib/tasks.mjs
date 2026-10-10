@@ -34,6 +34,22 @@ export function patchValues(patch,courses,create=false){
  if(!Object.keys(result).length)throw new Error('没有任务改动');return result;
 }
 export function mergeFields(base,remote,patch){const conflict={},write={};for(const [k,v] of Object.entries(patch)){if(equal(remote[k],v))continue;if(!equal(remote[k],base[k]))conflict[k]={base:base[k]??null,remote:remote[k]??null,local:v};else write[k]=v;}return {conflict,write};}
+// A choice acknowledges only the exact fields/values displayed to the user.
+// A background refresh must never replace the baseline of an unchosen field.
+export function conflictDetails(operation){if(!operation?.conflict)return {version:null,fields:null};const saved=JSON.parse(operation.conflict);return saved.fields&&saved.version?{version:saved.version,fields:saved.fields}:{version:null,fields:saved};}
+export function resolveConflict(operation,version,choices){
+ const shown=conflictDetails(operation),keys=Object.keys(shown.fields||{});
+ if(!shown.version||version!==shown.version)throw new Error('冲突版本已改变或缺失，请重新读取冲突内容');
+ if(!keys.length||!choices||typeof choices!=='object'||Array.isArray(choices)||Object.keys(choices).length!==keys.length||keys.some(k=>!['local','remote'].includes(choices[k])))throw new Error('请为每个冲突字段选择保留哪一端');
+ const base=JSON.parse(operation.base),patch=JSON.parse(operation.patch);
+ for(const k of keys){if(choices[k]==='remote')delete patch[k];else base[k]=shown.fields[k].remote;}
+ return {base,patch,version:shown.version};
+}
+// The watermark comes from remote edits, not the Worker's clock. Replay the
+// whole minute plus a propagation buffer; hashes deduplicate repeated results.
+// Notion does not promise a maximum propagation delay, so full reconciliation
+// remains necessary even when incremental reads are successful.
+export function incrementalAfter(watermark){const time=Date.parse(watermark||'');return Number.isFinite(time)?new Date(Math.floor(time/60000)*60000-5*60000).toISOString():null;}
 export function properties(patch){const p={};for(const [k,v] of Object.entries(patch)){
  if(k==='title')p['作业名称']={title:[{text:{content:v}}]};
  if(k==='due'||k==='start')p[k==='due'?'截止日期':'开始日期']={date:v?{start:apiDate(v)}:null};
@@ -43,7 +59,9 @@ export function properties(patch){const p={};for(const [k,v] of Object.entries(p
  if(k==='optional')p['参加要求']={select:{name:v?'按需':'必须'}};
  }return p;}
 export function taskView(task,operation,courses,today,now=Date.now()){
- const desired=operation&&operation.status!=='confirmed'?{...task,...JSON.parse(operation.patch)}:task;
+ const activeOperation=operation&&operation.status!=='confirmed'?operation:null;
+ const desired=activeOperation?{...task,...JSON.parse(activeOperation.patch)}:task;
  const ids=desired.courseIds||[],cs=courseFor(ids,courses),due=desired.due;
- return {...desired,pageId:task.pageId||notionId(task.notion),courses:cs,course:cs.length===1?cs[0]:null,courseMapping:task.courseIds===undefined?'missing':cs.length===ids.length?'relation':'unmapped',completed:task.completed,desiredCompleted:desired.completed,syncStatus:operation?.status||(task.webChecked?'pending':task.version?'confirmed':'snapshot'),operationId:operation?.op_id,syncError:operation?.error||null,conflict:operation?.conflict?JSON.parse(operation.conflict):null,webChecked:operation?desired.completed!==task.completed&&desired.completed:task.webChecked,overdue:!task.completed&&!!due&&(due.length===10?due<today:Date.parse(apiDate(due))<now),withinWeek:!task.completed&&!!due&&due.slice(0,10)>=today&&due.slice(0,10)<=new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000).toISOString().slice(0,10)};
+ const conflict=conflictDetails(operation);
+ return {...desired,pageId:task.pageId||notionId(task.notion),courses:cs,course:cs.length===1?cs[0]:null,courseMapping:task.courseIds===undefined?'missing':cs.length===ids.length?'relation':'unmapped',completed:task.completed,desiredCompleted:desired.completed,syncStatus:activeOperation?.status||(task.webChecked?'pending':task.version?'confirmed':'snapshot'),operationId:activeOperation?.op_id,syncError:activeOperation?.error||null,conflict:conflict.fields,conflictVersion:conflict.version,webChecked:activeOperation?desired.completed!==task.completed&&desired.completed:task.webChecked,overdue:!task.completed&&!!due&&(due.length===10?due<today:Date.parse(apiDate(due))<now),withinWeek:!task.completed&&!!due&&due.slice(0,10)>=today&&due.slice(0,10)<=new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000).toISOString().slice(0,10)};
 }

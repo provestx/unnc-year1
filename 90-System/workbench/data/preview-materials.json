@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "materials": [
+    {
+      "path": "10-Semester-1/CALC/Week03/revision.md",
+      "sourceSha256": "2871f40ca7dd638aaf06351792b911ff68b72a4716d9ca9ad756dd3f358a8acd",
+      "knowledgeFile": "data/preview-knowledge/CALC-W03.md",
+      "knowledgeSha256": "e91e835716c27e96ef11a7b016b66e80cb936958e1448334faad9581a52e16b3",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Reviewed course knowledge sections; personal answers, grading diagnoses and revision rationale excluded."
+    },
+    {
+      "path": "10-Semester-1/ECON/Week03/revision.md",
+      "sourceSha256": "a4607cde8626ff4f4470df9efe099232cebd371f17115f589998b1267ad30653",
+      "knowledgeFile": "data/preview-knowledge/ECON-W03.md",
+      "knowledgeSha256": "d234dfda1fc945a8c7759055fe3c1052eb28cf1946ad1abce22503a9d63d1363",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Reviewed course knowledge sections; personal answers, grading diagnoses and revision rationale excluded."
+    },
+    {
+      "path": "10-Semester-1/OCSA/Week03/revision.md",
+      "sourceSha256": "cc3982faec4f995171f0310853553a5aa2fa3f396ba612b2affbb89dc9a08733",
+      "knowledgeFile": "data/preview-knowledge/OCSA-W03.md",
+      "knowledgeSha256": "46a75ddbc6910eea47f5451d2284f05e63329da398a77834eaae4e0967112f19",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Reviewed course knowledge sections; personal answers, grading diagnoses and revision rationale excluded."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Week03/revision.md",
+      "sourceSha256": "c5b697a0dc53b947664919c2f46fa2e4a9682f15165b59f2698377eeddac48ae",
+      "knowledgeFile": "data/preview-knowledge/RWAC-W03.md",
+      "knowledgeSha256": "095ee0470734cabbe66b7b6278549b709f0a10f83076c5b2a7cf6c50e5ed7c15",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Reviewed course knowledge sections; personal answers, grading diagnoses and revision rationale excluded."
+    },
+    {
+      "path": "10-Semester-1/CALC/Exams/exam-sample-final-2026-27.pdf",
+      "sourceSha256": "b4f3123be7a47dadb4a422cfab099adf7901df6f5e93048b9ea02074323e4f7f",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Exams/exam-sample-midterm-2026-27-with-answers.pdf",
+      "sourceSha256": "da927608e2f62508a39ce6785c8b1dbbef03e4f2f94ce4edf8b449f6c0255134",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Exams/other-midterm-mcq-answer-sheet.pdf",
+      "sourceSha256": "79e93314209f85e0cf61095408991ca98a68968e5b3664880241ddd98a39e154",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Guides/course-guide-calculus1-module-handbook-2026-27.pdf",
+      "sourceSha256": "fe8e56ac21482e47e4c9c324db38a80b590788489421f4887068ea349a662097",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Guides/formula-sheet-calculus1.pdf",
+      "sourceSha256": "3c9a67c34c61b260d8b20623f8a71d3a69bd67bf117dcf0fe6385c4cac0b9902",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Guides/other-approved-calculator-models.pdf",
+      "sourceSha256": "9357ebf92cf7a4cb1efa81fa08b8cd4f3046e4341caf1d2318ed9a77ba29aa15",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Week03/week03-lecture-01-functions.pdf",
+      "sourceSha256": "7599fdd941154e84d27b5dd80d1ed1a67b1428a60c898fd677fc1c302186d6c3",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Week03/week03-other-01-textbook-exercises-section1-1.pdf",
+      "sourceSha256": "533a838be5a761184dc928cd8cbdca016f5bdfa41bee7be2007380480a459cfa",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Week03/week03-other-02-textbook-exercises-section1-2.pdf",
+      "sourceSha256": "3fdc447606979f775e2b167aa6c442976c239c327a68d519a9b8d85e09aa536b",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Week03/week03-other-03-textbook-exercises-section1-3.pdf",
+      "sourceSha256": "a26a1c6290a3da7c11645577f46e137f13cc5af86a8a2bdd79c493fe8adb83bb",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CALC/Week03/week03-other-04-textbook-exercises-section1-5.pdf",
+      "sourceSha256": "2200cb3b544f2fe15079db1e1bef3d7838f1152543392322862f688a872c3246",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/CCH1/Guides/course-guide-dialogue-with-history-1-2026.pdf",
+      "sourceSha256": "df23ee08ad15abc79ebd10353e6cea82bd8679ff8347f224d39d0f091d2dad45",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/ECON/Guides/course-guide-econ-module-handbook-2026-27.pdf",
+      "sourceSha256": "1bb7b42a0e092c0723e87c1363778ec17189b6d8f6205a9c2b00e71fc9e0111d",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/ECON/Week03/week03-lecture-01-topic1-intro.pdf",
+      "sourceSha256": "5dfb36f9012c081f0739a8be2932c50e4106ef19ccfeb49f2a283febb66c682d",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/ECON/Week04/week04-seminar-01-questions.pdf",
+      "sourceSha256": "9f5ec659ede53fe0ce108a36c19cee5ccad6ea1dfd43eda7b236e5cc7a5806b0",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/OCSA/Guides/course-guide-ocsa-module-handbook-2026-27.pdf",
+      "sourceSha256": "0df9394a95cd87a71da59210978013e294ace4db1e0d509ada648c4ee4f46d65",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/PE/Guides/course-guide-pe-induction-2026-27-s1.pdf",
+      "sourceSha256": "03990b0945db0a869d8e43ef6e52f3363ba77c8f7f3350bde5dd94b1cf45efb2",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Guides/course-guide-rwac-module-handbook-2026-27.pdf",
+      "sourceSha256": "30124237e983ac1804264c199b78a723adaa797787ee3db7081b5dae4a370146",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Guides/other-rwac-workbook-2026-27.pdf",
+      "sourceSha256": "dc8d529fdd6d61afb0b7bdb437fb8852a03ea68377e74049dece883efae0b9cc",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Week03/week03-lecture-01-lesson1-1-introduction-to-rwac.pptx",
+      "sourceSha256": "6ae67164990342d9c33022dfd3abb83e95f44a25df25fc8e2d426d4de9522d72",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Week03/week03-other-01-lesson1-email-genre.pptx",
+      "sourceSha256": "9c6f029ad3a3768659e16604f8c1159f0d913a7bd5d8d246f5f6f0d1a6f4a6da",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    },
+    {
+      "path": "10-Semester-1/RWAC/Week03/week03-other-02-lesson1-writing-lab-support.pptx",
+      "sourceSha256": "47fcc835bf3f86dd4511cc5546f9ee71185ddd744d4fca765c8fdc3d00a1b7ae",
+      "reviewedAt": "2026-10-10",
+      "reviewBasis": "Existing archived course teaching material within approved preview scope; fixed content version."
+    }
+  ]
+}

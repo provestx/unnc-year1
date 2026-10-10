@@ -14,7 +14,7 @@ await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(t
 const {cloudRequest,sessionToken}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));sql.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY,created_at TEXT,updated_at TEXT,status TEXT,payload TEXT)');
 const db={all:async(q,v)=>sql.prepare(q).all(...v),first:async(q,v)=>sql.prepare(q).get(...v)||null};
-const d1={prepare(q){const s=sql.prepare(q);let v=[];const api={bind(...values){v=values;return api;},async all(){return {results:s.all(...v)};},async first(){return s.get(...v)||null;},async run(){return {meta:{changes:Number(s.run(...v).changes)}};}};return api;}};
+const d1={prepare(q){const s=sql.prepare(q);let v=[];const api={bind(...values){v=values;return api;},async all(){return {success:true,results:s.all(...v)};},async first(){return s.get(...v)||null;},async run(){return {meta:{changes:Number(s.run(...v).changes)}};}};return api;}};
 const origin='https://workbench.invalid';
 const url=(suffix='',query='')=>new URL('/api/local/history'+suffix+(query?'?'+query:''),origin);
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');

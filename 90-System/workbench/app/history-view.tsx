@@ -5,10 +5,11 @@ import {Button} from '@/components/ui/button';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import type {Data,Session,Item,ReviewItem,HistoryPage,HistoryMeta,HistoryRecord,ArchiveCapability} from '@/lib/workbench-types';
 import './history.css';
+import type {WorkbenchLocation} from '@/hooks/use-workbench-location';
 import {DrillAttempts} from './drill-feedback';
 
 const modeName=(mode:string|undefined)=>mode==='drill'?'精细追问':mode==='mastery'?'掌握检测':'旧版练习';
-const statuses:Record<string,string>={draft:'草稿 · 未完成',pending:'待批改',grading:'批改中',failed:'批改失败',unimported:'已批改 · 待入账',imported:'已批改 · 已入账'};
+const statuses:Record<string,string>={'no-answer':'无有效作答 · 保持学习状态',draft:'草稿 · 未完成',pending:'待批改',grading:'批改中',failed:'批改失败',unimported:'已批改 · 待入账',imported:'已批改 · 已入账'};
 const savedTime=(time:string|undefined)=>time&&!isNaN(Date.parse(time))?new Date(time).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'时间未标注';
 type Filters={course:string;week:string;mode:string;status:string;q:string;from:string;to:string};
 const emptyFilters:Filters={course:'',week:'',mode:'',status:'',q:'',from:'',to:''};
@@ -40,47 +41,46 @@ function Answers({session:s,items,onQuestion}:{session:Session;items:Item[];onQu
   </article>;
  })}</div>;
 }
-export function HistoryView({data,initialCourse='',initialStatus='',initialWeek='',initialMode='',onFiltersChange,onPractice,onChanged}:{data:Data;onChanged?:()=>void;initialCourse?:string;initialStatus?:string;initialWeek?:string;initialMode?:string;onFiltersChange?:(filters:Partial<Filters>)=>void;onPractice:(session?:Session)=>void}){
+export function HistoryView({data,location,navigate,onPractice,onChanged,onArchived}:{data:Data;onChanged?:()=>void;location:WorkbenchLocation;navigate:(patch:Partial<WorkbenchLocation>,replace?:boolean,check?:boolean)=>boolean;onArchived?:(id:string,archived:boolean)=>void;onPractice:(session?:Session)=>void}){
  const preview=data.userRole==='preview';
- const [trash,setTrash]=useState(false),[archiveBusy,setArchiveBusy]=useState(false),[archiveError,setArchiveError]=useState(''),[archiveConfirm,setArchiveConfirm]=useState(false);
+ const [archiveBusy,setArchiveBusy]=useState(false),[archiveError,setArchiveError]=useState(''),[archiveConfirm,setArchiveConfirm]=useState(false),[expanded,setExpanded]=useState(false);
  const archiveOp=useRef('');
- const [filters,setFilters]=useState<Filters>({...emptyFilters,course:initialCourse,status:initialStatus}),[tab,setTab]=useState<'rounds'|'questions'>('rounds'),[cursors,setCursors]=useState<string[]>(['']),[page,setPage]=useState(0),[expanded,setExpanded]=useState(false);
- const [sessionId,setSessionId]=useState(''),[full,setFull]=useState(false),[questionId,setQuestionId]=useState(''),[timelineCursors,setTimelineCursors]=useState<string[]>(['']),[timelinePage,setTimelinePage]=useState(0);
+ const filters:Filters={course:location.hcourse,week:location.hweek,mode:location.hmode,status:location.hstatus,q:location.hq,from:location.hfrom,to:location.hto};
+ const tab=location.htab,trash=location.trash,page=location.hpage-1,sessionId=location.hsid,questionId=location.hquestion,full=location.hfull,timelinePage=location.htpage-1;
  const archiveSupport=useResource<ArchiveCapability>('/api/local/history/capabilities?readAt='+encodeURIComponent(data.readAt),!preview&&data.storageMode==='cloud');
  const archiveReady=archiveSupport.data?.version===1&&archiveSupport.data.state==='ready';
  const archiveUnavailable=archiveSupport.loading?'正在检查回收站可用状态…':archiveSupport.data?.version===1&&archiveSupport.data.state==='migration-required'?'回收站尚未完成升级，暂不能归档或恢复。历史记录与学习证据仍保留。':'暂时无法确认回收站是否可用，请重试读取状态。历史记录仍可阅读。';
  const activeTrash=trash&&archiveReady;
- const meta=useResource<HistoryMeta>('/api/local/history/meta?readAt='+encodeURIComponent(data.readAt),!preview);
- const params=new URLSearchParams({...filters,kind:tab,cursor:cursors[page]||'',trash:activeTrash?'1':'0',readAt:data.readAt});
+ const meta=useResource<HistoryMeta>('/api/local/history/meta?trash='+(activeTrash?'1':'0')+'&readAt='+encodeURIComponent(data.readAt),!preview);
+ const params=new URLSearchParams({...filters,kind:tab,pageNumber:String(page+1),trash:activeTrash?'1':'0',readAt:data.readAt});
  const list=useResource<HistoryPage>('/api/local/history?'+params,!preview);
  const detail=useResource<{session:Session}>('/api/local/history/session?id='+encodeURIComponent(sessionId)+'&readAt='+encodeURIComponent(data.readAt),!preview&&!!sessionId);
- const timeline=useResource<HistoryPage>('/api/local/history/question?'+new URLSearchParams({question:questionId,trash:activeTrash?'1':'0',cursor:timelineCursors[timelinePage]||'',readAt:data.readAt}),!preview&&!!questionId&&!sessionId);
- function change(next:Partial<Filters>){onFiltersChange?.(next);setFilters(f=>({...f,...next}));setPage(0);setCursors(['']);}
- function openQuestion(id:string){setSessionId('');setQuestionId(id);setTimelinePage(0);setTimelineCursors(['']);}
- function openSession(id:string,complete=false){setArchiveConfirm(false);setArchiveError('');setFull(complete);setSessionId(id);}
- function close(){setQuestionId('');setSessionId('');}
- // Parent navigation restores these external URL filters on back/forward.
- // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(()=>{setFilters(f=>({...f,course:initialCourse,status:initialStatus,week:initialWeek,mode:initialMode}));setPage(0);setCursors(['']);},[initialCourse,initialStatus,initialWeek,initialMode]);
+ const timeline=useResource<HistoryPage>('/api/local/history/question?'+new URLSearchParams({question:questionId,trash:activeTrash?'1':'0',pageNumber:String(timelinePage+1),readAt:data.readAt}),!preview&&!!questionId&&!sessionId);
+ function change(next:Partial<Filters>){const keys={course:'hcourse',week:'hweek',mode:'hmode',status:'hstatus',q:'hq',from:'hfrom',to:'hto'};const patch=Object.fromEntries(Object.entries(next).map(([key,value])=>[keys[key as keyof Filters],value]));navigate({...patch,hpage:1},'q' in next,false);}
+ function openQuestion(id:string){setArchiveConfirm(false);navigate({hsid:'',hquestion:id,htpage:1});}
+ function openSession(id:string,complete=false){setArchiveConfirm(false);setArchiveError('');navigate({hsid:id,hfull:complete});}
+ function close(){setArchiveConfirm(false);navigate({hquestion:'',hsid:'',hfull:false,htpage:1});}
+ useEffect(()=>{if(list.data?.pageNumber&&list.data.pageNumber!==location.hpage)navigate({hpage:list.data.pageNumber},true,false);},[list.data,location.hpage,navigate]);
+ useEffect(()=>{if(timeline.data?.pageNumber&&timeline.data.pageNumber!==location.htpage)navigate({htpage:timeline.data.pageNumber},true,false);},[timeline.data,location.htpage,navigate]);
  const courseIds=[...new Set([...data.courses.map(c=>c.id),...(meta.data?.courses.map(c=>c.course)||[])])];
  const weeks=[...new Set(meta.data?.weeks.filter(w=>!filters.course||w.course===filters.course).map(w=>w.week)||[])].sort();
  const currentSession=detail.data?.session,visibleItems=currentSession?(full?currentSession.items:currentSession.items.filter(i=>itemMatches(i,currentSession,filters))):[];
  const records=list.data?.records||[],questions=list.data?.questions||[];
- async function archiveCurrent(){if(!currentSession)return;if(!archiveReady){setArchiveError(archiveUnavailable);return;}setArchiveBusy(true);setArchiveError('');try{const r=await fetch('/api/local/history/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:currentSession.id,updatedAt:currentSession.updatedAt,archiveVersion:currentSession.archiveVersion||'',opId:archiveOp.current,archived:!currentSession.archivedAt})});const d=await r.json() as {error?:string};if(!r.ok)throw new Error(d.error);setArchiveConfirm(false);close();list.retry();meta.retry();onChanged?.();}catch(e){setArchiveError(e instanceof Error?e.message:'操作失败，使用同一操作 ID 重试');}finally{setArchiveBusy(false);}}
- function nextPage(){const next=list.data?.nextCursor;if(!next)return;setCursors(prev=>[...prev.slice(0,page+1),next]);setPage(n=>n+1);}
+ async function archiveCurrent(){if(!currentSession)return;if(!archiveReady){setArchiveError(archiveUnavailable);return;}setArchiveBusy(true);setArchiveError('');try{const r=await fetch('/api/local/history/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:currentSession.id,updatedAt:currentSession.updatedAt,archiveVersion:currentSession.archiveVersion||'',opId:archiveOp.current,archived:!currentSession.archivedAt})});const d=await r.json() as {error?:string};if(!r.ok)throw new Error(d.error);setArchiveConfirm(false);onArchived?.(currentSession.id!,!currentSession.archivedAt);navigate({hquestion:'',hsid:'',hfull:false,htpage:1},true,false);list.retry();meta.retry();onChanged?.();}catch(e){setArchiveError(e instanceof Error?e.message:'操作失败，使用同一操作 ID 重试');}finally{setArchiveBusy(false);}}
+ function nextPage(){if(list.data?.nextCursor)navigate({hpage:page+2});}
  function row(r:HistoryRecord){const cs=[...new Set(r.items.map(i=>i.course))].join(' / '),ws=[...new Set(r.items.map(i=>i.week))].join(' / ');return <button className="history-record" key={r.id} onClick={()=>openSession(r.id)}>
   <span className="history-date">{savedTime(r.updatedAt)}</span><span className="history-record-title"><strong>{cs||r.label||'未标注课程'}{r.courses.length>1&&<small>跨课程</small>}</strong><span>{ws}{r.itemCount<r.totalItemCount?' · 匹配题目':''}</span></span>
   <span className={'session-mode-tag session-mode-'+r.mode}>{modeName(r.mode)}</span><span className="history-count">{r.questionCount} 题{r.mode==='drill'&&<small> · {r.itemCount} 小问</small>}</span><span className={'history-status history-status-'+r.status}>{statuses[r.status]||'未标注状态'}</span><ArrowRight size={14}/>
  </button>;}
  if(preview)return <section className="history-panel"><div className="empty-state"><History/><h3>预览模式不保存历史练习</h3><p>你可以在回忆练习中体验本页答题和批改；历史记录只对个人账号开放。</p><Button variant="outline" onClick={()=>onPractice()}>去体验练习</Button></div></section>;
  return <div className="history-view"><div className="history-intro"><p>按课程回看记录，或追踪同一道题的历次作答。</p><Button variant="outline" onClick={()=>onPractice()}>去练习 <ArrowRight size={15}/></Button></div>
-  {data.storageMode==='cloud'&&<div className="history-trash-toggle"><Button variant={activeTrash?"outline":"default"} onClick={()=>{setTrash(false);setPage(0);setCursors(['']);}}>练习历史</Button><Button variant={activeTrash?"default":"outline"} disabled={!archiveReady} aria-describedby="history-archive-availability" onClick={()=>{setTrash(true);setTab('rounds');setPage(0);setCursors(['']);}}>回收站</Button><span>归档只隐藏历史，可恢复；正式统计与学习证据保留。</span></div>}
+  {data.storageMode==='cloud'&&<div className="history-trash-toggle"><Button variant={activeTrash?"outline":"default"} onClick={()=>{navigate({trash:false,hpage:1,hsid:'',hquestion:''});}}>练习历史</Button><Button variant={activeTrash?"default":"outline"} disabled={!archiveReady} aria-describedby="history-archive-availability" onClick={()=>{navigate({trash:true,htab:'rounds',hpage:1,hsid:'',hquestion:''});}}>回收站</Button><span>归档只隐藏历史，可恢复；正式统计与学习证据保留。</span></div>}
   {data.storageMode==='cloud'&&<div id="history-archive-availability" className={!archiveReady?"history-archive-warning":undefined} role="status">{!archiveReady&&<><span>{archiveUnavailable}</span>{!archiveSupport.loading&&<Button variant="outline" size="sm" onClick={archiveSupport.retry}>重新检查回收站</Button>}</>}</div>}
   <div className="history-courses">{courseIds.map(id=><button className={'history-course'+(filters.course===id?' selected':'')} key={id} aria-pressed={filters.course===id} onClick={()=>change({course:filters.course===id?'':id,week:''})}><div><strong>{id}</strong><BookOpen size={19}/></div><span>{data.courses.find(c=>c.id===id)?.name||'历史记录中的课程'}</span><small>{meta.loading?'读取中…':`${meta.data?.courses.find(c=>c.course===id)?.count||0} 轮练习 →`}</small></button>)}</div>
   {meta.error&&<div className="error-box" role="alert">分类读取失败：{meta.error}<Button variant="outline" onClick={meta.retry}>重试</Button></div>}
   {!!meta.data?.unreadable&&<p className="history-warning">有 {meta.data.unreadable} 条记录格式异常或没有可读题目，未展示；请交给学习助手检查，原记录仍保留。</p>}
   <section className="history-panel"><div className="history-panel-heading"><div><h2>{filters.course?filters.course+' · 练习记录':'全部练习记录'}</h2><p>周次对应题目来源，日期按北京时间保存时间查询。</p></div><button className="history-text-button" onClick={()=>change({course:'',week:''})}>查看全部课程</button></div>
-   <div className="history-tabs" role="tablist" aria-label="记录查看方式">{(['rounds','questions'] as const).map(t=><button key={t} role="tab" aria-selected={tab===t} className={tab===t?'active':''} onClick={()=>{setTab(t);setPage(0);setCursors(['']);}}>{t==='rounds'?'按练习回看':'按题目回看'}</button>)}</div>
+   <div className="history-tabs" role="tablist" aria-label="记录查看方式">{(['rounds','questions'] as const).map(t=><button key={t} role="tab" aria-selected={tab===t} className={tab===t?'active':''} onClick={()=>{navigate({htab:t,hpage:1,hsid:'',hquestion:''});}}>{t==='rounds'?'按练习回看':'按题目回看'}</button>)}</div>
    <div className={'history-filters'+(expanded?' expanded':'')}><label className="history-search">搜索记录<div><Search size={15}/><input type="search" placeholder="搜索题号、题干、知识点" value={filters.q} maxLength={160} onChange={e=>change({q:e.target.value})}/></div></label>
     <label>资料周次<select value={filters.week} onChange={e=>change({week:e.target.value})}><option value="">全部资料周次</option>{weeks.map(w=><option value={w} key={w}>{w==='未标注'?w:'官方 '+w}</option>)}</select></label>
     <label>练习模式<select value={filters.mode} onChange={e=>change({mode:e.target.value})}><option value="">全部模式</option>{['mastery','drill','legacy'].map(m=><option key={m} value={m}>{modeName(m)}</option>)}</select></label>
@@ -93,21 +93,21 @@ export function HistoryView({data,initialCourse='',initialStatus='',initialWeek=
      <div className="history-list-meta"><span>找到 {list.data?.total||0} {tab==='rounds'?'轮练习':'道题'}</span><span>最近保存记录在前</span></div>
      {tab==='rounds'&&records.length>0&&<div className="history-table-heading"><span>保存时间</span><span>课程 / 资料周次</span><span>模式</span><span>题数</span><span>状态</span><span/></div>}
      {tab==='rounds'?records.map(row):questions.map(q=><button className="history-question" key={q.id} onClick={()=>openQuestion(q.id)}><div><strong>{q.originalQuestion||q.question||'题干未标注'}</strong><small>{q.id} · {q.week}{q.knowledgePoint?' · '+q.knowledgePoint:''}</small></div><span>{q.attempts} 次记录</span><ArrowRight size={14}/></button>)}
-     {!(records.length||questions.length)&&<div className="empty-state"><History/><h3>没有匹配的练习记录</h3><p>试试其他课程、周次，或清除筛选。</p></div>}
+     {!(records.length||questions.length)&&<div className="empty-state"><History/><h3>{activeTrash?'回收站为空':'没有匹配的练习记录'}</h3><p>{activeTrash?'归档后的记录会显示在这里，并可恢复。若已设置筛选，也可清除筛选重查。':'试试其他课程、周次，或清除筛选。'}</p></div>}
     </>}
    </div>
-   <div className="history-pagination"><span>{list.data?.total?`${page*12+1}–${page*12+(tab==='rounds'?records.length:questions.length)} / ${list.data.total}`:'0 条记录'}</span><div><Button variant="outline" size="sm" disabled={!page||list.loading} onClick={()=>setPage(n=>n-1)}>上一页</Button><span>第 {page+1} 页</span><Button variant="outline" size="sm" disabled={!list.data?.nextCursor||list.loading} onClick={nextPage}>下一页</Button></div></div>
+   <div className="history-pagination"><span>{list.data?.total?`${page*12+1}–${page*12+(tab==='rounds'?records.length:questions.length)} / ${list.data.total}`:'0 条记录'}</span><div><Button variant="outline" size="sm" disabled={!page||list.loading} onClick={()=>navigate({hpage:page})}>上一页</Button><span>第 {page+1} 页</span><Button variant="outline" size="sm" disabled={!list.data?.nextCursor||list.loading} onClick={nextPage}>下一页</Button></div></div>
   </section><p className="history-footnote">跨课程练习在对应课程下都能找到，每轮仍只保留一份。刷新可查看刚保存或更新的记录。</p>
   <Dialog open={!!sessionId||!!questionId} onOpenChange={open=>{if(!open)close();}}><DialogContent className="history-dialog"><DialogHeader><DialogTitle>{sessionId?(currentSession?.label||'练习详情'):questionId+' · 历次作答'}</DialogTitle><DialogDescription>{sessionId?`保存时间：${savedTime(currentSession?.updatedAt)}`:'保留每次题干、原始回答和当时的判定；按北京时间保存时间排列。'}</DialogDescription></DialogHeader>
    <div className="history-dialog-body">{sessionId?(detail.loading?<p>正在读取本轮记录…</p>:detail.error?<div role="alert">{detail.error}<Button onClick={detail.retry}>重试</Button></div>:currentSession&&<>
-    {questionId&&<button className="history-text-button" onClick={()=>setSessionId('')}><ArrowLeft size={14}/>返回历次作答</button>}
+    {questionId&&<button className="history-text-button" onClick={()=>navigate({hsid:'',hfull:false})}><ArrowLeft size={14}/>返回历次作答</button>}
     <div className="history-detail-actions"><span>{modeName(currentSession.mode)} · 本轮 {new Set(currentSession.items.map(i=>i.id||i.question)).size} 题{currentSession.mode==='drill'?` / ${currentSession.items.length} 小问`:''}</span><Button size="sm" variant="outline" disabled={!!currentSession.archivedAt} onClick={()=>onPractice(currentSession)}>{currentSession.status==='draft'?'继续这份草稿':'打开本轮操作'}</Button></div>
     {data.storageMode==='cloud'&&<><p className="history-archive-warning">{currentSession.archivedAt?'本轮已归档，可恢复。':currentSession.review?.importedAt?'本轮已入账。归档只从练习历史隐藏，正式原答、错题次数、成绩、掌握度、资料与 Notion 保留，不回滚学习统计。':'归档只隐藏练习历史；原答和批改保留，既有统计与待入账流程继续，不回滚掌握度或成绩。'}</p><Button variant="outline" disabled={!archiveReady||archiveBusy||currentSession.review?.status==='grading'} aria-describedby="history-archive-availability" onClick={()=>{archiveOp.current=crypto.randomUUID();setArchiveError('');setArchiveConfirm(true);}}>{currentSession.archivedAt?'恢复记录':'移入回收站'}</Button>{!archiveReady&&<p className="history-archive-warning" role="status">{archiveUnavailable}</p>}{archiveConfirm&&<div role="alert"><p>确认{currentSession.archivedAt?'恢复此记录？':'将此记录移入可恢复回收站？正式学习统计与证据保持原记录。'}</p><Button disabled={!archiveReady||archiveBusy} onClick={archiveCurrent}>{archiveBusy?'处理中…':'确认'+(currentSession.archivedAt?'恢复':'归档')}</Button><Button variant="ghost" disabled={archiveBusy} onClick={()=>setArchiveConfirm(false)}>取消</Button>{archiveError&&<p>{archiveError}</p>}</div>}</>}
-    {visibleItems.length<currentSession.items.length&&<div className="history-scope">当前显示匹配的 {new Set(visibleItems.map(i=>i.id)).size} 道题。<button className="history-text-button" onClick={()=>setFull(true)}>查看完整轮次 <ArrowRight size={13}/></button></div>}
+    {visibleItems.length<currentSession.items.length&&<div className="history-scope">当前显示匹配的 {new Set(visibleItems.map(i=>i.id)).size} 道题。<button className="history-text-button" onClick={()=>navigate({hfull:true})}>查看完整轮次 <ArrowRight size={13}/></button></div>}
     <Answers session={currentSession} items={visibleItems} onQuestion={openQuestion}/>
    </>):(timeline.loading?<p>正在读取历次作答…</p>:timeline.error?<div role="alert">{timeline.error}<Button onClick={timeline.retry}>重试</Button></div>:<>
     <p className="muted">共 {timeline.data?.total||0} 次记录</p><div className="history-timeline">{timeline.data?.attempts?.map(s=><article key={s.id}><div className="history-timeline-time">{savedTime(s.updatedAt)} · {modeName(s.mode)}{s.status==='draft'?' · 草稿':''}</div><Answers session={s} items={s.items}/><button className="history-text-button" onClick={()=>openSession(s.id!,true)}>打开所属完整轮次 <ArrowRight size={13}/></button></article>)}</div>
-    <div className="history-pagination"><Button size="sm" variant="outline" disabled={!timelinePage} onClick={()=>setTimelinePage(n=>n-1)}>较新记录</Button><span>第 {timelinePage+1} 页</span><Button size="sm" variant="outline" disabled={!timeline.data?.nextCursor} onClick={()=>{const next=timeline.data?.nextCursor;if(next){setTimelineCursors(c=>[...c.slice(0,timelinePage+1),next]);setTimelinePage(n=>n+1);}}}>更早记录</Button></div>
+    <div className="history-pagination"><Button size="sm" variant="outline" disabled={!timelinePage} onClick={()=>navigate({htpage:timelinePage})}>较新记录</Button><span>第 {timelinePage+1} 页</span><Button size="sm" variant="outline" disabled={!timeline.data?.nextCursor} onClick={()=>{if(timeline.data?.nextCursor)navigate({htpage:timelinePage+2});}}>更早记录</Button></div>
    </>)}</div>
   </DialogContent></Dialog>
  </div>;

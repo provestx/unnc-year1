@@ -13,13 +13,14 @@ const {build}=createRequire(require.resolve('wrangler/package.json'))('esbuild')
 await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}}]});
 const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));
-const db={prepare(query){const statement=sql.prepare(query);let values=[];const api={bind(...v){values=v;return api;},async first(){return statement.get(...values)||null;},async all(){return {results:statement.all(...values)};},async run(){const r=statement.run(...values);return {meta:{changes:Number(r.changes)}};}};return api;}};
+const db={prepare(query){const statement=sql.prepare(query);let values=[];const api={bind(...v){values=v;return api;},async first(){return statement.get(...values)||null;},async all(){return {success:true,results:statement.all(...values)};},async run(){const r=statement.run(...values);return {meta:{changes:Number(r.changes)}};}};return api;}};
 const origin='https://workbench.invalid',qid='CALC-W03-RQ01',notion='https://app.notion.com/p/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const files=['synthetic/Week03/revision.md','synthetic/Week03/recall-answers.md','synthetic/recall-tracker.md','synthetic/mistakes.md','synthetic/Week03/week03-lecture-01-intro.pdf','90-System/Recall-Reports/2026-10-09-recall-report.pdf','90-System/Notion-Inbox/CALC-W03.md','synthetic/Feedback/essay-v1.md','synthetic/Week03/week03-draft-01-essay.md'];
 const snapshotData={today:'2026-10-09',importedAt:'2026-10-08T00:00:00Z',courses:[{id:'CALC',name:'synthetic',dir:'synthetic',mastery:{},questions:1,files:files.map(p=>({path:p,name:p.split('/').pop(),week:'Week03',size:10}))}],
  questions:[{id:qid,course:'CALC',week:'Week03',short:'synthetic',question:'解释 A。',originalQuestion:'解释 A。',hasReliableOriginal:true,mastery:'未作答',streak:0,last:'',next:'2026-10-09',active:true,due:true}],
  tasks:[{id:'T-001',title:'synthetic task',type:'作业',due:'2026-10-12 23:59',next:'',notion,course:'CALC',optional:false,completed:false,verified:true,overdue:false,withinWeek:true,changed:false}],
  sessions:[],feedback:[{course:'CALC',path:'90-System/Notion-Inbox/CALC-W03.md',status:'synced',updatedAt:null}],sync:{notionReadAt:null,notionComplete:true,notionTotal:1,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0},
+ previewAssets:{'synthetic/Week03/revision.md':{url:'/__private/preview/synthetic-knowledge.md',type:'text/plain',version:'synthetic'},'synthetic/Week03/week03-lecture-01-intro.pdf':{url:'/__private/lecture.pdf',type:'application/pdf',version:'synthetic'}},
  fileAssets:Object.fromEntries(files.map(p=>[p,{url:'/__private/'+p,type:p.endsWith('.pdf')?'application/pdf':'text/markdown;charset=utf-8'}]))};
 let calls=0,assetReads=[],modelInputs=[];
 const originalFetch=globalThis.fetch;
@@ -99,7 +100,7 @@ test('preview 读取到 admin 当前状态，但不含练习记录、原始回�
  assert.equal(r.body.tasks[0].webChecked,true);
  assert.deepEqual(r.body.courses[0].files.map(f=>f.path),['synthetic/Week03/revision.md','synthetic/Week03/week03-lecture-01-intro.pdf']);
  const a=await call('/api/local/data',{cookie:await cookieFor('admin')});
- assert.equal(a.body.userRole,'admin');assert.equal(a.body.sessions.length,1);assert.ok(a.text.includes(SECRET_ANSWER));assert.equal(a.body.courses[0].files.length,files.length);assert.equal(a.body.cloudSync.url,'https://claude.ai/code/session_synthetic');
+ assert.equal(a.body.userRole,'admin');assert.equal(a.body.sessions.length,1);assert.ok(!a.text.includes(SECRET_ANSWER));assert.equal(a.body.sessions[0].summaryOnly,true);const full=await call('/api/local/history/session?id='+a.body.sessions[0].id,{cookie:await cookieFor('admin')});assert.ok(full.text.includes(SECRET_ANSWER));assert.equal(a.body.courses[0].files.length,files.length);assert.equal(a.body.cloudSync.url,'https://claude.ai/code/session_synthetic');
 });
 test('资料接口：preview 直接请求作答与报告类资料 403，课件正常；admin 不受影响',async()=>{
  const preview=await cookieFor('preview'),admin=await cookieFor('admin');
