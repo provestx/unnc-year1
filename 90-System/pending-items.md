@@ -62,7 +62,6 @@
 | T-100 | RWAC 观看Translation tools视频 | 学习 | 2026-10-13 14:00 | 看Moodle Week1 self-study中的AI at university (1) – Translation tools（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea381659b4de6f57a3b39ad | [详情](notes/pending-details.md#T-100) |
 | T-101 | OCSA 重看小组讨论示例视频 | 学习 | 2026-10-12 09:00 | 重看Moodle sample GD video，关注讨论各阶段（个人计划，用户确认） | https://app.notion.com/p/3f4d47655ea3815fb662e6893798d58f | [详情](notes/pending-details.md#T-101) |
 | T-102 | 【按需】RWAC Moodle Week1自主学习活动 | 学习 | 无 | 按需完成Week1 self-study activities；投影标有SPDPO credits，具体计分条件待核实 | https://app.notion.com/p/3f4d47655ea381958c47e277ad821f10 | [详情](notes/pending-details.md#T-102) |
-| T-104 | 参加青协LIGHT寻春组部三面 | 活动 | 2026-10-10 15:00 | 确认负责人收到改期选择；15:00带电脑到图书馆1F Project Room02 | https://app.notion.com/p/3f4d47655ea38146b10eea0ebfab3205 | [详情](notes/pending-details.md#T-104) |
 | T-105 | 【按需】反馈APTIS英语测试参加意向 | 事务 | 2026-10-12 13:30 | 自行填写问卷确认能否参加；有意参加时尽早确认剩余名额 | https://app.notion.com/p/3f4d47655ea38112b1fcda6ad0610782 | [详情](notes/pending-details.md#T-105) |
 | T-106 | 【按需】报名亚洲明星与粉丝研究会议志愿者 | 事务 | 2026-10-14 12:00 | 确认10-23至25可用时段后本人填写志愿者表 | https://app.notion.com/p/3f4d47655ea3818d8a61fde4035611c9 | [详情](notes/pending-details.md#T-106) |
 | T-107 | 【按需】参加Ingenuity Lab Open Fair | 活动 | 2026-10-14 14:00 | 有兴趣时选择参加，核对与14日下午其他活动的冲突 | https://app.notion.com/p/3f4d47655ea381ccaedaf10cc76d83a2 | [详情](notes/pending-details.md#T-107) |

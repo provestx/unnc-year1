@@ -1,6 +1,6 @@
 {
-  "readAt": "2026-10-09T23:37:00+00:00",
-  "source": "Notion作业表 每日启动检查（Claude 2026-10-10-2）",
+  "readAt": "2026-10-10T08:40:00+00:00",
+  "source": "Notion作业表 云端同步（Claude 2026-10-10-4）",
   "complete": true,
   "tasks": [
     {
@@ -670,7 +670,7 @@
     {
       "url": "https://app.notion.com/3f4d47655ea38146b10eea0ebfab3205",
       "title": "参加青协LIGHT寻春组部三面",
-      "completed": "__NO__",
+      "completed": "__YES__",
       "due": "2026-10-10 07:00:00Z",
       "requirement": "必须",
       "type": "活动"
