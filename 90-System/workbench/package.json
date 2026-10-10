@@ -18,6 +18,7 @@
     "test:preview": "node --test tests/preview-account.mjs",
     "test:workbench": "node --test tests/workbench-state.mjs",
     "test:browser": "node tests/browser/workbench.mjs",
+    "test:practice-refresh": "node tests/browser/practice-refresh.mjs",
     "test:history": "node --test tests/history.mjs"
   },
   "dependencies": {
