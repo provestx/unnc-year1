@@ -244,3 +244,5 @@ body{background:var(--background);color:var(--foreground);font-family:ui-sans-se
 .preview-banner{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;background:#edf6f2;border:1px solid #c2ded3;color:#1d4d3e;border-radius:10px;padding:12px 16px;margin-bottom:20px;font-size:14px;line-height:1.6}
 .preview-banner strong{font-weight:600}
 .preview-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;background:#e2ece7;color:#1d4d3e;font-size:12px;font-weight:600;white-space:nowrap}
+
+.drill-feedback{margin:16px 0}.drill-attempts{margin:12px 0;font-size:14px;line-height:1.75}.drill-attempts summary{cursor:pointer;color:#356855}.drill-attempts>div{margin-top:12px;padding:12px;background:#f7f9f8;border-radius:8px}.drill-attempts ul{list-style:disc;padding-left:22px}.drill-attempts p{white-space:pre-wrap;overflow-wrap:anywhere}

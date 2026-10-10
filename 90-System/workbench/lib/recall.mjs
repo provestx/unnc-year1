@@ -66,6 +66,8 @@ export function canonicalSession(payload,questions,previous=null) {
   if(!payload||!Array.isArray(payload.items)||payload.items.length<1||payload.items.length>60)throw new Error('练习题目无效');
   if(payload.mode!==undefined&&payload.mode!==null&&!['mastery','drill'].includes(payload.mode))throw new Error('练习模式无效');
   const mode=payload.mode??undefined;
+  if(payload.drillFlow!==undefined&&(mode!=='drill'||payload.drillFlow!=='guided-v1'))throw new Error('追问流程无效');
+  const drillFlow=previous?.drillFlow||payload.drillFlow;
   const answerOf=item=>{
     if(!item||typeof item.answer!=='string'||item.answer.length>10000||!['pending','answered','skipped'].includes(item.state)||(item.state==='answered'&&!item.answer.trim()))throw new Error('回答格式无效：请填写回答或选择不会');
     return {answer:item.answer,state:item.state};
@@ -100,5 +102,18 @@ export function canonicalSession(payload,questions,previous=null) {
     if(mode==='drill')for(const [id,n] of seen)if(n!==known.get(id).drillQuestions.length)throw new Error('小问数量不匹配');
   }
   let version=2166136261;for(const char of JSON.stringify(items.map(i=>[i.id,i.question,i.subIndex])))version=Math.imul(version^char.charCodeAt(0),16777619)>>>0;
-  return {workspace:'personal',mode,stemVersion:previous?.stemVersion||'stems-'+version.toString(16),items,index:Math.max(0,Math.min(Math.trunc(Number(payload.index))||0,items.length)),label:previous?.label||(typeof payload.label==='string'?payload.label.slice(0,100):mode==='drill'?'精细追问':'回忆练习')};
+  return {workspace:'personal',mode,...(drillFlow?{drillFlow}:{}),stemVersion:previous?.stemVersion||'stems-'+version.toString(16),items,index:Math.max(0,Math.min(Math.trunc(Number(payload.index))||0,items.length)),label:previous?.label||(typeof payload.label==='string'?payload.label.slice(0,100):mode==='drill'?'精细追问':'回忆练习')};
+}
+
+export function drillPassed(item) {
+  const latest=item?.drillAttempts?.at(-1);
+  return latest?.verdict==='正确'&&latest.answer===item.answer&&latest.keyPoints?.length>0;
+}
+// Only server-stored checks may unlock progression. Client attempts are never copied by canonicalSession.
+export function validateDrillProgress(input,next,previous=null) {
+  if(next.drillFlow!=='guided-v1')return;
+  const index=previous?.index||0;
+  if(previous)for(let n=0;n<index;n++)if(next.items[n].answer!==previous.items[n].answer||next.items[n].state!==previous.items[n].state)throw new Error('已完成小问的原答不能修改');
+  if(next.index===index)return;
+  if(!previous||!input.advanceDrill||next.index!==index+1||!drillPassed(next.items[index]))throw new Error('当前要点答对后才能进入下一问');
 }

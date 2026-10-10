@@ -30,14 +30,16 @@ async function request(route,body,options={}){
  return {status:r.status,body:await r.json()};
 }
 const items=(states=['pending','pending'])=>q.drillQuestions.map((question,i)=>({id,course:q.course,week:q.week,subIndex:i+1,subTotal:2,question,answer:states[i]==='answered'?'synthetic answer':'',state:states[i]}));
-let calls=0,modelVerdict='正确',modelQuestions=[],modelGate=null;
+let calls=0,modelVerdict='正确',modelQuestions=[],modelGate=null,modelInputs=[],modelFailure=false,emptyPoints=false;
 const originalFetch=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
  assert.equal(url,'https://model.invalid/chat/completions');calls++;
  const input=JSON.parse(options.body);
+ modelInputs.push(input);
  if(modelGate)await modelGate;
+ if(modelFailure)return new Response('synthetic failure',{status:502});
  const generate=input.messages[0].content.includes('你只生成');
- return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(generate?{questions:modelQuestions}:{verdict:modelVerdict,core_error:false,substantive:false,gaps:'',misconceptions:'',key_points:['synthetic key'],knowledge_point:'synthetic',basis:'synthetic',uncertain:'',next_stem:modelVerdict==='正确'?'换问法。':'1. 解释 B？',next_questions:modelVerdict==='正确'?[]:['解释 B？']})}}]});
+ return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(generate?{questions:modelQuestions}:{verdict:modelVerdict,core_error:false,substantive:false,gaps:'',misconceptions:'',key_points:emptyPoints?[]:['synthetic key'],knowledge_point:'synthetic',basis:'synthetic',uncertain:'',next_stem:modelVerdict==='正确'?'换问法。':'1. 解释 B？',next_questions:modelVerdict==='正确'?[]:['解释 B？']})}}]});
 };
 after(()=>{globalThis.fetch=originalFetch;sql.close();fs.rmSync(temp,{recursive:true,force:true});});
 test('parser preserves multiline, inner parentheses, exact ID and section boundary',()=>{
@@ -130,4 +132,61 @@ test('cloud corrected latest review replaces stale questions; older reviews cann
  sql.prepare("INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,'graded',?,?)").run('11111111-1111-4111-8111-111111111111','2099-10-09T00:00:00Z',JSON.stringify({items:[review]}));
  assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,['更正后的问题？']);
  sql.prepare('UPDATE cloud_reviews SET graded_at=?').run('2026-10-07T00:00:00Z');assert.deepEqual((await request('/api/local/data')).body.questions[0].drillQuestions,q.drillQuestions);
+});
+
+const guided=()=>({mode:'drill',drillFlow:'guided-v1',items:items(),index:0});
+const check=(s,answer)=>request('/api/local/sessions/drill-answer',{id:s.id,updatedAt:s.updatedAt,answer});
+test('guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step',async()=>{
+ reset();calls=0;modelInputs=[];modelVerdict='错误';let s=(await request('/api/local/sessions',guided())).body;
+ const wrong=await check(s,'first raw answer');assert.equal(wrong.status,200);s=wrong.body;
+ assert.equal(s.index,0);assert.equal(s.items[1].answer,'');assert.equal(s.items[0].drillAttempts[0].answer,'first raw answer');assert.deepEqual(s.items[0].drillAttempts[0].keyPoints,['synthetic key']);
+ assert.match(modelInputs[0].messages[1].content,/只检查一个精细追问小问/);assert.match(modelInputs[0].messages[1].content,/本次题干：解释 B？/);assert.ok(!modelInputs[0].messages[1].content.includes('本次题干：解释 C？'));
+ assert.equal((await request('/api/local/sessions',{...s,index:1,advanceDrill:true})).status,400);
+ modelVerdict='部分正确';s=(await check(s,'partial raw answer')).body;assert.equal(s.index,0);
+ assert.equal((await request('/api/local/sessions',{...s,index:1,advanceDrill:true})).status,400);
+ modelVerdict='正确';s=(await check(s,'correct raw answer')).body;assert.equal(s.index,0);assert.equal(s.items[0].drillAttempts.length,3);
+ assert.equal((await check(s,'correct raw answer')).status,200);assert.equal(calls,3,'same successful request reuses stored check');
+ const changed=structuredClone(s);changed.items[0].answer='modified after check';assert.equal((await request('/api/local/sessions',{...changed,index:1,advanceDrill:true})).status,400);
+ assert.equal((await request('/api/local/sessions',{...s,index:2,advanceDrill:true})).status,400);
+ const advanced=await request('/api/local/sessions',{...s,index:1,advanceDrill:true});assert.equal(advanced.status,200);assert.equal(advanced.body.index,1);assert.equal(advanced.body.items[0].drillAttempts.length,3);
+ const reopened=(await request('/api/local/data')).body.sessions[0];assert.equal(reopened.index,1);assert.equal(reopened.items[0].drillAttempts[0].answer,'first raw answer');
+});
+test('client cannot forge guided approval, strip flow, replace prior answers or race the saved draft',async()=>{
+ reset();modelVerdict='正确';const forged=guided();forged.items[0].answer='forged';forged.items[0].drillAttempts=[{answer:'forged',verdict:'正确',keyPoints:['forged']}];
+ assert.equal((await request('/api/local/sessions',{...forged,index:1,advanceDrill:true})).status,400);
+ let s=(await request('/api/local/sessions',forged)).body;assert.equal(s.items[0].drillAttempts,undefined);
+ assert.equal((await request('/api/local/sessions',{...s,drillFlow:undefined,index:1,advanceDrill:true})).status,400);
+ const races=await Promise.all(['one','two'].map(answer=>check(s,answer)));assert.deepEqual(races.map(r=>r.status).sort(),[200,400]);s=races.find(r=>r.status===200).body;
+ assert.equal(s.items[0].drillAttempts.length,1);s=(await request('/api/local/sessions',{...s,index:1,advanceDrill:true})).body;
+ const modified=structuredClone(s);modified.items[0].answer='overwrite original';assert.equal((await request('/api/local/sessions',modified)).status,400);
+});
+test('dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks',async()=>{
+ reset();modelVerdict='正确';let s=(await request('/api/local/sessions',guided())).body;
+ s=(await check(s,'不会')).body;assert.equal(s.items[0].drillAttempts[0].verdict,'错误');assert.equal(s.index,0);
+ modelFailure=true;assert.equal((await check(s,'retry answer')).status,502);modelFailure=false;
+ emptyPoints=true;assert.equal((await check(s,'retry answer')).status,502);emptyPoints=false;
+ const row=JSON.parse(sql.prepare('SELECT payload FROM cloud_sessions WHERE id=?').get(s.id).payload);assert.equal(row.items[0].drillAttempts.length,1);assert.equal(row.items[0].answer,'不会');
+ s=(await check(s,'retry answer')).body;assert.equal(s.items[0].drillAttempts.length,2);assert.equal(s.items[0].drillAttempts[0].answer,'不会');
+});
+test('guided completion aggregates checks without regrading, promotion, extra streak or substantive errors',async()=>{
+ reset();calls=0;modelVerdict='正确';let s=(await request('/api/local/sessions',guided())).body;
+ for(let index=0;index<2;index++){s=(await check(s,'correct '+index)).body;s=(await request('/api/local/sessions',{...s,index:index+1,advanceDrill:true,finish:index===1})).body;}
+ const r=await request('/api/local/sessions/grade',{id:s.id});assert.equal(r.status,200);assert.equal(calls,2);assert.equal(r.body.items.length,1);
+ const result=r.body.items[0];assert.equal(result.verdict,'正确');assert.equal(result.guidedPractice,true);assert.equal(result.drillCompleted,true);assert.equal(result.substantive,false);assert.equal(result.mastery,q.mastery);assert.equal(result.streak,q.streak);assert.equal(result.next,q.next);assert.equal(result.last,q.last);
+ const live=(await request('/api/local/data')).body.questions[0];assert.equal(live.mastery,q.mastery);assert.equal(live.next,q.next);assert.deepEqual(live.drillQuestions,q.drillQuestions);
+ assert.equal((await check(s,'overwrite finished')).status,400);
+});
+test('guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule',async()=>{
+ reset();modelVerdict='错误';let s=(await request('/api/local/sessions',guided())).body;s=(await check(s,'initial wrong')).body;
+ s.items[0].answer='not yet checked';s=(await request('/api/local/sessions',{...s,finish:true})).body;
+ const r=(await request('/api/local/sessions/grade',{id:s.id})).body.items[0];assert.equal(r.drillCompleted,false);assert.equal(r.next,q.next);assert.equal(r.substantive,false);assert.match(r.answer,/initial wrong/);assert.match(r.answer,/not yet checked/);assert.match(r.gaps,/小问 2/);
+});
+test('preview step feedback uses canonical prompt, writes nothing, cannot use admin check route',async()=>{
+ reset();modelVerdict='正确';modelInputs=[];const before=sql.prepare('SELECT count(*) n FROM cloud_sessions').get().n;
+ const payload=guided();payload.items[0].answer='preview own answer';payload.items[0].question='FORGED PROMPT';payload.items[0].state='answered';
+ const cookie='__Host-workbench='+await sessionToken(env.SESSION_SECRET,'preview');
+ const r=await request('/api/local/preview/drill-answer',payload,{headers:{Cookie:cookie}});assert.equal(r.status,200);assert.equal(r.body.verdict,'正确');assert.equal(r.body.answer,'preview own answer');assert.match(modelInputs[0].messages[1].content,/本次题干：解释 B？/);assert.ok(!modelInputs[0].messages[1].content.includes('FORGED PROMPT'));
+ assert.equal(sql.prepare('SELECT count(*) n FROM cloud_sessions').get().n,before);assert.equal(sql.prepare('SELECT count(*) n FROM cloud_reviews').get().n,0);
+ assert.equal((await request('/api/local/sessions/drill-answer',{}, {headers:{Cookie:cookie}})).status,403);
+ assert.equal((await request('/api/local/preview/drill-answer',payload)).status,404);
 });
