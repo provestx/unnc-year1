@@ -95,7 +95,7 @@ function exportSession(s:Session){
   return `# 回忆练习 · ${s.mode==='mastery'?'掌握检测 · ':''}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode?`模式：${s.mode==='mastery'?'掌握检测':'精细追问'}\n`:''}已回答：${done}；跳过：${s.items.filter(i=>i.state==='skipped').length}；未回答：${s.items.filter(i=>i.state==='pending').length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map(i=>`## ${i.id}\n\n题干：${i.question}\n\n状态：${i.state==='answered'?'已回答':i.state==='skipped'?'跳过':'未回答'}\n\n原始回答：\n\n${i.answer}\n`).join('\n')}`;
 }
 
-export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange,onHistory,initialSession,archivedSessionIds=[],onArchived,onProtectionChange,onCourseChange,onSyncStarted,cloudSync=null,syncNow=new Date().toISOString()}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void;onHistory?:(course?:string,status?:string)=>void;initialSession?:Session|null;archivedSessionIds?:string[];onArchived?:(id:string,archived:boolean)=>void;onProtectionChange?:(protectedInput:boolean)=>void;onCourseChange?:(course:string)=>void;onSyncStarted?:(sync:CloudSync)=>void;cloudSync?:CloudSync|null;syncNow?:string}) {
+export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange,onHistory,onBackToList,initialSession,archivedSessionIds=[],onArchived,onProtectionChange,onCourseChange,onSyncStarted,cloudSync=null,syncNow=new Date().toISOString()}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void;onHistory?:(course?:string,status?:string)=>void;onBackToList?:()=>boolean;initialSession?:Session|null;archivedSessionIds?:string[];onArchived?:(id:string,archived:boolean)=>void;onProtectionChange?:(protectedInput:boolean)=>void;onCourseChange?:(course:string)=>void;onSyncStarted?:(sync:CloudSync)=>void;cloudSync?:CloudSync|null;syncNow?:string}) {
  const [masterySession,setMasterySession]=useState<Session|null>(null);
  const [drillSession,setDrillSession]=useState<Session|null>(null);
  const [legacySession,setLegacySession]=useState<Session|null>(null);
@@ -409,7 +409,7 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
         </>
       )
     ) : finished ? (
-      <ReviewPanel session={session} cloud={cloud} preview={preview} archiving={archiveBusy} onArchive={cloud&&maySave?()=>{archiveIntent.current=practiceArchiveIntent(session.id!,crypto.randomUUID());setArchiveError('');setArchiveTarget(session);}:undefined} grading={grading} error={error} onGrade={()=>void grade(session)} onBack={()=>{setSession(null);setAnswer('');setError('')}} sync={cloudSync} now={syncNow} importing={importing} onImport={()=>void importNow(session)}/>
+      <ReviewPanel session={session} cloud={cloud} preview={preview} archiving={archiveBusy} onArchive={cloud&&maySave?()=>{archiveIntent.current=practiceArchiveIntent(session.id!,crypto.randomUUID());setArchiveError('');setArchiveTarget(session);}:undefined} grading={grading} error={error} onGrade={()=>void grade(session)} onBack={()=>{if(!preview&&onBackToList&&!onBackToList())return;setSession(null);setAnswer('');setError('')}} sync={cloudSync} now={syncNow} importing={importing} onImport={()=>void importNow(session)}/>
     ) : current ? (
       <>
         <div className="question-progress">
