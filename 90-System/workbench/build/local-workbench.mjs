@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {splitNumberedSubquestions,parseRevisionForQuestion,canonicalSession} from '../lib/recall.mjs';
 export {splitNumberedSubquestions,parseRevisionForQuestion} from '../lib/recall.mjs';
 import {DatabaseSync} from 'node:sqlite';
+import {historyApi} from '../lib/history.mjs';
 
 const APP = process.cwd();
 // 工作台位于学习目录的 90-System/workbench/；STUDY_ROOT 可覆盖。
@@ -12,6 +13,7 @@ const STATE = path.resolve(process.env.WORKBENCH_STATE || path.join(APP, '.sites
 fs.mkdirSync(STATE, { recursive: true });
 const db = new DatabaseSync(path.join(STATE, 'practice.sqlite'));
 db.exec(`CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);`);
+db.exec('CREATE INDEX IF NOT EXISTS sessions_history ON sessions(updated_at DESC,id DESC)');
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const optional = p => { try { return read(p); } catch { return ''; } };
 export const strip = s => typeof s === 'string' ? s.replace(/\*\*|`/g, '').trim() : '';
@@ -126,6 +128,10 @@ export default function localWorkbench() {
   if(req.headers.origin&&req.headers.origin!==expected)return send(res,403,{error:'来源不允许'});
   res.setHeader('X-Content-Type-Options','nosniff');
   try{const u=new URL(req.url,expected);
+   if(['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question'].includes(u.pathname)&&req.method==='GET'){
+    const query={all:async(sql,values)=>db.prepare(sql).all(...values),first:async(sql,values)=>db.prepare(sql).get(...values)||null};
+    const result=await historyApi(query,u);return send(res,result.notFound?404:200,result);
+   }
    if(u.pathname==='/api/local/data'&&req.method==='GET')return send(res,200,getData());
    if(u.pathname==='/api/local/notion-refresh'&&req.method==='POST'){await notionRefresh();return send(res,200,getData());}
    if(u.pathname==='/api/local/file'&&req.method==='GET'){const file=safeFile(u.searchParams.get('path'));const ext=path.extname(file);const type={'.md':'text/plain; charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'}[ext]||'application/octet-stream';res.setHeader('Content-Type',type);res.setHeader('Cache-Control','no-store');if(ext!=='.pdf')res.setHeader('Content-Security-Policy',"sandbox; default-src 'none'");return fs.createReadStream(file).pipe(res);}
