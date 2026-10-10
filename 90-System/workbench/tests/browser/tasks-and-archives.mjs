@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import path from 'node:path';
 import {testWorker} from './fixture.mjs';
+import {readCurrentVersion} from '../../build/version-plugin.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright'),worker=await testWorker();
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||'/usr/bin/chromium',args:['--no-sandbox']});
 const errors=[],results=[];const evidence=process.env.BROWSER_EVIDENCE_DIR;if(evidence)fs.mkdirSync(evidence,{recursive:true});
-async function context(role,width=1280){const ctx=await browser.newContext({viewport:{width,height:900}}),page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);await page.goto(worker.url);await page.getByLabel('用户名').fill(role);await page.getByLabel('密码').fill('synthetic-'+role+'-only');await page.getByRole('button',{name:'进入工作台'}).click();await page.waitForSelector('.page-heading');return {ctx,page};}
+async function context(role,width=1280){const ctx=await browser.newContext({viewport:{width,height:900}}),page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(10000);const login=await page.goto(worker.url);assert.equal(login.headers()['x-workbench-version'],readCurrentVersion());await page.getByLabel('用户名').fill(role);await page.getByLabel('密码').fill('synthetic-'+role+'-only');await page.getByRole('button',{name:'进入工作台'}).click();await page.waitForSelector('.page-heading');return {ctx,page};}
 async function nav(page,name){await page.getByRole('button',{name,exact:true}).first().click();}
 async function check(name,fn){await fn();results.push(name);console.log('PASS '+name);}
 async function noOverflow(page){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}

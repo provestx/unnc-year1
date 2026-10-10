@@ -90,3 +90,47 @@ Notion官方更新接口没有提供可用的原子If-Match条件写入。本实
 权限与上线步骤仍沿用上文：代码和mock验收已就绪，持续Notion授权、正式D1租约／迁移以及实际发布尚待父任务协调确认。此次没有真实数据写入或删除。能力探测调用1次只读D1查询，不调用Notion或模型。
 
 探测依据：[Cloudflare D1 SQL／PRAGMA](https://developers.cloudflare.com/d1/sql-api/sql-statements/)、[D1返回结果与success字段](https://developers.cloudflare.com/d1/worker-api/return-object/)。
+
+## 获准发布准备（2026-10-10）
+
+父任务记录用户于18:08北京时间回答“准”：允许既有网站持续读／创建／修改Notion作业库、读取关联课程信息，以及新增表迁移与新版发布；课程权限不能在凭据层面严格只读，代码限制只修改作业。此授权不替代安全凭据录入。
+
+- 远端main重新核对为885b3d5，最近发布Actions #43成功；GitHub连接能读取仓库与CI，沿用既有Actions Cloudflare Secret。当前开发环境Wrangler未登录、Cloudflare变量不存在，不尝试恢复暂停的浏览器登录或复制任何凭据。
+- 发布版本v0.3.15。新增发布前迁移执行器，只接受已评审0001 SQL的固定SHA-256；逐条DDL前断言共享租约，回读表与索引并验证原练习、批改、队列、缓存与归档记录数量不减少。部署前记录Time Travel恢复书签，不执行恢复或导出私人记录。
+- 既有建表文件的旧 `DROP TABLE routine_fires` 已移除；本次增量迁移只有新增表／索引。快照导入仍沿既有流程，新的队列、缓存和归档不会被seed覆盖。
+- CI取得租约后再次检查main提交，已改变则停止发布旧快照，由最新排队任务处理；每次部署／导入前续租、断言，结束只释放本轮owner。
+- Wrangler设置keep_vars，保留控制台变量及Secret。只检查Worker的NOTION_TOKEN名称是否存在，不读取值；不配置／复制Notion令牌，不扩大共享库范围，不新建正式验收任务。持续Notion连通与能力需在配置安全完成后，用既有admin会话实际回读核验。
+- 线上响应增加公开版本头，CI只读核实登录页版本与200状态、未登录私人历史接口401；不借签名会话或凭据做无人值守个人数据探测。
+- 本地71项单元／集成测试通过，迁移保护增加4项，包括既有不兼容回收站表只报告且保留、不擅自改结构。专项浏览器7类重跑通过，验证线上版本响应头取自CHANGELOG；类型检查、Cloudflare构建、脚本语法、workflow YAML与diff检查通过；lint 0错误／8项原有警告。
+
+若Worker尚无NOTION_TOKEN，父任务向用户提供安全接管：在Notion已有或专用integration设置读取／新增／更新内容，仅共享作业库和课程库；通过Cloudflare控制台现有Worker的Secret输入框配置NOTION_TOKEN，开启普通变量NOTION_TASK_SYNC_ENABLED=true，再用已有admin会话“读取并同步Notion”核对当前任务和relation。不得把令牌放聊天、Git、脚本参数或日志。未配置时功能明确待同步，不能报告Notion已连通。
+
+发布、迁移与线上回读的实际结果将在本节后追加。
+
+## 全站审计交接清单
+
+用户要求上线后审计全部网站内容。父任务安排独立审计；此次不借审计修改真实任务、回答、归档或正式统计，后续发现先列问题。
+
+| 页面／路由 | admin | preview | 主要数据流与审计重点 |
+|---|---|---|---|
+| `/auth/login`、`/auth/logout` | 签名会话、退出 | 独立预览会话 | 统一登录错误、限流、Cookie与公开版本头；不保存密码 |
+| `/?view=today` 今天 | 状态阅读、旧任务勾选入口 | 阅读、内存勾选 | Git发布快照＋D1状态；旧完成入口仍经task_checks／助手同步，不能误读为Notion已确认 |
+| `/?view=tasks` 任务中心 | 队列、详情、冲突选择、同步 | 任务状态只读 | D1操作队列→租约→Notion作业→回读；未配置时明确待同步；正文限定只读 |
+| `/?view=courses`、`course` 参数 | 课程资料／任务／反馈／弱项／练习聚合 | 获准资料与状态，私人反馈／历史隐藏 | Git资料、登记Notion课程ID、任务relation、最近100轮；CCRT无Notion页时不伪造关联 |
+| 课程文件、`file`／`pdfPage` 参数 | Markdown／PDF阅读 | 获准资料阅读 | 文件路径白名单映射私有ASSETS；URL恢复、搜索、页码保护；其他格式给原文件入口 |
+| `/?view=practice&mode=mastery` | 草稿、整轮云端批改、入账入口 | 内存作答／参考批改 | D1持久草稿→原模型评分→正式学习助手入账；防抖／离开保护和不可回退的已结束状态 |
+| `/?view=practice&mode=drill` | 即时小问反馈、补答及历史证据 | 本页即时参考 | 引导补练不提升独立掌握度／错误次数；答对才推进、原答与补答保留 |
+| `/?view=history`、历史筛选参数 | 分页、详情、同题时间线、回收站 | 不读取个人记录 | 新归档表只影响历史可见性，正式统计不回滚；能力契约1、未迁移／未知状态禁用 |
+| `/?view=sync` 同步与状态 | 原routine入口与确定性任务同步状态 | 只读状态 | 原学习入账／日历／录音routine保留；新任务同步零模型；停止／重试轮询边界 |
+
+接口清单（均经服务端会话校验，未登录私人API为401）：
+
+- 共享只读：GET `/api/local/data`、`/api/local/file`；preview的数据响应需剔除原答／报告／私人反馈。
+- admin历史只读：GET `/api/local/history`、`/meta`、`/session`、`/question`、`/capabilities`（后四项均以前述history前缀拼接）；POST `/api/local/history/archive`仅admin，归档与恢复版本保护。
+- admin任务：GET `/api/local/tasks/body`；POST `/api/local/tasks/operations`、`/retry`、`/sync`、旧`/check`；POST `/api/local/notion-refresh`；`tasks/`前缀的私人GET及全部写接口preview拒绝。
+- admin练习：POST `/api/local/sessions`、`/drill-answer`、`/grade`、`/import`（后三项以前述sessions前缀拼接）；POST `/api/local/questions/split`、`/api/local/sync`。
+- preview仅两项模型例外：POST `/api/local/preview/grade`、`/api/local/preview/drill-answer`，结果只回本页、不保存／入账；未知角色及所有其他写请求拒绝。
+- 静态资源：`/_next/static/*`、`/favicon.svg`、`/pdf.worker.min.mjs`、`/pdfjs-LICENSE.txt`；直接访问`/__private/*`拒绝。HTTP正式域名重定向HTTPS。
+- 后台：22:30北京时间全量任务对账，22:50／23:10租约竞争补跑；显式连接未开启时不调用Notion。既有routine及07:30／22:30助手流程保留，不能把整个学习服务称为零模型。
+
+审计依据：`app/page.tsx`／workbench-navigation、tasks-view、courses-view、workbench-views、history-view、sync-view；`cloud/handler.ts`／tasks.ts／archives.ts／worker.ts；`lib/tasks.mjs`／history.mjs／workbench-state.mjs`及本报告“实际边界”。重点比较前端文案与服务端事实，不把mock验收视为正式Notion连通或真实夜间验收。
