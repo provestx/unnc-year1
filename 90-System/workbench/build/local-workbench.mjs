@@ -151,9 +151,11 @@ export default function localWorkbench() {
      const input=await body(req),id=input.id||crypto.randomUUID();
      if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
      const old=db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
+     if(input.requestId&&!/^[a-f0-9-]{36}$/.test(input.requestId))throw new Error('保存请求无效');
+     if(old&&input.requestId&&JSON.parse(old.payload).requestId===input.requestId)return send(res,200,{...JSON.parse(old.payload),id,createdAt:old.created_at,updatedAt:old.updated_at,status:old.status});
      if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');
      if(old&&input.updatedAt!==old.updated_at)throw new Error('草稿已在其他页面更新，请重新打开');
-     const payload=validateSession(input,old?JSON.parse(old.payload):null);
+     const payload={...validateSession(input,old?JSON.parse(old.payload):null),...(input.requestId?{requestId:input.requestId}:{})};
      validateDrillProgress(input,payload,old?JSON.parse(old.payload):null);
      const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString();
      const status=input.finish?'awaiting-review':'draft';

@@ -11,6 +11,10 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    ".sites-runtime/**",
+    ".wrangler/**",
+    // Bundled PDF.js worker is third-party code with its own license.
+    "public/pdf.worker.min.mjs",
     "next-env.d.ts",
   ]),
   {

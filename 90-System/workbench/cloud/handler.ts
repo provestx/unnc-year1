@@ -90,9 +90,13 @@ async function saveSession(request:Request,env:CloudEnv){
  const id=input.id||crypto.randomUUID();
  if(!/^[a-f0-9-]{36}$/.test(id))throw new Error('练习 ID 无效');
  const old=await env.DB.prepare("SELECT * FROM cloud_sessions WHERE id=? AND owner IN ('admin','personal')").bind(id).first<{owner:string;created_at:string;updated_at:string;status:string;payload:string}>();
+ // A network retry may arrive after the original write succeeded. Only a UUID
+ // request token already stored in this admin session can replay that response.
+ if(input.requestId&&!/^[a-f0-9-]{36}$/.test(input.requestId))throw new Error('保存请求无效');
+ if(old&&input.requestId&&JSON.parse(old.payload).requestId===input.requestId)return json({...JSON.parse(old.payload),id,status:old.status,createdAt:old.created_at,updatedAt:old.updated_at});
  if(old?.status==='awaiting-review')throw new Error('已结束的练习保留原文，请开始新一轮');
  if(old&&input.updatedAt!==old.updated_at)throw new Error('草稿已在其他页面更新，请重新打开');
- const payload=canonicalSession(input,snap.questions,old?JSON.parse(old.payload):null);
+ const payload={...canonicalSession(input,snap.questions,old?JSON.parse(old.payload):null),...(input.requestId?{requestId:input.requestId}:{})};
  validateDrillProgress(input,payload,old?JSON.parse(old.payload):null);
  const time=new Date(Math.max(Date.now(),(Date.parse(old?.updated_at||'')||0)+1)).toISOString(),status=input.finish?'awaiting-review':'draft';
  const result=await env.DB.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status=\'draft\' AND cloud_sessions.updated_at=?').bind(id,old?.owner||'admin',old?.created_at||time,time,status,JSON.stringify(payload),old?.updated_at||'').run();
