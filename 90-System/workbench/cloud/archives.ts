@@ -1,3 +1,18 @@
+import type {ArchiveCapability} from '../lib/workbench-types';
+// A successful schema read proves readiness/migration status. Transport failures
+// remain unknown; they must never be presented as an incomplete migration.
+export async function archiveCapability(db:D1Database):Promise<ArchiveCapability>{
+ const checkedAt=new Date().toISOString();
+ try{
+  const result=await db.prepare('PRAGMA table_info(practice_archives)').all<{name:string;type:string;notnull:number;pk:number}>();
+  if(result.success!==true||!Array.isArray(result.results))return {version:1,state:'unknown',checkedAt};
+  const columns=result.results;
+  if(!columns.length)return {version:1,state:'migration-required',reason:'missing-table',checkedAt};
+  if(columns.some(c=>typeof c.name!=='string'||typeof c.type!=='string'||!Number.isInteger(c.pk)||!Number.isInteger(c.notnull)))return {version:1,state:'unknown',checkedAt};
+  const compatible=['session_id','archived_at','restored_at','version','op_id'].every(name=>{const c=columns.find(c=>c.name===name);return c?.type.toUpperCase()==='TEXT'&&(name==='session_id'?c.pk===1:name==='restored_at'||c.notnull===1);});
+  return compatible?{version:1,state:'ready',checkedAt}:{version:1,state:'migration-required',reason:'incompatible-schema',checkedAt};
+ }catch{return {version:1,state:'unknown',checkedAt};}
+}
 // History visibility only. Formal evidence/reviews and learning statistics stay intact.
 export async function archivePractice(db:D1Database,input:{id?:string;opId?:string;updatedAt?:string;archiveVersion?:string;archived?:boolean}){
  if(typeof input.id!=='string'||!/^[a-f0-9-]{36}$/.test(input.id)||typeof input.opId!=='string'||!/^[a-f0-9-]{36}$/.test(input.opId)||typeof input.archived!=='boolean')throw new Error('归档请求无效');

@@ -76,3 +76,17 @@ Notion官方更新接口没有提供可用的原子If-Match条件写入。本实
 - 最终64项单元／集成测试全部通过（原46 + 新18）；新增浏览器5类全部通过，原浏览器11类和practice-refresh5类均通过，页面运行错误0。
 - 375px／1280px合成验收截图保存在上述临时证据目录。只有合成数据，无真实记录删除或测试写入。
 - 结束前只读fetch确认origin/main仍为885b3d5，未覆盖并发正式状态。代码与本说明保存为隔离分支本地提交；未push、merge、部署、迁移或启用持续连接。
+
+## 发布前补完：回收站迁移能力提示
+
+在本地功能提交 `de64e44` 后，补齐未迁移数据库的界面禁用行为。保持分支 `codex/task-course-sync-trash`，不配置凭据、不执行正式迁移、不push／merge／部署。
+
+- 新增 admin 只读能力接口 `GET /api/local/history/capabilities`，契约版本为1。仅在D1明确返回成功且 `PRAGMA table_info(practice_archives)` 验证必需列、类型、主键及非空要求后返回ready；能力与Notion连接、任务表迁移状态独立。
+- 成功读取且表缺失或结构不兼容才返回migration-required；网络异常、查询失败、响应缺失或格式不完整返回unknown。结果不持久化，接口no-store，界面支持重新检查，不用一次网络失败推断升级缺失。
+- 能力检查期间、明确未升级、读取失败或未知契约版本时，回收站入口、归档、恢复及确认按钮全部禁用，并明确说明原因。普通历史及原答仍可读；已有归档详情也无法恢复写入。只有本轮已验证ready才启用。服务端写接口再次探测，不可用时在读取操作体／写入前拒绝。
+- 新增3项单元／集成测试，覆盖正确结构、缺表／部分结构、preview权限、失败或畸形探测及重新读取恢复；浏览器专项由5类增至7类，验证入口／归档／恢复禁用且零写请求、失败不误报升级、重试启用及未知版本拒绝。
+- 补完后的完整单元／集成测试67项通过；类型检查、Cloudflare构建通过；lint为0错误／8项原有警告。专项浏览器7类通过，原workbench 11类及practice-refresh 5类也重新运行通过，全部页面运行错误0，375px与1280px无横向溢出。补完界面合成截图：`/tmp/unnc-task-evidence/history-archive-unavailable.png`。
+
+权限与上线步骤仍沿用上文：代码和mock验收已就绪，持续Notion授权、正式D1租约／迁移以及实际发布尚待父任务协调确认。此次没有真实数据写入或删除。能力探测调用1次只读D1查询，不调用Notion或模型。
+
+探测依据：[Cloudflare D1 SQL／PRAGMA](https://developers.cloudflare.com/d1/sql-api/sql-statements/)、[D1返回结果与success字段](https://developers.cloudflare.com/d1/worker-api/return-object/)。

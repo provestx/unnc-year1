@@ -13,6 +13,7 @@ export type HistoryItem={id:string;course:string;week:string;question:string;kno
 export type HistoryRecord={id:string;createdAt:string;updatedAt:string;label:string;mode:'mastery'|'drill'|'legacy';status:string;items:HistoryItem[];questionCount:number;itemCount:number;totalQuestionCount:number;totalItemCount:number;courses:string[]};
 export type HistoryQuestion={id:string;course:string;week:string;originalQuestion:string;question:string;knowledgePoint:string;attempts:number;lastAt:string};
 export type HistoryPage={records?:HistoryRecord[];questions?:HistoryQuestion[];attempts?:Session[];total:number;nextCursor:string|null};
+export type ArchiveCapability={version:1;state:'ready'|'migration-required'|'unknown';reason?:'missing-table'|'incompatible-schema';checkedAt:string};
 export type HistoryMeta={courses:{course:string;count:number}[];weeks:{course:string;week:string}[];unreadable:number};
 export type CloudSync={firedAt:string;url:string|null;finishedAt:string|null};
 export type TaskSync={configured:boolean;schemaReady:boolean;pending:number;failed:number;cursor?:string;readAt?:string;lastReconciledAt?:string|null;lastError?:string;retryAt?:string};

@@ -5,7 +5,7 @@ import {guidedReviewItems} from '../lib/drill.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
 import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,type TaskEnv} from './tasks';
-import {archivePractice,isArchived,archiveGuard} from './archives';
+import {archivePractice,isArchived,archiveGuard,archiveCapability} from './archives';
 import {historyApi} from '../lib/history.mjs';
 export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
@@ -362,7 +362,8 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
       const db={all:async(sql:string,values:unknown[])=>(await env.DB.prepare(sql).bind(...values).all()).results,first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};
       const result=await historyApi(db,url,true);return json(result,'notFound' in result?404:200);
     }
-    if(url.pathname==='/api/local/history/archive'&&request.method==='POST')return json(await archivePractice(env.DB,await requestBody(request)));
+    if(url.pathname==='/api/local/history/capabilities'&&request.method==='GET')return json(await archiveCapability(env.DB));
+    if(url.pathname==='/api/local/history/archive'&&request.method==='POST'){const capability=await archiveCapability(env.DB);if(capability.state!=='ready')return json({error:capability.state==='migration-required'?'回收站尚未完成升级，暂不能归档或恢复':'暂时无法确认回收站可用状态，请重试',capability},capability.state==='migration-required'?409:503);return json(await archivePractice(env.DB,await requestBody(request)));}
     if(url.pathname==='/api/local/tasks/body'&&request.method==='GET')return json(await taskBody(env,url.searchParams.get('id')||''));
     if(url.pathname==='/api/local/tasks/operations'&&request.method==='POST'){const data=await cloudData(env,'admin') as Data;const operation=await queueTask(env,data,await requestBody(request));return json({operation},202);}
     if(url.pathname==='/api/local/tasks/retry'&&request.method==='POST'){await retryTask(env,await requestBody(request));return json({ok:true},202);}
