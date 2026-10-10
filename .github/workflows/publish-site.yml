@@ -77,6 +77,15 @@ jobs:
           npm run build
           node scripts/browser-regression.mjs
 
+      - name: 保存隔离浏览器失败日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-browser-worker-logs
+          path: /tmp/unnc-browser-failures/*-worker.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: 取得 D1 共享写入租约
         if: steps.token.outputs.ready == 'true'
         env:
