@@ -3,6 +3,7 @@ import {chinaDate,gradeItem,graderModel,unchanged,schedule,type GraderEnv} from 
 import {splitNumberedSubquestions,canonicalSession,effectiveSubquestions} from '../lib/recall.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
+import {historyApi} from '../lib/history.mjs';
 export type CloudEnv=GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole='admin'|'preview';
@@ -297,7 +298,12 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
   if(role==='preview'&&url.pathname==='/api/local/preview/grade'&&request.method==='POST'){try{return await previewGrade(request,env);}catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},400);}}
   // 共同权限守卫：非 admin 的任何写入、批改、入账、拆题、同步请求在读取请求体之前拒绝；以后新增的写接口同样经过这里（退出登录已在上方处理）。
   if(role!=='admin'&&request.method!=='GET'&&request.method!=='HEAD')return json({error:'预览模式：此操作只在当前页面体验，不会提交云端'},403);
+  if(url.pathname.startsWith('/api/local/history')&&role!=='admin')return json({error:'预览模式不读取个人练习记录'},403);
   try{
+    if(['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question'].includes(url.pathname)&&request.method==='GET'){
+      const db={all:async(sql:string,values:unknown[])=>(await env.DB.prepare(sql).bind(...values).all()).results,first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};
+      const result=await historyApi(db,url,true);return json(result,'notFound' in result?404:200);
+    }
     if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env,role));
     if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);
     if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);

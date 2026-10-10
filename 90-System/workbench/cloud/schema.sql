@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS workbench_snapshot (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_sessions (id TEXT PRIMARY KEY, owner TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS cloud_sessions_owner ON cloud_sessions(owner, updated_at);
+CREATE INDEX IF NOT EXISTS cloud_sessions_history ON cloud_sessions(owner, updated_at DESC, id DESC);
 CREATE TABLE IF NOT EXISTS login_attempts (id TEXT PRIMARY KEY, window_start INTEGER NOT NULL, attempts INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cloud_reviews (session_id TEXT PRIMARY KEY, status TEXT NOT NULL, started_at TEXT, graded_at TEXT, imported_at TEXT, model TEXT, result TEXT, error TEXT);
 DROP TABLE IF EXISTS routine_fires;

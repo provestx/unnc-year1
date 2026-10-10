@@ -1,5 +1,5 @@
 "use client";
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {BookOpen,FileText,ExternalLink,Brain,Save,Download,CheckCircle2,RefreshCw,Link2,FolderOpen,NotebookPen,Target,ArrowLeft} from 'lucide-react';
@@ -13,12 +13,12 @@ import {PdfReader} from './pdf-reader';
 const formatTime=(s:string|null|undefined)=>s?new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未读取';
 function fileUrl(p:string){return '/api/local/file?path='+encodeURIComponent(p)}
 function download(name:string,text:string,type='text/markdown;charset=utf-8'){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);}
-export function CoursesView({data}:{data:Data}) {
+export function CoursesView({data,onHistory}:{data:Data;onHistory?:(course:string)=>void}) {
  const [selected,setSelected]=useState<Course|null>(null),[week,setWeek]=useState('all'),[preview,setPreview]=useState<StudyFile|null>(null),[text,setText]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('');
  async function open(f:StudyFile){setPreview(f);setText('');setError('');if(f.name.endsWith('.md')){setLoading(true);try{const r=await fetch(fileUrl(f.path));if(!r.ok)throw new Error('资料读取失败');setText(await r.text());}catch(e){setError(e instanceof Error?e.message:'资料读取失败');}finally{setLoading(false);}}}
  const weeks=selected?[...new Set(selected.files.map(f=>f.week))].sort():[];
  const filtered=selected?.files.filter(f=>week==='all'||f.week===week)||[];
- return <><div className="course-layout"><div className="course-grid">{data.courses.map(c=><button key={c.id} onClick={()=>{setSelected(c);setWeek('all')}} className={'course-card'+(selected?.id===c.id?' selected':'')}><div className="course-card-head"><span>{c.id}</span><BookOpen size={20}/></div><h2>{c.name}</h2><p>{c.code==='未知'?'课程已登记':c.code}</p><div className="course-counts"><span>{c.files.length} 份资料</span><span>{c.due?`${c.due} 题待复习`:c.questions?'本轮无到期题':'尚未出回忆题'}</span></div><div className="mastery-track" aria-label={`${c.id} 题目状态`}>{Object.entries(c.mastery).filter(([,n])=>n>0).map(([m,n])=><span key={m} className={'mastery-'+m} style={{width:`${n/c.questions*100}%`}} title={`${m} ${n}题`}/>)}</div></button>)}</div><div className="mastery-legend">{['未作答','未掌握','模糊','掌握'].map(m=><span key={m}><i className={'mastery-'+m}/>{m}</span>)}</div></div>{selected?<section className="files-panel"><div className="section-heading"><div><div className="eyebrow">{selected.id}</div><h2>{selected.name}</h2></div>{selected.notion&&<a className="notion-link" href={selected.notion} target="_blank" rel="noreferrer">Notion 课程页<ExternalLink size={15}/></a>}</div><div className="files-toolbar"><span>{filtered.length} 份资料</span><Select value={week} onValueChange={setWeek}><SelectTrigger aria-label="按教学周查看"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">全部教学周</SelectItem>{weeks.map(w=><SelectItem value={w} key={w}>{w==='长期资料'?w:w.replace('Week','官方 Week ')}</SelectItem>)}</SelectContent></Select></div>{filtered.length?<div className="file-list">{filtered.map(f=><button className="file-row" key={f.path} onClick={()=>open(f)}><FileText size={19}/><div><strong>{f.name}</strong><span>{f.week} · {f.size<1024?`${f.size} B`:`${Math.round(f.size/1024)} KB`}</span></div><span className="file-action">阅读</span></button>)}</div>:<div className="empty-state"><FolderOpen/><h3>课程已登记，等待资料</h3><p>收到课程资料后，这里会显示对应文件。</p></div>}</section>:<div className="empty-state"><BookOpen/><h3>选择一门课程，打开资料</h3><p>{data.storageMode==='cloud'?'课程资料来自本次上传的个人资料库。':'课件、整理笔记和原始转录都保留在原来的学习目录。'}</p></div>}<Dialog open={!!preview} onOpenChange={o=>{if(!o)setPreview(null)}}><DialogContent className="reader-dialog"><DialogHeader><DialogTitle>{preview?.name}</DialogTitle><DialogDescription>{preview?.week} · 原始资料按原文件展示</DialogDescription></DialogHeader>{loading?<p>正在读取…</p>:error?<p role="alert">{error}</p>:preview?.name.endsWith('.md')?<div className="markdown-reader"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{a:({href,children})=>{let url=href||'';if(url&&!/^https?:/.test(url)&&!url.startsWith('#')){const parts=(preview.path.split('/').slice(0,-1).join('/')+'/'+url).split('/');const resolved:string[]=[];for(const p of parts){if(p==='..')resolved.pop();else if(p!=='.')resolved.push(p);}url=fileUrl(resolved.join('/'));}return <a href={url} target="_blank" rel="noreferrer">{children}</a>}}}>{text}</ReactMarkdown></div>:preview?.name.endsWith('.pdf')?<PdfReader url={fileUrl(preview.path)} name={preview.name}/>:preview&&/\.(png|jpe?g)$/i.test(preview.name)?<img className="image-reader" src={fileUrl(preview.path)} alt={preview.name}/>:<p>此格式可以下载后用对应应用打开。</p>}{preview&&<a className="reader-open" href={fileUrl(preview.path)} target="_blank" rel="noreferrer">在新标签页打开原文件<ExternalLink size={15}/></a>}</DialogContent></Dialog></>;
+ return <><div className="course-layout"><div className="course-grid">{data.courses.map(c=><button key={c.id} onClick={()=>{setSelected(c);setWeek('all')}} className={'course-card'+(selected?.id===c.id?' selected':'')}><div className="course-card-head"><span>{c.id}</span><BookOpen size={20}/></div><h2>{c.name}</h2><p>{c.code==='未知'?'课程已登记':c.code}</p><div className="course-counts"><span>{c.files.length} 份资料</span><span>{c.due?`${c.due} 题待复习`:c.questions?'本轮无到期题':'尚未出回忆题'}</span></div><div className="mastery-track" aria-label={`${c.id} 题目状态`}>{Object.entries(c.mastery).filter(([,n])=>n>0).map(([m,n])=><span key={m} className={'mastery-'+m} style={{width:`${n/c.questions*100}%`}} title={`${m} ${n}题`}/>)}</div></button>)}</div><div className="mastery-legend">{['未作答','未掌握','模糊','掌握'].map(m=><span key={m}><i className={'mastery-'+m}/>{m}</span>)}</div></div>{selected?<section className="files-panel"><div className="section-heading"><div><div className="eyebrow">{selected.id}</div><h2>{selected.name}</h2></div><div className="course-history-actions">{onHistory&&<Button variant="outline" size="sm" onClick={()=>onHistory(selected.id)}>练习记录<ArrowLeft size={14} className="rotate-180"/></Button>}{selected.notion&&<a className="notion-link" href={selected.notion} target="_blank" rel="noreferrer">Notion 课程页<ExternalLink size={15}/></a>}</div></div><div className="files-toolbar"><span>{filtered.length} 份资料</span><Select value={week} onValueChange={setWeek}><SelectTrigger aria-label="按教学周查看"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">全部教学周</SelectItem>{weeks.map(w=><SelectItem value={w} key={w}>{w==='长期资料'?w:w.replace('Week','官方 Week ')}</SelectItem>)}</SelectContent></Select></div>{filtered.length?<div className="file-list">{filtered.map(f=><button className="file-row" key={f.path} onClick={()=>open(f)}><FileText size={19}/><div><strong>{f.name}</strong><span>{f.week} · {f.size<1024?`${f.size} B`:`${Math.round(f.size/1024)} KB`}</span></div><span className="file-action">阅读</span></button>)}</div>:<div className="empty-state"><FolderOpen/><h3>课程已登记，等待资料</h3><p>收到课程资料后，这里会显示对应文件。</p></div>}</section>:<div className="empty-state"><BookOpen/><h3>选择一门课程，打开资料</h3><p>{data.storageMode==='cloud'?'课程资料来自本次上传的个人资料库。':'课件、整理笔记和原始转录都保留在原来的学习目录。'}</p></div>}<Dialog open={!!preview} onOpenChange={o=>{if(!o)setPreview(null)}}><DialogContent className="reader-dialog"><DialogHeader><DialogTitle>{preview?.name}</DialogTitle><DialogDescription>{preview?.week} · 原始资料按原文件展示</DialogDescription></DialogHeader>{loading?<p>正在读取…</p>:error?<p role="alert">{error}</p>:preview?.name.endsWith('.md')?<div className="markdown-reader"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{a:({href,children})=>{let url=href||'';if(url&&!/^https?:/.test(url)&&!url.startsWith('#')){const parts=(preview.path.split('/').slice(0,-1).join('/')+'/'+url).split('/');const resolved:string[]=[];for(const p of parts){if(p==='..')resolved.pop();else if(p!=='.')resolved.push(p);}url=fileUrl(resolved.join('/'));}return <a href={url} target="_blank" rel="noreferrer">{children}</a>}}}>{text}</ReactMarkdown></div>:preview?.name.endsWith('.pdf')?<PdfReader url={fileUrl(preview.path)} name={preview.name}/>:preview&&/\.(png|jpe?g)$/i.test(preview.name)?<img className="image-reader" src={fileUrl(preview.path)} alt={preview.name}/>:<p>此格式可以下载后用对应应用打开。</p>}{preview&&<a className="reader-open" href={fileUrl(preview.path)} target="_blank" rel="noreferrer">在新标签页打开原文件<ExternalLink size={15}/></a>}</DialogContent></Dialog></>;
 }
 function sessionState(r:Review|null|undefined){return r?.status==='graded'?(r.importedAt?'已批改 · 已写入记录':'已批改 · 待写入记录'):r?.status==='grading'?'批改中':r?.status==='failed'?'批改失败':'待批改';}
 export function syncRunning(s:CloudSync|null|undefined,now:string){return !!s?.firedAt&&!(s.finishedAt&&s.finishedAt>=s.firedAt)&&Date.parse(now)-Date.parse(s.firedAt)<1200000;}
@@ -88,7 +88,7 @@ function exportSession(s:Session){
   return `# 回忆练习 · ${s.mode==='mastery'?'掌握检测 · ':''}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode?`模式：${s.mode==='mastery'?'掌握检测':'精细追问'}\n`:''}已回答：${done}；跳过：${s.items.filter(i=>i.state==='skipped').length}；未回答：${s.items.filter(i=>i.state==='pending').length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map(i=>`## ${i.id}\n\n题干：${i.question}\n\n状态：${i.state==='answered'?'已回答':i.state==='skipped'?'跳过':'未回答'}\n\n原始回答：\n\n${i.answer}\n`).join('\n')}`;
 }
 
-export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void}) {
+export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange,onHistory,initialSession}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void;onHistory?:(course?:string,status?:string)=>void;initialSession?:Session|null}) {
  const [masteryCourse,setMasteryCourse]=useState(initialCourse);
  const [drillCourse,setDrillCourse]=useState(initialCourse);
  const [masterySession,setMasterySession]=useState<Session|null>(null);
@@ -187,7 +187,10 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
   }
  }
 
+ // A selected history record is loaded once; ordinary navigation keeps unsaved inputs.
+ useEffect(()=>{if(initialSession)resume(initialSession);},[initialSession]);
  function resume(s:Session){
+  if(session&&session.id!==s.id&&answer!==(session.items[session.index]?.answer||'')&&!window.confirm('当前练习有未保存的回答。切换到另一轮练习会丢弃这些改动，是否继续？'))return;
   if(!s.mode){
     setLegacySession(s);
     setLegacyAnswer(s.items[s.index]?.answer||'');
@@ -316,8 +319,8 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
     ) : null}
   </section>
   <aside className="practice-aside">
-    <h3>已保存的练习</h3>
-    {visibleSessions.length?visibleSessions.map(s=><button className="saved-session" key={s.id} disabled={grading} onClick={()=>resume(s)}>
+    <div className="practice-history-heading"><h3>未完成练习</h3>{!preview&&onHistory&&<button className="history-text-button" onClick={()=>onHistory('','draft')}>查看全部</button>}</div>
+    {visibleSessions.filter(s=>s.status==='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={grading} onClick={()=>resume(s)}>
       <div className="session-title-line">
         <span className={'session-mode-tag '+(s.mode==='drill'?'session-mode-drill':s.mode==='mastery'?'session-mode-mastery':'session-mode-legacy')}>
           {s.mode==='drill'?'精细追问':s.mode==='mastery'?'掌握检测':'旧版练习'}
@@ -326,7 +329,21 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
       </div>
       <span>{s.status==='awaiting-review'?(preview?(s.review?.status==='graded'?'已批改 · 仅本页预览':'已结束 · 仅本页预览'):sessionState(s.review)):`草稿 · 已答 ${s.items.filter(i=>i.state==='answered').length}/${s.items.length}`}</span>
       <small>{formatTime(s.updatedAt)}</small>
-    </button>):<p className="muted">{preview?'预览模式不保存历史练习：本页练习只在当前页面显示，刷新或退出即清空。':'完成一轮或保存草稿后，会显示在这里。'}</p>}
+    </button>)}
+    {!visibleSessions.some(s=>s.status==='draft')&&<p className="muted">暂无未完成练习。</p>}
+    <div className="practice-history-heading"><h3>最近 3 轮</h3></div>
+    {visibleSessions.filter(s=>s.status!=='draft').slice(0,3).map(s=><button className="saved-session" key={s.id} disabled={grading} onClick={()=>resume(s)}>
+      <div className="session-title-line">
+        <span className={'session-mode-tag '+(s.mode==='drill'?'session-mode-drill':s.mode==='mastery'?'session-mode-mastery':'session-mode-legacy')}>
+          {s.mode==='drill'?'精细追问':s.mode==='mastery'?'掌握检测':'旧版练习'}
+        </span>
+        <strong>{s.label}</strong>
+      </div>
+      <span>{s.status==='awaiting-review'?(preview?(s.review?.status==='graded'?'已批改 · 仅本页预览':'已结束 · 仅本页预览'):sessionState(s.review)):`草稿 · 已答 ${s.items.filter(i=>i.state==='answered').length}/${s.items.length}`}</span>
+      <small>{formatTime(s.updatedAt)}</small>
+    </button>)}
+    {!visibleSessions.some(s=>s.status!=='draft')&&<p className="muted">{preview?'本页练习在刷新或退出后清空。':'完成一轮练习后，可在这里查看。'}</p>}
+    {!preview&&onHistory&&<Button variant="outline" className="history-all-button" onClick={()=>onHistory()}>查看全部练习记录<ArrowLeft size={14} className="rotate-180"/></Button>}
     <div className="practice-rule">
       <h3>{preview?'预览模式':'保留真实学习记录'}</h3>
       <p>{preview?'可以完整体验一题一答、跳过、不会、保存草稿、结束本轮和模型批改；回答只在请求批改时发给模型，结果只显示在本页，不保存，也不改变正式记录。':cloud?'结束本轮后由云端按批改规则逐题判定，掌握度和下次复习日期立即在网站生效；学习助手随后把原文和结果写入正式记录、错题和 Notion。':'练习草稿单独保存。批改确认后，学习助手再更新正式作答、错题和 Notion 摘要。'}</p>
