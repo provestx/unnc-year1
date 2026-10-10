@@ -1524,3 +1524,9 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 实际 Chromium 浏览器验证通过：137 轮翻到最后一页、跨课程范围、搜索范围、周次／模式／草稿筛选、单题回看、最近 3 轮与草稿、Escape、390px 横向溢出、页面 JS 错误；另检查手机筛选展开、北京时间日期范围和起止倒置。截图在应用 `outputs/practice-history-preview/`（Git 忽略）。
 
 正式实现交接要求见 `gemini-handoff-practice-history-2026-10-10.md`；源码包随附 AGENTS、自检清单、原型、精确基线和 SHA-256 清单。待用户先看布局，正式开发／接入／发布仍按项目分工及预览确认规则。
+
+### S-034 上线授权与实现前检查（2026-10-10 12:51）
+
+【用户告知】用户要求“上线”，已授权本功能发布，不重复索要上线许可。现有交付仅独立示例原型，正式 app／cloud／build 相对 main 没有该功能改动，不能把示例分页视为真实历史接入。按 AGENTS 工具与资料分工第 8 条，大改动交 Gemini；已用异步问题询问用户本次是否改由 Codex 直接实现、验证并发布，或继续 Gemini 分工，回答前保留此边界。
+
+现有正式代码准备检查：`npm exec tsc -- --noEmit`、`npm run test:recall`（14项）、`npm run test:preview`（9项）和 `CLOUDFLARE_DEPLOY=1 npm run build` 全部成功；这些是基线验证，新记录功能未实现。Git main 当前为 e13e8b0；发布经既有 GitHub Actions。Git 推送可用；gh CLI auth status 报 inherited GH_TOKEN invalid，不能把 gh CLI 当已就绪的发布查询通道，后续优先使用可用 GitHub 连接器或诊断实际调用。
