@@ -234,6 +234,12 @@ export default function Workbench() {
     accountSession?.account.role === "user";
   const account = data?.account || accountSession?.account;
   const requiresLogin = data?.storageMode === "cloud" || !!account;
+  const canManagePasswords =
+    accountSession?.account.role === "admin" &&
+    accountSession.account.username.toLowerCase() !== "provest" &&
+    !sessionValidationPending &&
+    !sessionUnconfirmed &&
+    !loggingOut;
   const [openedSession, setOpenedSession] = useState<Session | null>(null),
     [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
@@ -969,6 +975,15 @@ export default function Workbench() {
             </div>
           </SidebarContent>
           <SidebarFooter>
+            {canManagePasswords && (
+              <Button
+                className="account-logout min-h-11"
+                variant="ghost"
+                asChild
+              >
+                <a href="/auth/accounts">密码重置</a>
+              </Button>
+            )}
             {requiresLogin && (
               <Button
                 className="account-logout"

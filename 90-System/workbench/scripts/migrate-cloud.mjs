@@ -416,8 +416,13 @@ export async function migrateAccountSchema({
   const after = await checkedQuery(catalogSql);
   await validate(after, true, true);
   const newCounts = await counts();
-  if (protectedTables.some((name) => newCounts[name] < oldCounts[name]))
-    throw new Error("原有记录数量减少，停止部署并核对");
+  const decreasedTables = protectedTables.filter(
+    (name) => newCounts[name] < oldCounts[name],
+  );
+  if (decreasedTables.length)
+    throw new Error(
+      "原有记录数量减少：" + decreasedTables.join("、") + "，停止部署并核对",
+    );
   return {
     migrations: accountMigrations.map(({ id, sha256 }) => ({ id, sha256 })),
     createdTables: [...definitions]

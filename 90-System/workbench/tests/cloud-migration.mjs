@@ -845,7 +845,7 @@ test("missing readback metadata and reduced original row counts both stop accoun
           ? /不兼容/
           : fault === "catalog"
             ? /缺少/
-            : /数量减少/,
+            : /数量减少：workbench_snapshot，停止部署并核对/,
       );
       assert.equal(
         db.prepare("SELECT count(*) n FROM workbench_snapshot").get().n,

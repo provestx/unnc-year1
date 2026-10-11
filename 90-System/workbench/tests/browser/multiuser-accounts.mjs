@@ -1576,6 +1576,58 @@ try {
   const legacy = await context(1280, 900),
     l = legacy.page;
   await check(
+    "密码重置入口仅确认 admin 可见，普通与 preview 不显示，375px 侧栏可达",
+    async () => {
+      for (const username of ["alice_demo", "preview", "admin"]) {
+        const entryContext = await context(1280, 900),
+          p = entryContext.page;
+        await login(p, username);
+        const session = await entryContext.ctx.request.get(url + "/auth/me");
+        assert.equal(session.status(), 200);
+        assert.equal((await session.json()).account.username, username);
+        await p.waitForFunction(
+          () =>
+            !document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            ),
+        );
+        const entry = p.getByRole("link", { name: "密码重置", exact: true });
+        if (username === "admin") {
+          await entry.waitFor({ state: "visible" });
+          assert.equal(await entry.getAttribute("href"), "/auth/accounts");
+          await entry.click();
+          await p
+            .getByRole("heading", { name: "账号密码重置", exact: true })
+            .waitFor();
+        } else assert.equal(await entry.count(), 0);
+        await entryContext.ctx.close();
+      }
+      const entryMobile = await context(375, 812),
+        m = entryMobile.page;
+      await login(m, "admin");
+      await m
+        .getByRole("button", { name: "Toggle Sidebar", exact: true })
+        .click();
+      const mobileEntry = m
+        .locator('[data-mobile="true"]')
+        .getByRole("link", { name: "密码重置", exact: true });
+      await mobileEntry.waitFor({ state: "visible" });
+      assert.equal(await mobileEntry.getAttribute("href"), "/auth/accounts");
+      await mobileEntry.click({ trial: true });
+      await noOverflow(m);
+      await m.screenshot({
+        path: path.join(evidence, "admin-password-reset-mobile-sidebar.png"),
+        fullPage: false,
+      });
+      screenshots.push("admin-password-reset-mobile-sidebar.png");
+      await mobileEntry.click();
+      await m
+        .getByRole("heading", { name: "账号密码重置", exact: true })
+        .waitFor();
+      await entryMobile.ctx.close();
+    },
+  );
+  await check(
     "旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容",
     async () => {
       await login(l, "admin");

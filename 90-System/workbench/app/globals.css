@@ -598,7 +598,7 @@ h1 {
 }
 @media (max-width: 980px) {
   .today-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .today-grid > aside {
     display: grid;
