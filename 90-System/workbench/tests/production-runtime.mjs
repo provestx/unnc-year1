@@ -206,7 +206,8 @@ function releaseVerifier(
     "console",
     source.slice(start, end) + ";return verifyPublicRelease;",
   );
-  const calls = [];
+  const calls = [],
+    logs = [];
   const headers = {
     "X-Workbench-Version": "v0.5.3",
     "X-Workbench-Commit": syntheticCommit,
@@ -254,7 +255,8 @@ function releaseVerifier(
       if (url.pathname === "/auth/login")
         return new Response("synthetic login", { headers });
       if (url.pathname === "/auth/register")
-        return new Response(
+        return reply(
+          route,
           '<input name="registrationPassword" required minlength="8">',
           {
             headers: {
@@ -312,10 +314,69 @@ function releaseVerifier(
       return new Response("synthetic unauthorized", { status: 401 });
     },
     (callback) => callback(),
-    { log() {} },
+    {
+      log(message) {
+        logs.push(message);
+      },
+    },
   );
-  return { verify, calls };
+  return { verify, calls, logs };
 }
+
+test("publishing preserves every registration assertion and logs only status and boolean checks", async () => {
+  const validForm =
+    '<input name="registrationPassword" required minlength="8">';
+  const sensitiveMarker = "synthetic-private-do-not-log";
+  const checks = [
+    ["status200", { status: 503 }],
+    ["exactBuild", { headers: { "X-Workbench-Commit": "cd".repeat(20) } }],
+    [
+      "registrationPasswordRequired",
+      { body: '<input name="registrationPassword" minlength="8">' },
+    ],
+    [
+      "passwordMinLength8",
+      { body: '<input name="registrationPassword" required>' },
+    ],
+    ["productionForm", { body: validForm + "未发布的隔离预览" }],
+  ];
+  for (const [failedCheck, patch] of checks) {
+    const release = releaseVerifier(
+      {},
+      {},
+      {
+        "/auth/register": {
+          ...patch,
+          body: (patch.body ?? validForm) + `<div>${sensitiveMarker}</div>`,
+          headers: { ...patch.headers, "Set-Cookie": sensitiveMarker },
+        },
+      },
+    );
+    await assert.rejects(release.verify(), /线上内测注册表单验证失败/);
+    assert.deepEqual(release.calls, [
+      "/api/public/app-version",
+      "/auth/login",
+      "/auth/register",
+    ]);
+    assert.equal(release.logs.length, 1);
+    assert.ok(release.logs[0].startsWith("线上注册表单只读诊断："));
+    const diagnostic = JSON.parse(
+      release.logs[0].slice("线上注册表单只读诊断：".length),
+    );
+    assert.deepEqual(Object.keys(diagnostic), ["status", "checks"]);
+    assert.equal(diagnostic.status, patch.status ?? 200);
+    assert.deepEqual(
+      diagnostic.checks,
+      Object.fromEntries(checks.map(([name]) => [name, name !== failedCheck])),
+    );
+    assert.ok(
+      Object.values(diagnostic.checks).every(
+        (value) => typeof value === "boolean",
+      ),
+    );
+    assert.ok(!release.logs[0].includes(sensitiveMarker));
+  }
+});
 
 test("publishing accepts only matching version and full SHA in public metadata and response headers", async () => {
   const exact = releaseVerifier();

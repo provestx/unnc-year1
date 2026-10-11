@@ -273,13 +273,22 @@ async function verifyPublicRelease() {
           },
         ),
         html = await registration.text();
-      if (
-        registration.status !== 200 ||
-        !exactBuild(registration) ||
-        !/name="registrationPassword"[^>]*required/.test(html) ||
-        !html.includes('minlength="8"') ||
-        html.includes('未发布的隔离预览')
-      )
+      const registrationChecks = {
+        status200: registration.status === 200,
+        exactBuild: exactBuild(registration),
+        registrationPasswordRequired:
+          /name="registrationPassword"[^>]*required/.test(html),
+        passwordMinLength8: html.includes('minlength="8"'),
+        productionForm: !html.includes('未发布的隔离预览'),
+      };
+      console.log(
+        '线上注册表单只读诊断：' +
+          JSON.stringify({
+            status: registration.status,
+            checks: registrationChecks,
+          }),
+      );
+      if (Object.values(registrationChecks).some((passed) => !passed))
         throw new Error('线上内测注册表单验证失败');
       const formCookie = registration.headers.get('Set-Cookie') || '';
       if (
