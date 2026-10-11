@@ -3263,3 +3263,65 @@ test("legacy 32 MB scrypt hashes still log in and are upgraded once to the curre
   assert.equal(second.status, 303, second.text);
   assert.equal(stored(), upgraded);
 });
+
+test("others' wrong admin passwords cannot lock out the correct admin password, while wrong guesses stay capped", async () => {
+  for (let n = 0; n < 8; n++) {
+    const r = await submit("/auth/login", {
+      username: "admin",
+      password: "Synthetic wrong password!",
+      ip: "203.0.113." + (10 + n),
+    });
+    assert.equal(r.status, 401, r.text);
+  }
+  const guess = await submit("/auth/login", {
+    username: "admin",
+    password: "Synthetic wrong password!",
+    ip: "203.0.113.99",
+  });
+  assert.equal(guess.status, 429, "admin guesses keep the strict 8 overall");
+  const real = await submit("/auth/login", {
+    username: "admin",
+    password: ADMIN_PASSWORD,
+    ip: "198.51.100.77",
+  });
+  assert.equal(real.status, 303, real.text);
+});
+
+test("ordinary accounts: one IP gets 8 guesses, other IPs can still log in, and 50 overall failures cap guessing", async () => {
+  await register("lockout_target");
+  for (let n = 0; n < 8; n++) {
+    const r = await submit("/auth/login", {
+      username: "lockout_target",
+      password: "Synthetic wrong password!",
+      ip: "203.0.113.50",
+    });
+    assert.equal(r.status, 401, r.text);
+  }
+  const sameIp = await submit("/auth/login", {
+    username: "lockout_target",
+    ip: "203.0.113.50",
+  });
+  assert.equal(sameIp.status, 429, "the guessing IP is limited");
+  const owner = await submit("/auth/login", {
+    username: "lockout_target",
+    ip: "198.51.100.60",
+  });
+  assert.equal(owner.status, 303, "the owner on another IP is not locked out");
+  // Budgets count attempts (reserved before the KDF), so the owner's
+  // successful login above is the 9th of 50.
+  let attempts = 9;
+  for (let n = 0; attempts < 50; n++) {
+    const r = await submit("/auth/login", {
+      username: "lockout_target",
+      password: "Synthetic wrong password!",
+      ip: "203.0.113." + (100 + Math.floor(n / 8)),
+    });
+    assert.equal(r.status, 401, r.text);
+    attempts++;
+  }
+  const capped = await submit("/auth/login", {
+    username: "lockout_target",
+    ip: "198.51.100.61",
+  });
+  assert.equal(capped.status, 429, "50 failures per username cap guessing");
+});
