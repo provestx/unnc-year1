@@ -672,6 +672,128 @@ try {
     },
   );
   await check(
+    "历史标签连续 Back/Forward 与认证遮盖恢复同步选中标签焦点，搜索框的输入与焦点不被抢走",
+    async () => {
+      await b.goto(url + "/history");
+      await records(b, 2);
+      const rounds = b.getByRole("tab", { name: "按练习回看", exact: true }),
+        search = b.getByPlaceholder("搜索题号、题干、知识点");
+      await search.fill("BOB");
+      await rounds.focus();
+      await b.keyboard.press("ArrowRight");
+      const assertTab = async (expected, expectedFocus) => {
+        await b.waitForFunction(
+          (tab) =>
+            document
+              .getElementById("history-tab-" + tab)
+              ?.getAttribute("aria-selected") === "true",
+          expected,
+        );
+        const selected = b.locator("#history-tab-" + expected);
+        assert.equal(await selected.getAttribute("tabindex"), "0");
+        const focus = await b.evaluate(() => ({
+          id: document.activeElement?.id,
+          search: document.activeElement?.matches(".history-search input"),
+        }));
+        if (expectedFocus === "search")
+          assert.equal(
+            focus.search,
+            true,
+            "History navigation stole search focus",
+          );
+        else
+          assert.equal(
+            focus.id,
+            "history-tab-" + expected,
+            "History navigation left focus on the previously selected tab",
+          );
+        assert.equal(await search.inputValue(), "BOB");
+      };
+      const backWhileValidating = async () => {
+        let release;
+        const gate = new Promise((resolve) => {
+          release = resolve;
+        });
+        let received;
+        const requested = new Promise((resolve) => {
+          received = resolve;
+        });
+        await b.route("**/auth/me", async (route) => {
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          assert.equal((await response.json()).account.username, "bob_demo");
+          received();
+          await gate;
+          await route.fulfill({ response });
+        });
+        try {
+          await b.evaluate(() => window.dispatchEvent(new Event("focus")));
+          await requested;
+          await b.locator("#workbench-session-validation").waitFor();
+          await b.goBack();
+          await b.waitForFunction(
+            () =>
+              document
+                .getElementById("history-tab-rounds")
+                ?.getAttribute("aria-selected") === "true",
+          );
+          assert.deepEqual(
+            await b.evaluate(() => ({
+              gated: document.documentElement.hasAttribute(
+                "data-workbench-revalidating",
+              ),
+              privateFocus: !!document
+                .querySelector(".history-tabs")
+                ?.contains(document.activeElement),
+            })),
+            { gated: true, privateFocus: false },
+          );
+          release();
+          await b.waitForFunction(
+            () =>
+              !document.documentElement.hasAttribute(
+                "data-workbench-revalidating",
+              ),
+          );
+        } finally {
+          release();
+          await b.unroute("**/auth/me");
+        }
+      };
+      await assertTab("questions", "tab");
+      await backWhileValidating();
+      await assertTab("rounds", "tab");
+      await b.goForward();
+      await assertTab("questions", "tab");
+      for (const [direction, expected] of [
+        ["goBack", "rounds"],
+        ["goForward", "questions"],
+        ["goBack", "rounds"],
+        ["goForward", "questions"],
+      ]) {
+        await b[direction]();
+        await assertTab(expected, "tab");
+      }
+      await search.focus();
+      await backWhileValidating();
+      await assertTab("rounds", "search");
+      await b.goForward();
+      await assertTab("questions", "search");
+      for (const [direction, expected] of [
+        ["goBack", "rounds"],
+        ["goForward", "questions"],
+        ["goBack", "rounds"],
+        ["goForward", "questions"],
+      ]) {
+        await b[direction]();
+        await assertTab(expected, "search");
+      }
+      await rounds.click();
+      await search.fill("");
+      await records(b, 2);
+    },
+  );
+  await check(
     "历史 GET 超时显示重试，重试读取真实合成记录，迟到旧响应与离开后响应不覆盖当前页",
     async () => {
       const q = await desktop.ctx.newPage();

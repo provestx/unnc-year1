@@ -145,6 +145,14 @@ export function CoursesView({
       return;
     const c = new AbortController(),
       course = selected.id;
+    let current = true;
+    // A new read must replace the previous course summary or retry error.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecent({ course: "" });
+    const timeout = setTimeout(() => {
+      c.abort();
+      if (current) setRecent({ course, error: "最近练习读取超时，请重试。" });
+    }, 15000);
     void fetch(
       "/api/local/history/recent?course=" +
         encodeURIComponent(course) +
@@ -158,13 +166,19 @@ export function CoursesView({
           error?: string;
         };
         if (!r.ok) throw new Error(value.error || "练习摘要读取失败");
-        if (!c.signal.aborted)
+        if (current && !c.signal.aborted)
           setRecent({ course, sessions: value.sessions || [] });
       })
       .catch((e) => {
-        if (!c.signal.aborted) setRecent({ course, error: e.message });
-      });
-    return () => c.abort();
+        if (current && !c.signal.aborted)
+          setRecent({ course, error: e.message });
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      c.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     selected?.id,
@@ -393,7 +407,12 @@ export function CoursesView({
                 .map((f) => (
                   <button
                     key={f.path}
-                    onClick={() => navigate({ file: f.path, page: 1 })}
+                    data-reader-file={f.path}
+                    onClick={(event) => {
+                      if (!navigate({ file: f.path, page: 1 })) return;
+                      readerTrigger.current = event.currentTarget;
+                      if (f.path !== location.file) setContent({ path: "" });
+                    }}
                   >
                     {f.name === "mistakes.md"
                       ? "查看正式错题与弱项"
@@ -642,13 +661,19 @@ export function CoursesView({
             );
             const target =
               trigger?.isConnected &&
-              trigger.dataset.studyFile === readerPath.current &&
+              (trigger.dataset.studyFile || trigger.dataset.readerFile) ===
+                readerPath.current &&
               trigger.getClientRects().length
                 ? trigger
-                : fallback ||
-                  document.querySelector<HTMLElement>(
-                    '.files-panel input[aria-label="搜索文件名"]',
-                  );
+                : [
+                    fallback,
+                    document.querySelector<HTMLElement>(
+                      '.files-panel input[aria-label="搜索文件名"]',
+                    ),
+                    document.querySelector<HTMLElement>(
+                      '.course-tabs [aria-current="page"]',
+                    ),
+                  ].find((element) => element?.getClientRects().length);
             if (target?.getClientRects().length) {
               event.preventDefault();
               target.focus({ preventScroll: true });

@@ -359,6 +359,21 @@ try {
     taskReads = 0,
     pulls = 0,
     failTask = false;
+  let authMode = "hold",
+    releaseAuth;
+  let authHeld = new Promise((resolve) => (releaseAuth = resolve));
+  await lp.route("**/auth/me", async (route) => {
+    if (authMode === "fail") {
+      await route.fulfill({
+        status: 503,
+        json: { error: "Synthetic auth unavailable" },
+      });
+      return;
+    }
+    const response = await route.fetch();
+    if (authMode === "hold") await authHeld;
+    await route.fulfill({ response });
+  });
   await lp.route("**/api/local/data", async (route) => {
     fullReads++;
     const response = await route.fetch(),
@@ -384,14 +399,84 @@ try {
     data.taskSync.configured = true;
     await route.fulfill({ json: data });
   });
+  async function waitForTaskReads(minimum) {
+    for (let n = 0; taskReads < minimum && n < 50; n++)
+      await new Promise((r) => setTimeout(r, 30));
+    assert.ok(
+      taskReads >= minimum,
+      "Confirmed identity must resume a deferred task pull promptly",
+    );
+  }
+  await check(
+    "初始账号确认前不拉取任务，确认同账号后补首次拉取，普通focus不重复拉取",
+    async () => {
+      await lp.goto(worker.url + "/tasks");
+      await lp
+        .locator(".task-center-card")
+        .first()
+        .waitFor({ state: "attached" });
+      assert.equal(
+        await lp.evaluate(() =>
+          document.documentElement.hasAttribute("data-workbench-revalidating"),
+        ),
+        true,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(
+        fullReads,
+        1,
+        "Task data must arrive before the held identity response",
+      );
+      assert.equal(pulls, 0);
+      assert.equal(taskReads, 0);
+      authMode = "normal";
+      releaseAuth();
+      await lp.locator(".task-center-card").first().waitFor();
+      await waitForTaskReads(1);
+      assert.equal(pulls, 1);
+      // A later validation without a scheduled poll must not invent a new pull.
+      authMode = "hold";
+      authHeld = new Promise((resolve) => (releaseAuth = resolve));
+      await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await lp.waitForFunction(() =>
+        document.documentElement.hasAttribute("data-workbench-revalidating"),
+      );
+      authMode = "normal";
+      releaseAuth();
+      await lp.locator(".task-center-card").first().waitFor();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(pulls, 1);
+    },
+  );
+  await check(
+    "账号校验503期间定时拉取延后，同账号重新确认后只补一次",
+    async () => {
+      authMode = "fail";
+      await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await lp
+        .getByRole("heading", { name: "无法确认当前账号", exact: true })
+        .waitFor();
+      const previousPulls = pulls,
+        previousTaskReads = taskReads,
+        previousFullReads = fullReads;
+      await lp.clock.runFor(60100);
+      assert.equal(pulls, previousPulls);
+      assert.equal(taskReads, previousTaskReads);
+      authMode = "normal";
+      await lp
+        .getByRole("button", { name: "重新检查会话", exact: true })
+        .click();
+      await lp.locator(".task-center-card").first().waitFor();
+      await waitForTaskReads(previousTaskReads + 1);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(pulls, previousPulls + 1);
+      assert.equal(fullReads, previousFullReads);
+    },
+  );
   await check(
     "自动只读拉取使用轻量任务刷新，失败保留任务和课程题目状态并可重试",
     async () => {
-      await lp.goto(worker.url + "/tasks");
       await lp.locator(".task-center-card").first().waitFor();
-      for (let n = 0; taskReads < 1 && n < 50; n++)
-        await new Promise((r) => setTimeout(r, 30));
-      assert.ok(taskReads >= 1);
       const previous = fullReads;
       failTask = true;
       await lp.clock.runFor(60100);

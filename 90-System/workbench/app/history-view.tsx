@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   BookOpen,
   ArrowRight,
@@ -290,7 +290,8 @@ export function HistoryView({
     [archiveError, setArchiveError] = useState(""),
     [archiveConfirm, setArchiveConfirm] = useState(false),
     [expanded, setExpanded] = useState(false);
-  const archiveOp = useRef("");
+  const archiveOp = useRef(""),
+    historyTabs = useRef<HTMLDivElement>(null);
   const courseRoute = location.hroute;
   const sourceTrash =
     typeof window !== "undefined" &&
@@ -311,6 +312,40 @@ export function HistoryView({
     questionId = location.hquestion,
     full = location.hfull,
     timelinePage = location.htpage - 1;
+  useLayoutEffect(() => {
+    let mounted = true;
+    const syncTabFocus = () => {
+      const tabs = historyTabs.current,
+        focused = document.activeElement;
+      if (
+        !mounted ||
+        document.documentElement.hasAttribute("data-workbench-revalidating") ||
+        !tabs?.isConnected ||
+        !tabs.contains(focused) ||
+        focused?.getAttribute("role") !== "tab"
+      )
+        return;
+      const selected = tabs.querySelector<HTMLButtonElement>(
+        '[role="tab"][aria-selected="true"]',
+      );
+      if (selected && selected !== focused)
+        selected.focus({ preventScroll: true });
+    };
+    syncTabFocus();
+    const observer = new MutationObserver(() => {
+      if (!document.documentElement.hasAttribute("data-workbench-revalidating"))
+        // The session validator restores its saved focus synchronously first.
+        queueMicrotask(syncTabFocus);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-workbench-revalidating"],
+    });
+    return () => {
+      mounted = false;
+      observer.disconnect();
+    };
+  }, [tab]);
   const archiveSupport = useResource<ArchiveCapability>(
     "/api/local/history/capabilities?readAt=" + encodeURIComponent(data.readAt),
     !preview && data.storageMode === "cloud",
@@ -723,7 +758,12 @@ export function HistoryView({
             </button>
           )}
         </div>
-        <div className="history-tabs" role="tablist" aria-label="记录查看方式">
+        <div
+          ref={historyTabs}
+          className="history-tabs"
+          role="tablist"
+          aria-label="记录查看方式"
+        >
           {(["rounds", "questions"] as const).map((t) => (
             <button
               key={t}

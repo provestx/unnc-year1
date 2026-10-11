@@ -57,7 +57,365 @@ async function noOverflow(page) {
     true,
   );
 }
+async function courseRegressions() {
+  const only = process.env.WORKBENCH_COURSE_CASE;
+  assert.ok(!only || ["focus", "recent"].includes(only));
+  const { ctx, page } = await context("admin"),
+    revision = "synthetic/Week03/revision.md",
+    otherFile = "synthetic/Week04/week04-transcript-01-class.md",
+    details = [];
+  let closing = false;
+  const fixtureErrors = [],
+    dataFixture = async (route) => {
+      try {
+        const response = await route.fetch(),
+          data = await response.json();
+        // Keep a real owned path/Worker file body. The synthetic metadata name
+        // supplies the weakness entry absent from the generic fixture.
+        const file = data.courses
+          ?.find((course) => course.id === "CALC")
+          ?.files.find((file) => file.path === revision);
+        if (file) file.name = "recall-tracker.md";
+        await route.fulfill({ response, json: data });
+      } catch (error) {
+        if (!closing) fixtureErrors.push(error.message);
+      }
+    };
+  const selectedTab = async (label) => {
+    await page.locator(".reader-dialog").waitFor({ state: "detached" });
+    try {
+      await page.waitForFunction(
+        (label) =>
+          document.activeElement?.closest(".course-tabs") &&
+          document.activeElement?.getAttribute("aria-current") === "page" &&
+          document.activeElement?.textContent.trim() === label,
+        label,
+        { timeout: 1500 },
+      );
+    } catch (error) {
+      details.push({
+        case: "reader-close-focus-state",
+        expectedTab: label,
+        ...(await page.evaluate(() => ({
+          url: location.href,
+          readerCount: document.querySelectorAll(".reader-dialog").length,
+          identityPending: document.documentElement.hasAttribute(
+            "data-workbench-revalidating",
+          ),
+          activeTag: document.activeElement?.tagName,
+          activeText: document.activeElement?.textContent?.trim().slice(0, 150),
+          selectedTab: document
+            .querySelector('.course-tabs [aria-current="page"]')
+            ?.textContent?.trim(),
+          selectedTabVisible: !!document
+            .querySelector('.course-tabs [aria-current="page"]')
+            ?.getClientRects().length,
+        }))),
+      });
+      throw error;
+    }
+  };
+  try {
+    await page.route("**/api/local/data", dataFixture);
+    if (only !== "recent")
+      await check(
+        "非资料分区深链关闭回当前分区，弱项来源与Reader路径匹配恢复焦点",
+        async () => {
+          for (const [tab, label] of [
+            ["tasks", "任务"],
+            ["feedback", "反馈"],
+            ["practice", "练习"],
+            ["weakness", "弱项"],
+          ]) {
+            await page.goto(
+              worker.url +
+                "/courses?course=CALC&ctab=" +
+                tab +
+                "&file=" +
+                encodeURIComponent(otherFile),
+            );
+            await text(page, "Synthetic revision");
+            await page.waitForFunction(
+              () =>
+                !document.documentElement.hasAttribute(
+                  "data-workbench-revalidating",
+                ),
+            );
+            assert.equal(await page.getByLabel("搜索文件名").count(), 0);
+            await page.keyboard.press("Escape");
+            await selectedTab(label);
+            assert.equal(new URL(page.url()).searchParams.get("ctab"), tab);
+            assert.equal(new URL(page.url()).searchParams.has("file"), false);
+          }
+          const source = page.getByRole("button", {
+            name: "查看题目状态",
+            exact: true,
+          });
+          await source.evaluate((element) => {
+            window.__weaknessSource = element;
+          });
+          await source.click();
+          await text(page, "Synthetic revision");
+          await page.keyboard.press("Escape");
+          await page.locator(".reader-dialog").waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () => document.activeElement === window.__weaknessSource,
+            undefined,
+            { timeout: 1500 },
+          );
+          // The retained weakness source points to A. Real Back returns to the
+          // earlier file B deep link in this same component, with no B trigger.
+          await page.goBack();
+          await text(page, "Synthetic revision");
+          await page.goBack();
+          await page.locator(".reader-dialog").waitFor({ state: "detached" });
+          await page.goBack();
+          await text(page, "Synthetic revision");
+          assert.equal(new URL(page.url()).searchParams.get("file"), otherFile);
+          await page.keyboard.press("Escape");
+          await selectedTab("弱项");
+          assert.equal(
+            await source.evaluate(
+              (element) => element === document.activeElement,
+            ),
+            false,
+          );
+          details.push({
+            case: "course-reader-focus",
+            deepTabs: ["tasks", "feedback", "practice", "weakness"],
+            sourceRestored: true,
+            mismatchedSourceSkipped: true,
+            fixture:
+              "real owned Worker path/body; synthetic weakness metadata alias",
+          });
+        },
+      );
+    if (only !== "focus") {
+      await page.goto(worker.url + "/courses?course=CALC");
+      await page.locator(".course-tabs").waitFor();
+      await page.waitForFunction(
+        () =>
+          !document.documentElement.hasAttribute("data-workbench-revalidating"),
+      );
+      await page.clock.install();
+      await check(
+        "课程最近练习GET持续pending在15秒取消，显式重试回读真实空记录",
+        async () => {
+          let reads = 0,
+            notify,
+            cancelled;
+          const arrived = new Promise((resolve) => {
+            notify = resolve;
+          });
+          page.on("requestfailed", (request) => {
+            if (new URL(request.url()).pathname === "/api/local/history/recent")
+              cancelled = request.failure();
+          });
+          await page.route("**/api/local/history/recent?**", async (route) => {
+            reads++;
+            if (reads === 1) {
+              notify();
+              return;
+            }
+            await route.continue();
+          });
+          await page
+            .locator(".course-tabs")
+            .getByRole("button", { name: "练习", exact: true })
+            .click();
+          let arrivalTimeout;
+          try {
+            await Promise.race([
+              arrived,
+              new Promise((_, reject) => {
+                arrivalTimeout = setTimeout(
+                  () => reject(new Error("recent GET did not start within 5s")),
+                  5000,
+                );
+              }),
+            ]);
+          } finally {
+            clearTimeout(arrivalTimeout);
+          }
+          await text(page, "正在读取最近练习…");
+          await page.clock.fastForward(14000);
+          assert.equal(
+            await page
+              .getByText("正在读取最近练习…", { exact: true })
+              .isVisible(),
+            true,
+          );
+          await page.clock.fastForward(1100);
+          const timeoutAlert = page
+            .getByRole("alert")
+            .filter({ hasText: "最近练习读取超时，请重试。" });
+          await timeoutAlert.waitFor({ timeout: 1500 });
+          assert.equal(
+            await timeoutAlert
+              .getByRole("button", { name: "重试", exact: true })
+              .isVisible(),
+            true,
+          );
+          for (let n = 0; !cancelled && n < 20; n++)
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          assert.match(
+            cancelled?.errorText || "not cancelled",
+            /ABORTED|CANCELLED/i,
+          );
+          await page.getByRole("button", { name: "重试", exact: true }).click();
+          await text(page, "本课程尚无练习记录。");
+          assert.equal(reads, 2);
+          assert.equal(
+            await page
+              .getByRole("alert")
+              .filter({ hasText: "最近练习读取超时，请重试。" })
+              .count(),
+            0,
+          );
+          await page.unroute("**/api/local/history/recent?**");
+          details.push({
+            case: "recent-timeout",
+            timerMs: 15000,
+            actualBrowserRequestAborted: true,
+            recovery: "actual Worker/local D1 recent GET empty result",
+          });
+        },
+      );
+      await check(
+        "最近练习重试或离开后的迟到JSON不能覆盖当前课程读取",
+        async () => {
+          await page
+            .locator(".course-tabs")
+            .getByRole("button", { name: "资料", exact: true })
+            .click();
+          await page.evaluate(() => {
+            const original = window.fetch.bind(window);
+            let reads = 0;
+            window.__recentDelayed = [];
+            window.fetch = async (...args) => {
+              const response = await original(...args),
+                url = new URL(String(args[0]), location.href);
+              if (url.pathname !== "/api/local/history/recent") return response;
+              reads++;
+              if (reads !== 1 && reads !== 3) return response;
+              await response.json(); // Real Worker response arrives before the controlled body delay.
+              let release;
+              const delayed = new Promise((resolve) => {
+                release = resolve;
+              });
+              window.__recentDelayed.push({ release, signal: args[1].signal });
+              response.json = () => delayed;
+              return response;
+            };
+          });
+          const practice = page
+            .locator(".course-tabs")
+            .getByRole("button", { name: "练习", exact: true });
+          await practice.click();
+          await page.waitForFunction(() => window.__recentDelayed.length === 1);
+          await text(page, "正在读取最近练习…");
+          await page.clock.fastForward(15001);
+          await text(page, "最近练习读取超时，请重试。");
+          assert.equal(
+            await page.evaluate(() => window.__recentDelayed[0].signal.aborted),
+            true,
+          );
+          await page.getByRole("button", { name: "重试", exact: true }).click();
+          await text(page, "本课程尚无练习记录。");
+          await page.evaluate(() =>
+            window.__recentDelayed[0].release({
+              sessions: [
+                {
+                  id: "synthetic-stale-timeout",
+                  mode: "drill",
+                  historyStatus: "failed",
+                  updatedAt: "2030-01-02T00:00:00Z",
+                },
+              ],
+            }),
+          );
+          await page.waitForTimeout(100);
+          assert.doesNotMatch(
+            await page.locator(".course-overview").innerText(),
+            /批改失败/,
+          );
+          await page
+            .locator(".course-tabs")
+            .getByRole("button", { name: "资料", exact: true })
+            .click();
+          await practice.click();
+          await page.waitForFunction(() => window.__recentDelayed.length === 2);
+          await page
+            .locator(".course-tabs")
+            .getByRole("button", { name: "反馈", exact: true })
+            .click();
+          assert.equal(
+            await page.evaluate(() => window.__recentDelayed[1].signal.aborted),
+            true,
+          );
+          await practice.click();
+          await text(page, "本课程尚无练习记录。");
+          await page.evaluate(() =>
+            window.__recentDelayed[1].release({
+              sessions: [
+                {
+                  id: "synthetic-stale-left",
+                  mode: "drill",
+                  historyStatus: "grading",
+                  updatedAt: "2030-01-03T00:00:00Z",
+                },
+              ],
+            }),
+          );
+          await page.waitForTimeout(100);
+          assert.doesNotMatch(
+            await page.locator(".course-overview").innerText(),
+            /批改中/,
+          );
+          details.push({
+            case: "recent-late-body",
+            ignoredAbortBodyDelay: "after actual Worker HTTP JSON",
+            timeoutAndUnmountSignalAborted: true,
+            staleResultsIgnored: true,
+          });
+        },
+      );
+    }
+    assert.deepEqual(fixtureErrors, []);
+  } catch (error) {
+    details.push({
+      failed: true,
+      error: error.message,
+      actual: {
+        url: page.url(),
+        alerts: await page.getByRole("alert").allTextContents(),
+        recentLoading: await page
+          .getByText("正在读取最近练习…", { exact: true })
+          .isVisible(),
+        retryVisible: await page
+          .getByRole("button", { name: "重试", exact: true })
+          .isVisible(),
+      },
+    });
+    throw error;
+  } finally {
+    if (process.env.BROWSER_EVIDENCE_DIR) {
+      fs.mkdirSync(process.env.BROWSER_EVIDENCE_DIR, { recursive: true });
+      fs.writeFileSync(
+        path.join(process.env.BROWSER_EVIDENCE_DIR, "course-p2-results.json"),
+        JSON.stringify({ details, fixtureErrors }, null, 2) + "\n",
+      );
+    }
+    closing = true;
+    try {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    } finally {
+      await ctx.close();
+    }
+  }
+}
 try {
+  await courseRegressions();
   const { ctx, page } = await context("admin");
   await check(
     "第3至7天任务显示最近截止，零到期回忆时无错误空状态",

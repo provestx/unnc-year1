@@ -167,9 +167,23 @@ export function TasksView({
   useEffect(() => {
     if (preview || !ready || !data.taskSync?.configured) return;
     const controller = new AbortController();
+    let active = true,
+      deferred = false;
     const poll = async () => {
-      if (document.visibilityState !== "visible" || autoInFlight.current)
+      if (
+        !active ||
+        controller.signal.aborted ||
+        document.visibilityState !== "visible" ||
+        autoInFlight.current
+      )
         return;
+      if (
+        document.documentElement.hasAttribute("data-workbench-revalidating")
+      ) {
+        deferred = true;
+        return;
+      }
+      deferred = false;
       autoInFlight.current = true;
       try {
         const r = await fetch("/api/local/tasks/pull", {
@@ -178,16 +192,33 @@ export function TasksView({
           body: JSON.stringify({ background: true }),
           signal: controller.signal,
         });
-        if (r.ok) onChanged();
+        if (r.ok && active && !controller.signal.aborted) onChanged();
       } catch {
         /* Explicit refresh remains available after network failures. */
       } finally {
         autoInFlight.current = false;
       }
     };
+    // Preserve a skipped initial/periodic pull until the same mounted account
+    // is confirmed. An ordinary focus validation does not create a new pull.
+    const observer = new MutationObserver(() => {
+      if (
+        deferred &&
+        active &&
+        !controller.signal.aborted &&
+        !document.documentElement.hasAttribute("data-workbench-revalidating")
+      )
+        void poll();
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-workbench-revalidating"],
+    });
     const timer = setInterval(() => void poll(), 60000);
     void poll();
     return () => {
+      active = false;
+      observer.disconnect();
       clearInterval(timer);
       controller.abort();
     };
