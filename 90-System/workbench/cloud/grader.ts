@@ -190,8 +190,11 @@ export async function gradeItem(
     state: item.state,
     verdict,
     coreError,
+    // AGENTS.md Active recall 7: a core error is missing core content, so it
+    // always counts as substantive even if the model's own flag says otherwise.
     substantive:
-      verdict === "错误" || (verdict === "部分正确" && !!g.substantive),
+      verdict === "错误" ||
+      (verdict === "部分正确" && (coreError || !!g.substantive)),
     gaps: text(g.gaps),
     misconceptions: text(g.misconceptions),
     keyPoints: Array.isArray(g.key_points)

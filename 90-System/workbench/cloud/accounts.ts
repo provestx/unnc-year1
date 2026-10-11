@@ -217,10 +217,16 @@ export async function mutationOrigin(request: Request) {
 // are what bounds password guessing; "form" perKey is a site-wide page cap.
 const RATE_LIMITS: Record<
   string,
-  { windowMs: number; perIp: number; perKey: number }
+  { windowMs: number; perIp: number; perKeyIp?: number; perKey?: number }
 > = {
   register: { windowMs: 3600000, perIp: 30, perKey: 8 },
-  login: { windowMs: 900000, perIp: 60, perKey: 8 },
+  // Ordinary logins: 8 guesses per username per IP, 50 per username overall.
+  // Locking a classmate out now needs 50 failures from at least 7 IPs.
+  login: { windowMs: 900000, perIp: 60, perKeyIp: 8, perKey: 50 },
+  // admin/preview wrong passwords keep the strict 8 overall; a correct
+  // password is checked first (one SHA-256) and only spends "login-verified".
+  "login-admin": { windowMs: 900000, perIp: 60, perKeyIp: 8, perKey: 8 },
+  "login-verified": { windowMs: 900000, perIp: 60 },
   form: { windowMs: 900000, perIp: 200, perKey: 3000 },
   reset: { windowMs: 900000, perIp: 10, perKey: 5 },
   "reset-admin": { windowMs: 900000, perIp: 20, perKey: 8 },
@@ -237,38 +243,40 @@ async function reserve(
   const budget = RATE_LIMITS[scope];
   if (!budget) throw new AuthError("账号服务暂时不可用", 503);
   const window = budget.windowMs,
-    limit = budget.perIp,
-    secondary = budget.perKey;
-  const ids = [
-    await tokenHash(scope + ":ip:" + ip),
-    await tokenHash(scope + ":" + (scope === "form" ? "global" : username)),
+    key = scope === "form" ? "global" : username;
+  const buckets: [string, number][] = [
+    [await tokenHash(scope + ":ip:" + ip), budget.perIp],
   ];
+  if (budget.perKeyIp !== undefined)
+    buckets.push([
+      await tokenHash(scope + ":" + key + ":ip:" + ip),
+      budget.perKeyIp,
+    ]);
+  if (budget.perKey !== undefined)
+    buckets.push([await tokenHash(scope + ":" + key), budget.perKey]);
   const result = await env.DB.prepare(
-    `WITH buckets(id,budget) AS (SELECT ?,? UNION ALL SELECT ?,?)
+    `WITH buckets(id,budget) AS (${buckets.map(() => "SELECT ?,?").join(" UNION ALL ")})
  INSERT INTO auth_rate_limits(id,window_start,attempts)
  SELECT id,?,1 FROM buckets WHERE NOT EXISTS(
   SELECT 1 FROM auth_rate_limits a JOIN buckets b ON b.id=a.id WHERE ?-a.window_start<? AND a.attempts>=b.budget)
  ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=? THEN 1 ELSE attempts+1 END,
  window_start=CASE WHEN ?-window_start>=? THEN excluded.window_start ELSE window_start END RETURNING id`,
   )
-    .bind(
-      ids[0],
-      limit,
-      ids[1],
-      secondary,
-      now,
-      now,
-      window,
-      now,
-      window,
-      now,
-      window,
-    )
+    .bind(...buckets.flat(), now, now, window, now, window, now, window)
     .all();
   if (result.success !== true || !Array.isArray(result.results))
     throw new AuthError("账号服务暂时不可用", 503);
-  if (result.results.length !== 2)
+  if (result.results.length !== buckets.length)
     throw new AuthError("尝试次数较多，请稍后再试", 429);
+}
+async function legacyPasswordMatches(
+  env: AccountEnv,
+  username: string,
+  password: string,
+) {
+  const expected =
+    username === "admin" ? env.LOGIN_PASSWORD_HASH : env.PREVIEW_PASSWORD_HASH;
+  return !!expected && equalToken(await tokenHash(password), expected);
 }
 async function formBody(request: Request) {
   if (
@@ -760,10 +768,22 @@ export async function accountAuth(
         : await kdfSlot(kdfUnits(loginUser?.password_hash));
       try {
         await consumeForm(env, request, form);
+        // admin/preview hashes are one SHA-256: check before spending budgets
+        // so others' wrong guesses can never lock out the correct password.
+        const legacyOk =
+          legacyRole && !register
+            ? await legacyPasswordMatches(env, username, password)
+            : false;
         await reserve(
           env,
           request,
-          register ? "register" : "login",
+          register
+            ? "register"
+            : legacyOk
+              ? "login-verified"
+              : legacyRole
+                ? "login-admin"
+                : "login",
           username.slice(0, 64),
         );
         if (
@@ -836,13 +856,7 @@ export async function accountAuth(
           );
           identity = { id, role: "user", verifiedHash: hash };
         } else if (username === "admin" || username === "preview") {
-          const expected =
-            username === "admin"
-              ? env.LOGIN_PASSWORD_HASH
-              : env.PREVIEW_PASSWORD_HASH;
-          const actual = await tokenHash(password);
-          if (!expected || !equalToken(actual, expected))
-            throw new AuthError("用户名或密码不正确", 401);
+          if (!legacyOk) throw new AuthError("用户名或密码不正确", 401);
           identity = { id: null, role: username };
         } else {
           const user = loginUser;

@@ -253,3 +253,51 @@ test("compatible responses without usage still grade successfully with unknown o
   assert.equal(review.usage.totalTokens, null);
   globalThis.fetch = actualFetch;
 });
+test("a partially correct answer with a core error always counts as a substantive error", async () => {
+  const graded = async (flags) => {
+    globalThis.fetch = async () =>
+      Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                verdict: "部分正确",
+                key_points: ["synthetic"],
+                next_stem: "1. synthetic？2. synthetic？",
+                ...flags,
+              }),
+            },
+          },
+        ],
+      });
+    try {
+      return await gradeItem(
+        { GRADER_API_KEY: "synthetic-key" },
+        {
+          id: "CALC-W03-RQ01",
+          course: "CALC",
+          week: "Week03",
+          question: "synthetic question",
+          answer: "synthetic answer",
+          state: "answered",
+        },
+        undefined,
+        "synthetic course",
+        "synthetic revision",
+        "2026-10-10",
+      );
+    } finally {
+      globalThis.fetch = actualFetch;
+    }
+  };
+  // Model flags disagree: core error but "not substantive".
+  const core = await graded({ core_error: true, substantive: false });
+  assert.equal(core.coreError, true);
+  assert.equal(core.mastery, "未掌握");
+  assert.equal(core.substantive, true);
+  // Ordinary gaps stay non-substantive and only drop to 模糊.
+  const minor = await graded({ core_error: false, substantive: false });
+  assert.equal(minor.mastery, "模糊");
+  assert.equal(minor.substantive, false);
+});
