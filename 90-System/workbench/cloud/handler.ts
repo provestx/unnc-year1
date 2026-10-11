@@ -1,3 +1,4 @@
+import { taskTiming, weekWindow } from "../lib/beijing-time.mjs";
 import type {
   Data,
   Review,
@@ -401,25 +402,7 @@ async function cloudData(
 ) {
   const data = await snapshot(env),
     now = new Date();
-  const date = (d: Date) => {
-    try {
-      const s = new Intl.DateTimeFormat("sv-SE", {
-        timeZone: "Asia/Shanghai",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(d);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    } catch {}
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(d);
-  };
-  const today = date(now),
-    end = date(new Date(Date.parse(today + "T12:00:00+08:00") + 6 * 86400000));
+  const { today, end } = weekWindow(now);
   data.today = today;
   data.end = end;
   data.week =
@@ -446,17 +429,7 @@ async function cloudData(
       t.webCheckedAt = c.checked_at;
       t.webSyncedAt = c.synced_at;
     }
-    t.overdue =
-      !t.completed &&
-      !!t.due &&
-      (t.due.length === 10
-        ? t.due < today
-        : Date.parse(t.due.replace(" ", "T") + ":00+08:00") < now.getTime());
-    t.withinWeek =
-      !t.completed &&
-      !!t.due &&
-      t.due.slice(0, 10) >= today &&
-      t.due.slice(0, 10) <= end;
+    Object.assign(t, taskTiming(t, { today, end }, now));
   });
   await overlayTasks(env, data);
   const recent =
@@ -518,10 +491,7 @@ async function cloudData(
 async function taskData(env: CloudEnv, role: SessionRole) {
   const data = await snapshot(env),
     now = new Date(),
-    today = chinaDate(now),
-    end = chinaDate(
-      new Date(Date.parse(today + "T12:00:00+08:00") + 6 * 86400000),
-    );
+    { today, end } = weekWindow(now);
   data.today = today;
   data.end = end;
   data.readAt = now.toISOString();
@@ -534,17 +504,7 @@ async function taskData(env: CloudEnv, role: SessionRole) {
       task.webCheckedAt = check.checked_at;
       task.webSyncedAt = check.synced_at;
     }
-    task.overdue =
-      !task.completed &&
-      !!task.due &&
-      (task.due.length === 10
-        ? task.due < today
-        : Date.parse(task.due.replace(" ", "T") + ":00+08:00") < now.getTime());
-    task.withinWeek =
-      !task.completed &&
-      !!task.due &&
-      task.due.slice(0, 10) >= today &&
-      task.due.slice(0, 10) <= end;
+    Object.assign(task, taskTiming(task, { today, end }, now));
   }
   await overlayTasks(env, data);
   data.sync.liveConfigured = taskConnected(env);

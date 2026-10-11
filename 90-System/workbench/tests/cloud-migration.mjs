@@ -1003,3 +1003,30 @@ test("failed or invalid single-table counts stop account DDL and name the protec
     }
   }
 });
+
+test("every migration is applied by the production migrator and the isolated account preview", () => {
+  const dir = new URL("../cloud/migrations/", import.meta.url),
+    files = fs.readdirSync(dir).filter((f) => /^\d{4}-.+\.sql$/.test(f)),
+    read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8"),
+    migrator = read("../scripts/migrate-cloud.mjs"),
+    preview = read("../scripts/account-preview.mjs"),
+    schema = read("../cloud/schema.sql");
+  assert.ok(files.length >= 5);
+  for (const file of files) {
+    assert.ok(migrator.includes(file), `migrate-cloud.mjs must apply ${file}`);
+    if (file.startsWith("0001-")) {
+      // 0001 tables ship in schema.sql, which the preview loads first.
+      for (const [, table] of read("../cloud/migrations/" + file).matchAll(
+        /CREATE TABLE IF NOT EXISTS (\w+)/g,
+      ))
+        assert.ok(
+          schema.includes("CREATE TABLE IF NOT EXISTS " + table + " "),
+          `schema.sql must contain ${table} from ${file}`,
+        );
+    } else
+      assert.ok(
+        preview.includes(file),
+        `account-preview.mjs must load ${file}`,
+      );
+  }
+});
