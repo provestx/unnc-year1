@@ -1,5 +1,5 @@
 import handler from "vinext/server/fetch-handler";
-import appVersion from "virtual:workbench-version";
+import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
 import { nightlyTasks, taskConnected } from "./tasks";
@@ -7,6 +7,8 @@ import { isolatedAccountMode } from "./accounts";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
+  if (appCommit) headers.set("X-Workbench-Commit", appCommit);
+  else headers.delete("X-Workbench-Commit");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -39,6 +41,31 @@ export default {
     ) {
       url.protocol = "https:";
       return versioned(Response.redirect(url.toString(), 308));
+    }
+    if (url.pathname === "/api/public/app-version") {
+      const allowed = request.method === "GET";
+      // This public build-only response runs before authentication and never
+      // reads D1, creates a form token or depends on a session/secret.
+      return versioned(
+        new Response(
+          JSON.stringify(
+            allowed
+              ? { version: appVersion, commit: appCommit }
+              : { error: "请求方法不允许" },
+          ),
+          {
+            status: allowed ? 200 : 405,
+            headers: {
+              "Content-Type": "application/json;charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+              "X-Robots-Tag": "noindex, nofollow",
+              "Referrer-Policy": "no-referrer",
+              ...(!allowed ? { Allow: "GET" } : {}),
+            },
+          },
+        ),
+      );
     }
     const response = await cloudRequest(request, env);
     if (response) return versioned(response);

@@ -726,10 +726,50 @@ try {
           due: true,
         },
       ];
+      // This branch needs every mandatory task to be more than 48 hours away.
+      // The launcher's second task is two calendar days away at 18:00 Beijing,
+      // which becomes less than 48 hours away after 18:00. Use one captured
+      // server time and explicit offsets so this fixture also survives midnight.
+      const referenceTime = Date.parse(
+          (await get(admin.ctx, "/api/local/data")).readAt,
+        ),
+        futureDue = (days) =>
+          new Date(referenceTime + days * 86400000 + 8 * 3600000)
+            .toISOString()
+            .slice(0, 16)
+            .replace("T", " "),
+        deadlines = [5, 3, 4].map(futureDue);
+      assert.ok(Number.isFinite(referenceTime));
       updateIsolatedDb(
-        "UPDATE workbench_snapshot SET payload=json_set(payload,'$.tasks[0].due',json_extract(payload,'$.tasks[2].due'),'$.questions',json('" +
+        "UPDATE workbench_snapshot SET payload=json_set(payload,'$.tasks[0].due','" +
+          deadlines[0] +
+          "','$.tasks[1].due','" +
+          deadlines[1] +
+          "','$.tasks[2].due','" +
+          deadlines[2] +
+          "','$.questions',json('" +
           JSON.stringify(questions).replaceAll("'", "''") +
           "')) WHERE id='personal' AND json_extract(payload,'$.courses[0].id')='ADMIN';",
+      );
+      const prepared = await get(admin.ctx, "/api/local/data"),
+        preparedTime = Date.parse(prepared.readAt),
+        mandatory = prepared.tasks
+          .filter(
+            (task) => !task.completed && !task.optional && !task.webChecked,
+          )
+          .map((task) => ({
+            task,
+            dueTime: Date.parse(task.due.replace(" ", "T") + ":00+08:00"),
+          }))
+          .sort((a, b) => a.dueTime - b.dueTime);
+      assert.ok(Number.isFinite(preparedTime));
+      assert.equal(mandatory.length, 3);
+      assert.equal(mandatory[0].task.pageId, ids[1]);
+      assert.ok(
+        mandatory.every(({ dueTime }) => dueTime - preparedTime > 48 * 3600000),
+      );
+      assert.ok(
+        prepared.questions.some((question) => question.active && question.due),
       );
       await d.reload();
       await d.locator(".focus-secondary-title[data-task-open]").waitFor();

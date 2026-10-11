@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -44,12 +45,52 @@ export function readCurrentVersion(fallback = 'v0.1') {
   return fallback;
 }
 
+// Commit IDs are public build metadata. Resolve the checkout itself rather
+// than trusting a CI variable that may describe a different event/ref.
+export function readBuildCommit({
+  required = false,
+  cwd = path.resolve(__dirname, '..'),
+  githubSha = process.env.GITHUB_SHA,
+} = {}) {
+  let commit;
+  try {
+    commit = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    }).trim().toLowerCase();
+  } catch {
+    if (required || githubSha)
+      throw new Error('无法确定构建提交，停止生产构建。');
+    return null;
+  }
+  if (!/^[a-f0-9]{40}$/.test(commit)) {
+    if (required || githubSha)
+      throw new Error('构建提交格式无效，停止生产构建。');
+    return null;
+  }
+  if (
+    githubSha &&
+    (!/^[a-fA-F0-9]{40}$/.test(githubSha) ||
+      githubSha.toLowerCase() !== commit)
+  )
+    throw new Error('GITHUB_SHA 与实际 checkout HEAD 不一致，停止构建。');
+  return commit;
+}
+
 export default function versionPlugin() {
   const virtualId = 'virtual:workbench-version';
   const resolvedVirtualId = '\0' + virtualId;
+  let commit;
 
   return {
     name: 'workbench-version',
+    configResolved(config) {
+      // Validate before Vite starts either the client or Worker build, and
+      // keep both outputs tied to the same checkout for this build.
+      commit = readBuildCommit({ required: config.command === 'build' });
+    },
     resolveId(id) {
       if (id === virtualId) {
         return resolvedVirtualId;
@@ -62,7 +103,8 @@ export default function versionPlugin() {
           this.addWatchFile(file);
         } catch {}
         const version = readCurrentVersion('v0.1');
-        return `export default ${JSON.stringify(version)};\n`;
+        const appCommit = commit === undefined ? readBuildCommit() : commit;
+        return `export default ${JSON.stringify(version)};\nexport const appCommit=${JSON.stringify(appCommit)};\n`;
       }
     },
     handleHotUpdate({ file, server }) {

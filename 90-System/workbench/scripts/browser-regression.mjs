@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
-// Every test starts a disposable local Worker and synthetic D1 database.
+// Tests use disposable local Workers/D1 or loopback mocks with synthetic data.
 // Keep the list explicit so missing critical flows fail CI instead of disappearing.
 const tests = [
   "workbench",
@@ -15,6 +15,7 @@ const tests = [
   "course-history",
   "task-details",
   "session-revalidation",
+  "password-reset",
 ];
 const env = {
   ...process.env,

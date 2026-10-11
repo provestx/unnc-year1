@@ -44,7 +44,7 @@ await build({
           namespace: "counted",
         }));
         b.onLoad({ filter: /.*/, namespace: "counted" }, () => ({
-          contents: `import {scryptAsync as actual} from ${JSON.stringify(require.resolve("@noble/hashes/scrypt.js"))}; export function scryptAsync(...args){globalThis[Symbol.for('unnc.test.registration-scrypt-count')]++;return actual(...args);}`,
+          contents: `import {scryptAsync as actual} from ${JSON.stringify(require.resolve("@noble/hashes/scrypt.js"))}; export async function scryptAsync(...args){globalThis[Symbol.for('unnc.test.registration-scrypt-count')]++;const gate=globalThis[Symbol.for('unnc.test.scrypt-gate')];if(gate)await gate;return actual(...args);}`,
           resolveDir: app,
         }));
       },
@@ -3111,4 +3111,142 @@ test("authentication errors retain a validated retry destination before and afte
   }
   assert.deepEqual(legacyState(), before);
   assert.equal(externalCalls, 0);
+});
+
+const KDF_GATE = Symbol.for("unnc.test.scrypt-gate");
+function holdKdf() {
+  let open;
+  globalThis[KDF_GATE] = new Promise((resolve) => (open = resolve));
+  return () => {
+    delete globalThis[KDF_GATE];
+    open();
+  };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test("concurrent ordinary logins queue for the bounded KDF budget instead of failing", async () => {
+  for (const name of [
+    "queue_a1",
+    "queue_a2",
+    "queue_a3",
+    "queue_a4",
+    "queue_a5",
+  ])
+    await register(name);
+  globalThis[KDF_COUNT] = 0;
+  const release = holdKdf();
+  try {
+    const pending = [
+      "queue_a1",
+      "queue_a2",
+      "queue_a3",
+      "queue_a4",
+      "queue_a5",
+    ].map((username) => submit("/auth/login", { username }));
+    await settle();
+    // Three current-format hashes fit the budget; the rest wait in order.
+    assert.equal(globalThis[KDF_COUNT], 3);
+    release();
+    const responses = await Promise.all(pending);
+    for (const r of responses) assert.equal(r.status, 303, r.text);
+    assert.equal(globalThis[KDF_COUNT], 5);
+  } finally {
+    release();
+  }
+});
+
+test("an overfull KDF queue answers busy before spending the form token or rate budget, and the same form then succeeds", async () => {
+  await register("queue_late");
+  const release = holdKdf();
+  let waiting = [];
+  try {
+    // 3 running + 12 queued unknown users fill the budget and the queue.
+    waiting = Array.from({ length: 15 }, (_, i) =>
+      submit("/auth/login", { username: "queue_fill_" + i }),
+    );
+    await settle();
+    const f = await form("/auth/login");
+    const post = () =>
+      call("/auth/login", {
+        method: "POST",
+        cookie: f.cookie,
+        body: new URLSearchParams({
+          username: "queue_late",
+          password: PASSWORD,
+          csrfToken: f.csrf,
+        }).toString(),
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "CF-Connecting-IP": "198.51.100.250",
+        },
+      });
+    const busy = await post();
+    assert.equal(busy.status, 503, busy.text);
+    assert.equal(busy.headers.get("X-Workbench-Busy"), "1");
+    assert.equal(busy.headers.get("Retry-After"), "2");
+    assert.equal(busy.body.busy, true);
+    assert.equal(cookieValue(busy, "__Host-workbench"), "");
+    assert.equal(
+      sql
+        .prepare("SELECT count(*) AS n FROM auth_rate_limits WHERE id=?")
+        .get(await digest("login:queue_late")).n,
+      0,
+    );
+    release();
+    for (const r of await Promise.all(waiting))
+      assert.equal(r.status, 401, r.text);
+    const retried = await post();
+    assert.equal(retried.status, 303, retried.text);
+    // The same bucket query now finds the budget the successful retry spent.
+    assert.equal(
+      sql
+        .prepare("SELECT count(*) AS n FROM auth_rate_limits WHERE id=?")
+        .get(await digest("login:queue_late")).n,
+      1,
+    );
+    assert.match(
+      cookieValue(retried, "__Host-workbench"),
+      /^__Host-workbench=v2\.[a-f0-9]{64}$/,
+    );
+  } finally {
+    release();
+    await Promise.allSettled(waiting);
+  }
+});
+
+test("legacy 32 MB scrypt hashes still log in and are upgraded once to the current parameters", async () => {
+  await register("legacy_kdf");
+  const { scryptAsync } = await import(
+    pathToFileURL(require.resolve("@noble/hashes/scrypt.js"))
+  );
+  const salt = "ab".repeat(16),
+    derived = await scryptAsync(PASSWORD, Buffer.from(salt, "hex"), {
+      N: 32768,
+      r: 8,
+      p: 3,
+      dkLen: 32,
+      maxmem: 40 * 1024 * 1024,
+    }),
+    legacy =
+      "$scrypt$32768$8$3$" + salt + "$" + Buffer.from(derived).toString("hex");
+  const stored = () =>
+    sql
+      .prepare("SELECT password_hash FROM auth_users WHERE username=?")
+      .get("legacy_kdf").password_hash;
+  sql
+    .prepare("UPDATE auth_users SET password_hash=? WHERE username=?")
+    .run(legacy, "legacy_kdf");
+  const wrong = await submit("/auth/login", {
+    username: "legacy_kdf",
+    password: "Another synthetic password!",
+  });
+  assert.equal(wrong.status, 401, wrong.text);
+  assert.equal(stored(), legacy);
+  const first = await submit("/auth/login", { username: "legacy_kdf" });
+  assert.equal(first.status, 303, first.text);
+  const upgraded = stored();
+  assert.match(upgraded, /^\$scrypt\$16384\$8\$5\$[a-f0-9]{32}\$[a-f0-9]{64}$/);
+  const second = await submit("/auth/login", { username: "legacy_kdf" });
+  assert.equal(second.status, 303, second.text);
+  assert.equal(stored(), upgraded);
 });

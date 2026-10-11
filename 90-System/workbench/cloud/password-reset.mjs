@@ -5,6 +5,7 @@ import {
   passwordHashPattern,
   randomToken,
   tokenHash,
+  kdfSlot,
 } from "./account-crypto.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
@@ -78,15 +79,15 @@ async function readTarget(DB, id, username) {
     throw new PasswordResetError();
   return user;
 }
-async function replacement(password, confirmPassword, previous) {
+async function replacement(password, confirmPassword, previous, reservation) {
   passwords(password, confirmPassword);
-  const value = await hashPassword(password);
+  const value = await hashPassword(password, reservation);
   // Validate the new credential before entering the transaction. Never blank
   // the old hash, even temporarily; failed derivations leave it unchanged.
   if (
     !passwordHashPattern.test(value) ||
     value === previous ||
-    !(await verifyPassword(password, value))
+    !(await verifyPassword(password, value, reservation))
   )
     throw unavailable();
   return value;
@@ -129,12 +130,14 @@ async function listAccounts(DB) {
 async function replacePassword(
   DB,
   { id, username, password, confirmPassword },
+  reservation,
 ) {
   const user = await readTarget(DB, id, username);
   const newHash = await replacement(
     password,
     confirmPassword,
     user.password_hash,
+    reservation,
   );
   // D1 batch is an atomic transaction. Every subsequent delete is conditional
   // on THIS random replacement having won the compare-and-swap.
@@ -188,7 +191,11 @@ async function createResetLink(DB, { id, username, origin, now }) {
     account: { id: user.id, username: user.username },
   };
 }
-async function consumeResetLink(DB, { token, password, confirmPassword, now }) {
+async function consumeResetLink(
+  DB,
+  { token, password, confirmPassword, now },
+  reservation,
+) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
     throw new PasswordResetError();
   passwords(password, confirmPassword);
@@ -206,6 +213,7 @@ async function consumeResetLink(DB, { token, password, confirmPassword, now }) {
     password,
     confirmPassword,
     user.password_hash,
+    reservation,
   );
   // Recheck expiry AFTER both KDFs and atomically consume the link with the
   // replacement. A second request or a reset racing this one cannot win.
@@ -244,9 +252,24 @@ async function safeOperation(operation) {
   }
 }
 export const listResetAccounts = (DB) => safeOperation(() => listAccounts(DB));
-export const resetPassword = (DB, input) =>
-  safeOperation(() => replacePassword(DB, input));
+async function resetSlot(reservation, operation) {
+  if (reservation) return operation(reservation);
+  // New reset credentials always use the current one-unit format. Hold the
+  // slot through generation, validation and commit; do not re-enter the queue.
+  const release = await kdfSlot(1);
+  try {
+    return await operation(release);
+  } finally {
+    release();
+  }
+}
+export const resetPassword = (DB, input, reservation) =>
+  safeOperation(() =>
+    resetSlot(reservation, (slot) => replacePassword(DB, input, slot)),
+  );
 export const issueResetLink = (DB, input) =>
   safeOperation(() => createResetLink(DB, input));
-export const redeemResetLink = (DB, input) =>
-  safeOperation(() => consumeResetLink(DB, input));
+export const redeemResetLink = (DB, input, reservation) =>
+  safeOperation(() =>
+    resetSlot(reservation, (slot) => consumeResetLink(DB, input, slot)),
+  );

@@ -17,7 +17,13 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 const KDF_COUNT = Symbol.for("unnc.test.password-reset-scrypt-count");
+const KDF_GATE = Symbol.for("unnc.test.password-reset-scrypt-gate");
+const KDF_TRACE = Symbol.for("unnc.test.password-reset-scrypt-trace");
+const KDF_FAIL = Symbol.for("unnc.test.password-reset-scrypt-failure");
 const originalCount = globalThis[KDF_COUNT];
+const originalGate = globalThis[KDF_GATE];
+const originalTrace = globalThis[KDF_TRACE];
+const originalFailure = globalThis[KDF_FAIL];
 globalThis[KDF_COUNT] = 0;
 await build({
   stdin: {
@@ -52,7 +58,14 @@ await build({
           namespace: "counted",
         }));
         b.onLoad({ filter: /.*/, namespace: "counted" }, () => ({
-          contents: `import {scryptAsync as actual} from ${JSON.stringify(require.resolve("@noble/hashes/scrypt.js"))}; export function scryptAsync(...args){globalThis[Symbol.for('unnc.test.password-reset-scrypt-count')]++;return actual(...args);}`,
+          contents: `import {scryptAsync as actual} from ${JSON.stringify(require.resolve("@noble/hashes/scrypt.js"))};
+            export async function scryptAsync(...args){
+              globalThis[Symbol.for('unnc.test.password-reset-scrypt-count')]++;
+              const trace=globalThis[Symbol.for('unnc.test.password-reset-scrypt-trace')],bytes=128*args[2].N*args[2].r;
+              if(trace){trace.activeBytes+=bytes;trace.maxBytes=Math.max(trace.maxBytes,trace.activeBytes);trace.started.push({N:args[2].N,r:args[2].r,p:args[2].p});}
+              try{const gate=globalThis[Symbol.for('unnc.test.password-reset-scrypt-gate')];if(gate)await gate;if(globalThis[Symbol.for('unnc.test.password-reset-scrypt-failure')])throw new Error('Synthetic derivation unavailable');return await actual(...args);}
+              finally{if(trace)trace.activeBytes-=bytes;}
+            }`,
           resolveDir: app,
         }));
       },
@@ -88,6 +101,25 @@ const OTHER = "Synthetic second password 2026!";
 const ADMIN = "Synthetic-admin-only password!";
 const PREVIEW = "Synthetic-preview-only password!";
 const fixtureHash = await hashPassword(OLD);
+const currentHashPattern =
+  /^\$scrypt\$16384\$8\$5\$[a-f0-9]{32}\$[a-f0-9]{64}$/;
+const { scryptAsync: deriveLegacyFixture } = await import(
+  pathToFileURL(require.resolve("@noble/hashes/scrypt.js"))
+);
+const legacyFixtureSalt = Buffer.from("a7".repeat(16), "hex");
+const legacyFixtureHash =
+  "$scrypt$32768$8$3$" +
+  legacyFixtureSalt.toString("hex") +
+  "$" +
+  Buffer.from(
+    await deriveLegacyFixture(OLD, legacyFixtureSalt, {
+      N: 32768,
+      r: 8,
+      p: 3,
+      dkLen: 32,
+      maxmem: 40 * 1024 * 1024,
+    }),
+  ).toString("hex");
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async () => {
   throw new Error("External services are forbidden in synthetic reset tests");
@@ -167,6 +199,9 @@ beforeEach(async () => {
   DB = d1(sql, hooks);
   ipSequence = 0;
   globalThis[KDF_COUNT] = 0;
+  delete globalThis[KDF_GATE];
+  delete globalThis[KDF_TRACE];
+  delete globalThis[KDF_FAIL];
   env = {
     DB,
     ACCOUNTS_ENABLED: "true",
@@ -206,10 +241,20 @@ after(() => {
   globalThis.fetch = originalFetch;
   if (originalCount === undefined) delete globalThis[KDF_COUNT];
   else globalThis[KDF_COUNT] = originalCount;
+  if (originalGate === undefined) delete globalThis[KDF_GATE];
+  else globalThis[KDF_GATE] = originalGate;
+  if (originalTrace === undefined) delete globalThis[KDF_TRACE];
+  else globalThis[KDF_TRACE] = originalTrace;
+  if (originalFailure === undefined) delete globalThis[KDF_FAIL];
+  else globalThis[KDF_FAIL] = originalFailure;
   sql?.close();
   fs.rmSync(temp, { recursive: true, force: true });
 });
-function seed(username = "donor_demo", id = "synthetic_" + username) {
+function seed(
+  username = "donor_demo",
+  id = "synthetic_" + username,
+  storedHash = fixtureHash,
+) {
   sql
     .prepare(
       "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,?)",
@@ -217,7 +262,7 @@ function seed(username = "donor_demo", id = "synthetic_" + username) {
     .run(
       id,
       username,
-      fixtureHash,
+      storedHash,
       Date.now() - 1000,
       username + "@example.invalid",
     );
@@ -342,11 +387,11 @@ async function form(route = "/auth/reset") {
   assert.match(page.headers.get("Set-Cookie") || "", /SameSite=Strict/);
   return { csrf, cookie, page };
 }
-async function login(account, password = OLD) {
+async function login(account, password = OLD, authCookie = "") {
   const f = await form("/auth/login");
   return call("/auth/login", {
     method: "POST",
-    cookie: f.cookie,
+    cookie: [f.cookie, authCookie].filter(Boolean).join("; "),
     body: new URLSearchParams({
       username: account.username,
       password,
@@ -1330,4 +1375,386 @@ test("signed legacy admin remains authorized for account reset while signed prev
   });
   assert.equal(denied.status, 403, denied.text);
   assert.deepEqual(state(), before);
+});
+
+test("both legacy and current stored credentials reset through local and web flows to the current scrypt format", async () => {
+  for (const [format, stored] of [
+    ["legacy", legacyFixtureHash],
+    ["current", fixtureHash],
+  ]) {
+    for (const flow of ["local", "web"]) {
+      const account = seed(
+        format + "_" + flow,
+        "synthetic_" + format + "_" + flow,
+        stored,
+      );
+      const cookie = await opaqueSession(account);
+      const learning = state().user_workbench_snapshots;
+      const token = tokenOf(await issueResetLink(DB, { ...account, origin }));
+      if (flow === "local")
+        assert.deepEqual(
+          await resetPassword(DB, {
+            ...account,
+            password: NEW,
+            confirmPassword: NEW,
+          }),
+          { ok: true },
+        );
+      else {
+        const response = await resetPost(token);
+        assert.equal(response.status, 200, response.text);
+      }
+      const replacement = hashOf(account);
+      assert.match(replacement, currentHashPattern);
+      assert.notEqual(replacement, stored);
+      assert.ok(await verifyPassword(NEW, replacement));
+      assert.ok(!(await verifyPassword(OLD, replacement)));
+      assert.equal((await call("/auth/me", { cookie })).status, 401);
+      assert.deepEqual(state().user_workbench_snapshots, learning);
+      assert.equal(
+        sql
+          .prepare(
+            "SELECT count(*) AS n FROM auth_password_reset_tokens WHERE user_id=?",
+          )
+          .get(account.id).n,
+        0,
+      );
+    }
+  }
+});
+
+test("legacy login upgrades once, preserves account fields and old sessions, and does not invalidate an issued reset link", async () => {
+  const account = seed(
+    "legacy_demo",
+    "synthetic_legacy_demo",
+    legacyFixtureHash,
+  );
+  const oldSession = await opaqueSession(account);
+  const token = tokenOf(await issueResetLink(DB, { ...account, origin }));
+  const before = state();
+  assert.equal((await login(account, OTHER)).status, 401);
+  assert.equal(hashOf(account), legacyFixtureHash);
+  assert.equal((await login(account, OLD)).status, 303);
+  const upgraded = hashOf(account);
+  assert.match(upgraded, currentHashPattern);
+  const accountBefore = { ...before.auth_users[0] };
+  const accountAfter = { ...state().auth_users[0] };
+  delete accountBefore.password_hash;
+  delete accountAfter.password_hash;
+  assert.deepEqual(accountAfter, accountBefore);
+  assert.deepEqual(
+    state().user_workbench_snapshots,
+    before.user_workbench_snapshots,
+  );
+  assert.equal((await call("/auth/me", { cookie: oldSession })).status, 200);
+  assert.equal((await login(account, OLD)).status, 303);
+  assert.equal(
+    hashOf(account),
+    upgraded,
+    "current hashes are not rewritten on every login",
+  );
+  assert.deepEqual(
+    await redeemResetLink(DB, { token, password: NEW, confirmPassword: NEW }),
+    { ok: true },
+  );
+  assert.equal((await call("/auth/me", { cookie: oldSession })).status, 401);
+});
+
+test("a delayed legacy upgrade loses to reset CAS and cannot restore an old password or mint a session", async () => {
+  const account = seed(
+    "upgrade_demo",
+    "synthetic_upgrade_demo",
+    legacyFixtureHash,
+  );
+  const unrelatedCookie = await opaqueSession(null, "admin");
+  const waiting = deferred(),
+    release = deferred();
+  let held = false;
+  hooks.beforeBatch = async (statements) => {
+    if (
+      !held &&
+      statements.some((statement) =>
+        /^INSERT INTO auth_sessions/.test(statement._query),
+      )
+    ) {
+      held = true;
+      assert.ok(
+        statements.some((statement) =>
+          /^UPDATE auth_users/.test(statement._query),
+        ),
+        "legacy upgrade and guarded session creation share one transaction",
+      );
+      waiting.resolve();
+      await release.promise;
+    }
+  };
+  const stale = login(account, OLD, unrelatedCookie);
+  try {
+    await waiting.promise;
+    assert.equal(
+      globalThis[KDF_COUNT],
+      2,
+      "both legacy verification and new-format upgrade derivation finished",
+    );
+    assert.equal(
+      hashOf(account),
+      legacyFixtureHash,
+      "upgrade SQL has not committed",
+    );
+    await resetPassword(DB, {
+      ...account,
+      password: NEW,
+      confirmPassword: NEW,
+    });
+    const resetWinner = state();
+    release.resolve();
+    const response = await stale;
+    assert.equal(response.status, 401, response.text);
+    assert.equal(cookieValue(response, "__Host-workbench"), "");
+    assert.deepEqual(state(), resetWinner);
+    assert.match(hashOf(account), currentHashPattern);
+    assert.equal(
+      (await call("/auth/me", { cookie: unrelatedCookie })).status,
+      200,
+    );
+    assert.equal(
+      sql
+        .prepare("SELECT count(*) AS n FROM auth_sessions WHERE user_id=?")
+        .get(account.id).n,
+      0,
+    );
+    assert.equal((await login(account, OLD)).status, 401);
+    assert.equal((await login(account, NEW)).status, 303);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([stale]);
+  }
+});
+
+test("a reset with a stale legacy snapshot loses to a login upgrade and preserves its later session and existing link", async () => {
+  const account = seed(
+    "snapshot_demo",
+    "synthetic_snapshot_demo",
+    legacyFixtureHash,
+  );
+  const token = tokenOf(await issueResetLink(DB, { ...account, origin }));
+  const waiting = deferred(),
+    release = deferred();
+  let held = false;
+  hooks.afterFirst = async (query) => {
+    if (
+      !held &&
+      /SELECT id,username,password_hash FROM auth_users/.test(query)
+    ) {
+      held = true;
+      waiting.resolve();
+      await release.promise;
+    }
+  };
+  const staleReset = resetPassword(DB, {
+    ...account,
+    password: NEW,
+    confirmPassword: NEW,
+  });
+  try {
+    await waiting.promise;
+    const response = await login(account, OLD);
+    assert.equal(response.status, 303, response.text);
+    const winnerCookie = cookieValue(response, "__Host-workbench");
+    const winner = state();
+    assert.match(hashOf(account), currentHashPattern);
+    release.resolve();
+    await assert.rejects(staleReset, (error) => error.status === 400);
+    assert.deepEqual(state(), winner);
+    assert.equal(
+      (await call("/auth/me", { cookie: winnerCookie })).status,
+      200,
+    );
+    assert.deepEqual(
+      await redeemResetLink(DB, { token, password: NEW, confirmPassword: NEW }),
+      { ok: true },
+    );
+  } finally {
+    release.resolve();
+    await Promise.allSettled([staleReset]);
+  }
+});
+
+function holdDerivations() {
+  const hold = deferred();
+  globalThis[KDF_GATE] = hold.promise;
+  globalThis[KDF_TRACE] = { activeBytes: 0, maxBytes: 0, started: [] };
+  return () => {
+    delete globalThis[KDF_GATE];
+    hold.resolve();
+  };
+}
+async function waitFor(predicate) {
+  const deadline = Date.now() + 2000;
+  while (!predicate()) {
+    assert.ok(
+      Date.now() < deadline,
+      "synthetic request did not reach the expected test barrier",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+const settleRequests = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+test("legacy login, current login and password reset share one bounded KDF working-memory budget", async () => {
+  const legacy = seed(
+    "memory_legacy",
+    "synthetic_memory_legacy",
+    legacyFixtureHash,
+  );
+  const current = seed("memory_current");
+  const target = seed("memory_reset");
+  const release = holdDerivations();
+  const pending = [login(legacy), login(current)];
+  try {
+    await waitFor(() => globalThis[KDF_COUNT] === 2);
+    const trace = globalThis[KDF_TRACE];
+    assert.ok(
+      trace.started.some(({ N, r, p }) => N === 32768 && r === 8 && p === 3),
+    );
+    assert.ok(
+      trace.started.some(({ N, r, p }) => N === 16384 && r === 8 && p === 5),
+    );
+    pending.push(
+      resetPassword(DB, { ...target, password: NEW, confirmPassword: NEW }),
+    );
+    await settleRequests();
+    assert.equal(
+      globalThis[KDF_COUNT],
+      2,
+      "reset must wait while the legacy and current login buffers occupy the budget",
+    );
+    assert.equal(hashOf(target), fixtureHash);
+    release();
+    const [oldLogin, newLogin, reset] = await Promise.all(pending);
+    assert.equal(oldLogin.status, 303, oldLogin.text);
+    assert.equal(newLogin.status, 303, newLogin.text);
+    assert.deepEqual(reset, { ok: true });
+    assert.ok(
+      trace.maxBytes <= 48 * 1024 * 1024,
+      "observed simultaneous requested scrypt working buffers stay bounded",
+    );
+    assert.equal(trace.activeBytes, 0);
+    assert.match(hashOf(target), currentHashPattern);
+  } finally {
+    release();
+    await Promise.allSettled(pending);
+  }
+});
+
+test("a full shared login queue makes local and web reset busy without spending CSRF or reset budgets; the same forms then succeed", async () => {
+  const target = seed("busy_reset");
+  const admin = await administrator();
+  const token = tokenOf(await issueResetLink(DB, { ...target, origin }));
+  const f = await form();
+  const ip = "203.0.113.121";
+  const publicPost = () =>
+    call("/auth/reset", {
+      method: "POST",
+      cookie: f.cookie,
+      body: new URLSearchParams({
+        token,
+        password: NEW,
+        confirmPassword: NEW,
+        csrfToken: f.csrf,
+      }).toString(),
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": ip,
+      },
+    });
+  const release = holdDerivations();
+  const waiting = Array.from({ length: 15 }, (_, index) =>
+    login(seed("queue_demo_" + index)),
+  );
+  try {
+    await waitFor(() => globalThis[KDF_COUNT] === 3);
+    await settleRequests();
+    const before = state();
+    const rates = sql
+      .prepare("SELECT * FROM auth_rate_limits ORDER BY id")
+      .all();
+    const busy = await publicPost();
+    assert.equal(busy.status, 503, busy.text);
+    assert.equal(busy.headers.get("X-Workbench-Busy"), "1");
+    assert.equal(busy.headers.get("Retry-After"), "2");
+    assert.equal(busy.body.busy, true);
+    assert.equal(cookieValue(busy, "__Host-workbench-csrf"), "");
+    assert.ok(
+      sql
+        .prepare("SELECT token_hash FROM auth_form_tokens WHERE token_hash=?")
+        .get(await digest(f.csrf)),
+    );
+    const adminBusy = await adminPost("/auth/password-reset", target, {
+      ...admin,
+      fields: { password: OTHER, confirmPassword: OTHER },
+    });
+    assert.equal(adminBusy.status, 503, adminBusy.text);
+    assert.equal(adminBusy.body.busy, true);
+    await assert.rejects(
+      resetPassword(DB, { ...target, password: OTHER, confirmPassword: OTHER }),
+      (error) => error.status === 503 && error.busy === true,
+    );
+    assert.deepEqual(state(), before);
+    assert.deepEqual(
+      sql.prepare("SELECT * FROM auth_rate_limits ORDER BY id").all(),
+      rates,
+    );
+    assert.equal(
+      globalThis[KDF_COUNT],
+      3,
+      "busy responses cannot begin another derivation",
+    );
+    release();
+    for (const response of await Promise.all(waiting))
+      assert.equal(response.status, 303, response.text);
+    assert.equal(
+      (await publicPost()).status,
+      200,
+      "the exact unused CSRF nonce can retry after capacity returns",
+    );
+    assert.equal(
+      (
+        await adminPost("/auth/password-reset", target, {
+          ...admin,
+          fields: { password: OTHER, confirmPassword: OTHER },
+        })
+      ).status,
+      200,
+    );
+  } finally {
+    release();
+    await Promise.allSettled(waiting);
+  }
+});
+
+test("failed password derivations release shared capacity and preserve credentials for a later successful reset", async () => {
+  const target = seed("failed_kdf");
+  await opaqueSession(target);
+  const token = tokenOf(await issueResetLink(DB, { ...target, origin }));
+  const before = state();
+  globalThis[KDF_FAIL] = true;
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await assert.rejects(
+        resetPassword(DB, { ...target, password: NEW, confirmPassword: NEW }),
+        (error) =>
+          error.status === 503 &&
+          !error.message.includes("Synthetic derivation unavailable"),
+      );
+      assert.deepEqual(state(), before);
+    }
+  } finally {
+    delete globalThis[KDF_FAIL];
+  }
+  assert.deepEqual(
+    await redeemResetLink(DB, { token, password: NEW, confirmPassword: NEW }),
+    { ok: true },
+  );
+  assert.match(hashOf(target), currentHashPattern);
 });

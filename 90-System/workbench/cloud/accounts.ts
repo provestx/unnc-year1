@@ -6,12 +6,18 @@ import {
   verifyPassword,
   randomToken,
   tokenHash,
+  kdfSlot,
+  kdfUnits,
+  kdfNeedsUpgrade,
 } from "./account-crypto.mjs";
 export {
   hashPassword,
   verifyPassword,
   randomToken,
   tokenHash,
+  kdfSlot,
+  kdfUnits,
+  kdfNeedsUpgrade,
 } from "./account-crypto.mjs";
 import {
   PasswordResetError,
@@ -78,6 +84,7 @@ class AuthError extends Error {
   constructor(
     message: string,
     public status = 400,
+    public busy = false,
   ) {
     super(message);
   }
@@ -343,14 +350,14 @@ async function authPage(
     ).bind(await tokenHash(token), now + FORM_TTL),
   ]);
   return new Response(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p>${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}><p class="hint" id="usernameHint">${register ? "5–15 位字母、数字或下划线；用户名不区分大小写" : "admin / preview 保留既有认证方式。"}</p>${register ? '<label for="studentEmail">学生邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="studentEmailHint"><p class="hint" id="studentEmailHint">填写你的学生邮箱</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p>${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}><p class="hint" id="usernameHint">${register ? "5–15 位字母、数字或下划线；用户名不区分大小写" : "admin / preview 保留既有认证方式。"}</p>${register ? '<label for="studentEmail">学生邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="studentEmailHint"><p class="hint" id="studentEmailHint">填写你的学生邮箱</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;const label=button.textContent;const restore=message=>{submitted=false;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label;status.textContent=message;};const send=async attempt=>{let response;try{response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'text/html'},credentials:'same-origin'});}catch{HTMLFormElement.prototype.submit.call(form);return;}if(response.headers.get('X-Workbench-Busy')==='1'){if(attempt<3){status.textContent='登录人数较多，正在排队重试（'+(attempt+1)+'/3）…';await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));return send(attempt+1);}restore('登录人数较多，请稍后再点一次。');return;}if(response.redirected){window.location.replace(response.url);return;}const page=new DOMParser().parseFromString(await response.text(),'text/html');document.replaceChild(document.adoptNode(page.documentElement),document.documentElement);};${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';if(window.fetch&&window.DOMParser){event.preventDefault();send(0);}});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
         "Set-Cookie": formCookie(env, request, token),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
         "X-Robots-Tag": "noindex, nofollow",
       },
     },
@@ -599,19 +606,30 @@ async function adminResetRequest(
   const form = await formBody(request),
     id = form.get("id") || "",
     username = form.get("username") || "";
-  await reserve(env, request, "reset-admin", id.slice(0, 128));
-  if (path === "/auth/reset-links")
+  if (path === "/auth/reset-links") {
+    await reserve(env, request, "reset-admin", id.slice(0, 128));
     return resetJson(
       await issueResetLink(env.DB, { id, username, origin: url.origin }),
     );
-  return resetJson(
-    await resetPassword(env.DB, {
-      id,
-      username,
-      password: form.get("password") || "",
-      confirmPassword: form.get("confirmPassword") || "",
-    }),
-  );
+  }
+  const releaseKdf = await kdfSlot(1);
+  try {
+    await reserve(env, request, "reset-admin", id.slice(0, 128));
+    return resetJson(
+      await resetPassword(
+        env.DB,
+        {
+          id,
+          username,
+          password: form.get("password") || "",
+          confirmPassword: form.get("confirmPassword") || "",
+        },
+        releaseKdf,
+      ),
+    );
+  } finally {
+    releaseKdf();
+  }
 }
 export async function accountAuth(
   request: Request,
@@ -670,24 +688,34 @@ export async function accountAuth(
       await mutationOrigin(request);
       const form = await formBody(request),
         token = form.get("token") || "";
-      await consumeForm(env, request, form);
-      // Both atomic IP and token-digest budgets are reserved before any KDF.
-      await reserve(
-        env,
-        request,
-        "reset",
-        await tokenHash(token.slice(0, 128)),
-      );
-      const result = await redeemResetLink(env.DB, {
-        token,
-        password: form.get("password") || "",
-        confirmPassword: form.get("confirmPassword") || "",
-      });
-      const response = resetJson(result);
-      response.headers.set("Set-Cookie", formCookie(env, request, "", 0));
-      // The transaction revoked the target's sessions. This browser may belong
-      // to another account, so do not delete its unrelated session or storage.
-      return { response };
+      // Busy queue rejection preserves this form and its reset rate budgets.
+      const releaseKdf = await kdfSlot(1);
+      try {
+        await consumeForm(env, request, form);
+        // Both atomic IP and token-digest budgets are reserved before any KDF.
+        await reserve(
+          env,
+          request,
+          "reset",
+          await tokenHash(token.slice(0, 128)),
+        );
+        const result = await redeemResetLink(
+          env.DB,
+          {
+            token,
+            password: form.get("password") || "",
+            confirmPassword: form.get("confirmPassword") || "",
+          },
+          releaseKdf,
+        );
+        const response = resetJson(result);
+        response.headers.set("Set-Cookie", formCookie(env, request, "", 0));
+        // The transaction revoked the target's sessions. This browser may belong
+        // to another account, so do not delete its unrelated session or storage.
+        return { response };
+      } finally {
+        releaseKdf();
+      }
     }
     if (authPath) {
       destination = helpers.destination(
@@ -714,127 +742,149 @@ export async function accountAuth(
       const form = await formBody(request);
       if (form.has("returnTo"))
         destination = helpers.destination(form.get("returnTo"), url.origin);
-      await consumeForm(env, request, form);
       const username = (form.get("username") || "").trim().toLowerCase(),
         password = form.get("password") || "",
-        register = path.endsWith("register");
-      await reserve(
-        env,
-        request,
-        register ? "register" : "login",
-        username.slice(0, 64),
-      );
-      if (
-        username.length > 32 ||
-        password.length > 256 ||
-        encoder.encode(password).length > 512
-      )
-        throw new AuthError("输入过长");
-      let identity: {
-        id: string | null;
-        role: Identity["role"];
-        verifiedHash?: string;
-      };
-      const create: D1PreparedStatement[] = [];
-      if (register) {
-        for (const field of [
-          "username",
-          "studentEmail",
-          "password",
-          "confirmPassword",
-          "registrationPassword",
-        ])
-          if (invalidRegistrationCharacters.test(form.get(field) || ""))
-            throw new AuthError(registrationCharacterMessage);
-        if (!/^[a-f0-9]{64}$/.test(env.REGISTRATION_PASSWORD_HASH || ""))
-          throw new AuthError("内测注册暂未开放，请稍后再试", 503);
-        const registrationPassword = form.get("registrationPassword") || "";
-        if (
-          !registrationPassword ||
-          registrationPassword.length > 128 ||
-          !equalToken(
-            await tokenHash(registrationPassword),
-            env.REGISTRATION_PASSWORD_HASH!,
-          )
-        )
-          throw new AuthError("内测注册密码不正确", 403);
-        if (
-          !/^[A-Za-z0-9_]{5,15}$/.test(form.get("username") || "") ||
-          ["admin", "preview", "personal", "root", "system"].includes(username)
-        )
-          throw new AuthError("用户名格式无效或已保留");
-        const studentEmail = (form.get("studentEmail") || "").trim();
-        if (!validStudentEmail(studentEmail))
-          throw new AuthError("请输入有效的学生邮箱");
-        if (
-          [...password].length < 8 ||
-          [...password].length > 128 ||
-          password !== form.get("confirmPassword")
-        )
-          throw new AuthError("密码须为 8–128 个字符，且两次输入一致");
-        // Fast feedback after the registration gate; the NOCASE UNIQUE key is
-        // still the final authority when two requests pass this check together.
-        if (
-          await env.DB.prepare("SELECT id FROM auth_users WHERE username=?")
-            .bind(username)
-            .first<{ id: string }>()
-        )
-          throw new AuthError("该用户名已被使用", 409);
-        const hash = await hashPassword(password),
-          id = crypto.randomUUID();
-        create.push(
-          env.DB.prepare(
-            "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,?)",
-          ).bind(id, username, hash, Date.now(), studentEmail),
-          env.DB.prepare(
-            "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
-          ).bind(id, JSON.stringify(emptyAccountData())),
-        );
-        identity = { id, role: "user", verifiedHash: hash };
-      } else if (username === "admin" || username === "preview") {
-        const expected =
-          username === "admin"
-            ? env.LOGIN_PASSWORD_HASH
-            : env.PREVIEW_PASSWORD_HASH;
-        const actual = await tokenHash(password);
-        if (!expected || !equalToken(actual, expected))
-          throw new AuthError("用户名或密码不正确", 401);
-        identity = { id: null, role: username };
-      } else {
-        const user = await env.DB.prepare(
-          "SELECT id,password_hash FROM auth_users WHERE username=? AND role='user'",
-        )
-          .bind(username)
-          .first<{ id: string; password_hash: string }>();
-        // Unknown identities still pay the same KDF cost; no cheap timing oracle.
-        const fallback =
-          "$scrypt$32768$8$3$" + "0".repeat(32) + "$" + "0".repeat(64);
-        const valid = await verifyPassword(
-          password,
-          user?.password_hash || fallback,
-        );
-        if (!user || !valid) throw new AuthError("用户名或密码不正确", 401);
-        identity = {
-          id: user.id,
-          role: "user",
-          verifiedHash: user.password_hash,
-        };
-      }
+        register = path.endsWith("register"),
+        legacyRole = username === "admin" || username === "preview";
+      const loginUser =
+        register || legacyRole || username.length > 32
+          ? null
+          : await env.DB.prepare(
+              "SELECT id,password_hash FROM auth_users WHERE username=? AND role='user'",
+            )
+              .bind(username)
+              .first<{ id: string; password_hash: string }>();
+      const releaseKdf = legacyRole
+        ? () => {}
+        : await kdfSlot(kdfUnits(loginUser?.password_hash));
       try {
-        const token = await issueSession(
+        await consumeForm(env, request, form);
+        await reserve(
           env,
-          identity,
           request,
-          helpers,
-          create,
+          register ? "register" : "login",
+          username.slice(0, 64),
         );
-        return {
-          response: redirect(env, request, destination, token),
+        if (
+          username.length > 32 ||
+          password.length > 256 ||
+          encoder.encode(password).length > 512
+        )
+          throw new AuthError("输入过长");
+        let identity: {
+          id: string | null;
+          role: Identity["role"];
+          verifiedHash?: string;
         };
-      } catch (error) {
-        if (register && isUsernameConflict(error))
-          throw new AuthError("该用户名已被使用", 409);
-        throw error;
+        const create: D1PreparedStatement[] = [];
+        if (register) {
+          for (const field of [
+            "username",
+            "studentEmail",
+            "password",
+            "confirmPassword",
+            "registrationPassword",
+          ])
+            if (invalidRegistrationCharacters.test(form.get(field) || ""))
+              throw new AuthError(registrationCharacterMessage);
+          if (!/^[a-f0-9]{64}$/.test(env.REGISTRATION_PASSWORD_HASH || ""))
+            throw new AuthError("内测注册暂未开放，请稍后再试", 503);
+          const registrationPassword = form.get("registrationPassword") || "";
+          if (
+            !registrationPassword ||
+            registrationPassword.length > 128 ||
+            !equalToken(
+              await tokenHash(registrationPassword),
+              env.REGISTRATION_PASSWORD_HASH!,
+            )
+          )
+            throw new AuthError("内测注册密码不正确", 403);
+          if (
+            !/^[A-Za-z0-9_]{5,15}$/.test(form.get("username") || "") ||
+            ["admin", "preview", "personal", "root", "system"].includes(
+              username,
+            )
+          )
+            throw new AuthError("用户名格式无效或已保留");
+          const studentEmail = (form.get("studentEmail") || "").trim();
+          if (!validStudentEmail(studentEmail))
+            throw new AuthError("请输入有效的学生邮箱");
+          if (
+            [...password].length < 8 ||
+            [...password].length > 128 ||
+            password !== form.get("confirmPassword")
+          )
+            throw new AuthError("密码须为 8–128 个字符，且两次输入一致");
+          // Fast feedback after the registration gate; the NOCASE UNIQUE key is
+          // still the final authority when two requests pass this check together.
+          if (
+            await env.DB.prepare("SELECT id FROM auth_users WHERE username=?")
+              .bind(username)
+              .first<{ id: string }>()
+          )
+            throw new AuthError("该用户名已被使用", 409);
+          const hash = await hashPassword(password, releaseKdf),
+            id = crypto.randomUUID();
+          create.push(
+            env.DB.prepare(
+              "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,?)",
+            ).bind(id, username, hash, Date.now(), studentEmail),
+            env.DB.prepare(
+              "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
+            ).bind(id, JSON.stringify(emptyAccountData())),
+          );
+          identity = { id, role: "user", verifiedHash: hash };
+        } else if (username === "admin" || username === "preview") {
+          const expected =
+            username === "admin"
+              ? env.LOGIN_PASSWORD_HASH
+              : env.PREVIEW_PASSWORD_HASH;
+          const actual = await tokenHash(password);
+          if (!expected || !equalToken(actual, expected))
+            throw new AuthError("用户名或密码不正确", 401);
+          identity = { id: null, role: username };
+        } else {
+          const user = loginUser;
+          // Unknown identities still pay the same KDF cost; no cheap timing oracle.
+          const fallback =
+            "$scrypt$16384$8$5$" + "0".repeat(32) + "$" + "0".repeat(64);
+          const valid = await verifyPassword(
+            password,
+            user?.password_hash || fallback,
+            releaseKdf,
+          );
+          if (!user || !valid) throw new AuthError("用户名或密码不正确", 401);
+          // Upgrade legacy hashes inside the session batch; the slot already
+          // reserves the larger legacy memory, and a concurrent change wins.
+          let verifiedHash = user.password_hash;
+          if (kdfNeedsUpgrade(user.password_hash)) {
+            verifiedHash = await hashPassword(password, releaseKdf);
+            create.push(
+              env.DB.prepare(
+                "UPDATE auth_users SET password_hash=? WHERE id=? AND role='user' AND password_hash=?",
+              ).bind(verifiedHash, user.id, user.password_hash),
+            );
+          }
+          identity = { id: user.id, role: "user", verifiedHash };
+        }
+        try {
+          const token = await issueSession(
+            env,
+            identity,
+            request,
+            helpers,
+            create,
+          );
+          return {
+            response: redirect(env, request, destination, token),
+          };
+        } catch (error) {
+          if (register && isUsernameConflict(error))
+            throw new AuthError("该用户名已被使用", 409);
+          throw error;
+        }
+      } finally {
+        releaseKdf();
       }
     }
     const identity = await identify(env, request, helpers);
@@ -919,17 +969,26 @@ export async function accountAuth(
       error instanceof AuthError ||
       error instanceof AccountCryptoError ||
       error instanceof PasswordResetError;
+    const busy = knownError && "busy" in error && error.busy === true;
     const message = knownError
         ? error.message
         : "账号服务暂时不可用，请稍后重试",
-      status = knownError ? error.status : 503;
-    if (resetPath)
-      return {
-        response:
-          !resetApiPath && request.headers.get("Accept")?.includes("text/html")
-            ? resetHtml(renderResetErrorPage(message), "", status)
-            : resetJson({ error: message }, status),
-      };
+      status = knownError ? error.status : 503,
+      busyHeaders: Record<string, string> = busy
+        ? { "Retry-After": "2", "X-Workbench-Busy": "1" }
+        : {};
+    if (resetPath) {
+      const response =
+        !resetApiPath && request.headers.get("Accept")?.includes("text/html")
+          ? resetHtml(renderResetErrorPage(message), "", status)
+          : resetJson(
+              { error: message, ...(busy ? { busy: true } : {}) },
+              status,
+            );
+      for (const [name, value] of Object.entries(busyHeaders))
+        response.headers.set(name, value);
+      return { response };
+    }
     if (authPath && request.headers.get("Accept")?.includes("text/html")) {
       return {
         response: new Response(
@@ -942,20 +1001,23 @@ export async function accountAuth(
               "X-Content-Type-Options": "nosniff",
               "Content-Security-Policy":
                 "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+              ...busyHeaders,
             },
           },
         ),
       };
     }
-    return {
-      response: accountJson(
-        {
-          error: message,
-          ...(authPath ? { retryUrl: authHref(path, destination) } : {}),
-        },
-        status,
-      ),
-    };
+    const response = accountJson(
+      {
+        error: message,
+        ...(authPath ? { retryUrl: authHref(path, destination) } : {}),
+        ...(busy ? { busy: true } : {}),
+      },
+      status,
+    );
+    for (const [name, value] of Object.entries(busyHeaders))
+      response.headers.set(name, value);
+    return { response };
   }
 }
 

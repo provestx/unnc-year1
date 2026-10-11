@@ -1,3 +1,4 @@
+import type { KdfReservation } from "./account-crypto.mjs";
 export const RESET_TTL: number;
 export class PasswordResetError extends Error {
   status: number;
@@ -19,6 +20,7 @@ export function listResetAccounts(DB: D1Database): Promise<ResetAccount[]>;
 export function resetPassword(
   DB: D1Database,
   input: ResetPasswordInput,
+  reservation?: KdfReservation,
 ): Promise<{ ok: true }>;
 export function issueResetLink(
   DB: D1Database,
@@ -32,4 +34,5 @@ export function redeemResetLink(
     confirmPassword: string;
     now?: ResetClock;
   },
+  reservation?: KdfReservation,
 ): Promise<{ ok: true }>;

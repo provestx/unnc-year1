@@ -127,6 +127,7 @@ const evidence = process.env.BROWSER_EVIDENCE_DIR;
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
 const executablePath =
   process.env.CHROMIUM_EXECUTABLE_PATH ||
+  process.env.CHROMIUM_EXECUTABLE ||
   (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
 let browser;
 let currentCheck = "browser startup";

@@ -46,6 +46,23 @@ const NEW = "Synthetic worker new password!";
 const ADMIN = "Synthetic worker admin password!";
 const PREVIEW = "Synthetic worker preview password!";
 const fixtureHash = await hashPassword(OLD);
+const { scryptAsync: deriveLegacyFixture } = await import(
+  require.resolve("@noble/hashes/scrypt.js")
+);
+const legacySalt = Buffer.from("b9".repeat(16), "hex");
+const legacyFixtureHash =
+  "$scrypt$32768$8$3$" +
+  legacySalt.toString("hex") +
+  "$" +
+  Buffer.from(
+    await deriveLegacyFixture(OLD, legacySalt, {
+      N: 32768,
+      r: 8,
+      p: 3,
+      dkLen: 32,
+      maxmem: 40 * 1024 * 1024,
+    }),
+  ).toString("hex");
 const alice = { id: "alice_synthetic_id", username: "alice_synth" };
 const bob = { id: "bob_synthetic_id", username: "bob_synth" };
 let runtime, DB, ipSequence;
@@ -503,4 +520,124 @@ test("genuine D1 rate budgets bound one reset token across IPs and one IP across
     (await rows("SELECT password_hash FROM auth_users WHERE id=?", alice.id))[0]
       .password_hash === fixtureHash,
   );
+});
+
+test("genuine workerd and D1 accept both deployed credential formats and web-reset both to current scrypt without unrelated mutations", async () => {
+  const admin = await session("admin", ADMIN);
+  await DB.prepare("UPDATE auth_users SET password_hash=? WHERE id=?")
+    .bind(legacyFixtureHash, alice.id)
+    .run();
+  const oldCookies = new Map();
+  for (const account of [alice, bob]) {
+    // Seed old sessions directly so the legacy fixture reaches reset unchanged;
+    // logging in here would legitimately upgrade it before reset is tested.
+    const opaque = "v2." + crypto.randomUUID().replaceAll("-", "").repeat(2);
+    const now = Date.now();
+    await DB.prepare(
+      "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,'user',?,?,?)",
+    )
+      .bind(await tokenHash(opaque), account.id, now, now, now + 86400000)
+      .run();
+    oldCookies.set(account.id, "__Host-workbench=" + opaque);
+  }
+  const learning = JSON.stringify(
+    await rows("SELECT * FROM user_workbench_snapshots ORDER BY user_id"),
+  );
+  let successfulAliceCookie;
+  for (const [account, stored] of [
+    [alice, legacyFixtureHash],
+    [bob, fixtureHash],
+  ]) {
+    const original = (
+      await rows("SELECT * FROM auth_users WHERE id=?", account.id)
+    )[0];
+    assert.ok(
+      original.password_hash === stored,
+      "expected synthetic credential format reaches real reset unchanged",
+    );
+    const { token } = await issue(account, admin);
+    assert.equal((await redeem(token)).status, 200);
+    const updated = (
+      await rows("SELECT * FROM auth_users WHERE id=?", account.id)
+    )[0];
+    assert.ok(
+      /^\$scrypt\$16384\$8\$5\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(
+        updated.password_hash,
+      ),
+    );
+    assert.ok(updated.password_hash !== stored);
+    assert.ok(await verifyPassword(NEW, updated.password_hash));
+    assert.ok(!(await verifyPassword(OLD, updated.password_hash)));
+    delete original.password_hash;
+    delete updated.password_hash;
+    assert.deepEqual(
+      updated,
+      original,
+      "reset preserves stable identity and every noncredential field",
+    );
+    assert.equal(
+      (await call("/auth/me", { cookie: oldCookies.get(account.id) })).status,
+      401,
+    );
+    assert.equal(
+      (await call("/auth/me", { cookie: admin.cookie })).status,
+      200,
+    );
+    assert.ok(
+      learning ===
+        JSON.stringify(
+          await rows("SELECT * FROM user_workbench_snapshots ORDER BY user_id"),
+        ),
+    );
+    assert.equal((await login(account.username, OLD)).status, 401);
+    const response = await login(account.username, NEW);
+    assert.equal(response.status, 303);
+    if (account.id === alice.id) {
+      successfulAliceCookie = cookie(response, "__Host-workbench");
+      assert.equal(
+        (await call("/auth/me", { cookie: oldCookies.get(bob.id) })).status,
+        200,
+      );
+    } else {
+      assert.equal(
+        (await call("/auth/me", { cookie: successfulAliceCookie })).status,
+        200,
+      );
+    }
+    assert.equal((await redeem(token)).status, 400);
+  }
+});
+
+test("genuine D1 legacy-login upgrade keeps a previously issued link usable for later web reset", async () => {
+  const admin = await session("admin", ADMIN);
+  await DB.prepare("UPDATE auth_users SET password_hash=? WHERE id=?")
+    .bind(legacyFixtureHash, alice.id)
+    .run();
+  const { token } = await issue(alice, admin);
+  const loggedIn = await login(alice.username, OLD);
+  assert.equal(loggedIn.status, 303);
+  const upgraded = (
+    await rows("SELECT password_hash FROM auth_users WHERE id=?", alice.id)
+  )[0].password_hash;
+  assert.ok(
+    /^\$scrypt\$16384\$8\$5\$[a-f0-9]{32}\$[a-f0-9]{64}$/.test(upgraded),
+  );
+  assert.equal(
+    (
+      await rows(
+        "SELECT * FROM auth_password_reset_tokens WHERE user_id=?",
+        alice.id,
+      )
+    ).length,
+    1,
+  );
+  assert.equal((await redeem(token)).status, 200);
+  assert.equal(
+    (await call("/auth/me", { cookie: cookie(loggedIn, "__Host-workbench") }))
+      .status,
+    401,
+  );
+  assert.equal((await login(alice.username, OLD)).status, 401);
+  assert.equal((await login(alice.username, NEW)).status, 303);
+  assert.equal((await call("/auth/me", { cookie: admin.cookie })).status, 200);
 });
