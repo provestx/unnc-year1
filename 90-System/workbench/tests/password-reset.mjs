@@ -583,6 +583,7 @@ test("stable ID and exact username must agree; protected names reject before any
   for (const username of [
     "provest",
     "destiny",
+    "destinyrr",
     "admin",
     "preview",
     "personal",

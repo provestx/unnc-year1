@@ -1,8 +1,9 @@
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
+import { PROTECTED_RESET_USERNAMES } from "../cloud/password-reset.mjs";
 
 export const DEFAULT_ORIGIN = "https://unncstudy.online";
-const PROTECTED = new Set(["admin", "preview", "provest", "destiny"]);
+const PROTECTED = new Set(PROTECTED_RESET_USERNAMES);
 const HEX_TOKEN = /^[a-f0-9]{64}$/;
 const HELP = `用法：node scripts/password-reset.mjs [--origin HTTPS源地址]
 
@@ -12,7 +13,7 @@ http://127.0.0.1:端口 或 http://[::1]:端口。地址必须是源地址，不
 必须在真实交互终端运行。管理员密码及本人新密码只在终端隐蔽输入，
 不得放在参数、环境变量、管道、聊天或日志中。先核实身份并确认账号 ID，
 再由账号本人输入两遍新密码；输入 RESET 才提交，其他输入取消。
-provest、destiny、admin、preview 受保护，不能通过此工具重置。
+provest、destiny、destinyrr、admin、preview 等受保护账号不能通过此工具重置。
 服务端安装重置功能后才能使用；只使用已有 admin 登录权限，不需要云端凭据。
 `;
 
