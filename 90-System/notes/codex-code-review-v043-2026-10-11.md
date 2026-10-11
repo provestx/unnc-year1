@@ -6,11 +6,12 @@
 
 账号隔离结论：普通账号读取按账号 ID 限定，写请求一律 403；`scripts/pull-reviews.mjs` 只入账 `admin`／`personal`。AGENTS.md 工具与资料分工第 10 条未被绕过。
 
-## 1. CI 不检查格式，也不跑 lint
+## 1. 格式检查不拦发布，lint 不在 CI
 
-- 现象：`.github/workflows/publish-site.yml` 只运行 `node --test tests/*.mjs` 和 `tsc --noEmit`。`package.json` 已有 `format:check`，但未进入 CI。
-- 影响：不合格式的代码仍能发布，超长单行会再出现。
-- 建议：在 CI 的测试步骤加 `npm run format:check` 和 `npm run lint`。
+- 现象：格式检查在独立工作流 `.github/workflows/workbench-format.yml`（`npm run format:check`）；发布工作流 `.github/workflows/publish-site.yml` 只运行 `node --test tests/*.mjs` 和 `tsc --noEmit`，不依赖格式检查结果，也不跑 `npm run lint`。
+- 更正（同日）：初稿写“CI 不检查格式”，遗漏了 `workbench-format.yml`，已改。
+- 影响：格式检查失败时网站仍会发布；lint 问题不会被拦下。
+- 建议：在 `publish-site.yml` 测试步骤加 `npm run format:check` 和 `npm run lint`。
 - 风险：低，改两行。
 
 ## 2. 同一实例上并发登录，后一个返回“登录服务繁忙”
