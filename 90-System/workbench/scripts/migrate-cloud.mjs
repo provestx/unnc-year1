@@ -123,6 +123,14 @@ const accountMigrations = [
     ),
     sha256: "71e42449e4e1d793f31b313bbf0e644fc4f686281b1370e9732205da87fc9cff",
   },
+  {
+    id: "0004",
+    file: new URL(
+      "../cloud/migrations/0004-student-email.sql",
+      import.meta.url,
+    ),
+    sha256: "930e73bb8f57990e7500e03da66b1fe1421ac4ff88ae50301a429e816d99fde0",
+  },
 ];
 // name, declared type, NOT NULL, primary-key position, default (when present).
 const accountColumns = {
@@ -230,13 +238,26 @@ export async function migrateAccountSchema({
     )
   )
     throw new Error("账号迁移内容与已评审版本不一致，停止");
-  const statements = accountMigrations.flatMap((m) =>
-    sql[m.id]
-      .replace(/^--.*$/gm, "")
-      .split(";")
-      .map((s) => s.trim())
-      .filter(Boolean),
+  const migrationStatements = Object.fromEntries(
+    accountMigrations.map((m) => [
+      m.id,
+      sql[m.id]
+        .replace(/^--.*$/gm, "")
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ]),
   );
+  const statements = [
+      ...migrationStatements["0002"],
+      ...migrationStatements["0003"],
+    ],
+    emailStatement = "ALTER TABLE auth_users ADD COLUMN student_email TEXT";
+  if (
+    migrationStatements["0004"].length !== 1 ||
+    migrationStatements["0004"][0] !== emailStatement
+  )
+    throw new Error("账号迁移包含未经评审的语句，停止");
   const definitions = new Map(
     statements.map((statement) => {
       const match = statement.match(
@@ -245,6 +266,11 @@ export async function migrateAccountSchema({
       if (!match) throw new Error("账号迁移包含未经评审的语句，停止");
       return [match[2], { type: match[1].toLowerCase(), sql: statement }];
     }),
+  );
+  const upgradedUsersDdl = canonicalDdl(
+    definitions
+      .get("auth_users")
+      .sql.replace(/\)\s*$/, ", student_email TEXT)"),
   );
   const checkedQuery = async (statement) => {
     await assertLease();
@@ -258,7 +284,7 @@ export async function migrateAccountSchema({
       "既有账号表或索引结构不兼容：" + name + "，停止部署，不擅自修改",
     );
   };
-  async function validate(catalog, requireAll) {
+  async function validate(catalog, requireAll, requireEmail = false) {
     for (const [name, definition] of definitions) {
       const item = catalog.find((row) => row.name === name);
       if (!item) {
@@ -266,14 +292,18 @@ export async function migrateAccountSchema({
           throw new Error("账号迁移回读缺少表或索引：" + name + "，停止部署");
         continue;
       }
-      if (
-        item.type !== definition.type ||
-        canonicalDdl(item.sql) !== canonicalDdl(definition.sql)
-      )
-        fail(name);
+      const ddl = canonicalDdl(item.sql),
+        upgradedUsers = name === "auth_users" && ddl === upgradedUsersDdl,
+        expectedDdl =
+          name === "auth_users" && (requireEmail || upgradedUsers)
+            ? upgradedUsersDdl
+            : canonicalDdl(definition.sql);
+      if (item.type !== definition.type || ddl !== expectedDdl) fail(name);
       if (definition.type === "table") {
         const columns = await checkedQuery("PRAGMA table_info(" + name + ")"),
-          expectedColumns = accountColumns[name];
+          expectedColumns = upgradedUsers
+            ? [...accountColumns[name], ["student_email", "TEXT", 0, 0]]
+            : accountColumns[name];
         if (
           !expectedColumns ||
           columns.length !== expectedColumns.length ||
@@ -377,8 +407,14 @@ export async function migrateAccountSchema({
   };
   const oldCounts = await counts();
   for (const statement of statements) await checkedQuery(statement);
+  const beforeEmail = await checkedQuery(catalogSql);
+  await validate(beforeEmail, true);
+  const addEmail =
+    canonicalDdl(beforeEmail.find((row) => row.name === "auth_users").sql) !==
+    upgradedUsersDdl;
+  if (addEmail) await checkedQuery(emailStatement);
   const after = await checkedQuery(catalogSql);
-  await validate(after, true);
+  await validate(after, true, true);
   const newCounts = await counts();
   if (protectedTables.some((name) => newCounts[name] < oldCounts[name]))
     throw new Error("原有记录数量减少，停止部署并核对");
@@ -398,6 +434,7 @@ export async function migrateAccountSchema({
           !before.some((row) => row.name === name),
       )
       .map(([name]) => name),
+    addedColumns: addEmail ? ["auth_users.student_email"] : [],
     countsBefore: oldCounts,
     countsAfter: newCounts,
   };

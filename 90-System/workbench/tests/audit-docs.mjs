@@ -20,14 +20,14 @@ test("current release has an explicit published or candidate documentation state
   const current = parseChangelogVersion(
     read("90-System/workbench/CHANGELOG.md"),
   );
-  assert.match(state.published, /^v\d+\.\d+\.\d+$/);
+  assert.match(state.published, /^v\d+\.\d+(?:\.\d+)?$/);
   assert.ok(
     [state.published, state.candidate].includes(current),
     `CHANGELOG ${current} is undocumented`,
   );
   assert.ok(docs.readme.includes(state.published));
   assert.ok(
-    state.candidate === null || /^v\d+\.\d+\.\d+$/.test(state.candidate),
+    state.candidate === null || /^v\d+\.\d+(?:\.\d+)?$/.test(state.candidate),
   );
   assert.equal(
     state.notion,

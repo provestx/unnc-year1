@@ -76,6 +76,51 @@ class AuthError extends Error {
     super(message);
   }
 }
+const registrationCharacterMessage =
+  "请使用英文、数字或半角符号，不要输入中文、中文标点或全角字符";
+const invalidRegistrationCharacters = /[^\x20-\x7E]/;
+function validStudentEmail(email: string) {
+  const [local, domain, ...extra] = email.split("@");
+  return (
+    email.length <= 254 &&
+    !!local &&
+    local.length <= 64 &&
+    /^[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+$/.test(local) &&
+    !local.startsWith(".") &&
+    !local.endsWith(".") &&
+    !local.includes("..") &&
+    !!domain &&
+    extra.length === 0 &&
+    domain.includes(".") &&
+    domain
+      .split(".")
+      .every(
+        (label) =>
+          label.length <= 63 &&
+          /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label),
+      )
+  );
+}
+function isUsernameConflict(error: unknown) {
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 4 && error && !seen.has(error); depth++) {
+    seen.add(error);
+    const message =
+      typeof error === "string"
+        ? error
+        : error instanceof Error
+          ? error.message
+          : "";
+    if (
+      /UNIQUE constraint failed:\s*auth_users\.username(?:\s*:\s*SQLITE_CONSTRAINT(?:_UNIQUE)?)?\s*$/i.test(
+        message,
+      )
+    )
+      return true;
+    error = error instanceof Error ? error.cause : undefined;
+  }
+  return false;
+}
 async function derive(password: string, salt: Uint8Array) {
   if (hashing) throw new AuthError("登录服务繁忙，请稍后重试", 429);
   hashing = true;
@@ -253,6 +298,7 @@ async function formBody(request: Request) {
   const fields = new URLSearchParams(body);
   for (const key of [
     "username",
+    "studentEmail",
     "password",
     "confirmPassword",
     "registrationPassword",
@@ -297,6 +343,9 @@ async function authPage(
   await reserve(env, request, "form");
   const token = randomToken(),
     pageNonce = randomToken();
+  const registrationValidation = register
+    ? `const fields=[...form.querySelectorAll('input:not([type=hidden])')],passwordInput=form.querySelector('[name=password]');const invalidCharacters=new RegExp(${JSON.stringify(invalidRegistrationCharacters.source)}),characterMessage=${JSON.stringify(registrationCharacterMessage)},emailIsValid=${validStudentEmail.toString()};const validateField=input=>{if(input.dataset.composing)return;if(input.dataset.rejectedMessage){input.setCustomValidity(input.dataset.rejectedMessage);return;}let message='';if(invalidCharacters.test(input.value))message=characterMessage;else if(input.name==='username'&&input.value&&!/^[A-Za-z0-9_]{5,15}$/.test(input.value))message='用户名须为 5–15 位字母、数字或下划线';else if(input.name==='studentEmail'&&input.value&&!emailIsValid(input.value.trim()))message='请输入有效的学生邮箱';else if(input.name==='password'&&input.value){const length=input.value.length;message=length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'';}else if(input.name==='registrationPassword'&&input.value.length>128)message='内测注册密码最多 128 个字符';else if(input.name==='confirmPassword'&&input.value.length>128)message='确认密码最多 128 个字符';else if(input.name==='confirmPassword'&&input.value&&input.value!==passwordInput.value)message='两次输入的密码须一致';input.setCustomValidity(message);};const validateFields=()=>{fields.forEach(validateField);status.textContent=fields.find(input=>input.validity.customError)?.validationMessage||'';};fields.forEach(input=>{const rejectRaw=text=>{if(!invalidCharacters.test(text))return false;input.dataset.rejectedMessage=characterMessage;input.setCustomValidity(characterMessage);status.textContent=characterMessage;return true;};input.addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text&&rejectRaw(text))event.preventDefault();else delete input.dataset.rejectedMessage;});input.addEventListener('beforeinput',event=>{if(!event.isComposing&&!input.dataset.composing&&event.data&&rejectRaw(event.data))event.preventDefault();});input.addEventListener('compositionstart',()=>{delete input.dataset.rejectedMessage;input.dataset.composing='true';input.setCustomValidity('');});input.addEventListener('compositionend',()=>{delete input.dataset.composing;delete input.dataset.rejectedMessage;validateFields();});input.addEventListener('input',event=>{if(!event.isComposing&&!input.dataset.composing){delete input.dataset.rejectedMessage;validateFields();}});input.addEventListener('blur',validateFields);});`
+    : "";
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
@@ -307,7 +356,7 @@ async function authPage(
     ).bind(await tokenHash(token), now + FORM_TTL),
   ]);
   return new Response(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p><p class="notice">${isolatedAccountMode(env) ? "未发布的隔离预览 · " : ""}新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register ? 'pattern="[A-Za-z0-9_]{3,32}"' : ""}><p class="hint" id="usernameHint">${register ? "3–32 位字母、数字或下划线" : "admin / preview 保留既有认证方式。"}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : ""} maxlength="256">${register ? '<p class="hint" id="passwordHint">至少 8 个字符，可用一句话</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required maxlength="128">' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${register ? "const passwordInput=form.querySelector('[name=password]');const validatePassword=()=>{const length=[...passwordInput.value].length;passwordInput.setCustomValidity(length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'');};passwordInput.addEventListener('input',validatePassword);" : ""}form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p>${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}><p class="hint" id="usernameHint">${register ? "5–15 位字母、数字或下划线；用户名不区分大小写" : "admin / preview 保留既有认证方式。"}</p>${register ? '<label for="studentEmail">学生邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="studentEmailHint"><p class="hint" id="studentEmailHint">填写你的学生邮箱</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
@@ -528,6 +577,15 @@ export async function accountAuth(
       let identity: { id: string | null; role: Identity["role"] };
       const create: D1PreparedStatement[] = [];
       if (register) {
+        for (const field of [
+          "username",
+          "studentEmail",
+          "password",
+          "confirmPassword",
+          "registrationPassword",
+        ])
+          if (invalidRegistrationCharacters.test(form.get(field) || ""))
+            throw new AuthError(registrationCharacterMessage);
         if (!/^[a-f0-9]{64}$/.test(env.REGISTRATION_PASSWORD_HASH || ""))
           throw new AuthError("内测注册暂未开放，请稍后再试", 503);
         const registrationPassword = form.get("registrationPassword") || "";
@@ -541,22 +599,33 @@ export async function accountAuth(
         )
           throw new AuthError("内测注册密码不正确", 403);
         if (
-          !/^[a-z0-9_]{3,32}$/.test(username) ||
+          !/^[A-Za-z0-9_]{5,15}$/.test(form.get("username") || "") ||
           ["admin", "preview", "personal", "root", "system"].includes(username)
         )
           throw new AuthError("用户名格式无效或已保留");
+        const studentEmail = (form.get("studentEmail") || "").trim();
+        if (!validStudentEmail(studentEmail))
+          throw new AuthError("请输入有效的学生邮箱");
         if (
           [...password].length < 8 ||
           [...password].length > 128 ||
           password !== form.get("confirmPassword")
         )
           throw new AuthError("密码须为 8–128 个字符，且两次输入一致");
+        // Fast feedback after the registration gate; the NOCASE UNIQUE key is
+        // still the final authority when two requests pass this check together.
+        if (
+          await env.DB.prepare("SELECT id FROM auth_users WHERE username=?")
+            .bind(username)
+            .first<{ id: string }>()
+        )
+          throw new AuthError("该用户名已被使用", 409);
         const hash = await hashPassword(password),
           id = crypto.randomUUID();
         create.push(
           env.DB.prepare(
-            "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)",
-          ).bind(id, username, hash, Date.now()),
+            "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,?)",
+          ).bind(id, username, hash, Date.now(), studentEmail),
           env.DB.prepare(
             "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
           ).bind(id, JSON.stringify(emptyAccountData())),
@@ -599,10 +668,7 @@ export async function accountAuth(
           response: redirect(env, request, destination, token),
         };
       } catch (error) {
-        if (
-          register &&
-          /UNIQUE constraint failed.*auth_users.username/i.test(String(error))
-        )
+        if (register && isUsernameConflict(error))
           throw new AuthError("该用户名已被使用", 409);
         throw error;
       }
