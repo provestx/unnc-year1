@@ -1,7 +1,10 @@
 # Generated output, local state, data and reference material.
 node_modules/
 dist/
-build/
+# build/ holds hand-written plugins (formatted) and scaffolding (kept as is).
+build/sites-vite-plugin.ts
+build/sites-worker.ts
+build/connector-preview-*.mjs
 .next/
 .vinext/
 .wrangler/

@@ -1,3 +1,4 @@
+import { chinaDate } from "../lib/beijing-time.mjs";
 import type {
   Item,
   Question,
@@ -37,23 +38,7 @@ json 格式示例：
 const VERDICTS: Verdict[] = ["正确", "部分正确", "错误"];
 const text = (v: unknown, max = 1200) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
-export function chinaDate(d: Date) {
-  try {
-    const s = new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Asia/Shanghai",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(d);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  } catch {}
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(d);
-}
+export { chinaDate };
 const addDays = (day: string, n: number) =>
   chinaDate(new Date(Date.parse(day + "T12:00:00+08:00") + n * 86400000));
 // 第 6、7 条：未掌握 1 天、模糊 3 天、掌握 7 天；连续第二次答对 14 天，第三次及以后 30 天。

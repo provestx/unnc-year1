@@ -1,3 +1,4 @@
+import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -1036,24 +1037,12 @@ export async function accountAuth(
   }
 }
 
-const SHELL = new Set([
-  "/",
-  "/today",
-  "/tasks",
-  "/courses",
-  "/materials",
-  "/practice/mastery",
-  "/practice/drill",
-  "/history",
-  "/sync",
-]);
 export function safeShell(path: string) {
   return (
-    SHELL.has(path) ||
-    /^\/history\/course\/[A-Z0-9]{1,16}$/.test(path) ||
-    /^\/tasks\/[A-Za-z0-9_-]{1,120}$/.test(path) ||
+    path === "/" ||
+    isAppPage(path) ||
     /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(js|css|woff2?|ttf)$/.test(path) ||
-    ["/favicon.svg", "/pdf.worker.min.mjs", "/pdfjs-LICENSE.txt"].includes(path)
+    STATIC_FILES.includes(path)
   );
 }
 export async function userRequest(

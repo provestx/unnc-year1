@@ -1049,7 +1049,15 @@ test("unmigrated cache and archive tables fall back to old read paths", async ()
   assert.equal(d.taskSync.schemaReady, false);
   assert.equal(d.tasks[0].title, data.tasks[0].title);
   assert.equal((await call("/api/local/history")).status, 200);
-  sql.exec(fs.readFileSync(path.join(app, "cloud/task-schema.sql"), "utf8"));
+  sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/0001-task-sync-and-practice-archives.sql",
+      ),
+      "utf8",
+    ),
+  );
 });
 
 test("archive capability v1 checks the actual schema and is independent of task/Notion connection", async () => {
@@ -1082,7 +1090,15 @@ test("missing and incompatible archive schemas explicitly disable archive writes
     );
   } finally {
     sql.exec("DROP TABLE IF EXISTS practice_archives");
-    sql.exec(fs.readFileSync(path.join(app, "cloud/task-schema.sql"), "utf8"));
+    sql.exec(
+      fs.readFileSync(
+        path.join(
+          app,
+          "cloud/migrations/0001-task-sync-and-practice-archives.sql",
+        ),
+        "utf8",
+      ),
+    );
   }
 });
 test("failed or malformed capability probes stay unknown, block writes, and recover without a sticky migration verdict", async () => {

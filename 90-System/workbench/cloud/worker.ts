@@ -1,3 +1,4 @@
+import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, type CloudEnv } from "./handler";
@@ -70,26 +71,11 @@ export default {
     const response = await cloudRequest(request, env);
     if (response) return versioned(response);
     const path = url.pathname;
-    const pageRequest =
-      [
-        "/today",
-        "/tasks",
-        "/courses",
-        "/materials",
-        "/practice/mastery",
-        "/practice/drill",
-        "/history",
-        "/sync",
-      ].includes(path) ||
-      /^\/history\/course\/[A-Z0-9]{1,16}$/.test(path) ||
-      /^\/tasks\/[A-Za-z0-9_-]{1,120}$/.test(path)
-        ? new Request(new URL("/" + url.search, url), request)
-        : request;
+    const pageRequest = isAppPage(path)
+      ? new Request(new URL("/" + url.search, url), request)
+      : request;
     const result =
-      path.startsWith("/_next/static/") ||
-      ["/favicon.svg", "/pdf.worker.min.mjs", "/pdfjs-LICENSE.txt"].includes(
-        path,
-      )
+      path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
         ? await env.ASSETS.fetch(request)
         : await handler.fetch(pageRequest, env, ctx);
     const headers = new Headers(result.headers);
