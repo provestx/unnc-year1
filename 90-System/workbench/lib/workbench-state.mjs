@@ -1,6 +1,6 @@
 // Only reading/navigation state belongs in a location link. Answers and credentials
-// stay in the editor; opaque history IDs are still checked by the admin API.
-export const locationDefaults={view:'today',mode:'mastery',course:'',week:'all',file:'',page:1,fpage:1,ctab:'materials',type:'all',q:'',pcourse:'CALC',tcourse:'',tq:'',tshow:'open',tview:'list',month:'',tpage:1,tdetail:'',hcourse:'',hstatus:'',hweek:'',hmode:'',hq:'',hfrom:'',hto:'',htab:'rounds',trash:false,hpage:1,hsid:'',hquestion:'',hfull:false,htpage:1};
+// stay in the editor; opaque history IDs are checked by the authenticated API.
+export const locationDefaults={view:'today',mode:'mastery',course:'',week:'all',file:'',page:1,fpage:1,ctab:'materials',type:'all',q:'',pcourse:'CALC',tcourse:'',tq:'',tshow:'open',tview:'list',month:'',tpage:1,tdetail:'',troute:'',hroute:'',hcourse:'',hstatus:'',hweek:'',hmode:'',hq:'',hfrom:'',hto:'',htab:'rounds',trash:false,hpage:1,hsid:'',hquestion:'',hfull:false,htpage:1};
 const views=['today','tasks','courses','practice','history','sync'];
 const paths={today:'/',tasks:'/tasks',courses:'/courses',practice:'/practice',history:'/history',sync:'/sync'};
 const dateValue=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')&&!isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
@@ -13,6 +13,9 @@ export function readLocation(search,pathname=''){
  if(/^\/practice\/(mastery|drill)$/.test(path)){state.view='practice';state.mode=path.split('/').at(-1);}
  else if(p.get('mode')==='drill')state.mode='drill';
  for(const key of ['course','pcourse','hcourse','tcourse']){const value=p.get(key);if(value&&/^(all|[A-Z0-9]{1,16})$/.test(value))state[key]=value;}
+ if(/^[A-Z0-9]{1,16}$/.test(p.get('hroute')||''))state.hroute=p.get('hroute');
+ if(/^\/history\/course\/[A-Z0-9]{1,16}$/.test(path)){state.view='history';state.hroute=path.split('/').at(-1);state.hcourse=state.hroute;}
+ else if(state.hroute)state.hcourse=state.hroute;
  const week=p.get('week');if(week&&/^(all|Week\d{2}|长期资料)$/.test(week))state.week=week;
  const file=p.get('file');if(file&&file.length<=600&&!file.split('/').includes('..')&&!/[\x00-\x1f]/.test(file))state.file=file;
  for(const key of ['page','fpage','tpage','hpage','htpage']){const value=Number(p.get(key));if(Number.isSafeInteger(value)&&value>0&&value<=10000)state[key]=value;}
@@ -23,12 +26,14 @@ export function readLocation(search,pathname=''){
  if(['list','board','calendar'].includes(p.get('tview')))state.tview=p.get('tview');
  if(/^\d{4}-(0[1-9]|1[0-2])$/.test(p.get('month')||''))state.month=p.get('month');
  if(/^[0-9a-f-]{32,36}$/i.test(p.get('tdetail')||''))state.tdetail=p.get('tdetail');
+ if(state.view==='tasks'&&validTaskRoute(p.get('troute')))state.troute=p.get('troute');
+ if(/^\/tasks\/[^/]+$/.test(path)&&validTaskRoute(path.split('/').at(-1))){state.view='tasks';state.troute=path.split('/').at(-1);}
  if(['draft','pending','grading','failed','unimported','imported','no-answer'].includes(p.get('hstatus')))state.hstatus=p.get('hstatus');
  if(/^(Week\d{2}|未标注)$/.test(p.get('hweek')||''))state.hweek=p.get('hweek');
  if(['mastery','drill','legacy'].includes(p.get('hmode')))state.hmode=p.get('hmode');
  if(p.get('htab')==='questions')state.htab='questions';
  for(const key of ['hfrom','hto'])if(dateValue(p.get(key)))state[key]=p.get(key);
- for(const key of ['hsid','hquestion'])if(/^[A-Za-z0-9_.:-]{1,120}$/.test(p.get(key)||''))state[key]=p.get(key);
+ for(const key of ['hsid','hquestion'])if(/^[A-Za-z0-9_-]{1,120}$/.test(p.get(key)||''))state[key]=p.get(key);
  state.trash=p.get('trash')==='true'||p.get('trash')==='1';state.hfull=p.get('hfull')==='true'||p.get('hfull')==='1';
  return state;
 }
@@ -37,18 +42,25 @@ export function locationSearch(state){
  for(const key of Object.keys(locationDefaults))if(state[key]!==locationDefaults[key])p.set(key,String(state[key]));
  return p.size?'?'+p.toString():'';
 }
-export function locationPath(state){return state.view==='practice'?'/practice/'+(state.mode==='drill'?'drill':'mastery'):paths[state.view]||'/';}
+export function locationPath(state){return state.view==='practice'?'/practice/'+(state.mode==='drill'?'drill':'mastery'):state.view==='tasks'&&state.troute?'/tasks/'+state.troute:state.view==='history'&&state.hroute?'/history/course/'+state.hroute:paths[state.view]||'/';}
 const taskLocationKeys=['tcourse','tq','tshow','tview','month','tpage','tdetail'];
-const pageLocationKeys={today:[],sync:[],tasks:taskLocationKeys,courses:['course','week','file','page','fpage','ctab','type','q'],practice:['mode','pcourse'],history:['hcourse','hstatus','hweek','hmode','hq','hfrom','hto','htab','trash','hpage','hsid','hquestion','hfull','htpage']};
-function activeLocationKeys(state){return [...(pageLocationKeys[state.view]||[]),...(state.view==='courses'&&state.ctab==='tasks'?taskLocationKeys.filter(key=>key!=='tcourse'):[])];}
+const pageLocationKeys={today:[],sync:[],tasks:['troute',...taskLocationKeys],courses:['course','week','file','page','fpage','ctab','type','q'],practice:['mode','pcourse'],history:['hroute','hcourse','hstatus','hweek','hmode','hq','hfrom','hto','htab','trash','hpage','hsid','hquestion','hfull','htpage']};
+function activeLocationKeys(state){if(state.view==='tasks'&&state.troute)return ['troute'];return [...(pageLocationKeys[state.view]||[]),...(state.view==='courses'&&state.ctab==='tasks'?taskLocationKeys.filter(key=>key!=='tcourse'):[])];}
 // Keep inactive module filters in browser history state, not in another page's
 // shareable link. Course task tabs still include their nested task controls.
-export function locationHref(state){const p=new URLSearchParams();for(const key of activeLocationKeys(state))if(key!=='mode'&&state[key]!==locationDefaults[key])p.set(key,String(state[key]));return locationPath(state)+(p.size?'?'+p.toString():'');}
+export function locationHref(state){const p=new URLSearchParams();for(const key of activeLocationKeys(state))if(key!=='mode'&&key!=='hroute'&&key!=='troute'&&!(state.view==='history'&&state.hroute&&key==='hcourse')&&state[key]!==locationDefaults[key])p.set(key,String(state[key]));return locationPath(state)+(p.size?'?'+p.toString():'');}
 export function restoreLocation(search,pathname='',saved){
  const linked=readLocation(search,pathname);if(!saved||typeof saved!=='object')return linked;
  const restored=readLocation(locationSearch({...locationDefaults,...saved}));restored.view=linked.view;
  for(const key of activeLocationKeys(linked))restored[key]=linked[key];
  return restored;
+}
+function validTaskRoute(value){return typeof value==='string'&&/^[A-Za-z0-9_-]{1,120}$/.test(value)&&value!=='.'&&value!=='..';}
+export function taskRouteId(task){
+ const canonical=value=>typeof value==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value)?value.replaceAll('-','').toLowerCase():'';
+ for(const value of [task?.pageId,task?.notionPageId]){const id=canonical(value);if(id)return id;}
+ try{const url=new URL(task?.notion||'');if(url.protocol==='https:'&&!url.username&&!url.password){const last=url.pathname.split('/').filter(Boolean).at(-1)||'',id=canonical(last)||last.match(/(?:^|[^a-f0-9])([a-f0-9]{32})$/i)?.[1].toLowerCase();if(id)return id;}}catch{}
+ return validTaskRoute(task?.id)?task.id:'';
 }
 export const fileTypes=['lecture','revision','transcript','seminar','tutorial','reading','course-guide','coursework-brief','rubric','my-notes','recall','quiz','draft','feedback','exam','formula-sheet','other'];
 export function studyFileType(name){

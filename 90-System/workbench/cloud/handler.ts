@@ -10,7 +10,9 @@ import {historyApi} from '../lib/history.mjs';
 import {readLocation,locationHref} from '../lib/workbench-state.mjs';
 import {archiveReadWarning} from '../lib/archive-schema.mjs';
 import {reviewMayOverlay,sessionSummary} from '../lib/review-ledger.mjs';
-export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+import {accountMode,accountAuth,userRequest,safeShell,accountJson,csrfToken,type Identity} from './accounts';
+import {findOwnTask,readOwnTaskDetail,TaskDetailInputError} from './task-details';
+export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;ACCOUNT_PREVIEW?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole='admin'|'preview';
 // preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。
@@ -31,7 +33,7 @@ export async function sessionRole(request:Request,secret:string):Promise<Session
 export async function authenticated(request:Request,secret:string){return (await sessionRole(request,secret))!==null;}
 export function loginDestination(value:unknown,origin:string){
  if(typeof value!=='string'||value.length>2400||!value.startsWith('/')||value.startsWith('//')||/[\\\x00-\x1f]/.test(value))return '/';
- try{const target=new URL(value,origin);if(target.origin!==origin||!/^\/(?:tasks|courses|practice(?:\/(?:mastery|drill))?|history|sync)?\/?$/.test(target.pathname))return '/';return locationHref(readLocation(target.search,target.pathname));}catch{return '/';}
+ try{const target=new URL(value,origin);if(target.origin!==origin||!/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(target.pathname))return '/';return locationHref(readLocation(target.search,target.pathname));}catch{return '/';}
 }
 const escapeAttribute=(value:string)=>value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 function loginPage(returnTo='/'){return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · UNNC 学习工作台</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui;background:#f4f6f5;color:#203b35}main{background:white;padding:40px;max-width:360px;width:calc(100% - 100px);border:1px solid #e1e7e4;border-radius:20px}small{letter-spacing:2px;color:#70837c}h1{font-size:28px}p{line-height:1.7;color:#66766f}label{display:block;margin:24px 0 8px}input,button{width:100%;box-sizing:border-box;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cfd9d3}button{margin-top:18px;border:0;background:#203b35;color:white;cursor:pointer}a{color:#203b35}</style><main><small>UNNC · PERSONAL WORKSPACE</small><h1>登录学习工作台</h1><p>你的课程资料和练习记录，登录后查看。</p><form method="post" action="/auth/login"><input type="hidden" name="returnTo" value="${escapeAttribute(returnTo)}"><label for="username">用户名</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"><button>进入工作台</button></form><p><a href="https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58">打开 Notion 手机入口</a></p></main></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'X-Robots-Tag':'noindex, nofollow'}});}
@@ -97,7 +99,7 @@ async function recentSessions(env:CloudEnv,course='',limit=100){
  const sessions=result.results.map(row=>{const payload=JSON.parse(row.payload),review=row.review_status?reviewFromRow({...row,status:row.review_status,result:null}):null;return sessionSummary(payload,row,review) as Session;});
  return {sessions,archiveCapability:capability,readWarnings:archiveReadWarning(capability)};
 }
-async function cloudData(env:CloudEnv,role:SessionRole){
+async function cloudData(env:CloudEnv,role:SessionRole,identity?:Identity){
   const data=await snapshot(env),now=new Date();
   const date=(d:Date)=>{try{const s=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;}catch{}return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);};
   const today=date(now),end=date(new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000));
@@ -113,6 +115,7 @@ async function cloudData(env:CloudEnv,role:SessionRole){
   const recent=role==='admin'?await recentSessions(env):{sessions:[],archiveCapability:await archiveCapability(env.DB),readWarnings:[]};
   data.sessions=recent.sessions;data.readWarnings=recent.readWarnings;
   data.sync.liveConfigured=taskConnected(env);data.cloudSync=await cloudSync(env);data.userRole=role;
+  if(identity)data.account={id:identity.id,username:identity.username};
   if(role!=='admin'){
    // preview 看到 admin 当前的掌握度、复习日期、题干和任务勾选，但看不到练习记录、批改依据、报告类资料和同步会话链接。
    data.sessions=[];data.project='云端资料库 · 预览';
@@ -378,6 +381,16 @@ async function splitQuestion(request:Request,env:CloudEnv){
 
 export async function cloudRequest(request:Request,env:CloudEnv):Promise<Response|null>{
   const url=new URL(request.url);
+  let identity:Identity|undefined;
+  if(accountMode(env)){
+    const result=await accountAuth(request,env,{legacyRole:sessionRole,destination:loginDestination});
+    if(result.response)return result.response;
+    identity=result.identity;
+    if(!identity)return accountJson({error:'请先登录工作台'},401);
+    if(identity.role==='user')return userRequest(request,env,identity);
+    // Only reviewed shell assets can reach the framework/static fallback.
+    if(!url.pathname.startsWith('/api/')&&!safeShell(url.pathname))return accountJson({error:'未找到此功能'},404);
+  }else{
   if(!env.LOGIN_PASSWORD_HASH||!env.SESSION_SECRET)return json({error:'云端登录尚未配置'},503);
   if(request.method==='POST'){
     const origin=request.headers.get('Origin');
@@ -408,8 +421,14 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     await env.DB.prepare('UPDATE login_attempts SET attempts=MAX(0,attempts-CASE WHEN id=? THEN ? ELSE 1 END) WHERE (id=? AND window_start=?) OR (id=? AND window_start=?)').bind(accountId,own.attempts,accountId,own.window_start,ipId,ipBudget.window_start).run();
     return new Response(null,{status:303,headers:{Location:loginDestination(form.get('returnTo'),url.origin), 'Set-Cookie':`__Host-workbench=${await sessionToken(env.SESSION_SECRET,role)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,'Cache-Control':'no-store'}});
   }
-  const role=await sessionRole(request,env.SESSION_SECRET);
+  }
+  const role=identity?.role||await sessionRole(request,env.SESSION_SECRET!);
+  if(role==='user')return accountJson({error:'此账号预览暂未开放这项功能'},403);
   if(!role)return url.pathname.startsWith('/api/')?json({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login?returnTo='+encodeURIComponent(loginDestination(url.pathname+url.search,url.origin)),'Cache-Control':'no-store'}});
+  if(url.pathname==='/auth/me'&&request.method==='GET'){
+    const token=request.headers.get('Cookie')?.match(/(?:^|;\s*)__Host-workbench=([^;]+)/)?.[1]||'';
+    return accountJson({account:{id:'legacy:'+role,username:role,role},csrfToken:await csrfToken({id:'legacy:'+role,username:role,role,token,legacy:true}),accountPreview:false});
+  }
   if(url.pathname==='/auth/logout'&&request.method==='POST')return new Response(null,{status:303,headers:{Location:'/auth/login','Set-Cookie':'__Host-workbench=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'}});
   if(url.pathname.startsWith('/__private/'))return json({error:'请从课程资料入口打开'},404);
  if(role==='preview'&&url.pathname==='/api/local/preview/grade'&&request.method==='POST'){try{return await previewGrade(request,env);}catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},e instanceof ReadUnavailable?503:400);}}
@@ -419,6 +438,9 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
   if(url.pathname.startsWith('/api/local/tasks/')&&url.pathname!='/api/local/tasks/data'&&request.method==='GET'&&role!=='admin')return json({error:'预览账号不能读取私人任务详情'},403);
   if(url.pathname.startsWith('/api/local/history')&&role!=='admin')return json({error:'预览模式不读取个人练习记录'},403);
   try{
+    if(url.pathname==='/api/local/tasks/detail'&&request.method==='GET'){
+      try{const data=await taskData(env,'admin'),task=findOwnTask(data.tasks,url.searchParams.get('id')||'');if(!task)return accountJson({error:'任务不存在或不属于此账号'},404);return accountJson(await readOwnTaskDetail(env.DB,'legacy:admin',task,data.sync.notionReadAt,accountMode(env)));}catch(error){return accountJson({error:error instanceof TaskDetailInputError?error.message:'任务详情暂时不可用，请稍后重试'},error instanceof TaskDetailInputError?400:503);}
+    }
     if(['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question'].includes(url.pathname)&&request.method==='GET'){
       const db={all:async(sql:string,values:unknown[])=>{const r=await env.DB.prepare(sql).bind(...values).all();if(r.success!==true||!Array.isArray(r.results))throw new ReadUnavailable('练习历史暂时无法读取，请稍后重试');return r.results;},first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};
       const result=await historyApi(db,url,true);return json(result,'notFound' in result?404:200);
@@ -433,7 +455,7 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     if(url.pathname==='/api/local/tasks/operations'&&request.method==='POST'){const data=await snapshot(env);await overlayTasks(env,data);const operation=await queueTask(env,data,await requestBody(request));return json({operation},202);}
     if(url.pathname==='/api/local/tasks/retry'&&request.method==='POST'){await retryTask(env,await requestBody(request));return json({ok:true},202);}
     if(url.pathname==='/api/local/tasks/sync'&&request.method==='POST'){const data=await snapshot(env);const input=await requestBody(request);return json(await syncTasks(env,data,false,input.background===true));}
-    if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env,role));
+    if(url.pathname==='/api/local/data'&&request.method==='GET')return json(await cloudData(env,role,identity));
     if(url.pathname==='/api/local/tasks/check'&&request.method==='POST')return await checkTask(request,env);
     if(url.pathname==='/api/local/sessions'&&request.method==='POST')return await saveSession(request,env);
     if(url.pathname==='/api/local/sessions/drill-answer'&&request.method==='POST')return await drillAnswer(request,env);
@@ -441,7 +463,7 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
     if(url.pathname==='/api/local/sessions/import'&&request.method==='POST')return await importSessions(request,env);
     if(url.pathname==='/api/local/questions/split'&&request.method==='POST')return await splitQuestion(request,env);
     if(url.pathname==='/api/local/sync'&&request.method==='POST')return await fireSync(env,'网页按钮：云端同步');
-    if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST'){const data=await snapshot(env);await pullTasks(env,data);return json(await cloudData(env,'admin'));}
+    if(url.pathname==='/api/local/notion-refresh'&&request.method==='POST'){const data=await snapshot(env);await pullTasks(env,data);return json(await cloudData(env,'admin',identity));}
     if(url.pathname==='/api/local/file'&&request.method==='GET'){
       const filePath=url.searchParams.get('path')||'';
       const data=await snapshot(env),asset=(role==='admin'?data.fileAssets:data.previewAssets)?.[filePath];

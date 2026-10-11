@@ -19,11 +19,20 @@
     "test:workbench": "node --test tests/workbench-state.mjs",
     "test:browser": "node tests/browser/workbench.mjs",
     "test:practice-refresh": "node tests/browser/practice-refresh.mjs",
-    "test:history": "node --test tests/history.mjs"
+    "test:history": "node --test tests/history.mjs",
+    "test:accounts": "node --test tests/multiuser-accounts.mjs",
+    "test:accounts:browser": "node tests/browser/multiuser-accounts.mjs",
+    "test:accounts:history": "node --test tests/multiuser-history.mjs",
+    "test:history:browser": "node tests/browser/course-history.mjs",
+    "test:tasks:detail": "node --test tests/task-details.mjs",
+    "test:tasks:detail:browser": "node tests/browser/task-details.mjs",
+    "test:tasks:browser": "node tests/browser/task-details.mjs",
+    "preview:accounts": "node scripts/account-preview.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
     "@hookform/resolvers": "^5.7.1",
+    "@noble/hashes": "2.4.0",
     "@shadcn/react": "^0.3.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",

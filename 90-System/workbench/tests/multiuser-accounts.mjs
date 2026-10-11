@@ -1,0 +1,528 @@
+// Unpublished multiuser preview: only synthetic accounts and in-memory SQLite.
+// No remote D1, Cloudflare configuration, Notion, email or model is contacted.
+import {test, after, beforeEach} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+
+const app=path.resolve(import.meta.dirname,'..');
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'unnc-multiuser-tests-'));
+const require=createRequire(path.join(app,'package.json'));
+const {build}=createRequire(require.resolve('wrangler/package.json'))('esbuild');
+await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}}]});
+const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
+const schema=fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(app,'cloud/migrations/0002-isolated-account-preview.sql'),'utf8');
+const origin='https://workbench.invalid';
+const PASSWORD='Synthetic-only password 2026!';
+const ADMIN_PASSWORD='Synthetic-admin password 2026!';
+const PREVIEW_PASSWORD='Synthetic-preview password 2026!';
+const ADMIN_MARKER='SYNTHETIC_LEGACY_ADMIN_PRIVATE';
+const ADMIN_SESSION='11111111-1111-4111-8111-111111111111';
+const ADMIN_QUESTION='CALC-W03-RQ01';
+const ADMIN_FILE='synthetic-admin/Week03/recall-answers.md';
+const ADMIN_NOTION='https://app.notion.com/p/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+let sql, baseEnv, ipCounter, externalCalls, assetReads;
+
+// D1's batch is atomic. The fake deliberately retains UNIQUE and FK constraints
+// so duplicate registrations and failed batches exercise the real SQL behavior.
+function d1(database){
+  return {
+    prepare(query){
+      const statement=database.prepare(query);
+      let values=[];
+      const api={
+        bind(...v){values=v;return api;},
+        async first(column){const row=statement.get(...values);return row?(column?row[column]:row):null;},
+        async all(){return {success:true,results:statement.all(...values)};},
+        async run(){return api._run();},
+        _run(){const r=statement.run(...values);return {success:true,meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}};},
+      };
+      return api;
+    },
+    async batch(statements){
+      database.exec('BEGIN');
+      try{const result=statements.map(s=>s._run());database.exec('COMMIT');return result;}
+      catch(error){database.exec('ROLLBACK');throw error;}
+    },
+    async exec(query){database.exec(query);return {count:1,duration:0};},
+  };
+}
+
+const adminSnapshot={today:'2026-10-11',project:ADMIN_MARKER,courses:[{id:'CALC',name:ADMIN_MARKER,dir:'synthetic-admin',questions:1,mastery:{},files:[{path:ADMIN_FILE,name:'recall-answers.md',week:'Week03',size:30}]}],questions:[{id:ADMIN_QUESTION,course:'CALC',week:'Week03',short:ADMIN_MARKER,question:ADMIN_MARKER,originalQuestion:ADMIN_MARKER,hasReliableOriginal:true,mastery:'未作答',streak:0,last:'',next:'2026-10-11',active:true,due:true}],tasks:[{id:'T-ADMIN',title:ADMIN_MARKER,type:'作业',due:'2026-10-12 23:59',next:'',notion:ADMIN_NOTION,course:'CALC',optional:false,completed:false,verified:true,overdue:false,withinWeek:true,changed:false}],sessions:[],feedback:[{course:'CALC',path:ADMIN_FILE,status:'synced',updatedAt:null}],sync:{notionReadAt:null,notionComplete:true,notionTotal:1,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0},fileAssets:{[ADMIN_FILE]:{url:'/__private/admin/recall-answers.md',type:'text/markdown'}},previewAssets:{}};
+
+function seedLegacy(){
+  const at='2026-10-10T16:00:00.000Z';
+  sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)').run('personal',JSON.stringify(adminSnapshot));
+  sql.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?)').run(ADMIN_SESSION,'personal',at,at,'awaiting-review',JSON.stringify({workspace:'personal',mode:'mastery',index:1,items:[{id:ADMIN_QUESTION,question:ADMIN_MARKER,course:'CALC',week:'Week03',answer:ADMIN_MARKER,state:'answered'}]}));
+  sql.prepare('INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,?,?,?)').run(ADMIN_SESSION,'graded',at,JSON.stringify({items:[{id:ADMIN_QUESTION,answer:ADMIN_MARKER,verdict:'部分正确',gaps:ADMIN_MARKER,basis:ADMIN_MARKER,mastery:'模糊',nextStem:ADMIN_MARKER,streak:0,last:'2026-10-10',next:'2026-10-13'}]}));
+  sql.prepare('INSERT INTO task_checks(page_id,task_id,title,notion,checked_at) VALUES(?,?,?,?,?)').run('a'.repeat(32),'T-ADMIN',ADMIN_MARKER,ADMIN_NOTION,at);
+  sql.prepare('INSERT INTO cloud_sync(id,fired_at,session_url,finished_at) VALUES(?,?,?,?)').run('routine',at,'https://claude.invalid/'+ADMIN_MARKER,at);
+  sql.prepare('INSERT INTO recall_followups(basis_key,question_id,status,started_at,questions) VALUES(?,?,?,?,?)').run('synthetic-legacy',ADMIN_QUESTION,'ready',at,ADMIN_MARKER);
+  sql.prepare('INSERT INTO task_cache(page_id,version,observed_at,content_hash,payload) VALUES(?,?,?,?,?)').run('a'.repeat(32),'synthetic-v1',at,ADMIN_MARKER,JSON.stringify({title:ADMIN_MARKER}));
+  sql.prepare('INSERT INTO task_versions(page_id,version,payload) VALUES(?,?,?)').run('a'.repeat(32),'synthetic-v1',JSON.stringify({title:ADMIN_MARKER}));
+  sql.prepare('INSERT INTO task_operations(op_id,entity_id,kind,base_version,base,patch,request_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run('synthetic-op','a'.repeat(32),'update','synthetic-v1','{}',JSON.stringify({title:ADMIN_MARKER}),ADMIN_MARKER,'confirmed',at,at);
+  sql.prepare('INSERT INTO task_sync_state(id,payload) VALUES(?,?)').run('synthetic-sync',JSON.stringify({marker:ADMIN_MARKER}));
+  sql.prepare('INSERT INTO practice_archives(session_id,archived_at,restored_at,version,op_id) VALUES(?,?,?,?,?)').run(ADMIN_SESSION,at,at,'synthetic-v1','synthetic-archive-op');
+  sql.prepare('INSERT INTO study_writer_lease(id,owner,expires_at) VALUES(?,?,?)').run('synthetic-lease',ADMIN_MARKER,Date.now()+600000);
+}
+
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async()=>{externalCalls++;throw new Error('A synthetic account must not contact an external service');};
+beforeEach(async()=>{
+  sql?.close();sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(schema);seedLegacy();
+  ipCounter=0;externalCalls=0;assetReads=[];
+  baseEnv={DB:d1(sql),ACCOUNT_PREVIEW:'isolated-local',SESSION_SECRET:'synthetic-test-only-key',LOGIN_PASSWORD_HASH:await digest(ADMIN_PASSWORD),PREVIEW_PASSWORD_HASH:await digest(PREVIEW_PASSWORD),ASSETS:{fetch:async request=>{assetReads.push(new URL(request.url).pathname);return new Response(ADMIN_MARKER);}},ROUTINE_FIRE:{idFromName(){externalCalls++;throw new Error('No routine call allowed');},get(){externalCalls++;throw new Error('No routine call allowed');}},GRADER_API_KEY:'synthetic-unused-only',GRADER_BASE_URL:'https://model.invalid',IMPORT_ROUTINE_TOKEN:'synthetic-unused-only'};
+});
+after(()=>{globalThis.fetch=originalFetch;sql?.close();fs.rmSync(temp,{recursive:true,force:true});});
+
+async function call(route,{cookie,method='GET',body,env=baseEnv,headers={},includeOrigin=true}={}){
+  const requestHeaders=new Headers({...(includeOrigin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{}),...headers});
+  const init={method,headers:requestHeaders};
+  if(body!==undefined)init.body=typeof body==='string'||body instanceof ReadableStream?body:JSON.stringify(body);
+  if(body instanceof ReadableStream)init.duplex='half';
+  const response=await cloudRequest(new Request(origin+route,init),env);
+  assert.ok(response instanceof Response,`${method} ${route} must be handled by the authentication boundary`);
+  const bytes=Buffer.from(await response.arrayBuffer()),text=bytes.toString('utf8');
+  let parsed=null;try{parsed=JSON.parse(text);}catch{}
+  return {status:response.status,headers:response.headers,text,body:parsed,bytes};
+}
+function cookies(response){
+  const values=response.headers.getSetCookie?.()||[response.headers.get('Set-Cookie')||''];
+  return values.flatMap(v=>v.split(/,(?=\s*__Host-)/)).map(v=>v.trim().split(';')[0]);
+}
+function cookieValue(response,name){return cookies(response).find(v=>v.startsWith(name+'='))||'';}
+function csrfInput(html){
+  for(const input of html.matchAll(/<input\b[^>]*>/gi)){
+    if(/\bname=["']csrfToken["']/i.test(input[0]))return input[0].match(/\bvalue=["']([^"']*)["']/i)?.[1]||'';
+  }
+  return '';
+}
+async function form(route,env=baseEnv){
+  const page=await call(route,{env});assert.equal(page.status,200,page.text);
+  const csrf=csrfInput(page.text),cookie=cookieValue(page,'__Host-workbench-csrf');
+  assert.match(csrf,/^[a-f0-9]{64}$/);assert.equal(cookie,'__Host-workbench-csrf='+csrf);
+  assert.match(page.headers.get('Set-Cookie')||'',/HttpOnly/);assert.match(page.headers.get('Set-Cookie')||'',/Secure/);assert.match(page.headers.get('Set-Cookie')||'',/SameSite=Strict/);
+  assert.match(page.headers.get('Cache-Control')||'',/no-store/);
+  assert.match(page.headers.get('Content-Security-Policy')||'',/form-action 'self'/);
+  return {page,csrf,cookie};
+}
+async function submit(route,{username='alice_test',password=PASSWORD,confirmPassword=password,env=baseEnv,ip,authCookie='',extra={}}={}){
+  const f=await form(route,env);
+  return call(route,{env,method:'POST',cookie:[f.cookie,authCookie].filter(Boolean).join('; '),body:new URLSearchParams({username,password,confirmPassword,csrfToken:f.csrf,...extra}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':ip||`198.51.100.${++ipCounter}`}});
+}
+async function register(username='alice_test',options={}){
+  const response=await submit('/auth/register',{username,...options});
+  assert.equal(response.status,303,response.text);
+  const cookie=cookieValue(response,'__Host-workbench');assert.match(cookie,/^__Host-workbench=v2\.[a-f0-9]{64}$/);
+  const me=await call('/auth/me',{cookie,env:options.env||baseEnv});assert.equal(me.status,200,me.text);
+  return {cookie,me:me.body,response};
+}
+const tokenFrom=cookie=>cookie.replace(/^__Host-workbench=v2\./,'');
+function legacyState(){
+  const names=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'auth_%' AND name NOT LIKE 'user_%' ORDER BY name").all().map(r=>r.name);
+  return Object.fromEntries(names.map(name=>[name,sql.prepare(`SELECT * FROM ${name}`).all()]));
+}
+function userSnapshot(marker,courseId,files){
+  return {...structuredClone(adminSnapshot),project:marker,courses:[{id:courseId,name:marker,dir:'synthetic-'+courseId.toLowerCase(),files:files.map(p=>({path:p,name:p.split('/').pop(),week:'Week03',size:32})),questions:1,mastery:{}}],questions:[{...adminSnapshot.questions[0],id:courseId+'-W03-RQ01',course:courseId,question:marker,originalQuestion:marker,short:marker}],tasks:[],sessions:[],feedback:[],fileAssets:Object.fromEntries(files.map(p=>[p,{url:'/__private/'+marker,type:p.endsWith('.pdf')?'application/pdf':'text/markdown'}])),previewAssets:{},cloudSync:null};
+}
+function setSnapshot(userId,snapshot){sql.prepare('UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?').run(JSON.stringify(snapshot),userId);}
+function setFile(userId,file,content,type='text/markdown;charset=utf-8'){sql.prepare('INSERT INTO user_files(user_id,path,content_base64,content_type) VALUES(?,?,?,?)').run(userId,file,Buffer.from(content).toString('base64'),type);}
+
+test('open registration creates a least-privileged user, an explicit empty snapshot and a hashed opaque session',async()=>{
+  const before=legacyState(),a=await register('Alice_Test');
+  assert.equal(a.me.account.username,'alice_test');assert.equal(a.me.account.role,'user');assert.equal(a.me.accountPreview,true);
+  assert.match(a.me.csrfToken,/^[a-f0-9]{64}$/);
+  const user=sql.prepare('SELECT * FROM auth_users WHERE id=?').get(a.me.account.id);
+  assert.equal(user.username,'alice_test');assert.equal(user.role,'user');assert.match(user.password_hash,/scrypt/i);
+  assert.ok(!user.password_hash.includes(PASSWORD));assert.notEqual(user.password_hash,await digest(PASSWORD));
+  const sessions=sql.prepare('SELECT * FROM auth_sessions WHERE user_id=?').all(user.id);assert.equal(sessions.length,1);
+  assert.match(sessions[0].token_hash,/^[a-f0-9]{64}$/);assert.notEqual(sessions[0].token_hash,tokenFrom(a.cookie));
+  assert.ok(!JSON.stringify(sessions).includes(tokenFrom(a.cookie)));
+  const snapshot=sql.prepare('SELECT payload FROM user_workbench_snapshots WHERE user_id=?').get(user.id);assert.ok(snapshot);
+  const data=await call('/api/local/data',{cookie:a.cookie});assert.equal(data.status,200,data.text);assert.equal(data.body.userRole,'user');
+  for(const key of ['courses','questions','tasks','sessions','feedback'])assert.deepEqual(data.body[key],[],key);
+  assert.ok(!data.text.includes(ADMIN_MARKER));assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);assert.deepEqual(assetReads,[]);
+  const cookieHeader=a.response.headers.get('Set-Cookie');for(const flag of ['Path=/','HttpOnly','Secure','SameSite=Strict'])assert.ok(cookieHeader.includes(flag));
+});
+
+test('normal users register and log in without any legacy secret or password configuration',async()=>{
+  const env={...baseEnv,SESSION_SECRET:undefined,LOGIN_PASSWORD_HASH:undefined,PREVIEW_PASSWORD_HASH:undefined};
+  const a=await register('without_secret',{env});
+  assert.equal((await call('/api/local/data',{cookie:a.cookie,env})).status,200);
+  const login=await submit('/auth/login',{username:'without_secret',env});assert.equal(login.status,303,login.text);
+  assert.equal((await call('/auth/me',{cookie:cookieValue(login,'__Host-workbench'),env})).body.account.role,'user');
+  assert.equal((await submit('/auth/login',{username:'admin',password:ADMIN_PASSWORD,env})).status,401);
+});
+
+test('usernames normalize case; duplicate and concurrent registration never create a second owner or partial snapshot',async()=>{
+  await register('Mixed_Case');
+  const duplicate=await submit('/auth/register',{username:'MIXED_CASE'});assert.ok([400,409].includes(duplicate.status),duplicate.text);
+  const [a,b]=await Promise.all([submit('/auth/register',{username:'race_user'}),submit('/auth/register',{username:'RACE_USER'})]);
+  assert.equal([a,b].filter(r=>r.status===303).length,1,JSON.stringify([a.status,b.status]));
+  assert.ok([400,409,429].includes([a,b].find(r=>r.status!==303).status));
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users WHERE username=?').get('race_user').n,1);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM user_workbench_snapshots s JOIN auth_users u ON u.id=s.user_id WHERE u.username=?').get('race_user').n,1);
+  const login=await submit('/auth/login',{username:'MIXED_CASE'});assert.equal(login.status,303,login.text);
+});
+
+test('registration rejects malformed names, reserved identities, short/long/mismatched passwords and admin claims',async()=>{
+  for(const username of ['', 'ab', 'bad name', '../admin', '<script>', 'a'.repeat(65), 'admin', 'preview', 'personal']){
+    const r=await submit('/auth/register',{username});assert.equal(r.status,400,username+' '+r.text);
+  }
+  for(const options of [{password:'short'},{password:'x'.repeat(201)},{confirmPassword:'different synthetic password'}])assert.equal((await submit('/auth/register',{username:'validation_test',...options})).status,400);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,0);
+  const a=await register('spoofed_admin',{extra:{role:'admin',owner:'personal',userId:'legacy:admin',canSync:'true'}});assert.equal(a.me.account.role,'user');
+  assert.equal(sql.prepare('SELECT role FROM auth_users WHERE id=?').get(a.me.account.id).role,'user');
+});
+
+test('independent random password salts; wrong and unknown passwords fail without granting a session',async()=>{
+  await register('salt_a');await register('salt_b');
+  const hashes=sql.prepare('SELECT password_hash FROM auth_users ORDER BY username').all().map(r=>r.password_hash);assert.notEqual(hashes[0],hashes[1]);
+  const wrong=await submit('/auth/login',{username:'salt_a',password:'Another synthetic password!'}),unknown=await submit('/auth/login',{username:'no_such_user',password:'Another synthetic password!'});
+  assert.equal(wrong.status,401,wrong.text);assert.equal(unknown.status,401,unknown.text);assert.equal(wrong.text,unknown.text);
+  assert.equal(cookieValue(wrong,'__Host-workbench'),'');assert.equal(cookieValue(unknown,'__Host-workbench'),'');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_sessions').get().n,2);
+});
+
+test('prelogin CSRF requires exact Origin, matching cookie, stored nonce, correct form content type and single-use token',async()=>{
+  const before=legacyState();
+  for(const route of ['/auth/login','/auth/register']){
+    const f=await form(route);
+    const body=new URLSearchParams({username:'csrf_test',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString();
+    const headers={'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.180'};
+    assert.equal((await call(route,{method:'POST',body,cookie:f.cookie,headers:{...headers,Origin:'https://attacker.invalid'}})).status,403);
+    assert.equal((await call(route,{method:'POST',body,cookie:f.cookie,headers,includeOrigin:false})).status,403);
+    assert.equal((await call(route,{method:'POST',body,headers})).status,403);
+    assert.equal((await call(route,{method:'POST',body:body.replace(f.csrf,'0'.repeat(64)),cookie:f.cookie,headers})).status,403);
+    assert.ok([400,415].includes((await call(route,{method:'POST',body,cookie:f.cookie,headers:{...headers,'Content-Type':'application/json'}})).status));
+  }
+  const f=await form('/auth/register'),body=new URLSearchParams({username:'csrf_once',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),options={method:'POST',body,cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded'}};
+  assert.equal((await call('/auth/register',options)).status,303);
+  assert.equal((await call('/auth/register',options)).status,403);
+  const forged='f'.repeat(64);assert.equal((await call('/auth/register',{...options,cookie:'__Host-workbench-csrf='+forged,body:body.replace(f.csrf,forged)})).status,403);
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);
+});
+
+test('auth rejects oversized form bodies before parsing and expired form tokens',async()=>{
+  const f=await form('/auth/register');
+  const expired=Date.now()-1;sql.prepare('UPDATE auth_form_tokens SET expires_at=?').run(expired);
+  const options={method:'POST',cookie:f.cookie,body:new URLSearchParams({username:'expired_form',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'}};
+  assert.equal((await call('/auth/register',options)).status,403);
+  let pulled=false;const stream=new ReadableStream({pull(c){pulled=true;c.enqueue(new TextEncoder().encode('not a form'));c.close();}},{highWaterMark:0});
+  const fresh=await form('/auth/register');
+  assert.ok([400,413].includes((await call('/auth/register',{method:'POST',cookie:fresh.cookie,body:stream,headers:{'Content-Type':'application/x-www-form-urlencoded','Content-Length':'170000'}})).status));assert.equal(pulled,false);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,0);
+});
+
+test('authentication failures are rate-limited across repeated requests on the same IP',async()=>{
+  const statuses=[];
+  for(let n=0;n<16;n++){
+    const r=await submit('/auth/login',{username:'missing_user',password:'Synthetic wrong password!',ip:'198.51.100.190'});statuses.push(r.status);
+    if(r.status===429)break;
+    assert.equal(r.status,401,r.text);
+  }
+  assert.ok(statuses.includes(429),'no rate limit after '+statuses.length+' failed attempts');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_sessions').get().n,0);
+});
+
+test('IP login budgets cannot be bypassed by changing usernames and preauth form issuance is bounded',async()=>{
+  const ip='198.51.100.191';let denied=false;
+  for(let n=0;n<24;n++){
+    const r=await submit('/auth/login',{username:'unknown_'+n,password:'Synthetic wrong password!',ip});
+    if(r.status===429){denied=true;break;}
+    assert.equal(r.status,401,r.text);
+  }
+  assert.ok(denied,'IP budget must deny login despite different usernames');
+  let formDenied=false;
+  for(let n=0;n<70;n++){
+    const r=await call('/auth/login',{headers:{'CF-Connecting-IP':'198.51.100.192'}});
+    if(r.status===429){formDenied=true;break;}
+    assert.equal(r.status,200,r.text);
+  }
+  assert.ok(formDenied,'form nonce storage must have an issuance rate limit');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,0);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_sessions').get().n,0);
+});
+
+test('registration IP limit does not create users or snapshots after the request is denied',async()=>{
+  const ip='198.51.100.193';let denied=false;
+  for(let n=0;n<8;n++){
+    const beforeUsers=sql.prepare('SELECT count(*) AS n FROM auth_users').get().n;
+    const r=await submit('/auth/register',{username:'register_limit_'+n,ip});
+    if(r.status===429){
+      assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,beforeUsers);
+      denied=true;break;
+    }
+    assert.equal(r.status,303,r.text);
+  }
+  assert.ok(denied,'open registration still needs an IP budget');
+  const counts=sql.prepare('SELECT (SELECT count(*) FROM auth_users) users,(SELECT count(*) FROM user_workbench_snapshots) snapshots').get();
+  assert.equal(counts.users,counts.snapshots);assert.equal(externalCalls,0);
+});
+
+test('failed snapshot initialization rolls back account creation; a clean retry registers normally',async()=>{
+  const before=legacyState();
+  sql.exec("CREATE TRIGGER synthetic_snapshot_failure BEFORE INSERT ON user_workbench_snapshots BEGIN SELECT RAISE(ABORT,'synthetic snapshot write failure'); END;");
+  const failure=await submit('/auth/register',{username:'atomic_creation'});assert.equal(failure.status,503,failure.text);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,0);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM user_workbench_snapshots').get().n,0);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_sessions').get().n,0);
+  sql.exec('DROP TRIGGER synthetic_snapshot_failure');
+  await register('atomic_creation');assert.deepEqual(legacyState(),before);
+});
+
+test('failed session insertion rolls back registration and preserves the old browser session during rotation',async()=>{
+  const before=legacyState();
+  const failSession=()=>sql.exec("CREATE TRIGGER synthetic_session_failure BEFORE INSERT ON auth_sessions BEGIN SELECT RAISE(ABORT,'synthetic session write failure'); END;");
+  failSession();
+  const noPrevious=await submit('/auth/register',{username:'atomic_session_new'});assert.equal(noPrevious.status,503,noPrevious.text);
+  for(const table of ['auth_users','user_workbench_snapshots','auth_sessions'])assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table}`).get().n,0,table+' must roll back with the failed session');
+  assert.equal(cookieValue(noPrevious,'__Host-workbench'),'');
+  sql.exec('DROP TRIGGER synthetic_session_failure');
+  const previous=await register('atomic_session_old');
+  const oldSession=sql.prepare('SELECT * FROM auth_sessions WHERE user_id=?').get(previous.me.account.id);
+  failSession();
+  const rotating=await submit('/auth/register',{username:'atomic_session_new',authCookie:previous.cookie});assert.equal(rotating.status,503,rotating.text);
+  assert.equal(sql.prepare('SELECT id FROM auth_users WHERE username=?').get('atomic_session_new'),undefined);
+  for(const table of ['auth_users','user_workbench_snapshots','auth_sessions'])assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table}`).get().n,1,table+' must retain only the previous account/session');
+  assert.deepEqual(sql.prepare('SELECT * FROM auth_sessions WHERE user_id=?').get(previous.me.account.id),oldSession);
+  assert.equal((await call('/auth/me',{cookie:previous.cookie})).status,200);
+  assert.equal((await call('/api/local/data',{cookie:previous.cookie})).status,200);
+  sql.exec('DROP TRIGGER synthetic_session_failure');
+  const retried=await register('atomic_session_new',{authCookie:previous.cookie});assert.notEqual(retried.me.account.id,previous.me.account.id);
+  assert.equal((await call('/api/local/data',{cookie:previous.cookie})).status,401);
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);
+});
+
+test('login rotates the opaque token and invalidates the previous authenticated browser session',async()=>{
+  const a=await register('rotation_test');
+  const login=await submit('/auth/login',{username:'rotation_test',authCookie:a.cookie});assert.equal(login.status,303,login.text);
+  const next=cookieValue(login,'__Host-workbench');assert.notEqual(next,a.cookie);assert.match(next,/v2\.[a-f0-9]{64}$/);
+  assert.equal((await call('/auth/me',{cookie:next})).status,200);
+  assert.equal((await call('/api/local/data',{cookie:a.cookie})).status,401);
+});
+
+test('forged, tampered, unknown, expired and idle opaque sessions are rejected before reading any private data',async()=>{
+  const a=await register('expiry_test');
+  for(const cookie of ['__Host-workbench=v2.'+'0'.repeat(64),a.cookie.slice(0,-1)+(a.cookie.endsWith('0')?'1':'0'),'__Host-workbench=v2.'+tokenFrom(a.cookie).toUpperCase(),'__Host-workbench=admin','__Host-workbench=v2.short',a.cookie+'; '+a.cookie]){
+    assert.equal((await call('/api/local/data',{cookie})).status,401,cookie.slice(0,35));
+  }
+  assert.equal((await call('/api/local/data')).status,401);
+  const session=sql.prepare('SELECT * FROM auth_sessions WHERE user_id=?').get(a.me.account.id);
+  assert.equal(typeof session.expires_at,'number');assert.equal(typeof session.last_seen_at,'number');
+  sql.prepare('UPDATE auth_sessions SET expires_at=? WHERE user_id=?').run(Date.now()-1,a.me.account.id);
+  assert.equal((await call('/api/local/data',{cookie:a.cookie})).status,401);
+  const fresh=await submit('/auth/login',{username:'expiry_test'});assert.equal(fresh.status,303,fresh.text);const freshCookie=cookieValue(fresh,'__Host-workbench');
+  sql.prepare('UPDATE auth_sessions SET last_seen_at=? WHERE user_id=?').run(Date.now()-86400000-1000,a.me.account.id);
+  assert.equal((await call('/api/local/data',{cookie:freshCookie})).status,401);
+  assert.deepEqual(assetReads,[]);assert.equal(externalCalls,0);
+});
+
+test('logout requires the current session CSRF and exact Origin; logout makes captured cookie replay fail',async()=>{
+  const a=await register('logout_a'),b=await register('logout_b');
+  const options={method:'POST',cookie:a.cookie,headers:{'X-Workbench-CSRF':a.me.csrfToken}};
+  assert.equal((await call('/auth/logout',{method:'POST',cookie:a.cookie})).status,403);
+  assert.equal((await call('/auth/logout',{...options,headers:{'X-Workbench-CSRF':b.me.csrfToken}})).status,403);
+  assert.equal((await call('/auth/logout',{...options,headers:{...options.headers,Origin:'https://attacker.invalid'}})).status,403);
+  assert.equal((await call('/auth/logout',{...options,includeOrigin:false})).status,403);
+  assert.equal((await call('/auth/me',{cookie:a.cookie})).status,200);
+  const response=await call('/auth/logout',options);assert.equal(response.status,303,response.text);assert.match(response.headers.get('Set-Cookie')||'',/Max-Age=0/);
+  assert.equal((await call('/api/local/data',{cookie:a.cookie})).status,401);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_sessions WHERE user_id=?').get(a.me.account.id).n,0);
+  assert.equal((await call('/auth/me',{cookie:b.cookie})).status,200);
+});
+
+test('A and B see only their own courses, questions and files even when request fields claim another owner',async()=>{
+  const before=legacyState(),a=await register('tenant_a'),b=await register('tenant_b');
+  const aPath='synthetic-a/Week03/revision.md',bPath='synthetic-b/Week03/revision.md';
+  setSnapshot(a.me.account.id,userSnapshot('SYNTHETIC_A_ONLY','SYNTA',[aPath]));setSnapshot(b.me.account.id,userSnapshot('SYNTHETIC_B_ONLY','SYNTB',[bPath]));
+  setFile(a.me.account.id,aPath,'SYNTHETIC_A_FILE');setFile(b.me.account.id,bPath,'SYNTHETIC_B_FILE');
+  for(const [viewer,own,foreign,ownPath,foreignPath] of [[a,'SYNTHETIC_A_ONLY','SYNTHETIC_B_ONLY',aPath,bPath],[b,'SYNTHETIC_B_ONLY','SYNTHETIC_A_ONLY',bPath,aPath]]){
+    const data=await call('/api/local/data?user_id='+encodeURIComponent(viewer===a?b.me.account.id:a.me.account.id)+'&owner=personal&role=admin',{cookie:viewer.cookie,headers:{'X-User-Id':viewer===a?b.me.account.id:a.me.account.id,'X-Role':'admin'}});
+    assert.equal(data.status,200,data.text);assert.ok(data.text.includes(own));assert.ok(!data.text.includes(foreign));assert.ok(!data.text.includes(ADMIN_MARKER));
+    const ownFile=await call('/api/local/file?path='+encodeURIComponent(ownPath),{cookie:viewer.cookie});assert.equal(ownFile.status,200);assert.match(ownFile.text,/SYNTHETIC_[AB]_FILE/);
+    for(const requestedPath of [foreignPath,ADMIN_FILE,'../'+foreignPath]){
+      const response=await call('/api/local/file?path='+encodeURIComponent(requestedPath)+'&user_id='+encodeURIComponent(viewer===a?b.me.account.id:a.me.account.id)+'&role=admin',{cookie:viewer.cookie,headers:{'X-Role':'admin'}});
+      assert.ok([403,404].includes(response.status),requestedPath+' '+response.text);assert.ok(!response.text.includes(ADMIN_MARKER));assert.ok(!response.text.includes('SYNTHETIC_B_FILE')&&!response.text.includes('SYNTHETIC_A_FILE'));
+    }
+  }
+  assert.deepEqual(legacyState(),before);assert.deepEqual(assetReads,[]);assert.equal(externalCalls,0);
+});
+
+test('same file paths are bound to authenticated owner; PDF GET, HEAD and byte ranges cannot cross users',async()=>{
+  const a=await register('pdf_a'),b=await register('pdf_b');
+  const shared='synthetic-shared/Week03/lecture.pdf',onlyB='synthetic-b/Week03/private.pdf';
+  const aBytes=Buffer.from('%PDF-1.4\nSYNTHETIC_A_PDF_ONLY\n%%EOF'),bBytes=Buffer.from('%PDF-1.4\nSYNTHETIC_B_PDF_ONLY\n%%EOF');
+  setSnapshot(a.me.account.id,userSnapshot('SYNTHETIC_A_ONLY','SYNTA',[shared]));setSnapshot(b.me.account.id,userSnapshot('SYNTHETIC_B_ONLY','SYNTB',[shared,onlyB]));
+  setFile(a.me.account.id,shared,aBytes,'application/pdf');setFile(b.me.account.id,shared,bBytes,'application/pdf');setFile(b.me.account.id,onlyB,bBytes,'application/pdf');
+  for(const [viewer,expected,foreign] of [[a,aBytes,bBytes],[b,bBytes,aBytes]]){
+    const route='/api/local/file?path='+encodeURIComponent(shared)+'&userId='+encodeURIComponent(viewer===a?b.me.account.id:a.me.account.id);
+    const full=await call(route,{cookie:viewer.cookie});assert.equal(full.status,200);assert.deepEqual(full.bytes,expected);assert.notDeepEqual(full.bytes,foreign);assert.equal(full.headers.get('Content-Type'),'application/pdf');assert.match(full.headers.get('Cache-Control')||'',/no-store/);
+    const head=await call(route,{cookie:viewer.cookie,method:'HEAD'});assert.equal(head.status,200);assert.equal(head.bytes.length,0);assert.equal(Number(head.headers.get('Content-Length')),expected.length);
+    const range=await call(route,{cookie:viewer.cookie,headers:{Range:'bytes=9-19'}});assert.equal(range.status,206,range.text);assert.deepEqual(range.bytes,expected.subarray(9,20));assert.equal(range.headers.get('Content-Range'),`bytes 9-19/${expected.length}`);
+    const invalid=await call(route,{cookie:viewer.cookie,headers:{Range:'bytes=99999-100000'}});assert.equal(invalid.status,416);
+  }
+  for(const method of ['GET','HEAD'])for(const headers of [{},{Range:'bytes=0-12'}])assert.ok([403,404].includes((await call('/api/local/file?path='+encodeURIComponent(onlyB),{cookie:a.cookie,method,headers})).status));
+  assert.deepEqual(assetReads,[]);assert.equal(externalCalls,0);
+});
+
+test('direct A requests using B exercise and review IDs are denied without reading answers or starting grading/sync',async()=>{
+  const a=await register('exercise_a'),b=await register('exercise_b');
+  const sessionId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',questionId='SYNTB-W03-RQ01',at='2026-10-10T17:00:00.000Z',marker='SYNTHETIC_B_EXERCISE_PRIVATE';
+  setSnapshot(a.me.account.id,userSnapshot('SYNTHETIC_A_ONLY','SYNTA',[]));setSnapshot(b.me.account.id,userSnapshot('SYNTHETIC_B_ONLY','SYNTB',[]));
+  // Read-only history is owner-scoped; exercise mutations still fail at the
+  // shared guard before any grading, sync or global legacy helper can run.
+  sql.prepare('INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?)').run(sessionId,b.me.account.id,at,at,'awaiting-review',JSON.stringify({id:sessionId,mode:'mastery',items:[{id:questionId,course:'SYNTB',answer:marker,state:'answered'}]}));
+  sql.prepare('INSERT INTO cloud_reviews(session_id,status,graded_at,result) VALUES(?,?,?,?)').run(sessionId,'graded',at,JSON.stringify({items:[{id:questionId,answer:marker,basis:marker,verdict:'正确'}]}));
+  const before=legacyState();
+  for(const [route,status] of [['/api/local/history/session?id='+sessionId,404],['/api/local/history/question?question='+questionId,200],['/api/local/history/recent?course=SYNTB',403],['/api/local/sessions?id='+sessionId,403]]){
+    const response=await call(route,{cookie:a.cookie,headers:{'X-User-Id':b.me.account.id,'X-Role':'admin'}});
+    assert.equal(response.status,status,route);assert.ok(!response.text.includes(marker));if(status===200)assert.deepEqual(response.body.attempts,[]);
+  }
+  for(const route of ['/api/local/sessions','/api/local/sessions/drill-answer','/api/local/sessions/grade','/api/local/sessions/import','/api/local/history/archive']){
+    let pulled=false;const stream=new ReadableStream({pull(c){pulled=true;c.enqueue(new TextEncoder().encode(JSON.stringify({id:sessionId,sessionId,userId:b.me.account.id,owner:'personal',role:'admin',answer:'synthetic attack'})));c.close();}},{highWaterMark:0});
+    const response=await call(route,{cookie:a.cookie,method:'POST',body:stream,headers:{'Content-Type':'application/json','X-Workbench-CSRF':a.me.csrfToken}});
+    assert.equal(response.status,403,route);assert.equal(pulled,false,route);assert.ok(!response.text.includes(marker));
+  }
+  const own=await call('/api/local/data',{cookie:a.cookie});assert.equal(own.status,200);assert.ok(!own.text.includes('SYNTHETIC_B_ONLY')&&!own.text.includes(marker));
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);assert.deepEqual(assetReads,[]);
+});
+
+test('user snapshot is safely projected: hidden legacy/session/task/asset metadata cannot elevate or leak',async()=>{
+  const a=await register('projection_test');
+  setSnapshot(a.me.account.id,{...userSnapshot('SYNTHETIC_A_ONLY','SYNTA',[]),userRole:'admin',account:{id:'legacy:admin',role:'admin'},canSync:true,owner:'personal',sessions:[{id:ADMIN_SESSION,answer:ADMIN_MARKER}],tasks:[{id:'own_task',title:'SYNTHETIC_OWN_TASK'}],feedback:[{path:ADMIN_FILE}],cloudSync:{url:ADMIN_MARKER},fileAssets:{[ADMIN_FILE]:{url:'/__private/'+ADMIN_MARKER,type:'text/markdown'}},unexpectedPrivate:{marker:ADMIN_MARKER}});
+  const r=await call('/api/local/data',{cookie:a.cookie});assert.equal(r.status,200,r.text);assert.equal(r.body.userRole,'user');assert.ok(!r.text.includes(ADMIN_MARKER));
+  for(const key of ['sessions','feedback'])assert.deepEqual(r.body[key],[],key);
+  assert.equal(r.body.tasks[0].title,'SYNTHETIC_OWN_TASK');
+  assert.ok(!r.body.fileAssets);assert.ok(!r.body.unexpectedPrivate);assert.equal((await call('/api/local/history/session?id='+ADMIN_SESSION,{cookie:a.cookie})).status,404);
+});
+
+test('every non-adapted API and private route denies users before body reads, DB writes, asset fetches or external calls',async()=>{
+  const a=await register('blocked_user'),b=await register('foreign_user'),before=legacyState();
+  const routes=['/api/local/tasks/data','/api/local/tasks/status','/api/local/tasks/body?id='+'a'.repeat(32),'/api/local/tasks/pull','/api/local/tasks/operations','/api/local/tasks/retry','/api/local/tasks/sync','/api/local/tasks/check','/api/local/sessions','/api/local/sessions/drill-answer','/api/local/sessions/grade','/api/local/sessions/import','/api/local/preview/grade','/api/local/preview/drill-answer','/api/local/questions/split','/api/local/history','/api/local/history/meta','/api/local/history/session?id='+ADMIN_SESSION,'/api/local/history/question?id=SYNTB-W03-RQ01','/api/local/history/recent?course=SYNTB','/api/local/history/capabilities','/api/local/history/archive','/api/local/sync','/api/local/notion-refresh','/api/local/future-endpoint','/api/future-endpoint','/__private/admin/recall-answers.md','/__private/preview/anything.md'];
+  for(const route of routes)for(const method of ['GET','HEAD','POST','PUT','PATCH','DELETE']){
+    // Phase 2 explicitly adapts these five GET readers; all their mutation and
+    // HEAD paths remain in the refusal matrix. Own/foreign reads have separate tests.
+    if(method==='GET'&&['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question','/api/local/history/capabilities'].includes(new URL(route,origin).pathname))continue;
+    let pulled=false;
+    const body=['GET','HEAD'].includes(method)?undefined:new ReadableStream({pull(c){pulled=true;c.enqueue(new TextEncoder().encode(JSON.stringify({id:ADMIN_SESSION,userId:b.me.account.id,role:'admin',owner:'personal',canSync:true,answer:'synthetic attacker answer'})));c.close();}},{highWaterMark:0});
+    const r=await call(route,{method,cookie:a.cookie,body,headers:{'Content-Type':'application/json','X-Role':'admin','X-Owner':'personal','X-Workbench-CSRF':a.me.csrfToken}});
+    assert.ok([403,404].includes(r.status),`${method} ${route}: ${r.status} ${r.text}`);assert.equal(pulled,false,`${method} ${route} must reject before parsing body`);assert.ok(!r.text.includes(ADMIN_MARKER));
+  }
+  for(const method of ['POST','PUT','PATCH','DELETE'])for(const route of ['/api/local/data','/api/local/file?path='+encodeURIComponent(ADMIN_FILE)])assert.equal((await call(route,{method,cookie:a.cookie,body:{role:'admin'}})).status,403);
+  assert.deepEqual(legacyState(),before);assert.deepEqual(assetReads,[]);assert.equal(externalCalls,0);
+});
+
+test('missing user snapshot, malformed snapshot, missing schema and DB read failure return 503 without legacy fallback',async()=>{
+  const a=await register('failure_test');
+  sql.prepare('DELETE FROM user_workbench_snapshots WHERE user_id=?').run(a.me.account.id);
+  const missing=await call('/api/local/data',{cookie:a.cookie});assert.equal(missing.status,503,missing.text);assert.ok(!missing.text.includes(ADMIN_MARKER));
+  sql.exec('PRAGMA ignore_check_constraints=ON');
+  sql.prepare('INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)').run(a.me.account.id,'not-json');
+  sql.exec('PRAGMA ignore_check_constraints=OFF');
+  const invalid=await call('/api/local/data',{cookie:a.cookie});assert.equal(invalid.status,503,invalid.text);
+  const readFail={...baseEnv,DB:{...baseEnv.DB,prepare(query){if(/user_workbench_snapshots/.test(query))throw new Error('synthetic read failure');return baseEnv.DB.prepare(query);}}};
+  assert.equal((await call('/api/local/data',{cookie:a.cookie,env:readFail})).status,503);
+  setSnapshot(a.me.account.id,userSnapshot('SYNTHETIC_A_ONLY','SYNTA',[]));
+  const fileReadFail={...baseEnv,DB:{...baseEnv.DB,prepare(query){if(/user_files/.test(query))throw new Error('synthetic files unavailable');return baseEnv.DB.prepare(query);}}};
+  assert.equal((await call('/api/local/data',{cookie:a.cookie,env:fileReadFail})).status,503);
+  assert.equal((await call('/api/local/file?path=synthetic_a.pdf',{cookie:a.cookie,env:fileReadFail})).status,503);
+  const authFail={...baseEnv,DB:{...baseEnv.DB,prepare(){throw new Error('synthetic authentication DB unavailable');}}};
+  assert.equal((await call('/api/local/data',{cookie:a.cookie,env:authFail})).status,503);
+  const oldOnly=new DatabaseSync(':memory:');oldOnly.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));
+  try{const r=await call('/auth/register',{env:{...baseEnv,DB:d1(oldOnly)}});assert.equal(r.status,503,r.text);assert.ok(!r.text.includes(ADMIN_MARKER));}finally{oldOnly.close();}
+  assert.deepEqual(assetReads,[]);assert.equal(externalCalls,0);
+});
+
+test('old signed personal/admin sessions remain admin-compatible and become server-revoked after logout',async()=>{
+  const before=legacyState();
+  for(const role of ['personal','admin']){
+    const cookie='__Host-workbench='+await sessionToken(baseEnv.SESSION_SECRET,role);
+    const me=await call('/auth/me',{cookie});assert.equal(me.status,200,me.text);assert.equal(me.body.account.role,'admin');
+    const data=await call('/api/local/data',{cookie});assert.equal(data.status,200,data.text);assert.equal(data.body.userRole,'admin');assert.ok(data.text.includes(ADMIN_MARKER));
+    const history=await call('/api/local/history/session?id='+ADMIN_SESSION,{cookie});assert.equal(history.status,200,history.text);assert.ok(history.text.includes(ADMIN_MARKER));
+    const logout=await call('/auth/logout',{cookie,method:'POST',headers:{'X-Workbench-CSRF':me.body.csrfToken}});assert.equal(logout.status,303,logout.text);
+    assert.equal((await call('/api/local/data',{cookie})).status,401);
+  }
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_revoked_legacy').get().n,2);assert.deepEqual(legacyState(),before);
+});
+
+test('legacy admin/preview password login uses revocable DB sessions and cannot grant a registered user admin rights',async()=>{
+  const before=legacyState();
+  for(const [username,password,role] of [['admin',ADMIN_PASSWORD,'admin'],['preview',PREVIEW_PASSWORD,'preview']]){
+    const response=await submit('/auth/login',{username,password});assert.equal(response.status,303,response.text);
+    const cookie=cookieValue(response,'__Host-workbench');assert.match(cookie,/v2\.[a-f0-9]{64}$/);
+    const me=await call('/auth/me',{cookie});assert.equal(me.status,200,me.text);assert.equal(me.body.account.role,role);
+    const logout=await call('/auth/logout',{cookie,method:'POST',headers:{'X-Workbench-CSRF':me.body.csrfToken}});assert.equal(logout.status,303);
+    assert.equal((await call('/api/local/data',{cookie})).status,401);
+  }
+  const a=await register('least_privilege');
+  assert.equal((await call('/api/local/data',{cookie:a.cookie,headers:{'X-Role':'admin','X-User-Id':'legacy:admin'}})).body.userRole,'user');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users WHERE role!=?').get('user').n,0);
+  assert.deepEqual(legacyState(),before);
+});
+
+test('reauthenticating a valid signed legacy cookie as admin or an ordinary user revokes its captured token',async()=>{
+  const user=await register('legacy_rotation_user'),before=legacyState();
+  for(const [legacyRole,username,password,expectedRole] of [['admin','admin',ADMIN_PASSWORD,'admin'],['personal','legacy_rotation_user',PASSWORD,'user']]){
+    const token=await sessionToken(baseEnv.SESSION_SECRET,legacyRole),oldCookie='__Host-workbench='+token;
+    assert.equal((await call('/auth/me',{cookie:oldCookie})).body.account.role,'admin');
+    const rejected=await submit('/auth/login',{username,password:'Synthetic incorrect password!',authCookie:oldCookie});
+    assert.equal(rejected.status,401,rejected.text);
+    assert.equal((await call('/api/local/data',{cookie:oldCookie})).status,200,'failed reauthentication must preserve the existing session');
+    const response=await submit('/auth/login',{username,password,authCookie:oldCookie});assert.equal(response.status,303,response.text);
+    const nextCookie=cookieValue(response,'__Host-workbench');assert.match(nextCookie,/^__Host-workbench=v2\.[a-f0-9]{64}$/);
+    const me=await call('/auth/me',{cookie:nextCookie});assert.equal(me.status,200,me.text);assert.equal(me.body.account.role,expectedRole);
+    assert.equal(me.body.account.id,expectedRole==='user'?user.me.account.id:'legacy:admin');
+    assert.equal((await call('/auth/me',{cookie:oldCookie})).status,401);
+    assert.equal((await call('/api/local/data',{cookie:oldCookie})).status,401);
+    const revoked=sql.prepare('SELECT expires_at FROM auth_revoked_legacy WHERE token_hash=?').get(await digest(token));
+    assert.ok(revoked);assert.equal(revoked.expires_at,Number(token.split('.')[1])*1000);
+  }
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_revoked_legacy').get().n,2);
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);
+});
+
+test('account-mode admin and preview data publish the trusted identity for both legacy and opaque cookies',async()=>{
+  // An imported/global snapshot cannot supply the current account identity.
+  sql.prepare('UPDATE workbench_snapshot SET payload=? WHERE id=?').run(JSON.stringify({...adminSnapshot,account:{id:'SYNTHETIC_UNTRUSTED_ACCOUNT',username:'spoofed_account'},userRole:'user'}),'personal');
+  const before=legacyState();
+  for(const [role,password] of [['admin',ADMIN_PASSWORD],['preview',PREVIEW_PASSWORD]]){
+    const signed='__Host-workbench='+await sessionToken(baseEnv.SESSION_SECRET,role);
+    const login=await submit('/auth/login',{username:role,password});assert.equal(login.status,303,login.text);
+    for(const cookie of [signed,cookieValue(login,'__Host-workbench')]){
+      const response=await call('/api/local/data?userId=foreign_user&owner=personal&role=user',{cookie,headers:{'X-Role':role==='admin'?'preview':'admin','X-User-Id':'foreign_user'}});
+      assert.equal(response.status,200,response.text);
+      assert.deepEqual(response.body.account,{id:'legacy:'+role,username:role});assert.equal(response.body.userRole,role);
+      assert.ok(!response.text.includes('SYNTHETIC_UNTRUSTED_ACCOUNT')&&!response.text.includes('spoofed_account'));
+      const me=await call('/auth/me',{cookie});assert.equal(me.body.account.id,response.body.account.id);assert.equal(me.body.account.role,response.body.userRole);
+    }
+  }
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);
+});
+
+test('browser wrong-login and duplicate-registration errors have accessible reopen links that issue fresh CSRF',async()=>{
+  await register('browser_retry');const before=legacyState();
+  for(const scenario of [{route:'/auth/login',username:'browser_retry',password:'Synthetic incorrect password!',status:401,retryUsername:'browser_retry'},{route:'/auth/register',username:'browser_retry',password:PASSWORD,status:409,retryUsername:'browser_new'}]){
+    const f=await form(scenario.route),fields={username:scenario.username,password:scenario.password,confirmPassword:scenario.password,csrfToken:f.csrf};
+    const browser=await call(scenario.route,{method:'POST',cookie:f.cookie,body:new URLSearchParams(fields).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html,application/xhtml+xml'}});
+    assert.equal(browser.status,scenario.status,browser.text);assert.match(browser.headers.get('Content-Type')||'',/^text\/html/);
+    assert.match(browser.text,/<html lang="zh-CN">/);assert.match(browser.text,/<meta name="viewport"/);assert.match(browser.text,/<h1>[^<]+<\/h1>/);
+    const alert=browser.text.match(/<p role="alert">([^<]+)<\/p>/)?.[1];assert.ok(alert,'an accessible alert must explain the failure');
+    assert.ok(!browser.text.includes(PASSWORD)&&!browser.text.includes(scenario.password));assert.equal(csrfInput(browser.text),'');
+    assert.match(browser.headers.get('Cache-Control')||'',/no-store/);assert.match(browser.headers.get('Content-Security-Policy')||'',/base-uri 'none'/);
+    const reopen=browser.text.match(/<a href="([^"]+)">重新打开[^<]+<\/a>/)?.[1];assert.equal(reopen,scenario.route);
+    assert.equal(sql.prepare('SELECT token_hash FROM auth_form_tokens WHERE token_hash=?').get(await digest(f.csrf)),undefined,'submitted nonce is consumed');
+    const fresh=await form(reopen);assert.notEqual(fresh.csrf,f.csrf);assert.notEqual(fresh.cookie,f.cookie);
+    assert.ok(sql.prepare('SELECT token_hash FROM auth_form_tokens WHERE token_hash=?').get(await digest(fresh.csrf)));
+    const recovered=await call(reopen,{method:'POST',cookie:fresh.cookie,body:new URLSearchParams({username:scenario.retryUsername,password:PASSWORD,confirmPassword:PASSWORD,csrfToken:fresh.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'}});
+    assert.equal(recovered.status,303,recovered.text);assert.match(cookieValue(recovered,'__Host-workbench'),/^__Host-workbench=v2\.[a-f0-9]{64}$/);
+    const api=await submit(scenario.route,{username:scenario.username,password:scenario.password});assert.equal(api.status,scenario.status,api.text);
+    assert.match(api.headers.get('Content-Type')||'',/^application\/json/);assert.equal(api.body.error,alert);assert.ok(!api.text.includes('<html'));
+  }
+  assert.deepEqual(legacyState(),before);assert.equal(externalCalls,0);
+});

@@ -91,6 +91,12 @@ Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/
 
 批改请求已按缓存复用调整为：固定系统规则 → 课程名称与完整来源笔记／题库 → 本题信息与学生原始回答。同课程同来源资料的重复请求具有相同长前缀；缓存由DeepSeek自动管理，首次、并发请求或缓存尚未持久化时仍可能未命中，不承诺固定命中率。
 
+## 仅本地多用户账号预览（未发布）
+
+独立预览分支新增 Worker + D1 注册、登录、退出及按用户读取课程/文件。普通用户不依赖 Cloudflare Secrets；admin/preview 保留原认证方式，只使用本地合成值测试。新注册账号为空，没有添加课程入口，未适配的练习/任务写入、历史、回收站和同步在服务端关闭。
+
+在应用目录运行 `npm run preview:accounts -- --build --port 5173`，打开 `http://localhost:5173/auth/login`。此预览使用固定 Miniflare/workerd 与隔离本地 D1，不能用普通 `npm run dev` 验证账号隔离。演示账号、架构、迁移、安全边界、测试和重启说明见 [账号预览说明](docs/account-preview.md)。本机地址不代表已提供可从 iOS 网络访问的链接。
+
 
 ## 任务中心、课程中心与可恢复归档（v0.3.15 已发布）
 

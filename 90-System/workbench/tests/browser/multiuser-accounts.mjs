@@ -1,0 +1,177 @@
+// Built Worker + fixed Miniflare/workerd, isolated local D1 and synthetic users.
+// No production credentials, remote resources, model calls or deployment.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import crypto from 'node:crypto';
+import {spawn,spawnSync} from 'node:child_process';
+
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const app=path.resolve(import.meta.dirname,'../..');
+const state=fs.mkdtempSync(path.join(os.tmpdir(),'unnc-account-preview-browser-'));
+const evidence=path.resolve(process.env.BROWSER_EVIDENCE_DIR||path.join(app,'outputs/account-preview'));
+fs.mkdirSync(evidence,{recursive:true});fs.chmodSync(state,0o700);
+const env={...process.env,ACCOUNT_PREVIEW_STATE:state};
+for(const key of Object.keys(env))if(/TOKEN|SECRET|PASSWORD|API_KEY|CLOUDFLARE_ACCOUNT/i.test(key))delete env[key];
+const port=await new Promise((resolve,reject)=>{const server=net.createServer();server.once('error',reject);server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(error=>error?reject(error):resolve(port));});});
+const url='http://localhost:'+port;
+const launcherLog=fs.openSync(path.join(state,'launcher.log'),'w',0o600);
+const launcher=spawn(process.execPath,[path.join(app,'scripts/account-preview.mjs'),'--port',String(port)],{cwd:app,env,detached:true,stdio:['ignore',launcherLog,launcherLog]});
+let browser,credentials={},failed=true;
+const secrets=[],checks=[],pageErrors=[],network=[],screenshots=[],pdfExpirationEvidence=[];
+const sanitize=value=>{let text=String(value);for(const secret of secrets)if(secret)text=text.replaceAll(secret,'[synthetic secret redacted]');return text;};
+async function stop(){
+ const kill=signal=>{try{process.kill(-launcher.pid,signal);}catch(error){if(error.code!=='ESRCH')throw error;}};
+ if(launcher.exitCode===null&&launcher.signalCode===null)await new Promise(resolve=>{let timer;const done=()=>{clearTimeout(timer);resolve();};launcher.once('exit',done);kill('SIGTERM');timer=setTimeout(()=>{kill('SIGKILL');done();},4000);});
+ else kill('SIGTERM');
+ fs.closeSync(launcherLog);
+}
+async function check(name,run){if(process.env.BROWSER_CHECK_MATCH&&!name.includes(process.env.BROWSER_CHECK_MATCH))return;await run();checks.push(name);console.log('PASS '+name);}
+async function ready(){
+ const deadline=Date.now()+90000;
+ while(Date.now()<deadline){
+  if(launcher.exitCode!==null||launcher.signalCode!==null)throw new Error('Isolated preview launcher exited before readiness');
+  try{const response=await fetch(url+'/auth/login',{signal:AbortSignal.timeout(1500)}),html=await response.text();if(response.status===200&&response.headers.get('X-Workbench-Version')&&html.includes('未发布的隔离预览'))return;}catch{}
+  await new Promise(resolve=>setTimeout(resolve,250));
+ }
+ throw new Error('Isolated preview did not become ready within 90 seconds');
+}
+async function context(width=1440,height=900){
+ const ctx=await browser.newContext({viewport:{width,height}}),page=await ctx.newPage();page.setDefaultTimeout(20000);
+ page.on('pageerror',error=>pageErrors.push(sanitize(error.message)));
+ page.on('request',request=>{const requestUrl=new URL(request.url());if(requestUrl.pathname.startsWith('/api/local/'))network.push({context:width,method:request.method(),path:requestUrl.pathname});});
+ return {ctx,page};
+}
+async function fillPassword(page,label,value){try{await page.getByLabel(label,{exact:true}).fill(value);}catch{throw new Error('Synthetic password field was unavailable');}}
+async function login(page,username,password=credentials[username]){
+ await page.goto(url+'/auth/login');await page.getByLabel('用户名').fill(username);await fillPassword(page,'密码',password);await page.getByRole('button',{name:'进入工作台',exact:true}).click();await page.locator('.page-heading').waitFor();
+}
+async function data(ctx){const response=await ctx.request.get(url+'/api/local/data');assert.equal(response.status(),200);return response.json();}
+async function noOverflow(page){assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Viewport must not overflow horizontally');}
+async function shot(page,name){await noOverflow(page);const modal=page.locator('.reader-dialog');if(await modal.count())await page.waitForFunction(()=>Array.from(document.querySelectorAll('.reader-dialog')).every(element=>getComputedStyle(element).opacity==='1'));await page.screenshot({timeout:30000,path:path.join(evidence,name),fullPage:!(await modal.count())});screenshots.push(name);}
+async function closeReader(page){await page.getByRole('button',{name:'Close',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.reader-dialog'));}
+async function ownCourse(ctx,id,username){const value=await data(ctx);assert.equal(value.userRole,'user');assert.equal(value.account.username,username);assert.equal(value.accountPreview,true);assert.deepEqual(value.courses.map(course=>course.id),[id]);assert.deepEqual(value.sessions,[]);return value.courses[0];}
+async function logout(page){const top=page.locator('.account-topbar');if(await top.count())await top.getByRole('button',{name:'退出',exact:true}).click();else await page.getByRole('button',{name:'退出登录',exact:true}).click();await page.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await page.locator('.account-preview-banner').count(),0);}
+async function copiedCookie(ctx){const cookie=(await ctx.cookies(url)).find(cookie=>cookie.name==='__Host-workbench');assert.ok(cookie,'Authenticated cookie must exist');secrets.push(cookie.value);return cookie.name+'='+cookie.value;}
+async function deniedCopiedSession(ctx,cookie){const response=await ctx.request.get(url+'/api/local/data',{headers:{Cookie:cookie}});assert.equal(response.status(),401,'Copied session must no longer authenticate');}
+async function blockFocusValidation(page){await page.evaluate(()=>{window.addEventListener('focus',event=>event.stopImmediatePropagation(),true);document.addEventListener('visibilitychange',event=>event.stopImmediatePropagation(),true);});}
+async function register(page,username,password){await page.getByLabel('用户名').fill(username);await fillPassword(page,'密码',password);await fillPassword(page,'确认密码',password);await page.getByRole('button',{name:'创建账号并进入',exact:true}).click();}
+function updateIsolatedDb(sql){
+ assert.ok(state.startsWith(path.join(os.tmpdir(),'unnc-account-preview-browser-')));
+ const sqlPath=path.join(state,'browser-test.sql');fs.writeFileSync(sqlPath,sql,{mode:0o600});
+ const result=spawnSync(process.execPath,[path.join(app,'node_modules/wrangler/bin/wrangler.js'),'d1','execute','DB','--local','--config',path.join(state,'wrangler.json'),'--persist-to',path.join(state,'state'),'--file',sqlPath],{cwd:state,env,encoding:'utf8'});
+ fs.rmSync(sqlPath);if(result.status!==0)throw new Error('Isolated local D1 test mutation failed; inspect retained temporary state');
+}
+
+try{
+ await ready();credentials=JSON.parse(fs.readFileSync(path.join(state,'credentials.json'),'utf8'));secrets.push(...Object.values(credentials));
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||(process.platform==='linux'?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
+ const guarded=await context(1280,900),g=guarded.page;
+ await check('登录验证显示 loading 与可访问状态，重复 requestSubmit 只发一次 POST',async()=>{
+  let submissions=0;await g.route('**/auth/login',async route=>{if(route.request().method()==='POST'){submissions++;await new Promise(resolve=>setTimeout(resolve,300));}await route.continue();});
+  await g.goto(url+'/auth/login');await g.getByLabel('用户名').fill('bob_demo');await fillPassword(g,'密码',credentials.bob_demo);const loading=await g.evaluate(()=>{const form=document.querySelector('form');form.requestSubmit();form.requestSubmit();const button=form.querySelector('button'),status=form.querySelector('[role=status]');return {disabled:button.disabled,button:button.textContent,busy:form.getAttribute('aria-busy'),status:status.textContent,live:status.getAttribute('aria-live')};});
+  assert.deepEqual(loading,{disabled:true,button:'正在登录…',busy:'true',status:'正在验证，请稍候。',live:'polite'});await g.locator('.account-today').waitFor();assert.equal(submissions,1);await ownCourse(guarded.ctx,'ECON','bob_demo');await g.unroute('**/auth/login');await guarded.ctx.close();
+ });
+ const desktop=await context(),{ctx,page}=desktop;
+ await check('桌面 Alice 仅有自己的数学课程，账号信息与未发布提示清晰',async()=>{
+  await login(page,'alice_demo');await ownCourse(ctx,'MATH','alice_demo');await page.getByText('当前账号：',{exact:false}).waitFor();await shot(page,'account-desktop.png');
+  assert.equal(await page.locator('.account-nav-disabled').count(),2);for(const button of await page.locator('.account-nav-disabled').all())assert.ok(await button.isDisabled());
+ });
+ await check('Alice 所属 Markdown 与 PDF 可阅读，Bob 文件及练习直接请求被拒绝',async()=>{
+  await page.getByRole('button',{name:'查看我的课程与资料',exact:true}).click();await page.locator('.course-card').click();await shot(page,'alice-courses-desktop.png');
+  await page.locator('.file-row').filter({hasText:'revision.md'}).click();await page.locator('.markdown-reader').getByText('内容标记：ALICE_ONLY_SYNTHETIC',{exact:false}).waitFor();assert.equal((await page.locator('.markdown-reader').innerText()).includes('BOB_ONLY_SYNTHETIC'),false);await shot(page,'alice-markdown-desktop.png');await closeReader(page);
+  await page.locator('.file-row').filter({hasText:'.pdf'}).click();await page.waitForFunction(()=>document.querySelector('.pdf-pages canvas')?.width>0&&!document.querySelector('.pdf-loading'));assert.match(await page.locator('.pdf-pages').innerText(),/ALICE_ONLY_SYNTHETIC/);await shot(page,'alice-pdf-desktop.png');await closeReader(page);
+  const blockedFile=await ctx.request.get(url+'/api/local/file?path='+encodeURIComponent('synthetic/ECON/Week01/revision.md'));assert.equal(blockedFile.status(),404);assert.equal((await blockedFile.text()).includes('BOB_ONLY_SYNTHETIC'),false);
+  assert.equal((await ctx.request.get(url+'/api/local/history/session?id=synthetic-bob-private')).status(),404);
+  for(const route of ['/api/local/sessions','/api/local/preview/grade','/api/local/tasks/check'])assert.equal((await ctx.request.post(url+route,{data:{owner:'personal',role:'admin',course:'ECON',id:'synthetic-bob-private',items:[]},headers:{Origin:url}})).status(),403);
+ });
+ await check('练习、同步和任务写入明确禁用，页面不发送未适配请求',async()=>{
+  for(const [route,heading] of [['/practice/mastery','回忆练习与批改暂未开放'],['/sync','云端同步暂未开放']]){await page.goto(url+route);await page.getByRole('heading',{name:heading,exact:true}).waitFor();}
+  await shot(page,'account-disabled-desktop.png');
+  await page.goto(url+'/courses?course=MATH&ctab=practice');await page.getByText('练习提交暂未开放。可以只读查看属于此账号的课程练习记录。',{exact:true}).waitFor();
+  await page.goto(url+'/tasks');await page.getByText('任务与已同步正文仅供查看。新增、编辑、完成与 Notion 同步在本次账号预览中暂未开放。',{exact:true}).waitFor();assert.equal(await page.locator('.task-center-card').count(),3);assert.equal((await page.locator('.tasks-view').innerText()).includes('BOB_ONLY_SYNTHETIC'),false);for(const button of await page.getByRole('button',{name:'完成',exact:true}).all())assert.ok(await button.isDisabled());for(const name of ['新增任务','读取 Notion','同步待办到 Notion'])assert.ok(await page.getByRole('button',{name,exact:true}).isDisabled());
+  assert.deepEqual(network.filter(request=>!['/api/local/data','/api/local/file'].includes(request.path)),[]);
+ });
+ await check('实际 Worker 拒绝私有原始路径、编码路径和 iframe 绕过；账号页面不缓存',async()=>{
+  const html=await ctx.request.get(url+'/courses?course=MATH');assert.equal(html.status(),200);assert.match(html.headers()['cache-control']||'',/no-store/);
+  for(const route of ['/__private/files/revision.md','/%5f%5fprivate/files/revision.md','//__private/files/revision.md','/__private%2ffiles/revision.md']){const response=await ctx.request.get(url+route,{maxRedirects:0});assert.ok([403,404].includes(response.status()),'Raw private asset path must fail closed');assert.equal((await response.text()).includes('BOB_ONLY_SYNTHETIC'),false);}
+  await page.goto(url+'/courses?course=MATH');await page.locator('.file-row').first().waitFor();
+  const responsePromise=page.waitForResponse(response=>response.url()===url+'/__private/files/revision.md');await page.evaluate(src=>{const frame=document.createElement('iframe');frame.src=src;frame.title='Isolated private asset denial probe';document.body.append(frame);},url+'/__private/files/revision.md');assert.ok([403,404].includes((await responsePromise).status()),'Iframe raw private asset must fail closed');await page.locator('iframe').evaluateAll(frames=>frames.forEach(frame=>frame.remove()));
+ });
+ const mobile=await context(375,812),m=mobile.page;
+ await check('375px 手机 Bob 仅有经济学课程，自己的 Markdown/PDF 无横向溢出',async()=>{
+  await login(m,'bob_demo');await ownCourse(mobile.ctx,'ECON','bob_demo');await shot(m,'account-mobile.png');await m.getByRole('button',{name:'查看我的课程与资料',exact:true}).click();await m.locator('.course-card').click();await shot(m,'bob-courses-mobile.png');
+  await m.locator('.file-row').filter({hasText:'revision.md'}).click();await m.locator('.markdown-reader').getByText('内容标记：BOB_ONLY_SYNTHETIC',{exact:false}).waitFor();assert.equal((await m.locator('.markdown-reader').innerText()).includes('ALICE_ONLY_SYNTHETIC'),false);await shot(m,'bob-markdown-mobile.png');await closeReader(m);
+  await m.locator('.file-row').filter({hasText:'.pdf'}).click();await m.waitForFunction(()=>document.querySelector('.pdf-pages canvas')?.width>0&&!document.querySelector('.pdf-loading'));assert.match(await m.locator('.pdf-pages').innerText(),/BOB_ONLY_SYNTHETIC/);await shot(m,'bob-pdf-mobile.png');await closeReader(m);
+  assert.equal((await mobile.ctx.request.get(url+'/api/local/file?path='+encodeURIComponent('synthetic/MATH/Week01/revision.md'))).status(),404);
+ });
+ await check('退出撤销复制的 cookie，后退与 Alice/Bob 连续切换不会恢复旧账号数据',async()=>{
+  const cookie=await copiedCookie(mobile.ctx);await logout(m);await deniedCopiedSession(mobile.ctx,cookie);await m.goBack();await m.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await m.locator('.course-card').count(),0);
+  await login(m,'alice_demo');await ownCourse(mobile.ctx,'MATH','alice_demo');await logout(m);await login(m,'bob_demo');await ownCourse(mobile.ctx,'ECON','bob_demo');assert.equal((await m.locator('body').innerText()).includes('alice_demo'),false);await shot(m,'account-switch-mobile.png');
+ });
+ const fresh=await context(1280,900),f=fresh.page,username='fresh_browser_'+crypto.randomBytes(4).toString('hex'),password=crypto.randomBytes(24).toString('base64url');secrets.push(password);
+ await check('开放注册产生空账号；重复用户名返回友好 HTML，并可重新取得 CSRF 后重试',async()=>{
+  await f.goto(url+'/auth/register');await shot(f,'register-desktop.png');await register(f,username,password);await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();const empty=await data(fresh.ctx);assert.deepEqual(empty.courses,[]);assert.deepEqual(empty.questions,[]);assert.deepEqual(empty.tasks,[]);assert.deepEqual(empty.sessions,[]);assert.equal(empty.userRole,'user');await shot(f,'account-empty-desktop.png');
+  await f.goto(url+'/auth/register');const originalToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(originalToken);const responsePromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/register');await register(f,username,password);const response=await responsePromise;assert.equal(response.status(),409);assert.match(response.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('该用户名已被使用',{exact:true}).waitFor();await shot(f,'duplicate-register-desktop.png');
+  await f.getByRole('link',{name:'重新打开注册页面',exact:true}).click();const newToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(newToken);assert.equal(newToken===originalToken,false,'Retry must receive a fresh form token');await register(f,username+'_r',password);await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();assert.equal((await data(fresh.ctx)).account.username,username+'_r');
+ });
+ await check('错误密码返回友好 HTML，密码不回显，重新打开登录后可成功重试',async()=>{
+  await f.goto(url+'/auth/login');await f.getByLabel('用户名').fill(username);await fillPassword(f,'密码','synthetic-wrong-password-only');const responsePromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/login');await f.getByRole('button',{name:'进入工作台',exact:true}).click();const response=await responsePromise;assert.equal(response.status(),401);assert.match(response.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('用户名或密码不正确',{exact:true}).waitFor();assert.equal(await f.locator('input[type=password]').count(),0);await shot(f,'wrong-password-desktop.png');
+  await f.getByRole('link',{name:'重新打开登录页面',exact:true}).click();await f.getByLabel('用户名').fill(username);await fillPassword(f,'密码',password);await f.getByRole('button',{name:'进入工作台',exact:true}).click();await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();assert.equal((await data(fresh.ctx)).account.username,username);
+ });
+ const switched=await context(1280,900),a=switched.page;
+ await check('另一标签页切换账号后，后台旧标签页无需焦点事件立即清空，旧会话失效',async()=>{
+  await login(a,'alice_demo');await ownCourse(switched.ctx,'MATH','alice_demo');await blockFocusValidation(a);const old=await copiedCookie(switched.ctx),other=await switched.ctx.newPage();await login(other,'bob_demo');await ownCourse(switched.ctx,'ECON','bob_demo');await a.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await a.locator('.account-preview-banner').count(),0);await deniedCopiedSession(switched.ctx,old);await other.close();
+ });
+ const broadcast=await context(1280,900),front=broadcast.page;
+ await check('同账号跨标签页通知不退出；前台退出后后台立即清空，无需 focus/visibility 校验',async()=>{
+  await login(front,'alice_demo');await ownCourse(broadcast.ctx,'MATH','alice_demo');const background=await broadcast.ctx.newPage();await login(background,'alice_demo');await background.locator('.account-today').waitFor();await front.locator('.account-today').waitFor();assert.equal(new URL(front.url()).pathname,'/');await blockFocusValidation(background);await front.bringToFront();const old=await copiedCookie(broadcast.ctx);await logout(front);await background.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await background.locator('.account-preview-banner').count(),0);assert.equal(await background.locator('.account-today').count(),0);await deniedCopiedSession(broadcast.ctx,old);await background.close();
+ });
+ await check('PDF 冷启动与预加载后的实际会话过期立即清空私有资料；有效会话的文档错误保留错误提示',async()=>{
+  const isPdf=response=>new URL(response.url()).pathname==='/api/local/file'&&new URL(response.url()).searchParams.get('path')?.endsWith('.pdf');
+  const expiredSql="UPDATE auth_sessions SET expires_at=0 WHERE user_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';";
+  const cleared=async page=>{await page.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await page.locator('.reader-dialog,.account-preview-banner,.course-card,.pdf-pages').count(),0);};
+  // A cold PDF import may be redirected before a file request exists. The
+  // document catch must confirm /auth/me=401 and clear the whole workbench.
+  const cold=await context(1280,900),coldResponses=[];
+  cold.ctx.on('response',response=>{const pathname=new URL(response.url()).pathname;if(pathname==='/auth/me'||pathname.startsWith('/_next/static/')||pathname==='/pdf.worker.min.mjs')coldResponses.push({path:pathname,status:response.status()});});
+  const aliceCookies=await ctx.cookies(url);if(aliceCookies.some(cookie=>cookie.name==='__Host-workbench'))await cold.ctx.addCookies(aliceCookies);else await login(cold.page,'alice_demo');await cold.page.goto(url+'/courses?course=MATH');await cold.page.locator('.file-row').filter({hasText:'.pdf'}).waitFor();await blockFocusValidation(cold.page);updateIsolatedDb(expiredSql);
+  const coldAuth=cold.page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/me'&&response.status()===401);
+  await cold.page.locator('.file-row').filter({hasText:'.pdf'}).click();assert.equal((await coldAuth).status(),401);await cleared(cold.page);
+  assert.ok(coldResponses.some(response=>response.path.startsWith('/_next/static/')&&response.status===303),'Cold expired PDF must exercise the protected module redirect');pdfExpirationEvidence.push({flow:'cold protected-module redirect',responses:coldResponses.filter(response=>response.status!==200),cleared:true});await cold.ctx.close();
+  // Load the PDF module with valid authentication, then expire the real local
+  // session at the next actual PDF request; the server itself returns 401.
+  const warm=await context(1280,900);await login(warm.page,'alice_demo');await warm.page.goto(url+'/courses?course=MATH');await warm.page.locator('.file-row').filter({hasText:'.pdf'}).click();await warm.page.waitForFunction(()=>document.querySelector('.pdf-pages canvas')?.width>0&&!document.querySelector('.pdf-loading'));await closeReader(warm.page);await blockFocusValidation(warm.page);
+  let expiredAtFileRequest=false;await warm.page.route('**/api/local/file?*',async route=>{if(new URL(route.request().url()).searchParams.get('path')?.endsWith('.pdf')&&!expiredAtFileRequest){expiredAtFileRequest=true;updateIsolatedDb(expiredSql);}await route.continue();});
+  const warmResponse=warm.page.waitForResponse(isPdf);await warm.page.locator('.file-row').filter({hasText:'.pdf'}).click();assert.equal((await warmResponse).status(),401);assert.equal(expiredAtFileRequest,true);await cleared(warm.page);pdfExpirationEvidence.push({flow:'warm actual file request',fileStatus:401,cleared:true});await warm.ctx.close();
+  // A synthetic document-service error under valid authentication must remain
+  // an actionable reader error and must not discard the user's workspace.
+  const valid=await context(1280,900),bobCookies=await mobile.ctx.cookies(url);if(bobCookies.some(cookie=>cookie.name==='__Host-workbench'))await valid.ctx.addCookies(bobCookies);else await login(valid.page,'bob_demo');await valid.page.goto(url+'/courses?course=ECON');await valid.page.locator('.file-row').filter({hasText:'.pdf'}).waitFor();await blockFocusValidation(valid.page);
+  await valid.page.route('**/api/local/file?*',route=>new URL(route.request().url()).searchParams.get('path')?.endsWith('.pdf')?route.fulfill({status:503,contentType:'application/json',body:'{"error":"Synthetic local document service error"}'}):route.continue());
+  const validAuth=valid.page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/me'&&response.status()===200);await valid.page.locator('.file-row').filter({hasText:'.pdf'}).click();assert.equal((await validAuth).status(),200);await valid.page.getByRole('alert').getByText('课件读取失败，请用下方入口打开原文件。',{exact:true}).waitFor();assert.equal(await valid.page.locator('.account-preview-banner').count(),1);assert.equal(await valid.page.getByRole('button',{name:'进入工作台',exact:true}).count(),0);pdfExpirationEvidence.push({flow:'valid session with synthetic document error',authStatus:200,keptWorkspace:true});await valid.ctx.close();
+ });
+ await check('本地数据库会话到期后直接读取被拒绝，已打开页面校验后清空并跳转登录',async()=>{
+  await login(a,'alice_demo');await ownCourse(switched.ctx,'MATH','alice_demo');const old=await copiedCookie(switched.ctx);updateIsolatedDb("UPDATE auth_sessions SET expires_at=0 WHERE user_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';");await deniedCopiedSession(switched.ctx,old);await a.evaluate(()=>window.dispatchEvent(new Event('focus')));await a.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await a.locator('.account-preview-banner').count(),0);assert.equal(await a.locator('.account-today').count(),0);
+ });
+ const fallback=await context(1280,900),fallbackPage=fallback.page;await fallback.ctx.addInitScript(()=>{globalThis.BroadcastChannel=undefined;});
+ await check('BroadcastChannel 不可用时保留焦点会话校验，账号切换仍清空旧页面',async()=>{
+  await login(fallbackPage,'alice_demo');await ownCourse(fallback.ctx,'MATH','alice_demo');const other=await fallback.ctx.newPage();await login(other,'bob_demo');await ownCourse(fallback.ctx,'ECON','bob_demo');await fallbackPage.evaluate(()=>window.dispatchEvent(new Event('focus')));await fallbackPage.getByRole('button',{name:'进入工作台',exact:true}).waitFor();assert.equal(await fallbackPage.locator('.account-today').count(),0);await other.close();
+ });
+ const legacy=await context(1280,900),l=legacy.page;
+ await check('旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容',async()=>{
+  await login(l,'admin');let value=await data(legacy.ctx);assert.equal(value.userRole,'admin');assert.equal(value.account.username,'admin');assert.deepEqual(value.courses.map(course=>course.id),['ADMIN']);assert.equal(await l.locator('.account-preview-banner').count(),0);await shot(l,'legacy-admin-desktop.png');
+  await login(l,'preview');value=await data(legacy.ctx);assert.equal(value.userRole,'preview');assert.equal(value.account.username,'preview');assert.deepEqual(value.courses.map(course=>course.id),['ADMIN']);assert.deepEqual(value.sessions,[]);await l.locator('.preview-banner').waitFor();assert.equal(await l.locator('.account-preview-banner').count(),0);
+ });
+ assert.deepEqual(pageErrors,[]);failed=false;for(const name of ['browser-failure.json','browser-failure.png','browser-failure-request-metadata.json'])fs.rmSync(path.join(evidence,name),{force:true});
+ fs.writeFileSync(path.join(evidence,'browser-results.json'),JSON.stringify({passed:checks.length,isolated:true,runtime:'built Worker + fixed Miniflare/workerd',viewports:[{width:1440,height:900},{width:375,height:812},{width:1280,height:900}],pageErrors,checks,screenshots,pdfExpirationEvidence,limitations:['Chromium device viewport validation; native iOS Safari not executed.','All users, files and account-state mutations are synthetic and isolated locally.']},null,2)+'\n');
+ fs.writeFileSync(path.join(evidence,'browser-request-metadata.json'),JSON.stringify(network,null,2)+'\n');
+ console.log(JSON.stringify({passed:checks.length,isolated:true,pageErrors:pageErrors.length,screenshots:screenshots.length,evidence}));
+}catch(error){
+ const allPages=browser?.contexts().flatMap(ctx=>ctx.pages())||[],failurePage=allPages.find(page=>page.url().includes('file='))||allPages.at(-1);if(failurePage)try{await failurePage.screenshot({path:path.join(evidence,'browser-failure.png')});}catch{}
+ fs.writeFileSync(path.join(evidence,'browser-failure-request-metadata.json'),JSON.stringify(network,null,2)+'\n');fs.writeFileSync(path.join(evidence,'browser-failure.json'),JSON.stringify({passed:checks.length,checks,error:sanitize(error.message),pageErrors,temporaryState:state,pages:browser?.contexts().flatMap(ctx=>ctx.pages().map(page=>new URL(page.url()).pathname+new URL(page.url()).search))},null,2)+'\n');
+ console.error('FAIL '+sanitize(error.message));console.error('Retained isolated failure state: '+state);process.exitCode=1;
+}finally{
+ if(browser)await browser.close();await stop();if(!failed)fs.rmSync(state,{recursive:true,force:true});
+}

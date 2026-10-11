@@ -95,7 +95,11 @@ function exportSession(s:Session){
   return `# 回忆练习 · ${s.mode==='mastery'?'掌握检测 · ':''}待批改\n\n练习 ID：${s.id}\n保存时间：${s.updatedAt}\n${s.mode?`模式：${s.mode==='mastery'?'掌握检测':'精细追问'}\n`:''}已回答：${done}；跳过：${s.items.filter(i=>i.state==='skipped').length}；未回答：${s.items.filter(i=>i.state==='pending').length}\n\n请按 UNNC-Year1/AGENTS.md 批改本轮，保留原文；本文件为工作台草稿，尚未写入课程正式回答、tracker、错题或 Notion。跳过和未回答保持原到期日。\n\n${s.items.map(i=>`## ${i.id}\n\n题干：${i.question}\n\n状态：${i.state==='answered'?'已回答':i.state==='skipped'?'跳过':'未回答'}\n\n原始回答：\n\n${i.answer}\n`).join('\n')}`;
 }
 
-export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange,onHistory,onBackToList,initialSession,archivedSessionIds=[],onArchived,onProtectionChange,onCourseChange,onSyncStarted,cloudSync=null,syncNow=new Date().toISOString()}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void;onHistory?:(course?:string,status?:string)=>void;onBackToList?:()=>boolean;initialSession?:Session|null;archivedSessionIds?:string[];onArchived?:(id:string,archived:boolean)=>void;onProtectionChange?:(protectedInput:boolean)=>void;onCourseChange?:(course:string)=>void;onSyncStarted?:(sync:CloudSync)=>void;cloudSync?:CloudSync|null;syncNow?:string}) {
+export function PracticeView(props:Parameters<typeof AvailablePracticeView>[0]) {
+ if(props.data.accountPreview===true||props.data.userRole==='user'||props.data.previewDisabled?.includes('practice'))return <div className="account-feature-disabled" role="status"><h2>回忆练习与批改暂未开放</h2><p>本次账号预览支持登录与查看自己的课程资料。</p></div>;
+ return <AvailablePracticeView {...props}/>;
+}
+function AvailablePracticeView({data,onChanged,initialCourse='CALC',mode='mastery',onModeChange,onHistory,onBackToList,initialSession,archivedSessionIds=[],onArchived,onProtectionChange,onCourseChange,onSyncStarted,cloudSync=null,syncNow=new Date().toISOString()}:{data:Data;onChanged:()=>void;initialCourse?:string;mode?:RecallMode;onModeChange?:(m:RecallMode)=>void;onHistory?:(course?:string,status?:string)=>void;onBackToList?:()=>boolean;initialSession?:Session|null;archivedSessionIds?:string[];onArchived?:(id:string,archived:boolean)=>void;onProtectionChange?:(protectedInput:boolean)=>void;onCourseChange?:(course:string)=>void;onSyncStarted?:(sync:CloudSync)=>void;cloudSync?:CloudSync|null;syncNow?:string}) {
  const [masterySession,setMasterySession]=useState<Session|null>(null);
  const [drillSession,setDrillSession]=useState<Session|null>(null);
  const [legacySession,setLegacySession]=useState<Session|null>(null);
@@ -473,7 +477,11 @@ export function PracticeView({data,onChanged,initialCourse='CALC',mode='mastery'
  </div>;
 }
 
-export function SyncView({data,onChanged}:{data:Data;onChanged:()=>void}) {
+export function SyncView(props:{data:Data;onChanged:()=>void}) {
+ if(props.data.accountPreview===true||props.data.userRole==='user'||props.data.previewDisabled?.includes('sync'))return <div className="account-feature-disabled" role="status"><h2>云端同步暂未开放</h2><p>本次账号预览不会同步学习记录、Notion 或日历。</p></div>;
+ return <AvailableSyncView {...props}/>;
+}
+function AvailableSyncView({data,onChanged}:{data:Data;onChanged:()=>void}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const state=data.taskSync,preview=data.userRole==='preview',metrics=state?.metrics?.cumulative;
  async function refresh(){
