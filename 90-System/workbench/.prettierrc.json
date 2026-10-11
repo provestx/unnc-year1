@@ -1,0 +1,12 @@
+{
+  "printWidth": 80,
+  "embeddedLanguageFormatting": "off",
+  "overrides": [
+    {
+      "files": "scripts/publish-cloud.mjs",
+      "options": {
+        "singleQuote": true
+      }
+    }
+  ]
+}

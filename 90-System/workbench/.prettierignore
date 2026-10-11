@@ -1,0 +1,28 @@
+# Generated output, local state, data and reference material.
+node_modules/
+dist/
+build/
+.next/
+.vinext/
+.wrangler/
+.sites-runtime/
+coverage/
+out/
+outputs/
+work/
+data/
+drizzle/meta/
+package-lock.json
+next-env.d.ts
+cloudflare-env.d.ts
+public/
+vendor/
+examples/
+prototypes/
+*.md
+docs/
+
+# Keep third-party registry source intact, as required by eslint.config.mjs.
+components/ui/
+hooks/use-mobile.ts
+

@@ -1,72 +1,642 @@
 // All writes use the isolated synthetic Worker/D1 fixture, never production.
-import assert from 'node:assert/strict';
-import fs from 'node:fs';import path from 'node:path';
-import {testWorker} from './fixture.mjs';
-const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright'),worker=await testWorker();
-const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||'/usr/bin/chromium',args:['--no-sandbox']});
-const results=[],errors=[],evidence=process.env.BROWSER_EVIDENCE_DIR;if(evidence)fs.mkdirSync(evidence,{recursive:true});
-async function check(name,fn){await fn();results.push(name);console.log('PASS '+name);}
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { testWorker } from "./fixture.mjs";
+const { chromium } = await import(
+    process.env.PLAYWRIGHT_MODULE || "playwright"
+  ),
+  worker = await testWorker();
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const results = [],
+  errors = [],
+  evidence = process.env.BROWSER_EVIDENCE_DIR;
+if (evidence) fs.mkdirSync(evidence, { recursive: true });
+async function check(name, fn) {
+  await fn();
+  results.push(name);
+  console.log("PASS " + name);
+}
 // Background task refreshes can still be inside an async route.fetch callback
 // after the UI assertion finishes. Drain handlers before disposing their context;
 // waiting preserves callback failures rather than ignoring request errors.
-async function closeContext(ctx){await Promise.all(ctx.pages().map(page=>page.unrouteAll({behavior:'wait'})));await ctx.close();}
-async function login(role,width=1280){const ctx=await browser.newContext({viewport:{width,height:width<=600?812:900}}),page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(12000);await page.goto(worker.url);await page.getByLabel('用户名').fill(role);await page.getByLabel('密码').fill('synthetic-'+role+'-only');await page.getByRole('button',{name:'进入工作台'}).click();await page.waitForSelector('.page-heading');return {ctx,page};}
-async function extend(page){await page.route('**/api/local/data',async route=>{const response=await route.fetch(),data=await response.json(),base=data.tasks[0];data.tasks=Array.from({length:28},(_,n)=>({...base,pageId:n.toString(16).padStart(32,'0'),notion:'https://app.notion.com/p/'+n.toString(16).padStart(32,'0'),title:'Synthetic task '+String(n+1).padStart(2,'0'),courses:['CALC'],course:'CALC',courseMapping:'ready',completed:n>=26,due:'2026-10-15',syncStatus:'confirmed',version:'synthetic-version'}));data.courses[0].files.push(...Array.from({length:28},(_,n)=>({path:'synthetic/Week03/note-'+n+'.md',name:'note-'+n+'.md',week:'Week03',size:20})));await route.fulfill({json:data});});}
-async function noOverflow(page){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
-try{
- const {ctx,page}=await login('admin');await extend(page);
- await check('独立页面直接打开、刷新和浏览器前进后退均恢复任务筛选及页码',async()=>{
-  await page.goto(worker.url+'/tasks?tshow=all&tpage=2&tcourse=CALC');await page.locator('.task-center-card').first().waitFor();assert.equal(await page.locator('.task-center-card').count(),12);assert.equal(await page.getByLabel('任务完成状态').inputValue(),'all');assert.match(await page.locator('.list-pagination').innerText(),/第 2 \/ 3 页/);
-  await page.reload();await page.locator('.task-center-card').first().waitFor();assert.match(page.url(),/tpage=2/);
-  await page.getByRole('button',{name:'下一页',exact:true}).click();assert.match(page.url(),/tpage=3/);assert.equal(await page.locator('.task-center-card').count(),4);await page.goBack();await page.waitForFunction(()=>location.search.includes('tpage=2'));assert.equal(await page.locator('.task-center-card').count(),12);await page.goForward();await page.waitForFunction(()=>location.search.includes('tpage=3'));
-  await page.getByLabel('任务完成状态').selectOption('done');assert.equal(await page.locator('.task-center-card').count(),2);assert.ok(!page.url().includes('tpage=3'));await page.getByLabel('任务搜索').fill('task 28');assert.equal(await page.locator('.task-center-card').count(),1);await page.reload();await page.locator('.task-center-card').first().waitFor();assert.equal(await page.getByLabel('任务搜索').inputValue(),'task 28');
- });
- await check('资料分页与PDF页码独立，切筛选重置分页；课程分区具有独立URL',async()=>{
-  await page.goto(worker.url+'/courses?course=CALC&fpage=3&page=2');await page.locator('.file-row').first().waitFor();assert.equal(await page.locator('.file-row').count(),7);assert.ok(page.url().includes('fpage=3'));assert.ok(page.url().includes('page=2'));await page.getByLabel('搜索文件名').fill('lecture');assert.equal(await page.locator('.file-row').count(),1);assert.ok(!page.url().includes('fpage=3'));assert.equal(new URL(page.url()).searchParams.get('page'),'2');await page.reload();await page.locator('.file-row').first().waitFor();assert.equal(await page.getByLabel('搜索文件名').inputValue(),'lecture');
-  await page.getByRole('button',{name:'任务',exact:true}).click();await page.getByRole('heading',{name:'课程任务',exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.get('ctab'),'tasks');await page.reload();await page.getByRole('heading',{name:'课程任务',exact:true}).waitFor();assert.equal(await page.locator('.file-row').count(),0);await page.getByRole('button',{name:'反馈',exact:true}).click();await page.getByRole('heading',{name:'课后反馈',exact:true}).waitFor();assert.equal(await page.locator('.tasks-view').count(),0);const overview=await page.locator('.course-overview').boundingBox(),visible=await page.locator('.course-overview>div:not([hidden])').boundingBox();assert.ok(overview&&visible&&visible.width>=overview.width*.9);
- });
- await check('跨模块链接只含当前参数，刷新后保留各页筛选和分页',async()=>{
-  await page.goto(worker.url+'/tasks?tcourse=CALC&tshow=all&tpage=2');await page.locator('.task-center-card').first().waitFor();await page.getByRole('link',{name:'课程与资料',exact:true}).click();await page.getByRole('heading',{name:'课程与资料',exact:true}).waitFor();
-  await page.goto(worker.url+'/courses?course=CALC&fpage=2&mode=drill&tcourse=CALC&tshow=all&tpage=2');await page.locator('.file-row').first().waitFor();assert.equal(new URL(page.url()).searchParams.get('fpage'),'2');assert.ok(!/[?&](mode|tcourse|tpage|tshow)=/.test(page.url()));
-  await page.getByRole('link',{name:'练习记录',exact:true}).click();await page.getByRole('button',{name:'回收站',exact:true}).click();await page.waitForFunction(()=>location.search==='?trash=true');assert.equal(new URL(page.url()).pathname,'/history');await page.reload();await page.getByRole('button',{name:'练习历史',exact:true}).waitFor();assert.equal(new URL(page.url()).search,'?trash=true');
-  await page.getByRole('link',{name:'任务中心',exact:true}).click();await page.locator('.task-center-card').first().waitFor();assert.match(await page.locator('.list-pagination').innerText(),/第 2 \/ 3 页/);assert.equal(await page.getByLabel('任务完成状态').inputValue(),'all');assert.ok(!/[?&](course|fpage|mode|trash)=/.test(page.url()));
-  await page.getByRole('link',{name:'课程与资料',exact:true}).click();await page.locator('.file-row').first().waitFor();assert.equal(new URL(page.url()).searchParams.get('fpage'),'2');await page.goBack();await page.locator('.task-center-card').first().waitFor();assert.match(await page.locator('.list-pagination').innerText(),/第 2 \/ 3 页/);await page.goForward();await page.locator('.file-row').first().waitFor();assert.equal(new URL(page.url()).searchParams.get('fpage'),'2');
-  await page.getByRole('button',{name:'任务',exact:true}).click();await page.getByRole('button',{name:'日历',exact:true}).click();assert.equal(new URL(page.url()).searchParams.get('tview'),'calendar');assert.ok(!page.url().includes('tcourse='));await page.reload();await page.getByRole('heading',{name:'课程任务',exact:true}).waitFor();assert.ok(await page.locator('.task-calendar').isVisible());
- });
- await check('任务真正修改才保护关闭、课程内导航、刷新及浏览器返回',async()=>{
-  await page.goto(worker.url+'/courses?course=CALC&ctab=tasks');await page.getByRole('button',{name:'新增任务',exact:true}).click();let prompts=0;const dismiss=d=>{prompts++;void d.dismiss();};page.on('dialog',dismiss);await page.getByRole('button',{name:'Close',exact:true}).click();assert.equal(prompts,0);
-  await page.getByRole('button',{name:'新增任务',exact:true}).click();await page.getByLabel('任务名称',{exact:true}).fill('Unsaved synthetic task');await page.getByRole('button',{name:'Close',exact:true}).click();assert.equal(prompts,1);assert.equal(await page.getByLabel('任务名称',{exact:true}).inputValue(),'Unsaved synthetic task');await page.goBack().catch(()=>{});await page.waitForTimeout(120);assert.equal(await page.getByLabel('任务名称',{exact:true}).inputValue(),'Unsaved synthetic task');assert.ok(prompts>=2);await page.reload().catch(()=>{});assert.equal(await page.getByLabel('任务名称',{exact:true}).inputValue(),'Unsaved synthetic task');page.off('dialog',dismiss);page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Close',exact:true}).click();await page.locator('.task-editor').waitFor({state:'detached'});assert.equal(await page.locator('.task-editor').count(),0);await page.getByRole('button',{name:'资料',exact:true}).click();await page.locator('.file-row').first().waitFor();
- });
- let ids=[];
- await check('历史搜索、日期、回收站、详情和分页链接可刷新恢复，末页归档夹到有效页',async()=>{
-  ids=await page.evaluate(async()=>{const data=await(await fetch('/api/local/data')).json(),q=data.questions[0],ids=[];for(let n=0;n<13;n++){const response=await fetch('/api/local/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'mastery',label:'Synthetic navigation '+n,items:[{id:q.id,course:q.course,week:q.week,question:q.question,answer:'Synthetic navigation evidence '+n,state:'answered'}],index:1,finish:true})});if(!response.ok)throw new Error('Synthetic seed failed');ids.push((await response.json()).id);}return ids;});
-  await page.goto(worker.url+'/history?hcourse=CALC&hpage=2&hq=synthetic&hfrom=2026-01-01&hto=2027-01-01');await page.locator('.history-record').first().waitFor();assert.equal(await page.locator('.history-record').count(),1);assert.equal(await page.getByPlaceholder('搜索题号、题干、知识点').inputValue(),'synthetic');await page.locator('.history-record').first().click();await page.getByRole('button',{name:'移入回收站',exact:true}).waitFor();const link=page.url();assert.ok(link.includes('hsid='));await page.reload();await page.getByRole('button',{name:'移入回收站',exact:true}).waitFor();assert.equal(await page.getByLabel('保存开始日期').inputValue(),'2026-01-01');assert.ok(!/evidence|answer=|requestId/.test(new URL(page.url()).search));await page.getByRole('button',{name:'移入回收站',exact:true}).click();await page.getByRole('button',{name:'确认归档',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.history-dialog'));await page.waitForFunction(()=>!location.search.includes('hpage=2'));await page.locator('.history-record').first().waitFor();assert.equal(await page.locator('.history-record').count(),12);await page.getByRole('button',{name:'回收站',exact:true}).click();await page.locator('.history-record').first().waitFor();assert.ok(page.url().includes('trash=true'));await page.reload();await page.locator('.history-record').first().waitFor();assert.equal(await page.locator('.history-record').count(),1);assert.match(await page.locator('.history-courses').innerText(),/1 轮练习/);
- });
- await check('按题目、详情返回与浏览器前进后退恢复所属轮次',async()=>{
-  await page.getByRole('button',{name:'练习历史',exact:true}).click();await page.getByRole('tab',{name:'按题目回看'}).click();await page.locator('.history-question').first().waitFor();await page.locator('.history-question').first().click();await page.locator('.history-timeline').waitFor();assert.ok(page.url().includes('hquestion='));await page.getByRole('button',{name:'打开所属完整轮次',exact:false}).first().click();await page.getByRole('button',{name:'返回历次作答',exact:false}).waitFor();assert.ok(page.url().includes('hsid='));await page.goBack();await page.locator('.history-timeline').waitFor();assert.ok(!page.url().includes('hsid='));await page.goForward();await page.getByRole('button',{name:'返回历次作答',exact:false}).waitFor();
- });
- await closeContext(ctx);
- const light=await login('admin'),lp=light.page;await lp.clock.install();let fullReads=0,taskReads=0,pulls=0,failTask=false;
- await lp.route('**/api/local/data',async route=>{fullReads++;const response=await route.fetch(),data=await response.json();data.taskSync.configured=true;await route.fulfill({json:data});});
- await lp.route('**/api/local/tasks/pull',async route=>{pulls++;await route.fulfill({json:{ok:true}});});
- await lp.route('**/api/local/tasks/data',async route=>{taskReads++;if(failTask){await route.fulfill({status:503,json:{error:'Synthetic task read failure'}});return;}const response=await route.fetch(),data=await response.json();data.taskSync.configured=true;await route.fulfill({json:data});});
- await check('自动只读拉取使用轻量任务刷新，失败保留任务和课程题目状态并可重试',async()=>{
-  await lp.goto(worker.url+'/tasks');await lp.locator('.task-center-card').first().waitFor();for(let n=0;taskReads<1&&n<50;n++)await new Promise(r=>setTimeout(r,30));assert.ok(taskReads>=1);const previous=fullReads;failTask=true;await lp.clock.runFor(60100);await lp.getByText('任务状态读取失败：Synthetic task read failure',{exact:false}).waitFor();assert.equal(fullReads,previous);assert.equal(await lp.locator('.task-center-card').count(),1);failTask=false;await lp.getByRole('button',{name:'重试读取任务',exact:true}).click();await lp.waitForFunction(()=>![...document.querySelectorAll('[role=alert]')].some(e=>e.textContent.includes('Synthetic task read failure')));assert.equal(fullReads,previous);assert.ok(pulls>=2);await lp.getByRole('link',{name:'掌握检测',exact:true}).click();await lp.getByRole('button',{name:'开始掌握检测',exact:true}).waitFor();assert.equal(fullReads,previous);
- });await closeContext(light.ctx);
- const conflict=await login('admin'),cp=conflict.page;let fresh=false;const versions=[];
- const conflictData=data=>{data.tasks=[{...data.tasks[0],syncStatus:'conflict',operationId:'00000000-0000-4000-8000-000000000044',conflictVersion:fresh?'display-v2':'display-v1',conflict:{due:{base:'2026-10-10',remote:fresh?'2026-10-13':'2026-10-12',local:'2026-10-11'}}}];data.readWarnings=[{area:'archives',message:'Synthetic archive capability degradation; reading is still available.'}];return data;};
- await cp.route('**/api/local/data',async route=>{const response=await route.fetch();await route.fulfill({json:conflictData(await response.json())});});
- await cp.route('**/api/local/tasks/data',async route=>{const response=await route.fetch();await route.fulfill({json:conflictData(await response.json())});});
- await cp.route('**/api/local/tasks/retry',async route=>{versions.push(route.request().postDataJSON().conflictVersion);if(!fresh){fresh=true;await route.fulfill({status:409,json:{error:'Synthetic conflict changed; read again'}});}else await route.fulfill({json:{ok:true}});});
- await check('冲突弹窗显示失败与新版本，旧选择禁用，重新载入后要求再次选择；降级告警可见',async()=>{
-  await cp.goto(worker.url+'/tasks');await cp.getByText('Synthetic archive capability degradation; reading is still available.',{exact:true}).waitFor();await cp.getByRole('button',{name:'处理冲突',exact:true}).click();await cp.getByLabel('冲突 截止',{exact:true}).selectOption('remote');await cp.getByRole('button',{name:'保存选择并重新比较',exact:true}).click();await cp.getByRole('dialog').getByText('Synthetic conflict changed; read again',{exact:true}).waitFor();await cp.getByText('冲突已变化，原选择已暂停。请载入最新冲突后重新选择。',{exact:true}).waitFor();assert.ok(await cp.getByRole('button',{name:'保存选择并重新比较',exact:true}).isDisabled());await cp.getByRole('button',{name:'载入最新冲突',exact:true}).click();assert.equal(await cp.getByLabel('冲突 截止',{exact:true}).inputValue(),'');assert.ok(await cp.getByRole('button',{name:'保存选择并重新比较',exact:true}).isDisabled());await cp.getByText('2026-10-13',{exact:false}).last().waitFor();await cp.getByLabel('冲突 截止',{exact:true}).selectOption('remote');await cp.getByRole('button',{name:'保存选择并重新比较',exact:true}).click();await cp.getByRole('dialog').waitFor({state:'detached'});assert.deepEqual(versions,['display-v1','display-v2']);
- });await closeContext(conflict.ctx);
- const mobile=await login('admin',375);await extend(mobile.page);
- await check('375px日历使用可读议程，完成状态有标识，长列表和分区无横向溢出',async()=>{
-  await mobile.page.goto(worker.url+'/tasks?tshow=all&tview=calendar&month=2026-10');await mobile.page.locator('.task-agenda .task-center-card').first().waitFor();assert.equal(await mobile.page.locator('.task-calendar').isVisible(),false);assert.ok(await mobile.page.locator('.task-agenda').isVisible());assert.equal(await mobile.page.locator('.task-agenda .task-center-card').count(),12);await noOverflow(mobile.page);if(evidence){await mobile.page.screenshot({path:path.join(evidence,'v040-task-agenda-mobile.png'),fullPage:true});await mobile.page.screenshot({path:path.join(evidence,'v040-task-agenda-mobile-viewport.png')});}await mobile.page.getByRole('button',{name:'下一页',exact:true}).click();await mobile.page.getByRole('button',{name:'下一页',exact:true}).click();assert.equal(await mobile.page.locator('.task-agenda .task-center-card').count(),4);assert.match(await mobile.page.locator('.task-agenda').innerText(),/已完成/);await noOverflow(mobile.page);await mobile.page.evaluate(()=>window.scrollTo(0,0));if(evidence){await mobile.page.screenshot({path:path.join(evidence,'v040-task-agenda-completed-mobile.png'),fullPage:true});await mobile.page.screenshot({path:path.join(evidence,'v040-task-agenda-completed-mobile-viewport.png')});}await mobile.page.goto(worker.url+'/courses?course=CALC&fpage=2');await mobile.page.locator('.file-row').first().waitFor();await noOverflow(mobile.page);await mobile.page.goto(worker.url+'/history?hpage=2');await mobile.page.getByRole('button',{name:'回收站',exact:true}).waitFor();await noOverflow(mobile.page);
- });await closeContext(mobile.ctx);
- const preview=await login('preview',375);
- await check('preview详情直链不读取个人历史或任务正文，导航不发写请求',async()=>{
-  const privateReads=[],writes=[];preview.page.on('request',r=>{if(r.method()==='POST'&&r.url().includes('/api/local/'))writes.push(r.url());if(r.url().includes('/api/local/history/')||r.url().includes('/api/local/tasks/body'))privateReads.push(r.url());});await preview.page.goto(worker.url+'/history?hsid='+ids[0]);await preview.page.getByRole('heading',{name:'预览模式不保存历史练习'}).waitFor();await preview.page.goto(worker.url+'/tasks?tdetail=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');await preview.page.getByText('私人任务详情仅对 admin 开放。',{exact:false}).waitFor();assert.deepEqual(privateReads,[]);assert.deepEqual(writes,[]);await noOverflow(preview.page);
- });await closeContext(preview.ctx);assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:results.length,pageErrors:errors.length,isolated:true}));
-}finally{try{for(const ctx of browser.contexts())await closeContext(ctx);}finally{try{await browser.close();}finally{await worker.close();}}}
+async function closeContext(ctx) {
+  await Promise.all(
+    ctx.pages().map((page) => page.unrouteAll({ behavior: "wait" })),
+  );
+  await ctx.close();
+}
+async function login(role, width = 1280) {
+  const ctx = await browser.newContext({
+      viewport: { width, height: width <= 600 ? 812 : 900 },
+    }),
+    page = await ctx.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.setDefaultTimeout(12000);
+  await page.goto(worker.url);
+  await page.getByLabel("用户名").fill(role);
+  await page.getByLabel("密码").fill("synthetic-" + role + "-only");
+  await page.getByRole("button", { name: "进入工作台" }).click();
+  await page.waitForSelector(".page-heading");
+  return { ctx, page };
+}
+async function extend(page) {
+  await page.route("**/api/local/data", async (route) => {
+    const response = await route.fetch(),
+      data = await response.json(),
+      base = data.tasks[0];
+    data.tasks = Array.from({ length: 28 }, (_, n) => ({
+      ...base,
+      pageId: n.toString(16).padStart(32, "0"),
+      notion: "https://app.notion.com/p/" + n.toString(16).padStart(32, "0"),
+      title: "Synthetic task " + String(n + 1).padStart(2, "0"),
+      courses: ["CALC"],
+      course: "CALC",
+      courseMapping: "ready",
+      completed: n >= 26,
+      due: "2026-10-15",
+      syncStatus: "confirmed",
+      version: "synthetic-version",
+    }));
+    data.courses[0].files.push(
+      ...Array.from({ length: 28 }, (_, n) => ({
+        path: "synthetic/Week03/note-" + n + ".md",
+        name: "note-" + n + ".md",
+        week: "Week03",
+        size: 20,
+      })),
+    );
+    await route.fulfill({ json: data });
+  });
+}
+async function noOverflow(page) {
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+}
+try {
+  const { ctx, page } = await login("admin");
+  await extend(page);
+  await check(
+    "独立页面直接打开、刷新和浏览器前进后退均恢复任务筛选及页码",
+    async () => {
+      await page.goto(worker.url + "/tasks?tshow=all&tpage=2&tcourse=CALC");
+      await page.locator(".task-center-card").first().waitFor();
+      assert.equal(await page.locator(".task-center-card").count(), 12);
+      assert.equal(await page.getByLabel("任务完成状态").inputValue(), "all");
+      assert.match(
+        await page.locator(".list-pagination").innerText(),
+        /第 2 \/ 3 页/,
+      );
+      await page.reload();
+      await page.locator(".task-center-card").first().waitFor();
+      assert.match(page.url(), /tpage=2/);
+      await page.getByRole("button", { name: "下一页", exact: true }).click();
+      assert.match(page.url(), /tpage=3/);
+      assert.equal(await page.locator(".task-center-card").count(), 4);
+      await page.goBack();
+      await page.waitForFunction(() => location.search.includes("tpage=2"));
+      assert.equal(await page.locator(".task-center-card").count(), 12);
+      await page.goForward();
+      await page.waitForFunction(() => location.search.includes("tpage=3"));
+      await page.getByLabel("任务完成状态").selectOption("done");
+      assert.equal(await page.locator(".task-center-card").count(), 2);
+      assert.ok(!page.url().includes("tpage=3"));
+      await page.getByLabel("任务搜索").fill("task 28");
+      assert.equal(await page.locator(".task-center-card").count(), 1);
+      await page.reload();
+      await page.locator(".task-center-card").first().waitFor();
+      assert.equal(await page.getByLabel("任务搜索").inputValue(), "task 28");
+    },
+  );
+  await check(
+    "资料分页与PDF页码独立，切筛选重置分页；课程分区具有独立URL",
+    async () => {
+      await page.goto(worker.url + "/courses?course=CALC&fpage=3&page=2");
+      await page.locator(".file-row").first().waitFor();
+      assert.equal(await page.locator(".file-row").count(), 7);
+      assert.ok(page.url().includes("fpage=3"));
+      assert.ok(page.url().includes("page=2"));
+      await page.getByLabel("搜索文件名").fill("lecture");
+      assert.equal(await page.locator(".file-row").count(), 1);
+      assert.ok(!page.url().includes("fpage=3"));
+      assert.equal(new URL(page.url()).searchParams.get("page"), "2");
+      await page.reload();
+      await page.locator(".file-row").first().waitFor();
+      assert.equal(await page.getByLabel("搜索文件名").inputValue(), "lecture");
+      await page.getByRole("button", { name: "任务", exact: true }).click();
+      await page
+        .getByRole("heading", { name: "课程任务", exact: true })
+        .waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("ctab"), "tasks");
+      await page.reload();
+      await page
+        .getByRole("heading", { name: "课程任务", exact: true })
+        .waitFor();
+      assert.equal(await page.locator(".file-row").count(), 0);
+      await page.getByRole("button", { name: "反馈", exact: true }).click();
+      await page
+        .getByRole("heading", { name: "课后反馈", exact: true })
+        .waitFor();
+      assert.equal(await page.locator(".tasks-view").count(), 0);
+      const overview = await page.locator(".course-overview").boundingBox(),
+        visible = await page
+          .locator(".course-overview>div:not([hidden])")
+          .boundingBox();
+      assert.ok(overview && visible && visible.width >= overview.width * 0.9);
+    },
+  );
+  await check("跨模块链接只含当前参数，刷新后保留各页筛选和分页", async () => {
+    await page.goto(worker.url + "/tasks?tcourse=CALC&tshow=all&tpage=2");
+    await page.locator(".task-center-card").first().waitFor();
+    await page.getByRole("link", { name: "课程与资料", exact: true }).click();
+    await page
+      .getByRole("heading", { name: "课程与资料", exact: true })
+      .waitFor();
+    await page.goto(
+      worker.url +
+        "/courses?course=CALC&fpage=2&mode=drill&tcourse=CALC&tshow=all&tpage=2",
+    );
+    await page.locator(".file-row").first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
+    assert.ok(!/[?&](mode|tcourse|tpage|tshow)=/.test(page.url()));
+    await page.getByRole("link", { name: "练习记录", exact: true }).click();
+    await page.getByRole("button", { name: "回收站", exact: true }).click();
+    await page.waitForFunction(() => location.search === "?trash=true");
+    assert.equal(new URL(page.url()).pathname, "/history");
+    await page.reload();
+    await page.getByRole("button", { name: "练习历史", exact: true }).waitFor();
+    assert.equal(new URL(page.url()).search, "?trash=true");
+    await page.getByRole("link", { name: "任务中心", exact: true }).click();
+    await page.locator(".task-center-card").first().waitFor();
+    assert.match(
+      await page.locator(".list-pagination").innerText(),
+      /第 2 \/ 3 页/,
+    );
+    assert.equal(await page.getByLabel("任务完成状态").inputValue(), "all");
+    assert.ok(!/[?&](course|fpage|mode|trash)=/.test(page.url()));
+    await page.getByRole("link", { name: "课程与资料", exact: true }).click();
+    await page.locator(".file-row").first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
+    await page.goBack();
+    await page.locator(".task-center-card").first().waitFor();
+    assert.match(
+      await page.locator(".list-pagination").innerText(),
+      /第 2 \/ 3 页/,
+    );
+    await page.goForward();
+    await page.locator(".file-row").first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("fpage"), "2");
+    await page.getByRole("button", { name: "任务", exact: true }).click();
+    await page.getByRole("button", { name: "日历", exact: true }).click();
+    assert.equal(new URL(page.url()).searchParams.get("tview"), "calendar");
+    assert.ok(!page.url().includes("tcourse="));
+    await page.reload();
+    await page
+      .getByRole("heading", { name: "课程任务", exact: true })
+      .waitFor();
+    assert.ok(await page.locator(".task-calendar").isVisible());
+  });
+  await check(
+    "任务真正修改才保护关闭、课程内导航、刷新及浏览器返回",
+    async () => {
+      await page.goto(worker.url + "/courses?course=CALC&ctab=tasks");
+      await page.getByRole("button", { name: "新增任务", exact: true }).click();
+      let prompts = 0;
+      const dismiss = (d) => {
+        prompts++;
+        void d.dismiss();
+      };
+      page.on("dialog", dismiss);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(prompts, 0);
+      await page.getByRole("button", { name: "新增任务", exact: true }).click();
+      await page
+        .getByLabel("任务名称", { exact: true })
+        .fill("Unsaved synthetic task");
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(prompts, 1);
+      assert.equal(
+        await page.getByLabel("任务名称", { exact: true }).inputValue(),
+        "Unsaved synthetic task",
+      );
+      await page.goBack().catch(() => {});
+      await page.waitForTimeout(120);
+      assert.equal(
+        await page.getByLabel("任务名称", { exact: true }).inputValue(),
+        "Unsaved synthetic task",
+      );
+      assert.ok(prompts >= 2);
+      await page.reload().catch(() => {});
+      assert.equal(
+        await page.getByLabel("任务名称", { exact: true }).inputValue(),
+        "Unsaved synthetic task",
+      );
+      page.off("dialog", dismiss);
+      page.once("dialog", (d) => d.accept());
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      await page.locator(".task-editor").waitFor({ state: "detached" });
+      assert.equal(await page.locator(".task-editor").count(), 0);
+      await page.getByRole("button", { name: "资料", exact: true }).click();
+      await page.locator(".file-row").first().waitFor();
+    },
+  );
+  let ids = [];
+  await check(
+    "历史搜索、日期、回收站、详情和分页链接可刷新恢复，末页归档夹到有效页",
+    async () => {
+      ids = await page.evaluate(async () => {
+        const data = await (await fetch("/api/local/data")).json(),
+          q = data.questions[0],
+          ids = [];
+        for (let n = 0; n < 13; n++) {
+          const response = await fetch("/api/local/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "mastery",
+              label: "Synthetic navigation " + n,
+              items: [
+                {
+                  id: q.id,
+                  course: q.course,
+                  week: q.week,
+                  question: q.question,
+                  answer: "Synthetic navigation evidence " + n,
+                  state: "answered",
+                },
+              ],
+              index: 1,
+              finish: true,
+            }),
+          });
+          if (!response.ok) throw new Error("Synthetic seed failed");
+          ids.push((await response.json()).id);
+        }
+        return ids;
+      });
+      await page.goto(
+        worker.url +
+          "/history?hcourse=CALC&hpage=2&hq=synthetic&hfrom=2026-01-01&hto=2027-01-01",
+      );
+      await page.locator(".history-record").first().waitFor();
+      assert.equal(await page.locator(".history-record").count(), 1);
+      assert.equal(
+        await page.getByPlaceholder("搜索题号、题干、知识点").inputValue(),
+        "synthetic",
+      );
+      await page.locator(".history-record").first().click();
+      await page
+        .getByRole("button", { name: "移入回收站", exact: true })
+        .waitFor();
+      const link = page.url();
+      assert.ok(link.includes("hsid="));
+      await page.reload();
+      await page
+        .getByRole("button", { name: "移入回收站", exact: true })
+        .waitFor();
+      assert.equal(
+        await page.getByLabel("保存开始日期").inputValue(),
+        "2026-01-01",
+      );
+      assert.ok(!/evidence|answer=|requestId/.test(new URL(page.url()).search));
+      await page
+        .getByRole("button", { name: "移入回收站", exact: true })
+        .click();
+      await page.getByRole("button", { name: "确认归档", exact: true }).click();
+      await page.waitForFunction(
+        () => !document.querySelector(".history-dialog"),
+      );
+      await page.waitForFunction(() => !location.search.includes("hpage=2"));
+      await page.locator(".history-record").first().waitFor();
+      assert.equal(await page.locator(".history-record").count(), 12);
+      await page.getByRole("button", { name: "回收站", exact: true }).click();
+      await page.locator(".history-record").first().waitFor();
+      assert.ok(page.url().includes("trash=true"));
+      await page.reload();
+      await page.locator(".history-record").first().waitFor();
+      assert.equal(await page.locator(".history-record").count(), 1);
+      assert.match(
+        await page.locator(".history-courses").innerText(),
+        /1 轮练习/,
+      );
+    },
+  );
+  await check("按题目、详情返回与浏览器前进后退恢复所属轮次", async () => {
+    await page.getByRole("button", { name: "练习历史", exact: true }).click();
+    await page.getByRole("tab", { name: "按题目回看" }).click();
+    await page.locator(".history-question").first().waitFor();
+    await page.locator(".history-question").first().click();
+    await page.locator(".history-timeline").waitFor();
+    assert.ok(page.url().includes("hquestion="));
+    await page
+      .getByRole("button", { name: "打开所属完整轮次", exact: false })
+      .first()
+      .click();
+    await page
+      .getByRole("button", { name: "返回历次作答", exact: false })
+      .waitFor();
+    assert.ok(page.url().includes("hsid="));
+    await page.goBack();
+    await page.locator(".history-timeline").waitFor();
+    assert.ok(!page.url().includes("hsid="));
+    await page.goForward();
+    await page
+      .getByRole("button", { name: "返回历次作答", exact: false })
+      .waitFor();
+  });
+  await closeContext(ctx);
+  const light = await login("admin"),
+    lp = light.page;
+  await lp.clock.install();
+  let fullReads = 0,
+    taskReads = 0,
+    pulls = 0,
+    failTask = false;
+  await lp.route("**/api/local/data", async (route) => {
+    fullReads++;
+    const response = await route.fetch(),
+      data = await response.json();
+    data.taskSync.configured = true;
+    await route.fulfill({ json: data });
+  });
+  await lp.route("**/api/local/tasks/pull", async (route) => {
+    pulls++;
+    await route.fulfill({ json: { ok: true } });
+  });
+  await lp.route("**/api/local/tasks/data", async (route) => {
+    taskReads++;
+    if (failTask) {
+      await route.fulfill({
+        status: 503,
+        json: { error: "Synthetic task read failure" },
+      });
+      return;
+    }
+    const response = await route.fetch(),
+      data = await response.json();
+    data.taskSync.configured = true;
+    await route.fulfill({ json: data });
+  });
+  await check(
+    "自动只读拉取使用轻量任务刷新，失败保留任务和课程题目状态并可重试",
+    async () => {
+      await lp.goto(worker.url + "/tasks");
+      await lp.locator(".task-center-card").first().waitFor();
+      for (let n = 0; taskReads < 1 && n < 50; n++)
+        await new Promise((r) => setTimeout(r, 30));
+      assert.ok(taskReads >= 1);
+      const previous = fullReads;
+      failTask = true;
+      await lp.clock.runFor(60100);
+      await lp
+        .getByText("任务状态读取失败：Synthetic task read failure", {
+          exact: false,
+        })
+        .waitFor();
+      assert.equal(fullReads, previous);
+      assert.equal(await lp.locator(".task-center-card").count(), 1);
+      failTask = false;
+      await lp
+        .getByRole("button", { name: "重试读取任务", exact: true })
+        .click();
+      await lp.waitForFunction(
+        () =>
+          ![...document.querySelectorAll("[role=alert]")].some((e) =>
+            e.textContent.includes("Synthetic task read failure"),
+          ),
+      );
+      assert.equal(fullReads, previous);
+      assert.ok(pulls >= 2);
+      await lp.getByRole("link", { name: "掌握检测", exact: true }).click();
+      await lp
+        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .waitFor();
+      assert.equal(fullReads, previous);
+    },
+  );
+  await closeContext(light.ctx);
+  const conflict = await login("admin"),
+    cp = conflict.page;
+  let fresh = false;
+  const versions = [];
+  const conflictData = (data) => {
+    data.tasks = [
+      {
+        ...data.tasks[0],
+        syncStatus: "conflict",
+        operationId: "00000000-0000-4000-8000-000000000044",
+        conflictVersion: fresh ? "display-v2" : "display-v1",
+        conflict: {
+          due: {
+            base: "2026-10-10",
+            remote: fresh ? "2026-10-13" : "2026-10-12",
+            local: "2026-10-11",
+          },
+        },
+      },
+    ];
+    data.readWarnings = [
+      {
+        area: "archives",
+        message:
+          "Synthetic archive capability degradation; reading is still available.",
+      },
+    ];
+    return data;
+  };
+  await cp.route("**/api/local/data", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: conflictData(await response.json()) });
+  });
+  await cp.route("**/api/local/tasks/data", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: conflictData(await response.json()) });
+  });
+  await cp.route("**/api/local/tasks/retry", async (route) => {
+    versions.push(route.request().postDataJSON().conflictVersion);
+    if (!fresh) {
+      fresh = true;
+      await route.fulfill({
+        status: 409,
+        json: { error: "Synthetic conflict changed; read again" },
+      });
+    } else await route.fulfill({ json: { ok: true } });
+  });
+  await check(
+    "冲突弹窗显示失败与新版本，旧选择禁用，重新载入后要求再次选择；降级告警可见",
+    async () => {
+      await cp.goto(worker.url + "/tasks");
+      await cp
+        .getByText(
+          "Synthetic archive capability degradation; reading is still available.",
+          { exact: true },
+        )
+        .waitFor();
+      await cp.getByRole("button", { name: "处理冲突", exact: true }).click();
+      await cp.getByLabel("冲突 截止", { exact: true }).selectOption("remote");
+      await cp
+        .getByRole("button", { name: "保存选择并重新比较", exact: true })
+        .click();
+      await cp
+        .getByRole("dialog")
+        .getByText("Synthetic conflict changed; read again", { exact: true })
+        .waitFor();
+      await cp
+        .getByText("冲突已变化，原选择已暂停。请载入最新冲突后重新选择。", {
+          exact: true,
+        })
+        .waitFor();
+      assert.ok(
+        await cp
+          .getByRole("button", { name: "保存选择并重新比较", exact: true })
+          .isDisabled(),
+      );
+      await cp
+        .getByRole("button", { name: "载入最新冲突", exact: true })
+        .click();
+      assert.equal(
+        await cp.getByLabel("冲突 截止", { exact: true }).inputValue(),
+        "",
+      );
+      assert.ok(
+        await cp
+          .getByRole("button", { name: "保存选择并重新比较", exact: true })
+          .isDisabled(),
+      );
+      await cp.getByText("2026-10-13", { exact: false }).last().waitFor();
+      await cp.getByLabel("冲突 截止", { exact: true }).selectOption("remote");
+      await cp
+        .getByRole("button", { name: "保存选择并重新比较", exact: true })
+        .click();
+      await cp.getByRole("dialog").waitFor({ state: "detached" });
+      assert.deepEqual(versions, ["display-v1", "display-v2"]);
+    },
+  );
+  await closeContext(conflict.ctx);
+  const mobile = await login("admin", 375);
+  await extend(mobile.page);
+  await check(
+    "375px日历使用可读议程，完成状态有标识，长列表和分区无横向溢出",
+    async () => {
+      await mobile.page.goto(
+        worker.url + "/tasks?tshow=all&tview=calendar&month=2026-10",
+      );
+      await mobile.page
+        .locator(".task-agenda .task-center-card")
+        .first()
+        .waitFor();
+      assert.equal(
+        await mobile.page.locator(".task-calendar").isVisible(),
+        false,
+      );
+      assert.ok(await mobile.page.locator(".task-agenda").isVisible());
+      assert.equal(
+        await mobile.page.locator(".task-agenda .task-center-card").count(),
+        12,
+      );
+      await noOverflow(mobile.page);
+      if (evidence) {
+        await mobile.page.screenshot({
+          path: path.join(evidence, "v040-task-agenda-mobile.png"),
+          fullPage: true,
+        });
+        await mobile.page.screenshot({
+          path: path.join(evidence, "v040-task-agenda-mobile-viewport.png"),
+        });
+      }
+      await mobile.page
+        .getByRole("button", { name: "下一页", exact: true })
+        .click();
+      await mobile.page
+        .getByRole("button", { name: "下一页", exact: true })
+        .click();
+      assert.equal(
+        await mobile.page.locator(".task-agenda .task-center-card").count(),
+        4,
+      );
+      assert.match(
+        await mobile.page.locator(".task-agenda").innerText(),
+        /已完成/,
+      );
+      await noOverflow(mobile.page);
+      await mobile.page.evaluate(() => window.scrollTo(0, 0));
+      if (evidence) {
+        await mobile.page.screenshot({
+          path: path.join(evidence, "v040-task-agenda-completed-mobile.png"),
+          fullPage: true,
+        });
+        await mobile.page.screenshot({
+          path: path.join(
+            evidence,
+            "v040-task-agenda-completed-mobile-viewport.png",
+          ),
+        });
+      }
+      await mobile.page.goto(worker.url + "/courses?course=CALC&fpage=2");
+      await mobile.page.locator(".file-row").first().waitFor();
+      await noOverflow(mobile.page);
+      await mobile.page.goto(worker.url + "/history?hpage=2");
+      await mobile.page
+        .getByRole("button", { name: "回收站", exact: true })
+        .waitFor();
+      await noOverflow(mobile.page);
+    },
+  );
+  await closeContext(mobile.ctx);
+  const preview = await login("preview", 375);
+  await check(
+    "preview详情直链不读取个人历史或任务正文，导航不发写请求",
+    async () => {
+      const privateReads = [],
+        writes = [];
+      preview.page.on("request", (r) => {
+        if (r.method() === "POST" && r.url().includes("/api/local/"))
+          writes.push(r.url());
+        if (
+          r.url().includes("/api/local/history/") ||
+          r.url().includes("/api/local/tasks/body")
+        )
+          privateReads.push(r.url());
+      });
+      await preview.page.goto(worker.url + "/history?hsid=" + ids[0]);
+      await preview.page
+        .getByRole("heading", { name: "预览模式不保存历史练习" })
+        .waitFor();
+      await preview.page.goto(
+        worker.url + "/tasks?tdetail=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      );
+      await preview.page
+        .getByText("私人任务详情仅对 admin 开放。", { exact: false })
+        .waitFor();
+      assert.deepEqual(privateReads, []);
+      assert.deepEqual(writes, []);
+      await noOverflow(preview.page);
+    },
+  );
+  await closeContext(preview.ctx);
+  assert.deepEqual(errors, []);
+  console.log(
+    JSON.stringify({
+      passed: results.length,
+      pageErrors: errors.length,
+      isolated: true,
+    }),
+  );
+} finally {
+  try {
+    for (const ctx of browser.contexts()) await closeContext(ctx);
+  } finally {
+    try {
+      await browser.close();
+    } finally {
+      await worker.close();
+    }
+  }
+}

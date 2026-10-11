@@ -1,62 +1,699 @@
 "use client";
-import {useEffect,useState} from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import {BookOpen,FileText,ExternalLink,FolderOpen,ArrowLeft} from 'lucide-react';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Dialog,DialogContent,DialogTitle,DialogDescription,DialogHeader} from '@/components/ui/dialog';
-import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
-import type {Data,StudyFile,Session} from '@/lib/workbench-types';
-import type {WorkbenchLocation} from '@/hooks/use-workbench-location';
-import {filterStudyFiles,studyFileType,clampPage} from '@/lib/workbench-state.mjs';
-import {TasksView} from './tasks-view';
-import {ListPagination} from './list-pagination';
-import {PdfReader} from './pdf-reader';
+import { useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  BookOpen,
+  FileText,
+  ExternalLink,
+  FolderOpen,
+  ArrowLeft,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogHeader,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import type { Data, StudyFile, Session } from "@/lib/workbench-types";
+import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
+import {
+  filterStudyFiles,
+  studyFileType,
+  clampPage,
+} from "@/lib/workbench-state.mjs";
+import { TasksView } from "./tasks-view";
+import { ListPagination } from "./list-pagination";
+import { PdfReader } from "./pdf-reader";
 
-const typeNames:Record<string,string>={lecture:'课件',revision:'复习整理',transcript:'课堂转录',seminar:'Seminar',tutorial:'Tutorial',reading:'阅读', 'course-guide':'课程指南','coursework-brief':'作业要求',rubric:'评分标准','my-notes':'我的笔记',recall:'回忆题',quiz:'Quiz',draft:'草稿',feedback:'反馈',exam:'考试','formula-sheet':'公式表',other:'其他'};
-const sessionStatus=(s:Session)=>s.historyStatus|| (s.status==='draft'?'draft':s.review?.status==='graded'?(s.review.importedAt?'imported':'unimported'):s.review?.status==='grading'?'grading':s.review?.status==='failed'?'failed':'pending');
-const statusNames:Record<string,string>={draft:'草稿 · 未完成',pending:'待批改',grading:'批改中',failed:'批改失败',unimported:'已批改 · 待入账',imported:'已批改 · 已入账','no-answer':'无有效作答 · 保持学习状态'};
-const fileUrl=(path:string)=>'/api/local/file?path='+encodeURIComponent(path);
-export function CoursesView({data,onHistory,location,navigate,onChanged,onProtectionChange}:{data:Data;onProtectionChange?:(value:boolean)=>void;onChanged?:()=>void;onHistory?:(course:string)=>void;location:WorkbenchLocation;navigate:(patch:Partial<WorkbenchLocation>,replace?:boolean,check?:boolean)=>boolean}){
- const accountPreview=data.accountPreview===true||data.userRole==='user';
- const historyDisabled=data.userRole==='preview'||data.previewDisabled?.includes('history');
- const practiceDisabled=accountPreview||historyDisabled;
- const selected=data.courses.find(c=>c.id===location.course)||data.courses.find(c=>c.files.some(f=>f.path===location.file));
- const preview=selected?.files.find(f=>f.path===location.file);
- const weeks=[...new Set(selected?.files.map(f=>f.week)||[])].sort();
- const types=[...new Set(selected?.files.map(f=>studyFileType(f.name))||[])].sort();
- const week=weeks.includes(location.week)?location.week:'all',type=types.includes(location.type)?location.type:'all';
- const filtered:StudyFile[]=filterStudyFiles(selected?.files||[],{week,type,q:location.q});
- const filePage=clampPage(location.fpage,Math.ceil(filtered.length/12)),paged=filtered.slice((filePage-1)*12,filePage*12);
- useEffect(()=>{if(location.fpage!==filePage)navigate({fpage:filePage},true,false);},[filePage,location.fpage,navigate]);
- const [recent,setRecent]=useState<{course:string;sessions?:Session[];error?:string}>({course:''}),[recentRetry,setRecentRetry]=useState(0);
- useEffect(()=>{if(!selected||location.ctab!=='practice'||data.userRole==='preview'||accountPreview||historyDisabled)return;const c=new AbortController(),course=selected.id;void fetch('/api/local/history/recent?course='+encodeURIComponent(course)+'&readAt='+encodeURIComponent(data.readAt),{signal:c.signal}).then(async r=>{const value=await r.json() as {sessions?:Session[];error?:string};if(!r.ok)throw new Error(value.error||'练习摘要读取失败');if(!c.signal.aborted)setRecent({course,sessions:value.sessions||[]});}).catch(e=>{if(!c.signal.aborted)setRecent({course,error:e.message});});return ()=>c.abort();},[selected?.id,location.ctab,data.readAt,data.userRole,accountPreview,historyDisabled,recentRetry]); // eslint-disable-line react-hooks/exhaustive-deps
- const [feedbackDetail,setFeedbackDetail]=useState<Data['feedback'][number]|null>(null);
- const [content,setContent]=useState<{path:string;text?:string;error?:string}>({path:''}),[retry,setRetry]=useState(0);
- useEffect(()=>{
-  if(!preview||!preview.name.toLowerCase().endsWith('.md'))return;
-  const controller=new AbortController(),path=preview.path;
-  void (async()=>{try{const r=await fetch(fileUrl(path),{signal:controller.signal,cache:'no-store'});if(r.status===401&&!controller.signal.aborted)window.dispatchEvent(new Event('workbench-auth-expired'));if(!r.ok)throw new Error('资料读取失败，请重试。');const text=await r.text();if(!controller.signal.aborted)setContent({path,text});}catch(e){if(!controller.signal.aborted)setContent({path,error:e instanceof Error?e.message:'资料读取失败'});}})();
-  return ()=>controller.abort();
- },[preview,retry]);
- const markdown=!!preview?.name.toLowerCase().endsWith('.md');
- return <>
-  <div className="course-layout"><div className="course-grid">{data.courses.map(c=><button key={c.id} onClick={()=>navigate({course:c.id,week:'all',file:'',page:1,fpage:1,type:'all',q:'',ctab:'materials',tpage:1,tdetail:''})} className={'course-card'+(selected?.id===c.id?' selected':'')}><div className="course-card-head"><span>{c.id}</span><BookOpen size={20}/></div><h2>{c.name}</h2><p>{c.code==='未知'?'课程已登记':c.code}</p><div className="course-counts"><span>{c.files.length} 份资料</span><span>{c.due?`${c.due} 题待复习`:c.questions?'本轮无到期题':'尚未出回忆题'}</span></div><div className="mastery-track" aria-label={`${c.id} 题目状态`}>{Object.entries(c.mastery).filter(([,n])=>n>0).map(([m,n])=><span key={m} className={'mastery-'+m} style={{width:`${n/c.questions*100}%`}} title={`${m} ${n}题`}/>)}</div></button>)}</div><div className="mastery-legend">{['未作答','未掌握','模糊','掌握'].map(m=><span key={m}><i className={'mastery-'+m}/>{m}</span>)}</div></div>
-  {location.file&&!preview&&<p role="alert" className="danger">定位的资料不存在或当前账号无权读取。请选择现有资料。</p>}
-  {selected?<section className="files-panel"><div className="section-heading"><div><div className="eyebrow">{selected.id}</div><h2>{selected.name}</h2></div><div className="course-history-actions">{onHistory&&<Button variant="outline" size="sm" disabled={historyDisabled} title={historyDisabled?'多用户练习记录暂未开放':undefined} onClick={()=>onHistory(selected.id)}>{historyDisabled?'练习记录 · 未开放':'练习记录'}<ArrowLeft size={14} className="rotate-180"/></Button>}{selected.notion&&!accountPreview&&<a className="notion-link" href={selected.notion} target="_blank" rel="noreferrer">Notion 课程页<ExternalLink size={15}/></a>}</div></div>
-   <nav className="course-tabs" aria-label="课程分区">{[['materials','资料'],['tasks','任务'],['feedback','反馈'],['weakness','弱项'],['practice','练习']].map(([ctab,label])=><Button key={ctab} disabled={ctab==='practice'&&practiceDisabled} variant={location.ctab===ctab?'default':'outline'} aria-current={location.ctab===ctab?'page':undefined} onClick={()=>navigate({ctab})}>{label}{ctab==='practice'&&practiceDisabled?' · 未开放':''}</Button>)}</nav>
-   <div className="course-overview" hidden={!['feedback','weakness','practice'].includes(location.ctab)}><div hidden={location.ctab!=='feedback'}><h3>课后反馈</h3>{data.feedback.filter(f=>f.course===selected.id).map(f=><div key={f.path}><p>{f.path.split('/').pop()} · {f.status==='synced'?'已同步':'待同步'} · {f.updatedAt||'时间未登记'}</p>{f.summary&&<button onClick={()=>setFeedbackDetail(f)}>阅读课后反馈摘要 →</button>}</div>)}{!data.feedback.some(f=>f.course===selected.id)&&<p>尚无反馈摘要</p>}</div><div hidden={location.ctab!=='weakness'}><h3>弱项与复习</h3><p>{data.questions.filter(q=>q.course===selected.id&&q.active&&['未掌握','模糊'].includes(q.mastery)).length} 道题需要巩固 · {selected.due} 道到期</p>{selected.files.filter(f=>f.name==='mistakes.md'||f.name==='recall-tracker.md').map(f=><button key={f.path} onClick={()=>navigate({file:f.path,page:1})}>{f.name==='mistakes.md'?'查看正式错题与弱项':'查看题目状态'}</button>)}</div><div hidden={location.ctab!=='practice'}><h3>最近练习</h3>{data.userRole!=='preview'&&!accountPreview&&!historyDisabled&&(recent.course!==selected.id?<p>正在读取最近练习…</p>:recent.error?<div role="alert">{recent.error}<Button variant="outline" onClick={()=>setRecentRetry(n=>n+1)}>重试</Button></div>:recent.sessions?.length?recent.sessions.map(s=><p key={s.id}>{s.updatedAt?new Date(s.updatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):''} · {s.mode==='drill'?'精细追问':'掌握检测'} · {statusNames[sessionStatus(s)]||'未标注状态'}</p>):<p>本课程尚无练习记录。</p>)}{practiceDisabled&&<p>{accountPreview?'练习提交暂未开放。可以只读查看属于此账号的课程练习记录。':'个人练习详情仅向 admin 开放'}</p>}{!historyDisabled&&onHistory&&<button onClick={()=>onHistory(selected.id)}>查看全部课程练习 →</button>}</div></div>
-   {location.ctab==='tasks'&&<div><p className="muted">{accountPreview?'当前仅显示属于此账号的课程任务；新增、修改与同步暂未开放。':<>课程任务只按 Notion 课程关联显示。{data.tasks.some(t=>t.courseMapping==='missing')?'部分任务尚未读取课程关联；连接并读取 Notion 后会归入对应课程。':'没有匹配任务时，请检查作业的课程关联。'}</>}</p><TasksView key={selected.id} data={data} course={selected.id} compact location={location} navigate={navigate} onProtectionChange={onProtectionChange} onChanged={()=>onChanged?.()}/></div>}
-   {location.ctab==='materials'&&<>
-   <div className="files-toolbar"><span>{filtered.length} / {selected.files.length} 份资料</span><Input aria-label="搜索文件名" placeholder="搜索文件名关键词…" value={location.q} maxLength={100} onChange={e=>navigate({q:e.target.value,fpage:1},true,false)}/><Select value={week} onValueChange={week=>navigate({week,fpage:1})}><SelectTrigger aria-label="按教学周查看"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">全部教学周</SelectItem>{weeks.map(w=><SelectItem value={w} key={w}>{w==='长期资料'?w:w.replace('Week','官方 Week ')}</SelectItem>)}</SelectContent></Select><Select value={type} onValueChange={type=>navigate({type,fpage:1})}><SelectTrigger aria-label="按资料类型查看"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">全部资料类型</SelectItem>{types.map(t=><SelectItem key={t} value={t}>{typeNames[t]} · {t}</SelectItem>)}</SelectContent></Select></div>
-   {filtered.length?<div className="file-list">{paged.map(f=><button className="file-row" key={f.path} onClick={()=>navigate({file:f.path,page:1})}><FileText size={19}/><div><strong>{f.name}</strong><span>{f.week} · {typeNames[studyFileType(f.name)]} · {f.size<1024?`${f.size} B`:`${Math.round(f.size/1024)} KB`}</span></div><span className="file-action">阅读</span></button>)}</div>:<div className="empty-state"><FolderOpen/><h3>{selected.files.length?'没有匹配的资料':'课程已登记，等待资料'}</h3><p>{selected.files.length?'调整文件名关键词、周次或资料类型。':'收到课程资料后，这里会显示对应文件。'}</p>{selected.files.length>0&&<Button variant="outline" onClick={()=>navigate({q:'',week:'all',type:'all',fpage:1})}>清除筛选</Button>}</div>}
-  <ListPagination page={filePage} total={filtered.length} onPage={fpage=>navigate({fpage})} label="课程资料分页"/></>}
-  </section>:<div className="empty-state"><BookOpen/><h3>{accountPreview&&!data.courses.length?'你的课程空间还是空的':'选择一门课程，打开资料'}</h3><p>{accountPreview&&!data.courses.length?'新账号默认没有课程、文件或练习记录。本次预览暂不提供添加课程入口。':'课件、整理笔记和原始转录均可按文件名、周次和类型查找。'}</p></div>}
-  <Dialog open={!!feedbackDetail} onOpenChange={v=>{if(!v)setFeedbackDetail(null);}}><DialogContent><DialogHeader><DialogTitle>{feedbackDetail?.course} · 课后反馈</DialogTitle><DialogDescription>来自 Git 同步摘要，最近记录：{feedbackDetail?.updatedAt||'未登记'}</DialogDescription></DialogHeader><div className="markdown-reader"><ReactMarkdown remarkPlugins={[remarkGfm]}>{feedbackDetail?.summary||''}</ReactMarkdown>{feedbackDetail?.summaryTruncated&&<p>摘要较长，更多内容请在 Notion 课程页查看。</p>}</div></DialogContent></Dialog>
-  <Dialog open={!!preview} onOpenChange={open=>{if(!open)navigate({file:'',page:1});}}><DialogContent className="reader-dialog"><DialogHeader><DialogTitle>{preview?.name}</DialogTitle><DialogDescription>{preview?.week} · 原始资料按原文件展示</DialogDescription></DialogHeader>
-   {markdown?(content.path!==preview?.path?<p>正在读取…</p>:content.error?<div><p role="alert">{content.error}</p><Button onClick={()=>{setContent({path:''});setRetry(n=>n+1);}}>重试读取</Button></div>:<div className="markdown-reader"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{a:({href,children})=>{let url=href||'';if(url&&!/^https?:/.test(url)&&!url.startsWith('#')){const resolved:string[]=[];for(const part of (preview!.path.split('/').slice(0,-1).join('/')+'/'+url).split('/')){if(part==='..')resolved.pop();else if(part!=='.')resolved.push(part);}url=fileUrl(resolved.join('/'));}return <a href={url} target="_blank" rel="noreferrer">{children}</a>;}}}>{content.text||''}</ReactMarkdown></div>):preview?.name.toLowerCase().endsWith('.pdf')?<PdfReader key={preview.path} url={fileUrl(preview.path)} name={preview.name} expectedOwner={data.account?.id} page={location.page} onPageChange={(page,replace)=>navigate({page},replace)}/>:preview&&/\.(png|jpe?g)$/i.test(preview.name)?<img className="image-reader" src={fileUrl(preview.path)} alt={preview.name}/>:<p>此格式可以下载后用对应应用打开。</p>}
-   {preview&&<a className="reader-open" href={fileUrl(preview.path)} target="_blank" rel="noreferrer">在新标签页打开原文件<ExternalLink size={15}/></a>}
-  </DialogContent></Dialog>
- </>;
+const typeNames: Record<string, string> = {
+  lecture: "课件",
+  revision: "复习整理",
+  transcript: "课堂转录",
+  seminar: "Seminar",
+  tutorial: "Tutorial",
+  reading: "阅读",
+  "course-guide": "课程指南",
+  "coursework-brief": "作业要求",
+  rubric: "评分标准",
+  "my-notes": "我的笔记",
+  recall: "回忆题",
+  quiz: "Quiz",
+  draft: "草稿",
+  feedback: "反馈",
+  exam: "考试",
+  "formula-sheet": "公式表",
+  other: "其他",
+};
+const sessionStatus = (s: Session) =>
+  s.historyStatus ||
+  (s.status === "draft"
+    ? "draft"
+    : s.review?.status === "graded"
+      ? s.review.importedAt
+        ? "imported"
+        : "unimported"
+      : s.review?.status === "grading"
+        ? "grading"
+        : s.review?.status === "failed"
+          ? "failed"
+          : "pending");
+const statusNames: Record<string, string> = {
+  draft: "草稿 · 未完成",
+  pending: "待批改",
+  grading: "批改中",
+  failed: "批改失败",
+  unimported: "已批改 · 待入账",
+  imported: "已批改 · 已入账",
+  "no-answer": "无有效作答 · 保持学习状态",
+};
+const fileUrl = (path: string) =>
+  "/api/local/file?path=" + encodeURIComponent(path);
+export function CoursesView({
+  data,
+  onHistory,
+  location,
+  navigate,
+  onChanged,
+  onProtectionChange,
+}: {
+  data: Data;
+  onProtectionChange?: (value: boolean) => void;
+  onChanged?: () => void;
+  onHistory?: (course: string) => void;
+  location: WorkbenchLocation;
+  navigate: (
+    patch: Partial<WorkbenchLocation>,
+    replace?: boolean,
+    check?: boolean,
+  ) => boolean;
+}) {
+  const accountPreview =
+    data.accountPreview === true || data.userRole === "user";
+  const historyDisabled =
+    data.userRole === "preview" || data.previewDisabled?.includes("history");
+  const practiceDisabled = accountPreview || historyDisabled;
+  const selected =
+    data.courses.find((c) => c.id === location.course) ||
+    data.courses.find((c) => c.files.some((f) => f.path === location.file));
+  const preview = selected?.files.find((f) => f.path === location.file);
+  const weeks = [...new Set(selected?.files.map((f) => f.week) || [])].sort();
+  const types = [
+    ...new Set(selected?.files.map((f) => studyFileType(f.name)) || []),
+  ].sort();
+  const week = weeks.includes(location.week) ? location.week : "all",
+    type = types.includes(location.type) ? location.type : "all";
+  const filtered: StudyFile[] = filterStudyFiles(selected?.files || [], {
+    week,
+    type,
+    q: location.q,
+  });
+  const filePage = clampPage(location.fpage, Math.ceil(filtered.length / 12)),
+    paged = filtered.slice((filePage - 1) * 12, filePage * 12);
+  useEffect(() => {
+    if (location.fpage !== filePage) navigate({ fpage: filePage }, true, false);
+  }, [filePage, location.fpage, navigate]);
+  const [recent, setRecent] = useState<{
+      course: string;
+      sessions?: Session[];
+      error?: string;
+    }>({ course: "" }),
+    [recentRetry, setRecentRetry] = useState(0);
+  useEffect(() => {
+    if (
+      !selected ||
+      location.ctab !== "practice" ||
+      data.userRole === "preview" ||
+      accountPreview ||
+      historyDisabled
+    )
+      return;
+    const c = new AbortController(),
+      course = selected.id;
+    void fetch(
+      "/api/local/history/recent?course=" +
+        encodeURIComponent(course) +
+        "&readAt=" +
+        encodeURIComponent(data.readAt),
+      { signal: c.signal },
+    )
+      .then(async (r) => {
+        const value = (await r.json()) as {
+          sessions?: Session[];
+          error?: string;
+        };
+        if (!r.ok) throw new Error(value.error || "练习摘要读取失败");
+        if (!c.signal.aborted)
+          setRecent({ course, sessions: value.sessions || [] });
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setRecent({ course, error: e.message });
+      });
+    return () => c.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    selected?.id,
+    location.ctab,
+    data.readAt,
+    data.userRole,
+    accountPreview,
+    historyDisabled,
+    recentRetry,
+  ]);
+  const [feedbackDetail, setFeedbackDetail] = useState<
+    Data["feedback"][number] | null
+  >(null);
+  const [content, setContent] = useState<{
+      path: string;
+      text?: string;
+      error?: string;
+    }>({ path: "" }),
+    [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!preview || !preview.name.toLowerCase().endsWith(".md")) return;
+    const controller = new AbortController(),
+      path = preview.path;
+    void (async () => {
+      try {
+        const r = await fetch(fileUrl(path), {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (r.status === 401 && !controller.signal.aborted)
+          window.dispatchEvent(new Event("workbench-auth-expired"));
+        if (!r.ok) throw new Error("资料读取失败，请重试。");
+        const text = await r.text();
+        if (!controller.signal.aborted) setContent({ path, text });
+      } catch (e) {
+        if (!controller.signal.aborted)
+          setContent({
+            path,
+            error: e instanceof Error ? e.message : "资料读取失败",
+          });
+      }
+    })();
+    return () => controller.abort();
+  }, [preview, retry]);
+  const markdown = !!preview?.name.toLowerCase().endsWith(".md");
+  return (
+    <>
+      <div className="course-layout">
+        <div className="course-grid">
+          {data.courses.map((c) => (
+            <button
+              key={c.id}
+              onClick={() =>
+                navigate({
+                  course: c.id,
+                  week: "all",
+                  file: "",
+                  page: 1,
+                  fpage: 1,
+                  type: "all",
+                  q: "",
+                  ctab: "materials",
+                  tpage: 1,
+                  tdetail: "",
+                })
+              }
+              className={
+                "course-card" + (selected?.id === c.id ? " selected" : "")
+              }
+            >
+              <div className="course-card-head">
+                <span>{c.id}</span>
+                <BookOpen size={20} />
+              </div>
+              <h2>{c.name}</h2>
+              <p>{c.code === "未知" ? "课程已登记" : c.code}</p>
+              <div className="course-counts">
+                <span>{c.files.length} 份资料</span>
+                <span>
+                  {c.due
+                    ? `${c.due} 题待复习`
+                    : c.questions
+                      ? "本轮无到期题"
+                      : "尚未出回忆题"}
+                </span>
+              </div>
+              <div className="mastery-track" aria-label={`${c.id} 题目状态`}>
+                {Object.entries(c.mastery)
+                  .filter(([, n]) => n > 0)
+                  .map(([m, n]) => (
+                    <span
+                      key={m}
+                      className={"mastery-" + m}
+                      style={{ width: `${(n / c.questions) * 100}%` }}
+                      title={`${m} ${n}题`}
+                    />
+                  ))}
+              </div>
+            </button>
+          ))}
+        </div>
+        <div className="mastery-legend">
+          {["未作答", "未掌握", "模糊", "掌握"].map((m) => (
+            <span key={m}>
+              <i className={"mastery-" + m} />
+              {m}
+            </span>
+          ))}
+        </div>
+      </div>
+      {location.file && !preview && (
+        <p role="alert" className="danger">
+          定位的资料不存在或当前账号无权读取。请选择现有资料。
+        </p>
+      )}
+      {selected ? (
+        <section className="files-panel">
+          <div className="section-heading">
+            <div>
+              <div className="eyebrow">{selected.id}</div>
+              <h2>{selected.name}</h2>
+            </div>
+            <div className="course-history-actions">
+              {onHistory && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={historyDisabled}
+                  title={historyDisabled ? "多用户练习记录暂未开放" : undefined}
+                  onClick={() => onHistory(selected.id)}
+                >
+                  {historyDisabled ? "练习记录 · 未开放" : "练习记录"}
+                  <ArrowLeft size={14} className="rotate-180" />
+                </Button>
+              )}
+              {selected.notion && !accountPreview && (
+                <a
+                  className="notion-link"
+                  href={selected.notion}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Notion 课程页
+                  <ExternalLink size={15} />
+                </a>
+              )}
+            </div>
+          </div>
+          <nav className="course-tabs" aria-label="课程分区">
+            {[
+              ["materials", "资料"],
+              ["tasks", "任务"],
+              ["feedback", "反馈"],
+              ["weakness", "弱项"],
+              ["practice", "练习"],
+            ].map(([ctab, label]) => (
+              <Button
+                key={ctab}
+                disabled={ctab === "practice" && practiceDisabled}
+                variant={location.ctab === ctab ? "default" : "outline"}
+                aria-current={location.ctab === ctab ? "page" : undefined}
+                onClick={() => navigate({ ctab })}
+              >
+                {label}
+                {ctab === "practice" && practiceDisabled ? " · 未开放" : ""}
+              </Button>
+            ))}
+          </nav>
+          <div
+            className="course-overview"
+            hidden={
+              !["feedback", "weakness", "practice"].includes(location.ctab)
+            }
+          >
+            <div hidden={location.ctab !== "feedback"}>
+              <h3>课后反馈</h3>
+              {data.feedback
+                .filter((f) => f.course === selected.id)
+                .map((f) => (
+                  <div key={f.path}>
+                    <p>
+                      {f.path.split("/").pop()} ·{" "}
+                      {f.status === "synced" ? "已同步" : "待同步"} ·{" "}
+                      {f.updatedAt || "时间未登记"}
+                    </p>
+                    {f.summary && (
+                      <button onClick={() => setFeedbackDetail(f)}>
+                        阅读课后反馈摘要 →
+                      </button>
+                    )}
+                  </div>
+                ))}
+              {!data.feedback.some((f) => f.course === selected.id) && (
+                <p>尚无反馈摘要</p>
+              )}
+            </div>
+            <div hidden={location.ctab !== "weakness"}>
+              <h3>弱项与复习</h3>
+              <p>
+                {
+                  data.questions.filter(
+                    (q) =>
+                      q.course === selected.id &&
+                      q.active &&
+                      ["未掌握", "模糊"].includes(q.mastery),
+                  ).length
+                }{" "}
+                道题需要巩固 · {selected.due} 道到期
+              </p>
+              {selected.files
+                .filter(
+                  (f) =>
+                    f.name === "mistakes.md" || f.name === "recall-tracker.md",
+                )
+                .map((f) => (
+                  <button
+                    key={f.path}
+                    onClick={() => navigate({ file: f.path, page: 1 })}
+                  >
+                    {f.name === "mistakes.md"
+                      ? "查看正式错题与弱项"
+                      : "查看题目状态"}
+                  </button>
+                ))}
+            </div>
+            <div hidden={location.ctab !== "practice"}>
+              <h3>最近练习</h3>
+              {data.userRole !== "preview" &&
+                !accountPreview &&
+                !historyDisabled &&
+                (recent.course !== selected.id ? (
+                  <p>正在读取最近练习…</p>
+                ) : recent.error ? (
+                  <div role="alert">
+                    {recent.error}
+                    <Button
+                      variant="outline"
+                      onClick={() => setRecentRetry((n) => n + 1)}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : recent.sessions?.length ? (
+                  recent.sessions.map((s) => (
+                    <p key={s.id}>
+                      {s.updatedAt
+                        ? new Date(s.updatedAt).toLocaleString("zh-CN", {
+                            timeZone: "Asia/Shanghai",
+                          })
+                        : ""}{" "}
+                      · {s.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+                      {statusNames[sessionStatus(s)] || "未标注状态"}
+                    </p>
+                  ))
+                ) : (
+                  <p>本课程尚无练习记录。</p>
+                ))}
+              {practiceDisabled && (
+                <p>
+                  {accountPreview
+                    ? "练习提交暂未开放。可以只读查看属于此账号的课程练习记录。"
+                    : "个人练习详情仅向 admin 开放"}
+                </p>
+              )}
+              {!historyDisabled && onHistory && (
+                <button onClick={() => onHistory(selected.id)}>
+                  查看全部课程练习 →
+                </button>
+              )}
+            </div>
+          </div>
+          {location.ctab === "tasks" && (
+            <div>
+              <p className="muted">
+                {accountPreview ? (
+                  "当前仅显示属于此账号的课程任务；新增、修改与同步暂未开放。"
+                ) : (
+                  <>
+                    课程任务只按 Notion 课程关联显示。
+                    {data.tasks.some((t) => t.courseMapping === "missing")
+                      ? "部分任务尚未读取课程关联；连接并读取 Notion 后会归入对应课程。"
+                      : "没有匹配任务时，请检查作业的课程关联。"}
+                  </>
+                )}
+              </p>
+              <TasksView
+                key={selected.id}
+                data={data}
+                course={selected.id}
+                compact
+                location={location}
+                navigate={navigate}
+                onProtectionChange={onProtectionChange}
+                onChanged={() => onChanged?.()}
+              />
+            </div>
+          )}
+          {location.ctab === "materials" && (
+            <>
+              <div className="files-toolbar">
+                <span>
+                  {filtered.length} / {selected.files.length} 份资料
+                </span>
+                <Input
+                  aria-label="搜索文件名"
+                  placeholder="搜索文件名关键词…"
+                  value={location.q}
+                  maxLength={100}
+                  onChange={(e) =>
+                    navigate({ q: e.target.value, fpage: 1 }, true, false)
+                  }
+                />
+                <Select
+                  value={week}
+                  onValueChange={(week) => navigate({ week, fpage: 1 })}
+                >
+                  <SelectTrigger aria-label="按教学周查看">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部教学周</SelectItem>
+                    {weeks.map((w) => (
+                      <SelectItem value={w} key={w}>
+                        {w === "长期资料" ? w : w.replace("Week", "官方 Week ")}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={type}
+                  onValueChange={(type) => navigate({ type, fpage: 1 })}
+                >
+                  <SelectTrigger aria-label="按资料类型查看">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部资料类型</SelectItem>
+                    {types.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {typeNames[t]} · {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {filtered.length ? (
+                <div className="file-list">
+                  {paged.map((f) => (
+                    <button
+                      className="file-row"
+                      key={f.path}
+                      onClick={() => navigate({ file: f.path, page: 1 })}
+                    >
+                      <FileText size={19} />
+                      <div>
+                        <strong>{f.name}</strong>
+                        <span>
+                          {f.week} · {typeNames[studyFileType(f.name)]} ·{" "}
+                          {f.size < 1024
+                            ? `${f.size} B`
+                            : `${Math.round(f.size / 1024)} KB`}
+                        </span>
+                      </div>
+                      <span className="file-action">阅读</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <FolderOpen />
+                  <h3>
+                    {selected.files.length
+                      ? "没有匹配的资料"
+                      : "课程已登记，等待资料"}
+                  </h3>
+                  <p>
+                    {selected.files.length
+                      ? "调整文件名关键词、周次或资料类型。"
+                      : "收到课程资料后，这里会显示对应文件。"}
+                  </p>
+                  {selected.files.length > 0 && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        navigate({ q: "", week: "all", type: "all", fpage: 1 })
+                      }
+                    >
+                      清除筛选
+                    </Button>
+                  )}
+                </div>
+              )}
+              <ListPagination
+                page={filePage}
+                total={filtered.length}
+                onPage={(fpage) => navigate({ fpage })}
+                label="课程资料分页"
+              />
+            </>
+          )}
+        </section>
+      ) : (
+        <div className="empty-state">
+          <BookOpen />
+          <h3>
+            {accountPreview && !data.courses.length
+              ? "你的课程空间还是空的"
+              : "选择一门课程，打开资料"}
+          </h3>
+          <p>
+            {accountPreview && !data.courses.length
+              ? "新账号默认没有课程、文件或练习记录。本次预览暂不提供添加课程入口。"
+              : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
+          </p>
+        </div>
+      )}
+      <Dialog
+        open={!!feedbackDetail}
+        onOpenChange={(v) => {
+          if (!v) setFeedbackDetail(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{feedbackDetail?.course} · 课后反馈</DialogTitle>
+            <DialogDescription>
+              来自 Git 同步摘要，最近记录：
+              {feedbackDetail?.updatedAt || "未登记"}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="markdown-reader">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {feedbackDetail?.summary || ""}
+            </ReactMarkdown>
+            {feedbackDetail?.summaryTruncated && (
+              <p>摘要较长，更多内容请在 Notion 课程页查看。</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={!!preview}
+        onOpenChange={(open) => {
+          if (!open) navigate({ file: "", page: 1 });
+        }}
+      >
+        <DialogContent className="reader-dialog">
+          <DialogHeader>
+            <DialogTitle>{preview?.name}</DialogTitle>
+            <DialogDescription>
+              {preview?.week} · 原始资料按原文件展示
+            </DialogDescription>
+          </DialogHeader>
+          {markdown ? (
+            content.path !== preview?.path ? (
+              <p>正在读取…</p>
+            ) : content.error ? (
+              <div>
+                <p role="alert">{content.error}</p>
+                <Button
+                  onClick={() => {
+                    setContent({ path: "" });
+                    setRetry((n) => n + 1);
+                  }}
+                >
+                  重试读取
+                </Button>
+              </div>
+            ) : (
+              <div className="markdown-reader">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    a: ({ href, children }) => {
+                      let url = href || "";
+                      if (
+                        url &&
+                        !/^https?:/.test(url) &&
+                        !url.startsWith("#")
+                      ) {
+                        const resolved: string[] = [];
+                        for (const part of (
+                          preview!.path.split("/").slice(0, -1).join("/") +
+                          "/" +
+                          url
+                        ).split("/")) {
+                          if (part === "..") resolved.pop();
+                          else if (part !== ".") resolved.push(part);
+                        }
+                        url = fileUrl(resolved.join("/"));
+                      }
+                      return (
+                        <a href={url} target="_blank" rel="noreferrer">
+                          {children}
+                        </a>
+                      );
+                    },
+                  }}
+                >
+                  {content.text || ""}
+                </ReactMarkdown>
+              </div>
+            )
+          ) : preview?.name.toLowerCase().endsWith(".pdf") ? (
+            <PdfReader
+              key={preview.path}
+              url={fileUrl(preview.path)}
+              name={preview.name}
+              expectedOwner={data.account?.id}
+              page={location.page}
+              onPageChange={(page, replace) => navigate({ page }, replace)}
+            />
+          ) : preview && /\.(png|jpe?g)$/i.test(preview.name) ? (
+            <img
+              className="image-reader"
+              src={fileUrl(preview.path)}
+              alt={preview.name}
+            />
+          ) : (
+            <p>此格式可以下载后用对应应用打开。</p>
+          )}
+          {preview && (
+            <a
+              className="reader-open"
+              href={fileUrl(preview.path)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              在新标签页打开原文件
+              <ExternalLink size={15} />
+            </a>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }

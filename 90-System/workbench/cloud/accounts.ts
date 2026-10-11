@@ -1,216 +1,926 @@
-import {scryptAsync} from '@noble/hashes/scrypt.js';
-import {bytesToHex,hexToBytes} from '@noble/hashes/utils.js';
-import {timingSafeEqual} from 'node:crypto';
-import type {Data} from '../lib/workbench-types';
-import {historyApi,HistoryInputError} from '../lib/history.mjs';
-import {inspectArchiveSchema} from '../lib/archive-schema.mjs';
-import {findOwnTask,readOwnTaskDetail,TaskDetailInputError} from './task-details';
+import { scryptAsync } from "@noble/hashes/scrypt.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { timingSafeEqual } from "node:crypto";
+import type { Data } from "../lib/workbench-types";
+import { historyApi, HistoryInputError } from "../lib/history.mjs";
+import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
+import {
+  findOwnTask,
+  readOwnTaskDetail,
+  TaskDetailInputError,
+} from "./task-details";
 
 // Explicit production accounts and an independent isolated local preview.
-export type AccountEnv={DB:D1Database;ACCOUNTS_ENABLED?:string;REGISTRATION_PASSWORD_HASH?:string;ACCOUNT_PREVIEW?:string;ACCOUNT_PREVIEW_HTTP_ORIGIN?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string};
-export type Identity={id:string;username:string;role:'user'|'admin'|'preview';token:string;legacy:boolean};
-type Helpers={legacyRole:(r:Request,s:string)=>Promise<'admin'|'preview'|null>;destination:(v:unknown,o:string)=>string};
-const TTL=7*86400000,IDLE=86400000,FORM_TTL=900000;
-const opts={N:32768,r:8,p:3,dkLen:32,maxmem:40*1024*1024,asyncTick:10};
-const encoder=new TextEncoder();
-export const isolatedAccountMode=(env:AccountEnv)=>env.ACCOUNT_PREVIEW==='isolated-local';
-export const accountMode=(env:AccountEnv)=>isolatedAccountMode(env)||env.ACCOUNTS_ENABLED==='true';
-export const accountJson=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'}});
-export const randomToken=()=>bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
-export async function tokenHash(value:string){return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))));}
+export type AccountEnv = {
+  DB: D1Database;
+  ACCOUNTS_ENABLED?: string;
+  REGISTRATION_PASSWORD_HASH?: string;
+  ACCOUNT_PREVIEW?: string;
+  ACCOUNT_PREVIEW_HTTP_ORIGIN?: string;
+  LOGIN_PASSWORD_HASH?: string;
+  PREVIEW_PASSWORD_HASH?: string;
+  SESSION_SECRET?: string;
+};
+export type Identity = {
+  id: string;
+  username: string;
+  role: "user" | "admin" | "preview";
+  token: string;
+  legacy: boolean;
+};
+type Helpers = {
+  legacyRole: (r: Request, s: string) => Promise<"admin" | "preview" | null>;
+  destination: (v: unknown, o: string) => string;
+};
+const TTL = 7 * 86400000,
+  IDLE = 86400000,
+  FORM_TTL = 900000;
+const opts = {
+  N: 32768,
+  r: 8,
+  p: 3,
+  dkLen: 32,
+  maxmem: 40 * 1024 * 1024,
+  asyncTick: 10,
+};
+const encoder = new TextEncoder();
+export const isolatedAccountMode = (env: AccountEnv) =>
+  env.ACCOUNT_PREVIEW === "isolated-local";
+export const accountMode = (env: AccountEnv) =>
+  isolatedAccountMode(env) || env.ACCOUNTS_ENABLED === "true";
+export const accountJson = (data: unknown, status = 200) =>
+  Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "private, no-store",
+      Vary: "Cookie",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+export const randomToken = () =>
+  bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+export async function tokenHash(value: string) {
+  return bytesToHex(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", encoder.encode(value)),
+    ),
+  );
+}
 // One expensive hash at a time per isolate bounds memory even during floods.
-let hashing=false;
-class AuthError extends Error{constructor(message:string,public status=400){super(message);}}
-async function derive(password:string,salt:Uint8Array){
- if(hashing)throw new AuthError('登录服务繁忙，请稍后重试',429);
- hashing=true;try{return await scryptAsync(password,salt,opts);}finally{hashing=false;}
+let hashing = false;
+class AuthError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
 }
-export async function hashPassword(password:string){const salt=crypto.getRandomValues(new Uint8Array(16));return '$scrypt$32768$8$3$'+bytesToHex(salt)+'$'+bytesToHex(await derive(password,salt));}
-export async function verifyPassword(password:string,stored:string){
- const match=/^\$scrypt\$32768\$8\$3\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(stored);
- if(!match)throw new AuthError('账号服务暂时不可用',503);
- return timingSafeEqual(await derive(password,hexToBytes(match[1])),hexToBytes(match[2]));
+async function derive(password: string, salt: Uint8Array) {
+  if (hashing) throw new AuthError("登录服务繁忙，请稍后重试", 429);
+  hashing = true;
+  try {
+    return await scryptAsync(password, salt, opts);
+  } finally {
+    hashing = false;
+  }
 }
-function cookie(request:Request,name:string){const matches=(request.headers.get('Cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));return matches.length===1?matches[0].slice(name.length+1):'';}
-function cookiePolicy(env:AccountEnv,request:Request){
- const url=new URL(request.url);
- // Safari does not accept Secure cookies over HTTP localhost. This opt-in
- // applies only to the launcher's exact loopback origin and isolated D1.
- const local=isolatedAccountMode(env)&&url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&env.ACCOUNT_PREVIEW_HTTP_ORIGIN===url.origin;
- return {session:local?'workbench-local':'__Host-workbench',form:local?'workbench-local-csrf':'__Host-workbench-csrf',attributes:`Path=/; HttpOnly; ${local?'':'Secure; '}SameSite=Strict`};
+export async function hashPassword(password: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return (
+    "$scrypt$32768$8$3$" +
+    bytesToHex(salt) +
+    "$" +
+    bytesToHex(await derive(password, salt))
+  );
 }
-const sessionCookie=(env:AccountEnv,request:Request,token:string,maxAge=TTL/1000)=>{const policy=cookiePolicy(env,request);return `${policy.session}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;};
-const formCookie=(env:AccountEnv,request:Request,token:string,maxAge=FORM_TTL/1000)=>{const policy=cookiePolicy(env,request);return `${policy.form}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;};
-function redirect(env:AccountEnv,request:Request,location:string,token:string){return new Response(null,{status:303,headers:{Location:location,'Set-Cookie':sessionCookie(env,request,token),'Cache-Control':'no-store'}});}
-function sameOrigin(request:Request){const url=new URL(request.url),site=request.headers.get('Sec-Fetch-Site');return request.headers.get('Origin')===url.origin&&(!site||site==='same-origin'||site==='none');}
-function equalToken(a:string,b:string){return /^[a-f0-9]{64}$/.test(a)&&/^[a-f0-9]{64}$/.test(b)&&timingSafeEqual(hexToBytes(a),hexToBytes(b));}
-export async function csrfToken(identity:Identity){return tokenHash('csrf:'+identity.token);}
-export async function mutationOrigin(request:Request){if(!sameOrigin(request))throw new AuthError('来源不允许，请从工作台重新操作',403);}
+export async function verifyPassword(password: string, stored: string) {
+  const match = /^\$scrypt\$32768\$8\$3\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(
+    stored,
+  );
+  if (!match) throw new AuthError("账号服务暂时不可用", 503);
+  return timingSafeEqual(
+    await derive(password, hexToBytes(match[1])),
+    hexToBytes(match[2]),
+  );
+}
+function cookie(request: Request, name: string) {
+  const matches = (request.headers.get("Cookie") || "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith(name + "="));
+  return matches.length === 1 ? matches[0].slice(name.length + 1) : "";
+}
+function cookiePolicy(env: AccountEnv, request: Request) {
+  const url = new URL(request.url);
+  // Safari does not accept Secure cookies over HTTP localhost. This opt-in
+  // applies only to the launcher's exact loopback origin and isolated D1.
+  const local =
+    isolatedAccountMode(env) &&
+    url.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+    env.ACCOUNT_PREVIEW_HTTP_ORIGIN === url.origin;
+  return {
+    session: local ? "workbench-local" : "__Host-workbench",
+    form: local ? "workbench-local-csrf" : "__Host-workbench-csrf",
+    attributes: `Path=/; HttpOnly; ${local ? "" : "Secure; "}SameSite=Strict`,
+  };
+}
+const sessionCookie = (
+  env: AccountEnv,
+  request: Request,
+  token: string,
+  maxAge = TTL / 1000,
+) => {
+  const policy = cookiePolicy(env, request);
+  return `${policy.session}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;
+};
+const formCookie = (
+  env: AccountEnv,
+  request: Request,
+  token: string,
+  maxAge = FORM_TTL / 1000,
+) => {
+  const policy = cookiePolicy(env, request);
+  return `${policy.form}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;
+};
+function redirect(
+  env: AccountEnv,
+  request: Request,
+  location: string,
+  token: string,
+) {
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: location,
+      "Set-Cookie": sessionCookie(env, request, token),
+      "Cache-Control": "no-store",
+    },
+  });
+}
+function sameOrigin(request: Request) {
+  const url = new URL(request.url),
+    site = request.headers.get("Sec-Fetch-Site");
+  return (
+    request.headers.get("Origin") === url.origin &&
+    (!site || site === "same-origin" || site === "none")
+  );
+}
+function equalToken(a: string, b: string) {
+  return (
+    /^[a-f0-9]{64}$/.test(a) &&
+    /^[a-f0-9]{64}$/.test(b) &&
+    timingSafeEqual(hexToBytes(a), hexToBytes(b))
+  );
+}
+export async function csrfToken(identity: Identity) {
+  return tokenHash("csrf:" + identity.token);
+}
+export async function mutationOrigin(request: Request) {
+  if (!sameOrigin(request))
+    throw new AuthError("来源不允许，请从工作台重新操作", 403);
+}
 
 // All budgets are reserved atomically before expensive password verification.
-async function reserve(env:AccountEnv,request:Request,scope:string,username=''){
- const ip=request.headers.get('CF-Connecting-IP')||'isolated-local',now=Date.now();
- const window=scope==='register'?3600000:900000,limit=scope==='register'?5:scope==='form'?60:20;
- const ids=[await tokenHash(scope+':ip:'+ip),await tokenHash(scope+':'+(scope==='form'?'global':username))];
- const secondary=scope==='register'?8:scope==='form'?1000:8;
- const result=await env.DB.prepare(`WITH buckets(id,budget) AS (SELECT ?,? UNION ALL SELECT ?,?)
+async function reserve(
+  env: AccountEnv,
+  request: Request,
+  scope: string,
+  username = "",
+) {
+  const ip = request.headers.get("CF-Connecting-IP") || "isolated-local",
+    now = Date.now();
+  const window = scope === "register" ? 3600000 : 900000,
+    limit = scope === "register" ? 5 : scope === "form" ? 60 : 20;
+  const ids = [
+    await tokenHash(scope + ":ip:" + ip),
+    await tokenHash(scope + ":" + (scope === "form" ? "global" : username)),
+  ];
+  const secondary = scope === "register" ? 8 : scope === "form" ? 1000 : 8;
+  const result = await env.DB.prepare(
+    `WITH buckets(id,budget) AS (SELECT ?,? UNION ALL SELECT ?,?)
  INSERT INTO auth_rate_limits(id,window_start,attempts)
  SELECT id,?,1 FROM buckets WHERE NOT EXISTS(
   SELECT 1 FROM auth_rate_limits a JOIN buckets b ON b.id=a.id WHERE ?-a.window_start<? AND a.attempts>=b.budget)
  ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=? THEN 1 ELSE attempts+1 END,
- window_start=CASE WHEN ?-window_start>=? THEN excluded.window_start ELSE window_start END RETURNING id`).bind(ids[0],limit,ids[1],secondary,now,now,window,now,window,now,window).all();
- if(result.success!==true||!Array.isArray(result.results))throw new AuthError('账号服务暂时不可用',503);
- if(result.results.length!==2)throw new AuthError('尝试次数较多，请稍后再试',429);
+ window_start=CASE WHEN ?-window_start>=? THEN excluded.window_start ELSE window_start END RETURNING id`,
+  )
+    .bind(
+      ids[0],
+      limit,
+      ids[1],
+      secondary,
+      now,
+      now,
+      window,
+      now,
+      window,
+      now,
+      window,
+    )
+    .all();
+  if (result.success !== true || !Array.isArray(result.results))
+    throw new AuthError("账号服务暂时不可用", 503);
+  if (result.results.length !== 2)
+    throw new AuthError("尝试次数较多，请稍后再试", 429);
 }
-async function formBody(request:Request){
- if(!request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'))throw new AuthError('请求格式无效',415);
- if(Number(request.headers.get('Content-Length'))>4096)throw new AuthError('输入过长',413);
- const reader=request.body?.getReader();if(!reader)throw new AuthError('缺少输入');
- let body='',count=0;const decoder=new TextDecoder();
- while(true){const {value,done}=await reader.read();if(done)break;count+=value.byteLength;if(count>4096){await reader.cancel();throw new AuthError('输入过长',413);}body+=decoder.decode(value,{stream:true});}body+=decoder.decode();
- const fields=new URLSearchParams(body);for(const key of ['username','password','confirmPassword','registrationPassword','csrfToken'])if(fields.getAll(key).length>1)throw new AuthError('请求格式无效');return fields;
-}
-async function consumeForm(env:AccountEnv,request:Request,form:URLSearchParams){
- const token=form.get('csrfToken')||'';
- if(!equalToken(token,cookie(request,cookiePolicy(env,request).form)))throw new AuthError('页面已过期，请重新打开登录或注册页面',403);
- const result=await env.DB.prepare('DELETE FROM auth_form_tokens WHERE token_hash=? AND expires_at>? RETURNING token_hash').bind(await tokenHash(token),Date.now()).all();
- if(result.success!==true||!Array.isArray(result.results))throw new AuthError('账号服务暂时不可用',503);
- if(result.results.length!==1)throw new AuthError('页面已过期，请重新打开登录或注册页面',403);
-}
-const escape=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-async function authPage(env:AccountEnv,request:Request,register:boolean,destination:string){
- await reserve(env,request,'form');const token=randomToken(),pageNonce=randomToken();
- const now=Date.now();await env.DB.batch([env.DB.prepare('DELETE FROM auth_form_tokens WHERE expires_at<=?').bind(now),env.DB.prepare('INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)').bind(await tokenHash(token),now+FORM_TTL)]);
- return new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register?'注册':'登录'} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register?'创建你的学习账号':'登录学习工作台'}</h1><p>${register?'内测注册。每个人拥有独立的课程空间。':'进入你的课程空间，资料由账号独立保存。'}</p><p class="notice">${isolatedAccountMode(env)?'未发布的隔离预览 · ':''}新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="/auth/${register?'register':'login'}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register?'pattern="[A-Za-z0-9_]{3,32}"':''}><p class="hint" id="usernameHint">${register?'3–32 位字母、数字或下划线':'admin / preview 保留既有认证方式。'}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'aria-describedby="passwordHint"':''} required ${register?'minlength="8"':''} maxlength="256">${register?'<p class="hint" id="passwordHint">至少 8 个字符，可用一句话</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">':''}${register?'<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required maxlength="128">':''}<button>${register?'创建账号并进入':'进入工作台'}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="/auth/${register?'login':'register'}">${register?'已有账号？返回登录':'还没有账号？内测注册'}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${register?"const passwordInput=form.querySelector('[name=password]');const validatePassword=()=>{const length=[...passwordInput.value].length;passwordInput.setCustomValidity(length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'');};passwordInput.addEventListener('input',validatePassword);":''}form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register?'正在创建账号…':'正在登录…'}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Set-Cookie':formCookie(env,request,token),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,'X-Robots-Tag':'noindex, nofollow'}});
-}
-export function emptyAccountData():Data{return {today:'',end:'',week:'未登记',readAt:'',project:'我的课程空间',storageMode:'cloud',courses:[],questions:[],tasks:[],sessions:[],feedback:[],recordings:null,cloudSync:null,sync:{notionReadAt:null,notionComplete:true,notionTotal:0,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0}};}
-async function issueSession(env:AccountEnv,identity:{id:string|null;role:Identity['role']},request:Request,helpers:Helpers,create:D1PreparedStatement[]=[]){
- const token='v2.'+randomToken(),now=Date.now(),old=cookie(request,cookiePolicy(env,request).session);
- // Reauthentication rotates/revokes the previous browser session atomically.
- const operations=[...create,env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at<=? OR last_seen_at<=?').bind(now,now-IDLE)];
- if(old.startsWith('v2.'))operations.push(env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(await tokenHash(old)));
- else if(old&&env.SESSION_SECRET&&await helpers.legacyRole(request,env.SESSION_SECRET))operations.push(env.DB.prepare('INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING').bind(await tokenHash(old),Number(old.split('.')[1])*1000));
- operations.push(env.DB.prepare('INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)').bind(await tokenHash(token),identity.id,identity.role,now,now,now+TTL));
- await env.DB.batch(operations);return token;
-}
-async function identify(env:AccountEnv,request:Request,helpers:Helpers):Promise<Identity|null>{
- const token=cookie(request,cookiePolicy(env,request).session);if(!token)return null;
- if(/^v2\.[a-f0-9]{64}$/.test(token)){
-  const row=await env.DB.prepare('SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?').bind(await tokenHash(token)).first<{user_id:string|null;role:Identity['role'];username:string|null;user_role:string|null;created_at:number;last_seen_at:number;expires_at:number}>();
-  const now=Date.now();if(!row||row.expires_at<=now||row.last_seen_at<=now-IDLE||row.created_at>now||row.expires_at>row.created_at+TTL)return null;
-  if(!['admin','preview','user'].includes(row.role)||(row.role==='user'?(!row.user_id||!row.username||row.user_role!=='user'):row.user_id!==null))return null;
-  if(row.last_seen_at<now-60000)await env.DB.prepare('UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?').bind(now,await tokenHash(token),now).run();
-  return {id:row.user_id||'legacy:'+row.role,username:row.username||row.role,role:row.role,token,legacy:false};
- }
- if(!env.SESSION_SECRET)return null;
- const role=await helpers.legacyRole(request,env.SESSION_SECRET);if(!role)return null;
- if(await env.DB.prepare('SELECT token_hash FROM auth_revoked_legacy WHERE token_hash=?').bind(await tokenHash(token)).first())return null;
- return {id:'legacy:'+role,username:role,role,token,legacy:true};
-}
-export async function accountAuth(request:Request,env:AccountEnv,helpers:Helpers):Promise<{response?:Response;identity?:Identity}>{
- const url=new URL(request.url),path=url.pathname;
- // Browser icon discovery must never mint another login nonce in the
- // background, replacing the cookie associated with the visible form.
- if(['GET','HEAD'].includes(request.method)&&['/favicon.ico','/apple-touch-icon.png','/apple-touch-icon-precomposed.png'].includes(path))return {response:new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})};
- try{
-  if(['/auth/login','/auth/register'].includes(path)){
-   if(request.method==='GET')return {response:await authPage(env,request,path.endsWith('register'),helpers.destination(url.searchParams.get('returnTo'),url.origin))};
-   if(request.method!=='POST')return {response:accountJson({error:'请求方法不允许'},405)};
-   await mutationOrigin(request);const form=await formBody(request);await consumeForm(env,request,form);
-   const username=(form.get('username')||'').trim().toLowerCase(),password=form.get('password')||'',register=path.endsWith('register');
-   await reserve(env,request,register?'register':'login',username.slice(0,64));
-   if(username.length>32||password.length>256||encoder.encode(password).length>512)throw new AuthError('输入过长');
-   let identity:{id:string|null;role:Identity['role']};const create:D1PreparedStatement[]=[];
-   if(register){
-    if(!/^[a-f0-9]{64}$/.test(env.REGISTRATION_PASSWORD_HASH||''))throw new AuthError('内测注册暂未开放，请稍后再试',503);
-    const registrationPassword=form.get('registrationPassword')||'';
-    if(!registrationPassword||registrationPassword.length>128||!equalToken(await tokenHash(registrationPassword),env.REGISTRATION_PASSWORD_HASH!))throw new AuthError('内测注册密码不正确',403);
-    if(!/^[a-z0-9_]{3,32}$/.test(username)||['admin','preview','personal','root','system'].includes(username))throw new AuthError('用户名格式无效或已保留');
-    if([...password].length<8||[...password].length>128||password!==form.get('confirmPassword'))throw new AuthError('密码须为 8–128 个字符，且两次输入一致');
-    const hash=await hashPassword(password),id=crypto.randomUUID();
-    create.push(env.DB.prepare("INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)").bind(id,username,hash,Date.now()),env.DB.prepare('INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)').bind(id,JSON.stringify(emptyAccountData())));
-    identity={id,role:'user'};
-   }else if(username==='admin'||username==='preview'){
-    const expected=username==='admin'?env.LOGIN_PASSWORD_HASH:env.PREVIEW_PASSWORD_HASH;
-    const actual=await tokenHash(password);if(!expected||!equalToken(actual,expected))throw new AuthError('用户名或密码不正确',401);
-    identity={id:null,role:username};
-   }else{
-    const user=await env.DB.prepare('SELECT id,password_hash FROM auth_users WHERE username=? AND role=\'user\'').bind(username).first<{id:string;password_hash:string}>();
-    // Unknown identities still pay the same KDF cost; no cheap timing oracle.
-    const fallback='$scrypt$32768$8$3$'+'0'.repeat(32)+'$'+'0'.repeat(64);
-    const valid=await verifyPassword(password,user?.password_hash||fallback);if(!user||!valid)throw new AuthError('用户名或密码不正确',401);identity={id:user.id,role:'user'};
-   }
-   try{const token=await issueSession(env,identity,request,helpers,create);return {response:redirect(env,request,helpers.destination(form.get('returnTo'),url.origin),token)};}
-   catch(error){if(register&&/UNIQUE constraint failed.*auth_users.username/i.test(String(error)))throw new AuthError('该用户名已被使用',409);throw error;}
+async function formBody(request: Request) {
+  if (
+    !request.headers
+      .get("Content-Type")
+      ?.startsWith("application/x-www-form-urlencoded")
+  )
+    throw new AuthError("请求格式无效", 415);
+  if (Number(request.headers.get("Content-Length")) > 4096)
+    throw new AuthError("输入过长", 413);
+  const reader = request.body?.getReader();
+  if (!reader) throw new AuthError("缺少输入");
+  let body = "",
+    count = 0;
+  const decoder = new TextDecoder();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    count += value.byteLength;
+    if (count > 4096) {
+      await reader.cancel();
+      throw new AuthError("输入过长", 413);
+    }
+    body += decoder.decode(value, { stream: true });
   }
-  const identity=await identify(env,request,helpers);
-  if(!identity)return {response:path.startsWith('/api/')||path==='/auth/me'?accountJson({error:'请先登录工作台'},401):new Response(null,{status:303,headers:{Location:'/auth/login?returnTo='+encodeURIComponent(helpers.destination(path+url.search,url.origin)),'Cache-Control':'no-store'}})};
-  if(path==='/auth/me')return {response:request.method==='GET'?accountJson({account:{id:identity.id,username:identity.username,role:identity.role},csrfToken:await csrfToken(identity),accountPreview:identity.role==='user'}):accountJson({error:'请求方法不允许'},405)};
-  if(path==='/auth/logout'){
-   if(request.method!=='POST')return {response:accountJson({error:'请使用工作台退出按钮'},405)};
-   await mutationOrigin(request);if(!equalToken(request.headers.get('X-Workbench-CSRF')||'',await csrfToken(identity)))throw new AuthError('页面已过期，请重新操作',403);
-   if(identity.legacy){const expiry=Number(identity.token.split('.')[1])*1000;await env.DB.prepare('INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING').bind(await tokenHash(identity.token),expiry).run();}
-   else await env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(await tokenHash(identity.token)).run();
-   const response=redirect(env,request,'/auth/login','');response.headers.set('Set-Cookie',sessionCookie(env,request,'',0));response.headers.append('Set-Cookie',formCookie(env,request,'',0));response.headers.set('Clear-Site-Data','"cache", "storage"');return {response};
+  body += decoder.decode();
+  const fields = new URLSearchParams(body);
+  for (const key of [
+    "username",
+    "password",
+    "confirmPassword",
+    "registrationPassword",
+    "csrfToken",
+  ])
+    if (fields.getAll(key).length > 1) throw new AuthError("请求格式无效");
+  return fields;
+}
+async function consumeForm(
+  env: AccountEnv,
+  request: Request,
+  form: URLSearchParams,
+) {
+  const token = form.get("csrfToken") || "";
+  if (!equalToken(token, cookie(request, cookiePolicy(env, request).form)))
+    throw new AuthError("页面已过期，请重新打开登录或注册页面", 403);
+  const result = await env.DB.prepare(
+    "DELETE FROM auth_form_tokens WHERE token_hash=? AND expires_at>? RETURNING token_hash",
+  )
+    .bind(await tokenHash(token), Date.now())
+    .all();
+  if (result.success !== true || !Array.isArray(result.results))
+    throw new AuthError("账号服务暂时不可用", 503);
+  if (result.results.length !== 1)
+    throw new AuthError("页面已过期，请重新打开登录或注册页面", 403);
+}
+const escape = (s: string) =>
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+async function authPage(
+  env: AccountEnv,
+  request: Request,
+  register: boolean,
+  destination: string,
+) {
+  await reserve(env, request, "form");
+  const token = randomToken(),
+    pageNonce = randomToken();
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
+      now,
+    ),
+    env.DB.prepare(
+      "INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)",
+    ).bind(await tokenHash(token), now + FORM_TTL),
+  ]);
+  return new Response(
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p><p class="notice">${isolatedAccountMode(env) ? "未发布的隔离预览 · " : ""}新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="/auth/${register ? "register" : "login"}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register ? 'pattern="[A-Za-z0-9_]{3,32}"' : ""}><p class="hint" id="usernameHint">${register ? "3–32 位字母、数字或下划线" : "admin / preview 保留既有认证方式。"}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : ""} maxlength="256">${register ? '<p class="hint" id="passwordHint">至少 8 个字符，可用一句话</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required maxlength="128">' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="/auth/${register ? "login" : "register"}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${register ? "const passwordInput=form.querySelector('[name=password]');const validatePassword=()=>{const length=[...passwordInput.value].length;passwordInput.setCustomValidity(length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'');};passwordInput.addEventListener('input',validatePassword);" : ""}form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    {
+      headers: {
+        "Content-Type": "text/html;charset=utf-8",
+        "Set-Cookie": formCookie(env, request, token),
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        "X-Robots-Tag": "noindex, nofollow",
+      },
+    },
+  );
+}
+export function emptyAccountData(): Data {
+  return {
+    today: "",
+    end: "",
+    week: "未登记",
+    readAt: "",
+    project: "我的课程空间",
+    storageMode: "cloud",
+    courses: [],
+    questions: [],
+    tasks: [],
+    sessions: [],
+    feedback: [],
+    recordings: null,
+    cloudSync: null,
+    sync: {
+      notionReadAt: null,
+      notionComplete: true,
+      notionTotal: 0,
+      localAlignedAt: null,
+      recordingsCheckedAt: null,
+      liveConfigured: false,
+      differences: 0,
+    },
+  };
+}
+async function issueSession(
+  env: AccountEnv,
+  identity: { id: string | null; role: Identity["role"] },
+  request: Request,
+  helpers: Helpers,
+  create: D1PreparedStatement[] = [],
+) {
+  const token = "v2." + randomToken(),
+    now = Date.now(),
+    old = cookie(request, cookiePolicy(env, request).session);
+  // Reauthentication rotates/revokes the previous browser session atomically.
+  const operations = [
+    ...create,
+    env.DB.prepare(
+      "DELETE FROM auth_sessions WHERE expires_at<=? OR last_seen_at<=?",
+    ).bind(now, now - IDLE),
+  ];
+  if (old.startsWith("v2."))
+    operations.push(
+      env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash=?").bind(
+        await tokenHash(old),
+      ),
+    );
+  else if (
+    old &&
+    env.SESSION_SECRET &&
+    (await helpers.legacyRole(request, env.SESSION_SECRET))
+  )
+    operations.push(
+      env.DB.prepare(
+        "INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING",
+      ).bind(await tokenHash(old), Number(old.split(".")[1]) * 1000),
+    );
+  operations.push(
+    env.DB.prepare(
+      "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)",
+    ).bind(
+      await tokenHash(token),
+      identity.id,
+      identity.role,
+      now,
+      now,
+      now + TTL,
+    ),
+  );
+  await env.DB.batch(operations);
+  return token;
+}
+async function identify(
+  env: AccountEnv,
+  request: Request,
+  helpers: Helpers,
+): Promise<Identity | null> {
+  const token = cookie(request, cookiePolicy(env, request).session);
+  if (!token) return null;
+  if (/^v2\.[a-f0-9]{64}$/.test(token)) {
+    const row = await env.DB.prepare(
+      "SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?",
+    )
+      .bind(await tokenHash(token))
+      .first<{
+        user_id: string | null;
+        role: Identity["role"];
+        username: string | null;
+        user_role: string | null;
+        created_at: number;
+        last_seen_at: number;
+        expires_at: number;
+      }>();
+    const now = Date.now();
+    if (
+      !row ||
+      row.expires_at <= now ||
+      row.last_seen_at <= now - IDLE ||
+      row.created_at > now ||
+      row.expires_at > row.created_at + TTL
+    )
+      return null;
+    if (
+      !["admin", "preview", "user"].includes(row.role) ||
+      (row.role === "user"
+        ? !row.user_id || !row.username || row.user_role !== "user"
+        : row.user_id !== null)
+    )
+      return null;
+    if (row.last_seen_at < now - 60000)
+      await env.DB.prepare(
+        "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
+      )
+        .bind(now, await tokenHash(token), now)
+        .run();
+    return {
+      id: row.user_id || "legacy:" + row.role,
+      username: row.username || row.role,
+      role: row.role,
+      token,
+      legacy: false,
+    };
   }
-  if(path.startsWith('/auth/'))return {response:accountJson({error:'未找到此功能'},404)};
-  if(identity.role!=='user'&&!['GET','HEAD'].includes(request.method))await mutationOrigin(request);
-  return {identity};
- }catch(error){
-  const message=error instanceof AuthError?error.message:'账号服务暂时不可用，请稍后重试',status=error instanceof AuthError?error.status:503;
-  if(['/auth/login','/auth/register'].includes(path)&&request.headers.get('Accept')?.includes('text/html')){
-   return {response:new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请重试 · UNNC 学习工作台</title><style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:32px;background:white;border:1px solid #dce6df;border-radius:20px}h1{font-size:24px}p{line-height:1.7}a{display:block;padding:14px;background:#203b35;color:white;border-radius:8px;text-decoration:none;text-align:center}</style></head><body><main><h1>暂时无法${path.endsWith('register')?'注册':'登录'}</h1><p role="alert">${escape(message)}</p><p>重新打开页面后再试。你的密码没有保留在页面里。</p><a href="${path}">重新打开${path.endsWith('register')?'注册':'登录'}页面</a></main></body></html>`,{status,headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"}})};
+  if (!env.SESSION_SECRET) return null;
+  const role = await helpers.legacyRole(request, env.SESSION_SECRET);
+  if (!role) return null;
+  if (
+    await env.DB.prepare(
+      "SELECT token_hash FROM auth_revoked_legacy WHERE token_hash=?",
+    )
+      .bind(await tokenHash(token))
+      .first()
+  )
+    return null;
+  return { id: "legacy:" + role, username: role, role, token, legacy: true };
+}
+export async function accountAuth(
+  request: Request,
+  env: AccountEnv,
+  helpers: Helpers,
+): Promise<{ response?: Response; identity?: Identity }> {
+  const url = new URL(request.url),
+    path = url.pathname;
+  // Browser icon discovery must never mint another login nonce in the
+  // background, replacing the cookie associated with the visible form.
+  if (
+    ["GET", "HEAD"].includes(request.method) &&
+    [
+      "/favicon.ico",
+      "/apple-touch-icon.png",
+      "/apple-touch-icon-precomposed.png",
+    ].includes(path)
+  )
+    return {
+      response: new Response(null, {
+        status: 204,
+        headers: { "Cache-Control": "no-store" },
+      }),
+    };
+  try {
+    if (["/auth/login", "/auth/register"].includes(path)) {
+      if (request.method === "GET")
+        return {
+          response: await authPage(
+            env,
+            request,
+            path.endsWith("register"),
+            helpers.destination(url.searchParams.get("returnTo"), url.origin),
+          ),
+        };
+      if (request.method !== "POST")
+        return { response: accountJson({ error: "请求方法不允许" }, 405) };
+      await mutationOrigin(request);
+      const form = await formBody(request);
+      await consumeForm(env, request, form);
+      const username = (form.get("username") || "").trim().toLowerCase(),
+        password = form.get("password") || "",
+        register = path.endsWith("register");
+      await reserve(
+        env,
+        request,
+        register ? "register" : "login",
+        username.slice(0, 64),
+      );
+      if (
+        username.length > 32 ||
+        password.length > 256 ||
+        encoder.encode(password).length > 512
+      )
+        throw new AuthError("输入过长");
+      let identity: { id: string | null; role: Identity["role"] };
+      const create: D1PreparedStatement[] = [];
+      if (register) {
+        if (!/^[a-f0-9]{64}$/.test(env.REGISTRATION_PASSWORD_HASH || ""))
+          throw new AuthError("内测注册暂未开放，请稍后再试", 503);
+        const registrationPassword = form.get("registrationPassword") || "";
+        if (
+          !registrationPassword ||
+          registrationPassword.length > 128 ||
+          !equalToken(
+            await tokenHash(registrationPassword),
+            env.REGISTRATION_PASSWORD_HASH!,
+          )
+        )
+          throw new AuthError("内测注册密码不正确", 403);
+        if (
+          !/^[a-z0-9_]{3,32}$/.test(username) ||
+          ["admin", "preview", "personal", "root", "system"].includes(username)
+        )
+          throw new AuthError("用户名格式无效或已保留");
+        if (
+          [...password].length < 8 ||
+          [...password].length > 128 ||
+          password !== form.get("confirmPassword")
+        )
+          throw new AuthError("密码须为 8–128 个字符，且两次输入一致");
+        const hash = await hashPassword(password),
+          id = crypto.randomUUID();
+        create.push(
+          env.DB.prepare(
+            "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)",
+          ).bind(id, username, hash, Date.now()),
+          env.DB.prepare(
+            "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
+          ).bind(id, JSON.stringify(emptyAccountData())),
+        );
+        identity = { id, role: "user" };
+      } else if (username === "admin" || username === "preview") {
+        const expected =
+          username === "admin"
+            ? env.LOGIN_PASSWORD_HASH
+            : env.PREVIEW_PASSWORD_HASH;
+        const actual = await tokenHash(password);
+        if (!expected || !equalToken(actual, expected))
+          throw new AuthError("用户名或密码不正确", 401);
+        identity = { id: null, role: username };
+      } else {
+        const user = await env.DB.prepare(
+          "SELECT id,password_hash FROM auth_users WHERE username=? AND role='user'",
+        )
+          .bind(username)
+          .first<{ id: string; password_hash: string }>();
+        // Unknown identities still pay the same KDF cost; no cheap timing oracle.
+        const fallback =
+          "$scrypt$32768$8$3$" + "0".repeat(32) + "$" + "0".repeat(64);
+        const valid = await verifyPassword(
+          password,
+          user?.password_hash || fallback,
+        );
+        if (!user || !valid) throw new AuthError("用户名或密码不正确", 401);
+        identity = { id: user.id, role: "user" };
+      }
+      try {
+        const token = await issueSession(
+          env,
+          identity,
+          request,
+          helpers,
+          create,
+        );
+        return {
+          response: redirect(
+            env,
+            request,
+            helpers.destination(form.get("returnTo"), url.origin),
+            token,
+          ),
+        };
+      } catch (error) {
+        if (
+          register &&
+          /UNIQUE constraint failed.*auth_users.username/i.test(String(error))
+        )
+          throw new AuthError("该用户名已被使用", 409);
+        throw error;
+      }
+    }
+    const identity = await identify(env, request, helpers);
+    if (!identity)
+      return {
+        response:
+          path.startsWith("/api/") || path === "/auth/me"
+            ? accountJson({ error: "请先登录工作台" }, 401)
+            : new Response(null, {
+                status: 303,
+                headers: {
+                  Location:
+                    "/auth/login?returnTo=" +
+                    encodeURIComponent(
+                      helpers.destination(path + url.search, url.origin),
+                    ),
+                  "Cache-Control": "no-store",
+                },
+              }),
+      };
+    if (path === "/auth/me")
+      return {
+        response:
+          request.method === "GET"
+            ? accountJson({
+                account: {
+                  id: identity.id,
+                  username: identity.username,
+                  role: identity.role,
+                },
+                csrfToken: await csrfToken(identity),
+                accountPreview: identity.role === "user",
+              })
+            : accountJson({ error: "请求方法不允许" }, 405),
+      };
+    if (path === "/auth/logout") {
+      if (request.method !== "POST")
+        return {
+          response: accountJson({ error: "请使用工作台退出按钮" }, 405),
+        };
+      await mutationOrigin(request);
+      if (
+        !equalToken(
+          request.headers.get("X-Workbench-CSRF") || "",
+          await csrfToken(identity),
+        )
+      )
+        throw new AuthError("页面已过期，请重新操作", 403);
+      if (identity.legacy) {
+        const expiry = Number(identity.token.split(".")[1]) * 1000;
+        await env.DB.prepare(
+          "INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING",
+        )
+          .bind(await tokenHash(identity.token), expiry)
+          .run();
+      } else
+        await env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash=?")
+          .bind(await tokenHash(identity.token))
+          .run();
+      const response = redirect(env, request, "/auth/login", "");
+      response.headers.set("Set-Cookie", sessionCookie(env, request, "", 0));
+      response.headers.append("Set-Cookie", formCookie(env, request, "", 0));
+      response.headers.set("Clear-Site-Data", '"cache", "storage"');
+      return { response };
+    }
+    if (path.startsWith("/auth/"))
+      return { response: accountJson({ error: "未找到此功能" }, 404) };
+    if (identity.role !== "user" && !["GET", "HEAD"].includes(request.method))
+      await mutationOrigin(request);
+    return { identity };
+  } catch (error) {
+    const message =
+        error instanceof AuthError
+          ? error.message
+          : "账号服务暂时不可用，请稍后重试",
+      status = error instanceof AuthError ? error.status : 503;
+    if (
+      ["/auth/login", "/auth/register"].includes(path) &&
+      request.headers.get("Accept")?.includes("text/html")
+    ) {
+      return {
+        response: new Response(
+          `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请重试 · UNNC 学习工作台</title><style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:32px;background:white;border:1px solid #dce6df;border-radius:20px}h1{font-size:24px}p{line-height:1.7}a{display:block;padding:14px;background:#203b35;color:white;border-radius:8px;text-decoration:none;text-align:center}</style></head><body><main><h1>暂时无法${path.endsWith("register") ? "注册" : "登录"}</h1><p role="alert">${escape(message)}</p><p>重新打开页面后再试。你的密码没有保留在页面里。</p><a href="${path}">重新打开${path.endsWith("register") ? "注册" : "登录"}页面</a></main></body></html>`,
+          {
+            status,
+            headers: {
+              "Content-Type": "text/html;charset=utf-8",
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy":
+                "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+            },
+          },
+        ),
+      };
+    }
+    return { response: accountJson({ error: message }, status) };
   }
-  return {response:accountJson({error:message},status)};
- }
 }
 
-const SHELL=new Set(['/','/today','/tasks','/courses','/materials','/practice/mastery','/practice/drill','/history','/sync']);
-export function safeShell(path:string){return SHELL.has(path)||/^\/history\/course\/[A-Z0-9]{1,16}$/.test(path)||/^\/tasks\/[A-Za-z0-9_-]{1,120}$/.test(path)||/^\/_next\/static\/[a-zA-Z0-9_./-]+\.(js|css|woff2?|ttf)$/.test(path)||['/favicon.svg','/pdf.worker.min.mjs','/pdfjs-LICENSE.txt'].includes(path);}
-export async function userRequest(request:Request,env:AccountEnv,identity:Identity):Promise<Response|null>{
- const url=new URL(request.url),path=url.pathname;
- // No unknown API, raw asset, alternate role or body ever reaches legacy helpers.
- if(!['GET','HEAD'].includes(request.method))return accountJson({error:'此账号预览暂未开放写入、批改或同步'},403);
- if(path==='/api/local/tasks/detail'&&request.method==='GET'){
-  try{
-   const row=await env.DB.prepare('SELECT payload FROM user_workbench_snapshots WHERE user_id=?').bind(identity.id).first<{payload:string}>();if(!row)throw new Error('missing');
-   const own=JSON.parse(row.payload) as Data;if(!Array.isArray(own.tasks))throw new Error('invalid');
-   const task=findOwnTask(own.tasks,url.searchParams.get('id')||'');if(!task)return accountJson({error:'任务不存在或不属于此账号'},404);
-   return accountJson(await readOwnTaskDetail(env.DB,identity.id,task,own.readAt));
-  }catch(error){return error instanceof TaskDetailInputError?accountJson({error:error.message},400):accountJson({error:'此账号任务详情暂时不可用，请稍后重试'},503);}
- }
- if(request.method==='GET'&&['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question','/api/local/history/capabilities'].includes(path)){
-  const db={all:async(sql:string,values:unknown[])=>{const result=await env.DB.prepare(sql).bind(...values).all();if(result.success!==true||!Array.isArray(result.results))throw new Error('read unavailable');return result.results;},first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};
-  try{
-   if(path.endsWith('/capabilities'))return accountJson(await inspectArchiveSchema(db));
-   const result=await historyApi(db,url,true,null,{owner:identity.id});return accountJson(result,'notFound' in result?404:200);
-  }catch(error){return error instanceof HistoryInputError?accountJson({error:error.message},400):accountJson({error:'此账号练习历史暂时不可用，请稍后重试'},503);}
- }
- if(path==='/api/local/data'&&request.method==='GET'){
-  try{
-   const row=await env.DB.prepare('SELECT payload FROM user_workbench_snapshots WHERE user_id=?').bind(identity.id).first<{payload:string}>();
-   if(!row)throw new Error('missing');const own=JSON.parse(row.payload) as Data;
-   if(!Array.isArray(own.courses)||!Array.isArray(own.questions)||!Array.isArray(own.tasks))throw new Error('invalid');
-   const files=await env.DB.prepare('SELECT path FROM user_files WHERE user_id=?').bind(identity.id).all<{path:string}>();if(files.success!==true||!Array.isArray(files.results))throw new Error('files unavailable');
-   const allowed=new Set(files.results.map(f=>f.path)),now=new Date(),today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
-   // Select fields explicitly; never overlay admin state, global caches or sync metadata.
-   const data={...emptyAccountData(),courses:own.courses.map(c=>({...c,notion:null,files:c.files.filter(f=>allowed.has(f.path))})),questions:own.questions,tasks:own.tasks,today,end:new Date(Date.parse(today+'T12:00:00+08:00')+6*86400000).toISOString().slice(0,10),readAt:now.toISOString(),userRole:'user',account:{id:identity.id,username:identity.username},accountPreview:true,previewDisabled:['tasks-write','practice','sync']};
-   return accountJson(data);
-  }catch{return accountJson({error:'此账号资料暂时不可用，请稍后重试'},503);}
- }
- if(path==='/api/local/file'){
-  const file=url.searchParams.get('path')||'';
-  if(!file||file.length>1024||/[\\\x00-\x1f]/.test(file)||file.split('/').some(s=>s==='..'||s==='.'||!s))return accountJson({error:'资料不存在'},404);
-  try{
-   const row=await env.DB.prepare('SELECT content_base64,content_type FROM user_files WHERE user_id=? AND path=?').bind(identity.id,file).first<{content_base64:string;content_type:string}>();
-   if(!row)return accountJson({error:'资料不存在'},404);
-   if(!['text/plain;charset=utf-8','text/markdown;charset=utf-8','application/pdf','image/png','image/jpeg'].includes(row.content_type)||row.content_base64.length>14000000)throw new Error('invalid');
-   const bytes=Uint8Array.from(atob(row.content_base64),c=>c.charCodeAt(0));let body=bytes,status=200;
-   const headers=new Headers({'Content-Type':row.content_type,'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Content-Security-Policy':"sandbox; default-src 'none'"});
-   const range=request.headers.get('Range');if(range){const match=/^bytes=(\d*)-(\d*)$/.exec(range);let start=0,end=bytes.length-1;if(!match||(!match[1]&&!match[2]))return new Response(null,{status:416,headers:{'Content-Range':`bytes */${bytes.length}`,'Cache-Control':'no-store'}});if(match[1]){start=Number(match[1]);if(match[2])end=Math.min(Number(match[2]),end);}else start=Math.max(0,bytes.length-Number(match[2]));if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start> end||start>=bytes.length)return new Response(null,{status:416,headers:{'Content-Range':`bytes */${bytes.length}`,'Cache-Control':'no-store'}});body=bytes.slice(start,end+1);status=206;headers.set('Content-Range',`bytes ${start}-${end}/${bytes.length}`);}
-   headers.set('Content-Length',String(body.length));return new Response(request.method==='HEAD'?null:body,{status,headers});
-  }catch{return accountJson({error:'此账号资料暂时不可用，请稍后重试'},503);}
- }
- if(path.startsWith('/api/')||!safeShell(path))return accountJson({error:'此账号预览暂未开放这项功能'},403);
- return null;
+const SHELL = new Set([
+  "/",
+  "/today",
+  "/tasks",
+  "/courses",
+  "/materials",
+  "/practice/mastery",
+  "/practice/drill",
+  "/history",
+  "/sync",
+]);
+export function safeShell(path: string) {
+  return (
+    SHELL.has(path) ||
+    /^\/history\/course\/[A-Z0-9]{1,16}$/.test(path) ||
+    /^\/tasks\/[A-Za-z0-9_-]{1,120}$/.test(path) ||
+    /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(js|css|woff2?|ttf)$/.test(path) ||
+    ["/favicon.svg", "/pdf.worker.min.mjs", "/pdfjs-LICENSE.txt"].includes(path)
+  );
+}
+export async function userRequest(
+  request: Request,
+  env: AccountEnv,
+  identity: Identity,
+): Promise<Response | null> {
+  const url = new URL(request.url),
+    path = url.pathname;
+  // No unknown API, raw asset, alternate role or body ever reaches legacy helpers.
+  if (!["GET", "HEAD"].includes(request.method))
+    return accountJson({ error: "此账号预览暂未开放写入、批改或同步" }, 403);
+  if (path === "/api/local/tasks/detail" && request.method === "GET") {
+    try {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(identity.id)
+        .first<{ payload: string }>();
+      if (!row) throw new Error("missing");
+      const own = JSON.parse(row.payload) as Data;
+      if (!Array.isArray(own.tasks)) throw new Error("invalid");
+      const task = findOwnTask(own.tasks, url.searchParams.get("id") || "");
+      if (!task) return accountJson({ error: "任务不存在或不属于此账号" }, 404);
+      return accountJson(
+        await readOwnTaskDetail(env.DB, identity.id, task, own.readAt),
+      );
+    } catch (error) {
+      return error instanceof TaskDetailInputError
+        ? accountJson({ error: error.message }, 400)
+        : accountJson({ error: "此账号任务详情暂时不可用，请稍后重试" }, 503);
+    }
+  }
+  if (
+    request.method === "GET" &&
+    [
+      "/api/local/history",
+      "/api/local/history/meta",
+      "/api/local/history/session",
+      "/api/local/history/question",
+      "/api/local/history/capabilities",
+    ].includes(path)
+  ) {
+    const db = {
+      all: async (sql: string, values: unknown[]) => {
+        const result = await env.DB.prepare(sql)
+          .bind(...values)
+          .all();
+        if (result.success !== true || !Array.isArray(result.results))
+          throw new Error("read unavailable");
+        return result.results;
+      },
+      first: async (sql: string, values: unknown[]) =>
+        env.DB.prepare(sql)
+          .bind(...values)
+          .first(),
+    };
+    try {
+      if (path.endsWith("/capabilities"))
+        return accountJson(await inspectArchiveSchema(db));
+      const result = await historyApi(db, url, true, null, {
+        owner: identity.id,
+      });
+      return accountJson(result, "notFound" in result ? 404 : 200);
+    } catch (error) {
+      return error instanceof HistoryInputError
+        ? accountJson({ error: error.message }, 400)
+        : accountJson({ error: "此账号练习历史暂时不可用，请稍后重试" }, 503);
+    }
+  }
+  if (path === "/api/local/data" && request.method === "GET") {
+    try {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(identity.id)
+        .first<{ payload: string }>();
+      if (!row) throw new Error("missing");
+      const own = JSON.parse(row.payload) as Data;
+      if (
+        !Array.isArray(own.courses) ||
+        !Array.isArray(own.questions) ||
+        !Array.isArray(own.tasks)
+      )
+        throw new Error("invalid");
+      const files = await env.DB.prepare(
+        "SELECT path FROM user_files WHERE user_id=?",
+      )
+        .bind(identity.id)
+        .all<{ path: string }>();
+      if (files.success !== true || !Array.isArray(files.results))
+        throw new Error("files unavailable");
+      const allowed = new Set(files.results.map((f) => f.path)),
+        now = new Date(),
+        today = new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "Asia/Shanghai",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(now);
+      // Select fields explicitly; never overlay admin state, global caches or sync metadata.
+      const data = {
+        ...emptyAccountData(),
+        courses: own.courses.map((c) => ({
+          ...c,
+          notion: null,
+          files: c.files.filter((f) => allowed.has(f.path)),
+        })),
+        questions: own.questions,
+        tasks: own.tasks,
+        today,
+        end: new Date(Date.parse(today + "T12:00:00+08:00") + 6 * 86400000)
+          .toISOString()
+          .slice(0, 10),
+        readAt: now.toISOString(),
+        userRole: "user",
+        account: { id: identity.id, username: identity.username },
+        accountPreview: true,
+        previewDisabled: ["tasks-write", "practice", "sync"],
+      };
+      return accountJson(data);
+    } catch {
+      return accountJson({ error: "此账号资料暂时不可用，请稍后重试" }, 503);
+    }
+  }
+  if (path === "/api/local/file") {
+    const file = url.searchParams.get("path") || "";
+    if (
+      !file ||
+      file.length > 1024 ||
+      /[\\\x00-\x1f]/.test(file) ||
+      file.split("/").some((s) => s === ".." || s === "." || !s)
+    )
+      return accountJson({ error: "资料不存在" }, 404);
+    try {
+      const row = await env.DB.prepare(
+        "SELECT content_base64,content_type FROM user_files WHERE user_id=? AND path=?",
+      )
+        .bind(identity.id, file)
+        .first<{ content_base64: string; content_type: string }>();
+      if (!row) return accountJson({ error: "资料不存在" }, 404);
+      if (
+        ![
+          "text/plain;charset=utf-8",
+          "text/markdown;charset=utf-8",
+          "application/pdf",
+          "image/png",
+          "image/jpeg",
+        ].includes(row.content_type) ||
+        row.content_base64.length > 14000000
+      )
+        throw new Error("invalid");
+      const bytes = Uint8Array.from(atob(row.content_base64), (c) =>
+        c.charCodeAt(0),
+      );
+      let body = bytes,
+        status = 200;
+      const headers = new Headers({
+        "Content-Type": row.content_type,
+        "Cache-Control": "private, no-store",
+        Vary: "Cookie",
+        "X-Content-Type-Options": "nosniff",
+        "Accept-Ranges": "bytes",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+      });
+      const range = request.headers.get("Range");
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+        let start = 0,
+          end = bytes.length - 1;
+        if (!match || (!match[1] && !match[2]))
+          return new Response(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${bytes.length}`,
+              "Cache-Control": "no-store",
+            },
+          });
+        if (match[1]) {
+          start = Number(match[1]);
+          if (match[2]) end = Math.min(Number(match[2]), end);
+        } else start = Math.max(0, bytes.length - Number(match[2]));
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start > end ||
+          start >= bytes.length
+        )
+          return new Response(null, {
+            status: 416,
+            headers: {
+              "Content-Range": `bytes */${bytes.length}`,
+              "Cache-Control": "no-store",
+            },
+          });
+        body = bytes.slice(start, end + 1);
+        status = 206;
+        headers.set("Content-Range", `bytes ${start}-${end}/${bytes.length}`);
+      }
+      headers.set("Content-Length", String(body.length));
+      return new Response(request.method === "HEAD" ? null : body, {
+        status,
+        headers,
+      });
+    } catch {
+      return accountJson({ error: "此账号资料暂时不可用，请稍后重试" }, 503);
+    }
+  }
+  if (path.startsWith("/api/") || !safeShell(path))
+    return accountJson({ error: "此账号预览暂未开放这项功能" }, 403);
+  return null;
 }

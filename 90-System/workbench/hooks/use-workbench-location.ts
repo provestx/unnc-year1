@@ -1,58 +1,203 @@
 "use client";
-import {useCallback,useEffect,useRef,useState} from 'react';
-import {locationDefaults,locationSearch,locationHref,readLocation,restoreLocation} from '@/lib/workbench-state.mjs';
-export type WorkbenchLocation=typeof locationDefaults;
-type HistorySource={location:WorkbenchLocation;scrollY:number;index:number};
-type TaskSource=HistorySource&{focusId:string};
-export function useWorkbenchLocation(protectedInput:()=>boolean){
- const [location,setLocation]=useState<WorkbenchLocation>(locationDefaults);
- const current=useRef(locationDefaults),index=useRef(0),undoing=useRef(false),guard=useRef(protectedInput);
- useEffect(()=>{guard.current=protectedInput;},[protectedInput]);
- useEffect(()=>{
-  const initial=restoreLocation(window.location.search,window.location.pathname,window.history.state?.workbenchLocation);current.current=initial;
-  // Hydrate the browser URL after SSR; this is an external browser state source.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  setLocation(initial);
-  index.current=Number(window.history.state?.workbenchIndex)||0;
-  window.history.replaceState({...window.history.state,workbenchIndex:index.current,workbenchLocation:initial},'',locationHref(initial));
-  function pop(event:PopStateEvent){
-   if(undoing.current){undoing.current=false;return;}
-   const nextIndex=Number(event.state?.workbenchIndex)||0;
-   if(guard.current()&&!window.confirm('当前有未保存的内容或正在处理的操作。继续离开吗？')){
-    const delta=index.current-nextIndex;
-    if(delta){undoing.current=true;window.history.go(delta);}else window.history.replaceState({...event.state,workbenchIndex:index.current,workbenchLocation:current.current},'',locationHref(current.current));
-    return;
-   }
-   index.current=nextIndex;current.current=restoreLocation(window.location.search,window.location.pathname,event.state?.workbenchLocation);setLocation(current.current);
-  }
-  function unload(event:BeforeUnloadEvent){if(guard.current()){event.preventDefault();event.returnValue='';}}
-  window.addEventListener('popstate',pop);window.addEventListener('beforeunload',unload);
-  return ()=>{window.removeEventListener('popstate',pop);window.removeEventListener('beforeunload',unload);};
- },[]);
- const navigate=useCallback((patch:Partial<WorkbenchLocation>,replace=false,check=true)=>{
-  const next=readLocation(locationSearch({...current.current,...patch}));
-  if(locationSearch(next)===locationSearch(current.current))return true;
-  if(check&&guard.current()&&!window.confirm('当前有未保存的内容或正在处理的操作。继续离开吗？'))return false;
-  const previous=current.current,scrollY=window.scrollY;
-  const historySource:HistorySource|undefined=next.view==='history'&&next.hroute?(previous.view==='history'&&!previous.hroute?{location:previous,scrollY,index:index.current}:previous.view==='history'&&previous.hroute?window.history.state?.workbenchHistorySource:undefined):undefined;
-  const taskSource:TaskSource|undefined=next.view==='tasks'&&next.troute?(previous.view==='tasks'&&previous.troute?window.history.state?.workbenchTaskSource:['today','tasks','courses'].includes(previous.view)?{location:previous,scrollY,index:index.current,focusId:next.troute}:undefined):undefined;
-  window.history.replaceState({...window.history.state,workbenchScrollY:scrollY,...(taskSource&&!(previous.view==='tasks'&&previous.troute)?{workbenchTaskFocusId:taskSource.focusId}:{})},'',locationHref(previous));
-  if(!replace)index.current++;
-  const routeChanged=next.view!==previous.view||next.hroute!==previous.hroute||next.troute!==previous.troute;
-  window.history[replace?'replaceState':'pushState']({...window.history.state,workbenchIndex:index.current,workbenchLocation:next,workbenchHistorySource:historySource,workbenchTaskSource:taskSource,workbenchTaskFocusId:undefined,workbenchScrollY:routeChanged?0:scrollY},'',locationHref(next));
-  current.current=next;setLocation(next);return true;
- },[]);
- const backToHistory=useCallback(()=>{
-  const source=window.history.state?.workbenchHistorySource as HistorySource|undefined;
-  window.history.replaceState({...window.history.state,workbenchScrollY:window.scrollY},'');
-  if(source?.location?.view==='history'&&!source.location.hroute&&Number.isSafeInteger(source.index)&&source.index>=0&&source.index<index.current){window.history.go(source.index-index.current);return true;}
-  return navigate({...locationDefaults,view:'history'});
- },[navigate]);
- const backToTaskSource=useCallback(()=>{
-  const source=window.history.state?.workbenchTaskSource as TaskSource|undefined;
-  window.history.replaceState({...window.history.state,workbenchScrollY:window.scrollY},'');
-  if(source?.location&&!source.location.troute&&['today','tasks','courses'].includes(source.location.view)&&Number.isSafeInteger(source.index)&&source.index>=0&&source.index<index.current){window.history.go(source.index-index.current);return true;}
-  return navigate({...locationDefaults,view:'tasks'});
- },[navigate]);
- return {location,navigate,backToHistory,backToTaskSource};
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  locationDefaults,
+  locationSearch,
+  locationHref,
+  readLocation,
+  restoreLocation,
+} from "@/lib/workbench-state.mjs";
+export type WorkbenchLocation = typeof locationDefaults;
+type HistorySource = {
+  location: WorkbenchLocation;
+  scrollY: number;
+  index: number;
+};
+type TaskSource = HistorySource & { focusId: string };
+export function useWorkbenchLocation(protectedInput: () => boolean) {
+  const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
+  const current = useRef(locationDefaults),
+    index = useRef(0),
+    undoing = useRef(false),
+    guard = useRef(protectedInput);
+  useEffect(() => {
+    guard.current = protectedInput;
+  }, [protectedInput]);
+  useEffect(() => {
+    const initial = restoreLocation(
+      window.location.search,
+      window.location.pathname,
+      window.history.state?.workbenchLocation,
+    );
+    current.current = initial;
+    // Hydrate the browser URL after SSR; this is an external browser state source.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLocation(initial);
+    index.current = Number(window.history.state?.workbenchIndex) || 0;
+    window.history.replaceState(
+      {
+        ...window.history.state,
+        workbenchIndex: index.current,
+        workbenchLocation: initial,
+      },
+      "",
+      locationHref(initial),
+    );
+    function pop(event: PopStateEvent) {
+      if (undoing.current) {
+        undoing.current = false;
+        return;
+      }
+      const nextIndex = Number(event.state?.workbenchIndex) || 0;
+      if (
+        guard.current() &&
+        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
+      ) {
+        const delta = index.current - nextIndex;
+        if (delta) {
+          undoing.current = true;
+          window.history.go(delta);
+        } else
+          window.history.replaceState(
+            {
+              ...event.state,
+              workbenchIndex: index.current,
+              workbenchLocation: current.current,
+            },
+            "",
+            locationHref(current.current),
+          );
+        return;
+      }
+      index.current = nextIndex;
+      current.current = restoreLocation(
+        window.location.search,
+        window.location.pathname,
+        event.state?.workbenchLocation,
+      );
+      setLocation(current.current);
+    }
+    function unload(event: BeforeUnloadEvent) {
+      if (guard.current()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    window.addEventListener("popstate", pop);
+    window.addEventListener("beforeunload", unload);
+    return () => {
+      window.removeEventListener("popstate", pop);
+      window.removeEventListener("beforeunload", unload);
+    };
+  }, []);
+  const navigate = useCallback(
+    (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
+      const next = readLocation(
+        locationSearch({ ...current.current, ...patch }),
+      );
+      if (locationSearch(next) === locationSearch(current.current)) return true;
+      if (
+        check &&
+        guard.current() &&
+        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
+      )
+        return false;
+      const previous = current.current,
+        scrollY = window.scrollY;
+      const historySource: HistorySource | undefined =
+        next.view === "history" && next.hroute
+          ? previous.view === "history" && !previous.hroute
+            ? { location: previous, scrollY, index: index.current }
+            : previous.view === "history" && previous.hroute
+              ? window.history.state?.workbenchHistorySource
+              : undefined
+          : undefined;
+      const taskSource: TaskSource | undefined =
+        next.view === "tasks" && next.troute
+          ? previous.view === "tasks" && previous.troute
+            ? window.history.state?.workbenchTaskSource
+            : ["today", "tasks", "courses"].includes(previous.view)
+              ? {
+                  location: previous,
+                  scrollY,
+                  index: index.current,
+                  focusId: next.troute,
+                }
+              : undefined
+          : undefined;
+      window.history.replaceState(
+        {
+          ...window.history.state,
+          workbenchScrollY: scrollY,
+          ...(taskSource && !(previous.view === "tasks" && previous.troute)
+            ? { workbenchTaskFocusId: taskSource.focusId }
+            : {}),
+        },
+        "",
+        locationHref(previous),
+      );
+      if (!replace) index.current++;
+      const routeChanged =
+        next.view !== previous.view ||
+        next.hroute !== previous.hroute ||
+        next.troute !== previous.troute;
+      window.history[replace ? "replaceState" : "pushState"](
+        {
+          ...window.history.state,
+          workbenchIndex: index.current,
+          workbenchLocation: next,
+          workbenchHistorySource: historySource,
+          workbenchTaskSource: taskSource,
+          workbenchTaskFocusId: undefined,
+          workbenchScrollY: routeChanged ? 0 : scrollY,
+        },
+        "",
+        locationHref(next),
+      );
+      current.current = next;
+      setLocation(next);
+      return true;
+    },
+    [],
+  );
+  const backToHistory = useCallback(() => {
+    const source = window.history.state?.workbenchHistorySource as
+      HistorySource | undefined;
+    window.history.replaceState(
+      { ...window.history.state, workbenchScrollY: window.scrollY },
+      "",
+    );
+    if (
+      source?.location?.view === "history" &&
+      !source.location.hroute &&
+      Number.isSafeInteger(source.index) &&
+      source.index >= 0 &&
+      source.index < index.current
+    ) {
+      window.history.go(source.index - index.current);
+      return true;
+    }
+    return navigate({ ...locationDefaults, view: "history" });
+  }, [navigate]);
+  const backToTaskSource = useCallback(() => {
+    const source = window.history.state?.workbenchTaskSource as
+      TaskSource | undefined;
+    window.history.replaceState(
+      { ...window.history.state, workbenchScrollY: window.scrollY },
+      "",
+    );
+    if (
+      source?.location &&
+      !source.location.troute &&
+      ["today", "tasks", "courses"].includes(source.location.view) &&
+      Number.isSafeInteger(source.index) &&
+      source.index >= 0 &&
+      source.index < index.current
+    ) {
+      window.history.go(source.index - index.current);
+      return true;
+    }
+    return navigate({ ...locationDefaults, view: "tasks" });
+  }, [navigate]);
+  return { location, navigate, backToHistory, backToTaskSource };
 }
