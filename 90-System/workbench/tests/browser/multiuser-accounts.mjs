@@ -238,8 +238,10 @@ async function register(
   username,
   password,
   registrationPassword = credentials.registrationPassword,
+  studentEmail = username + "@example.test",
 ) {
   await page.getByLabel("用户名").fill(username);
+  await page.getByLabel("学生邮箱", { exact: true }).fill(studentEmail);
   await fillPassword(page, "密码", password);
   await fillPassword(page, "确认密码", password);
   await fillPassword(page, "内测注册密码", registrationPassword);
@@ -692,23 +694,109 @@ try {
   );
   const fresh = await context(1280, 900),
     f = fresh.page,
-    username = "9_fresh_browser_" + crypto.randomBytes(4).toString("hex"),
-    password = crypto.randomBytes(6).toString("base64url");
+    username = "9_fresh_" + crypto.randomBytes(2).toString("hex"),
+    password = " !a@" + crypto.randomBytes(4).toString("hex") + " ";
   secrets.push(password);
   await check(
-    "注册表单按Unicode字符数验证8–128边界，不强制密码字符组合",
+    "375px 注册表单邮箱必填且顺序清晰，用户名5–15位、半角密码8–128边界及登录旧规则保持一致",
     async () => {
       await f.goto(url + "/auth/register");
+      await f.setViewportSize({ width: 375, height: 812 });
+      assert.deepEqual(
+        await f
+          .locator("form input:not([type=hidden])")
+          .evaluateAll((inputs) => inputs.map((input) => input.name)),
+        [
+          "username",
+          "studentEmail",
+          "password",
+          "confirmPassword",
+          "registrationPassword",
+        ],
+      );
+      const userInput = f.getByLabel("用户名", { exact: true }),
+        email = f.getByLabel("学生邮箱", { exact: true });
+      assert.equal(await userInput.getAttribute("minlength"), "5");
+      assert.equal(
+        await userInput.getAttribute("pattern"),
+        "[A-Za-z0-9_]{5,15}",
+      );
+      assert.deepEqual(
+        await f
+          .locator("form input:not([type=hidden])")
+          .evaluateAll((inputs) =>
+            inputs.map((input) => input.getAttribute("maxlength")),
+          ),
+        [null, null, null, null, null],
+        "Registration must validate full input without native maxlength clipping",
+      );
+      assert.equal(
+        await f.locator("#usernameHint").innerText(),
+        "5–15 位字母、数字或下划线；用户名不区分大小写",
+      );
+      assert.equal(
+        await f.locator("#passwordHint").innerText(),
+        "至少 8 个字符",
+      );
+      assert.equal(await email.getAttribute("type"), "email");
+      assert.equal(await email.getAttribute("required"), "");
+      assert.equal(
+        await email.evaluate((input) => input.validity.valueMissing),
+        true,
+      );
+      await email.fill("not-an-email");
+      assert.equal(
+        await email.evaluate((input) => input.validity.typeMismatch),
+        true,
+      );
+      await email.fill("student@example.net");
+      assert.equal(
+        await email.evaluate((input) => input.checkValidity()),
+        true,
+      );
+      for (const [value, valid] of [
+        ["abcd", false],
+        ["abc_5", true],
+        ["a".repeat(15), true],
+        ["a".repeat(16), false],
+        [" abc_5", false],
+        ["abc_5 ", false],
+      ]) {
+        const result = await userInput.evaluate((input, value) => {
+          input.value = value;
+          input.dispatchEvent(
+            new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+          );
+          return {
+            valid: input.checkValidity(),
+            unchanged: input.value === value,
+          };
+        }, value);
+        assert.equal(result.valid, valid);
+        assert.equal(
+          result.unchanged,
+          true,
+          "Username validation must preserve the full raw value",
+        );
+      }
       for (const [value, valid] of [
         ["1".repeat(7), false],
         ["1".repeat(8), true],
-        ["🙂".repeat(7), false],
-        ["🙂".repeat(8), true],
+        [" !@#$%^ ", true],
         ["a".repeat(128), true],
         ["a".repeat(129), false],
-        ["🙂".repeat(128), true],
+        ["中文Password", false],
+        ["Password，", false],
+        ["PasswordＡ", false],
+        ["Password🙂", false],
       ]) {
-        await fillPassword(f, "密码", value);
+        secrets.push(value);
+        await f.locator("#password").evaluate((input, value) => {
+          input.value = value;
+          input.dispatchEvent(
+            new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+          );
+        }, value);
         assert.equal(
           await f
             .locator("#password")
@@ -716,6 +804,288 @@ try {
           valid,
         );
       }
+      await userInput.fill(username);
+      await fillPassword(f, "密码", password);
+      assert.equal(
+        (await f.locator("body").innerText()).includes("可用一句话"),
+        false,
+      );
+      assert.equal(
+        (await f.locator("body").innerText()).includes(
+          "暂不提供添加课程、练习提交或外部同步",
+        ),
+        false,
+      );
+      await shot(f, "register-mobile.png");
+      await f.goto(url + "/auth/login");
+      assert.equal(await f.getByLabel("学生邮箱", { exact: true }).count(), 0);
+      assert.equal(
+        await f.getByLabel("用户名", { exact: true }).getAttribute("maxlength"),
+        "32",
+      );
+      assert.equal(
+        await f.getByLabel("密码", { exact: true }).getAttribute("maxlength"),
+        "256",
+      );
+      await f.getByLabel("用户名", { exact: true }).fill("a".repeat(32));
+      assert.equal(
+        await f
+          .getByLabel("用户名", { exact: true })
+          .evaluate((input) => input.checkValidity()),
+        true,
+      );
+      const oldPassword = "旧密码🙂Pass";
+      secrets.push(oldPassword);
+      await fillPassword(f, "密码", oldPassword);
+      assert.equal(
+        await f
+          .getByLabel("密码", { exact: true })
+          .evaluate((input) => input.checkValidity()),
+        true,
+      );
+      assert.equal(
+        (await f.locator("body").innerText()).includes(
+          "暂不提供添加课程、练习提交或外部同步",
+        ),
+        false,
+      );
+      await f.setViewportSize({ width: 1280, height: 900 });
+    },
+  );
+  await check(
+    "所有注册字段拦截原始非法粘贴与插入，输入法完成后校验，明确反馈并保留完整输入",
+    async () => {
+      await f.goto(url + "/auth/register");
+      const characterMessage =
+          "请使用英文、数字或半角符号，不要输入中文、中文标点或全角字符",
+        values = {
+          username,
+          studentEmail: username + "@example.test",
+          password,
+          confirmPassword: password,
+          registrationPassword: credentials.registrationPassword,
+        },
+        before = isolatedAccountCounts();
+      for (const [name, value] of Object.entries(values))
+        await f.locator("input[name=" + name + "]").fill(value);
+      let submissions = 0;
+      await f.route("**/auth/register", async (route) => {
+        if (route.request().method() === "POST") submissions++;
+        await route.continue();
+      });
+      const feedback = async (
+        input,
+        expectedValue,
+        message = characterMessage,
+      ) => {
+        const result = await input.evaluate(
+          (element, expectedValue) => ({
+            unchanged: element.value === expectedValue,
+            valid: element.checkValidity(),
+            customError: element.validity.customError,
+            message: element.validationMessage,
+          }),
+          expectedValue,
+        );
+        assert.equal(
+          result.unchanged,
+          true,
+          "Validation must not silently change or clip input",
+        );
+        assert.equal(result.valid, false);
+        assert.equal(result.customError, true);
+        assert.equal(result.message, message);
+        assert.equal(await f.getByRole("status").innerText(), message);
+        await f
+          .getByRole("button", { name: "创建账号并进入", exact: true })
+          .click();
+        assert.equal(submissions, 0);
+        assert.equal(await f.locator("form").getAttribute("aria-busy"), null);
+      };
+      for (const [name, validValue] of Object.entries(values)) {
+        const input = f.locator("input[name=" + name + "]");
+        // These cancelable DOM events exercise the raw handlers before native
+        // sanitation. They do not claim a trusted OS clipboard paste.
+        for (const method of ["paste", "beforeinput"])
+          for (const raw of ["ABCDEFGHIJKLMNO中文", "Test\r\nPass!"]) {
+            secrets.push(raw);
+            await input.fill(validValue);
+            const prevented = await input.evaluate(
+              (element, { method, raw }) => {
+                let event;
+                if (method === "paste") {
+                  const clipboardData = new DataTransfer();
+                  clipboardData.setData("text/plain", raw);
+                  event = new ClipboardEvent("paste", {
+                    bubbles: true,
+                    cancelable: true,
+                    clipboardData,
+                  });
+                } else
+                  event = new InputEvent("beforeinput", {
+                    bubbles: true,
+                    cancelable: true,
+                    inputType: "insertText",
+                    data: raw,
+                  });
+                element.dispatchEvent(event);
+                return event.defaultPrevented;
+              },
+              { method, raw },
+            );
+            assert.equal(
+              prevented,
+              true,
+              "Illegal raw paste or insertion must be canceled",
+            );
+            assert.equal(
+              await input.getAttribute("data-rejected-message"),
+              characterMessage,
+            );
+            await input.dispatchEvent("blur");
+            await feedback(input, validValue);
+            await input.fill(validValue);
+            assert.equal(
+              await input.evaluate((element) => element.checkValidity()),
+              true,
+              "A genuine valid edit must clear rejected input feedback",
+            );
+          }
+
+        // Playwright uses Chromium's insertion path for these text fields.
+        // Beforeinput rejection must keep the selected old value and feedback.
+        const rejectedFill = "Test中";
+        secrets.push(rejectedFill);
+        await input.fill(validValue);
+        await input.fill(rejectedFill);
+        await feedback(input, validValue);
+
+        // Direct DOM mutation proves value validation; it is distinct from the
+        // canceled raw paste and insertion cases above.
+        const mutatedValue = "Test，Ａ";
+        secrets.push(mutatedValue);
+        await input.fill(validValue);
+        await input.evaluate((element, value) => {
+          element.value = value;
+          element.dispatchEvent(
+            new InputEvent("input", {
+              bubbles: true,
+              inputType: "insertFromPaste",
+              data: value,
+            }),
+          );
+        }, mutatedValue);
+        await feedback(input, mutatedValue);
+
+        const compositionValue = "Test中文";
+        secrets.push(compositionValue);
+        await input.fill(validValue);
+        const composition = await input.evaluate((element, value) => {
+          element.dispatchEvent(
+            new CompositionEvent("compositionstart", { bubbles: true }),
+          );
+          const before = new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertCompositionText",
+            data: value,
+            isComposing: true,
+          });
+          element.dispatchEvent(before);
+          element.value = value;
+          element.dispatchEvent(
+            new InputEvent("input", {
+              bubbles: true,
+              inputType: "insertCompositionText",
+              data: value,
+              isComposing: true,
+            }),
+          );
+          return {
+            prevented: before.defaultPrevented,
+            customError: element.validity.customError,
+          };
+        }, compositionValue);
+        assert.deepEqual(
+          composition,
+          { prevented: false, customError: false },
+          "Composition input must be allowed and await compositionend before custom feedback",
+        );
+        await input.evaluate(
+          (element, value) =>
+            element.dispatchEvent(
+              new CompositionEvent("compositionend", {
+                bubbles: true,
+                data: value,
+              }),
+            ),
+          compositionValue,
+        );
+        await feedback(input, compositionValue);
+        await input.fill(validValue);
+        assert.equal(
+          await input.evaluate((element) => element.checkValidity()),
+          true,
+        );
+      }
+
+      // A valid raw ASCII paste is not canceled. Chromium Input.insertText
+      // then verifies real insertion keeps the full over-limit string for
+      // explicit validation, without using the system clipboard.
+      const cdp = await fresh.ctx.newCDPSession(f);
+      try {
+        for (const [name, value, message] of [
+          ["username", "a".repeat(16), "用户名须为 5–15 位字母、数字或下划线"],
+          [
+            "studentEmail",
+            "a".repeat(64) +
+              "@" +
+              "b".repeat(63) +
+              "." +
+              "c".repeat(63) +
+              "." +
+              "d".repeat(58) +
+              ".org",
+            "请输入有效的学生邮箱",
+          ],
+          ["password", "a".repeat(129), "密码最多 128 个字符"],
+          ["confirmPassword", "a".repeat(129), "确认密码最多 128 个字符"],
+          [
+            "registrationPassword",
+            "a".repeat(129),
+            "内测注册密码最多 128 个字符",
+          ],
+        ]) {
+          secrets.push(value);
+          const input = f.locator("input[name=" + name + "]");
+          await input.fill(values[name]);
+          const prevented = await input.evaluate((element, value) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData("text/plain", value);
+            const event = new ClipboardEvent("paste", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData,
+            });
+            element.dispatchEvent(event);
+            return event.defaultPrevented;
+          }, value);
+          assert.equal(
+            prevented,
+            false,
+            "Printable ASCII raw paste must not be canceled",
+          );
+          await input.focus();
+          await input.evaluate((element) => element.select());
+          await cdp.send("Input.insertText", { text: value });
+          await feedback(input, value, message);
+          await input.fill(values[name]);
+        }
+      } finally {
+        await cdp.detach();
+      }
+      assert.deepEqual(isolatedAccountCounts(), before);
+      await f.unroute("**/auth/register");
     },
   );
   await check(
@@ -726,7 +1096,7 @@ try {
       assert.equal(await gate.getAttribute("type"), "password");
       assert.equal(await gate.getAttribute("required"), "");
       assert.equal(await gate.inputValue(), "");
-      const gateUser = "beta_gate_" + crypto.randomBytes(4).toString("hex"),
+      const gateUser = "gate_" + crypto.randomBytes(2).toString("hex"),
         wrongGate = "wrong-" + credentials.registrationPassword;
       secrets.push(wrongGate);
       const before = isolatedAccountCounts();
@@ -791,16 +1161,16 @@ try {
     },
   );
   await check(
-    "通过内测口令的注册产生空账号；重复用户名返回友好 HTML，并可重新取得 CSRF 后重试",
+    "通过内测口令的注册产生空账号；大小写重复用户名返回409友好 HTML，并可重新取得 CSRF 后重试",
     async () => {
       await f.goto(url + "/auth/register");
       assert.equal(
         await f.locator("#usernameHint").innerText(),
-        "3–32 位字母、数字或下划线",
+        "5–15 位字母、数字或下划线；用户名不区分大小写",
       );
       assert.equal(
         await f.locator("#passwordHint").innerText(),
-        "至少 8 个字符，可用一句话",
+        "至少 8 个字符",
       );
       await shot(f, "register-desktop.png");
       await register(f, username, password);
@@ -824,7 +1194,7 @@ try {
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/auth/register",
       );
-      await register(f, username, password);
+      await register(f, username.toUpperCase(), password);
       const response = await responsePromise;
       assert.equal(response.status(), 409);
       assert.match(response.headers()["content-type"] || "", /text\/html/);
@@ -851,15 +1221,17 @@ try {
     },
   );
   await check(
-    "错误密码返回友好 HTML，密码不回显，重新打开登录后可成功重试",
+    "错误密码返回友好 HTML，密码首尾空格保留且不回显，重新打开登录后可用大小写用户名成功重试",
     async () => {
       await f.goto(url + "/auth/login");
       assert.equal(
         await f.getByLabel("内测注册密码", { exact: true }).count(),
         0,
       );
-      await f.getByLabel("用户名").fill(username);
-      await fillPassword(f, "密码", "synthetic-wrong-password-only");
+      await f.getByLabel("用户名").fill(username.toUpperCase());
+      const trimmedPassword = password.trim();
+      secrets.push(trimmedPassword);
+      await fillPassword(f, "密码", trimmedPassword);
       const responsePromise = f.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -878,7 +1250,7 @@ try {
       await f
         .getByRole("link", { name: "重新打开登录页面", exact: true })
         .click();
-      await f.getByLabel("用户名").fill(username);
+      await f.getByLabel("用户名").fill(username.toUpperCase());
       await fillPassword(f, "密码", password);
       await f.getByRole("button", { name: "进入工作台", exact: true }).click();
       await f

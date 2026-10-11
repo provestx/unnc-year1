@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
 import { testWorker } from "./fixture.mjs";
 
@@ -62,7 +62,10 @@ const secrets = [],
     ".task-detail-view,.task-rich-body,.course-card,.task-center-card," +
     ".pdf-workspace,.files-panel,.practice-workspace,.answer-input,.task-row",
   onlyCase = process.env.SESSION_REVALIDATION_CASE;
-assert.ok(!onlyCase || onlyCase === "late-task", "Unknown targeted test case");
+assert.ok(
+  !onlyCase || ["late-task", "initial-loading"].includes(onlyCase),
+  "Unknown targeted test case",
+);
 function safe(value) {
   let result = String(value);
   for (const secret of secrets)
@@ -484,7 +487,7 @@ async function heldAuth(page, milliseconds) {
 async function pending(page, { pdf = true } = {}) {
   await page
     .locator("#workbench-session-validation[role=status]")
-    .getByText("正在确认当前账号…", { exact: true })
+    .getByText("正在加载", { exact: true })
     .waitFor();
   assert.equal(
     await page.locator("html[data-workbench-revalidating]").count(),
@@ -584,6 +587,206 @@ try {
       (process.platform === "linux" ? "/usr/bin/chromium" : undefined),
     args: ["--no-sandbox"],
   });
+  await check(
+    "375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏",
+    async () => {
+      for (const first of ["auth", "data"]) {
+        const context = await browser.newContext({
+            viewport: { width: 375, height: 812 },
+            hasTouch: true,
+            isMobile: true,
+          }),
+          page = await context.newPage();
+        page.setDefaultTimeout(20000);
+        page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
+        let auth, releaseData, enteredData, finishedData;
+        const dataGate = new Promise((resolve) => {
+            releaseData = resolve;
+          }),
+          dataArrival = new Promise((resolve) => {
+            enteredData = resolve;
+          }),
+          dataDone = new Promise((resolve) => {
+            finishedData = resolve;
+          });
+        let dataError,
+          dataStarted = false;
+        const dataHandler = async (route) => {
+          dataStarted = true;
+          try {
+            const response = await route.fetch(),
+              body = await response.json();
+            assert.equal(response.status(), 200);
+            assert.equal(body.account?.username, "alice_demo");
+            enteredData();
+            await dataGate;
+            await route.fulfill({ response });
+          } catch (error) {
+            dataError = error;
+            enteredData();
+          } finally {
+            finishedData();
+          }
+        };
+        try {
+          await login(page, "alice_demo");
+          auth = await heldAuth(page);
+          await page.route("**/api/local/data", dataHandler);
+          await page.goto(origin + "/courses?course=MATH");
+          await Promise.all([auth.arrival, dataArrival]);
+          if (dataError) throw dataError;
+          const screen = page.locator("#workbench-session-validation"),
+            quote = screen.locator(".loading-quote-text.visible");
+          await screen.getByText("正在加载", { exact: true }).waitFor();
+          await quote.waitFor();
+          const bounds = await screen.boundingBox();
+          assert.deepEqual(bounds, { x: 0, y: 0, width: 375, height: 812 });
+          await page.evaluate(() => {
+            window.__initialLoadingScreen = document.getElementById(
+              "workbench-session-validation",
+            );
+            window.__initialLoadingQuote =
+              window.__initialLoadingScreen.querySelector(
+                ".loading-quote-text",
+              );
+            window.__initialLoadingQuoteText =
+              window.__initialLoadingQuote.textContent;
+            window.__initialLoadingRemoved = false;
+            window.__initialLoadingObserver = new MutationObserver(() => {
+              if (!window.__initialLoadingScreen.isConnected)
+                window.__initialLoadingRemoved = true;
+            });
+            window.__initialLoadingObserver.observe(document.body, {
+              childList: true,
+              subtree: true,
+            });
+          });
+          const continuous = async () => {
+            assert.deepEqual(
+              await page.evaluate(() => ({
+                sameScreen:
+                  window.__initialLoadingScreen ===
+                  document.getElementById("workbench-session-validation"),
+                sameQuote:
+                  window.__initialLoadingQuote ===
+                  document.querySelector(
+                    "#workbench-session-validation .loading-quote-text",
+                  ),
+                sameQuoteText:
+                  window.__initialLoadingQuoteText ===
+                  window.__initialLoadingQuote.textContent,
+                removed: window.__initialLoadingRemoved,
+                screens: document.querySelectorAll(
+                  "[data-workbench-loading-screen]",
+                ).length,
+                quotes: document.querySelectorAll(".loading-quote-container")
+                  .length,
+              })),
+              {
+                sameScreen: true,
+                sameQuote: true,
+                sameQuoteText: true,
+                removed: false,
+                screens: 1,
+                quotes: 1,
+              },
+              "The loading screen must persist across the identity/data boundary",
+            );
+            for (const privateNode of await page
+              .locator(privateSelectors)
+              .all())
+              assert.equal(await privateNode.isVisible(), false);
+            assert.doesNotMatch(
+              await page.locator("body").ariaSnapshot(),
+              /alice_demo|ALICE_ONLY_SYNTHETIC/,
+            );
+          };
+          await continuous();
+          await page.screenshot({
+            path: path.join(
+              evidence,
+              `initial-loading-${first}-both-pending.png`,
+            ),
+          });
+          if (first === "auth") {
+            auth.release();
+            assert.deepEqual(await auth.finish(), {
+              status: 200,
+              account: "alice_demo",
+            });
+            await page.waitForFunction(
+              () =>
+                !document.documentElement.hasAttribute(
+                  "data-workbench-revalidating",
+                ),
+            );
+          } else {
+            releaseData();
+            await dataDone;
+            if (dataError) throw dataError;
+            await page.waitForFunction(
+              () =>
+                document.querySelector("[data-session-owner]")?.dataset
+                  .sessionOwner,
+            );
+            assert.equal(
+              await page.locator("html[data-workbench-revalidating]").count(),
+              1,
+            );
+          }
+          await continuous();
+          assert.deepEqual(await screen.boundingBox(), bounds);
+          await page.screenshot({
+            path: path.join(
+              evidence,
+              `initial-loading-${first}-one-pending.png`,
+            ),
+          });
+          await page.evaluate(() =>
+            window.__initialLoadingObserver.disconnect(),
+          );
+          if (first === "auth") {
+            releaseData();
+            await dataDone;
+            if (dataError) throw dataError;
+          } else {
+            auth.release();
+            assert.deepEqual(await auth.finish(), {
+              status: 200,
+              account: "alice_demo",
+            });
+          }
+          // The account name is intentionally hidden by the existing 375px
+          // topbar layout; final readiness comes from the visible course view.
+          await page.locator(".account-name").waitFor({ state: "attached" });
+          assert.equal(
+            await page.locator(".account-name").textContent(),
+            "alice_demo",
+          );
+          await page.waitForFunction(
+            () => !document.getElementById("workbench-session-validation"),
+          );
+          assert.equal(await page.locator(".page-heading").isVisible(), true);
+          cases.push({
+            viewport: "375px touch/mobile",
+            firstResponse: first,
+            actualWorkerAccount: "alice_demo",
+            continuousLoadingScreen: true,
+            continuousQuoteAndNode: true,
+            loadingScreensBetweenResponses: 1,
+            visibleOrAccessiblePrivateNodesBeforeBothComplete: 0,
+          });
+        } finally {
+          releaseData();
+          if (auth) await auth.close();
+          if (dataStarted) await dataDone;
+          await page.unroute("**/api/local/data", dataHandler);
+          await context.close();
+        }
+      }
+    },
+    "initial-loading",
+  );
   for (const event of ["focus", "visibilitychange"])
     await check(
       "BroadcastChannel unavailable: " +
@@ -1032,6 +1235,21 @@ try {
       assert.notEqual(new URL(worker.url).port, "5173");
       await context.addInitScript(() => {
         globalThis.BroadcastChannel = undefined;
+        // Count the real cloud-sync one-second interval callbacks. The
+        // assertions below wait for parent rerenders, rather than sleeping.
+        const original = window.setInterval;
+        window.__cloudSyncTicks = 0;
+        window.setInterval = (callback, delay, ...args) =>
+          original(
+            typeof callback === "function" && delay === 1000
+              ? function (...values) {
+                  window.__cloudSyncTicks++;
+                  return Reflect.apply(callback, this, values);
+                }
+              : callback,
+            delay,
+            ...args,
+          );
       });
       const page = await context.newPage(),
         unsafe = [];
@@ -1041,6 +1259,29 @@ try {
       page.setDefaultTimeout(20000);
       page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
       try {
+        const firedAt = new Date().toISOString(),
+          seeded = spawnSync(
+            process.execPath,
+            [
+              path.join(app, "node_modules/wrangler/bin/wrangler.js"),
+              "d1",
+              "execute",
+              "DB",
+              "--local",
+              "--config",
+              path.join(worker.temp, "wrangler.json"),
+              "--persist-to",
+              path.join(worker.temp, "state"),
+              "--command",
+              `INSERT INTO cloud_sync(id,fired_at,session_url,finished_at) VALUES('routine','${firedAt}',NULL,NULL)`,
+            ],
+            { cwd: worker.temp, env, encoding: "utf8" },
+          );
+        assert.equal(
+          seeded.status,
+          0,
+          "Disposable synthetic cloud-sync seed failed: " + seeded.stderr,
+        );
         await page.goto(worker.url);
         await page.getByLabel("用户名", { exact: true }).fill("admin");
         await page
@@ -1064,6 +1305,13 @@ try {
           session = await sessionResponse.json();
         assert.equal(sessionResponse.status(), 200);
         assert.equal(session.account?.role, "admin");
+        const runningResponse = await context.request.get(
+            worker.url + "/api/local/data",
+          ),
+          runningData = await runningResponse.json();
+        assert.equal(runningResponse.status(), 200);
+        assert.equal(runningData.cloudSync?.firedAt, firedAt);
+        assert.equal(runningData.cloudSync?.finishedAt, null);
         await suppressTabEvents(page);
         await page
           .getByRole("link", { name: "掌握检测", exact: true })
@@ -1134,6 +1382,28 @@ try {
         await sameMountedAnswer(page);
         await blockedWrites(page);
         assert.deepEqual(unsafe, []);
+        for (const control of [
+          page.getByRole("button", {
+            name: "重新检查会话",
+            exact: true,
+          }),
+          page.getByRole("link", { name: "重新登录", exact: true }),
+        ]) {
+          await control.focus();
+          const start = await page.evaluate(() => window.__cloudSyncTicks);
+          await page.waitForFunction(
+            (before) => window.__cloudSyncTicks >= before + 2,
+            start,
+            { timeout: 4000 },
+          );
+          assert.equal(
+            await control.evaluate(
+              (element) => document.activeElement === element,
+            ),
+            true,
+            "Live cloud-sync rerenders must retain focus on recovery controls",
+          );
+        }
         await page.unroute("**/auth/me", fault);
         const verified = page.waitForResponse(
           (response) =>
@@ -1174,6 +1444,8 @@ try {
           originalOwnerBindingRetained: true,
           unsubmittedAnswerRetained: true,
           focusAndSelectionRestored: true,
+          runningCloudSyncVerifiedByActualD1: true,
+          recoveryControlsRetainFocusAcrossSyncTicks: true,
           resumedWritesReplayed: false,
         });
         complete = true;
@@ -1295,7 +1567,7 @@ try {
       {
         version: readCurrentVersion(),
         passed: checks.length,
-        total: onlyCase ? 1 : 6,
+        total: onlyCase ? 1 : 7,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

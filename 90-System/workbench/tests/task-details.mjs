@@ -47,6 +47,7 @@ const schema = [
   "cloud/schema.sql",
   "cloud/migrations/0002-isolated-account-preview.sql",
   "cloud/migrations/0003-owner-task-content.sql",
+  "cloud/migrations/0004-student-email.sql",
 ]
   .map((file) => fs.readFileSync(path.join(app, file), "utf8"))
   .join("\n");
@@ -189,7 +190,12 @@ async function authenticate(route, username, secret = password) {
       username,
       password: secret,
       confirmPassword: secret,
-      ...(route === "/auth/register" ? { registrationPassword } : {}),
+      ...(route === "/auth/register"
+        ? {
+            registrationPassword,
+            studentEmail: "synthetic-student@example.invalid",
+          }
+        : {}),
       csrfToken: csrf(form.text),
     }).toString(),
     headers: {

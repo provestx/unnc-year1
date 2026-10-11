@@ -60,12 +60,18 @@ const schema =
   fs.readFileSync(
     path.join(app, "cloud/migrations/0002-isolated-account-preview.sql"),
     "utf8",
+  ) +
+  "\n" +
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0004-student-email.sql"),
+    "utf8",
   );
 const origin = "https://workbench.invalid";
 const PASSWORD = "Synthetic-only password 2026!";
 const ADMIN_PASSWORD = "Synthetic-admin password 2026!";
 const PREVIEW_PASSWORD = "Synthetic-preview password 2026!";
 const REGISTRATION_PASSWORD = "Synthetic-beta-gate-only-2026!";
+const STUDENT_EMAIL = "synthetic-student@example.invalid";
 const ADMIN_MARKER = "SYNTHETIC_LEGACY_ADMIN_PRIVATE";
 const ADMIN_SESSION = "11111111-1111-4111-8111-111111111111";
 const ADMIN_QUESTION = "CALC-W03-RQ01";
@@ -462,6 +468,7 @@ async function submit(
     password = PASSWORD,
     confirmPassword = password,
     registrationPassword = REGISTRATION_PASSWORD,
+    studentEmail = STUDENT_EMAIL,
     env = baseEnv,
     ip,
     authCookie = "",
@@ -477,7 +484,9 @@ async function submit(
       username,
       password,
       confirmPassword,
-      ...(route === "/auth/register" ? { registrationPassword } : {}),
+      ...(route === "/auth/register"
+        ? { registrationPassword, studentEmail }
+        : {}),
       csrfToken: f.csrf,
       ...extra,
     }).toString(),
@@ -529,7 +538,8 @@ function localSubmit(f, extra = {}) {
       "CF-Connecting-IP": "198.51.100.240",
     },
     body: new URLSearchParams({
-      username: "local_safari_test",
+      username: "local_browser",
+      studentEmail: STUDENT_EMAIL,
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
@@ -608,7 +618,7 @@ test("local session issuance, reading, rotation and deletion use the same indepe
     cookie: current + "; " + cookieValue(page, "workbench-local-csrf"),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      username: "local_safari_test",
+      username: "local_browser",
       password: PASSWORD,
       csrfToken: csrfInput(page.text),
     }).toString(),
@@ -806,6 +816,24 @@ test("production mode has a required masked beta gate, secure Host cookies and n
     assert.ok(!f.page.text.includes(REGISTRATION_PASSWORD));
     assert.ok(!f.page.text.includes(baseEnv.REGISTRATION_PASSWORD_HASH));
     if (route === "/auth/register") {
+      const email = [...f.page.text.matchAll(/<input\b[^>]*>/g)]
+        .map((match) => match[0])
+        .find((value) => value.includes('name="studentEmail"'));
+      assert.ok(email, "registration requires a student email field");
+      assert.match(email, /type="email"/);
+      assert.match(email, /\brequired\b/);
+      assert.match(f.page.text, /pattern="\[A-Za-z0-9_\]\{5,15\}"/);
+      assert.match(f.page.text, /用户名不区分大小写/);
+      assert.match(f.page.text, /id="passwordHint">至少 8 个字符<\/p>/);
+      assert.doesNotMatch(f.page.text, /可用一句话/);
+      assert.ok(
+        f.page.text.indexOf('for="username"') <
+          f.page.text.indexOf('for="studentEmail"'),
+      );
+      assert.ok(
+        f.page.text.indexOf('for="studentEmail"') <
+          f.page.text.indexOf('for="password"'),
+      );
       assert.match(
         f.page.text,
         /<label for="registrationPassword">内测注册密码<\/label>/,
@@ -817,7 +845,16 @@ test("production mode has a required masked beta gate, secure Host cookies and n
       assert.match(input, /type="password"/);
       assert.match(input, /\brequired\b/);
       assert.doesNotMatch(input, /\bvalue=/);
-    } else assert.doesNotMatch(f.page.text, /name="registrationPassword"/);
+    } else {
+      assert.doesNotMatch(
+        f.page.text,
+        /name="registrationPassword"|name="studentEmail"/,
+      );
+      assert.doesNotMatch(
+        f.page.text,
+        /新账号课程为空。暂不提供添加课程、练习提交或外部同步。/,
+      );
+    }
   }
   const http = await call("/auth/register", {
     env: { ...baseEnv, ACCOUNT_PREVIEW_HTTP_ORIGIN: localOrigin },
@@ -920,10 +957,19 @@ test("direct POST bypasses and duplicate beta gate fields fail closed without sc
       ],
       400,
     ],
+    [
+      5,
+      [
+        ["registrationPassword", REGISTRATION_PASSWORD],
+        ["studentEmail", STUDENT_EMAIL],
+      ],
+      400,
+    ],
   ]) {
     const f = await form("/auth/register"),
       fields = new URLSearchParams({
         username: "direct_gate_" + index,
+        studentEmail: STUDENT_EMAIL,
         password: PASSWORD,
         confirmPassword: PASSWORD,
         csrfToken: f.csrf,
@@ -1154,48 +1200,255 @@ test("normal users register and log in without any legacy secret or password con
   );
 });
 
-test("usernames normalize case; duplicate and concurrent registration never create a second owner or partial snapshot", async () => {
-  await register("Mixed_Case");
-  const duplicate = await submit("/auth/register", { username: "MIXED_CASE" });
-  assert.ok([400, 409].includes(duplicate.status), duplicate.text);
-  const [a, b] = await Promise.all([
-    submit("/auth/register", { username: "race_user" }),
-    submit("/auth/register", { username: "RACE_USER" }),
-  ]);
-  assert.equal(
-    [a, b].filter((r) => r.status === 303).length,
-    1,
-    JSON.stringify([a.status, b.status]),
-  );
-  assert.ok(
-    [400, 409, 429].includes([a, b].find((r) => r.status !== 303).status),
-  );
-  assert.equal(
-    sql
-      .prepare("SELECT count(*) AS n FROM auth_users WHERE username=?")
-      .get("race_user").n,
-    1,
-  );
-  assert.equal(
-    sql
-      .prepare(
-        "SELECT count(*) AS n FROM user_workbench_snapshots s JOIN auth_users u ON u.id=s.user_id WHERE u.username=?",
-      )
-      .get("race_user").n,
-    1,
-  );
+test("same-case and mixed-case duplicate usernames return clear 409 before scrypt; distinct owners and old login remain usable", async () => {
+  const existing = await register("Mixed_Case"),
+    before = accountState(),
+    legacy = legacyState();
+  globalThis[KDF_COUNT] = 0;
+  for (const username of ["mixed_case", "MIXED_CASE", "MiXeD_CaSe"]) {
+    const response = await submit("/auth/register", { username });
+    assert.equal(response.status, 409, response.text);
+    assert.equal(response.body.error, "该用户名已被使用");
+    assert.equal(cookieValue(response, "__Host-workbench"), "");
+    assert.equal(
+      globalThis[KDF_COUNT],
+      0,
+      "duplicates must not derive passwords",
+    );
+    assert.deepEqual(accountState(), before);
+  }
+  const distinct = await register("mixed_case_2");
+  assert.notEqual(distinct.me.account.id, existing.me.account.id);
   const login = await submit("/auth/login", { username: "MIXED_CASE" });
   assert.equal(login.status, 303, login.text);
+  const me = await call("/auth/me", {
+    cookie: cookieValue(login, "__Host-workbench"),
+  });
+  assert.equal(me.body.account.id, existing.me.account.id);
+  assert.deepEqual(legacyState(), legacy);
+  assert.equal(externalCalls, 0);
+});
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+for (const wrapped of [false, true])
+  test(
+    `two absent username prechecks race through real sequential scrypt and atomic SQLite; ${wrapped ? "wrapped D1 cause" : "SQLite error"} losing registration returns 409`,
+    { timeout: 30000 },
+    async () => {
+      const db = d1(sql),
+        observed = [],
+        batches = [],
+        bothChecked = deferred(),
+        firstBatch = deferred(),
+        secondBatch = deferred(),
+        firstCommitted = deferred(),
+        statements = new WeakMap(),
+        legacy = legacyState();
+      const raceDb = (index) => ({
+        ...db,
+        prepare(query) {
+          const statement = db.prepare(query);
+          statements.set(statement, query);
+          if (query === "SELECT id FROM auth_users WHERE username=?") {
+            const first = statement.first;
+            statement.first = async (...args) => {
+              const result = await first(...args);
+              observed.push({ index, result });
+              assert.equal(
+                result,
+                null,
+                "both actual prechecks must see absence",
+              );
+              if (observed.length === 2) bothChecked.resolve();
+              await bothChecked.promise;
+              // The second precheck is cached before the first write, but its
+              // return waits until the first real KDF has released the semaphore.
+              if (index === 1) await firstBatch.promise;
+              return result;
+            };
+          }
+          return statement;
+        },
+        async batch(operations) {
+          if (
+            !operations.some((statement) =>
+              /^INSERT INTO auth_users\b/.test(statements.get(statement) || ""),
+            )
+          )
+            return db.batch(operations);
+          batches.push(index);
+          // Neither SQLite BEGIN nor a write occurs while waiting for the peer.
+          if (index === 0) {
+            firstBatch.resolve();
+            await secondBatch.promise;
+            const result = await db.batch(operations);
+            firstCommitted.resolve();
+            return result;
+          }
+          secondBatch.resolve();
+          await firstCommitted.promise;
+          try {
+            return await db.batch(operations);
+          } catch (error) {
+            assert.match(
+              error.message,
+              /^UNIQUE constraint failed: auth_users\.username$/,
+            );
+            // Preserve the actual SQLite failure after its transaction rollback.
+            throw wrapped
+              ? new Error("D1 batch failed", {
+                  cause: new Error("D1_ERROR", { cause: error }),
+                })
+              : error;
+          }
+        },
+      });
+      const requests = [
+        submit("/auth/register", {
+          username: "race_user",
+          env: { ...baseEnv, DB: raceDb(0) },
+        }),
+        submit("/auth/register", {
+          username: "RACE_USER",
+          password: "Synthetic-loser-only-password!",
+          env: { ...baseEnv, DB: raceDb(1) },
+        }),
+      ];
+      let timer;
+      try {
+        const [winner, loser] = await Promise.race([
+          Promise.all(requests),
+          new Promise((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error("Registration race barriers did not complete"),
+                ),
+              20000,
+            );
+          }),
+        ]);
+        assert.deepEqual([winner.status, loser.status], [303, 409]);
+        assert.equal(loser.body.error, "该用户名已被使用");
+        assert.equal(cookieValue(loser, "__Host-workbench"), "");
+        assert.deepEqual(observed.map((entry) => entry.index).sort(), [0, 1]);
+        assert.deepEqual(batches, [0, 1]);
+        assert.equal(
+          globalThis[KDF_COUNT],
+          2,
+          "both real KDFs must run without a 429 substitute",
+        );
+        for (const table of [
+          "auth_users",
+          "user_workbench_snapshots",
+          "auth_sessions",
+        ])
+          assert.equal(
+            sql.prepare(`SELECT count(*) n FROM ${table}`).get().n,
+            1,
+            table,
+          );
+        const user = sql.prepare("SELECT id,username FROM auth_users").get();
+        assert.equal(user.username, "race_user");
+        assert.equal(
+          sql.prepare("SELECT user_id FROM user_workbench_snapshots").get()
+            .user_id,
+          user.id,
+        );
+        assert.equal(
+          sql.prepare("SELECT user_id FROM auth_sessions").get().user_id,
+          user.id,
+        );
+        const me = await call("/auth/me", {
+          cookie: cookieValue(winner, "__Host-workbench"),
+        });
+        assert.equal(me.status, 200);
+        assert.equal(me.body.account.id, user.id);
+        const wrongPassword = await submit("/auth/login", {
+          username: "RACE_USER",
+          password: "Synthetic-loser-only-password!",
+        });
+        assert.equal(
+          wrongPassword.status,
+          401,
+          "losing registration must not replace the winning password",
+        );
+        assert.deepEqual(legacyState(), legacy);
+        assert.equal(externalCalls, 0);
+      } finally {
+        clearTimeout(timer);
+        for (const barrier of [
+          bothChecked,
+          firstBatch,
+          secondBatch,
+          firstCommitted,
+        ])
+          barrier.resolve();
+        await Promise.allSettled(requests);
+      }
+    },
+  );
+
+test("unrelated real UNIQUE failures and lookalike username constraints remain 503 with complete registration rollback", async () => {
+  const before = accountState(),
+    legacy = legacyState();
+  for (const [name, trigger] of [
+    [
+      "other_unique",
+      "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(NEW.user_id,NEW.payload);",
+    ],
+    [
+      "near_unique",
+      "SELECT RAISE(ABORT,'UNIQUE constraint failed: auth_users.username_archive');",
+    ],
+  ]) {
+    sql.exec(
+      `CREATE TRIGGER synthetic_other_unique BEFORE INSERT ON user_workbench_snapshots BEGIN ${trigger} END;`,
+    );
+    const db = d1(sql),
+      response = await submit("/auth/register", {
+        username: name,
+        env: {
+          ...baseEnv,
+          DB: {
+            ...db,
+            async batch(statements) {
+              try {
+                return await db.batch(statements);
+              } catch (error) {
+                throw new Error("D1_ERROR", { cause: error });
+              }
+            },
+          },
+        },
+      });
+    assert.equal(response.status, 503, response.text);
+    assert.notEqual(response.body.error, "该用户名已被使用");
+    assert.equal(cookieValue(response, "__Host-workbench"), "");
+    assert.deepEqual(accountState(), before);
+    sql.exec("DROP TRIGGER synthetic_other_unique");
+  }
+  assert.deepEqual(legacyState(), legacy);
+  assert.equal(externalCalls, 0);
 });
 
 test("registration rejects malformed names, reserved identities, short/long/mismatched passwords and admin claims", async () => {
   for (const username of [
     "",
     "ab",
+    "abcd",
+    " abcde ",
+    "abcde ",
     "bad name",
     "../admin",
     "<script>",
-    "a".repeat(33),
+    "a".repeat(16),
     "admin",
     "ADMIN",
     "preview",
@@ -1207,6 +1460,7 @@ test("registration rejects malformed names, reserved identities, short/long/mism
     const r = await submit("/auth/register", { username });
     assert.equal(r.status, 400, username + " " + r.text);
   }
+  assert.equal(globalThis[KDF_COUNT], 0);
   for (const options of [
     { password: "short" },
     { password: "x".repeat(201) },
@@ -1238,8 +1492,8 @@ test("registration rejects malformed names, reserved identities, short/long/mism
   );
 });
 
-test("numeric and underscore first characters register, normalize and log in as ordinary owners", async () => {
-  for (const username of ["123", "_Mixed", "9".repeat(32)]) {
+test("5 to 15 character numeric and underscore usernames register, normalize and log in as ordinary owners", async () => {
+  for (const username of ["12345", "_Mixed", "9".repeat(15)]) {
     const registered = await register(username);
     assert.equal(registered.me.account.username, username.toLowerCase());
     assert.equal(registered.me.account.role, "user");
@@ -1258,16 +1512,18 @@ test("numeric and underscore first characters register, normalize and log in as 
   assert.equal(sql.prepare("SELECT count(*) AS n FROM auth_users").get().n, 3);
 });
 
-test("ordinary passwords accept8 to128 Unicode characters without composition rules and reject7 or129", async () => {
+test("new passwords accept 8 to 128 printable ASCII characters and symbols, while short, long and non-ASCII input is rejected", async () => {
   for (const [username, password, status] of [
     ["seven", "1".repeat(7), 400],
     ["eight", "1".repeat(8), 303],
-    ["eight_chinese", "中文口令测试八字", 303],
+    ["eight_chinese", "中文口令测试八字", 400],
     ["emoji_seven", "🙂".repeat(7), 400],
-    ["emoji_eight", "🙂".repeat(8), 303],
+    ["emoji_eight", "🙂".repeat(8), 400],
     ["max_plain", "a".repeat(128), 303],
     ["too_long", "a".repeat(129), 400],
-    ["max_emoji", "🙂".repeat(128), 303],
+    ["max_emoji", "🙂".repeat(128), 400],
+    ["half_symbols", "Az09!@#$%^&*()_+-=[]{};:'\",.<>/?\\|~`", 303],
+    ["keep_spaces", "  EightPass!  ", 303],
   ]) {
     const response = await submit("/auth/register", { username, password });
     assert.equal(response.status, status, username);
@@ -1284,6 +1540,198 @@ test("ordinary passwords accept8 to128 Unicode characters without composition ru
       );
     }
   }
+});
+
+test("registration requires a valid basic ASCII student email and stores its trimmed value without guessing a school domain", async () => {
+  const before = accountState(),
+    legacy = legacyState(),
+    maximumEmail =
+      "a".repeat(64) +
+      "@" +
+      ["b".repeat(63), "c".repeat(63), "d".repeat(61)].join(".");
+  for (const [index, studentEmail] of [
+    "",
+    "no-at-sign",
+    "student@@example.invalid",
+    "@example.invalid",
+    "student@-example.invalid",
+    "student@example-.invalid",
+    "student@example..invalid",
+    "student@" + "a".repeat(64) + ".invalid",
+    "a".repeat(65) + "@example.invalid",
+    maximumEmail + "x",
+    "student name@example.invalid",
+  ].entries()) {
+    const response = await submit("/auth/register", {
+      username: "email_bad_" + index,
+      studentEmail,
+    });
+    assert.equal(response.status, 400, response.text);
+    assert.match(response.body.error, /邮箱/);
+    assert.equal(globalThis[KDF_COUNT], 0);
+    assert.deepEqual(accountState(), before);
+  }
+  const f = await form("/auth/register"),
+    missing = await call("/auth/register", {
+      method: "POST",
+      cookie: f.cookie,
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        username: "email_absent",
+        password: PASSWORD,
+        confirmPassword: PASSWORD,
+        registrationPassword: REGISTRATION_PASSWORD,
+        csrfToken: f.csrf,
+      }).toString(),
+    });
+  assert.equal(missing.status, 400);
+  assert.equal(globalThis[KDF_COUNT], 0);
+  assert.deepEqual(accountState(), before);
+  const trimmed = await register("email_trim", {
+    studentEmail: "  " + STUDENT_EMAIL + "  ",
+  });
+  assert.equal(
+    sql
+      .prepare("SELECT student_email FROM auth_users WHERE id=?")
+      .get(trimmed.me.account.id).student_email,
+    STUDENT_EMAIL,
+  );
+  const maximum = await register("email_max", { studentEmail: maximumEmail });
+  assert.equal(maximumEmail.length, 254);
+  assert.equal(
+    sql
+      .prepare("SELECT student_email FROM auth_users WHERE id=?")
+      .get(maximum.me.account.id).student_email,
+    maximumEmail,
+  );
+  const distinct = await register("email_plus", {
+    studentEmail: "synthetic.student+course@another.invalid",
+  });
+  assert.notEqual(distinct.me.account.id, trimmed.me.account.id);
+  assert.deepEqual(legacyState(), legacy);
+  assert.equal(externalCalls, 0);
+});
+
+test("every registration input rejects Han, Chinese punctuation, fullwidth and emoji before gate validation or password derivation", async () => {
+  const message =
+      "请使用英文、数字或半角符号，不要输入中文、中文标点或全角字符",
+    before = accountState(),
+    legacy = legacyState();
+  for (const [index, field] of [
+    "username",
+    "studentEmail",
+    "password",
+    "confirmPassword",
+    "registrationPassword",
+  ].entries()) {
+    for (const [suffix, disallowed] of [
+      ["han", "中"],
+      ["punct", "，"],
+      ["wide", "Ａ"],
+      ["emoji", "🙂"],
+    ]) {
+      const response = await submit("/auth/register", {
+        username: "ascii_" + index + "_" + suffix,
+        registrationPassword: "Wrong-synthetic-beta-gate!",
+        [field]: "Synthetic" + disallowed + "Only!",
+      });
+      assert.equal(response.status, 400, field + " " + response.text);
+      assert.equal(response.body.error, message);
+      assert.equal(globalThis[KDF_COUNT], 0);
+      assert.deepEqual(accountState(), before);
+      assert.ok(!response.text.includes("Synthetic" + disallowed + "Only!"));
+    }
+  }
+  assert.deepEqual(legacyState(), legacy);
+  assert.equal(externalCalls, 0);
+});
+
+test("duplicate prechecks follow the beta gate, email format and password confirmation validation", async () => {
+  await register("validate_order");
+  const before = accountState();
+  globalThis[KDF_COUNT] = 0;
+  for (const [options, status, message] of [
+    [
+      { registrationPassword: "Wrong-synthetic-beta-gate!" },
+      403,
+      /内测注册密码/,
+    ],
+    [{ studentEmail: "not-an-email" }, 400, /邮箱/],
+    [{ password: "short" }, 400, /密码/],
+    [{ confirmPassword: "Different-synthetic-password!" }, 400, /密码/],
+  ]) {
+    const response = await submit("/auth/register", {
+      username: "VALIDATE_ORDER",
+      ...options,
+    });
+    assert.equal(response.status, status, response.text);
+    assert.match(response.body.error, message);
+    assert.equal(globalThis[KDF_COUNT], 0);
+    assert.deepEqual(accountState(), before);
+  }
+});
+
+test("existing long usernames and Han or fullwidth passwords still log in, while printable password spaces are never trimmed", async () => {
+  const old = await register("legacy_pass"),
+    password = "中文旧密码全角Ａ！🙂12345",
+    salt = Buffer.from("00112233445566778899aabbccddeeff", "hex"),
+    { scryptAsync } = await import(
+      pathToFileURL(require.resolve("@noble/hashes/scrypt.js"))
+    ),
+    hash = await scryptAsync(password, salt, {
+      N: 32768,
+      r: 8,
+      p: 3,
+      dkLen: 32,
+      maxmem: 40 * 1024 * 1024,
+      asyncTick: 10,
+    }),
+    username = "legacy_long_username_2026";
+  sql
+    .prepare(
+      "UPDATE auth_users SET username=?,password_hash=?,student_email=NULL WHERE id=?",
+    )
+    .run(
+      username,
+      "$scrypt$32768$8$3$" +
+        salt.toString("hex") +
+        "$" +
+        Buffer.from(hash).toString("hex"),
+      old.me.account.id,
+    );
+  const login = await submit("/auth/login", {
+    username: username.toUpperCase(),
+    password,
+  });
+  assert.equal(login.status, 303, login.text);
+  const me = await call("/auth/me", {
+    cookie: cookieValue(login, "__Host-workbench"),
+  });
+  assert.equal(me.body.account.id, old.me.account.id);
+  assert.equal(me.body.account.role, "user");
+  assert.equal(
+    sql
+      .prepare("SELECT student_email FROM auth_users WHERE id=?")
+      .get(old.me.account.id).student_email,
+    null,
+  );
+  const spaced = await register("ascii_spaces", { password: "  EightPass!  " }),
+    trimmed = await submit("/auth/login", {
+      username: "ascii_spaces",
+      password: "EightPass!",
+    });
+  assert.equal(trimmed.status, 401);
+  const exact = await submit("/auth/login", {
+    username: "ascii_spaces",
+    password: "  EightPass!  ",
+  });
+  assert.equal(exact.status, 303);
+  assert.equal(
+    (await call("/auth/me", { cookie: cookieValue(exact, "__Host-workbench") }))
+      .body.account.id,
+    spaced.me.account.id,
+  );
+  assert.equal(externalCalls, 0);
 });
 
 test("independent random password salts; wrong and unknown passwords fail without granting a session", async () => {
@@ -1322,7 +1770,10 @@ test("prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
       password: PASSWORD,
       confirmPassword: PASSWORD,
       ...(route === "/auth/register"
-        ? { registrationPassword: REGISTRATION_PASSWORD }
+        ? {
+            registrationPassword: REGISTRATION_PASSWORD,
+            studentEmail: STUDENT_EMAIL,
+          }
         : {}),
       csrfToken: f.csrf,
     }).toString();
@@ -1387,6 +1838,7 @@ test("prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
+      studentEmail: STUDENT_EMAIL,
       csrfToken: f.csrf,
     }).toString(),
     options = {
@@ -1424,6 +1876,7 @@ test("auth rejects oversized form bodies before parsing and expired form tokens"
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
+      studentEmail: STUDENT_EMAIL,
       csrfToken: f.csrf,
     }).toString(),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -1525,7 +1978,7 @@ test("registration IP limit does not create users or snapshots after the request
       .prepare("SELECT count(*) AS n FROM auth_users")
       .get().n;
     const r = await submit("/auth/register", {
-      username: "register_limit_" + n,
+      username: "reg_limit_" + n,
       ip,
     });
     if (r.status === 429) {
@@ -1579,7 +2032,7 @@ test("failed session insertion rolls back registration and preserves the old bro
     );
   failSession();
   const noPrevious = await submit("/auth/register", {
-    username: "atomic_session_new",
+    username: "atomic_new",
   });
   assert.equal(noPrevious.status, 503, noPrevious.text);
   for (const table of [
@@ -1594,20 +2047,18 @@ test("failed session insertion rolls back registration and preserves the old bro
     );
   assert.equal(cookieValue(noPrevious, "__Host-workbench"), "");
   sql.exec("DROP TRIGGER synthetic_session_failure");
-  const previous = await register("atomic_session_old");
+  const previous = await register("atomic_old");
   const oldSession = sql
     .prepare("SELECT * FROM auth_sessions WHERE user_id=?")
     .get(previous.me.account.id);
   failSession();
   const rotating = await submit("/auth/register", {
-    username: "atomic_session_new",
+    username: "atomic_new",
     authCookie: previous.cookie,
   });
   assert.equal(rotating.status, 503, rotating.text);
   assert.equal(
-    sql
-      .prepare("SELECT id FROM auth_users WHERE username=?")
-      .get("atomic_session_new"),
+    sql.prepare("SELECT id FROM auth_users WHERE username=?").get("atomic_new"),
     undefined,
   );
   for (const table of [
@@ -1635,7 +2086,7 @@ test("failed session insertion rolls back registration and preserves the old bro
     200,
   );
   sql.exec("DROP TRIGGER synthetic_session_failure");
-  const retried = await register("atomic_session_new", {
+  const retried = await register("atomic_new", {
     authCookie: previous.cookie,
   });
   assert.notEqual(retried.me.account.id, previous.me.account.id);
@@ -2328,11 +2779,11 @@ test("legacy admin/preview password login uses revocable DB sessions and cannot 
 });
 
 test("reauthenticating a valid signed legacy cookie as admin or an ordinary user revokes its captured token", async () => {
-  const user = await register("legacy_rotation_user"),
+  const user = await register("legacy_rotate"),
     before = legacyState();
   for (const [legacyRole, username, password, expectedRole] of [
     ["admin", "admin", ADMIN_PASSWORD, "admin"],
-    ["personal", "legacy_rotation_user", PASSWORD, "user"],
+    ["personal", "legacy_rotate", PASSWORD, "user"],
   ]) {
     const token = await sessionToken(baseEnv.SESSION_SECRET, legacyRole),
       oldCookie = "__Host-workbench=" + token;
@@ -2488,7 +2939,10 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
         password: scenario.password,
         confirmPassword: scenario.password,
         ...(scenario.route === "/auth/register"
-          ? { registrationPassword: REGISTRATION_PASSWORD }
+          ? {
+              registrationPassword: REGISTRATION_PASSWORD,
+              studentEmail: STUDENT_EMAIL,
+            }
           : {}),
         csrfToken: f.csrf,
         returnTo: scenario.returnTo,
@@ -2555,7 +3009,10 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
         password: scenario.retryPassword || PASSWORD,
         confirmPassword: scenario.retryPassword || PASSWORD,
         ...(scenario.route === "/auth/register"
-          ? { registrationPassword: REGISTRATION_PASSWORD }
+          ? {
+              registrationPassword: REGISTRATION_PASSWORD,
+              studentEmail: STUDENT_EMAIL,
+            }
           : {}),
         csrfToken: fresh.csrf,
         returnTo: fresh.page.text.match(/name="returnTo" value="([^"]*)"/)?.[1],

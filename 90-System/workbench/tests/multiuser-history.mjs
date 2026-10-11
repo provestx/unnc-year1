@@ -47,6 +47,11 @@ const schema =
   fs.readFileSync(
     path.join(app, "cloud/migrations/0002-isolated-account-preview.sql"),
     "utf8",
+  ) +
+  "\n" +
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0004-student-email.sql"),
+    "utf8",
   );
 const origin = "https://workbench.invalid",
   password = "Synthetic history account password!";
@@ -211,6 +216,7 @@ async function register(username) {
       password,
       confirmPassword: password,
       registrationPassword,
+      studentEmail: "synthetic-student@example.invalid",
       csrfToken: f.csrf,
     }).toString(),
     headers: {

@@ -126,7 +126,11 @@ test("incompatible existing trash is preserved and stops deployment instead of m
 
 const accountSql = () =>
   Object.fromEntries(
-    ["0002-isolated-account-preview", "0003-owner-task-content"].map((name) => [
+    [
+      "0002-isolated-account-preview",
+      "0003-owner-task-content",
+      "0004-student-email",
+    ].map((name) => [
       name.slice(0, 4),
       fs.readFileSync(
         new URL("../cloud/migrations/" + name + ".sql", import.meta.url),
@@ -161,7 +165,7 @@ function accountFixture() {
       : (db.exec(sql), { results: [] });
   return { db, query };
 }
-function contentHashes(db) {
+function contentHashes(db, projections = {}) {
   const tables = db
     .prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -174,7 +178,7 @@ function contentHashes(db) {
         .update(
           JSON.stringify(
             db
-              .prepare("SELECT * FROM " + name)
+              .prepare("SELECT " + (projections[name] || "*") + " FROM " + name)
               .all()
               .map((row) => JSON.stringify(row))
               .sort(),
@@ -186,7 +190,7 @@ function contentHashes(db) {
 }
 function seedAccountRows(db) {
   db.exec(`
- INSERT INTO auth_users VALUES('synthetic-user','synthetic_user','synthetic-password-hash','user',1);
+ INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES('synthetic-user','synthetic_user','synthetic-password-hash','user',1);
  INSERT INTO auth_sessions VALUES('synthetic-user-token','synthetic-user','user',1,2,3);
  INSERT INTO auth_sessions VALUES('synthetic-admin-token',NULL,'admin',1,2,3);
  INSERT INTO auth_sessions VALUES('synthetic-preview-token',NULL,'preview',1,2,3);
@@ -213,7 +217,7 @@ test("account migrations create 8 tables and 1 index; first execution and popula
     assert.deepEqual(result.createdIndexes, ["auth_sessions_user"]);
     assert.deepEqual(
       result.migrations.map((m) => m.id),
-      ["0002", "0003"],
+      ["0002", "0003", "0004"],
     );
     for (const [name, hash] of Object.entries(before)) {
       assert.equal(
@@ -245,8 +249,337 @@ test("account migrations create 8 tables and 1 index; first execution and popula
   }
 });
 
-test("either account migration hash change is rejected before any lease or database call", async () => {
-  for (const id of ["0002", "0003"]) {
+test("old account rows upgrade with NULL email and unchanged original columns; populated email replay has no writes or schema changes", async () => {
+  const { db, query } = accountFixture(),
+    sql = accountSql(),
+    originalColumns = "id,username,password_hash,role,created_at",
+    statements = [];
+  try {
+    db.exec(sql["0002"]);
+    db.exec(sql["0003"]);
+    seedAccountRows(db);
+    const before = contentHashes(db),
+      usersBefore = db
+        .prepare("SELECT " + originalColumns + " FROM auth_users")
+        .all();
+    const upgraded = await migrateAccountSchema({
+      assertLease: async () => {},
+      query: async (statement) => {
+        statements.push(statement);
+        return query(statement);
+      },
+    });
+    assert.deepEqual(upgraded.createdTables, []);
+    assert.deepEqual(upgraded.createdIndexes, []);
+    assert.deepEqual(upgraded.addedColumns, ["auth_users.student_email"]);
+    assert.equal(
+      statements.filter((sql) => sql.startsWith("ALTER ")).length,
+      1,
+    );
+    assert.deepEqual(
+      db.prepare("SELECT " + originalColumns + " FROM auth_users").all(),
+      usersBefore,
+    );
+    assert.deepEqual(
+      contentHashes(db, { auth_users: originalColumns }),
+      before,
+    );
+    assert.deepEqual(
+      db
+        .prepare("SELECT student_email FROM auth_users")
+        .all()
+        .map((row) => row.student_email),
+      [null],
+    );
+    assert.deepEqual(upgraded.countsBefore, upgraded.countsAfter);
+    db.exec(`
+ INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES('synthetic-new-student','synthetic_new_student','synthetic-new-hash','user',2,'student@example.invalid');
+ INSERT INTO user_workbench_snapshots VALUES('synthetic-new-student','{"courses":[],"marker":"new synthetic student"}');
+ INSERT INTO auth_sessions VALUES('synthetic-new-student-token','synthetic-new-student','user',2,2,3);
+ `);
+    const populated = contentHashes(db),
+      changes = db.prepare("SELECT total_changes() n").get().n,
+      version = db.prepare("PRAGMA schema_version").get().schema_version;
+    statements.length = 0;
+    const replay = await migrateAccountSchema({
+      assertLease: async () => {},
+      query: async (statement) => {
+        statements.push(statement);
+        return query(statement);
+      },
+    });
+    assert.deepEqual(replay.addedColumns, []);
+    assert.equal(
+      statements.some((sql) => sql.startsWith("ALTER ")),
+      false,
+    );
+    assert.deepEqual(contentHashes(db), populated);
+    assert.equal(db.prepare("SELECT total_changes() n").get().n, changes);
+    assert.equal(
+      db.prepare("PRAGMA schema_version").get().schema_version,
+      version,
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT student_email FROM auth_users WHERE id='synthetic-user'",
+        )
+        .get().student_email,
+      null,
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT student_email FROM auth_users WHERE id='synthetic-new-student'",
+        )
+        .get().student_email,
+      "student@example.invalid",
+    );
+    assert.deepEqual(replay.countsBefore, replay.countsAfter);
+  } finally {
+    db.close();
+  }
+});
+
+test("malformed email columns or weakened original account constraints stop before any CREATE or ALTER and preserve all rows", async () => {
+  const original = accountSql()["0002"],
+    append = (column) =>
+      original.replace(
+        "created_at INTEGER NOT NULL\n);",
+        "created_at INTEGER NOT NULL,\n " + column + "\n);",
+      ),
+    variants = [
+      append("student_email INTEGER"),
+      append("student_email TEXT NOT NULL"),
+      append("student_email TEXT DEFAULT NULL"),
+      append("student_email TEXT DEFAULT ''"),
+      append("student_email TEXT, unexpected_column TEXT"),
+      original.replace(
+        " username TEXT",
+        " student_email TEXT,\n username TEXT",
+      ),
+      append("student_email TEXT").replace(" CHECK(role='user')", ""),
+      append("student_email TEXT").replace(" UNIQUE COLLATE NOCASE", " UNIQUE"),
+    ];
+  for (const variant of variants) {
+    const { db, query } = accountFixture();
+    let ddl = 0;
+    try {
+      db.exec(variant);
+      db.exec(accountSql()["0003"]);
+      db.prepare(
+        "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,?,?,?)",
+      ).run(
+        "synthetic-retained-email",
+        "synthetic_retained_email",
+        "synthetic-password-hash",
+        "user",
+        1,
+        "retained@example.invalid",
+      );
+      const before = contentHashes(db);
+      await assert.rejects(
+        migrateAccountSchema({
+          assertLease: async () => {},
+          query: async (sql) => {
+            if (/^(CREATE|ALTER)\b/.test(sql)) ddl++;
+            return query(sql);
+          },
+        }),
+        /不兼容/,
+      );
+      assert.equal(ddl, 0);
+      assert.deepEqual(contentHashes(db), before);
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("lease loss immediately before the email ALTER prevents that SQL and preserves the old five-column account", async () => {
+  const { db, query } = accountFixture();
+  let permit = false,
+    lost = false,
+    contentChecks = 0,
+    alters = 0;
+  try {
+    db.exec(accountSql()["0002"]);
+    db.exec(accountSql()["0003"]);
+    seedAccountRows(db);
+    const before = contentHashes(db);
+    await assert.rejects(
+      migrateAccountSchema({
+        assertLease: async () => {
+          if (lost) throw new Error("synthetic lease lost before email ALTER");
+          permit = true;
+        },
+        query: async (sql) => {
+          assert.equal(
+            permit,
+            true,
+            "every SQL requires a fresh lease assertion",
+          );
+          permit = false;
+          if (sql.startsWith("ALTER ")) alters++;
+          const result = await query(sql);
+          if (
+            sql === "PRAGMA table_info(account_task_content)" &&
+            ++contentChecks === 2
+          )
+            lost = true;
+          return result;
+        },
+      }),
+      /lease lost before email ALTER/,
+    );
+    assert.equal(alters, 0);
+    assert.equal(db.prepare("PRAGMA table_info(auth_users)").all().length, 5);
+    assert.deepEqual(contentHashes(db), before);
+  } finally {
+    db.close();
+  }
+});
+
+test("email ALTER errors stop deployment; applied ALTER acknowledgment or lease loss can recover without a duplicate ALTER", async () => {
+  for (const fault of [
+    "throw",
+    "unsuccessful",
+    "noop",
+    "lost-ack",
+    "lease-after",
+  ]) {
+    const { db, query } = accountFixture(),
+      originalColumns = "id,username,password_hash,role,created_at";
+    let applied = false,
+      attempts = 0;
+    try {
+      db.exec(accountSql()["0002"]);
+      db.exec(accountSql()["0003"]);
+      seedAccountRows(db);
+      const before = contentHashes(db);
+      await assert.rejects(
+        migrateAccountSchema({
+          assertLease: async () => {
+            if (applied && fault === "lease-after")
+              throw new Error("synthetic lease lost after email ALTER");
+          },
+          query: async (sql) => {
+            if (sql.startsWith("ALTER ")) {
+              attempts++;
+              if (fault === "throw") throw new Error("synthetic ALTER failed");
+              if (fault === "unsuccessful")
+                return { success: false, results: [] };
+              if (fault === "noop") return { results: [] };
+              const result = await query(sql);
+              applied = true;
+              if (fault === "lost-ack")
+                throw new Error("synthetic ALTER acknowledgement lost");
+              return result;
+            }
+            return query(sql);
+          },
+        }),
+        fault === "throw" || fault === "lost-ack" || fault === "lease-after"
+          ? /synthetic/
+          : fault === "noop"
+            ? /不兼容/
+            : /回读失败/,
+      );
+      assert.equal(attempts, 1);
+      assert.deepEqual(
+        contentHashes(db, { auth_users: originalColumns }),
+        before,
+      );
+      let retryAlters = 0;
+      const retry = await migrateAccountSchema({
+        assertLease: async () => {},
+        query: async (sql) => {
+          if (sql.startsWith("ALTER ")) retryAlters++;
+          return query(sql);
+        },
+      });
+      assert.equal(retryAlters, applied ? 0 : 1, fault);
+      assert.deepEqual(
+        retry.addedColumns,
+        applied ? [] : ["auth_users.student_email"],
+      );
+      assert.deepEqual(
+        contentHashes(db, { auth_users: originalColumns }),
+        before,
+      );
+      assert.equal(
+        db.prepare("SELECT student_email FROM auth_users").get().student_email,
+        null,
+      );
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("post-ALTER email metadata must confirm type, nullability and default before deployment can continue", async () => {
+  for (const field of ["type", "notnull", "dflt_value"]) {
+    const { db, query } = accountFixture(),
+      originalColumns = "id,username,password_hash,role,created_at";
+    let applied = false;
+    try {
+      db.exec(accountSql()["0002"]);
+      db.exec(accountSql()["0003"]);
+      seedAccountRows(db);
+      const before = contentHashes(db);
+      await assert.rejects(
+        migrateAccountSchema({
+          assertLease: async () => {},
+          query: async (sql) => {
+            const result = await query(sql);
+            if (sql.startsWith("ALTER ")) applied = true;
+            if (applied && sql === "PRAGMA table_info(auth_users)")
+              return {
+                results: result.results.map((column) =>
+                  column.name === "student_email"
+                    ? {
+                        ...column,
+                        [field]:
+                          field === "type"
+                            ? "INTEGER"
+                            : field === "notnull"
+                              ? 1
+                              : "'synthetic-default'",
+                      }
+                    : column,
+                ),
+              };
+            return result;
+          },
+        }),
+        /不兼容/,
+      );
+      assert.equal(applied, true, "failure must happen after the actual ALTER");
+      assert.deepEqual(
+        contentHashes(db, { auth_users: originalColumns }),
+        before,
+      );
+      assert.equal(
+        db.prepare("SELECT student_email FROM auth_users").get().student_email,
+        null,
+      );
+      const recovered = await migrateAccountSchema({
+        query,
+        assertLease: async () => {},
+      });
+      assert.deepEqual(recovered.addedColumns, []);
+      assert.deepEqual(
+        contentHashes(db, { auth_users: originalColumns }),
+        before,
+      );
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("any account migration hash change is rejected before any lease or database call", async () => {
+  for (const id of ["0002", "0003", "0004"]) {
     const sql = accountSql();
     sql[id] += "\n-- synthetic unreviewed change";
     let calls = 0;
@@ -274,14 +607,14 @@ test("account migration validates role checks, session ownership, case-insensiti
     assert.throws(
       () =>
         db.exec(
-          "INSERT INTO auth_users VALUES('admin-user','another','hash','admin',1)",
+          "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES('admin-user','another','hash','admin',1)",
         ),
       /CHECK/,
     );
     assert.throws(
       () =>
         db.exec(
-          "INSERT INTO auth_users VALUES('duplicate','SYNTHETIC_USER','hash','user',1)",
+          "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES('duplicate','SYNTHETIC_USER','hash','user',1)",
         ),
       /UNIQUE/,
     );
@@ -373,7 +706,7 @@ test("incompatible account columns or omitted CHECK, UNIQUE, FK and JSON constra
       await assert.rejects(
         migrateAccountSchema({
           query: async (sql) => {
-            if (sql.startsWith("CREATE")) accountDdl++;
+            if (/^(CREATE|ALTER)\b/.test(sql)) accountDdl++;
             return query(sql);
           },
           assertLease: async () => {},
@@ -403,7 +736,7 @@ test("incompatible named index and table-name view collisions stop without chang
       await assert.rejects(
         migrateAccountSchema({
           query: async (sql) => {
-            if (sql.startsWith("CREATE")) accountDdl++;
+            if (/^(CREATE|ALTER)\b/.test(sql)) accountDdl++;
             return query(sql);
           },
           assertLease: async () => {},
@@ -434,7 +767,7 @@ test("account migration asserts the shared lease before every SQL and stops a pa
           assert.equal(permit, true, "each SQL needs a fresh lease assertion");
           permit = false;
           const result = await query(sql);
-          if (sql.startsWith("CREATE")) ddls++;
+          if (/^(CREATE|ALTER)\b/.test(sql)) ddls++;
           return result;
         },
       }),
@@ -602,7 +935,7 @@ test("lease loss during protected-table counts stops before the next read or acc
       false,
     );
     assert.equal(
-      reads.some((sql) => sql.startsWith("CREATE ")),
+      reads.some((sql) => /^(CREATE|ALTER)\b/.test(sql)),
       false,
     );
     assert.deepEqual(contentHashes(db), before);
@@ -629,7 +962,7 @@ test("failed or invalid single-table counts stop account DDL and name the protec
         migrateAccountSchema({
           assertLease: async () => {},
           query: async (sql) => {
-            if (sql.startsWith("CREATE ")) ddl++;
+            if (/^(CREATE|ALTER)\b/.test(sql)) ddl++;
             if (sql === "SELECT count(*) n FROM recall_followups") {
               if (fault === "http")
                 throw new Error("Synthetic Cloudflare D1 HTTP 400");
