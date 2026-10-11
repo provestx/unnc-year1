@@ -28,7 +28,11 @@
 
 普通用户密码使用固定版本 `@noble/hashes` scrypt，`N=32768, r=8, p=3`，每个密码有随机 16 字节盐，生成 32 字节结果；原生 `timingSafeEqual` 比较。密码为 15–128 个 Unicode 字符，允许空格和中文，不截断。每个 isolate 同时只运行一次昂贵哈希，控制临时内存。参数依据 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)，实现见 [noble-hashes](https://github.com/paulmillr/noble-hashes)。
 
-会话使用随机 256 位不透明 token，数据库只存摘要。Cookie 是 `__Host-workbench`，带 `HttpOnly; Secure; SameSite=Strict; Path=/`；绝对期限 7 天，闲置期限 24 小时。注销删除数据库会话，复制的旧 Cookie 随即失效；登录轮换旧会话。普通用户注册/登录/CSRF 不需要签名密钥，也不依赖 Cloudflare Secrets。
+会话使用随机 256 位不透明 token，数据库只存摘要。HTTPS Cookie 是 `__Host-workbench`，带 `HttpOnly; Secure; SameSite=Strict; Path=/`；绝对期限 7 天，闲置期限 24 小时。注销删除数据库会话，复制的旧 Cookie 随即失效；登录轮换旧会话。普通用户注册/登录/CSRF 不需要签名密钥，也不依赖 Cloudflare Secrets。
+
+Mac Safari 不接受 HTTP localhost 的 Secure Cookie。本机启动器显式设置 `ACCOUNT_PREVIEW_HTTP_ORIGIN=http://localhost:<端口>`；只有 `ACCOUNT_PREVIEW=isolated-local`、请求使用 HTTP、hostname 为严格 loopback 白名单且 origin 与该配置完全相同时，才使用独立的 `workbench-local` / `workbench-local-csrf` Cookie，保留 HttpOnly、SameSite=Strict、Path=/、同源校验和一次性 CSRF，只省略此地址无法使用的 Secure。HTTPS、其他 origin 和生产继续使用 Secure 的 `__Host-` Cookie，不接受本机 Cookie 回退，不依据转发头或浏览器类型放行。签发、读取、轮换及退出清除使用同一规则。请使用启动器显示的 localhost 地址。
+
+Safari 自动请求的 favicon 和 apple-touch-icon 在隔离模式返回无 Cookie 的空响应，避免重定向到登录页后发行新 nonce、覆盖可见表单的 CSRF Cookie。主动在另一标签页打开新登录/注册表单仍会令旧表单失效；错误页提供重新打开入口，旧 nonce、缺失 Cookie、跨源请求及重放均拒绝。BFCache 返回继续重新加载表单。
 
 `admin` 与旧 `preview` 保留 `LOGIN_PASSWORD_HASH` / `PREVIEW_PASSWORD_HASH` 认证来源，旧签名会话兼容 `SESSION_SECRET`。本地启动器只生成合成值，从未读取或修改正式 Secrets。隔离模式的 admin/preview 新登录也签发可撤销的不透明数据库会话，旧 `personal` 签名身份仅按已有签名映射兼容 admin。旧 preview 的获准共享内容规则保留；普通注册用户不走这条路径。
 

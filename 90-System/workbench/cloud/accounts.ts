@@ -7,7 +7,7 @@ import {inspectArchiveSchema} from '../lib/archive-schema.mjs';
 import {findOwnTask,readOwnTaskDetail,TaskDetailInputError} from './task-details';
 
 // Opt-in, isolated Worker/D1 preview. Ordinary users need no signing Secret.
-export type AccountEnv={DB:D1Database;ACCOUNT_PREVIEW?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string};
+export type AccountEnv={DB:D1Database;ACCOUNT_PREVIEW?:string;ACCOUNT_PREVIEW_HTTP_ORIGIN?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string};
 export type Identity={id:string;username:string;role:'user'|'admin'|'preview';token:string;legacy:boolean};
 type Helpers={legacyRole:(r:Request,s:string)=>Promise<'admin'|'preview'|null>;destination:(v:unknown,o:string)=>string};
 const TTL=7*86400000,IDLE=86400000,FORM_TTL=900000;
@@ -31,9 +31,16 @@ export async function verifyPassword(password:string,stored:string){
  return timingSafeEqual(await derive(password,hexToBytes(match[1])),hexToBytes(match[2]));
 }
 function cookie(request:Request,name:string){const matches=(request.headers.get('Cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'='));return matches.length===1?matches[0].slice(name.length+1):'';}
-const sessionCookie=(token:string,maxAge=TTL/1000)=>`__Host-workbench=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
-const formCookie=(token:string,maxAge=FORM_TTL/1000)=>`__Host-workbench-csrf=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
-function redirect(location:string,token:string){return new Response(null,{status:303,headers:{Location:location,'Set-Cookie':sessionCookie(token),'Cache-Control':'no-store'}});}
+function cookiePolicy(env:AccountEnv,request:Request){
+ const url=new URL(request.url);
+ // Safari does not accept Secure cookies over HTTP localhost. This opt-in
+ // applies only to the launcher's exact loopback origin and isolated D1.
+ const local=accountMode(env)&&url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname)&&env.ACCOUNT_PREVIEW_HTTP_ORIGIN===url.origin;
+ return {session:local?'workbench-local':'__Host-workbench',form:local?'workbench-local-csrf':'__Host-workbench-csrf',attributes:`Path=/; HttpOnly; ${local?'':'Secure; '}SameSite=Strict`};
+}
+const sessionCookie=(env:AccountEnv,request:Request,token:string,maxAge=TTL/1000)=>{const policy=cookiePolicy(env,request);return `${policy.session}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;};
+const formCookie=(env:AccountEnv,request:Request,token:string,maxAge=FORM_TTL/1000)=>{const policy=cookiePolicy(env,request);return `${policy.form}=${token}; ${policy.attributes}; Max-Age=${maxAge}`;};
+function redirect(env:AccountEnv,request:Request,location:string,token:string){return new Response(null,{status:303,headers:{Location:location,'Set-Cookie':sessionCookie(env,request,token),'Cache-Control':'no-store'}});}
 function sameOrigin(request:Request){const url=new URL(request.url),site=request.headers.get('Sec-Fetch-Site');return request.headers.get('Origin')===url.origin&&(!site||site==='same-origin'||site==='none');}
 function equalToken(a:string,b:string){return /^[a-f0-9]{64}$/.test(a)&&/^[a-f0-9]{64}$/.test(b)&&timingSafeEqual(hexToBytes(a),hexToBytes(b));}
 export async function csrfToken(identity:Identity){return tokenHash('csrf:'+identity.token);}
@@ -64,7 +71,7 @@ async function formBody(request:Request){
 }
 async function consumeForm(env:AccountEnv,request:Request,form:URLSearchParams){
  const token=form.get('csrfToken')||'';
- if(!equalToken(token,cookie(request,'__Host-workbench-csrf')))throw new AuthError('页面已过期，请重新打开登录或注册页面',403);
+ if(!equalToken(token,cookie(request,cookiePolicy(env,request).form)))throw new AuthError('页面已过期，请重新打开登录或注册页面',403);
  const result=await env.DB.prepare('DELETE FROM auth_form_tokens WHERE token_hash=? AND expires_at>? RETURNING token_hash').bind(await tokenHash(token),Date.now()).all();
  if(result.success!==true||!Array.isArray(result.results))throw new AuthError('账号服务暂时不可用',503);
  if(result.results.length!==1)throw new AuthError('页面已过期，请重新打开登录或注册页面',403);
@@ -73,11 +80,11 @@ const escape=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replac
 async function authPage(env:AccountEnv,request:Request,register:boolean,destination:string){
  await reserve(env,request,'form');const token=randomToken(),pageNonce=randomToken();
  const now=Date.now();await env.DB.batch([env.DB.prepare('DELETE FROM auth_form_tokens WHERE expires_at<=?').bind(now),env.DB.prepare('INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)').bind(await tokenHash(token),now+FORM_TTL)]);
- return new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register?'注册':'登录'} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register?'创建你的学习账号':'登录学习工作台'}</h1><p>${register?'开放注册，无需邀请码。每个人拥有独立的课程空间。':'进入你的课程空间，资料由账号独立保存。'}</p><p class="notice">未发布的隔离预览 · 新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="/auth/${register?'register':'login'}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register?'pattern="[A-Za-z][A-Za-z0-9_]{2,31}"':''}><p class="hint" id="usernameHint">${register?'3–32 位，英文字母开头，可使用数字和下划线；不区分大小写。':'admin / preview 保留既有认证方式。'}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'aria-describedby="passwordHint"':''} required ${register?'minlength="15"':''} maxlength="256">${register?'<p class="hint" id="passwordHint">至少 15 个字符，可使用长短语、空格或中文；最多 128 个字符。</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">':''}<button>${register?'创建账号并进入':'进入工作台'}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="/auth/${register?'login':'register'}">${register?'已有账号？返回登录':'还没有账号？开放注册'}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register?'正在创建账号…':'正在登录…'}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Set-Cookie':formCookie(token),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,'X-Robots-Tag':'noindex, nofollow'}});
+ return new Response(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register?'注册':'登录'} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register?'创建你的学习账号':'登录学习工作台'}</h1><p>${register?'开放注册，无需邀请码。每个人拥有独立的课程空间。':'进入你的课程空间，资料由账号独立保存。'}</p><p class="notice">未发布的隔离预览 · 新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="/auth/${register?'register':'login'}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register?'pattern="[A-Za-z][A-Za-z0-9_]{2,31}"':''}><p class="hint" id="usernameHint">${register?'3–32 位，英文字母开头，可使用数字和下划线；不区分大小写。':'admin / preview 保留既有认证方式。'}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register?'new-password':'current-password'}" ${register?'aria-describedby="passwordHint"':''} required ${register?'minlength="15"':''} maxlength="256">${register?'<p class="hint" id="passwordHint">至少 15 个字符，可使用长短语、空格或中文；最多 128 个字符。</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">':''}<button>${register?'创建账号并进入':'进入工作台'}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="/auth/${register?'login':'register'}">${register?'已有账号？返回登录':'还没有账号？开放注册'}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register?'正在创建账号…':'正在登录…'}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,{headers:{'Content-Type':'text/html;charset=utf-8','Set-Cookie':formCookie(env,request,token),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${pageNonce}'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,'X-Robots-Tag':'noindex, nofollow'}});
 }
 export function emptyAccountData():Data{return {today:'',end:'',week:'未登记',readAt:'',project:'我的课程空间',storageMode:'cloud',courses:[],questions:[],tasks:[],sessions:[],feedback:[],recordings:null,cloudSync:null,sync:{notionReadAt:null,notionComplete:true,notionTotal:0,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0}};}
 async function issueSession(env:AccountEnv,identity:{id:string|null;role:Identity['role']},request:Request,helpers:Helpers,create:D1PreparedStatement[]=[]){
- const token='v2.'+randomToken(),now=Date.now(),old=cookie(request,'__Host-workbench');
+ const token='v2.'+randomToken(),now=Date.now(),old=cookie(request,cookiePolicy(env,request).session);
  // Reauthentication rotates/revokes the previous browser session atomically.
  const operations=[...create,env.DB.prepare('DELETE FROM auth_sessions WHERE expires_at<=? OR last_seen_at<=?').bind(now,now-IDLE)];
  if(old.startsWith('v2.'))operations.push(env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(await tokenHash(old)));
@@ -86,7 +93,7 @@ async function issueSession(env:AccountEnv,identity:{id:string|null;role:Identit
  await env.DB.batch(operations);return token;
 }
 async function identify(env:AccountEnv,request:Request,helpers:Helpers):Promise<Identity|null>{
- const token=cookie(request,'__Host-workbench');if(!token)return null;
+ const token=cookie(request,cookiePolicy(env,request).session);if(!token)return null;
  if(/^v2\.[a-f0-9]{64}$/.test(token)){
   const row=await env.DB.prepare('SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?').bind(await tokenHash(token)).first<{user_id:string|null;role:Identity['role'];username:string|null;user_role:string|null;created_at:number;last_seen_at:number;expires_at:number}>();
   const now=Date.now();if(!row||row.expires_at<=now||row.last_seen_at<=now-IDLE||row.created_at>now||row.expires_at>row.created_at+TTL)return null;
@@ -101,6 +108,9 @@ async function identify(env:AccountEnv,request:Request,helpers:Helpers):Promise<
 }
 export async function accountAuth(request:Request,env:AccountEnv,helpers:Helpers):Promise<{response?:Response;identity?:Identity}>{
  const url=new URL(request.url),path=url.pathname;
+ // Browser icon discovery must never mint another login nonce in the
+ // background, replacing the cookie associated with the visible form.
+ if(['GET','HEAD'].includes(request.method)&&['/favicon.ico','/apple-touch-icon.png','/apple-touch-icon-precomposed.png'].includes(path))return {response:new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})};
  try{
   if(['/auth/login','/auth/register'].includes(path)){
    if(request.method==='GET')return {response:await authPage(env,request,path.endsWith('register'),helpers.destination(url.searchParams.get('returnTo'),url.origin))};
@@ -126,7 +136,7 @@ export async function accountAuth(request:Request,env:AccountEnv,helpers:Helpers
     const fallback='$scrypt$32768$8$3$'+'0'.repeat(32)+'$'+'0'.repeat(64);
     const valid=await verifyPassword(password,user?.password_hash||fallback);if(!user||!valid)throw new AuthError('用户名或密码不正确',401);identity={id:user.id,role:'user'};
    }
-   try{const token=await issueSession(env,identity,request,helpers,create);return {response:redirect(helpers.destination(form.get('returnTo'),url.origin),token)};}
+   try{const token=await issueSession(env,identity,request,helpers,create);return {response:redirect(env,request,helpers.destination(form.get('returnTo'),url.origin),token)};}
    catch(error){if(register&&/UNIQUE constraint failed.*auth_users.username/i.test(String(error)))throw new AuthError('该用户名已被使用',409);throw error;}
   }
   const identity=await identify(env,request,helpers);
@@ -137,7 +147,7 @@ export async function accountAuth(request:Request,env:AccountEnv,helpers:Helpers
    await mutationOrigin(request);if(!equalToken(request.headers.get('X-Workbench-CSRF')||'',await csrfToken(identity)))throw new AuthError('页面已过期，请重新操作',403);
    if(identity.legacy){const expiry=Number(identity.token.split('.')[1])*1000;await env.DB.prepare('INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING').bind(await tokenHash(identity.token),expiry).run();}
    else await env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash=?').bind(await tokenHash(identity.token)).run();
-   const response=redirect('/auth/login','');response.headers.set('Set-Cookie',sessionCookie('',0));response.headers.append('Set-Cookie',formCookie('',0));response.headers.set('Clear-Site-Data','"cache", "storage"');return {response};
+   const response=redirect(env,request,'/auth/login','');response.headers.set('Set-Cookie',sessionCookie(env,request,'',0));response.headers.append('Set-Cookie',formCookie(env,request,'',0));response.headers.set('Clear-Site-Data','"cache", "storage"');return {response};
   }
   if(path.startsWith('/auth/'))return {response:accountJson({error:'未找到此功能'},404)};
   if(identity.role!=='user'&&!['GET','HEAD'].includes(request.method))await mutationOrigin(request);

@@ -12,7 +12,7 @@ import {archiveReadWarning} from '../lib/archive-schema.mjs';
 import {reviewMayOverlay,sessionSummary} from '../lib/review-ledger.mjs';
 import {accountMode,accountAuth,userRequest,safeShell,accountJson,csrfToken,type Identity} from './accounts';
 import {findOwnTask,readOwnTaskDetail,TaskDetailInputError} from './task-details';
-export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;ACCOUNT_PREVIEW?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;ACCOUNT_PREVIEW?:string;ACCOUNT_PREVIEW_HTTP_ORIGIN?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole='admin'|'preview';
 // preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。

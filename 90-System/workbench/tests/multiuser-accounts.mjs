@@ -79,12 +79,12 @@ beforeEach(async()=>{
 });
 after(()=>{globalThis.fetch=originalFetch;sql?.close();fs.rmSync(temp,{recursive:true,force:true});});
 
-async function call(route,{cookie,method='GET',body,env=baseEnv,headers={},includeOrigin=true}={}){
-  const requestHeaders=new Headers({...(includeOrigin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{}),...headers});
+async function call(route,{cookie,method='GET',body,env=baseEnv,headers={},includeOrigin=true,requestOrigin=origin}={}){
+  const requestHeaders=new Headers({...(includeOrigin?{Origin:requestOrigin}:{}),...(cookie?{Cookie:cookie}:{}),...headers});
   const init={method,headers:requestHeaders};
   if(body!==undefined)init.body=typeof body==='string'||body instanceof ReadableStream?body:JSON.stringify(body);
   if(body instanceof ReadableStream)init.duplex='half';
-  const response=await cloudRequest(new Request(origin+route,init),env);
+  const response=await cloudRequest(new Request(requestOrigin+route,init),env);
   assert.ok(response instanceof Response,`${method} ${route} must be handled by the authentication boundary`);
   const bytes=Buffer.from(await response.arrayBuffer()),text=bytes.toString('utf8');
   let parsed=null;try{parsed=JSON.parse(text);}catch{}
@@ -122,6 +122,65 @@ async function register(username='alice_test',options={}){
   return {cookie,me:me.body,response};
 }
 const tokenFrom=cookie=>cookie.replace(/^__Host-workbench=v2\./,'');
+
+const localOrigin='http://localhost:5173';
+const localEnv=()=>({...baseEnv,ACCOUNT_PREVIEW_HTTP_ORIGIN:localOrigin});
+async function localForm(env=localEnv()){
+ const page=await call('/auth/register',{env,requestOrigin:localOrigin});assert.equal(page.status,200);
+ return {page,env,csrf:csrfInput(page.text),cookie:cookieValue(page,'workbench-local-csrf')};
+}
+function localSubmit(f,extra={}){return call('/auth/register',{env:f.env,requestOrigin:localOrigin,method:'POST',cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.240'},body:new URLSearchParams({username:'local_safari_test',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),...extra});}
+
+test('local HTTP Cookie policy requires isolated mode, exact configured origin and a strict loopback hostname',async()=>{
+ const allowed=await localForm();const header=allowed.page.headers.get('Set-Cookie');assert.match(header,/^workbench-local-csrf=/);assert.match(header,/Path=\/; HttpOnly; SameSite=Strict/);assert.doesNotMatch(header,/Secure|Domain=|__Host-/);
+ const cases=[
+  {requestOrigin:'https://localhost:5173',configured:'https://localhost:5173'},
+  {requestOrigin:'http://localhost:5174',configured:localOrigin},
+  {requestOrigin:localOrigin,configured:undefined},
+  {requestOrigin:'http://localhost.evil.invalid:5173',configured:'http://localhost.evil.invalid:5173'},
+  {requestOrigin:'http://127.0.0.2:5173',configured:'http://127.0.0.2:5173'},
+  {requestOrigin:'http://example.invalid:5173',configured:'http://example.invalid:5173'},
+  {requestOrigin:localOrigin,configured:localOrigin,mode:undefined},
+ ];
+ for(const c of cases){const env={...baseEnv,ACCOUNT_PREVIEW:c.mode===undefined&&'mode' in c?undefined:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:c.configured};const page=await call('/auth/login',{env,requestOrigin:c.requestOrigin,headers:{'Content-Type':'application/x-www-form-urlencoded','X-Forwarded-Host':'localhost:5173','X-Forwarded-Proto':'http','CF-Connecting-IP':'198.51.100.241'},...('mode' in c?{method:'POST',body:new URLSearchParams({username:'admin',password:ADMIN_PASSWORD}).toString()}:{} )});const value=page.headers.get('Set-Cookie');assert.match(value,/^__Host-workbench-csrf=|^__Host-workbench=/);assert.match(value,/; Secure;/);assert.doesNotMatch(value,/workbench-local/);}
+});
+
+test('local session issuance, reading, rotation and deletion use the same independent Cookie names',async()=>{
+ const f=await localForm(),registered=await localSubmit(f);assert.equal(registered.status,303,registered.text);
+ const current=cookieValue(registered,'workbench-local');assert.match(current,/^workbench-local=v2\.[a-f0-9]{64}$/);assert.doesNotMatch(registered.headers.get('Set-Cookie'),/Secure|__Host-/);
+ const opts={env:f.env,requestOrigin:localOrigin,cookie:current};const me=await call('/auth/me',opts);assert.equal(me.status,200);assert.equal(me.body.account.role,'user');
+ const page=await call('/auth/login',opts);const response=await call('/auth/login',{...opts,method:'POST',cookie:current+'; '+cookieValue(page,'workbench-local-csrf'),headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:'local_safari_test',password:PASSWORD,csrfToken:csrfInput(page.text)}).toString()});assert.equal(response.status,303);
+ const next=cookieValue(response,'workbench-local');assert.notEqual(current,next);assert.equal((await call('/auth/me',opts)).status,401);const nextOpts={...opts,cookie:next};const fresh=await call('/auth/me',nextOpts);
+ const logout=await call('/auth/logout',{...nextOpts,method:'POST',headers:{'X-Workbench-CSRF':fresh.body.csrfToken}});assert.equal(logout.status,303);const cleared=logout.headers.getSetCookie();assert.equal(cleared.length,2);assert.ok(cleared.some(c=>c.startsWith('workbench-local=')&&c.includes('Max-Age=0')));assert.ok(cleared.some(c=>c.startsWith('workbench-local-csrf=')&&c.includes('Max-Age=0')));assert.ok(cleared.every(c=>c.includes('HttpOnly')&&c.includes('SameSite=Strict')&&!c.includes('Secure')));assert.equal((await call('/auth/me',nextOpts)).status,401);
+});
+
+test('local Cookie never authenticates HTTPS, other origins or production and secure Cookie is no local fallback',async()=>{
+ const f=await localForm(),registered=await localSubmit(f),local=cookieValue(registered,'workbench-local');assert.equal(registered.status,303);
+ for(const opts of [{env:f.env},{env:f.env,requestOrigin:'https://localhost:5173'},{env:f.env,requestOrigin:'http://localhost:5174'},{env:{...f.env,ACCOUNT_PREVIEW:undefined},requestOrigin:localOrigin}])assert.equal((await call('/api/local/data',{...opts,cookie:local})).status,401);
+ const secure=await register('secure_separate');assert.equal((await call('/auth/me',{env:f.env,requestOrigin:localOrigin,cookie:secure.cookie})).status,401);
+ assert.equal((await call('/auth/me',{env:f.env,requestOrigin:localOrigin,cookie:local})).status,200);
+});
+
+test('local HTTP keeps exact Origin, fetch metadata, Cookie match, single-use and CSRF replay enforcement',async()=>{
+ const f=await localForm();const h={'Content-Type':'application/x-www-form-urlencoded'};
+ for(const extra of [{includeOrigin:false},{headers:{...h,Origin:'http://attacker.invalid'}},{headers:{...h,'Sec-Fetch-Site':'cross-site'}},{cookie:''},{cookie:f.cookie+'; '+f.cookie},{cookie:f.cookie.replace('workbench-local-csrf','__Host-workbench-csrf')}])assert.equal((await localSubmit(f,extra)).status,403);
+ const valid=await localSubmit(f);assert.equal(valid.status,303);assert.equal((await localSubmit(f)).status,403);
+ const me=await call('/auth/me',{env:f.env,requestOrigin:localOrigin,cookie:cookieValue(valid,'workbench-local')});assert.equal((await call('/auth/logout',{env:f.env,requestOrigin:localOrigin,cookie:cookieValue(valid,'workbench-local'),method:'POST',headers:{'X-Workbench-CSRF':me.body.csrfToken,Origin:'http://attacker.invalid'}})).status,403);
+});
+
+test('local expired form nonce remains rejected before account creation',async()=>{
+ const f=await localForm();sql.prepare('UPDATE auth_form_tokens SET expires_at=?').run(Date.now()-1);const result=await localSubmit(f);assert.equal(result.status,403);assert.equal(sql.prepare('SELECT COUNT(*) n FROM auth_users').get().n,0);
+});
+
+test('browser icon discovery returns empty responses without login redirects, Set-Cookie or new form nonces',async()=>{
+ const f=await localForm(),before=sql.prepare('SELECT * FROM auth_form_tokens').all();
+ for(const path of ['/favicon.ico','/apple-touch-icon.png','/apple-touch-icon-precomposed.png'])for(const method of ['GET','HEAD']){const r=await call(path,{env:f.env,requestOrigin:localOrigin,method});assert.equal(r.status,204);assert.equal(r.headers.get('Set-Cookie'),null);assert.equal(r.headers.get('Location'),null);assert.equal(r.text,'');}
+ assert.deepEqual(sql.prepare('SELECT * FROM auth_form_tokens').all(),before);assert.equal((await localSubmit(f)).status,303);
+});
+
+test('another auth tab replaces the form Cookie: stale page fails closed and a fresh page retries safely',async()=>{
+ const old=await localForm(),newer=await localForm(old.env);const stale=await localSubmit(old,{cookie:newer.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'}});assert.equal(stale.status,403);assert.match(stale.text,/重新打开/);assert.ok(!stale.text.includes(PASSWORD));assert.equal(sql.prepare('SELECT COUNT(*) n FROM auth_users').get().n,0);const fresh=await localForm(old.env);assert.equal((await localSubmit(fresh)).status,303);assert.match(fresh.page.text,/pageshow[\s\S]*persisted[\s\S]*reload/);
+});
 function legacyState(){
   const names=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'auth_%' AND name NOT LIKE 'user_%' ORDER BY name").all().map(r=>r.name);
   return Object.fromEntries(names.map(name=>[name,sql.prepare(`SELECT * FROM ${name}`).all()]));
