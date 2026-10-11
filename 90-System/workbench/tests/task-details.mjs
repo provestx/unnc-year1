@@ -17,6 +17,7 @@ await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(t
 const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const schema=['cloud/schema.sql','cloud/migrations/0002-isolated-account-preview.sql','cloud/migrations/0003-owner-task-content.sql'].map(file=>fs.readFileSync(path.join(app,file),'utf8')).join('\n');
 const origin='https://workbench.invalid',password='Synthetic task details password!';
+const registrationPassword='Synthetic-task-detail-beta-gate-only!';
 const page='a'.repeat(32),otherPage='b'.repeat(32),localId='T-042';
 const snapshotAt='2026-10-11T01:00:00.000Z',bodyAt='2026-10-11T01:05:00.000Z',editedAt='2026-10-11T00:55:00.000Z';
 const markerA='SYNTHETIC_A_BODY_ONLY',markerB='SYNTHETIC_B_BODY_ONLY',markerAdmin='SYNTHETIC_ADMIN_BODY_ONLY';
@@ -42,7 +43,7 @@ function cookieFor(response,name){return (response.headers.getSetCookie?.()||[re
 function csrf(html){return html.match(/name="csrfToken" value="([a-f0-9]{64})"/)?.[1]||'';}
 async function authenticate(route,username,secret=password){
   const form=await call(route,{cookie:''});assert.equal(form.status,200,form.text);
-  const response=await call(route,{cookie:cookieFor(form,'__Host-workbench-csrf'),method:'POST',body:new URLSearchParams({username,password:secret,confirmPassword:secret,csrfToken:csrf(form.text)}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.'+(++ipCounter)}});assert.equal(response.status,303,response.text);
+  const response=await call(route,{cookie:cookieFor(form,'__Host-workbench-csrf'),method:'POST',body:new URLSearchParams({username,password:secret,confirmPassword:secret,...(route==='/auth/register'?{registrationPassword}:{}),csrfToken:csrf(form.text)}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.'+(++ipCounter)}});assert.equal(response.status,303,response.text);
   const cookie=cookieFor(response,'__Host-workbench'),me=await call('/auth/me',{cookie});assert.equal(me.status,200);return {cookie,...me.body.account,csrfToken:me.body.csrfToken};
 }
 function task(tenant,{key=page,id=localId,notion='https://app.notion.com/'+key,...extra}={}){return {id,pageId:key,title:tenant+' synthetic task',type:'作业',due:'2026-10-12 23:59',next:tenant+' SUMMARY_ONLY',notion,course:'CALC',optional:false,completed:false,verified:true,overdue:false,withinWeek:true,changed:false,editedAt,...extra};}
@@ -66,7 +67,7 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async()=>{externalCalls++;throw new Error('Task detail must never fetch Notion, images or attachments');};
 beforeEach(async()=>{
   sql?.close();sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(schema);externalCalls=0;assetReads=0;writeCalls=0;bodyQueries=[];ipCounter=0;
-  env={DB:d1(sql),ACCOUNT_PREVIEW:'isolated-local',SESSION_SECRET:'synthetic-task-details-key',LOGIN_PASSWORD_HASH:await digest('synthetic-admin-password'),PREVIEW_PASSWORD_HASH:await digest('synthetic-preview-password'),ASSETS:{fetch(){assetReads++;throw new Error('No asset fetch');}}};
+  env={DB:d1(sql),ACCOUNTS_ENABLED:'true',REGISTRATION_PASSWORD_HASH:await digest(registrationPassword),SESSION_SECRET:'synthetic-task-details-key',LOGIN_PASSWORD_HASH:await digest('synthetic-admin-password'),PREVIEW_PASSWORD_HASH:await digest('synthetic-preview-password'),ASSETS:{fetch(){assetReads++;throw new Error('No asset fetch');}}};
   A=await authenticate('/auth/register','task_details_a');B=await authenticate('/auth/register','task_details_b');
   const empty={today:'2026-10-11',courses:[],questions:[],tasks:[],sessions:[],feedback:[],sync:{notionReadAt:null,notionComplete:true,notionTotal:0,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0},fileAssets:{},previewAssets:{}};
   sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)').run('personal',JSON.stringify(empty));

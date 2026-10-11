@@ -8,7 +8,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {collect,prepare,patchConfig} from './prepare-cloud.mjs';
 import {lease} from '../../cloud-backup/lease.mjs';
-import {migrateTaskSchema} from './migrate-cloud.mjs';
+import {migrateTaskSchema,migrateAccountSchema} from './migrate-cloud.mjs';
 import {readCurrentVersion} from '../build/version-plugin.mjs';
 const args=process.argv.slice(2),yes=args.includes('--yes'),codeOnly=args.includes('--code-only');
 const state='.sites-runtime/cloud',snapshotFile=path.join(state,'snapshot.json'),privateDir='dist/client/__private';
@@ -37,10 +37,13 @@ function readWranglerJson(args){const result=spawnSync(process.execPath,['node_m
 async function migrateBeforeDeploy(){
  if(!process.env.UNNC_LEASE_OWNER)throw new Error('正式迁移必须在共享D1租约下进行');
  await assertPublishLease();
+ const names=readWranglerJson(['secret','list','--config','dist/server/wrangler.json','--format','json']);
+ if(!Array.isArray(names)||!['REGISTRATION_PASSWORD_HASH','LOGIN_PASSWORD_HASH','SESSION_SECRET'].every(name=>names.some(s=>s.name===name)))throw new Error('正式认证Secret未配置完整，停止发布；未读取Secret值');
  const recovery=readWranglerJson(['d1','time-travel','info','DB','--config','dist/server/wrangler.json','--json']);
  if(typeof recovery.bookmark!=='string'||!recovery.bookmark)throw new Error('未取得迁移前恢复书签，停止');
  console.log('迁移前D1恢复书签：'+recovery.bookmark);
  console.log('新增表迁移回读：'+JSON.stringify(await migrateTaskSchema()));
+ console.log('账号与正文迁移回读：'+JSON.stringify(await migrateAccountSchema()));
  let notionSecret='unknown';try{const names=readWranglerJson(['secret','list','--config','dist/server/wrangler.json','--format','json']);if(Array.isArray(names))notionSecret=names.some(s=>s.name==='NOTION_TOKEN')?'present':'absent';}catch{ /* Credential metadata is optional; never infer successful Notion access. */ }
  console.log('Worker NOTION_TOKEN Secret名称检查：'+notionSecret+'；未读取值，持续连接仍需admin实测。');
 }
@@ -49,9 +52,13 @@ async function verifyPublicRelease(){
  for(let attempt=0;attempt<6;attempt++){
   const response=await fetch('https://'+domain+'/auth/login',{redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(response.status===200&&response.headers.get('X-Workbench-Version')===expected){
+   const registration=await fetch('https://'+domain+'/auth/register',{redirect:'manual',signal:AbortSignal.timeout(15000)}),html=await registration.text();
+   if(registration.status!==200||!/name="registrationPassword"[^>]*required/.test(html)||!html.includes('minlength="8"')||html.includes('未发布的隔离预览'))throw new Error('线上内测注册表单验证失败');
+   const formCookie=registration.headers.get('Set-Cookie')||'';
+   if(!formCookie.startsWith('__Host-workbench-csrf=')||!formCookie.includes('Secure')||!formCookie.includes('HttpOnly'))throw new Error('线上注册Cookie验证失败');
    const unauthorized=await fetch('https://'+domain+'/api/local/history/capabilities',{redirect:'manual',signal:AbortSignal.timeout(15000)});
    if(unauthorized.status!==401)throw new Error('线上个人历史权限验证失败');
-   console.log('线上只读验证：'+expected+'，登录页200，未登录历史接口401');return;
+   console.log('线上只读验证：'+expected+'，登录与内测注册页200、安全Cookie、未登录历史接口401');return;
   }
   await new Promise(resolve=>setTimeout(resolve,5000));
  }

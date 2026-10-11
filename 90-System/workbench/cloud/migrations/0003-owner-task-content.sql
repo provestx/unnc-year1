@@ -1,6 +1,6 @@
--- Prepared only for the isolated local preview. No remote migration is applied.
+-- Reviewed additive owner-scoped task-content cache; shared lease required.
 -- Ordinary owner_id is a session-verified account UUID; legacy admin has its
--- separate trusted key. There is no browser/API write path to this cache.
+-- separate trusted key. Never copy this private content into ordinary accounts.
 CREATE TABLE IF NOT EXISTS account_task_content (
  owner_id TEXT NOT NULL,
  task_key TEXT NOT NULL,

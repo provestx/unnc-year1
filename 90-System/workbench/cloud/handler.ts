@@ -4,15 +4,15 @@ import {canonicalSession,effectiveSubquestions,validateDrillProgress} from '../l
 import {guidedReviewItems} from '../lib/drill.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
-import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,pullTasks,taskStatus,type TaskEnv} from './tasks';
+import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,pullTasks,taskStatus,ensureAdminTaskContent,type TaskEnv} from './tasks';
 import {archivePractice,isArchived,archiveGuard,archiveCapability} from './archives';
 import {historyApi} from '../lib/history.mjs';
 import {readLocation,locationHref} from '../lib/workbench-state.mjs';
 import {archiveReadWarning} from '../lib/archive-schema.mjs';
 import {reviewMayOverlay,sessionSummary} from '../lib/review-ledger.mjs';
-import {accountMode,accountAuth,userRequest,safeShell,accountJson,csrfToken,type Identity} from './accounts';
+import {accountMode,accountAuth,userRequest,safeShell,accountJson,csrfToken,isolatedAccountMode,type Identity} from './accounts';
 import {findOwnTask,readOwnTaskDetail,TaskDetailInputError} from './task-details';
-export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;ACCOUNT_PREVIEW?:string;ACCOUNT_PREVIEW_HTTP_ORIGIN?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
+export type CloudEnv=TaskEnv&GraderEnv&{DB:D1Database;ASSETS:Fetcher;ACCOUNTS_ENABLED?:string;REGISTRATION_PASSWORD_HASH?:string;ACCOUNT_PREVIEW?:string;ACCOUNT_PREVIEW_HTTP_ORIGIN?:string;LOGIN_PASSWORD_HASH?:string;PREVIEW_PASSWORD_HASH?:string;SESSION_SECRET?:string;IMPORT_ROUTINE_TOKEN?:string;ROUTINE_FIRE?:RoutineFireNamespace};
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole='admin'|'preview';
 // preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。
@@ -439,7 +439,7 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
   if(url.pathname.startsWith('/api/local/history')&&role!=='admin')return json({error:'预览模式不读取个人练习记录'},403);
   try{
     if(url.pathname==='/api/local/tasks/detail'&&request.method==='GET'){
-      try{const data=await taskData(env,'admin'),task=findOwnTask(data.tasks,url.searchParams.get('id')||'');if(!task)return accountJson({error:'任务不存在或不属于此账号'},404);return accountJson(await readOwnTaskDetail(env.DB,'legacy:admin',task,data.sync.notionReadAt,accountMode(env)));}catch(error){return accountJson({error:error instanceof TaskDetailInputError?error.message:'任务详情暂时不可用，请稍后重试'},error instanceof TaskDetailInputError?400:503);}
+      try{const data=await taskData(env,'admin'),task=findOwnTask(data.tasks,url.searchParams.get('id')||'');if(!task)return accountJson({error:'任务不存在或不属于此账号'},404);if(accountMode(env)&&!isolatedAccountMode(env))await ensureAdminTaskContent(env,task);return accountJson(await readOwnTaskDetail(env.DB,'legacy:admin',task,data.sync.notionReadAt,accountMode(env)));}catch(error){return accountJson({error:error instanceof TaskDetailInputError?error.message:'任务详情暂时不可用，请稍后重试'},error instanceof TaskDetailInputError?400:503);}
     }
     if(['/api/local/history','/api/local/history/meta','/api/local/history/session','/api/local/history/question'].includes(url.pathname)&&request.method==='GET'){
       const db={all:async(sql:string,values:unknown[])=>{const r=await env.DB.prepare(sql).bind(...values).all();if(r.success!==true||!Array.isArray(r.results))throw new ReadUnavailable('练习历史暂时无法读取，请稍后重试');return r.results;},first:async(sql:string,values:unknown[])=>env.DB.prepare(sql).bind(...values).first()};

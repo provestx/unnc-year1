@@ -24,3 +24,77 @@ export async function migrateTaskSchema({query=d1,assertLease=()=>lease('assert'
  if(protectedTables.some(t=>newCounts[t]<oldCounts[t]))throw new Error('原有记录数量减少，停止部署并核对');
  return {migration:'0001',sha256:approvedHash,createdTables:expected.filter(t=>!before.some(r=>r.type==='table'&&r.name===t)),createdIndexes:indexes.filter(t=>!before.some(r=>r.type==='index'&&r.name===t)),countsBefore:oldCounts,countsAfter:newCounts};
 }
+
+const accountMigrations=[
+ {id:'0002',file:new URL('../cloud/migrations/0002-isolated-account-preview.sql',import.meta.url),sha256:'28e347362b087d5f14fc4f742942b94ebb0c23a735fbe04b6e3583007f807487'},
+ {id:'0003',file:new URL('../cloud/migrations/0003-owner-task-content.sql',import.meta.url),sha256:'71e42449e4e1d793f31b313bbf0e644fc4f686281b1370e9732205da87fc9cff'},
+];
+// name, declared type, NOT NULL, primary-key position, default (when present).
+const accountColumns={
+ auth_users:[['id','TEXT',0,1],['username','TEXT',1,0],['password_hash','TEXT',1,0],['role','TEXT',1,0,"'user'"],['created_at','INTEGER',1,0]],
+ auth_sessions:[['token_hash','TEXT',0,1],['user_id','TEXT',0,0],['role','TEXT',1,0],['created_at','INTEGER',1,0],['last_seen_at','INTEGER',1,0],['expires_at','INTEGER',1,0]],
+ auth_rate_limits:[['id','TEXT',0,1],['window_start','INTEGER',1,0],['attempts','INTEGER',1,0]],
+ auth_form_tokens:[['token_hash','TEXT',0,1],['expires_at','INTEGER',1,0]],
+ auth_revoked_legacy:[['token_hash','TEXT',0,1],['expires_at','INTEGER',1,0]],
+ user_workbench_snapshots:[['user_id','TEXT',0,1],['payload','TEXT',1,0]],
+ user_files:[['user_id','TEXT',1,1],['path','TEXT',1,2],['content_base64','TEXT',1,0],['content_type','TEXT',1,0]],
+ account_task_content:[['owner_id','TEXT',1,1],['task_key','TEXT',1,2],['read_at','TEXT',1,0],['edited_at','TEXT',0,0],['payload','TEXT',1,0]],
+};
+const legacyTables=['workbench_snapshot','cloud_sessions','cloud_reviews','login_attempts','cloud_sync','task_checks','recall_followups','task_cache','task_versions','task_operations','task_sync_state','practice_archives','study_writer_lease'];
+const foreignKeys={auth_sessions:'user_id',user_workbench_snapshots:'user_id',user_files:'user_id'};
+const catalogSql="SELECT name,type,sql,tbl_name FROM sqlite_master WHERE type IN ('table','index','view')";
+// Ignore formatting outside string literals, while retaining every CHECK, FK,
+// collation and key clause. CREATE IF NOT EXISTS alone cannot validate old tables.
+function canonicalDdl(sql){return (sql||'').match(/'(?:''|[^'])*'|[^']+/g)?.map(part=>part.startsWith("'")?part:part.replace(/\bIF\s+NOT\s+EXISTS\s+/gi,'').replace(/\s+/g,'').toLowerCase()).join('').replace(/;$/,'')||'';}
+export async function migrateAccountSchema({query=d1,assertLease=()=>lease('assert',process.env.UNNC_LEASE_OWNER),sql=Object.fromEntries(accountMigrations.map(m=>[m.id,fs.readFileSync(m.file,'utf8')]))}={}){
+ if(!sql||typeof sql!=='object'||Object.keys(sql).length!==accountMigrations.length||accountMigrations.some(m=>typeof sql[m.id]!=='string'||createHash('sha256').update(sql[m.id]).digest('hex')!==m.sha256))throw new Error('账号迁移内容与已评审版本不一致，停止');
+ const statements=accountMigrations.flatMap(m=>sql[m.id].replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean));
+ const definitions=new Map(statements.map(statement=>{const match=statement.match(/^CREATE (TABLE|INDEX) IF NOT EXISTS ([a-z_]+)\b/i);if(!match)throw new Error('账号迁移包含未经评审的语句，停止');return [match[2],{type:match[1].toLowerCase(),sql:statement}];}));
+ const checkedQuery=async statement=>{await assertLease();const result=await query(statement);if(result?.success===false||!Array.isArray(result?.results))throw new Error('账号迁移回读失败，停止部署');return result.results;};
+ const fail=name=>{throw new Error('既有账号表或索引结构不兼容：'+name+'，停止部署，不擅自修改');};
+ async function validate(catalog,requireAll){
+  for(const [name,definition] of definitions){
+   const item=catalog.find(row=>row.name===name);
+   if(!item){if(requireAll)throw new Error('账号迁移回读缺少表或索引：'+name+'，停止部署');continue;}
+   if(item.type!==definition.type||canonicalDdl(item.sql)!==canonicalDdl(definition.sql))fail(name);
+   if(definition.type==='table'){
+    const columns=await checkedQuery('PRAGMA table_info('+name+')'),expectedColumns=accountColumns[name];
+    if(!expectedColumns||columns.length!==expectedColumns.length||expectedColumns.some(([column,type,notnull,pk,defaultValue=null],i)=>{const c=columns[i];return c.name!==column||c.type!==type||c.notnull!==notnull||c.pk!==pk||c.dflt_value!==defaultValue;}))fail(name);
+    if(foreignKeys[name]){
+     const refs=await checkedQuery('PRAGMA foreign_key_list('+name+')');
+     if(refs.length!==1||refs[0].from!==foreignKeys[name]||refs[0].table!=='auth_users'||refs[0].to!=='id'||refs[0].on_delete!=='CASCADE'||refs[0].on_update!=='NO ACTION')fail(name);
+    }
+    if(name==='auth_users'){
+     const indexes=await checkedQuery('PRAGMA index_list(auth_users)');let uniqueUsername=false;
+     for(const index of indexes.filter(row=>row.unique===1&&row.partial===0&&row.origin==='u')){
+      if(!/^[a-zA-Z0-9_]+$/.test(index.name))fail(name);
+      const keys=(await checkedQuery('PRAGMA index_xinfo('+index.name+')')).filter(row=>row.key===1);
+      if(keys.length===1&&keys[0].name==='username'&&keys[0].coll==='NOCASE')uniqueUsername=true;
+     }
+     if(!uniqueUsername)fail(name);
+    }
+   }else{
+    if(item.tbl_name!=='auth_sessions')fail(name);
+    const indexes=await checkedQuery('PRAGMA index_list(auth_sessions)'),index=indexes.find(row=>row.name===name);
+    const columns=await checkedQuery('PRAGMA index_info('+name+')');
+    if(!index||index.unique!==0||index.partial!==0||columns.length!==2||columns[0].name!=='user_id'||columns[1].name!=='expires_at')fail(name);
+   }
+  }
+ }
+ const before=await checkedQuery(catalogSql);
+ // Reject an incompatible existing object before any account DDL is issued.
+ await validate(before,false);
+ const protectedTables=[...legacyTables,...Object.keys(accountColumns)].filter(name=>before.some(row=>row.name===name&&row.type==='table'));
+ const counts=async()=>{
+  if(!protectedTables.length)return {};
+  const rows=await checkedQuery(protectedTables.map(name=>`SELECT '${name}' table_name,count(*) n FROM ${name}`).join(' UNION ALL '));
+  if(rows.length!==protectedTables.length||protectedTables.some(name=>!rows.some(row=>row.table_name===name&&Number.isSafeInteger(row.n)&&row.n>=0)))throw new Error('原有记录数量无法确认，停止部署');
+  return Object.fromEntries(rows.map(row=>[row.table_name,row.n]));
+ };
+ const oldCounts=await counts();
+ for(const statement of statements)await checkedQuery(statement);
+ const after=await checkedQuery(catalogSql);await validate(after,true);
+ const newCounts=await counts();
+ if(protectedTables.some(name=>newCounts[name]<oldCounts[name]))throw new Error('原有记录数量减少，停止部署并核对');
+ return {migrations:accountMigrations.map(({id,sha256})=>({id,sha256})),createdTables:[...definitions].filter(([name,definition])=>definition.type==='table'&&!before.some(row=>row.name===name)).map(([name])=>name),createdIndexes:[...definitions].filter(([name,definition])=>definition.type==='index'&&!before.some(row=>row.name===name)).map(([name])=>name),countsBefore:oldCounts,countsAfter:newCounts};
+}

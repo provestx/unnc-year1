@@ -1,4 +1,4 @@
--- PREVIEW ONLY: apply to an isolated local D1, never to the personal database.
+-- Reviewed additive account schema; production applies under the shared lease.
 -- Legacy admin tables remain unchanged; no real records are copied into users.
 CREATE TABLE IF NOT EXISTS auth_users (
  id TEXT PRIMARY KEY,

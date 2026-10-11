@@ -25,13 +25,14 @@ if(args.includes('--build')||!fs.existsSync(path.join(app,'dist/server/index.js'
  const build=spawnSync('npm',['run','build'],{cwd:app,env:{...env,STUDY_ROOT:studyRoot,CLOUDFLARE_DEPLOY:'1'},stdio:'inherit'});if(build.status!==0)process.exit(build.status||1);
 }
 const credentials=fs.existsSync(credentialPath)?JSON.parse(fs.readFileSync(credentialPath,'utf8')):{alice_demo:crypto.randomBytes(18).toString('base64url'),bob_demo:crypto.randomBytes(18).toString('base64url'),admin:crypto.randomBytes(18).toString('base64url'),preview:crypto.randomBytes(18).toString('base64url'),legacySessionKey:crypto.randomBytes(32).toString('hex')};
+credentials.registrationPassword??=crypto.randomBytes(18).toString('base64url');
 fs.writeFileSync(credentialPath,JSON.stringify(credentials,null,2)+'\n',{mode:0o600});fs.chmodSync(credentialPath,0o600);
 const assets=path.join(state,'assets');fs.rmSync(assets,{recursive:true,force:true});
 fs.cpSync(path.join(app,'dist/client'),assets,{recursive:true,filter:source=>!source.includes(path.sep+'__private')});
 const serverRoot=path.join(state,'worker');fs.rmSync(serverRoot,{recursive:true,force:true});fs.cpSync(path.join(app,'dist/server'),serverRoot,{recursive:true});
 const config=JSON.parse(fs.readFileSync(path.join(app,'dist/server/wrangler.json'),'utf8'));
 for(const key of ['account_id','routes','triggers','keep_vars','services'])delete config[key];
-Object.assign(config,{name:'unnc-accounts-isolated-local',main:path.join(serverRoot,'index.js'),workers_dev:false,preview_urls:false,assets:{binding:'ASSETS',run_worker_first:true,directory:assets},d1_databases:[{binding:'DB',database_name:'synthetic-account-preview',database_id:'00000000-0000-4000-8000-000000000099'}],vars:{ACCOUNT_PREVIEW:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:'http://localhost:'+port,LOGIN_PASSWORD_HASH:crypto.createHash('sha256').update(credentials.admin).digest('hex'),PREVIEW_PASSWORD_HASH:crypto.createHash('sha256').update(credentials.preview).digest('hex'),SESSION_SECRET:credentials.legacySessionKey}});
+Object.assign(config,{name:'unnc-accounts-isolated-local',main:path.join(serverRoot,'index.js'),workers_dev:false,preview_urls:false,assets:{binding:'ASSETS',run_worker_first:true,directory:assets},d1_databases:[{binding:'DB',database_name:'synthetic-account-preview',database_id:'00000000-0000-4000-8000-000000000099'}],vars:{REGISTRATION_PASSWORD_HASH:crypto.createHash('sha256').update(credentials.registrationPassword).digest('hex'),ACCOUNT_PREVIEW:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:'http://localhost:'+port,LOGIN_PASSWORD_HASH:crypto.createHash('sha256').update(credentials.admin).digest('hex'),PREVIEW_PASSWORD_HASH:crypto.createHash('sha256').update(credentials.preview).digest('hex'),SESSION_SECRET:credentials.legacySessionKey}});
 const configPath=path.join(state,'wrangler.json'),persist=path.join(state,'state');
 fs.writeFileSync(configPath,JSON.stringify(config,null,2),{mode:0o600});fs.chmodSync(configPath,0o600);
 const quote=s=>"'"+s.replaceAll("'","''")+"'";

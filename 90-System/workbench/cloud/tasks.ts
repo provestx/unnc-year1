@@ -1,5 +1,6 @@
 import {TASK_SOURCE,fields,notionId,fromPage,patchValues,mergeFields,properties,equal,taskView,resolveConflict,conflictDetails,incrementalAfter} from '../lib/tasks.mjs';
 import type {Data,Task,TaskSync} from '../lib/workbench-types';
+import {taskKey} from './task-details';
 export type TaskEnv={DB:D1Database;NOTION_TOKEN?:string;NOTION_TASK_SYNC_ENABLED?:string};
 type Op={op_id:string;entity_id:string;kind:string;base_version:string;base:string;patch:string;status:string;attempts:number;created_at:string;conflict:string|null;error:string|null;result_page_id:string|null;request_hash:string;next_attempt_at:string|null};
 type Metrics={httpRequests:number;retries:number;cacheHits:number;cacheWrites:number;operationsAttempted:number;modelCalls:number};
@@ -84,12 +85,17 @@ type NotionBlock={id:string;type:string;has_children?:boolean;paragraph?:{rich_t
 type NotionPage={id:string;url:string;parent:{data_source_id:string};properties:Record<string,{type?:string;title?:RichText[];relation?:{id:string}[];has_more?:boolean;date?:{start:string}|null;checkbox?:boolean;select?:{name:string}|null}>;last_edited_time:string;archived?:boolean;in_trash?:boolean};
 type NotionResponse=NotionPage&{results:(NotionPage&NotionBlock)[];has_more:boolean;next_cursor?:string;request_status?:{type:string}};
 class NotionClient{
- last=0;constructor(private env:TaskEnv,public metrics=emptyMetrics(),private readOnly=false){}
+ last=0;constructor(private env:TaskEnv,public metrics=emptyMetrics(),private readOnly=false,private responseByteLimit=0){}
  async call(path:string,method='GET',body?:unknown){const wait=350-(Date.now()-this.last);if(wait>0)await new Promise(r=>setTimeout(r,wait));this.last=Date.now();
  if(this.readOnly&&method!=='GET'&&!(method==='POST'&&path.endsWith('/query')))throw new Error('只读拉取不能写入 Notion');
  this.metrics.httpRequests++;
  const response=await fetch('https://api.notion.com/v1/'+path,{method,headers:{Authorization:'Bearer '+this.env.NOTION_TOKEN,'Notion-Version':'2025-09-03','Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});
- if(!response.ok){const retry=Number(response.headers.get('Retry-After')||0);throw new NotionError(response.status,Number.isFinite(retry)&&retry>0?retry:0,path);}return response.json() as Promise<NotionResponse>;}
+ if(!response.ok){const retry=Number(response.headers.get('Retry-After')||0);throw new NotionError(response.status,Number.isFinite(retry)&&retry>0?retry:0,path);}
+ if(!this.responseByteLimit)return response.json() as Promise<NotionResponse>;
+ const reader=response.body?.getReader();if(!reader)throw new Error('Notion正文响应为空');
+ const decoder=new TextDecoder();let bytes=0,text='';
+ try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>this.responseByteLimit){await reader.cancel();throw new Error('Notion正文响应过大，未写入缓存');}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
+ return JSON.parse(text) as NotionResponse;}
 }
 async function lease(env:TaskEnv,owner:string,release=false){
  if(release){await env.DB.prepare("DELETE FROM study_writer_lease WHERE id='study' AND owner=?").bind(owner).run();return;}
@@ -172,6 +178,88 @@ export async function nightlyTasks(env:TaskEnv,data:Data,scheduledTime:number){
  // sync; no new cron or independent automation is added.
  for(let batch=0;batch<4;batch++){if(!full&&!status.retryable)break;const result=await syncTasks(env,data,full);if('busy' in result||'backoff' in result)break;status=await taskStatus(env);full=false;}
  return status;
+}
+// Called only after the handler resolves one known task for a trusted admin.
+// It never refreshes task state, drains operations, or selects a caller's owner.
+export async function ensureAdminTaskContent(env:TaskEnv&{ACCOUNT_PREVIEW?:string},task:Task):Promise<'cached'|'unavailable'|'busy'|'stored'>{
+ const key=taskKey(task);if(!/^[a-f0-9]{32}$/.test(key))return 'unavailable';
+ const taskEditedAt=Date.parse(task.editedAt||'');
+ const cached=async()=>{const row=await env.DB.prepare("SELECT edited_at FROM account_task_content WHERE owner_id='legacy:admin' AND task_key=?").bind(key).first<{edited_at:string|null}>();return row&&(!Number.isFinite(taskEditedAt)||Date.parse(row.edited_at||'')>=taskEditedAt)?row:null;};
+ if(await cached())return 'cached';
+ if(env.ACCOUNT_PREVIEW==='isolated-local'||!taskConnected(env))return 'unavailable';
+ const state=await syncState(env);if(state.retryAt&&Date.parse(state.retryAt)>Date.now())return 'unavailable';
+ const owner='task-content:'+crypto.randomUUID(),time=Date.now();
+ await env.DB.prepare("INSERT INTO study_writer_lease(id,owner,expires_at) VALUES('study',?,?) ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE study_writer_lease.expires_at<=?").bind(owner,time+45*60000,time).run();
+ const held=await env.DB.prepare("SELECT owner FROM study_writer_lease WHERE id='study'").first<{owner:string}>();if(held?.owner!==owner)return 'busy';
+ let failed=false;
+ try{
+  await lease(env,owner);if(await cached())return 'cached';
+  const client=new NotionClient(env,emptyMetrics(),true,2*1024*1024);
+  const canonical=(value:unknown)=>typeof value==='string'&&/^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(value)?value.replaceAll('-','').toLowerCase():'';
+  const page=async()=>{await lease(env,owner);const raw=await client.call('pages/'+key);await lease(env,owner);const mapped=fromPage(raw,[]);if(canonical(raw.id)!==key||mapped.archived||!Number.isFinite(Date.parse(raw.last_edited_time)))throw new Error('任务正文来源或编辑版本无法确认');return raw.last_edited_time;};
+  const editedAt=await page();if(Number.isFinite(taskEditedAt)&&Date.parse(editedAt)<taskEditedAt)throw new Error('正文编辑版本早于已读取的任务，保留原缓存');
+  const supported=new Set(['paragraph','heading_1','heading_2','heading_3','bulleted_list_item','numbered_list_item','to_do','quote','callout','code','divider']);
+  const seen=new Set<string>([key]),encoder=new TextEncoder();let count=0,characters=0,bytes=256,complete=true,truncated=false,unknownBlockCount=0,limited=false;
+  const partial=()=>{complete=false;truncated=true;};
+  const children=async(id:string,depth:number):Promise<NotionBlock[]>=>{
+   const result:NotionBlock[]=[],cursors=new Set<string>();let cursor:string|null=null;
+   do{
+    await lease(env,owner);const query=new URLSearchParams({page_size:'100'});if(cursor)query.set('start_cursor',cursor);
+    const response=await client.call('blocks/'+id+'/children?'+query);await lease(env,owner);
+    if(!Array.isArray(response.results)||response.results.length>100||response.request_status?.type==='incomplete')throw new Error('Notion正文分页不完整，未写入缓存');
+    if(response.request_status!==undefined&&response.request_status.type!=='complete')partial();
+    if(response.has_more===true&&(typeof response.next_cursor!=='string'||!response.next_cursor||response.next_cursor.length>2000||/[\x00-\x1f]/.test(response.next_cursor)||cursors.has(response.next_cursor)||!response.results.length))throw new Error('Notion正文分页游标无效，未写入缓存');
+    if(response.has_more===false&&response.next_cursor!=null&&response.next_cursor!=='')throw new Error('Notion正文分页状态矛盾，未写入缓存');
+    for(const raw of response.results){
+     if(limited||count>=500){partial();limited=true;break;}
+     if(!raw||typeof raw!=='object'||!canonical(raw.id)||seen.has(canonical(raw.id))||typeof raw.type!=='string'||!/^[a-z0-9_]{1,60}$/.test(raw.type))throw new Error('Notion正文块无效或重复，未写入缓存');
+     const parent=raw.parent,expectedParent=depth===0?'page_id':'block_id';
+     if(parent===undefined)partial();
+     else if(!parent||typeof parent!=='object'||Array.isArray(parent)||canonical((parent as Record<string,unknown>)[expectedParent])!==id||(parent as Record<string,unknown>).type!==undefined&&(parent as Record<string,unknown>).type!==expectedParent)throw new Error('Notion正文块不属于当前任务或父块，未写入缓存');
+     seen.add(canonical(raw.id));count++;
+     const node:NotionBlock={id:canonical(raw.id),type:raw.type,has_children:raw.has_children===true,children:[]};
+     if(typeof raw.has_children!=='boolean')partial();
+     if(!supported.has(raw.type)){unknownBlockCount++;partial();if(raw.has_children)node.truncated=true;}
+     else{
+      const properties=raw[raw.type];if(!properties||typeof properties!=='object'||Array.isArray(properties))throw new Error('Notion正文块属性无效');
+      const source=properties as Record<string,unknown>,pieces=source.rich_text??(raw.type==='divider'?[]:null);if(!Array.isArray(pieces))throw new Error('Notion正文文字格式无效');
+      if(raw.has_more===true||raw.hasMore===true||raw.truncated===true||source.has_more===true){partial();node.truncated=true;}
+      const rich:Record<string,unknown>[]=[];
+      if(pieces.length>200){partial();node.truncated=true;}
+      for(const piece of pieces.slice(0,200)){
+       if(!piece||typeof piece!=='object'||Array.isArray(piece))throw new Error('Notion正文文字格式无效');
+       if(typeof piece.plain_text!=='string'&&typeof piece.text?.content!=='string')throw new Error('Notion正文文字内容无法确认');
+       const text=(typeof piece.plain_text==='string'?piece.plain_text:'')||(typeof piece.text?.content==='string'?piece.text.content:'');
+       const remaining=256000-characters,value=text.slice(0,Math.min(20000,remaining));characters+=value.length;
+       if(value.length<text.length){partial();node.truncated=true;if(text.length>remaining)limited=true;}
+       const href=piece.href??piece.text?.link?.url,annotations=piece.annotations&&typeof piece.annotations==='object'?piece.annotations:{};
+       rich.push({plain_text:value,annotations:Object.fromEntries(['bold','italic','code','underline','strikethrough'].filter(name=>annotations[name]===true).map(name=>[name,true])),...(typeof href==='string'&&href.length<=2400?{href}:{})});
+       if(href!==undefined&&href!==null&&(typeof href!=='string'||href.length>2400)){partial();node.truncated=true;}
+       if(limited)break;
+      }
+      node[raw.type]={rich_text:rich,...(raw.type==='to_do'?{checked:source.checked===true}:{}),...(raw.type==='code'?{language:typeof source.language==='string'?source.language.slice(0,60):''}:{})};
+     }
+     const size=encoder.encode(JSON.stringify(node)).byteLength+1;if(bytes+size>2*1024*1024){partial();limited=true;break;}bytes+=size;result.push(node);
+     if(raw.has_children===true&&supported.has(raw.type)){
+      if(depth>=8||limited||count>=500){partial();node.truncated=true;}
+      else node.children=await children(node.id,depth+1);
+     }
+    }
+    if(typeof response.has_more!=='boolean'){partial();break;}
+    if(limited||count>=500&&response.has_more){if(response.has_more)partial();break;}
+    cursor=response.has_more?response.next_cursor!:null;if(cursor)cursors.add(cursor);
+   }while(cursor);
+   return result;
+  };
+  const blocks=await children(key,0);if(await page()!==editedAt)throw new Error('任务正文读取期间发生修改，未写入缓存');
+  const payload=JSON.stringify({format:'notion-blocks-v1',complete,completenessConfirmed:complete,hasMore:truncated,truncated,unknownBlockCount,blocks});
+  if(encoder.encode(payload).byteLength>2*1024*1024)throw new Error('任务正文过大，未写入缓存');
+  await lease(env,owner);
+  const writeTime=Date.now();
+  const saved=await env.DB.prepare("INSERT INTO account_task_content(owner_id,task_key,read_at,edited_at,payload) SELECT 'legacy:admin',?,?,?,? WHERE EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>?) ON CONFLICT(owner_id,task_key) DO UPDATE SET read_at=excluded.read_at,edited_at=excluded.edited_at,payload=excluded.payload WHERE (julianday(account_task_content.edited_at) IS NULL OR julianday(excluded.edited_at)>=julianday(account_task_content.edited_at)) AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>?)").bind(key,now(),editedAt,payload,owner,writeTime,owner,writeTime).run();
+  if(saved.success!==true||saved.meta.changes!==1)throw new Error('正文缓存未写入，请重新读取');
+  return 'stored';
+ }catch(error){failed=true;throw error;}finally{try{await lease(env,owner,true);}catch(error){if(!failed)throw error;}}
 }
 export async function taskBody(env:TaskEnv,id:string){
  if(!taskConnected(env)||!notionId(id))throw new Error('Notion正文连接未配置');

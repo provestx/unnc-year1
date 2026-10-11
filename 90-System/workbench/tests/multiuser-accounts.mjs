@@ -1,4 +1,4 @@
-// Unpublished multiuser preview: only synthetic accounts and in-memory SQLite.
+// Production and local account modes: synthetic accounts and in-memory SQLite.
 // No remote D1, Cloudflare configuration, Notion, email or model is contacted.
 import {test, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,13 +13,16 @@ const app=path.resolve(import.meta.dirname,'..');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'unnc-multiuser-tests-'));
 const require=createRequire(path.join(app,'package.json'));
 const {build}=createRequire(require.resolve('wrangler/package.json'))('esbuild');
-await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}}]});
+const KDF_COUNT=Symbol.for('unnc.test.registration-scrypt-count');
+const originalKdfCount=globalThis[KDF_COUNT];
+await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(temp,'handler.mjs'),bundle:true,platform:'node',format:'esm',plugins:[{name:'worker-base',setup(b){b.onResolve({filter:/^cloudflare:workers$/},()=>({path:'worker-base',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export class DurableObject {}'}));}},{name:'count-real-password-derivations',setup(b){b.onResolve({filter:/^@noble\/hashes\/scrypt\.js$/},()=>({path:'counted-scrypt',namespace:'counted'}));b.onLoad({filter:/.*/,namespace:'counted'},()=>({contents:`import {scryptAsync as actual} from ${JSON.stringify(require.resolve('@noble/hashes/scrypt.js'))}; export function scryptAsync(...args){globalThis[Symbol.for('unnc.test.registration-scrypt-count')]++;return actual(...args);}`,resolveDir:app}));}}]});
 const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const schema=fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(app,'cloud/migrations/0002-isolated-account-preview.sql'),'utf8');
 const origin='https://workbench.invalid';
 const PASSWORD='Synthetic-only password 2026!';
 const ADMIN_PASSWORD='Synthetic-admin password 2026!';
 const PREVIEW_PASSWORD='Synthetic-preview password 2026!';
+const REGISTRATION_PASSWORD='Synthetic-beta-gate-only-2026!';
 const ADMIN_MARKER='SYNTHETIC_LEGACY_ADMIN_PRIVATE';
 const ADMIN_SESSION='11111111-1111-4111-8111-111111111111';
 const ADMIN_QUESTION='CALC-W03-RQ01';
@@ -74,10 +77,10 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async()=>{externalCalls++;throw new Error('A synthetic account must not contact an external service');};
 beforeEach(async()=>{
   sql?.close();sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(schema);seedLegacy();
-  ipCounter=0;externalCalls=0;assetReads=[];
-  baseEnv={DB:d1(sql),ACCOUNT_PREVIEW:'isolated-local',SESSION_SECRET:'synthetic-test-only-key',LOGIN_PASSWORD_HASH:await digest(ADMIN_PASSWORD),PREVIEW_PASSWORD_HASH:await digest(PREVIEW_PASSWORD),ASSETS:{fetch:async request=>{assetReads.push(new URL(request.url).pathname);return new Response(ADMIN_MARKER);}},ROUTINE_FIRE:{idFromName(){externalCalls++;throw new Error('No routine call allowed');},get(){externalCalls++;throw new Error('No routine call allowed');}},GRADER_API_KEY:'synthetic-unused-only',GRADER_BASE_URL:'https://model.invalid',IMPORT_ROUTINE_TOKEN:'synthetic-unused-only'};
+  ipCounter=0;externalCalls=0;assetReads=[];globalThis[KDF_COUNT]=0;
+  baseEnv={DB:d1(sql),ACCOUNTS_ENABLED:'true',REGISTRATION_PASSWORD_HASH:await digest(REGISTRATION_PASSWORD),SESSION_SECRET:'synthetic-test-only-key',LOGIN_PASSWORD_HASH:await digest(ADMIN_PASSWORD),PREVIEW_PASSWORD_HASH:await digest(PREVIEW_PASSWORD),ASSETS:{fetch:async request=>{assetReads.push(new URL(request.url).pathname);return new Response(ADMIN_MARKER);}},ROUTINE_FIRE:{idFromName(){externalCalls++;throw new Error('No routine call allowed');},get(){externalCalls++;throw new Error('No routine call allowed');}},GRADER_API_KEY:'synthetic-unused-only',GRADER_BASE_URL:'https://model.invalid',IMPORT_ROUTINE_TOKEN:'synthetic-unused-only'};
 });
-after(()=>{globalThis.fetch=originalFetch;sql?.close();fs.rmSync(temp,{recursive:true,force:true});});
+after(()=>{globalThis.fetch=originalFetch;if(originalKdfCount===undefined)delete globalThis[KDF_COUNT];else globalThis[KDF_COUNT]=originalKdfCount;sql?.close();fs.rmSync(temp,{recursive:true,force:true});});
 
 async function call(route,{cookie,method='GET',body,env=baseEnv,headers={},includeOrigin=true,requestOrigin=origin}={}){
   const requestHeaders=new Headers({...(includeOrigin?{Origin:requestOrigin}:{}),...(cookie?{Cookie:cookie}:{}),...headers});
@@ -110,9 +113,9 @@ async function form(route,env=baseEnv){
   assert.match(page.headers.get('Content-Security-Policy')||'',/form-action 'self'/);
   return {page,csrf,cookie};
 }
-async function submit(route,{username='alice_test',password=PASSWORD,confirmPassword=password,env=baseEnv,ip,authCookie='',extra={}}={}){
+async function submit(route,{username='alice_test',password=PASSWORD,confirmPassword=password,registrationPassword=REGISTRATION_PASSWORD,env=baseEnv,ip,authCookie='',extra={}}={}){
   const f=await form(route,env);
-  return call(route,{env,method:'POST',cookie:[f.cookie,authCookie].filter(Boolean).join('; '),body:new URLSearchParams({username,password,confirmPassword,csrfToken:f.csrf,...extra}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':ip||`198.51.100.${++ipCounter}`}});
+  return call(route,{env,method:'POST',cookie:[f.cookie,authCookie].filter(Boolean).join('; '),body:new URLSearchParams({username,password,confirmPassword,...(route==='/auth/register'?{registrationPassword}:{}),csrfToken:f.csrf,...extra}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':ip||`198.51.100.${++ipCounter}`}});
 }
 async function register(username='alice_test',options={}){
   const response=await submit('/auth/register',{username,...options});
@@ -124,12 +127,12 @@ async function register(username='alice_test',options={}){
 const tokenFrom=cookie=>cookie.replace(/^__Host-workbench=v2\./,'');
 
 const localOrigin='http://localhost:5173';
-const localEnv=()=>({...baseEnv,ACCOUNT_PREVIEW_HTTP_ORIGIN:localOrigin});
+const localEnv=()=>({...baseEnv,ACCOUNTS_ENABLED:undefined,ACCOUNT_PREVIEW:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:localOrigin});
 async function localForm(env=localEnv()){
  const page=await call('/auth/register',{env,requestOrigin:localOrigin});assert.equal(page.status,200);
  return {page,env,csrf:csrfInput(page.text),cookie:cookieValue(page,'workbench-local-csrf')};
 }
-function localSubmit(f,extra={}){return call('/auth/register',{env:f.env,requestOrigin:localOrigin,method:'POST',cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.240'},body:new URLSearchParams({username:'local_safari_test',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),...extra});}
+function localSubmit(f,extra={}){return call('/auth/register',{env:f.env,requestOrigin:localOrigin,method:'POST',cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.240'},body:new URLSearchParams({username:'local_safari_test',password:PASSWORD,confirmPassword:PASSWORD,registrationPassword:REGISTRATION_PASSWORD,csrfToken:f.csrf}).toString(),...extra});}
 
 test('local HTTP Cookie policy requires isolated mode, exact configured origin and a strict loopback hostname',async()=>{
  const allowed=await localForm();const header=allowed.page.headers.get('Set-Cookie');assert.match(header,/^workbench-local-csrf=/);assert.match(header,/Path=\/; HttpOnly; SameSite=Strict/);assert.doesNotMatch(header,/Secure|Domain=|__Host-/);
@@ -142,7 +145,7 @@ test('local HTTP Cookie policy requires isolated mode, exact configured origin a
   {requestOrigin:'http://example.invalid:5173',configured:'http://example.invalid:5173'},
   {requestOrigin:localOrigin,configured:localOrigin,mode:undefined},
  ];
- for(const c of cases){const env={...baseEnv,ACCOUNT_PREVIEW:c.mode===undefined&&'mode' in c?undefined:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:c.configured};const page=await call('/auth/login',{env,requestOrigin:c.requestOrigin,headers:{'Content-Type':'application/x-www-form-urlencoded','X-Forwarded-Host':'localhost:5173','X-Forwarded-Proto':'http','CF-Connecting-IP':'198.51.100.241'},...('mode' in c?{method:'POST',body:new URLSearchParams({username:'admin',password:ADMIN_PASSWORD}).toString()}:{} )});const value=page.headers.get('Set-Cookie');assert.match(value,/^__Host-workbench-csrf=|^__Host-workbench=/);assert.match(value,/; Secure;/);assert.doesNotMatch(value,/workbench-local/);}
+ for(const c of cases){const env={...baseEnv,ACCOUNT_PREVIEW:c.mode===undefined&&'mode' in c?undefined:'isolated-local',ACCOUNT_PREVIEW_HTTP_ORIGIN:c.configured};const page=await call('/auth/login',{env,requestOrigin:c.requestOrigin,headers:{'Content-Type':'application/x-www-form-urlencoded','X-Forwarded-Host':'localhost:5173','X-Forwarded-Proto':'http','CF-Connecting-IP':'198.51.100.241'}});const value=page.headers.get('Set-Cookie');assert.match(value,/^__Host-workbench-csrf=|^__Host-workbench=/);assert.match(value,/; Secure;/);assert.doesNotMatch(value,/workbench-local/);}
 });
 
 test('local session issuance, reading, rotation and deletion use the same independent Cookie names',async()=>{
@@ -156,7 +159,7 @@ test('local session issuance, reading, rotation and deletion use the same indepe
 
 test('local Cookie never authenticates HTTPS, other origins or production and secure Cookie is no local fallback',async()=>{
  const f=await localForm(),registered=await localSubmit(f),local=cookieValue(registered,'workbench-local');assert.equal(registered.status,303);
- for(const opts of [{env:f.env},{env:f.env,requestOrigin:'https://localhost:5173'},{env:f.env,requestOrigin:'http://localhost:5174'},{env:{...f.env,ACCOUNT_PREVIEW:undefined},requestOrigin:localOrigin}])assert.equal((await call('/api/local/data',{...opts,cookie:local})).status,401);
+ for(const opts of [{env:f.env},{env:f.env,requestOrigin:'https://localhost:5173'},{env:f.env,requestOrigin:'http://localhost:5174'},{env:{...f.env,ACCOUNT_PREVIEW:undefined,ACCOUNTS_ENABLED:'true'},requestOrigin:localOrigin}])assert.equal((await call('/api/local/data',{...opts,cookie:local})).status,401);
  const secure=await register('secure_separate');assert.equal((await call('/auth/me',{env:f.env,requestOrigin:localOrigin,cookie:secure.cookie})).status,401);
  assert.equal((await call('/auth/me',{env:f.env,requestOrigin:localOrigin,cookie:local})).status,200);
 });
@@ -185,13 +188,77 @@ function legacyState(){
   const names=sql.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'auth_%' AND name NOT LIKE 'user_%' ORDER BY name").all().map(r=>r.name);
   return Object.fromEntries(names.map(name=>[name,sql.prepare(`SELECT * FROM ${name}`).all()]));
 }
+function accountState(){return Object.fromEntries(['auth_users','auth_sessions','user_workbench_snapshots'].map(name=>[name,sql.prepare(`SELECT * FROM ${name} ORDER BY 1`).all()]));}
+
+test('production mode has a required masked beta gate, secure Host cookies and no unpublished notice',async()=>{
+  assert.equal(baseEnv.ACCOUNTS_ENABLED,'true');assert.equal(baseEnv.ACCOUNT_PREVIEW,undefined);
+  for(const route of ['/auth/register','/auth/login']){
+    const f=await form(route);assert.doesNotMatch(f.page.text,/未发布|隔离预览/);assert.ok(!f.page.text.includes(REGISTRATION_PASSWORD));assert.ok(!f.page.text.includes(baseEnv.REGISTRATION_PASSWORD_HASH));
+    if(route==='/auth/register'){
+      assert.match(f.page.text,/<label for="registrationPassword">内测注册密码<\/label>/);
+      const input=[...f.page.text.matchAll(/<input\b[^>]*>/g)].map(m=>m[0]).find(value=>value.includes('name="registrationPassword"'));
+      assert.ok(input);assert.match(input,/type="password"/);assert.match(input,/\brequired\b/);assert.doesNotMatch(input,/\bvalue=/);
+    }else assert.doesNotMatch(f.page.text,/name="registrationPassword"/);
+  }
+  const http=await call('/auth/register',{env:{...baseEnv,ACCOUNT_PREVIEW_HTTP_ORIGIN:localOrigin},requestOrigin:localOrigin,headers:{'X-Forwarded-Host':'localhost:5173','X-Forwarded-Proto':'http'}});
+  assert.equal(http.status,200);assert.match(http.headers.get('Set-Cookie'),/^__Host-workbench-csrf=.*; Secure;/);assert.doesNotMatch(http.headers.get('Set-Cookie'),/workbench-local/);
+  assert.equal(globalThis[KDF_COUNT],0);assert.equal(externalCalls,0);
+});
+
+test('missing or malformed beta gate configuration suspends registration before scrypt or account writes',async()=>{
+  const before=accountState(),legacy=legacyState();
+  for(const [index,hash] of [undefined,'','0'.repeat(63),'G'.repeat(64),('a'.repeat(64)).toUpperCase(),' '+baseEnv.REGISTRATION_PASSWORD_HASH].entries()){
+    const response=await submit('/auth/register',{username:'gate_config_'+index,env:{...baseEnv,REGISTRATION_PASSWORD_HASH:hash}});
+    assert.equal(response.status,503,response.text);assert.equal(response.body.error,'内测注册暂未开放，请稍后再试');
+    assert.equal(cookieValue(response,'__Host-workbench'),'');assert.ok(!response.text.includes(REGISTRATION_PASSWORD));
+    assert.deepEqual(accountState(),before);assert.equal(globalThis[KDF_COUNT],0);
+  }
+  assert.deepEqual(legacyState(),legacy);assert.equal(externalCalls,0);
+});
+
+test('missing, incorrect, changed-case and whitespace beta gates cannot create accounts or replace a session',async()=>{
+  const existing=await register('gate_existing'),before=accountState(),legacy=legacyState();globalThis[KDF_COUNT]=0;
+  const candidates=['','Synthetic-wrong-beta-gate-only!',REGISTRATION_PASSWORD.toLowerCase(),' '+REGISTRATION_PASSWORD,REGISTRATION_PASSWORD+' ','x'.repeat(129)];
+  for(const [index,registrationPassword] of candidates.entries()){
+    const response=await submit('/auth/register',{username:'gate_rejected_'+index,registrationPassword,authCookie:existing.cookie});
+    assert.equal(response.status,403,response.text);assert.equal(response.body.error,'内测注册密码不正确');assert.equal(cookieValue(response,'__Host-workbench'),'');
+    assert.ok(!response.text.includes(REGISTRATION_PASSWORD));assert.deepEqual(accountState(),before);assert.equal(globalThis[KDF_COUNT],0);
+  }
+  assert.equal((await call('/auth/me',{cookie:existing.cookie})).status,200);assert.deepEqual(legacyState(),legacy);assert.equal(externalCalls,0);
+});
+
+test('direct POST bypasses and duplicate beta gate fields fail closed without scrypt, snapshots or sessions',async()=>{
+  const before=accountState(),legacy=legacyState();
+  for(const [index,gateFields,status] of [[0,[],403],[1,[['registrationPassword','']],403],[2,[['registrationPassword','Synthetic-wrong-direct-gate!']],403],[3,[['registrationPassword',REGISTRATION_PASSWORD],['registrationPassword',REGISTRATION_PASSWORD]],400],[4,[['registrationPassword','Synthetic-wrong-direct-gate!'],['registrationPassword',REGISTRATION_PASSWORD]],400]]){
+    const f=await form('/auth/register'),fields=new URLSearchParams({username:'direct_gate_'+index,password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf});for(const pair of gateFields)fields.append(...pair);
+    const response=await call('/auth/register',{method:'POST',cookie:f.cookie,body:fields.toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':`198.51.100.${++ipCounter}`,Accept:'text/html'}});
+    assert.equal(response.status,status,response.text);if(status===403)assert.match(response.text,/内测注册密码不正确/);
+    assert.ok(!response.text.includes(REGISTRATION_PASSWORD)&&!response.text.includes(PASSWORD));assert.deepEqual(accountState(),before);assert.equal(globalThis[KDF_COUNT],0);assert.equal(cookieValue(response,'__Host-workbench'),'');
+  }
+  assert.deepEqual(legacyState(),legacy);assert.equal(externalCalls,0);
+});
+
+test('a correct beta gate creates an ordinary production account; existing user and legacy logins need no gate',async()=>{
+  const legacy=legacyState(),a=await register('gate_accepted');assert.equal(globalThis[KDF_COUNT],1);
+  assert.equal(sql.prepare('SELECT count(*) n FROM auth_users').get().n,1);assert.equal(sql.prepare('SELECT count(*) n FROM user_workbench_snapshots').get().n,1);assert.equal(sql.prepare('SELECT count(*) n FROM auth_sessions').get().n,1);
+  assert.ok(!JSON.stringify(accountState()).includes(REGISTRATION_PASSWORD));assert.match(a.response.headers.get('Set-Cookie'),/^__Host-workbench=.*; HttpOnly; Secure; SameSite=Strict/);
+  const noGate={...baseEnv,REGISTRATION_PASSWORD_HASH:undefined};
+  for(const [username,password,role] of [['gate_accepted',PASSWORD,'user'],['admin',ADMIN_PASSWORD,'admin'],['preview',PREVIEW_PASSWORD,'preview']]){
+    const page=await form('/auth/login',noGate);assert.doesNotMatch(page.page.text,/name="registrationPassword"/);
+    const response=await submit('/auth/login',{username,password,env:noGate});assert.equal(response.status,303,response.text);assert.match(response.headers.get('Set-Cookie'),/^__Host-workbench=.*; Secure;/);assert.doesNotMatch(response.headers.get('Set-Cookie'),/workbench-local/);
+    const cookie=cookieValue(response,'__Host-workbench'),me=await call('/auth/me',{cookie,env:noGate});assert.equal(me.status,200);assert.equal(me.body.account.role,role);
+    const logout=await call('/auth/logout',{cookie,env:noGate,method:'POST',headers:{'X-Workbench-CSRF':me.body.csrfToken}});assert.equal(logout.status,303);assert.ok(logout.headers.getSetCookie().every(value=>value.startsWith('__Host-')&&value.includes('; Secure;')&&value.includes('Max-Age=0')));assert.equal((await call('/api/local/data',{cookie,env:noGate})).status,401);
+  }
+  assert.deepEqual(legacyState(),legacy);assert.equal(externalCalls,0);assert.deepEqual(assetReads,[]);
+});
+
 function userSnapshot(marker,courseId,files){
   return {...structuredClone(adminSnapshot),project:marker,courses:[{id:courseId,name:marker,dir:'synthetic-'+courseId.toLowerCase(),files:files.map(p=>({path:p,name:p.split('/').pop(),week:'Week03',size:32})),questions:1,mastery:{}}],questions:[{...adminSnapshot.questions[0],id:courseId+'-W03-RQ01',course:courseId,question:marker,originalQuestion:marker,short:marker}],tasks:[],sessions:[],feedback:[],fileAssets:Object.fromEntries(files.map(p=>[p,{url:'/__private/'+marker,type:p.endsWith('.pdf')?'application/pdf':'text/markdown'}])),previewAssets:{},cloudSync:null};
 }
 function setSnapshot(userId,snapshot){sql.prepare('UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?').run(JSON.stringify(snapshot),userId);}
 function setFile(userId,file,content,type='text/markdown;charset=utf-8'){sql.prepare('INSERT INTO user_files(user_id,path,content_base64,content_type) VALUES(?,?,?,?)').run(userId,file,Buffer.from(content).toString('base64'),type);}
 
-test('open registration creates a least-privileged user, an explicit empty snapshot and a hashed opaque session',async()=>{
+test('gated beta registration creates a least-privileged user, an explicit empty snapshot and a hashed opaque session',async()=>{
   const before=legacyState(),a=await register('Alice_Test');
   assert.equal(a.me.account.username,'alice_test');assert.equal(a.me.account.role,'user');assert.equal(a.me.accountPreview,true);
   assert.match(a.me.csrfToken,/^[a-f0-9]{64}$/);
@@ -266,7 +333,7 @@ test('prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
   const before=legacyState();
   for(const route of ['/auth/login','/auth/register']){
     const f=await form(route);
-    const body=new URLSearchParams({username:'csrf_test',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString();
+    const body=new URLSearchParams({username:'csrf_test',password:PASSWORD,confirmPassword:PASSWORD,...(route==='/auth/register'?{registrationPassword:REGISTRATION_PASSWORD}:{}),csrfToken:f.csrf}).toString();
     const headers={'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.180'};
     assert.equal((await call(route,{method:'POST',body,cookie:f.cookie,headers:{...headers,Origin:'https://attacker.invalid'}})).status,403);
     assert.equal((await call(route,{method:'POST',body,cookie:f.cookie,headers,includeOrigin:false})).status,403);
@@ -274,7 +341,7 @@ test('prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
     assert.equal((await call(route,{method:'POST',body:body.replace(f.csrf,'0'.repeat(64)),cookie:f.cookie,headers})).status,403);
     assert.ok([400,415].includes((await call(route,{method:'POST',body,cookie:f.cookie,headers:{...headers,'Content-Type':'application/json'}})).status));
   }
-  const f=await form('/auth/register'),body=new URLSearchParams({username:'csrf_once',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),options={method:'POST',body,cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded'}};
+  const f=await form('/auth/register'),body=new URLSearchParams({username:'csrf_once',password:PASSWORD,confirmPassword:PASSWORD,registrationPassword:REGISTRATION_PASSWORD,csrfToken:f.csrf}).toString(),options={method:'POST',body,cookie:f.cookie,headers:{'Content-Type':'application/x-www-form-urlencoded'}};
   assert.equal((await call('/auth/register',options)).status,303);
   assert.equal((await call('/auth/register',options)).status,403);
   const forged='f'.repeat(64);assert.equal((await call('/auth/register',{...options,cookie:'__Host-workbench-csrf='+forged,body:body.replace(f.csrf,forged)})).status,403);
@@ -284,7 +351,7 @@ test('prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
 test('auth rejects oversized form bodies before parsing and expired form tokens',async()=>{
   const f=await form('/auth/register');
   const expired=Date.now()-1;sql.prepare('UPDATE auth_form_tokens SET expires_at=?').run(expired);
-  const options={method:'POST',cookie:f.cookie,body:new URLSearchParams({username:'expired_form',password:PASSWORD,confirmPassword:PASSWORD,csrfToken:f.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'}};
+  const options={method:'POST',cookie:f.cookie,body:new URLSearchParams({username:'expired_form',password:PASSWORD,confirmPassword:PASSWORD,registrationPassword:REGISTRATION_PASSWORD,csrfToken:f.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded'}};
   assert.equal((await call('/auth/register',options)).status,403);
   let pulled=false;const stream=new ReadableStream({pull(c){pulled=true;c.enqueue(new TextEncoder().encode('not a form'));c.close();}},{highWaterMark:0});
   const fresh=await form('/auth/register');
@@ -333,7 +400,7 @@ test('registration IP limit does not create users or snapshots after the request
     }
     assert.equal(r.status,303,r.text);
   }
-  assert.ok(denied,'open registration still needs an IP budget');
+  assert.ok(denied,'gated registration still needs an IP budget');
   const counts=sql.prepare('SELECT (SELECT count(*) FROM auth_users) users,(SELECT count(*) FROM user_workbench_snapshots) snapshots').get();
   assert.equal(counts.users,counts.snapshots);assert.equal(externalCalls,0);
 });
@@ -582,7 +649,7 @@ test('account-mode admin and preview data publish the trusted identity for both 
 test('browser wrong-login and duplicate-registration errors have accessible reopen links that issue fresh CSRF',async()=>{
   await register('browser_retry');const before=legacyState();
   for(const scenario of [{route:'/auth/login',username:'browser_retry',password:'Synthetic incorrect password!',status:401,retryUsername:'browser_retry'},{route:'/auth/register',username:'browser_retry',password:PASSWORD,status:409,retryUsername:'browser_new'}]){
-    const f=await form(scenario.route),fields={username:scenario.username,password:scenario.password,confirmPassword:scenario.password,csrfToken:f.csrf};
+    const f=await form(scenario.route),fields={username:scenario.username,password:scenario.password,confirmPassword:scenario.password,...(scenario.route==='/auth/register'?{registrationPassword:REGISTRATION_PASSWORD}:{}),csrfToken:f.csrf};
     const browser=await call(scenario.route,{method:'POST',cookie:f.cookie,body:new URLSearchParams(fields).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html,application/xhtml+xml'}});
     assert.equal(browser.status,scenario.status,browser.text);assert.match(browser.headers.get('Content-Type')||'',/^text\/html/);
     assert.match(browser.text,/<html lang="zh-CN">/);assert.match(browser.text,/<meta name="viewport"/);assert.match(browser.text,/<h1>[^<]+<\/h1>/);
@@ -593,7 +660,7 @@ test('browser wrong-login and duplicate-registration errors have accessible reop
     assert.equal(sql.prepare('SELECT token_hash FROM auth_form_tokens WHERE token_hash=?').get(await digest(f.csrf)),undefined,'submitted nonce is consumed');
     const fresh=await form(reopen);assert.notEqual(fresh.csrf,f.csrf);assert.notEqual(fresh.cookie,f.cookie);
     assert.ok(sql.prepare('SELECT token_hash FROM auth_form_tokens WHERE token_hash=?').get(await digest(fresh.csrf)));
-    const recovered=await call(reopen,{method:'POST',cookie:fresh.cookie,body:new URLSearchParams({username:scenario.retryUsername,password:PASSWORD,confirmPassword:PASSWORD,csrfToken:fresh.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'}});
+    const recovered=await call(reopen,{method:'POST',cookie:fresh.cookie,body:new URLSearchParams({username:scenario.retryUsername,password:PASSWORD,confirmPassword:PASSWORD,...(reopen==='/auth/register'?{registrationPassword:REGISTRATION_PASSWORD}:{}),csrfToken:fresh.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'text/html'}});
     assert.equal(recovered.status,303,recovered.text);assert.match(cookieValue(recovered,'__Host-workbench'),/^__Host-workbench=v2\.[a-f0-9]{64}$/);
     const api=await submit(scenario.route,{username:scenario.username,password:scenario.password});assert.equal(api.status,scenario.status,api.text);
     assert.match(api.headers.get('Content-Type')||'',/^application\/json/);assert.equal(api.body.error,alert);assert.ok(!api.text.includes('<html'));

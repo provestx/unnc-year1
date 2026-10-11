@@ -1,15 +1,15 @@
-# UNNC 学习工作台 · v0.3.15 已上线，v0.4.0 开发验证
+# UNNC 学习工作台 · v0.4.0 已上线，v0.4.1 发布验证
 
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-<!-- workbench-status: {"published":"v0.3.15","candidate":"v0.4.0","notion":"disabled"} -->
+<!-- workbench-status: {"published":"v0.4.0","candidate":"v0.4.1","notion":"disabled"} -->
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站；Notion 保持任务与截止的正式来源。
 
 | 环境或功能 | 当前状态 |
 |---|---|
-| 正式网站 | v0.3.15 已发布；任务、课程和回收站迁移已在共享 D1 租约下完成，见[发布证据](../notes/workbench-task-course-sync-2026-10-10.md) |
-| v0.4.0 | 开发与隔离验证中；完成回归后由既有 GitHub Actions 租约发布，开发状态不作为线上验收证据 |
+| 正式网站 | 登录页回读版本为 v0.4.0；既有任务、课程和回收站迁移证据见[实施记录](../notes/workbench-task-course-sync-2026-10-10.md) |
+| v0.4.1 | 注册门禁、课程练习记录及任务正文正在统一回归；通过后由既有 GitHub Actions 在共享租约下发布，见[发布条件](docs/account-release.md) |
 | 云端 AI 批改 | 已有 admin 持久化批改；preview 不限次批改仅返回本页，不保存、不入账 |
 | 持续 Notion 同步 | 代码已部署，`NOTION_TOKEN` 缺失、连接尚未启用；真实写入和回读验收待安全配置 |
 | 本机开发 | 只监听 `127.0.0.1`；本机 SQLite 与云端 D1 分开，启动本机服务不会同步两边草稿 |
@@ -91,9 +91,9 @@ Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/
 
 批改请求已按缓存复用调整为：固定系统规则 → 课程名称与完整来源笔记／题库 → 本题信息与学生原始回答。同课程同来源资料的重复请求具有相同长前缀；缓存由DeepSeek自动管理，首次、并发请求或缓存尚未持久化时仍可能未命中，不承诺固定命中率。
 
-## 仅本地多用户账号预览（未发布）
+## 内测账号与本机预览
 
-独立预览分支新增 Worker + D1 注册、登录、退出及按用户读取课程/文件。普通用户不依赖 Cloudflare Secrets；admin/preview 保留原认证方式，只使用本地合成值测试。新注册账号为空，没有添加课程入口，未适配的练习/任务写入、历史、回收站和同步在服务端关闭。
+v0.4.1 新增 Worker + D1 注册、登录、退出及按用户读取课程/文件。注册必须通过服务端内测注册密码校验，已有账号登录无需此项。普通用户密码保存在 D1 的密码哈希中；admin/preview 保留原 Secret 认证方式。新注册账号为空，没有添加课程入口，未适配的练习/任务写入、回收站和同步在服务端关闭；只读历史与任务正文按账号归属校验。正式连接未配置时，任务正文明确显示尚未同步。
 
 在应用目录运行 `npm run preview:accounts -- --build --port 5173`，打开 `http://localhost:5173/auth/login`。此预览使用固定 Miniflare/workerd 与隔离本地 D1，不能用普通 `npm run dev` 验证账号隔离。演示账号、架构、迁移、安全边界、测试和重启说明见 [账号预览说明](docs/account-preview.md)。本机地址不代表已提供可从 iOS 网络访问的链接。
 

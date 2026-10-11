@@ -18,6 +18,7 @@ await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(t
 const {cloudRequest,sessionToken,digest,loginDestination}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const schema=fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8')+'\n'+fs.readFileSync(path.join(app,'cloud/migrations/0002-isolated-account-preview.sql'),'utf8');
 const origin='https://workbench.invalid',password='Synthetic history account password!';
+const registrationPassword='Synthetic-history-beta-gate-only!';
 const question='CALC-W03-RQ01',at='2026-10-10T17:00:00.000Z';
 const answerA='SYNTHETIC_A_PRIVATE_ANSWER',answerB='SYNTHETIC_B_PRIVATE_ANSWER',answerLegacy='SYNTHETIC_LEGACY_PRIVATE_ANSWER';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -48,7 +49,7 @@ async function login(username,secret,returnTo='/'){
   return call('/auth/login',{method:'POST',cookie:f.cookie,body:new URLSearchParams({username,password:secret,csrfToken:f.csrf,returnTo:f.returnTo}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.'+(++ipCounter)}});
 }
 async function register(username){
-  const f=await form('/auth/register');const response=await call('/auth/register',{method:'POST',cookie:f.cookie,body:new URLSearchParams({username,password,confirmPassword:password,csrfToken:f.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.'+(++ipCounter)}});assert.equal(response.status,303,response.text);
+  const f=await form('/auth/register');const response=await call('/auth/register',{method:'POST',cookie:f.cookie,body:new URLSearchParams({username,password,confirmPassword:password,registrationPassword,csrfToken:f.csrf}).toString(),headers:{'Content-Type':'application/x-www-form-urlencoded','CF-Connecting-IP':'198.51.100.'+(++ipCounter)}});assert.equal(response.status,303,response.text);
   const cookie=cookieFor(response,'__Host-workbench'),me=await call('/auth/me',{cookie});assert.equal(me.status,200);assert.equal(me.body.account.role,'user');return {cookie,...me.body.account,csrf:me.body.csrfToken};
 }
 const item=(tenant,{course='CALC',week='Week03',qid=question,subIndex}={})=>({id:qid,course,week,question:tenant+' concept derivative',originalQuestion:tenant+' original derivative',answer:tenant==='A'?answerA:tenant==='B'?answerB:answerLegacy,state:'answered',...(subIndex?{subIndex,subTotal:2}:{})});
@@ -67,7 +68,7 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async()=>{externalCalls++;throw new Error('No external service is permitted in history tests');};
 beforeEach(async()=>{
   sql?.close();sql=new DatabaseSync(':memory:');sql.exec('PRAGMA foreign_keys=ON');sql.exec(schema);queries=[];externalCalls=0;assetReads=0;ipCounter=0;
-  env={DB:d1(sql),ACCOUNT_PREVIEW:'isolated-local',SESSION_SECRET:'synthetic-history-key',LOGIN_PASSWORD_HASH:await digest('synthetic-admin-password'),PREVIEW_PASSWORD_HASH:await digest('synthetic-preview-password'),ASSETS:{fetch(){assetReads++;throw new Error('History must not fetch assets');}},ROUTINE_FIRE:{idFromName(){externalCalls++;throw new Error('No routine calls');},get(){externalCalls++;throw new Error('No routine calls');}}};
+  env={DB:d1(sql),ACCOUNTS_ENABLED:'true',REGISTRATION_PASSWORD_HASH:await digest(registrationPassword),SESSION_SECRET:'synthetic-history-key',LOGIN_PASSWORD_HASH:await digest('synthetic-admin-password'),PREVIEW_PASSWORD_HASH:await digest('synthetic-preview-password'),ASSETS:{fetch(){assetReads++;throw new Error('History must not fetch assets');}},ROUTINE_FIRE:{idFromName(){externalCalls++;throw new Error('No routine calls');},get(){externalCalls++;throw new Error('No routine calls');}}};
   A=await register('history_a');B=await register('history_b');
   const snapshot={today:'2026-10-11',courses:[],questions:[],tasks:[],sessions:[],feedback:[],sync:{notionReadAt:null,notionComplete:true,notionTotal:0,localAlignedAt:null,recordingsCheckedAt:null,liveConfigured:false,differences:0},fileAssets:{},previewAssets:{}};
   sql.prepare('INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)').run('personal',JSON.stringify(snapshot));

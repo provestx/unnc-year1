@@ -26,6 +26,8 @@
 
 注册创建账号、空快照、会话及撤销原浏览器会话在同一 D1 批处理事务中完成。任一步失败整体回滚。用户名不区分大小写，3–32 位字母、数字或下划线，允许数字或下划线开头；`admin`、`preview`、`personal`、`root`、`system` 保留。
 
+注册表单额外要求内测注册密码，服务端根据 `REGISTRATION_PASSWORD_HASH` 校验，未通过时不计算普通密码哈希、不创建账号；登录无需重复填写。该配置仅在运行环境中保存。
+
 普通用户密码使用固定版本 `@noble/hashes` scrypt，`N=32768, r=8, p=3`，每个密码有随机 16 字节盐，生成 32 字节结果；原生 `timingSafeEqual` 比较。密码为 8–128 个 Unicode 字符，允许空格和中文，不截断。每个 isolate 同时只运行一次昂贵哈希，控制临时内存。参数依据 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)，实现见 [noble-hashes](https://github.com/paulmillr/noble-hashes)。
 
 会话使用随机 256 位不透明 token，数据库只存摘要。HTTPS Cookie 是 `__Host-workbench`，带 `HttpOnly; Secure; SameSite=Strict; Path=/`；绝对期限 7 天，闲置期限 24 小时。注销删除数据库会话，复制的旧 Cookie 随即失效；登录轮换旧会话。普通用户注册/登录/CSRF 不需要签名密钥，也不依赖 Cloudflare Secrets。

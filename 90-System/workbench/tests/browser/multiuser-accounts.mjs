@@ -57,16 +57,23 @@ async function logout(page){const top=page.locator('.account-topbar');if(await t
 async function copiedCookie(ctx){const cookie=(await ctx.cookies(url)).find(cookie=>cookie.name==='workbench-local');assert.ok(cookie,'Authenticated cookie must exist');secrets.push(cookie.value);return cookie.name+'='+cookie.value;}
 async function deniedCopiedSession(ctx,cookie){const response=await ctx.request.get(url+'/api/local/data',{headers:{Cookie:cookie}});assert.equal(response.status(),401,'Copied session must no longer authenticate');}
 async function blockFocusValidation(page){await page.evaluate(()=>{window.addEventListener('focus',event=>event.stopImmediatePropagation(),true);document.addEventListener('visibilitychange',event=>event.stopImmediatePropagation(),true);});}
-async function register(page,username,password){await page.getByLabel('用户名').fill(username);await fillPassword(page,'密码',password);await fillPassword(page,'确认密码',password);await page.getByRole('button',{name:'创建账号并进入',exact:true}).click();}
+async function register(page,username,password,registrationPassword=credentials.registrationPassword){await page.getByLabel('用户名').fill(username);await fillPassword(page,'密码',password);await fillPassword(page,'确认密码',password);await fillPassword(page,'内测注册密码',registrationPassword);await page.getByRole('button',{name:'创建账号并进入',exact:true}).click();}
 function updateIsolatedDb(sql){
  assert.ok(state.startsWith(path.join(os.tmpdir(),'unnc-account-preview-browser-')));
  const sqlPath=path.join(state,'browser-test.sql');fs.writeFileSync(sqlPath,sql,{mode:0o600});
  const result=spawnSync(process.execPath,[path.join(app,'node_modules/wrangler/bin/wrangler.js'),'d1','execute','DB','--local','--config',path.join(state,'wrangler.json'),'--persist-to',path.join(state,'state'),'--file',sqlPath],{cwd:state,env,encoding:'utf8'});
  fs.rmSync(sqlPath);if(result.status!==0)throw new Error('Isolated local D1 test mutation failed; inspect retained temporary state');
 }
+function isolatedAccountCounts(){
+ assert.ok(state.startsWith(path.join(os.tmpdir(),'unnc-account-preview-browser-')));
+ const query='SELECT (SELECT count(*) FROM auth_users) users,(SELECT count(*) FROM user_workbench_snapshots) snapshots,(SELECT count(*) FROM auth_sessions) sessions';
+ const result=spawnSync(process.execPath,[path.join(app,'node_modules/wrangler/bin/wrangler.js'),'d1','execute','DB','--local','--config',path.join(state,'wrangler.json'),'--persist-to',path.join(state,'state'),'--command',query,'--json'],{cwd:state,env,encoding:'utf8'});
+ if(result.status!==0)throw new Error('Isolated local D1 account-count read failed; inspect retained temporary state');
+ const parsed=JSON.parse(result.stdout);assert.equal(parsed[0]?.success,true);return parsed[0].results[0];
+}
 
 try{
- await ready();credentials=JSON.parse(fs.readFileSync(path.join(state,'credentials.json'),'utf8'));secrets.push(...Object.values(credentials));
+ await ready();credentials=JSON.parse(fs.readFileSync(path.join(state,'credentials.json'),'utf8'));secrets.push(...Object.values(credentials));assert.equal(typeof credentials.registrationPassword,'string');assert.ok(credentials.registrationPassword);
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||(process.platform==='linux'?'/usr/bin/chromium':undefined),args:['--no-sandbox']});
  const guarded=await context(1280,900),g=guarded.page;
  await check('登录验证显示 loading 与可访问状态，重复 requestSubmit 只发一次 POST',async()=>{
@@ -118,13 +125,21 @@ try{
    await fillPassword(f,'密码',value);assert.equal(await f.locator('#password').evaluate(input=>input.checkValidity()),valid);
   }
  });
- await check('开放注册产生空账号；重复用户名返回友好 HTML，并可重新取得 CSRF 后重试',async()=>{
+ await check('内测注册密码为空时浏览器必填验证阻挡提交，实际 Worker 拒绝错误口令且不创建账号',async()=>{
+  await f.goto(url+'/auth/register');const gate=f.getByLabel('内测注册密码',{exact:true});assert.equal(await gate.getAttribute('type'),'password');assert.equal(await gate.getAttribute('required'),'');assert.equal(await gate.inputValue(),'');
+  const gateUser='beta_gate_'+crypto.randomBytes(4).toString('hex'),wrongGate='wrong-'+credentials.registrationPassword;secrets.push(wrongGate);const before=isolatedAccountCounts();
+  let submissions=0;await f.route('**/auth/register',async route=>{if(route.request().method()==='POST')submissions++;await route.continue();});
+  await register(f,gateUser,password,'');assert.equal(await gate.evaluate(input=>input.checkValidity()),false);assert.equal(submissions,0);assert.equal(await f.locator('form').getAttribute('aria-busy'),null);assert.deepEqual(isolatedAccountCounts(),before);
+  const oldToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(oldToken);const rejectedPromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/register');await register(f,gateUser,password,wrongGate);const rejected=await rejectedPromise;assert.equal(rejected.status(),403);assert.match(rejected.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('内测注册密码不正确',{exact:true}).waitFor();assert.equal(submissions,1);assert.equal(await f.locator('input[type=password]').count(),0);assert.equal((await f.locator('body').innerText()).includes(wrongGate),false);assert.deepEqual(isolatedAccountCounts(),before);await shot(f,'beta-gate-rejected-desktop.png');
+  await f.getByRole('link',{name:'重新打开注册页面',exact:true}).click();const nextToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(nextToken);assert.notEqual(nextToken,oldToken);assert.equal(await f.getByLabel('内测注册密码',{exact:true}).inputValue(),'');await register(f,gateUser,password);await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();assert.equal((await data(fresh.ctx)).account.username,gateUser);assert.deepEqual(isolatedAccountCounts(),{users:before.users+1,snapshots:before.snapshots+1,sessions:before.sessions+1});await f.unroute('**/auth/register');await logout(f);
+ });
+ await check('通过内测口令的注册产生空账号；重复用户名返回友好 HTML，并可重新取得 CSRF 后重试',async()=>{
   await f.goto(url+'/auth/register');assert.equal(await f.locator('#usernameHint').innerText(),'3–32 位字母、数字或下划线');assert.equal(await f.locator('#passwordHint').innerText(),'至少 8 个字符，可用一句话');await shot(f,'register-desktop.png');await register(f,username,password);await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();const empty=await data(fresh.ctx);assert.deepEqual(empty.courses,[]);assert.deepEqual(empty.questions,[]);assert.deepEqual(empty.tasks,[]);assert.deepEqual(empty.sessions,[]);assert.equal(empty.userRole,'user');await shot(f,'account-empty-desktop.png');
   await f.goto(url+'/auth/register');const originalToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(originalToken);const responsePromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/register');await register(f,username,password);const response=await responsePromise;assert.equal(response.status(),409);assert.match(response.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('该用户名已被使用',{exact:true}).waitFor();await shot(f,'duplicate-register-desktop.png');
   await f.getByRole('link',{name:'重新打开注册页面',exact:true}).click();const newToken=await f.locator('input[name=csrfToken]').inputValue();secrets.push(newToken);assert.equal(newToken===originalToken,false,'Retry must receive a fresh form token');await register(f,'_'+username,password);await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();assert.equal((await data(fresh.ctx)).account.username,'_'+username);
  });
  await check('错误密码返回友好 HTML，密码不回显，重新打开登录后可成功重试',async()=>{
-  await f.goto(url+'/auth/login');await f.getByLabel('用户名').fill(username);await fillPassword(f,'密码','synthetic-wrong-password-only');const responsePromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/login');await f.getByRole('button',{name:'进入工作台',exact:true}).click();const response=await responsePromise;assert.equal(response.status(),401);assert.match(response.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('用户名或密码不正确',{exact:true}).waitFor();assert.equal(await f.locator('input[type=password]').count(),0);await shot(f,'wrong-password-desktop.png');
+  await f.goto(url+'/auth/login');assert.equal(await f.getByLabel('内测注册密码',{exact:true}).count(),0);await f.getByLabel('用户名').fill(username);await fillPassword(f,'密码','synthetic-wrong-password-only');const responsePromise=f.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/auth/login');await f.getByRole('button',{name:'进入工作台',exact:true}).click();const response=await responsePromise;assert.equal(response.status(),401);assert.match(response.headers()['content-type']||'',/text\/html/);await f.getByRole('alert').getByText('用户名或密码不正确',{exact:true}).waitFor();assert.equal(await f.locator('input[type=password]').count(),0);await shot(f,'wrong-password-desktop.png');
   await f.getByRole('link',{name:'重新打开登录页面',exact:true}).click();await f.getByLabel('用户名').fill(username);await fillPassword(f,'密码',password);await f.getByRole('button',{name:'进入工作台',exact:true}).click();await f.getByRole('heading',{name:'欢迎来到你的学习空间',exact:true}).waitFor();assert.equal((await data(fresh.ctx)).account.username,username);
  });
  const switched=await context(1280,900),a=switched.page;
