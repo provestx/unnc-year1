@@ -229,13 +229,28 @@ test('usernames normalize case; duplicate and concurrent registration never crea
 });
 
 test('registration rejects malformed names, reserved identities, short/long/mismatched passwords and admin claims',async()=>{
-  for(const username of ['', 'ab', 'bad name', '../admin', '<script>', 'a'.repeat(65), 'admin', 'preview', 'personal']){
+  for(const username of ['', 'ab', 'bad name', '../admin', '<script>', 'a'.repeat(33), 'admin', 'ADMIN', 'preview', 'Preview', 'personal', 'Root', 'SYSTEM']){
     const r=await submit('/auth/register',{username});assert.equal(r.status,400,username+' '+r.text);
   }
   for(const options of [{password:'short'},{password:'x'.repeat(201)},{confirmPassword:'different synthetic password'}])assert.equal((await submit('/auth/register',{username:'validation_test',...options})).status,400);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,0);
   const a=await register('spoofed_admin',{extra:{role:'admin',owner:'personal',userId:'legacy:admin',canSync:'true'}});assert.equal(a.me.account.role,'user');
   assert.equal(sql.prepare('SELECT role FROM auth_users WHERE id=?').get(a.me.account.id).role,'user');
+});
+
+test('numeric and underscore first characters register, normalize and log in as ordinary owners',async()=>{
+ for(const username of ['123','_Mixed','9'.repeat(32)]){
+  const registered=await register(username);assert.equal(registered.me.account.username,username.toLowerCase());assert.equal(registered.me.account.role,'user');
+  const login=await submit('/auth/login',{username:username.toUpperCase()});assert.equal(login.status,303);const me=await call('/auth/me',{cookie:cookieValue(login,'__Host-workbench')});assert.equal(me.body.account.id,registered.me.account.id);assert.equal(me.body.account.role,'user');
+ }
+ const duplicate=await submit('/auth/register',{username:'_MIXED'});assert.equal(duplicate.status,409);assert.equal(sql.prepare('SELECT count(*) AS n FROM auth_users').get().n,3);
+});
+
+test('ordinary passwords accept8 to128 Unicode characters without composition rules and reject7 or129',async()=>{
+ for(const [username,password,status] of [['seven','1'.repeat(7),400],['eight','1'.repeat(8),303],['eight_chinese','中文口令测试八字',303],['emoji_seven','🙂'.repeat(7),400],['emoji_eight','🙂'.repeat(8),303],['max_plain','a'.repeat(128),303],['too_long','a'.repeat(129),400],['max_emoji','🙂'.repeat(128),303]]){
+  const response=await submit('/auth/register',{username,password});assert.equal(response.status,status,username);
+  if(status===303){const login=await submit('/auth/login',{username,password});assert.equal(login.status,303);assert.equal((await call('/auth/me',{cookie:cookieValue(login,'__Host-workbench')})).body.account.role,'user');}
+ }
 });
 
 test('independent random password salts; wrong and unknown passwords fail without granting a session',async()=>{
