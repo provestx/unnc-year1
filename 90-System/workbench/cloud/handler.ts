@@ -4,7 +4,7 @@ import {canonicalSession,effectiveSubquestions,validateDrillProgress} from '../l
 import {guidedReviewItems} from '../lib/drill.mjs';
 import {loadFollowups,generateFollowups} from './followups';
 import {routineFetch,type RoutineFireNamespace} from './routine-fire';
-import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,pullTasks,taskStatus,ensureAdminTaskContent,type TaskEnv} from './tasks';
+import {overlayTasks,queueTask,retryTask,syncTasks,taskConnected,taskBody,pullTasks,taskStatus,ensureAdminTaskContent,TaskQueueConflict,type TaskEnv} from './tasks';
 import {archivePractice,isArchived,archiveGuard,archiveCapability} from './archives';
 import {historyApi} from '../lib/history.mjs';
 import {readLocation,locationHref} from '../lib/workbench-state.mjs';
@@ -478,6 +478,6 @@ export async function cloudRequest(request:Request,env:CloudEnv):Promise<Respons
       return new Response(r.body,{status:r.status,headers});
     }
     if(url.pathname.startsWith('/api/local/'))return json({error:'未找到此功能'},404);
-  }catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},e instanceof ReadUnavailable?503:400);}
+  }catch(e){return json({error:e instanceof Error?e.message:'请求失败，请重试'},e instanceof TaskQueueConflict?409:e instanceof ReadUnavailable?503:400);}
   return null;
 }

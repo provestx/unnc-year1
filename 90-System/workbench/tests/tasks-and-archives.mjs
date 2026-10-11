@@ -9,7 +9,7 @@ await build({entryPoints:[path.join(app,'cloud/handler.ts')],outfile:path.join(t
 await build({entryPoints:[path.join(app,'cloud/tasks.ts')],outfile:path.join(temp,'tasks.mjs'),bundle:true,platform:'node',format:'esm'});
 await build({entryPoints:[path.join(app,'cloud/archives.ts')],outfile:path.join(temp,'archives.mjs'),bundle:true,platform:'node',format:'esm'});
 const {archiveCapability}=await import(pathToFileURL(path.join(temp,'archives.mjs')));
-const {syncTasks}=await import(pathToFileURL(path.join(temp,'tasks.mjs')));
+const {syncTasks,queueTask}=await import(pathToFileURL(path.join(temp,'tasks.mjs')));
 const {cloudRequest,sessionToken,digest}=await import(pathToFileURL(path.join(temp,'handler.mjs')));
 const sql=new DatabaseSync(':memory:');sql.exec(fs.readFileSync(path.join(app,'cloud/schema.sql'),'utf8'));
 const db={prepare(query){const st=sql.prepare(query);let args=[];const api={bind(...v){args=v;return api;},async first(){return st.get(...args)||null;},async all(){return {success:true,results:st.all(...args)};},async run(){const r=st.run(...args);return {meta:{changes:Number(r.changes)}};}};return api;}};
@@ -38,6 +38,14 @@ const sync=()=>call('/api/local/tasks/sync',{});
 const view=async()=> (await call('/api/local/data')).body;
 const operation=async(patch)=>{const t=(await view()).tasks.find(t=>t.pageId===pid),body={opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:t.version,patch};const r=await call('/api/local/tasks/operations',body);assert.equal(r.status,202,JSON.stringify(r));return body;};
 function queueRow(id){return sql.prepare('SELECT * FROM task_operations WHERE op_id=?').get(id);}
+function queueRaceDb(wrapError=error=>error){
+ let release;const barrier=new Promise(resolve=>{release=resolve;}),reads=[],errors=[];let inserts=0;
+ return {reads,errors,get inserts(){return inserts;},DB:{prepare(query){
+  const statement=db.prepare(query),api={bind(...values){statement.bind(...values);return api;},
+   async first(){const row=await statement.first();if(/WHERE entity_id=\? AND status!='confirmed'/.test(query)){reads.push(row);if(reads.length===2)release();await barrier;}return row;},
+   all:()=>statement.all(),async run(){if(query.startsWith('INSERT INTO task_operations('))inserts++;try{return await statement.run();}catch(error){errors.push(error);throw wrapError(error);}}};return api;
+ }}};
+}
 beforeEach(()=>{for(const table of ['task_versions','task_operations','task_cache','task_sync_state','task_checks','practice_archives','study_writer_lease','cloud_sessions','cloud_reviews'])sql.exec('DELETE FROM '+table);clock=0;pages=new Map([[pid,makePage(pid)]]);blocks=new Map();requests=[];createCalls=patchCalls=0;failCreate=failPatch=limited=false;limitedRoute='';changeAfterCreate=false;sql.prepare("INSERT INTO workbench_snapshot VALUES('personal',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload").run(JSON.stringify(data));});
 after(()=>{globalThis.fetch=originalFetch;sql.close();fs.rmSync(temp,{recursive:true,force:true});});
 test('relation mapping never guesses from title; calendar dates remain all-day or Beijing time',()=>{const p=makePage(pid,'CALC task without relation',[]);assert.equal(fromPage(p,courses).course,null);p.properties['课程'].relation=[{id:cid}];assert.equal(fromPage(p,courses).course,'CALC');assert.equal(validDate('2026-10-12 23:59'),'2026-10-12 23:59');assert.throws(()=>validDate('2026-02-30'));p.properties['截止日期'].date={start:'2026-10-12T15:59:00Z'};assert.equal(fromPage(p,courses).due,'2026-10-12 23:59');});
@@ -50,7 +58,44 @@ test('completion and reopening are Notion-confirmed; old positive task check ret
 test('unconfirmed legacy task checks survive unrelated newer Notion edits',async()=>{sql.prepare('INSERT INTO task_checks VALUES(?,?,?,?,?,NULL)').run(pid,'T-001','Legacy pending',data.tasks[0].notion,'2026-10-09T00:00:00Z');await sync();const t=(await view()).tasks[0];assert.equal(t.completed,false);assert.equal(t.webChecked,true);assert.equal(t.syncStatus,'pending');assert.equal(sql.prepare('SELECT count(*) n FROM task_checks').get().n,1);});
 test('writer lease blocks all Notion calls; missing auth stays explicit and preview rejects writes/details',async()=>{sql.prepare("INSERT INTO study_writer_lease VALUES('study','other',?)").run(Date.now()+10000);assert.equal((await sync()).body.busy,true);assert.equal(requests.length,0);assert.equal((await call('/api/local/tasks/sync',{},'admin',{NOTION_TOKEN:undefined})).status,400);for(const route of ['/api/local/tasks/operations','/api/local/tasks/retry','/api/local/tasks/sync','/api/local/history/archive'])assert.equal((await call(route,{},'preview')).status,403);assert.equal((await call('/api/local/tasks/body?id='+pid,undefined,'preview')).status,403);assert.equal((await call('/api/local/data',undefined,'preview')).body.taskSync,undefined);});
 test('first-connection read APIs do not write queued changes and lightweight status stays admin-only',async()=>{await sync();const body=await operation({completed:true});requests=[];assert.equal((await call('/api/local/notion-refresh',{})).status,200);assert.equal((await call('/api/local/tasks/pull',{background:true})).status,200);assert.equal(patchCalls,0);assert.equal(queueRow(body.opId).status,'pending');const status=await call('/api/local/tasks/status');assert.equal(status.status,200);assert.equal(status.body.pending,1);assert.equal(status.body.tasks,undefined);assert.equal((await call('/api/local/tasks/status',undefined,'preview')).status,403);assert.equal((await call('/api/local/tasks/pull',{},'preview')).status,403);assert.equal((await call('/api/local/notion-refresh',{},'preview')).status,403);});
-test('active operation uniqueness and stale version rejection protect concurrent edits',async()=>{await sync();const t=(await view()).tasks[0];await operation({completed:true});assert.equal((await call('/api/local/tasks/operations',{opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:t.version,patch:{title:'another'}})).status,400);assert.equal((await call('/api/local/tasks/operations',{opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:'stale',patch:{title:'another'}})).status,400);assert.deepEqual(mergeFields({due:'a',title:'a'},{due:'b',title:'a'},{title:'c'}).write,{title:'c'});});
+test('active operation precheck and stale version rejection protect subsequent edits',async()=>{await sync();const t=(await view()).tasks[0];await operation({completed:true});const blocked=await call('/api/local/tasks/operations',{opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:t.version,patch:{title:'another'}});assert.equal(blocked.status,409);assert.equal(blocked.body.error,'该任务还有待同步操作，请先重试或处理冲突');assert.equal((await call('/api/local/tasks/operations',{opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:'stale',patch:{title:'another'}})).status,400);assert.deepEqual(mergeFields({due:'a',title:'a'},{due:'b',title:'a'},{title:'c'}).write,{title:'c'});});
+for(const [label,wrapError] of [
+ ['SQLite',error=>error],
+ ['D1 message',error=>new Error('D1_ERROR: '+error.message+': SQLITE_CONSTRAINT')],
+ ['D1 cause',error=>new Error('D1_ERROR: statement failed',{cause:new Error(error.message+': SQLITE_CONSTRAINT_UNIQUE')})],
+])test('concurrent task enqueue returns one pending operation and a friendly 409 ('+label+')',{timeout:6000},async()=>{
+ await sync();const task=(await view()).tasks[0],race=queueRaceDb(wrapError),inputs=['first','second'].map(title=>({opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:task.version,patch:{title}}));
+ // Both real requests read an empty queue before either INSERT can run.
+ const results=await Promise.all(inputs.map(input=>call('/api/local/tasks/operations',input,'admin',{DB:race.DB})));
+ assert.deepEqual(race.reads,[null,null]);assert.equal(race.inserts,2);assert.equal(race.errors.length,1);assert.match(race.errors[0].message,/^UNIQUE constraint failed: task_operations\.entity_id$/);
+ assert.deepEqual(results.map(result=>result.status).sort(),[202,409]);assert.deepEqual(results.find(result=>result.status===409).body,{error:'该任务还有待同步操作，请先重试或处理冲突'});
+ const rows=sql.prepare("SELECT * FROM task_operations WHERE entity_id=? AND status!='confirmed'").all(pid);assert.equal(rows.length,1);assert.equal(rows[0].status,'pending');assert.equal(rows[0].op_id,results.find(result=>result.status===202).body.operation.op_id);assert.equal(patchCalls,0);
+});
+test('concurrent identical op_id replays remain idempotent',{timeout:6000},async()=>{
+ await sync();const task=(await view()).tasks[0],race=queueRaceDb(),input={opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:task.version,patch:{title:'same replay'}};
+ const results=await Promise.all([call('/api/local/tasks/operations',input,'admin',{DB:race.DB}),call('/api/local/tasks/operations',input,'admin',{DB:race.DB})]);
+ assert.deepEqual(race.reads,[null,null]);assert.equal(race.inserts,2);assert.deepEqual(results.map(result=>result.status),[202,202]);assert.deepEqual(results[0].body.operation,results[1].body.operation);assert.equal(sql.prepare('SELECT count(*) n FROM task_operations').get().n,1);
+});
+test('concurrent op_id reuse with different content fails hash validation',{timeout:6000},async()=>{
+ await sync();const task=(await view()).tasks[0],race=queueRaceDb(),opId=crypto.randomUUID(),inputs=['first','changed'].map(title=>({opId,kind:'update',pageId:pid,baseVersion:task.version,patch:{title}}));
+ const results=await Promise.all(inputs.map(input=>call('/api/local/tasks/operations',input,'admin',{DB:race.DB})));
+ assert.deepEqual(race.reads,[null,null]);assert.equal(race.inserts,2);assert.deepEqual(results.map(result=>result.status).sort(),[202,400]);assert.equal(results.find(result=>result.status===400).body.error,'同一操作 ID 的内容不能改变');assert.equal(sql.prepare('SELECT count(*) n FROM task_operations').get().n,1);
+});
+for(const changed of [false,true])test('op_id replay arriving between its lookup and active check validates content (changed='+changed+')',{timeout:6000},async()=>{
+ await sync();const task=(await view()).tasks[0],input={opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:task.version,patch:{title:'winner'}};let resume,arrive;
+ const gate=new Promise(resolve=>{resume=resolve;}),arrived=new Promise(resolve=>{arrive=resolve;}),delayedDb={prepare(query){const statement=db.prepare(query);if(query==='SELECT * FROM task_operations WHERE op_id=?'){const first=statement.first;statement.first=async()=>{const row=await first();arrive(row);await gate;return row;};}return statement;}};
+ const delayed=call('/api/local/tasks/operations',changed?{...input,patch:{title:'changed'}}:input,'admin',{DB:delayedDb});
+ assert.equal(await arrived,null);const winner=await call('/api/local/tasks/operations',input);resume();const replay=await delayed;
+ assert.equal(winner.status,202);assert.equal(replay.status,changed?400:202);if(changed)assert.equal(replay.body.error,'同一操作 ID 的内容不能改变');else assert.deepEqual(replay.body.operation,winner.body.operation);assert.equal(sql.prepare('SELECT count(*) n FROM task_operations').get().n,1);
+});
+test('queue insert preserves unrelated database errors for diagnosis',async()=>{
+ await sync();const current=await view(),input={opId:crypto.randomUUID(),kind:'update',pageId:pid,baseVersion:current.tasks[0].version,patch:{title:'diagnostic'}};
+ for(const error of [new Error('UNIQUE constraint failed: other_table.entity_id'),new Error('UNIQUE constraint failed: task_operations.entity_id_extra'),new Error('UNIQUE constraint failed: task_operations.entity_id, task_operations.kind'),new Error('SQLITE_CONSTRAINT'),new Error('database disk image is malformed'),new Error('D1 transport unavailable'),new Error('D1_ERROR: statement failed',{cause:new Error('UNIQUE constraint failed: other_table.entity_id')})]){
+  const failing={prepare(query){const statement=db.prepare(query);if(query.startsWith('INSERT INTO task_operations('))statement.run=async()=>{throw error;};return statement;}};
+  await assert.rejects(queueTask({...env,DB:failing},current,input),caught=>caught===error);
+ }
+ assert.equal(sql.prepare('SELECT count(*) n FROM task_operations').get().n,0);
+});
 test('archived Notion page never confirms a write',async()=>{await sync();const body=await operation({completed:true});pages.get(pid).archived=true;await sync();assert.equal(queueRow(body.opId).status,'failed');assert.equal(queueRow(body.opId).next_attempt_at,null);});
 test('Notion rate limiting defers retries and does not confirm or repeat a write',async()=>{await sync();const body=await operation({completed:true});limited=true;limitedRoute='pages/'+pid;await sync();const failed=queueRow(body.opId);assert.equal(failed.status,'failed');assert.ok(Date.parse(failed.next_attempt_at)>Date.now());assert.equal(patchCalls,0);await call('/api/local/tasks/retry',{opId:body.opId});await sync();assert.equal(patchCalls,0);sql.prepare('UPDATE task_operations SET next_attempt_at=NULL WHERE op_id=?').run(body.opId);sql.prepare("UPDATE task_sync_state SET payload=json_remove(payload,'$.retryAt') WHERE id='sync'").run();await sync();assert.equal(queueRow(body.opId).status,'confirmed');assert.equal(patchCalls,1);});
 test('same timestamp edits are detected by content hash',async()=>{await sync();const t=(await view()).tasks[0];pages.get(pid).properties['作业名称'].title=[{plain_text:'Phone edit in same minute'}];sql.exec("DELETE FROM task_sync_state");await sync();const fresh=(await view()).tasks[0];assert.equal(fresh.editedAt,t.editedAt);assert.notEqual(fresh.version,t.version);const opId=crypto.randomUUID();assert.equal((await call('/api/local/tasks/operations',{opId,kind:'update',pageId:pid,baseVersion:t.version,patch:{title:'Web stale'}})).status,202);await sync();assert.equal(queueRow(opId).status,'conflict');});

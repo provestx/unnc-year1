@@ -2,6 +2,11 @@ import {TASK_SOURCE,fields,notionId,fromPage,patchValues,mergeFields,properties,
 import type {Data,Task,TaskSync} from '../lib/workbench-types';
 import {taskKey} from './task-details';
 export type TaskEnv={DB:D1Database;NOTION_TOKEN?:string;NOTION_TASK_SYNC_ENABLED?:string};
+export class TaskQueueConflict extends Error {}
+function activeOperationConstraint(error:unknown){
+ const matches=(value:unknown)=>value instanceof Error&&/(?:^|:\s*)UNIQUE constraint failed:\s*task_operations\.entity_id(?:\s*$|:\s*SQLITE_CONSTRAINT(?:_UNIQUE)?\s*$)/i.test(value.message);
+ return matches(error)||error instanceof Error&&matches(error.cause);
+}
 type Op={op_id:string;entity_id:string;kind:string;base_version:string;base:string;patch:string;status:string;attempts:number;created_at:string;conflict:string|null;error:string|null;result_page_id:string|null;request_hash:string;next_attempt_at:string|null};
 type Metrics={httpRequests:number;retries:number;cacheHits:number;cacheWrites:number;operationsAttempted:number;modelCalls:number};
 type SyncState={watermarkVersion?:1;schemaCheckedAt?:string;cursor?:string;readAt?:string;lastReconciledAt?:string|null;lastQueueDrainedAt?:string|null;lastError?:string|null;retryAt?:string|null;readComplete?:boolean;metrics?:{lastRun:Metrics;cumulative:Metrics}};
@@ -63,9 +68,17 @@ export async function queueTask(env:TaskEnv,data:Data,input:Record<string,unknow
  if(!create&&patch.completed===false){const legacy=await env.DB.prepare('SELECT page_id FROM task_checks WHERE page_id=? AND synced_at IS NULL').bind(entity).first();if(legacy)throw new Error('仍有旧版完成勾选待同步，请先处理旧队列后重新打开任务');}
  let base=target;if(!create&&target?.version&&input.baseVersion!==target.version){const version=await env.DB.prepare('SELECT payload FROM task_versions WHERE page_id=? AND version=?').bind(entity,input.baseVersion).first<{payload:string}>();base=version?JSON.parse(version.payload):undefined;}
  if(!create&&(!target||!base?.version||input.baseVersion!==base.version))throw new Error('任务版本缺失或无法验证，请读取最新 Notion 后重新编辑');
- const active=await env.DB.prepare("SELECT op_id FROM task_operations WHERE entity_id=? AND status!='confirmed'").bind(entity).first();
- if(active)throw new Error('该任务还有待同步操作，请先重试或处理冲突');
- const time=now();await env.DB.prepare('INSERT INTO task_operations(op_id,entity_id,kind,base_version,base,patch,request_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(op_id) DO NOTHING').bind(input.opId,entity,create?'create':'update',base?.version||null,JSON.stringify(base||{}),JSON.stringify(patch),requestHash,'pending',time,time).run();
+ const active=await env.DB.prepare("SELECT * FROM task_operations WHERE entity_id=? AND status!='confirmed'").bind(entity).first<Op>();
+ if(active){if(active.op_id!==input.opId)throw new TaskQueueConflict('该任务还有待同步操作，请先重试或处理冲突');if(active.request_hash!==requestHash)throw new Error('同一操作 ID 的内容不能改变');return active;}
+ const time=now();
+ try{await env.DB.prepare('INSERT INTO task_operations(op_id,entity_id,kind,base_version,base,patch,request_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(op_id) DO NOTHING').bind(input.opId,entity,create?'create':'update',base?.version||null,JSON.stringify(base||{}),JSON.stringify(patch),requestHash,'pending',time,time).run();}
+ catch(error){
+  if(!activeOperationConstraint(error))throw error;
+  // SQLite may report the active-entity index before the op_id replay target.
+  const replay=await env.DB.prepare('SELECT * FROM task_operations WHERE op_id=?').bind(input.opId).first<Op>();
+  if(replay){if(replay.request_hash!==requestHash)throw new Error('同一操作 ID 的内容不能改变');return replay;}
+  throw new TaskQueueConflict('该任务还有待同步操作，请先重试或处理冲突');
+ }
  const saved=await env.DB.prepare('SELECT * FROM task_operations WHERE op_id=?').bind(input.opId).first<Op>();if(saved?.request_hash!==requestHash)throw new Error('同一操作 ID 的内容不能改变');return saved;
 }
 export async function retryTask(env:TaskEnv,input:Record<string,unknown>){
