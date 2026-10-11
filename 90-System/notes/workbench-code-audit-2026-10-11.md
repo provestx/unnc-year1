@@ -18,7 +18,7 @@
 
 ## 二、遗漏（没覆盖到的情况）
 
-### G1【中，待确认】重置保护名单写的是 `destiny`，实际账号是 `destinyrr`
+### G1【中，待确认】重置保护名单写的是 `destiny`，实际账号是 `destinyrr` —— 已修复（v0.5.8，用户确认保护 `destinyrr`）
 - 位置：`cloud/password-reset.mjs` 第 12–22 行与第 206 行。
 - 问题：`destinyrr` 不受保护，可以被签发改密链接；反过来任何人还能注册一个叫 `destiny` 的新账号，这个新账号反而受保护、不能重置。
 - 建议：确认保护对象后改名单，并改为只维护一份清单（见 C2）。
@@ -60,7 +60,7 @@
 - 页脚只读 CHANGELOG 顶部，功能不受影响，但查历史时无法从版本号定位到哪次发布。
 - 建议：给 10-09 的旧条目加注“旧编号，已上线”，`package.json` 版本与 CHANGELOG 同步或注明不使用。
 
-### C2【中】保留／受保护用户名清单有四份且内容不同
+### C2【中】保留／受保护用户名清单有四份且内容不同 —— 重置名单已收拢为一份（v0.5.8）；注册保留名仍单独维护
 - 注册保留：`cloud/accounts.ts` 第 805 行（admin、preview、personal、root、system）。
 - 重置保护：`cloud/password-reset.mjs` 的 SQL 字符串 `allowedUser`、`protectedNames` 集合、第 206 行查询里又内联一份（多出 provest、destiny）。
 - 问题：同一文件内三份靠手工同步；注册和重置两份清单的差异没有说明（见 G1）。

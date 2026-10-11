@@ -20,7 +20,7 @@
   - 普通账号：按“用户名＋IP”计 8 次（锁定只影响攻击者自己的 IP），另设按用户名的全网上限（如每 15 分钟 50 次）防分布式猜测。
 - 风险：改动登录限流，需补测试：外部失败不锁正确密码、同 IP 暴力猜测仍被拦。
 
-### 2. 【中，待你确认】受保护账号名单写的是 `destiny`，实际账号是 `destinyrr`
+### 2. 【中，待你确认】受保护账号名单写的是 `destiny`，实际账号是 `destinyrr` —— 已修复（v0.5.8，用户确认保护 `destinyrr`）
 
 - 位置：`cloud/password-reset.mjs` 第 12–22 行（`allowedUser`、`protectedNames`）。
 - 现象：名单含 `provest`、`destiny`；D1 中实际账号为 `provest`、`destinyrr`。名单不覆盖 `destinyrr`，admin 重置页可以为它签发改密链接或直接改密。

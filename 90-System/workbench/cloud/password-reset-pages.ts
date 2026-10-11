@@ -1,3 +1,4 @@
+import { PROTECTED_RESET_USERNAMES } from "./password-reset.mjs";
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {
@@ -220,7 +221,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
         if(ended)return;
         if(current?.account?.role!=='admin'||current.account.id!==sessionId||current.csrfToken!==csrfToken){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
         if(!Array.isArray(data?.accounts))throw new Error('invalid response');
-        accounts=data.accounts.filter(account=>account&&typeof account.id==='string'&&account.id&&typeof account.username==='string'&&account.username&&account.id!==me.account.id&&(!account.role||account.role==='user')&&!['admin','preview','provest','destiny'].includes(account.username.toLowerCase()));
+        accounts=data.accounts.filter(account=>account&&typeof account.id==='string'&&account.id&&typeof account.username==='string'&&account.username&&account.id!==me.account.id&&(!account.role||account.role==='user')&&!${JSON.stringify(PROTECTED_RESET_USERNAMES)}.includes(account.username.toLowerCase()));
         const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='请选择用户名';select.replaceChildren(placeholder);
         accounts.forEach(account=>{const option=document.createElement('option');option.value=account.id;option.textContent=account.username;select.append(option);});
         allowed=true;announce(accounts.length?'请选择账号并核对身份。':'当前没有可重置的普通账号。');update();

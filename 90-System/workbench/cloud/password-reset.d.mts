@@ -1,5 +1,6 @@
 import type { KdfReservation } from "./account-crypto.mjs";
 export const RESET_TTL: number;
+export const PROTECTED_RESET_USERNAMES: readonly string[];
 export class PasswordResetError extends Error {
   status: number;
   constructor(message?: string, status?: number);

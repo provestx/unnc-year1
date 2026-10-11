@@ -9,17 +9,21 @@ import {
 } from "./account-crypto.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
-const allowedUser =
-  "role='user' AND lower(username) NOT IN ('provest','destiny','admin','preview','personal','root','system')";
-const protectedNames = new Set([
+// The single list of accounts that reset links and admin resets must never
+// touch. The admin page and the local CLI import it; SQL is built from it.
+export const PROTECTED_RESET_USERNAMES = Object.freeze([
   "provest",
   "destiny",
+  "destinyrr",
   "admin",
   "preview",
   "personal",
   "root",
   "system",
 ]);
+const protectedSql = PROTECTED_RESET_USERNAMES.map((n) => `'${n}'`).join(",");
+const allowedUser = `role='user' AND lower(username) NOT IN (${protectedSql})`;
+const protectedNames = new Set(PROTECTED_RESET_USERNAMES);
 export class PasswordResetError extends Error {
   constructor(
     message = "无法重置，请重新核对账号或向管理员申请新链接",
@@ -203,7 +207,7 @@ async function consumeResetLink(
   const digest = await tokenHash(token),
     observedAt = clock(now);
   const user = await DB.prepare(
-    `SELECT u.id,u.username,u.password_hash FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE t.token_hash=? AND t.created_at<=? AND t.expires_at>? AND t.expires_at<=t.created_at+? AND u.role='user' AND lower(u.username) NOT IN ('provest','destiny','admin','preview','personal','root','system')`,
+    `SELECT u.id,u.username,u.password_hash FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE t.token_hash=? AND t.created_at<=? AND t.expires_at>? AND t.expires_at<=t.created_at+? AND u.role='user' AND lower(u.username) NOT IN (${protectedSql})`,
   )
     .bind(digest, observedAt, observedAt, RESET_TTL)
     .first();
