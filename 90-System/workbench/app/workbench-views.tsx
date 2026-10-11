@@ -34,6 +34,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { PracticeLifecycle } from "@/lib/practice-lifecycle.mjs";
+import { readPracticeSession } from "@/lib/practice-read.mjs";
 import {
   practiceArchiveIntent,
   archivePracticeWithReadback,
@@ -596,12 +597,17 @@ function AvailablePracticeView({
     blockedIds = useRef(new Set<string>()),
     previousArchives = useRef(new Set<string>()),
     controllers = useRef(new Map<AbortController, string>()),
+    activeRead = useRef<AbortController | null>(null),
     resumeSequence = useRef(0),
     activeIds = useRef({ busy: "", grading: "", importing: "", loading: "" });
   const [archiveTarget, setArchiveTarget] = useState<Session | null>(null),
     [archiveBusy, setArchiveBusy] = useState(false),
     [archiveError, setArchiveError] = useState(""),
     [loadingSessionId, setLoadingSessionId] = useState("");
+  const [readFailure, setReadFailure] = useState<{
+    candidate: Session;
+    message: string;
+  } | null>(null);
   const archiveIntent = useRef<ReturnType<typeof practiceArchiveIntent> | null>(
     null,
   );
@@ -705,10 +711,16 @@ function AvailablePracticeView({
     : isDrill
       ? drillWriter
       : masteryWriter;
+  function cancelRead() {
+    resumeSequence.current++;
+    activeRead.current?.abort();
+    activeRead.current = null;
+  }
   function clearArchived(id: string) {
     blockedIds.current.add(id);
     lifecycle.current.invalidate(id);
-    if (activeIds.current.loading === id) resumeSequence.current++;
+    if (activeIds.current.loading === id) cancelRead();
+    setReadFailure((old) => (old?.candidate.id === id ? null : old));
     masteryWriter.invalidate(id);
     drillWriter.invalidate(id);
     legacyWriter.invalidate(id);
@@ -777,6 +789,7 @@ function AvailablePracticeView({
   }, [archivedSessionIds, preview]);
   useEffect(
     () => () => {
+      cancelRead();
       for (const controller of controllers.current.keys()) controller.abort();
     },
     [],
@@ -1023,6 +1036,7 @@ function AvailablePracticeView({
 
   function begin() {
     if (loadingSessionId) return;
+    setReadFailure(null);
     if (isDrill) {
       const selected = drillCandidates.slice(0, roundSize);
       const items: Item[] = [];
@@ -1114,6 +1128,7 @@ function AvailablePracticeView({
     setLegacySession(null);
     setLegacyAnswer("");
     setLegacySaved("");
+    setReadFailure(null);
     setError("");
   }
   async function resume(candidate: Session) {
@@ -1147,8 +1162,9 @@ function AvailablePracticeView({
       )
     )
       return;
+    cancelRead();
+    setReadFailure(null);
     if (sameSession) {
-      resumeSequence.current++;
       activeIds.current.loading = "";
       setLoadingSessionId("");
       if (candidate.mode) {
@@ -1160,7 +1176,7 @@ function AvailablePracticeView({
       setError("");
       return;
     }
-    const sequence = ++resumeSequence.current;
+    const sequence = resumeSequence.current;
     let s = candidate;
     if (cloud && !preview) {
       activeIds.current.loading = candidate.id;
@@ -1168,16 +1184,18 @@ function AvailablePracticeView({
       setError("");
       try {
         const controller = new AbortController();
+        activeRead.current = controller;
         controllers.current.set(controller, candidate.id);
         let r: Response, d: { session?: Session; error?: string };
         try {
-          r = await fetch(
-            "/api/local/history/session?id=" + encodeURIComponent(candidate.id),
-            { signal: controller.signal },
-          );
-          d = await r.json();
+          const result = await readPracticeSession(candidate.id, {
+            controller,
+          });
+          r = result.response;
+          d = result.value;
         } finally {
           controllers.current.delete(controller);
+          if (activeRead.current === controller) activeRead.current = null;
         }
         if (sequence !== resumeSequence.current) return;
         if (!r.ok || !d.session)
@@ -1196,9 +1214,13 @@ function AvailablePracticeView({
         legacyWriter.allow(candidate.id);
       } catch (e) {
         if (sequence === resumeSequence.current)
-          setError(
-            e instanceof Error ? e.message : "完整练习暂时无法读取，请重试",
-          );
+          setReadFailure({
+            candidate,
+            message:
+              e instanceof Error && e.name === "PracticeReadTimeoutError"
+                ? e.message
+                : `${e instanceof Error ? e.message : "完整练习暂时无法读取"}。已保留当前回答，可重新读取练习。`,
+          });
         return;
       } finally {
         if (sequence === resumeSequence.current) {
@@ -1537,6 +1559,21 @@ function AvailablePracticeView({
             正在读取完整练习…
           </p>
         )}
+        {readFailure && (
+          <div>
+            <p role="alert" className="danger">
+              {readFailure.message}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!!loadingSessionId}
+              onClick={() => void resume(readFailure.candidate)}
+            >
+              重新读取练习
+            </Button>
+          </div>
+        )}
         {error && !session && !isDrill && (
           <p role="alert" className="danger">
             {error}
@@ -1751,6 +1788,7 @@ function AvailablePracticeView({
               if (!preview && onBackToList && !onBackToList()) return;
               setSession(null);
               setAnswer("");
+              setReadFailure(null);
               setError("");
             }}
             sync={cloudSync}

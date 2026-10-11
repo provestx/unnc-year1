@@ -7,6 +7,8 @@ const { chromium } = await import(
 const tests = [
   "workbench",
   "practice-refresh",
+  "practice-read-timeout",
+  "practice-close-confirmation",
   "tasks-and-archives",
   "navigation",
   "navigation-guard",
