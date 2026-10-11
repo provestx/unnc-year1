@@ -1929,6 +1929,8 @@ test("authentication failures are rate-limited across repeated requests on the s
     statuses.includes(429),
     "no rate limit after " + statuses.length + " failed attempts",
   );
+  // The per-username budget (8 per 15 minutes) is unchanged by IP loosening.
+  assert.equal(statuses.indexOf(429), 8);
   assert.equal(
     sql.prepare("SELECT count(*) AS n FROM auth_sessions").get().n,
     0,
@@ -1937,8 +1939,9 @@ test("authentication failures are rate-limited across repeated requests on the s
 
 test("IP login budgets cannot be bypassed by changing usernames and preauth form issuance is bounded", async () => {
   const ip = "198.51.100.191";
-  let denied = false;
-  for (let n = 0; n < 24; n++) {
+  let denied = false,
+    accepted = 0;
+  for (let n = 0; n < 70; n++) {
     const r = await submit("/auth/login", {
       username: "unknown_" + n,
       password: "Synthetic wrong password!",
@@ -1949,10 +1952,14 @@ test("IP login budgets cannot be bypassed by changing usernames and preauth form
       break;
     }
     assert.equal(r.status, 401, r.text);
+    accepted++;
   }
   assert.ok(denied, "IP budget must deny login despite different usernames");
-  let formDenied = false;
-  for (let n = 0; n < 70; n++) {
+  // Shared campus/carrier IPs get 60 login attempts per 15 minutes.
+  assert.equal(accepted, 60);
+  let formDenied = false,
+    forms = 0;
+  for (let n = 0; n < 210; n++) {
     const r = await call("/auth/login", {
       headers: { "CF-Connecting-IP": "198.51.100.192" },
     });
@@ -1961,8 +1968,10 @@ test("IP login budgets cannot be bypassed by changing usernames and preauth form
       break;
     }
     assert.equal(r.status, 200, r.text);
+    forms++;
   }
   assert.ok(formDenied, "form nonce storage must have an issuance rate limit");
+  assert.equal(forms, 200);
   assert.equal(sql.prepare("SELECT count(*) AS n FROM auth_users").get().n, 0);
   assert.equal(
     sql.prepare("SELECT count(*) AS n FROM auth_sessions").get().n,
@@ -1972,8 +1981,9 @@ test("IP login budgets cannot be bypassed by changing usernames and preauth form
 
 test("registration IP limit does not create users or snapshots after the request is denied", async () => {
   const ip = "198.51.100.193";
-  let denied = false;
-  for (let n = 0; n < 8; n++) {
+  let denied = false,
+    created = 0;
+  for (let n = 0; n < 40; n++) {
     const beforeUsers = sql
       .prepare("SELECT count(*) AS n FROM auth_users")
       .get().n;
@@ -1990,8 +2000,11 @@ test("registration IP limit does not create users or snapshots after the request
       break;
     }
     assert.equal(r.status, 303, r.text);
+    created++;
   }
   assert.ok(denied, "gated registration still needs an IP budget");
+  // 30 classmates behind one shared IP can register within an hour.
+  assert.equal(created, 30);
   const counts = sql
     .prepare(
       "SELECT (SELECT count(*) FROM auth_users) users,(SELECT count(*) FROM user_workbench_snapshots) snapshots",

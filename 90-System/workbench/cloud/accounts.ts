@@ -212,6 +212,19 @@ export async function mutationOrigin(request: Request) {
     throw new AuthError("来源不允许，请从工作台重新操作", 403);
 }
 
+// Per-IP budgets are generous because classmates on one campus Wi-Fi or mobile
+// carrier NAT share a public IP. Per-username budgets (perKey) stay strict and
+// are what bounds password guessing; "form" perKey is a site-wide page cap.
+const RATE_LIMITS: Record<
+  string,
+  { windowMs: number; perIp: number; perKey: number }
+> = {
+  register: { windowMs: 3600000, perIp: 30, perKey: 8 },
+  login: { windowMs: 900000, perIp: 60, perKey: 8 },
+  form: { windowMs: 900000, perIp: 200, perKey: 3000 },
+  reset: { windowMs: 900000, perIp: 10, perKey: 5 },
+  "reset-admin": { windowMs: 900000, perIp: 20, perKey: 8 },
+};
 // All budgets are reserved atomically before expensive password verification.
 async function reserve(
   env: AccountEnv,
@@ -221,27 +234,15 @@ async function reserve(
 ) {
   const ip = request.headers.get("CF-Connecting-IP") || "isolated-local",
     now = Date.now();
-  const window = scope === "register" ? 3600000 : 900000,
-    limit =
-      scope === "register"
-        ? 5
-        : scope === "form"
-          ? 60
-          : scope === "reset"
-            ? 10
-            : 20;
+  const budget = RATE_LIMITS[scope];
+  if (!budget) throw new AuthError("账号服务暂时不可用", 503);
+  const window = budget.windowMs,
+    limit = budget.perIp,
+    secondary = budget.perKey;
   const ids = [
     await tokenHash(scope + ":ip:" + ip),
     await tokenHash(scope + ":" + (scope === "form" ? "global" : username)),
   ];
-  const secondary =
-    scope === "register"
-      ? 8
-      : scope === "form"
-        ? 1000
-        : scope === "reset"
-          ? 5
-          : 8;
   const result = await env.DB.prepare(
     `WITH buckets(id,budget) AS (SELECT ?,? UNION ALL SELECT ?,?)
  INSERT INTO auth_rate_limits(id,window_start,attempts)
