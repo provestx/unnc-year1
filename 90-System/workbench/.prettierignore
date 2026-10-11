@@ -25,4 +25,3 @@ docs/
 # Keep third-party registry source intact, as required by eslint.config.mjs.
 components/ui/
 hooks/use-mobile.ts
-

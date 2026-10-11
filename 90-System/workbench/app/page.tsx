@@ -506,8 +506,8 @@ export default function Workbench() {
     };
   }, [login]);
   // Initial data fetch owns the loading indicator until its asynchronous response.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
   }, [refresh]);
   useEffect(() => {
