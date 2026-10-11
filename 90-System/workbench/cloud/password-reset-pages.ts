@@ -25,12 +25,13 @@ h1{font-size:28px;line-height:1.3;margin:20px 0 12px}h2{font-size:18px;line-heig
 p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}
 fieldset{padding:0;margin:0;border:0;min-width:0}label{display:block;margin:22px 0 8px;font-size:14px}
 input,select,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input,select{border:1px solid #cbd8ce;background:#fff;color:#203b35;min-height:48px}
-input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid #477e65;outline-offset:3px}
+input:focus,select:focus,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #477e65;outline-offset:3px}
 button,.primary-link{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}
 button:disabled{cursor:default;opacity:.6}input:disabled,select:disabled{background:#f4f7f5}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}
 .hint{font-size:12px;margin:8px 0 0}.status{min-height:1.7em;margin:16px 0 0;overflow-wrap:anywhere}.status.error{color:#9d332e}
 .check{display:flex;align-items:flex-start;gap:10px;line-height:1.6}.check input{width:20px;height:20px;min-height:0;flex:none;margin:2px 0 0;accent-color:#315f49}
 .target{padding:14px;background:#f2f7f4;border-radius:10px;margin-top:16px}dl{margin:0;font-size:13px;line-height:1.7}dt{color:#63776e;margin-top:8px}dt:first-child{margin-top:0}dd{margin:0;overflow-wrap:anywhere}
+.account-name{font-size:20px;font-weight:600}.identifier{margin-top:14px;border-top:1px solid #dce6df}.identifier summary{padding:12px 0;min-height:44px;font-size:13px;cursor:pointer}.identifier p{margin:0;font-size:12px;color:#63776e;overflow-wrap:anywhere}
 .result{border-top:1px solid #dce6df;margin-top:24px;padding-top:24px}.result input{font-size:13px}.result button{margin-top:12px}
 .primary-link{display:block;padding:14px;text-align:center;text-decoration:none;border-radius:9px}
 `;
@@ -134,14 +135,14 @@ export function renderResetPage({
 
 export function renderAdminResetPage({ nonce }: { nonce: string }): string {
   const script = `(()=>{document.addEventListener('DOMContentLoaded',()=>{
-    const form=document.getElementById('adminResetForm'),fields=document.getElementById('adminResetFields'),select=document.getElementById('accountId'),details=document.getElementById('accountDetails'),targetId=document.getElementById('targetId'),targetUsername=document.getElementById('targetUsername'),targetEmail=document.getElementById('targetEmail'),verified=document.getElementById('identityVerified'),confirmation=document.getElementById('confirmUsername'),button=document.getElementById('generateLink'),status=document.getElementById('adminStatus'),result=document.getElementById('resetResult'),link=document.getElementById('resetLink'),expires=document.getElementById('linkExpires'),copy=document.getElementById('copyLink');
+    const form=document.getElementById('adminResetForm'),fields=document.getElementById('adminResetFields'),select=document.getElementById('accountId'),details=document.getElementById('accountDetails'),identifier=document.getElementById('accountIdentifier'),targetId=document.getElementById('targetId'),targetUsername=document.getElementById('targetUsername'),targetEmail=document.getElementById('targetEmail'),verified=document.getElementById('identityVerified'),confirmation=document.getElementById('confirmUsername'),button=document.getElementById('generateLink'),status=document.getElementById('adminStatus'),result=document.getElementById('resetResult'),link=document.getElementById('resetLink'),expires=document.getElementById('linkExpires'),copy=document.getElementById('copyLink');
     let accounts=[],csrfToken='',sessionId='',pending=false,allowed=false,ended=false,validating=false,suspended=document.visibilityState==='hidden',version=0,checkSequence=0,validationController=null,mutationController=null,channel=null;
     const announce=(message,error=false)=>{status.textContent=message;status.classList.toggle('error',error);};
     const clearResult=()=>{link.value='';result.hidden=true;copy.disabled=true;expires.textContent='';};
     const selected=()=>accounts.find(account=>account.id===select.value);
     const locked=()=>!allowed||ended||pending||validating||suspended||document.visibilityState==='hidden';
     const update=()=>{const account=selected();form.hidden=ended||validating||suspended||document.visibilityState==='hidden';fields.disabled=locked()||!accounts.length;copy.disabled=locked()||!link.value;button.disabled=locked()||!account||!verified.checked||confirmation.value!==account.username;confirmation.setCustomValidity(confirmation.value&&account&&confirmation.value!==account.username?'请输入所选账号的完整用户名':'');};
-    const deny=message=>{version++;checkSequence++;ended=true;allowed=false;validating=false;csrfToken='';sessionId='';accounts=[];validationController?.abort();mutationController?.abort();fields.disabled=true;details.hidden=true;select.replaceChildren();targetId.textContent='';targetUsername.textContent='';targetEmail.textContent='';verified.checked=false;confirmation.value='';confirmation.setCustomValidity('');clearResult();update();announce(message,true);};
+    const deny=message=>{version++;checkSequence++;ended=true;allowed=false;validating=false;csrfToken='';sessionId='';accounts=[];validationController?.abort();mutationController?.abort();fields.disabled=true;details.hidden=true;identifier.open=false;select.replaceChildren();targetId.textContent='';targetUsername.textContent='';targetEmail.textContent='';verified.checked=false;confirmation.value='';confirmation.setCustomValidity('');clearResult();update();announce(message,true);};
     const read=async(path,signal)=>{
       const response=await fetch(path,{credentials:'same-origin',mode:'same-origin',cache:'no-store',referrerPolicy:'no-referrer',headers:{'Accept':'application/json'},signal});
       if(!response.ok)throw new Error('unavailable');
@@ -172,7 +173,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')suspend();else void validateSession();});
     select.addEventListener('change',()=>{
       clearResult();verified.checked=false;confirmation.value='';confirmation.setCustomValidity('');announce('');
-      const account=selected();details.hidden=!account;
+      const account=selected();details.hidden=!account;identifier.open=false;
       targetId.textContent=account?.id||'';targetUsername.textContent=account?.username||'';targetEmail.textContent=account?.studentEmail||'未填写';update();
     });
     [verified,confirmation].forEach(input=>input.addEventListener('input',update));
@@ -220,8 +221,8 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
         if(current?.account?.role!=='admin'||current.account.id!==sessionId||current.csrfToken!==csrfToken){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
         if(!Array.isArray(data?.accounts))throw new Error('invalid response');
         accounts=data.accounts.filter(account=>account&&typeof account.id==='string'&&account.id&&typeof account.username==='string'&&account.username&&account.id!==me.account.id&&(!account.role||account.role==='user')&&!['admin','preview','provest','destiny'].includes(account.username.toLowerCase()));
-        const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='请选择普通账号';select.replaceChildren(placeholder);
-        accounts.forEach(account=>{const option=document.createElement('option');option.value=account.id;option.textContent=account.username+' · '+account.id;select.append(option);});
+        const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='请选择用户名';select.replaceChildren(placeholder);
+        accounts.forEach(account=>{const option=document.createElement('option');option.value=account.id;option.textContent=account.username;select.append(option);});
         allowed=true;announce(accounts.length?'请选择账号并核对身份。':'当前没有可重置的普通账号。');update();
       } catch {if(!ended)deny('暂时无法读取账号，请确认管理员登录后重新打开页面。');}
     })();
@@ -232,10 +233,10 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
     "账号密码重置",
     `<h1>账号密码重置</h1><p>核实身份后，生成一次性链接，让账号本人设置新密码。</p><p class="notice">学生邮箱尚未验证，只能作为身份核对参考。请通过你已确认的联系方式核实本人。</p>
 <form id="adminResetForm" method="post" action="/auth/reset-links" autocomplete="off"><fieldset id="adminResetFields" disabled>
-<label for="accountId">选择普通账号</label><select id="accountId" name="id" required aria-describedby="adminStatus"><option value="">正在读取账号…</option></select>
-<div class="target" id="accountDetails" hidden><dl><dt>账号 ID</dt><dd id="targetId"></dd><dt>用户名</dt><dd id="targetUsername"></dd><dt>学生邮箱（未验证，仅身份核对参考）</dt><dd id="targetEmail"></dd></dl></div>
+<label for="accountId">选择要重置的用户名</label><select id="accountId" name="id" required aria-describedby="accountHint adminStatus"><option value="">正在读取账号…</option></select><p class="hint" id="accountHint">这里显示登录用户名，请让账号本人确认。</p>
+<div class="target" id="accountDetails" hidden><dl><dt>用户名</dt><dd class="account-name" id="targetUsername"></dd><dt>学生邮箱（未验证）</dt><dd id="targetEmail"></dd></dl><details class="identifier" id="accountIdentifier"><summary>查看内部账号编号</summary><p id="targetId"></p></details></div>
 <label class="check" for="identityVerified"><input id="identityVerified" type="checkbox" required><span>我已核实账号本人的身份，并确认要重置此账号的密码</span></label>
-<label for="confirmUsername">输入所选账号的用户名确认</label><input id="confirmUsername" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" required aria-describedby="confirmHint"><p class="hint" id="confirmHint">请核对账号 ID，并输入上方显示的完整用户名。</p>
+<label for="confirmUsername">再次输入用户名确认</label><input id="confirmUsername" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" required aria-describedby="confirmHint"><p class="hint" id="confirmHint">核实本人身份后，输入上方显示的完整用户名。</p>
 <button id="generateLink" type="submit" disabled>生成一次性链接</button></fieldset></form>
 <p class="status" id="adminStatus" role="status" aria-live="polite" aria-atomic="true">正在验证管理员身份…</p>
 <section class="result" id="resetResult" hidden aria-labelledby="resultTitle"><h2 id="resultTitle">本人重置链接</h2><p>请仅私下发给账号本人，不要转发到群聊。本人完成改密后，原来的登录会话将全部退出。</p><label for="resetLink">复制此链接</label><input id="resetLink" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="linkExpires"><p class="hint" id="linkExpires"></p><button id="copyLink" type="button" disabled>复制链接</button><p class="hint">切换标签页后会清除链接显示。为同一账号重新生成链接后，之前的链接将失效。</p></section>

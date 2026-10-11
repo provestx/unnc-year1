@@ -464,6 +464,11 @@ try {
         (await page.locator("#accountId option").count()) === 2,
         "Only synthetic ordinary account should be selectable",
       );
+      assert(
+        (await page.locator("#accountId option").nth(1).textContent()) ===
+          syntheticAccount.username,
+        "The account list should show the login name without its internal ID",
+      );
       await page.locator("#accountId").selectOption(syntheticAccount.id);
       assert(
         (await page.locator("#targetId").textContent()) === syntheticAccount.id,
@@ -477,8 +482,18 @@ try {
           syntheticAccount.studentEmail,
       );
       assert(
-        (await page.textContent("main")).includes("未验证，仅身份核对参考"),
+        (await page.textContent("main")).includes(
+          "尚未验证，只能作为身份核对参考",
+        ),
       );
+      assert(!(await page.locator("#targetId").isVisible()));
+      await page.locator("#accountIdentifier summary").click();
+      assert(await page.locator("#targetId").isVisible());
+      await noHorizontalOverflow(page);
+      await page.locator("#accountId").selectOption("");
+      assert(!(await page.locator("#accountDetails").isVisible()));
+      await page.locator("#accountId").selectOption(syntheticAccount.id);
+      assert(!(await page.locator("#targetId").isVisible()));
       await page.locator("#confirmUsername").fill(syntheticAccount.username);
       assert(await page.locator("#generateLink").isDisabled());
       await page.locator("#identityVerified").check();
