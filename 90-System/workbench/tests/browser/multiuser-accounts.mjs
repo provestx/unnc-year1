@@ -441,11 +441,15 @@ try {
   const desktop = await context(),
     { ctx, page } = desktop;
   await check(
-    "桌面 Alice 仅有自己的数学课程，账号信息与未发布提示清晰",
+    "桌面 Alice 仅有自己的数学课程，账号信息与未发布提示清晰，密码重置入口隐藏",
     async () => {
       await login(page, "alice_demo");
       await ownCourse(ctx, "MATH", "alice_demo");
       await page.getByText("当前账号：", { exact: false }).waitFor();
+      assert.equal(
+        await page.getByRole("link", { name: "密码重置", exact: true }).count(),
+        0,
+      );
       await shot(page, "account-desktop.png");
       assert.equal(await page.locator(".account-nav-disabled").count(), 2);
       for (const button of await page.locator(".account-nav-disabled").all())
@@ -1576,35 +1580,36 @@ try {
   const legacy = await context(1280, 900),
     l = legacy.page;
   await check(
-    "密码重置入口仅确认 admin 可见，普通与 preview 不显示，375px 侧栏可达",
+    "旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容，密码重置入口仅确认 admin 可见且 375px 可达",
     async () => {
-      for (const username of ["alice_demo", "preview", "admin"]) {
-        const entryContext = await context(1280, 900),
-          p = entryContext.page;
-        await login(p, username);
-        const session = await entryContext.ctx.request.get(url + "/auth/me");
-        assert.equal(session.status(), 200);
-        assert.equal((await session.json()).account.username, username);
-        await p.waitForFunction(
-          () =>
-            !document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ),
-        );
-        const entry = p.getByRole("link", { name: "密码重置", exact: true });
-        if (username === "admin") {
-          await entry.waitFor({ state: "visible" });
-          assert.equal(await entry.getAttribute("href"), "/auth/accounts");
-          await entry.click();
-          await p
-            .getByRole("heading", { name: "账号密码重置", exact: true })
-            .waitFor();
-        } else assert.equal(await entry.count(), 0);
-        await entryContext.ctx.close();
-      }
+      await login(l, "admin");
+      let value = await data(legacy.ctx);
+      assert.equal(value.userRole, "admin");
+      assert.equal(value.account.username, "admin");
+      assert.deepEqual(
+        value.courses.map((course) => course.id),
+        ["ADMIN"],
+      );
+      assert.equal(await l.locator(".account-preview-banner").count(), 0);
+      await shot(l, "legacy-admin-desktop.png");
+      const entry = l.getByRole("link", { name: "密码重置", exact: true });
+      await entry.waitFor({ state: "visible" });
+      assert.equal(await entry.getAttribute("href"), "/auth/accounts");
+      await entry.click();
+      await l
+        .getByRole("heading", { name: "账号密码重置", exact: true })
+        .waitFor();
       const entryMobile = await context(375, 812),
         m = entryMobile.page;
-      await login(m, "admin");
+      // Reuse the real synthetic Worker session so this UI check adds no logins.
+      await entryMobile.ctx.addCookies(await legacy.ctx.cookies(url));
+      const session = await entryMobile.ctx.request.get(url + "/auth/me");
+      assert.equal(session.status(), 200);
+      const identity = (await session.json()).account;
+      assert.equal(identity.username, "admin");
+      assert.equal(identity.role, "admin");
+      await m.goto(url + "/");
+      await m.locator(".page-heading").waitFor();
       await m
         .getByRole("button", { name: "Toggle Sidebar", exact: true })
         .click();
@@ -1625,21 +1630,6 @@ try {
         .getByRole("heading", { name: "账号密码重置", exact: true })
         .waitFor();
       await entryMobile.ctx.close();
-    },
-  );
-  await check(
-    "旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容",
-    async () => {
-      await login(l, "admin");
-      let value = await data(legacy.ctx);
-      assert.equal(value.userRole, "admin");
-      assert.equal(value.account.username, "admin");
-      assert.deepEqual(
-        value.courses.map((course) => course.id),
-        ["ADMIN"],
-      );
-      assert.equal(await l.locator(".account-preview-banner").count(), 0);
-      await shot(l, "legacy-admin-desktop.png");
       await login(l, "preview");
       value = await data(legacy.ctx);
       assert.equal(value.userRole, "preview");
@@ -1651,6 +1641,10 @@ try {
       assert.deepEqual(value.sessions, []);
       await l.locator(".preview-banner").waitFor();
       assert.equal(await l.locator(".account-preview-banner").count(), 0);
+      assert.equal(
+        await l.getByRole("link", { name: "密码重置", exact: true }).count(),
+        0,
+      );
     },
   );
   assert.deepEqual(pageErrors, []);
