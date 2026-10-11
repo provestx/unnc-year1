@@ -370,6 +370,74 @@ try {
       await guarded.ctx.close();
     },
   );
+  await check(
+    "登录人数较多时页面自动排队重试；重试用完后保留输入，可再次提交成功",
+    async () => {
+      const queued = await context(1280, 900),
+        q = queued.page;
+      let posts = 0,
+        busyLeft = 2;
+      const busy = (route) =>
+        route.fulfill({
+          status: 503,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-Busy": "1",
+            "Retry-After": "2",
+          },
+          body: JSON.stringify({
+            error: "登录人数较多，请稍后重试",
+            busy: true,
+          }),
+        });
+      await q.route("**/auth/login", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        posts++;
+        if (busyLeft-- > 0) return busy(route);
+        return route.continue();
+      });
+      await q.goto(url + "/auth/login");
+      await q.getByLabel("用户名").fill("bob_demo");
+      await fillPassword(q, "密码", credentials.bob_demo);
+      await q.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await q
+        .getByText("登录人数较多，正在排队重试（1/3）…", { exact: true })
+        .waitFor();
+      await q.locator(".account-today").waitFor();
+      assert.equal(posts, 3);
+      await q.unroute("**/auth/login");
+      await queued.ctx.close();
+
+      const exhausted = await context(1280, 900),
+        e = exhausted.page;
+      posts = 0;
+      await e.route("**/auth/login", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        posts++;
+        return busy(route);
+      });
+      await e.goto(url + "/auth/login");
+      await e.getByLabel("用户名").fill("bob_demo");
+      await fillPassword(e, "密码", credentials.bob_demo);
+      await e.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await e
+        .getByText("登录人数较多，请稍后再点一次。", { exact: true })
+        .waitFor({ timeout: 20000 });
+      assert.equal(posts, 4);
+      const button = e.getByRole("button", { name: "进入工作台", exact: true });
+      assert.equal(await button.isDisabled(), false);
+      assert.equal(await e.locator("form").getAttribute("aria-busy"), null);
+      assert.equal(
+        await e.getByLabel("密码", { exact: true }).inputValue(),
+        credentials.bob_demo,
+      );
+      // Busy answers never reached the Worker, so the same form token is valid.
+      await e.unroute("**/auth/login");
+      await button.click();
+      await e.locator(".account-today").waitFor();
+      await exhausted.ctx.close();
+    },
+  );
   const desktop = await context(),
     { ctx, page } = desktop;
   await check(

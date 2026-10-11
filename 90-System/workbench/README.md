@@ -1,15 +1,15 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# UNNC 学习工作台 · v0.4.3 已上线，v0.5 发布验证
+# UNNC 学习工作台 · v0.5 已上线，v0.5.2 发布验证
 
-<!-- workbench-status: {"published":"v0.4.3","candidate":"v0.5","notion":"disabled"} -->
+<!-- workbench-status: {"published":"v0.5","candidate":"v0.5.2","notion":"disabled"} -->
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站；Notion 保持任务与截止的正式来源。
 
 | 环境或功能 | 当前状态 |
 |---|---|
-| 正式网站 | v0.4.3 已完成 [b5d7805 发布](https://github.com/provestx/unnc-year1/actions/runs/38124201346)及真实注册、登录、退出验收；真实 Notion 连接仍未配置 |
-| v0.5 | 注册页文案、学生邮箱、用户名查重、半角输入规则与统一加载界面正在验证；通过后由既有 GitHub Actions 在共享租约下发布，见[发布条件](docs/account-release.md) |
+| 正式网站 | v0.5 已由 [4fe7057 发布](https://github.com/provestx/unnc-year1/actions/runs/38127593950)；真实 Notion 连接仍未配置 |
+| v0.5.2 | 普通账号同时登录改为排队（每实例最多同时 3 个密码计算），新密码参数每次约 16 MB，旧参数登录时自动升级；登录页遇到人数较多自动重试，见 CHANGELOG |
 | 云端 AI 批改 | 已有 admin 持久化批改；preview 不限次批改仅返回本页，不保存、不入账 |
 | 持续 Notion 同步 | 代码已部署，`NOTION_TOKEN` 缺失、连接尚未启用；真实写入和回读验收待安全配置 |
 | 本机开发 | 只监听 `127.0.0.1`；本机 SQLite 与云端 D1 分开，启动本机服务不会同步两边草稿 |
