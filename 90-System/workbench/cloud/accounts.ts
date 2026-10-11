@@ -1,6 +1,31 @@
-import { scryptAsync } from "@noble/hashes/scrypt.js";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { hexToBytes } from "@noble/hashes/utils.js";
 import { timingSafeEqual } from "node:crypto";
+import {
+  AccountCryptoError,
+  hashPassword,
+  verifyPassword,
+  randomToken,
+  tokenHash,
+} from "./account-crypto.mjs";
+export {
+  hashPassword,
+  verifyPassword,
+  randomToken,
+  tokenHash,
+} from "./account-crypto.mjs";
+import {
+  PasswordResetError,
+  listResetAccounts,
+  resetPassword,
+  issueResetLink,
+  redeemResetLink,
+} from "./password-reset.mjs";
+import {
+  renderResetPage,
+  renderAdminResetPage,
+  renderResetSuccessPage,
+  renderResetErrorPage,
+} from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
 import { historyApi, HistoryInputError } from "../lib/history.mjs";
 import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
@@ -35,14 +60,6 @@ type Helpers = {
 const TTL = 7 * 86400000,
   IDLE = 86400000,
   FORM_TTL = 900000;
-const opts = {
-  N: 32768,
-  r: 8,
-  p: 3,
-  dkLen: 32,
-  maxmem: 40 * 1024 * 1024,
-  asyncTick: 10,
-};
 const encoder = new TextEncoder();
 export const isolatedAccountMode = (env: AccountEnv) =>
   env.ACCOUNT_PREVIEW === "isolated-local";
@@ -57,17 +74,6 @@ export const accountJson = (data: unknown, status = 200) =>
       "X-Content-Type-Options": "nosniff",
     },
   });
-export const randomToken = () =>
-  bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
-export async function tokenHash(value: string) {
-  return bytesToHex(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(value)),
-    ),
-  );
-}
-// One expensive hash at a time per isolate bounds memory even during floods.
-let hashing = false;
 class AuthError extends Error {
   constructor(
     message: string,
@@ -120,34 +126,6 @@ function isUsernameConflict(error: unknown) {
     error = error instanceof Error ? error.cause : undefined;
   }
   return false;
-}
-async function derive(password: string, salt: Uint8Array) {
-  if (hashing) throw new AuthError("登录服务繁忙，请稍后重试", 429);
-  hashing = true;
-  try {
-    return await scryptAsync(password, salt, opts);
-  } finally {
-    hashing = false;
-  }
-}
-export async function hashPassword(password: string) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  return (
-    "$scrypt$32768$8$3$" +
-    bytesToHex(salt) +
-    "$" +
-    bytesToHex(await derive(password, salt))
-  );
-}
-export async function verifyPassword(password: string, stored: string) {
-  const match = /^\$scrypt\$32768\$8\$3\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(
-    stored,
-  );
-  if (!match) throw new AuthError("账号服务暂时不可用", 503);
-  return timingSafeEqual(
-    await derive(password, hexToBytes(match[1])),
-    hexToBytes(match[2]),
-  );
 }
 function cookie(request: Request, name: string) {
   const matches = (request.headers.get("Cookie") || "")
@@ -237,12 +215,26 @@ async function reserve(
   const ip = request.headers.get("CF-Connecting-IP") || "isolated-local",
     now = Date.now();
   const window = scope === "register" ? 3600000 : 900000,
-    limit = scope === "register" ? 5 : scope === "form" ? 60 : 20;
+    limit =
+      scope === "register"
+        ? 5
+        : scope === "form"
+          ? 60
+          : scope === "reset"
+            ? 10
+            : 20;
   const ids = [
     await tokenHash(scope + ":ip:" + ip),
     await tokenHash(scope + ":" + (scope === "form" ? "global" : username)),
   ];
-  const secondary = scope === "register" ? 8 : scope === "form" ? 1000 : 8;
+  const secondary =
+    scope === "register"
+      ? 8
+      : scope === "form"
+        ? 1000
+        : scope === "reset"
+          ? 5
+          : 8;
   const result = await env.DB.prepare(
     `WITH buckets(id,budget) AS (SELECT ?,? UNION ALL SELECT ?,?)
  INSERT INTO auth_rate_limits(id,window_start,attempts)
@@ -272,9 +264,11 @@ async function reserve(
 }
 async function formBody(request: Request) {
   if (
-    !request.headers
+    request.headers
       .get("Content-Type")
-      ?.startsWith("application/x-www-form-urlencoded")
+      ?.split(";", 1)[0]
+      .trim()
+      .toLowerCase() !== "application/x-www-form-urlencoded"
   )
     throw new AuthError("请求格式无效", 415);
   if (Number(request.headers.get("Content-Length")) > 4096)
@@ -296,14 +290,7 @@ async function formBody(request: Request) {
   }
   body += decoder.decode();
   const fields = new URLSearchParams(body);
-  for (const key of [
-    "username",
-    "studentEmail",
-    "password",
-    "confirmPassword",
-    "registrationPassword",
-    "csrfToken",
-  ])
+  for (const key of new Set(fields.keys()))
     if (fields.getAll(key).length > 1) throw new AuthError("请求格式无效");
   return fields;
 }
@@ -397,26 +384,46 @@ export function emptyAccountData(): Data {
 }
 async function issueSession(
   env: AccountEnv,
-  identity: { id: string | null; role: Identity["role"] },
+  identity: {
+    id: string | null;
+    role: Identity["role"];
+    verifiedHash?: string;
+  },
   request: Request,
   helpers: Helpers,
   create: D1PreparedStatement[] = [],
 ) {
   const token = "v2." + randomToken(),
     now = Date.now(),
-    old = cookie(request, cookiePolicy(env, request).session);
+    old = cookie(request, cookiePolicy(env, request).session),
+    digest = await tokenHash(token);
+  // Serialize session issuance with resets. A login that verified an old
+  // credential cannot mint a session after that credential has been replaced.
+  if (identity.role === "user" && !identity.verifiedHash)
+    throw new AuthError("账号服务暂时不可用", 503);
+  const insert =
+    identity.role === "user"
+      ? env.DB.prepare(
+          "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) SELECT ?,id,'user',?,?,? FROM auth_users WHERE id=? AND role='user' AND password_hash=?",
+        ).bind(digest, now, now, now + TTL, identity.id, identity.verifiedHash)
+      : env.DB.prepare(
+          "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)",
+        ).bind(digest, identity.id, identity.role, now, now, now + TTL);
   // Reauthentication rotates/revokes the previous browser session atomically.
+  // Put insertion first and guard cleanup: a lost CAS returns no cookie and
+  // also preserves any previous valid browser session.
   const operations = [
     ...create,
+    insert,
     env.DB.prepare(
-      "DELETE FROM auth_sessions WHERE expires_at<=? OR last_seen_at<=?",
-    ).bind(now, now - IDLE),
+      "DELETE FROM auth_sessions WHERE (expires_at<=? OR last_seen_at<=?) AND EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=?)",
+    ).bind(now, now - IDLE, digest),
   ];
   if (old.startsWith("v2."))
     operations.push(
-      env.DB.prepare("DELETE FROM auth_sessions WHERE token_hash=?").bind(
-        await tokenHash(old),
-      ),
+      env.DB.prepare(
+        "DELETE FROM auth_sessions WHERE token_hash=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=?)",
+      ).bind(await tokenHash(old), digest),
     );
   else if (
     old &&
@@ -425,22 +432,14 @@ async function issueSession(
   )
     operations.push(
       env.DB.prepare(
-        "INSERT INTO auth_revoked_legacy(token_hash,expires_at) VALUES(?,?) ON CONFLICT(token_hash) DO NOTHING",
-      ).bind(await tokenHash(old), Number(old.split(".")[1]) * 1000),
+        "INSERT INTO auth_revoked_legacy(token_hash,expires_at) SELECT ?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=?) ON CONFLICT(token_hash) DO NOTHING",
+      ).bind(await tokenHash(old), Number(old.split(".")[1]) * 1000, digest),
     );
-  operations.push(
-    env.DB.prepare(
-      "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)",
-    ).bind(
-      await tokenHash(token),
-      identity.id,
-      identity.role,
-      now,
-      now,
-      now + TTL,
-    ),
-  );
-  await env.DB.batch(operations);
+  const result = await env.DB.batch(operations);
+  if (result.some((r) => r.success !== true))
+    throw new AuthError("账号服务暂时不可用", 503);
+  if (Number(result[create.length]?.meta?.changes) !== 1)
+    throw new AuthError("用户名或密码不正确", 401);
   return token;
 }
 async function identify(
@@ -507,6 +506,113 @@ async function identify(
     return null;
   return { id: "legacy:" + role, username: role, role, token, legacy: true };
 }
+function resetJson(data: unknown, status = 200) {
+  const response = accountJson(data, status);
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
+}
+function resetHtml(html: string, nonce = "", status = 200) {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html;charset=utf-8",
+      "Cache-Control": "private, no-store",
+      Vary: "Cookie",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; ${nonce ? `script-src 'nonce-${nonce}'; ` : ""}connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+    },
+  });
+}
+async function resetPage(env: AccountEnv, request: Request) {
+  const wantsJson = request.headers.get("Accept")?.includes("application/json");
+  if (wantsJson) {
+    const origin = request.headers.get("Origin"),
+      site = request.headers.get("Sec-Fetch-Site");
+    if (
+      (origin && origin !== new URL(request.url).origin) ||
+      (site && site !== "same-origin" && site !== "none")
+    )
+      throw new AuthError("来源不允许，请重新打开重置页面", 403);
+  }
+  // Fail closed until the additive reset migration has been applied.
+  const schema = await env.DB.prepare(
+    "SELECT token_hash FROM auth_password_reset_tokens LIMIT 0",
+  ).all();
+  if (schema.success !== true)
+    throw new AuthError("重置服务暂时不可用，请稍后重试", 503);
+  await reserve(env, request, "form");
+  const csrfToken = randomToken(),
+    nonce = randomToken(),
+    now = Date.now();
+  const results = await env.DB.batch([
+    env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
+      now,
+    ),
+    env.DB.prepare(
+      "INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)",
+    ).bind(await tokenHash(csrfToken), now + FORM_TTL),
+  ]);
+  if (results.some((r) => r.success !== true))
+    throw new AuthError("重置服务暂时不可用，请稍后重试", 503);
+  const response = wantsJson
+    ? resetJson({ csrfToken })
+    : resetHtml(renderResetPage({ csrfToken, nonce }), nonce);
+  response.headers.set("Set-Cookie", formCookie(env, request, csrfToken));
+  return response;
+}
+async function adminResetRequest(
+  env: AccountEnv,
+  request: Request,
+  identity: Identity,
+) {
+  if (identity.role !== "admin")
+    return resetJson({ error: "此功能仅管理员可用" }, 403);
+  const url = new URL(request.url),
+    path = url.pathname;
+  if (path === "/auth/accounts") {
+    if (request.method !== "GET")
+      return resetJson({ error: "请求方法不允许" }, 405);
+    const nonce = randomToken();
+    return resetHtml(renderAdminResetPage({ nonce }), nonce);
+  }
+  if (path === "/auth/reset-accounts") {
+    if (request.method !== "GET")
+      return resetJson({ error: "请求方法不允许" }, 405);
+    return resetJson({
+      accounts: await listResetAccounts(env.DB),
+      csrfToken: await csrfToken(identity),
+    });
+  }
+  if (request.method !== "POST")
+    return resetJson({ error: "请求方法不允许" }, 405);
+  await mutationOrigin(request);
+  if (
+    !equalToken(
+      request.headers.get("X-Workbench-CSRF") || "",
+      await csrfToken(identity),
+    )
+  )
+    throw new AuthError("页面已过期，请重新操作", 403);
+  const form = await formBody(request),
+    id = form.get("id") || "",
+    username = form.get("username") || "";
+  await reserve(env, request, "reset-admin", id.slice(0, 128));
+  if (path === "/auth/reset-links")
+    return resetJson(
+      await issueResetLink(env.DB, { id, username, origin: url.origin }),
+    );
+  return resetJson(
+    await resetPassword(env.DB, {
+      id,
+      username,
+      password: form.get("password") || "",
+      confirmPassword: form.get("confirmPassword") || "",
+    }),
+  );
+}
 export async function accountAuth(
   request: Request,
   env: AccountEnv,
@@ -514,7 +620,20 @@ export async function accountAuth(
 ): Promise<{ response?: Response; identity?: Identity }> {
   const url = new URL(request.url),
     path = url.pathname,
-    authPath = ["/auth/login", "/auth/register"].includes(path);
+    authPath = ["/auth/login", "/auth/register"].includes(path),
+    resetPath = [
+      "/auth/reset",
+      "/auth/reset/success",
+      "/auth/accounts",
+      "/auth/reset-accounts",
+      "/auth/reset-links",
+      "/auth/password-reset",
+    ].includes(path),
+    resetApiPath = [
+      "/auth/reset-accounts",
+      "/auth/reset-links",
+      "/auth/password-reset",
+    ].includes(path);
   let destination = "/";
   // Browser icon discovery must never mint another login nonce in the
   // background, replacing the cookie associated with the visible form.
@@ -533,6 +652,43 @@ export async function accountAuth(
       }),
     };
   try {
+    if (path === "/auth/reset" || path === "/auth/reset/success") {
+      // Tokens belong only in the URL fragment and POST body. Never echo query
+      // strings into errors, redirects, assets or retry links.
+      if (url.search) throw new AuthError("重置链接格式无效，请申请新链接");
+      if (path.endsWith("/success"))
+        return {
+          response:
+            request.method === "GET"
+              ? resetHtml(renderResetSuccessPage())
+              : resetJson({ error: "请求方法不允许" }, 405),
+        };
+      if (request.method === "GET")
+        return { response: await resetPage(env, request) };
+      if (request.method !== "POST")
+        return { response: resetJson({ error: "请求方法不允许" }, 405) };
+      await mutationOrigin(request);
+      const form = await formBody(request),
+        token = form.get("token") || "";
+      await consumeForm(env, request, form);
+      // Both atomic IP and token-digest budgets are reserved before any KDF.
+      await reserve(
+        env,
+        request,
+        "reset",
+        await tokenHash(token.slice(0, 128)),
+      );
+      const result = await redeemResetLink(env.DB, {
+        token,
+        password: form.get("password") || "",
+        confirmPassword: form.get("confirmPassword") || "",
+      });
+      const response = resetJson(result);
+      response.headers.set("Set-Cookie", formCookie(env, request, "", 0));
+      // The transaction revoked the target's sessions. This browser may belong
+      // to another account, so do not delete its unrelated session or storage.
+      return { response };
+    }
     if (authPath) {
       destination = helpers.destination(
         url.searchParams.get("returnTo"),
@@ -574,7 +730,11 @@ export async function accountAuth(
         encoder.encode(password).length > 512
       )
         throw new AuthError("输入过长");
-      let identity: { id: string | null; role: Identity["role"] };
+      let identity: {
+        id: string | null;
+        role: Identity["role"];
+        verifiedHash?: string;
+      };
       const create: D1PreparedStatement[] = [];
       if (register) {
         for (const field of [
@@ -630,7 +790,7 @@ export async function accountAuth(
             "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
           ).bind(id, JSON.stringify(emptyAccountData())),
         );
-        identity = { id, role: "user" };
+        identity = { id, role: "user", verifiedHash: hash };
       } else if (username === "admin" || username === "preview") {
         const expected =
           username === "admin"
@@ -654,7 +814,11 @@ export async function accountAuth(
           user?.password_hash || fallback,
         );
         if (!user || !valid) throw new AuthError("用户名或密码不正确", 401);
-        identity = { id: user.id, role: "user" };
+        identity = {
+          id: user.id,
+          role: "user",
+          verifiedHash: user.password_hash,
+        };
       }
       try {
         const token = await issueSession(
@@ -677,7 +841,7 @@ export async function accountAuth(
     if (!identity)
       return {
         response:
-          path.startsWith("/api/") || path === "/auth/me"
+          path.startsWith("/api/") || path === "/auth/me" || resetApiPath
             ? accountJson({ error: "请先登录工作台" }, 401)
             : new Response(null, {
                 status: 303,
@@ -691,6 +855,15 @@ export async function accountAuth(
                 },
               }),
       };
+    if (
+      [
+        "/auth/accounts",
+        "/auth/reset-accounts",
+        "/auth/reset-links",
+        "/auth/password-reset",
+      ].includes(path)
+    )
+      return { response: await adminResetRequest(env, request, identity) };
     if (path === "/auth/me")
       return {
         response:
@@ -742,11 +915,21 @@ export async function accountAuth(
       await mutationOrigin(request);
     return { identity };
   } catch (error) {
-    const message =
-        error instanceof AuthError
-          ? error.message
-          : "账号服务暂时不可用，请稍后重试",
-      status = error instanceof AuthError ? error.status : 503;
+    const knownError =
+      error instanceof AuthError ||
+      error instanceof AccountCryptoError ||
+      error instanceof PasswordResetError;
+    const message = knownError
+        ? error.message
+        : "账号服务暂时不可用，请稍后重试",
+      status = knownError ? error.status : 503;
+    if (resetPath)
+      return {
+        response:
+          !resetApiPath && request.headers.get("Accept")?.includes("text/html")
+            ? resetHtml(renderResetErrorPage(message), "", status)
+            : resetJson({ error: message }, status),
+      };
     if (authPath && request.headers.get("Accept")?.includes("text/html")) {
       return {
         response: new Response(

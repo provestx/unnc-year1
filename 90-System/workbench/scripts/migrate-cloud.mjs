@@ -439,3 +439,167 @@ export async function migrateAccountSchema({
     countsAfter: newCounts,
   };
 }
+
+const resetMigrationFile = new URL(
+  "../cloud/migrations/0005-password-reset.sql",
+  import.meta.url,
+);
+const resetMigrationHash =
+  "843daf2edae4548b49b590249054d3e0e52e9c44b90a06ad0f6e644484fcbd24";
+
+// This migration adds a capability table and index only. Existing account
+// credentials, sessions, roles, emails and learning rows are never rewritten.
+export async function migratePasswordResetSchema({
+  query = d1,
+  assertLease = () => lease("assert", process.env.UNNC_LEASE_OWNER),
+  sql = fs.readFileSync(resetMigrationFile, "utf8"),
+} = {}) {
+  if (
+    typeof sql !== "string" ||
+    createHash("sha256").update(sql).digest("hex") !== resetMigrationHash
+  )
+    throw new Error("重置迁移内容与已评审版本不一致，停止");
+  const statements = sql
+    .replace(/^--.*$/gm, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const definitions = statements.map((statement) => {
+    const match = statement.match(
+      /^CREATE (TABLE|INDEX) IF NOT EXISTS (auth_password_reset_tokens(?:_user)?)\b/i,
+    );
+    if (!match) throw new Error("重置迁移包含未经评审的语句，停止");
+    return { name: match[2], type: match[1].toLowerCase(), sql: statement };
+  });
+  if (definitions.length !== 2)
+    throw new Error("重置迁移包含未经评审的语句，停止");
+  const checkedQuery = async (statement) => {
+    await assertLease();
+    const result = await query(statement);
+    if (result?.success === false || !Array.isArray(result?.results))
+      throw new Error("重置迁移回读失败，停止部署");
+    return result.results;
+  };
+  const fail = () => {
+    throw new Error("既有重置表或索引结构不兼容，停止部署，不擅自修改");
+  };
+  async function validate(catalog, requireAll) {
+    for (const definition of definitions) {
+      const object = catalog.find((row) => row.name === definition.name);
+      if (!object) {
+        if (requireAll) fail();
+        continue;
+      }
+      if (
+        object.type !== definition.type ||
+        canonicalDdl(object.sql) !== canonicalDdl(definition.sql)
+      )
+        fail();
+      if (definition.type === "table") {
+        const columns = await checkedQuery(
+          "PRAGMA table_info(auth_password_reset_tokens)",
+        );
+        const expectedColumns = [
+          ["token_hash", "TEXT", 0, 1],
+          ["user_id", "TEXT", 1, 0],
+          ["created_at", "INTEGER", 1, 0],
+          ["expires_at", "INTEGER", 1, 0],
+        ];
+        if (
+          columns.length !== expectedColumns.length ||
+          expectedColumns.some(([name, type, notnull, pk], i) => {
+            const column = columns[i];
+            return (
+              column.name !== name ||
+              column.type !== type ||
+              column.notnull !== notnull ||
+              column.pk !== pk ||
+              column.dflt_value !== null
+            );
+          })
+        )
+          fail();
+        const refs = await checkedQuery(
+          "PRAGMA foreign_key_list(auth_password_reset_tokens)",
+        );
+        if (
+          refs.length !== 1 ||
+          refs[0].from !== "user_id" ||
+          refs[0].table !== "auth_users" ||
+          refs[0].to !== "id" ||
+          refs[0].on_delete !== "CASCADE" ||
+          refs[0].on_update !== "NO ACTION"
+        )
+          fail();
+      } else {
+        if (object.tbl_name !== "auth_password_reset_tokens") fail();
+        const indexes = await checkedQuery(
+          "PRAGMA index_list(auth_password_reset_tokens)",
+        );
+        const index = indexes.find((row) => row.name === definition.name);
+        const columns = await checkedQuery(
+          "PRAGMA index_info(auth_password_reset_tokens_user)",
+        );
+        if (
+          !index ||
+          index.unique !== 0 ||
+          index.partial !== 0 ||
+          columns.length !== 2 ||
+          columns[0].name !== "user_id" ||
+          columns[1].name !== "expires_at"
+        )
+          fail();
+      }
+    }
+  }
+  const before = await checkedQuery(catalogSql);
+  // Validate all existing objects before any CREATE, including name collisions.
+  await validate(before, false);
+  if (!before.some((row) => row.name === "auth_users" && row.type === "table"))
+    throw new Error("须先完成账号迁移，停止重置迁移");
+  const protectedTables = [
+    ...legacyTables,
+    ...Object.keys(accountColumns),
+    "auth_password_reset_tokens",
+  ].filter((name) =>
+    before.some((row) => row.name === name && row.type === "table"),
+  );
+  const counts = async () => {
+    const result = {};
+    for (const name of protectedTables) {
+      const rows = await checkedQuery(`SELECT count(*) n FROM ${name}`);
+      if (
+        rows.length !== 1 ||
+        !Number.isSafeInteger(rows[0]?.n) ||
+        rows[0].n < 0
+      )
+        throw new Error("原有记录数量无法确认，停止重置迁移");
+      result[name] = rows[0].n;
+    }
+    return result;
+  };
+  const countsBefore = await counts();
+  for (const definition of definitions)
+    if (!before.some((row) => row.name === definition.name))
+      await checkedQuery(definition.sql);
+  await validate(await checkedQuery(catalogSql), true);
+  const countsAfter = await counts();
+  if (protectedTables.some((name) => countsAfter[name] < countsBefore[name]))
+    throw new Error("原有记录数量减少，停止部署并核对");
+  return {
+    migration: "0005",
+    sha256: resetMigrationHash,
+    createdTables: definitions
+      .filter(
+        (d) => d.type === "table" && !before.some((r) => r.name === d.name),
+      )
+      .map((d) => d.name),
+    createdIndexes: definitions
+      .filter(
+        (d) => d.type === "index" && !before.some((r) => r.name === d.name),
+      )
+      .map((d) => d.name),
+    countsBefore,
+    countsAfter,
+  };
+}

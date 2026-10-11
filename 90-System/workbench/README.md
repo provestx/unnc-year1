@@ -93,6 +93,8 @@ Cloudflare 参考：[自定义域名](https://developers.cloudflare.com/workers/
 
 ## 内测账号与本机预览
 
+普通账号的本机管理员重置工具与一次性链接页面已在独立分支实现，未发布；使用方式、安全边界与发布确认范围见 [密码重置说明](docs/password-reset.md)。`provest`、`destiny` 保持受保护，不能通过这两个入口重置。
+
 v0.4.3 新增 Worker + D1 注册、登录、退出及按用户读取课程/文件。注册必须通过服务端内测注册密码校验，已有账号登录无需此项。普通用户密码保存在 D1 的密码哈希中；admin/preview 保留原 Secret 认证方式。新注册账号为空，没有添加课程入口，未适配的练习/任务写入、回收站和同步在服务端关闭；只读历史与任务正文按账号归属校验。正式连接未配置时，任务正文明确显示尚未同步。
 
 在应用目录运行 `npm run preview:accounts -- --build --port 5173`，打开 `http://localhost:5173/auth/login`。此预览使用固定 Miniflare/workerd 与隔离本地 D1，不能用普通 `npm run dev` 验证账号隔离。演示账号、架构、迁移、安全边界、测试和重启说明见 [账号预览说明](docs/account-preview.md)。本机地址不代表已提供可从 iOS 网络访问的链接。

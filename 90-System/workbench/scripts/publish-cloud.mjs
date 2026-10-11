@@ -8,7 +8,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { collect, prepare, patchConfig } from './prepare-cloud.mjs';
 import { lease } from '../../cloud-backup/lease.mjs';
-import { migrateTaskSchema, migrateAccountSchema } from './migrate-cloud.mjs';
+import {
+  migrateTaskSchema,
+  migrateAccountSchema,
+  migratePasswordResetSchema,
+} from './migrate-cloud.mjs';
 import { readCurrentVersion } from '../build/version-plugin.mjs';
 const args = process.argv.slice(2),
   yes = args.includes('--yes'),
@@ -187,6 +191,10 @@ async function migrateBeforeDeploy() {
   console.log('新增表迁移回读：' + JSON.stringify(await migrateTaskSchema()));
   console.log(
     '账号与正文迁移回读：' + JSON.stringify(await migrateAccountSchema()),
+  );
+  console.log(
+    '一次性重置票据迁移回读：' +
+      JSON.stringify(await migratePasswordResetSchema()),
   );
   let notionSecret = 'unknown';
   try {

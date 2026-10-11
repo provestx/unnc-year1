@@ -205,6 +205,11 @@ let sql =
   fs.readFileSync(
     path.join(app, "cloud/migrations/0004-student-email.sql"),
     "utf8",
+  ) +
+  "\n" +
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0005-password-reset.sql"),
+    "utf8",
   );
 const ownerIds = {
   alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

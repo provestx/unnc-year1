@@ -23,6 +23,8 @@
     "test:practice-refresh": "node tests/browser/practice-refresh.mjs",
     "test:history": "node --test tests/history.mjs",
     "test:accounts": "node --test tests/multiuser-accounts.mjs",
+    "test:password-reset": "node --test tests/password-reset*.mjs",
+    "reset-password": "node scripts/password-reset.mjs",
     "test:accounts:browser": "node tests/browser/multiuser-accounts.mjs",
     "test:accounts:history": "node --test tests/multiuser-history.mjs",
     "test:history:browser": "node tests/browser/course-history.mjs",
