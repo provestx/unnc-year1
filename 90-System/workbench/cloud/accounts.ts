@@ -285,6 +285,9 @@ const escape = (s: string) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+const authHref = (path: string, destination: string) =>
+  path +
+  (destination === "/" ? "" : "?returnTo=" + encodeURIComponent(destination));
 async function authPage(
   env: AccountEnv,
   request: Request,
@@ -304,7 +307,7 @@ async function authPage(
     ).bind(await tokenHash(token), now + FORM_TTL),
   ]);
   return new Response(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p><p class="notice">${isolatedAccountMode(env) ? "未发布的隔离预览 · " : ""}新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="/auth/${register ? "register" : "login"}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register ? 'pattern="[A-Za-z0-9_]{3,32}"' : ""}><p class="hint" id="usernameHint">${register ? "3–32 位字母、数字或下划线" : "admin / preview 保留既有认证方式。"}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : ""} maxlength="256">${register ? '<p class="hint" id="passwordHint">至少 8 个字符，可用一句话</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required maxlength="128">' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="/auth/${register ? "login" : "register"}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${register ? "const passwordInput=form.querySelector('[name=password]');const validatePassword=()=>{const length=[...passwordInput.value].length;passwordInput.setCustomValidity(length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'');};passwordInput.addEventListener('input',validatePassword);" : ""}form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p><p class="notice">${isolatedAccountMode(env) ? "未发布的隔离预览 · " : ""}新账号课程为空。暂不提供添加课程、练习提交或外部同步。</p><form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required maxlength="32" ${register ? 'pattern="[A-Za-z0-9_]{3,32}"' : ""}><p class="hint" id="usernameHint">${register ? "3–32 位字母、数字或下划线" : "admin / preview 保留既有认证方式。"}</p><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : ""} maxlength="256">${register ? '<p class="hint" id="passwordHint">至少 8 个字符，可用一句话</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required maxlength="256">' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required maxlength="128">' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;${register ? "const passwordInput=form.querySelector('[name=password]');const validatePassword=()=>{const length=[...passwordInput.value].length;passwordInput.setCustomValidity(length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'');};passwordInput.addEventListener('input',validatePassword);" : ""}form.addEventListener('submit',event=>{if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
@@ -461,7 +464,9 @@ export async function accountAuth(
   helpers: Helpers,
 ): Promise<{ response?: Response; identity?: Identity }> {
   const url = new URL(request.url),
-    path = url.pathname;
+    path = url.pathname,
+    authPath = ["/auth/login", "/auth/register"].includes(path);
+  let destination = "/";
   // Browser icon discovery must never mint another login nonce in the
   // background, replacing the cookie associated with the visible form.
   if (
@@ -479,20 +484,31 @@ export async function accountAuth(
       }),
     };
   try {
-    if (["/auth/login", "/auth/register"].includes(path)) {
+    if (authPath) {
+      destination = helpers.destination(
+        url.searchParams.get("returnTo"),
+        url.origin,
+      );
       if (request.method === "GET")
         return {
           response: await authPage(
             env,
             request,
             path.endsWith("register"),
-            helpers.destination(url.searchParams.get("returnTo"), url.origin),
+            destination,
           ),
         };
       if (request.method !== "POST")
-        return { response: accountJson({ error: "请求方法不允许" }, 405) };
+        return {
+          response: accountJson(
+            { error: "请求方法不允许", retryUrl: authHref(path, destination) },
+            405,
+          ),
+        };
       await mutationOrigin(request);
       const form = await formBody(request);
+      if (form.has("returnTo"))
+        destination = helpers.destination(form.get("returnTo"), url.origin);
       await consumeForm(env, request, form);
       const username = (form.get("username") || "").trim().toLowerCase(),
         password = form.get("password") || "",
@@ -580,12 +596,7 @@ export async function accountAuth(
           create,
         );
         return {
-          response: redirect(
-            env,
-            request,
-            helpers.destination(form.get("returnTo"), url.origin),
-            token,
-          ),
+          response: redirect(env, request, destination, token),
         };
       } catch (error) {
         if (
@@ -670,13 +681,10 @@ export async function accountAuth(
           ? error.message
           : "账号服务暂时不可用，请稍后重试",
       status = error instanceof AuthError ? error.status : 503;
-    if (
-      ["/auth/login", "/auth/register"].includes(path) &&
-      request.headers.get("Accept")?.includes("text/html")
-    ) {
+    if (authPath && request.headers.get("Accept")?.includes("text/html")) {
       return {
         response: new Response(
-          `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请重试 · UNNC 学习工作台</title><style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:32px;background:white;border:1px solid #dce6df;border-radius:20px}h1{font-size:24px}p{line-height:1.7}a{display:block;padding:14px;background:#203b35;color:white;border-radius:8px;text-decoration:none;text-align:center}</style></head><body><main><h1>暂时无法${path.endsWith("register") ? "注册" : "登录"}</h1><p role="alert">${escape(message)}</p><p>重新打开页面后再试。你的密码没有保留在页面里。</p><a href="${path}">重新打开${path.endsWith("register") ? "注册" : "登录"}页面</a></main></body></html>`,
+          `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>请重试 · UNNC 学习工作台</title><style>body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:32px;background:white;border:1px solid #dce6df;border-radius:20px}h1{font-size:24px}p{line-height:1.7}a{display:block;padding:14px;background:#203b35;color:white;border-radius:8px;text-decoration:none;text-align:center}</style></head><body><main><h1>暂时无法${path.endsWith("register") ? "注册" : "登录"}</h1><p role="alert">${escape(message)}</p><p>重新打开页面后再试。你的密码没有保留在页面里。</p><a href="${escape(authHref(path, destination))}">重新打开${path.endsWith("register") ? "注册" : "登录"}页面</a></main></body></html>`,
           {
             status,
             headers: {
@@ -690,7 +698,15 @@ export async function accountAuth(
         ),
       };
     }
-    return { response: accountJson({ error: message }, status) };
+    return {
+      response: accountJson(
+        {
+          error: message,
+          ...(authPath ? { retryUrl: authHref(path, destination) } : {}),
+        },
+        status,
+      ),
+    };
   }
 }
 

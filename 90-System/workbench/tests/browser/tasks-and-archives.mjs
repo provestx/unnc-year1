@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { testWorker } from "./fixture.mjs";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
+import { fields as taskFields } from "../../lib/tasks.mjs";
 const { chromium } = await import(
     process.env.PLAYWRIGHT_MODULE || "playwright"
   ),
@@ -13,15 +17,17 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
 });
 const errors = [],
-  results = [];
+  results = [],
+  concurrency = [];
+let concurrencyWorker;
 const evidence = process.env.BROWSER_EVIDENCE_DIR;
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
-async function context(role, width = 1280) {
+async function context(role, width = 1280, target = worker) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } }),
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(10000);
-  const login = await page.goto(worker.url);
+  const login = await page.goto(target.url);
   assert.equal(login.headers()["x-workbench-version"], readCurrentVersion());
   await page.getByLabel("用户名").fill(role);
   await page.getByLabel("密码").fill("synthetic-" + role + "-only");
@@ -44,7 +50,279 @@ async function noOverflow(page) {
     ),
   );
 }
+function fixtureD1(target, query) {
+  // The only CLI binding is this fixture's random temporary local database.
+  assert.ok(target.temp.startsWith(path.join(os.tmpdir(), "unnc-browser-")));
+  const app = path.resolve(import.meta.dirname, "../.."),
+    env = {
+      ...process.env,
+      WRANGLER_SEND_METRICS: "false",
+      WRANGLER_WRITE_LOGS: "false",
+      WRANGLER_LOG_PATH: path.join(target.temp, "logs"),
+      XDG_CONFIG_HOME: path.join(target.temp, "config"),
+    };
+  for (const key of Object.keys(env))
+    if (/TOKEN|SECRET|PASSWORD|API_KEY|CLOUDFLARE_ACCOUNT/i.test(key))
+      delete env[key];
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(app, "node_modules/wrangler/bin/wrangler.js"),
+      "d1",
+      "execute",
+      "DB",
+      "--local",
+      "--config",
+      path.join(target.temp, "wrangler.json"),
+      "--persist-to",
+      path.join(target.temp, "state"),
+      "--command",
+      query,
+      "--json",
+    ],
+    { cwd: target.temp, env, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, "Synthetic fixture D1 command must succeed");
+  const output = JSON.parse(result.stdout);
+  assert.ok(output.every((entry) => entry.success));
+  return output.flatMap((entry) => entry.results || []);
+}
+function saveConcurrencyEvidence() {
+  if (evidence)
+    fs.writeFileSync(
+      path.join(evidence, "concurrency-worker-d1-results.json"),
+      JSON.stringify(
+        {
+          version: readCurrentVersion(),
+          runtime: "built Worker + workerd + actual isolated local D1",
+          transport:
+            "authenticated same-origin HTTP POST; per-case concurrency recorded",
+          fixtureOrigins: { queue: concurrencyWorker.url, ui: worker.url },
+          mockedQueueOrDatabase: false,
+          notionConfigured: false,
+          limitations: [
+            "Concurrent HTTP requests do not force the precise pre-INSERT interleaving exercised by unit barriers.",
+          ],
+          cases: concurrency,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+}
 try {
+  concurrencyWorker = await testWorker();
+  assert.notEqual(
+    concurrencyWorker.url,
+    worker.url,
+    "Queue concurrency must use a separate local Worker and D1 fixture",
+  );
+  const parallel = await context("admin", 1280, concurrencyWorker),
+    queueUrl = concurrencyWorker.url + "/api/local/tasks/operations",
+    headers = { Origin: concurrencyWorker.url },
+    initialResponse = await parallel.ctx.request.get(
+      concurrencyWorker.url + "/api/local/tasks/data",
+    );
+  assert.equal(initialResponse.status(), 200);
+  const initial = await initialResponse.json();
+  assert.equal(initial.taskSync.configured, false);
+  const quote = (value) => "'" + value.replaceAll("'", "''") + "'",
+    editedAt = "2026-10-11T12:00:00.000Z",
+    entities = ["a".repeat(32), "b".repeat(32)];
+  // Seed trusted cache/version fixtures, not queued results. Both HTTP cases
+  // execute the production queue against SQLite, without barriers or DB mocks.
+  const seededTasks = entities.map((pageId, index) => {
+    const task = {
+        ...initial.tasks[0],
+        pageId,
+        notion: "https://app.notion.com/p/" + pageId,
+        title: "Synthetic existing concurrency task " + index,
+        editedAt,
+      },
+      contentHash = crypto
+        .createHash("sha256")
+        .update(
+          JSON.stringify({
+            ...Object.fromEntries(
+              taskFields.map((field) => [field, task[field]]),
+            ),
+            archived: !!task.archived,
+          }),
+        )
+        .digest("hex");
+    task.version = editedAt + "#" + contentHash;
+    return { task, contentHash };
+  });
+  fixtureD1(
+    concurrencyWorker,
+    seededTasks
+      .map(({ task, contentHash }) => {
+        const payload = JSON.stringify(task);
+        return `INSERT INTO task_cache(page_id,version,observed_at,content_hash,payload) VALUES(${quote(task.pageId)},${quote(editedAt)},${quote(editedAt)},${quote(contentHash)},${quote(payload)}); INSERT INTO task_versions(page_id,version,payload) VALUES(${quote(task.pageId)},${quote(task.version)},${quote(payload)});`;
+      })
+      .join("\n"),
+  );
+  const cacheBefore = fixtureD1(
+      concurrencyWorker,
+      "SELECT * FROM task_cache ORDER BY page_id",
+    ),
+    versionsBefore = fixtureD1(
+      concurrencyWorker,
+      "SELECT * FROM task_versions ORDER BY page_id",
+    );
+  const trusted = await parallel.ctx.request.get(
+    concurrencyWorker.url + "/api/local/tasks/data",
+  );
+  assert.equal(trusted.status(), 200);
+  const taskData = await trusted.json();
+  for (const { task } of seededTasks)
+    assert.equal(
+      taskData.tasks.find((item) => item.pageId === task.pageId)?.version,
+      task.version,
+    );
+  const rowsFor = (pageId) =>
+    fixtureD1(
+      concurrencyWorker,
+      "SELECT * FROM task_operations WHERE entity_id=" +
+        quote(pageId) +
+        " ORDER BY op_id",
+    );
+  await check(
+    "真实 Worker/D1 并发不同操作UUID只接受一项，同任务冲突返回202/409",
+    async () => {
+      const inputs = ["first", "second"].map((title) => ({
+        opId: crypto.randomUUID(),
+        kind: "update",
+        pageId: entities[0],
+        baseVersion: seededTasks[0].task.version,
+        patch: { title: "Synthetic concurrent " + title },
+      }));
+      const responses = await Promise.all(
+        inputs.map((data) =>
+          parallel.ctx.request.post(queueUrl, { data, headers }),
+        ),
+      );
+      const statuses = responses.map((response) => response.status()),
+        bodies = await Promise.all(
+          responses.map((response) => response.json()),
+        );
+      assert.deepEqual([...statuses].sort(), [202, 409]);
+      assert.equal(
+        bodies[statuses.indexOf(409)].error,
+        "该任务还有待同步操作，请先重试或处理冲突",
+      );
+      const rows = rowsFor(entities[0]);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].status, "pending");
+      assert.equal(
+        rows[0].op_id,
+        bodies[statuses.indexOf(202)].operation.op_id,
+      );
+      concurrency.push({
+        case: "different operation IDs",
+        concurrent: true,
+        inputs,
+        statuses,
+        bodies,
+        rows,
+      });
+      saveConcurrencyEvidence();
+    },
+  );
+  const replayInput = {
+    opId: crypto.randomUUID(),
+    kind: "update",
+    pageId: entities[1],
+    baseVersion: seededTasks[1].task.version,
+    patch: { title: "Synthetic identical replay" },
+  };
+  await check(
+    "真实 Worker/D1 同操作UUID并发重放均返回202且只保留一项pending",
+    async () => {
+      const responses = await Promise.all(
+        [0, 1].map(() =>
+          parallel.ctx.request.post(queueUrl, { data: replayInput, headers }),
+        ),
+      );
+      const statuses = responses.map((response) => response.status()),
+        bodies = await Promise.all(
+          responses.map((response) => response.json()),
+        );
+      assert.deepEqual(statuses, [202, 202]);
+      assert.deepEqual(bodies[0].operation, bodies[1].operation);
+      const rows = rowsFor(entities[1]);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].status, "pending");
+      assert.equal(rows[0].op_id, replayInput.opId);
+      concurrency.push({
+        case: "identical operation ID replay",
+        concurrent: true,
+        input: replayInput,
+        statuses,
+        bodies,
+        rows,
+      });
+      saveConcurrencyEvidence();
+    },
+  );
+  await check(
+    "真实 Worker/D1 拒绝改变同操作UUID内容，返回400且原始操作整行不变",
+    async () => {
+      const before = rowsFor(entities[1]),
+        response = await parallel.ctx.request.post(queueUrl, {
+          data: {
+            ...replayInput,
+            patch: { title: "Synthetic changed replay" },
+          },
+          headers,
+        }),
+        body = await response.json(),
+        after = rowsFor(entities[1]);
+      assert.equal(response.status(), 400);
+      assert.equal(body.error, "同一操作 ID 的内容不能改变");
+      assert.deepEqual(after, before);
+      const totals = fixtureD1(
+        concurrencyWorker,
+        "SELECT status,count(*) count FROM task_operations GROUP BY status",
+      );
+      assert.deepEqual(totals, [{ status: "pending", count: 2 }]);
+      const cacheAfter = fixtureD1(
+          concurrencyWorker,
+          "SELECT * FROM task_cache ORDER BY page_id",
+        ),
+        versionsAfter = fixtureD1(
+          concurrencyWorker,
+          "SELECT * FROM task_versions ORDER BY page_id",
+        );
+      assert.deepEqual(cacheAfter, cacheBefore);
+      assert.deepEqual(versionsAfter, versionsBefore);
+      const syncResponse = await parallel.ctx.request.get(
+          concurrencyWorker.url + "/api/local/tasks/status",
+        ),
+        sync = await syncResponse.json();
+      assert.equal(syncResponse.status(), 200);
+      assert.equal(sync.configured, false);
+      assert.equal(sync.pending, 2);
+      concurrency.push({
+        case: "changed replay",
+        concurrent: false,
+        status: response.status(),
+        body,
+        before,
+        after,
+        totals,
+        sync,
+        cacheBefore,
+        cacheAfter,
+        versionsBefore,
+        versionsAfter,
+      });
+      saveConcurrencyEvidence();
+    },
+  );
+  await parallel.ctx.close();
+  await concurrencyWorker.close();
+  concurrencyWorker = undefined;
   const { ctx, page } = await context("admin");
   await check(
     "任务中心展示未连接事实，新建响应丢失用相同UUID重试只产生一项待同步任务",
@@ -411,6 +689,23 @@ try {
   );
   await preview.ctx.close();
   assert.deepEqual(errors, []);
+  if (evidence)
+    fs.writeFileSync(
+      path.join(evidence, "tasks-and-archives-results.json"),
+      JSON.stringify(
+        {
+          version: readCurrentVersion(),
+          passed: results.length,
+          total: results.length,
+          pageErrors: errors,
+          isolated: true,
+          checks: results,
+          concurrencyCases: concurrency.length,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
   console.log(
     JSON.stringify({
       passed: results.length,
@@ -419,6 +714,13 @@ try {
     }),
   );
 } finally {
-  await browser.close();
-  await worker.close();
+  try {
+    await browser.close();
+  } finally {
+    try {
+      if (concurrencyWorker) await concurrencyWorker.close();
+    } finally {
+      await worker.close();
+    }
+  }
 }

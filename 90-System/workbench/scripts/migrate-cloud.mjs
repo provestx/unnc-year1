@@ -352,26 +352,28 @@ export async function migrateAccountSchema({
     before.some((row) => row.name === name && row.type === "table"),
   );
   const counts = async () => {
-    if (!protectedTables.length) return {};
-    const rows = await checkedQuery(
-      protectedTables
-        .map((name) => `SELECT '${name}' table_name,count(*) n FROM ${name}`)
-        .join(" UNION ALL "),
-    );
-    if (
-      rows.length !== protectedTables.length ||
-      protectedTables.some(
-        (name) =>
-          !rows.some(
-            (row) =>
-              row.table_name === name &&
-              Number.isSafeInteger(row.n) &&
-              row.n >= 0,
-          ),
+    const result = {};
+    // Use the same single-table COUNT accepted by the task migration. Separate
+    // requests also identify the failing table and assert the shared lease
+    // before every read; a provider error must never become a zero count.
+    for (const name of protectedTables) {
+      let rows;
+      try {
+        rows = await checkedQuery(`SELECT count(*) n FROM ${name}`);
+      } catch (error) {
+        throw new Error("原有记录数量读取失败：" + name + "，停止部署", {
+          cause: error,
+        });
+      }
+      if (
+        rows.length !== 1 ||
+        !Number.isSafeInteger(rows[0]?.n) ||
+        rows[0].n < 0
       )
-    )
-      throw new Error("原有记录数量无法确认，停止部署");
-    return Object.fromEntries(rows.map((row) => [row.table_name, row.n]));
+        throw new Error("原有记录数量无法确认：" + name + "，停止部署");
+      result[name] = rows[0].n;
+    }
+    return result;
   };
   const oldCounts = await counts();
   for (const statement of statements) await checkedQuery(statement);

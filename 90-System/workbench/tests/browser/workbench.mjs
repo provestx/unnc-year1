@@ -23,7 +23,10 @@ async function check(name, fn) {
   console.log("PASS " + name);
 }
 async function context(role, width = 1280) {
-  const ctx = await browser.newContext({ viewport: { width, height: 900 } }),
+  const ctx = await browser.newContext({
+      viewport: { width, height: 900 },
+      ...(width <= 600 ? { hasTouch: true, isMobile: true } : {}),
+    }),
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(8000);
@@ -110,7 +113,10 @@ try {
     assert.ok(page.url().includes("file="));
     await page.reload();
     await text(page, "Synthetic revision");
-    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "关闭资料", exact: true }).click();
+    await page.waitForFunction(() =>
+      document.activeElement?.classList.contains("file-row"),
+    );
   });
   await check("PDF跳转、页码链接恢复与范围保护", async () => {
     await page.getByRole("combobox", { name: "按教学周查看" }).click();
@@ -132,7 +138,7 @@ try {
     await page.getByLabel("跳转页码").fill("9");
     await page.getByRole("button", { name: "跳转", exact: true }).click();
     assert.ok(page.url().includes("page=3"));
-    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "关闭资料", exact: true }).click();
   });
   await check("admin未保存导航/刷新保护与草稿保存中仍可输入", async () => {
     await nav(page, "掌握检测");
@@ -242,6 +248,305 @@ try {
   );
   await page.screenshot({ path: path.join(worker.temp, "admin-desktop.png") });
   await ctx.close();
+  const reader = await context("admin"),
+    r = reader.page,
+    markdownPath = "synthetic/Week03/revision.md",
+    otherMarkdownPath = "synthetic/Week04/week04-transcript-01-class.md";
+  const readerSource = (file) => r.locator(`[data-study-file="${file}"]`);
+  async function focusedSource(file) {
+    await r.locator(".reader-dialog").waitFor({ state: "detached" });
+    await r.waitForFunction(
+      (file) => document.activeElement?.dataset.studyFile === file,
+      file,
+    );
+  }
+  await check(
+    "Markdown Escape与重复前进后退均恢复当前资料按钮焦点",
+    async () => {
+      await r.goto(worker.url + "/courses?course=CALC");
+      await readerSource(markdownPath).focus();
+      await r.keyboard.press("Enter");
+      await text(r, "Synthetic revision");
+      await r.keyboard.press("Escape");
+      await focusedSource(markdownPath);
+      await readerSource(markdownPath).click();
+      await text(r, "Synthetic revision");
+      await r.goBack();
+      await focusedSource(markdownPath);
+      await r.goForward();
+      await text(r, "Synthetic revision");
+      await r.goBack();
+      await focusedSource(markdownPath);
+      // Return to file B through real browser history while the most recent
+      // clicked trigger still points to A. Closing B must restore B's source.
+      await readerSource(otherMarkdownPath).click();
+      await text(r, "Synthetic revision");
+      await r.keyboard.press("Escape");
+      await focusedSource(otherMarkdownPath);
+      await readerSource(markdownPath).click();
+      await text(r, "Synthetic revision");
+      await r.keyboard.press("Escape");
+      await focusedSource(markdownPath);
+      await r.goBack();
+      await text(r, "Synthetic revision");
+      await r.goBack();
+      await focusedSource(markdownPath);
+      await r.goBack();
+      await text(r, "Synthetic revision");
+      await r.keyboard.press("Escape");
+      await focusedSource(otherMarkdownPath);
+      // A direct URL and full page refresh have no retained trigger at all.
+      await r.goto(
+        worker.url +
+          "/courses?course=CALC&file=" +
+          encodeURIComponent(otherMarkdownPath),
+      );
+      await text(r, "Synthetic revision");
+      await r.reload();
+      await text(r, "Synthetic revision");
+      await r.keyboard.press("Escape");
+      await focusedSource(otherMarkdownPath);
+    },
+  );
+  await check("资料深链来源被筛选隐藏时关闭回到可见搜索框", async () => {
+    await r.goto(
+      worker.url +
+        "/courses?course=CALC&q=intro&file=" +
+        encodeURIComponent(markdownPath),
+    );
+    await text(r, "Synthetic revision");
+    assert.equal(await readerSource(markdownPath).count(), 0);
+    await r.keyboard.press("Escape");
+    await r.locator(".reader-dialog").waitFor({ state: "detached" });
+    await r.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "搜索文件名",
+    );
+  });
+  await r.goto(worker.url + "/courses?course=CALC");
+  await readerSource(markdownPath).waitFor();
+  await r.clock.install();
+  await check("Markdown挂起GET在15秒后取消并显示可用重试入口", async () => {
+    let reads = 0,
+      notifyHeld;
+    const held = new Promise((resolve) => (notifyHeld = resolve));
+    await r.route("**/api/local/file?path=**", async (route) => {
+      if (
+        new URL(route.request().url()).searchParams.get("path") !== markdownPath
+      )
+        return route.continue();
+      reads++;
+      if (reads === 1) {
+        notifyHeld();
+        return; // Hold the actual intercepted GET until fetch aborts it.
+      }
+      await route.continue();
+    });
+    await readerSource(markdownPath).click();
+    await held;
+    await text(r, "正在读取…");
+    const cancelled = r.waitForEvent("requestfailed", {
+      predicate: (request) =>
+        new URL(request.url()).searchParams.get("path") === markdownPath,
+    });
+    await r.clock.fastForward(15001);
+    await text(r, "资料读取超时，请重试。");
+    assert.match((await cancelled).failure().errorText, /ABORTED|CANCELLED/i);
+    await r.screenshot({ path: path.join(worker.temp, "reader-timeout.png") });
+    await r.getByRole("button", { name: "重试读取", exact: true }).click();
+    await text(r, "Synthetic revision");
+    assert.equal(reads, 2);
+    await r.unroute("**/api/local/file?path=**");
+    await r.keyboard.press("Escape");
+    await focusedSource(markdownPath);
+  });
+  await check("Markdown重试或离开后迟到正文不能覆盖新读取", async () => {
+    // Retain a synthetic body promise after the real HTTP GET completes. It
+    // intentionally ignores AbortSignal to verify the stale-result guard in
+    // addition to the actual transport cancellation checked above.
+    await r.evaluate((file) => {
+      const original = window.fetch.bind(window);
+      let reads = 0;
+      window.__readerDelayed = [];
+      window.fetch = async (...args) => {
+        const response = await original(...args),
+          url = new URL(String(args[0]), location.href);
+        if (
+          url.pathname !== "/api/local/file" ||
+          url.searchParams.get("path") !== file
+        )
+          return response;
+        reads++;
+        if (reads !== 1 && reads !== 3) return response;
+        await response.text();
+        let release;
+        const delayed = new Promise((resolve) => (release = resolve));
+        window.__readerDelayed.push({ release, signal: args[1].signal });
+        response.text = () => delayed;
+        return response;
+      };
+    }, markdownPath);
+    await readerSource(markdownPath).click();
+    await r.waitForFunction(() => window.__readerDelayed.length === 1);
+    await r.clock.fastForward(15001);
+    await text(r, "资料读取超时，请重试。");
+    assert.equal(
+      await r.evaluate(() => window.__readerDelayed[0].signal.aborted),
+      true,
+    );
+    await r.getByRole("button", { name: "重试读取", exact: true }).click();
+    await text(r, "Synthetic revision");
+    await r.evaluate(() =>
+      window.__readerDelayed[0].release("# STALE_TIMEOUT_BODY"),
+    );
+    await r.waitForTimeout(100);
+    assert.equal(await r.getByText("STALE_TIMEOUT_BODY").count(), 0);
+    await r.keyboard.press("Escape");
+    await focusedSource(markdownPath);
+    await readerSource(markdownPath).click();
+    await r.waitForFunction(() => window.__readerDelayed.length === 2);
+    await text(r, "正在读取…");
+    await r.keyboard.press("Escape");
+    await focusedSource(markdownPath);
+    assert.equal(
+      await r.evaluate(() => window.__readerDelayed[1].signal.aborted),
+      true,
+    );
+    await readerSource(markdownPath).click();
+    await text(r, "Synthetic revision");
+    await r.evaluate(() =>
+      window.__readerDelayed[1].release("# STALE_CLOSED_BODY"),
+    );
+    await r.waitForTimeout(100);
+    assert.equal(await r.getByText("STALE_CLOSED_BODY").count(), 0);
+    await r.keyboard.press("Escape");
+    await focusedSource(markdownPath);
+  });
+  await reader.ctx.close();
+  const protectedReader = await context("admin"),
+    protectedPage = protectedReader.page;
+  await check("取消受保护资料导航保留正文、原URL和返回焦点", async () => {
+    await protectedPage.route("**/api/local/sessions", (route) =>
+      route.fulfill({ status: 503, json: { error: "合成草稿保存失败" } }),
+    );
+    await nav(protectedPage, "掌握检测");
+    await protectedPage
+      .getByRole("button", { name: "开始掌握检测", exact: true })
+      .click();
+    await protectedPage
+      .getByLabel("我的回答")
+      .fill("Synthetic protected reader draft");
+    await text(protectedPage, "保存失败：合成草稿保存失败");
+    let accept = true;
+    const dialogs = [];
+    const decide = (dialog) => {
+      dialogs.push(dialog.message());
+      void (accept ? dialog.accept() : dialog.dismiss());
+    };
+    protectedPage.on("dialog", decide);
+    await nav(protectedPage, "课程与资料");
+    await protectedPage.locator(".course-card").first().click();
+    const source = protectedPage.locator(`[data-study-file="${markdownPath}"]`),
+      otherSource = protectedPage.locator(
+        `[data-study-file="${otherMarkdownPath}"]`,
+      );
+    let reads = 0;
+    protectedPage.on("request", (request) => {
+      const url = new URL(request.url());
+      if (
+        url.pathname === "/api/local/file" &&
+        url.searchParams.get("path") === markdownPath
+      )
+        reads++;
+    });
+    await source.click();
+    await text(protectedPage, "Synthetic revision");
+    const openedUrl = protectedPage.url(),
+      originalReads = reads;
+    await protectedPage.evaluate(() => {
+      window.__protectedReaderBody = document.querySelector(
+        ".reader-dialog .markdown-reader",
+      );
+    });
+    assert.ok(
+      dialogs.length >= 3,
+      "The hidden failed draft must still protect navigation",
+    );
+    accept = false;
+    let before = dialogs.length;
+    await protectedPage
+      .getByRole("button", { name: "关闭资料", exact: true })
+      .click();
+    assert.equal(dialogs.length, before + 1);
+    await protectedPage.waitForTimeout(100);
+    assert.equal(protectedPage.url(), openedUrl);
+    assert.match(
+      await protectedPage
+        .locator(".reader-dialog .markdown-reader")
+        .innerText(),
+      /Synthetic revision/,
+    );
+    await protectedPage.screenshot({
+      path: path.join(worker.temp, "reader-cancel-preserves-content.png"),
+    });
+    assert.equal(
+      await protectedPage.evaluate(
+        () =>
+          window.__protectedReaderBody ===
+          document.querySelector(".reader-dialog .markdown-reader"),
+      ),
+      true,
+    );
+    assert.equal(
+      reads,
+      originalReads,
+      "Cancellation must retain the body without a compensating refetch",
+    );
+    before = dialogs.length;
+    await protectedPage.keyboard.press("Escape");
+    assert.equal(dialogs.length, before + 1);
+    assert.equal(protectedPage.url(), openedUrl);
+    assert.match(
+      await protectedPage
+        .locator(".reader-dialog .markdown-reader")
+        .innerText(),
+      /Synthetic revision/,
+    );
+    accept = true;
+    await protectedPage
+      .getByRole("button", { name: "关闭资料", exact: true })
+      .click();
+    await protectedPage
+      .locator(".reader-dialog")
+      .waitFor({ state: "detached" });
+    await protectedPage.waitForFunction(
+      (file) => document.activeElement?.dataset.studyFile === file,
+      markdownPath,
+    );
+    // The file-row opener uses the same real protected-navigation contract.
+    // Cancel opening another file, then accept the original source again.
+    accept = false;
+    before = dialogs.length;
+    await otherSource.click();
+    assert.equal(dialogs.length, before + 1);
+    assert.equal(new URL(protectedPage.url()).searchParams.get("file"), null);
+    assert.equal(await protectedPage.locator(".reader-dialog").count(), 0);
+    accept = true;
+    await source.click();
+    await text(protectedPage, "Synthetic revision");
+    await protectedPage
+      .getByRole("button", { name: "关闭资料", exact: true })
+      .click();
+    await protectedPage
+      .locator(".reader-dialog")
+      .waitFor({ state: "detached" });
+    await protectedPage.waitForFunction(
+      (file) => document.activeElement?.dataset.studyFile === file,
+      markdownPath,
+    );
+    protectedPage.off("dialog", decide);
+    await protectedPage.unroute("**/api/local/sessions");
+  });
+  await protectedReader.ctx.close();
   const preview = await context("preview", 375),
     p = preview.page;
   const writes = [];
@@ -304,6 +609,28 @@ try {
     await p.getByLabel("跳转页码").fill("2");
     await p.getByRole("button", { name: "跳转", exact: true }).click();
     await p.getByRole("img", { name: /第 2 页/ }).waitFor();
+    await noOverflow(p);
+  });
+  await check("375px真实触控关闭资料按钮为中文且命中范围至少44px", async () => {
+    const close = p.getByRole("button", { name: "关闭资料", exact: true });
+    const box = await close.boundingBox();
+    assert.ok(box && box.width >= 44 && box.height >= 44);
+    await p.screenshot({
+      path: path.join(worker.temp, "reader-mobile-touch.png"),
+    });
+    await close.tap();
+    await p.locator(".reader-dialog").waitFor({ state: "detached" });
+    await p.waitForFunction(() =>
+      document.activeElement?.classList.contains("file-row"),
+    );
+    await p.getByLabel("搜索文件名").fill("revision");
+    await p.locator(".file-row").tap();
+    await text(p, "Synthetic revision");
+    await p.keyboard.press("Escape");
+    await p.locator(".reader-dialog").waitFor({ state: "detached" });
+    await p.waitForFunction(() =>
+      document.activeElement?.classList.contains("file-row"),
+    );
     await noOverflow(p);
   });
   await preview.ctx.close();
@@ -432,7 +759,13 @@ try {
   );
   if (process.env.BROWSER_EVIDENCE_DIR) {
     fs.mkdirSync(process.env.BROWSER_EVIDENCE_DIR, { recursive: true });
-    for (const name of ["admin-desktop.png", "preview-mobile.png"])
+    for (const name of [
+      "admin-desktop.png",
+      "preview-mobile.png",
+      "reader-timeout.png",
+      "reader-cancel-preserves-content.png",
+      "reader-mobile-touch.png",
+    ])
       fs.copyFileSync(
         path.join(worker.temp, name),
         path.join(process.env.BROWSER_EVIDENCE_DIR, name),

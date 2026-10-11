@@ -14,6 +14,7 @@ const tests = [
   "multiuser-accounts",
   "course-history",
   "task-details",
+  "session-revalidation",
 ];
 const env = {
   ...process.env,

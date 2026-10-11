@@ -500,14 +500,10 @@ test("missing readback metadata and reduced original row counts both stop accoun
             if (
               migrated &&
               fault === "counts" &&
-              sql.startsWith("SELECT 'workbench_snapshot'")
+              sql === "SELECT count(*) n FROM workbench_snapshot"
             )
               return {
-                results: result.results.map((row) =>
-                  row.table_name === "workbench_snapshot"
-                    ? { ...row, n: 0 }
-                    : row,
-                ),
+                results: [{ n: 0 }],
               };
             return result;
           },
@@ -522,6 +518,153 @@ test("missing readback metadata and reduced original row counts both stop accoun
         db.prepare("SELECT count(*) n FROM workbench_snapshot").get().n,
         1,
       );
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("single-table account counts preserve every row on first execution and replay when a provider rejects compound SQL", async () => {
+  const { db, query } = accountFixture();
+  const before = contentHashes(db),
+    counted = [],
+    providerQuery = async (sql) => {
+      if (/\bUNION\b/i.test(sql))
+        throw new Error("Synthetic D1 HTTP 400: compound count unsupported");
+      const count = sql.match(/^SELECT count\(\*\) n FROM ([a-z_]+)$/);
+      if (count) counted.push(count[1]);
+      return query(sql);
+    };
+  let assertions = 0,
+    queries = 0;
+  const migrate = () =>
+    migrateAccountSchema({
+      assertLease: async () => {
+        assertions++;
+      },
+      query: async (sql) => {
+        queries++;
+        assert.equal(
+          assertions,
+          queries,
+          "each SQL must have its own lease assertion",
+        );
+        return providerQuery(sql);
+      },
+    });
+  try {
+    const first = await migrate();
+    assert.equal(first.createdTables.length, 8);
+    assert.deepEqual(first.countsBefore, first.countsAfter);
+    for (const name of Object.keys(before)) {
+      assert.equal(first.countsBefore[name], 1, name);
+      assert.equal(counted.filter((table) => table === name).length, 2, name);
+    }
+    seedAccountRows(db);
+    const populated = contentHashes(db),
+      replay = await migrate();
+    assert.deepEqual(replay.createdTables, []);
+    assert.deepEqual(replay.countsBefore, replay.countsAfter);
+    assert.deepEqual(contentHashes(db), populated);
+    for (const [name, hash] of Object.entries(before))
+      assert.equal(contentHashes(db)[name], hash, name);
+  } finally {
+    db.close();
+  }
+});
+
+test("lease loss during protected-table counts stops before the next read or account DDL", async () => {
+  const { db, query } = accountFixture();
+  const before = contentHashes(db),
+    reads = [];
+  let lost = false;
+  try {
+    await assert.rejects(
+      migrateAccountSchema({
+        assertLease: async () => {
+          if (lost) throw new Error("synthetic lease lost between counts");
+        },
+        query: async (sql) => {
+          reads.push(sql);
+          const result = await query(sql);
+          if (sql === "SELECT count(*) n FROM workbench_snapshot") lost = true;
+          return result;
+        },
+      }),
+      (error) => {
+        assert.match(error.message, /cloud_sessions.*停止部署/);
+        assert.match(error.cause?.message || "", /lease lost between counts/);
+        return true;
+      },
+    );
+    assert.equal(
+      reads.includes("SELECT count(*) n FROM cloud_sessions"),
+      false,
+    );
+    assert.equal(
+      reads.some((sql) => sql.startsWith("CREATE ")),
+      false,
+    );
+    assert.deepEqual(contentHashes(db), before);
+  } finally {
+    db.close();
+  }
+});
+
+test("failed or invalid single-table counts stop account DDL and name the protected table without altering data", async () => {
+  for (const fault of [
+    "http",
+    "unsuccessful",
+    "missing",
+    "duplicate",
+    "string",
+    "negative",
+    "unsafe",
+  ]) {
+    const { db, query } = accountFixture();
+    const before = contentHashes(db);
+    let ddl = 0;
+    try {
+      await assert.rejects(
+        migrateAccountSchema({
+          assertLease: async () => {},
+          query: async (sql) => {
+            if (sql.startsWith("CREATE ")) ddl++;
+            if (sql === "SELECT count(*) n FROM recall_followups") {
+              if (fault === "http")
+                throw new Error("Synthetic Cloudflare D1 HTTP 400");
+              if (fault === "unsuccessful")
+                return { success: false, results: [{ n: 1 }] };
+              return {
+                results:
+                  fault === "missing"
+                    ? []
+                    : fault === "duplicate"
+                      ? [{ n: 1 }, { n: 1 }]
+                      : [
+                          {
+                            n:
+                              fault === "string"
+                                ? "1"
+                                : fault === "negative"
+                                  ? -1
+                                  : Number.MAX_SAFE_INTEGER + 1,
+                          },
+                        ],
+              };
+            }
+            return query(sql);
+          },
+        }),
+        (error) => {
+          assert.match(error.message, /recall_followups.*停止部署/);
+          if (fault === "http")
+            assert.match(error.cause?.message || "", /HTTP 400/);
+          return true;
+        },
+      );
+      assert.equal(ddl, 0, fault);
+      assert.deepEqual(contentHashes(db), before, fault);
     } finally {
       db.close();
     }

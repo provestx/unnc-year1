@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { useWorkbenchLocation } from "@/hooks/use-workbench-location";
 import { useCloudSync } from "@/hooks/use-cloud-sync";
 import {
@@ -70,6 +77,15 @@ const nav = [
   { id: "sync", label: "同步与状态", icon: Link2 },
 ];
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+// Keep the mounted editor state while hiding every private portal as well as
+// the main tree. Only the separate, public validation status remains visible.
+const sessionValidationCss = `html[data-workbench-revalidating] body > :not(#workbench-session-validation) { display: none !important; }`;
+type ValidationFocus = {
+  element: HTMLElement;
+  start?: number | null;
+  end?: number | null;
+  direction?: "forward" | "backward" | "none" | null;
+};
 type AccountSession = {
   account: { id: string; username: string; role: "admin" | "preview" | "user" };
   csrfToken: string;
@@ -103,14 +119,87 @@ export default function Workbench() {
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
     ),
-    [loggingOut, setLoggingOut] = useState(false);
+    [loggingOut, setLoggingOut] = useState(false),
+    [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
+    [sessionValidationPending, setSessionValidationPending] = useState(false);
   const protection = useRef(false),
     protections = useRef<Record<string, boolean>>({}),
     readSequence = useRef(0),
     sessionIdentity = useRef(""),
     sessionEnded = useRef(false),
     authChannel = useRef<BroadcastChannel | null>(null),
-    identityAnnounced = useRef(false);
+    identityAnnounced = useRef(false),
+    restoredTaskFocus = useRef<object | null>(null),
+    validationFocus = useRef<ValidationFocus | null>(null),
+    retrySessionValidation = useRef<(() => Promise<void>) | null>(null);
+  const revealSession = useCallback(() => {
+    if (sessionEnded.current) {
+      validationFocus.current = null;
+      return;
+    }
+    delete document.documentElement.dataset.workbenchRevalidating;
+    const saved = validationFocus.current;
+    validationFocus.current = null;
+    if (!saved?.element.isConnected) return;
+    saved.element.focus({ preventScroll: true });
+    if (
+      (saved.element instanceof HTMLInputElement ||
+        saved.element instanceof HTMLTextAreaElement) &&
+      saved.start != null &&
+      saved.end != null
+    )
+      saved.element.setSelectionRange(
+        saved.start,
+        saved.end,
+        saved.direction || undefined,
+      );
+  }, []);
+  useLayoutEffect(() => {
+    if (!sessionValidationPending && !sessionUnconfirmed) revealSession();
+  }, [sessionValidationPending, sessionUnconfirmed, revealSession]);
+  useLayoutEffect(() => {
+    const previousFetch = window.fetch;
+    const guardEscape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        document.documentElement.hasAttribute("data-workbench-revalidating")
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    const guardedFetch: typeof window.fetch = (input, init) => {
+      const method = (
+        init?.method || (input instanceof Request ? input.method : "GET")
+      ).toUpperCase();
+      if (
+        document.documentElement.hasAttribute("data-workbench-revalidating") &&
+        !["GET", "HEAD", "OPTIONS"].includes(method)
+      ) {
+        const url = new URL(
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url,
+          window.location.origin,
+        );
+        const revokesSession =
+          method === "POST" &&
+          url.origin === window.location.origin &&
+          url.pathname === "/auth/logout";
+        if (!revokesSession)
+          return Promise.reject(new Error("正在确认当前账号，请确认后重试。"));
+      }
+      return previousFetch.call(window, input, init);
+    };
+    window.fetch = guardedFetch;
+    document.addEventListener("keydown", guardEscape, true);
+    return () => {
+      if (window.fetch === guardedFetch) window.fetch = previousFetch;
+      document.removeEventListener("keydown", guardEscape, true);
+    };
+  }, []);
   const registerProtection = useCallback((source: string, value: boolean) => {
     if (sessionEnded.current) {
       protection.current = false;
@@ -150,13 +239,25 @@ export default function Workbench() {
     [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
     sessionEnded.current = true;
+    // A document navigation can remain pending. Keep every private portal and
+    // new write gated until the old account's document has actually gone away.
+    document.documentElement.dataset.workbenchRevalidating = "true";
+    validationFocus.current = null;
     protection.current = false;
     protections.current = {};
     readSequence.current++;
     setData(null);
     setAccountSession(null);
     setOpenedSession(null);
+    setSessionUnconfirmed(false);
+    setSessionValidationPending(true);
     window.location.assign(new URL("/auth/login", window.location.origin).href);
+  }, []);
+  const suspendSession = useCallback(() => {
+    // Retain the mounted, identity-bound editor memory behind the privacy gate.
+    // Only an authenticated expiry or account change destroys those editors.
+    setSessionUnconfirmed(true);
+    setSessionValidationPending(false);
   }, []);
   const onArchived = useCallback((id: string, archived: boolean) => {
     setArchivedSessionIds((ids) =>
@@ -312,7 +413,12 @@ export default function Workbench() {
     data?.storageMode === "cloud" && !isPreview && !isAccountPreview,
   );
   async function checkTask(t: Task, nextChecked: boolean) {
-    if (isAccountPreview) return;
+    if (sessionEnded.current || isAccountPreview) return;
+    const identity = sessionIdentity.current;
+    // Background reads may advance readSequence for this same account. Only
+    // ending/changing the identity invalidates this task's optimistic rollback.
+    const current = () =>
+      !sessionEnded.current && sessionIdentity.current === identity;
     if (isPreview) {
       if (data)
         setData({
@@ -365,6 +471,7 @@ export default function Workbench() {
           }),
         });
         const result = (await queued.json()) as { error?: string };
+        if (!current()) return;
         if (!queued.ok) throw new Error(result.error || "操作失败");
         if (data.taskSync.configured) {
           const synced = await fetch("/api/local/tasks/sync", {
@@ -372,8 +479,10 @@ export default function Workbench() {
             headers: { "Content-Type": "application/json" },
             body: "{}",
           });
+          if (!current()) return;
           if (!synced.ok) {
             const result = (await synced.json()) as { error?: string };
+            if (!current()) return;
             setError(result.error || "待同步，请在任务中心重试");
           }
         }
@@ -386,13 +495,16 @@ export default function Workbench() {
         body: JSON.stringify({ notion: t.notion, checked: nextChecked }),
       });
       const d = (await r.json()) as { ok?: boolean; error?: string };
+      if (!current()) return;
       if (!r.ok) throw new Error(d.error || "操作失败");
       await refresh();
     } catch (e) {
-      setData(prev);
-      setError(e instanceof Error ? e.message : "操作失败");
+      if (current()) {
+        setData(prev);
+        setError(e instanceof Error ? e.message : "操作失败");
+      }
     } finally {
-      setCheckingNotion(null);
+      if (current()) setCheckingNotion(null);
     }
   }
 
@@ -511,56 +623,98 @@ export default function Workbench() {
     void refresh();
   }, [refresh]);
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true,
+      validationSequence = 0,
+      validationController: AbortController | null = null;
     const validate = async () => {
       if (sessionEnded.current) return;
+      if (
+        !document.documentElement.hasAttribute("data-workbench-revalidating")
+      ) {
+        const element = document.activeElement;
+        if (element instanceof HTMLElement) {
+          validationFocus.current = { element };
+          if (
+            element instanceof HTMLInputElement ||
+            element instanceof HTMLTextAreaElement
+          )
+            validationFocus.current = {
+              element,
+              start: element.selectionStart,
+              end: element.selectionEnd,
+              direction: element.selectionDirection,
+            };
+        }
+      }
+      document.documentElement.dataset.workbenchRevalidating = "true";
+      setSessionValidationPending(true);
+      setSessionUnconfirmed(false);
+      validationController?.abort();
+      const controller = new AbortController(),
+        sequence = ++validationSequence;
+      validationController = controller;
+      const current = () => active && sequence === validationSequence;
+      const timeout = setTimeout(() => {
+        controller.abort();
+        if (current() && !sessionEnded.current) suspendSession();
+      }, 15000);
       try {
         const response = await fetch("/auth/me", {
           cache: "no-store",
           credentials: "same-origin",
           signal: controller.signal,
         });
+        if (!current() || controller.signal.aborted || sessionEnded.current)
+          return;
         if (response.status === 401) {
           login();
           return;
         }
-        if (response.ok) {
-          const session = (await response.json()) as AccountSession;
+        if (!response.ok) throw new Error("无法确认当前会话");
+        const session = (await response.json()) as AccountSession;
+        if (current() && !controller.signal.aborted && !sessionEnded.current) {
           if (
-            !controller.signal.aborted &&
-            !sessionEnded.current &&
-            session.account
+            typeof session?.account?.id !== "string" ||
+            !session.account.id ||
+            typeof session.account.username !== "string" ||
+            !session.account.username ||
+            !["admin", "preview", "user"].includes(session.account.role)
+          )
+            throw new Error("无法确认当前账号");
+          if (
+            sessionIdentity.current &&
+            session.account.id !== sessionIdentity.current
           ) {
-            if (
-              sessionIdentity.current &&
-              session.account.id !== sessionIdentity.current
-            ) {
-              login();
-              return;
-            }
-            sessionIdentity.current = session.account.id;
-            setAccountSession(session);
-            if (!identityAnnounced.current) {
-              identityAnnounced.current = true;
-              try {
-                authChannel.current?.postMessage({
-                  type: "account-changed",
-                  id: session.account.id,
-                });
-              } catch {
-                /* Cross-tab notices are optional; every tab still validates its session. */
-              }
+            login();
+            return;
+          }
+          sessionIdentity.current = session.account.id;
+          setAccountSession(session);
+          setSessionValidationPending(false);
+          revealSession();
+          if (!identityAnnounced.current) {
+            identityAnnounced.current = true;
+            try {
+              authChannel.current?.postMessage({
+                type: "account-changed",
+                id: session.account.id,
+              });
+            } catch {
+              /* Cross-tab notices are optional; every tab still validates its session. */
             }
           }
         }
       } catch {
-        /* Data reads and explicit logout show actionable network failures. */
+        if (current() && !controller.signal.aborted && !sessionEnded.current)
+          suspendSession();
+      } finally {
+        clearTimeout(timeout);
       }
     };
+    retrySessionValidation.current = validate;
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         readSequence.current++;
-        setData(null);
         void validate().then(() => {
           if (!sessionEnded.current) void refresh();
         });
@@ -575,13 +729,18 @@ export default function Workbench() {
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      controller.abort();
+      active = false;
+      validationController?.abort();
+      delete document.documentElement.dataset.workbenchRevalidating;
+      validationFocus.current = null;
+      if (retrySessionValidation.current === validate)
+        retrySessionValidation.current = null;
       window.removeEventListener("workbench-auth-expired", login);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [login, refresh]);
+  }, [login, refresh, suspendSession, revealSession]);
   useEffect(() => {
     const context = (
       document as Document & {
@@ -671,7 +830,14 @@ export default function Workbench() {
     return () => lifecycle.abort();
   }, [navigate]);
   useEffect(() => {
-    if (!data || location.troute) return;
+    if (
+      !data ||
+      location.troute ||
+      restoredTaskFocus.current === location ||
+      sessionValidationPending ||
+      sessionUnconfirmed
+    )
+      return;
     const focusId = window.history.state?.workbenchTaskFocusId;
     if (typeof focusId !== "string" || !focusId) return;
     const scrollY = window.history.state?.workbenchScrollY;
@@ -684,15 +850,12 @@ export default function Workbench() {
           element.getClientRects().length > 0,
       );
       entry?.focus({ preventScroll: true });
+      if (entry) restoredTaskFocus.current = location;
       if (typeof scrollY === "number" && Number.isFinite(scrollY))
         window.scrollTo({ top: scrollY, behavior: "instant" });
-      window.history.replaceState(
-        { ...window.history.state, workbenchTaskFocusId: undefined },
-        "",
-      );
     });
     return () => cancelAnimationFrame(frame);
-  }, [data, location]);
+  }, [data, location, sessionValidationPending, sessionUnconfirmed]);
   const open = data?.tasks.filter((t) => !t.completed) || [],
     week = open.filter((t) => t.withinWeek),
     due = data?.questions.filter((q) => q.due) || [];
@@ -717,7 +880,53 @@ export default function Workbench() {
       ? "上次云端同步 " + time(s.finishedAt)
       : "尚未云端同步";
   return (
-    <SidebarProvider>
+    <SidebarProvider data-session-owner={account?.id}>
+      <style>{sessionValidationCss}</style>
+      {(sessionValidationPending || sessionUnconfirmed) &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <section
+            id="workbench-session-validation"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-background p-6"
+            role="status"
+            aria-live="polite"
+            tabIndex={-1}
+            style={{ pointerEvents: "auto" }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onFocus={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            ref={(element) => {
+              element?.focus({ preventScroll: true });
+            }}
+          >
+            {sessionUnconfirmed ? (
+              <div className="error-box session-unconfirmed" role="alert">
+                <h1>无法确认当前账号</h1>
+                <p>
+                  会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。
+                </p>
+                <Button onClick={() => void retrySessionValidation.current?.()}>
+                  重新检查会话
+                </Button>
+                <a
+                  href={
+                    "/auth/login?returnTo=" +
+                    encodeURIComponent(
+                      typeof window === "undefined"
+                        ? "/"
+                        : window.location.pathname + window.location.search,
+                    )
+                  }
+                >
+                  重新登录
+                </a>
+              </div>
+            ) : (
+              "正在确认当前账号…"
+            )}
+          </section>,
+          document.body,
+        )}
       <Sidebar className="study-sidebar">
         <SidebarHeader>
           <div className="brand">
@@ -742,7 +951,12 @@ export default function Workbench() {
                     navigate({
                       view,
                       ...(view === "history"
-                        ? { hroute: "", hsid: "", hquestion: "", hfull: false }
+                        ? {
+                            hroute: "",
+                            hsid: "",
+                            hquestion: "",
+                            hfull: false,
+                          }
                         : {}),
                       ...(view === "tasks" ? { troute: "" } : {}),
                       ...(mode ? { mode } : {}),
@@ -1135,7 +1349,10 @@ export default function Workbench() {
                             <Button
                               size="sm"
                               onClick={() =>
-                                navigate({ view: "practice", mode: "mastery" })
+                                navigate({
+                                  view: "practice",
+                                  mode: "mastery",
+                                })
                               }
                               className="focus-recall-btn"
                             >
@@ -1351,7 +1568,8 @@ export default function Workbench() {
                           任务快照读取：{time(data.sync.notionReadAt)}
                         </span>
                         <span>
-                          本地任务对齐：{data.sync.localAlignedAt || "尚未记录"}
+                          本地任务对齐：
+                          {data.sync.localAlignedAt || "尚未记录"}
                         </span>
                         <button onClick={() => setView("sync")}>
                           查看同步状态

@@ -176,7 +176,7 @@ async function shot(page, name) {
   screenshots.push(name);
 }
 async function closeReader(page) {
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "关闭资料", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector(".reader-dialog"));
 }
 async function ownCourse(ctx, id, username) {

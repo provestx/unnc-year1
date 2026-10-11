@@ -367,6 +367,18 @@ try {
       await detail(a);
       await a.goBack();
       await a.waitForURL(url + "/");
+      await a.waitForFunction(
+        (id) => document.activeElement?.getAttribute("data-task-open") === id,
+        ids[0],
+      );
+      await a.goForward();
+      await detail(a);
+      await a.goBack();
+      await a.waitForURL(url + "/");
+      await a.waitForFunction(
+        (id) => document.activeElement?.getAttribute("data-task-open") === id,
+        ids[0],
+      );
     },
   );
   await check(
@@ -398,6 +410,18 @@ try {
         .getByRole("button", { name: "返回任务中心", exact: true })
         .click();
       await a.waitForURL(source);
+      await a.waitForFunction(
+        (id) => document.activeElement?.getAttribute("data-task-open") === id,
+        ids[0],
+      );
+      await a.goForward();
+      await detail(a);
+      await a.goBack();
+      await a.waitForURL(source);
+      await a.waitForFunction(
+        (id) => document.activeElement?.getAttribute("data-task-open") === id,
+        ids[0],
+      );
       await shot(a, "tasks-board-desktop.png");
     },
   );

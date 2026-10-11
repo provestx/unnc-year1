@@ -88,6 +88,10 @@ function useResource<T>(url: string, enabled: boolean) {
     if (!enabled) return;
     const controller = new AbortController();
     let current = true;
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (current) setValue({ url, error: "读取记录超时，请重试。" });
+    }, 15000);
     void (async () => {
       try {
         const r = await fetch(url, {
@@ -101,17 +105,20 @@ function useResource<T>(url: string, enabled: boolean) {
         }
         const d = (await r.json()) as T & { error?: string };
         if (!r.ok) throw new Error(d.error || "暂时无法读取记录");
-        if (current) setValue({ url, data: d });
+        if (current && !controller.signal.aborted) setValue({ url, data: d });
       } catch (e) {
         if (current && !controller.signal.aborted)
           setValue({
             url,
             error: e instanceof Error ? e.message : "暂时无法读取记录",
           });
+      } finally {
+        clearTimeout(timeout);
       }
     })();
     return () => {
       current = false;
+      clearTimeout(timeout);
       controller.abort();
     };
   }, [url, enabled, retry]);
@@ -720,9 +727,31 @@ export function HistoryView({
           {(["rounds", "questions"] as const).map((t) => (
             <button
               key={t}
+              id={"history-tab-" + t}
               role="tab"
               aria-selected={tab === t}
+              aria-controls={"history-panel-" + t}
+              tabIndex={tab === t ? 0 : -1}
               className={tab === t ? "active" : ""}
+              onKeyDown={(event) => {
+                if (
+                  !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                    event.key,
+                  )
+                )
+                  return;
+                event.preventDefault();
+                const next =
+                  event.key === "Home"
+                    ? "rounds"
+                    : event.key === "End"
+                      ? "questions"
+                      : t === "rounds"
+                        ? "questions"
+                        : "rounds";
+                if (navigate({ htab: next, hpage: 1, hsid: "", hquestion: "" }))
+                  document.getElementById("history-tab-" + next)?.focus();
+              }}
               onClick={() => {
                 navigate({ htab: t, hpage: 1, hsid: "", hquestion: "" });
               }}
@@ -820,7 +849,19 @@ export function HistoryView({
           </div>
         </div>
         <div
+          id={"history-panel-" + (tab === "rounds" ? "questions" : "rounds")}
+          role="tabpanel"
+          aria-labelledby={
+            "history-tab-" + (tab === "rounds" ? "questions" : "rounds")
+          }
+          hidden
+        />
+        <div
           className="history-list"
+          id={"history-panel-" + tab}
+          role="tabpanel"
+          aria-labelledby={"history-tab-" + tab}
+          tabIndex={0}
           aria-live="polite"
           aria-busy={list.loading}
         >

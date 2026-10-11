@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
@@ -68,13 +68,18 @@ export function PdfReader({
     [jumpError, setJumpError] = useState(""),
     [width, setWidth] = useState(800);
   const shownPage = clampPage(page, doc?.numPages || page);
-  // PDF.js page/load effects mirror the external renderer in the controls.
+  const replacePage = useEffectEvent((value: number) =>
+    onPageChange(value, true),
+  );
+  // Only a changed document or displayed page resets an unfinished jump.
+  // Clamping still uses the latest navigation handler without making its
+  // callback identity a reason to discard the user's typed page number.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setJump(String(shownPage));
     setJumpError("");
-    if (doc && shownPage !== page) onPageChange(shownPage, true);
-  }, [shownPage, page, doc, onPageChange]);
+    if (doc && shownPage !== page) replacePage(shownPage);
+  }, [shownPage, page, doc]);
   useEffect(() => {
     if (!container.current) return;
     const observer = new ResizeObserver((entries) =>

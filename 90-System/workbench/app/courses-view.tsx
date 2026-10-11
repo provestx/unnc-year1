@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -107,6 +107,11 @@ export function CoursesView({
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
   const preview = selected?.files.find((f) => f.path === location.file);
+  const readerTrigger = useRef<HTMLElement | null>(null),
+    readerPath = useRef("");
+  useEffect(() => {
+    if (preview?.path) readerPath.current = preview.path;
+  }, [preview?.path]);
   const weeks = [...new Set(selected?.files.map((f) => f.week) || [])].sort();
   const types = [
     ...new Set(selected?.files.map((f) => studyFileType(f.name)) || []),
@@ -183,6 +188,11 @@ export function CoursesView({
     if (!preview || !preview.name.toLowerCase().endsWith(".md")) return;
     const controller = new AbortController(),
       path = preview.path;
+    let current = true;
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (current) setContent({ path, error: "资料读取超时，请重试。" });
+    }, 15000);
     void (async () => {
       try {
         const r = await fetch(fileUrl(path), {
@@ -193,16 +203,22 @@ export function CoursesView({
           window.dispatchEvent(new Event("workbench-auth-expired"));
         if (!r.ok) throw new Error("资料读取失败，请重试。");
         const text = await r.text();
-        if (!controller.signal.aborted) setContent({ path, text });
+        if (current && !controller.signal.aborted) setContent({ path, text });
       } catch (e) {
-        if (!controller.signal.aborted)
+        if (current && !controller.signal.aborted)
           setContent({
             path,
             error: e instanceof Error ? e.message : "资料读取失败",
           });
+      } finally {
+        clearTimeout(timeout);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      current = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [preview, retry]);
   const markdown = !!preview?.name.toLowerCase().endsWith(".md");
   return (
@@ -510,8 +526,13 @@ export function CoursesView({
                   {paged.map((f) => (
                     <button
                       className="file-row"
+                      data-study-file={f.path}
                       key={f.path}
-                      onClick={() => navigate({ file: f.path, page: 1 })}
+                      onClick={(event) => {
+                        if (!navigate({ file: f.path, page: 1 })) return;
+                        readerTrigger.current = event.currentTarget;
+                        if (f.path !== location.file) setContent({ path: "" });
+                      }}
                     >
                       <FileText size={19} />
                       <div>
@@ -603,11 +624,38 @@ export function CoursesView({
       <Dialog
         open={!!preview}
         onOpenChange={(open) => {
-          if (!open) navigate({ file: "", page: 1 });
+          if (!open && navigate({ file: "", page: 1 }))
+            setContent({ path: "" });
         }}
       >
-        <DialogContent className="reader-dialog">
-          <DialogHeader>
+        <DialogContent
+          className="reader-dialog"
+          closeButtonLabel="关闭资料"
+          onCloseAutoFocus={(event) => {
+            const trigger = readerTrigger.current;
+            const fallback = Array.from(
+              document.querySelectorAll<HTMLElement>("[data-study-file]"),
+            ).find(
+              (element) =>
+                element.dataset.studyFile === readerPath.current &&
+                element.getClientRects().length,
+            );
+            const target =
+              trigger?.isConnected &&
+              trigger.dataset.studyFile === readerPath.current &&
+              trigger.getClientRects().length
+                ? trigger
+                : fallback ||
+                  document.querySelector<HTMLElement>(
+                    '.files-panel input[aria-label="搜索文件名"]',
+                  );
+            if (target?.getClientRects().length) {
+              event.preventDefault();
+              target.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <DialogHeader className="pr-10">
             <DialogTitle>{preview?.name}</DialogTitle>
             <DialogDescription>
               {preview?.week} · 原始资料按原文件展示

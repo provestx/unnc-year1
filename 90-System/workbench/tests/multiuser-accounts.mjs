@@ -2447,6 +2447,8 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       password: "Synthetic incorrect password!",
       status: 401,
       retryUsername: "browser_retry",
+      returnTo: "/tasks/RETRY_TASK_ID",
+      destination: "/tasks/RETRY_TASK_ID",
     },
     {
       route: "/auth/register",
@@ -2454,9 +2456,33 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       password: PASSWORD,
       status: 409,
       retryUsername: "browser_new",
+      returnTo: "/courses",
+      destination: "/courses",
     },
+    ...[
+      ["admin", ADMIN_PASSWORD, "//evil.invalid/tasks/ID"],
+      ["admin", ADMIN_PASSWORD, "/auth/login?returnTo=/tasks/ID"],
+      ["preview", PREVIEW_PASSWORD, "/\\evil.invalid/tasks/ID"],
+      ["preview", PREVIEW_PASSWORD, "/tasks/ID\n"],
+    ].map(([username, retryPassword, returnTo]) => ({
+      route: "/auth/login",
+      username,
+      password: "Synthetic incorrect password!",
+      status: 401,
+      retryUsername: username,
+      retryPassword,
+      returnTo,
+      destination: "/",
+    })),
   ]) {
-    const f = await form(scenario.route),
+    const reopenUrl =
+        scenario.route +
+        (scenario.destination === "/"
+          ? ""
+          : "?returnTo=" + encodeURIComponent(scenario.destination)),
+      f = await form(
+        scenario.route + "?returnTo=" + encodeURIComponent(scenario.returnTo),
+      ),
       fields = {
         username: scenario.username,
         password: scenario.password,
@@ -2465,7 +2491,17 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
           ? { registrationPassword: REGISTRATION_PASSWORD }
           : {}),
         csrfToken: f.csrf,
+        returnTo: scenario.returnTo,
       };
+    assert.ok(f.page.text.includes(`action="${reopenUrl}"`));
+    const opposite = scenario.route.endsWith("register")
+      ? "/auth/login"
+      : "/auth/register";
+    assert.ok(
+      f.page.text.includes(
+        `href="${opposite}${reopenUrl.slice(scenario.route.length)}"`,
+      ),
+    );
     const browser = await call(scenario.route, {
       method: "POST",
       cookie: f.cookie,
@@ -2495,7 +2531,7 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
     const reopen = browser.text.match(
       /<a href="([^"]+)">重新打开[^<]+<\/a>/,
     )?.[1];
-    assert.equal(reopen, scenario.route);
+    assert.equal(reopen, reopenUrl);
     assert.equal(
       sql
         .prepare("SELECT token_hash FROM auth_form_tokens WHERE token_hash=?")
@@ -2516,12 +2552,13 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       cookie: fresh.cookie,
       body: new URLSearchParams({
         username: scenario.retryUsername,
-        password: PASSWORD,
-        confirmPassword: PASSWORD,
-        ...(reopen === "/auth/register"
+        password: scenario.retryPassword || PASSWORD,
+        confirmPassword: scenario.retryPassword || PASSWORD,
+        ...(scenario.route === "/auth/register"
           ? { registrationPassword: REGISTRATION_PASSWORD }
           : {}),
         csrfToken: fresh.csrf,
+        returnTo: fresh.page.text.match(/name="returnTo" value="([^"]*)"/)?.[1],
       }).toString(),
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -2529,6 +2566,7 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       },
     });
     assert.equal(recovered.status, 303, recovered.text);
+    assert.equal(recovered.headers.get("Location"), scenario.destination);
     assert.match(
       cookieValue(recovered, "__Host-workbench"),
       /^__Host-workbench=v2\.[a-f0-9]{64}$/,
@@ -2536,11 +2574,83 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
     const api = await submit(scenario.route, {
       username: scenario.username,
       password: scenario.password,
+      extra: { returnTo: scenario.returnTo },
     });
     assert.equal(api.status, scenario.status, api.text);
     assert.match(api.headers.get("Content-Type") || "", /^application\/json/);
     assert.equal(api.body.error, alert);
+    assert.equal(api.body.retryUrl, reopenUrl);
     assert.ok(!api.text.includes("<html"));
+  }
+  assert.deepEqual(legacyState(), before);
+  assert.equal(externalCalls, 0);
+});
+
+test("authentication errors retain a validated retry destination before and after form parsing", async () => {
+  const destination = "/tasks/RETRY_TASK_ID",
+    retryUrl = "/auth/login?returnTo=" + encodeURIComponent(destination),
+    before = legacyState();
+  for (const accept of ["text/html", "application/json"]) {
+    const f = await form(retryUrl),
+      fields = {
+        username: "synthetic_retry",
+        password: PASSWORD,
+        csrfToken: f.csrf,
+        returnTo: destination,
+      },
+      body = new URLSearchParams(fields).toString(),
+      headers = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: accept,
+      };
+    for (const [route, options, status] of [
+      [
+        retryUrl,
+        { headers: { ...headers, Origin: "https://evil.invalid" } },
+        403,
+      ],
+      [
+        retryUrl,
+        { headers: { ...headers, "Content-Type": "text/plain" } },
+        415,
+      ],
+      [retryUrl, { headers: { ...headers, "Content-Length": "5000" } }, 413],
+      [retryUrl, { body: body + "&username=duplicate" }, 400],
+      ["/auth/login", { body: body.replace(f.csrf, "0".repeat(64)) }, 403],
+      [retryUrl, { method: "PUT" }, 405],
+      [
+        retryUrl,
+        {
+          method: "GET",
+          body: undefined,
+          env: {
+            ...baseEnv,
+            DB: {
+              ...baseEnv.DB,
+              prepare() {
+                throw new Error("Synthetic database unavailable");
+              },
+            },
+          },
+        },
+        503,
+      ],
+    ]) {
+      const response = await call(route, {
+        method: "POST",
+        cookie: f.cookie,
+        body,
+        headers,
+        ...options,
+      });
+      assert.equal(response.status, status, response.text);
+      const reopen =
+        response.body?.retryUrl ||
+        response.text.match(/<a href="([^"]+)">重新打开[^<]+<\/a>/)?.[1];
+      assert.equal(reopen, retryUrl);
+      assert.equal(cookieValue(response, "__Host-workbench"), "");
+      assert.ok(!response.text.includes(PASSWORD));
+    }
   }
   assert.deepEqual(legacyState(), before);
   assert.equal(externalCalls, 0);

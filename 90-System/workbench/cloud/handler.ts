@@ -1053,6 +1053,22 @@ async function gradeSession(request: Request, env: CloudEnv) {
     .bind(id)
     .first<ReviewRow>();
   if (existing?.status === "graded") return json(reviewFromRow(existing));
+  const currentReview = async () => {
+    try {
+      const latest = await env.DB.prepare(
+        "SELECT * FROM cloud_reviews WHERE session_id=?",
+      )
+        .bind(id)
+        .first<ReviewRow>();
+      if (!latest) return json({ error: "批改状态已变化，请重新读取" }, 409);
+      return json(
+        reviewFromRow(latest),
+        latest.status === "grading" ? 202 : 200,
+      );
+    } catch {
+      throw new ReadUnavailable("批改状态暂时无法读取，请稍后重试");
+    }
+  };
   const sess = JSON.parse(row.payload) as Session;
   if (
     sess.drillFlow !== "guided-v1" &&
@@ -1064,49 +1080,65 @@ async function gradeSession(request: Request, env: CloudEnv) {
       503,
     );
   // 同一轮只允许一个批改进行；超过 5 分钟未完成视为中断，可重新开始。
-  const startedAt = new Date().toISOString(),
-    insertGuard = await archiveGuard(env.DB, "s.id"),
+  const insertGuard = await archiveGuard(env.DB, "s.id"),
     updateGuard = await archiveGuard(env.DB, "cloud_reviews.session_id"),
+    now = Date.now(),
+    previousStartedAt = existing?.started_at ?? null,
+    previousTime = Date.parse(previousStartedAt || ""),
+    // 每次 claim 的时间必须唯一；同毫秒重试或时钟回退也不能复用旧值。
+    startedAt = new Date(
+      Math.max(now, Number.isFinite(previousTime) ? previousTime + 1 : now),
+    ).toISOString(),
     claim = await env.DB.prepare(
       "INSERT INTO cloud_reviews(session_id,status,started_at) SELECT s.id,'grading',? FROM cloud_sessions s WHERE s.id=? AND s.owner IN ('admin','personal') AND s.status='awaiting-review'" +
         insertGuard +
-        " ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?))" +
+        " ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)) AND cloud_reviews.started_at IS ?" +
         updateGuard,
     )
-      .bind(startedAt, id, new Date(Date.now() - 300000).toISOString())
+      .bind(
+        startedAt,
+        id,
+        new Date(now - 300000).toISOString(),
+        previousStartedAt,
+      )
       .run();
-  if (!claim.meta.changes)
-    return json(
-      existing ? reviewFromRow(existing) : { status: "grading" },
-      202,
-    );
+  if (!claim.meta.changes) return currentReview();
+  let items: ReviewItem[];
   try {
-    const items = await gradeItems(env, sess, new URL(request.url).origin);
-    const gradedAt = new Date().toISOString();
-    await env.DB.prepare(
-      "UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=?",
-    )
-      .bind(gradedAt, graderModel(env), JSON.stringify({ items }), id)
-      .run();
-    return json({
-      status: "graded",
-      startedAt,
-      gradedAt,
-      importedAt: null,
-      model: graderModel(env),
-      error: null,
-      items,
-      effectiveAnswers: items.filter((i) => !!i.verdict).length,
-    } satisfies Review);
+    items = await gradeItems(env, sess, new URL(request.url).origin);
   } catch (e) {
     const message = e instanceof Error ? e.message : "批改失败";
-    await env.DB.prepare(
-      "UPDATE cloud_reviews SET status='failed',error=? WHERE session_id=?",
+    const failed = await env.DB.prepare(
+      "UPDATE cloud_reviews SET status='failed',error=? WHERE session_id=? AND status='grading' AND started_at=?",
     )
-      .bind(message.slice(0, 500), id)
+      .bind(message.slice(0, 500), id, startedAt)
       .run();
+    if (!failed.meta.changes) return currentReview();
     return json({ error: message }, 502);
   }
+  const gradedAt = new Date().toISOString(),
+    completed = await env.DB.prepare(
+      "UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=? AND status='grading' AND started_at=?",
+    )
+      .bind(
+        gradedAt,
+        graderModel(env),
+        JSON.stringify({ items }),
+        id,
+        startedAt,
+      )
+      .run();
+  if (!completed.meta.changes) return currentReview();
+  return json({
+    status: "graded",
+    startedAt,
+    gradedAt,
+    importedAt: null,
+    model: graderModel(env),
+    error: null,
+    items,
+    effectiveAnswers: items.filter((i) => !!i.verdict).length,
+  } satisfies Review);
 }
 // finished_at 由云端同步结束时写入（npm run pull-reviews -- --sync-done），22:30 定时运行也会写。
 async function cloudSync(env: CloudEnv) {

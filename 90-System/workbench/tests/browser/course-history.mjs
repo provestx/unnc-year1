@@ -629,6 +629,136 @@ try {
     },
   );
   await check(
+    "历史标签支持方向键循环与 Home/End，并与可访问面板对应且只保留当前标签在 Tab 顺序中",
+    async () => {
+      await b.goto(url + "/history");
+      await records(b, 2);
+      const rounds = b.getByRole("tab", { name: "按练习回看", exact: true }),
+        questions = b.getByRole("tab", { name: "按题目回看", exact: true });
+      await rounds.focus();
+      for (const [key, expected] of [
+        ["ArrowRight", "questions"],
+        ["ArrowRight", "rounds"],
+        ["ArrowLeft", "questions"],
+        ["Home", "rounds"],
+        ["End", "questions"],
+      ]) {
+        await b.keyboard.press(key);
+        const active = expected === "rounds" ? rounds : questions,
+          inactive = expected === "rounds" ? questions : rounds;
+        assert.equal(await active.getAttribute("aria-selected"), "true");
+        assert.equal(await active.getAttribute("tabindex"), "0");
+        assert.equal(await inactive.getAttribute("tabindex"), "-1");
+        assert.equal(
+          await active.evaluate((el) => el === document.activeElement),
+          true,
+        );
+        const panelId = await active.getAttribute("aria-controls");
+        const panel = b.locator("#" + panelId);
+        assert.equal(await panel.getAttribute("role"), "tabpanel");
+        assert.equal(
+          await panel.getAttribute("aria-labelledby"),
+          await active.getAttribute("id"),
+        );
+        assert.equal(await panel.isVisible(), true);
+        const otherPanel = b.locator(
+          "#" + (await inactive.getAttribute("aria-controls")),
+        );
+        assert.equal(await otherPanel.count(), 1);
+        assert.equal(await otherPanel.isVisible(), false);
+      }
+      await b.keyboard.press("Home");
+      await records(b, 2);
+    },
+  );
+  await check(
+    "历史 GET 超时显示重试，重试读取真实合成记录，迟到旧响应与离开后响应不覆盖当前页",
+    async () => {
+      const q = await desktop.ctx.newPage();
+      q.setDefaultTimeout(20000);
+      q.on("pageerror", (e) => errors.push(sanitize(e.message)));
+      await q.clock.install();
+      let release;
+      let firstRequest;
+      const requested = new Promise((resolve) => {
+        firstRequest = resolve;
+      });
+      let n = 0;
+      await q.route("**/api/local/history?*", async (route) => {
+        if (++n !== 1) return route.continue();
+        firstRequest();
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+        await route
+          .fulfill({ json: { total: 999, sessions: [], questions: [] } })
+          .catch(() => {});
+      });
+      try {
+        await q.goto(url + "/history/course/MATH");
+        await requested;
+        await q.getByText("正在读取练习记录…", { exact: true }).waitFor();
+        await q.clock.fastForward(15001);
+        await q
+          .getByRole("alert")
+          .filter({ hasText: "读取记录超时" })
+          .waitFor();
+        assert.equal(
+          await q.locator(".history-list").getAttribute("aria-busy"),
+          "false",
+        );
+        await q.getByRole("button", { name: "重试", exact: true }).click();
+        await records(q, 2);
+        release();
+        await q.unrouteAll({ behavior: "wait" });
+        assert.equal(await q.locator(".history-record").count(), 2);
+        assert.equal(
+          (await q.locator(".history-list").innerText()).includes("999"),
+          false,
+        );
+        let releaseLeaving;
+        let requestLeaving;
+        const leaving = new Promise((resolve) => {
+          requestLeaving = resolve;
+        });
+        await q.route("**/api/local/history?*", async (route) => {
+          requestLeaving();
+          await new Promise((resolve) => {
+            releaseLeaving = resolve;
+          });
+          await route
+            .fulfill({ json: { total: 999, sessions: [], questions: [] } })
+            .catch(() => {});
+        });
+        try {
+          await q.goto(url + "/history/course/MATH");
+          await leaving;
+          await q
+            .getByRole("link", { name: "课程与资料", exact: true })
+            .click();
+          await q
+            .getByRole("heading", { name: "课程与资料", exact: true })
+            .waitFor();
+          releaseLeaving();
+          await q.unrouteAll({ behavior: "wait" });
+          assert.equal(await q.locator(".history-view").count(), 0);
+          assert.equal(
+            await q
+              .getByRole("heading", { name: "课程与资料", exact: true })
+              .count(),
+            1,
+          );
+        } finally {
+          releaseLeaving?.();
+        }
+      } finally {
+        release?.();
+        await q.unrouteAll({ behavior: "wait" });
+        await q.close();
+      }
+    },
+  );
+  await check(
     "未标注课程使用安全内部路径打开；其他异常课程卡提示并禁用",
     async () => {
       const id = "10000000-0000-4000-8000-000000000004",
