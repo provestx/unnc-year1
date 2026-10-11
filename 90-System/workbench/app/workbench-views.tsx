@@ -144,6 +144,7 @@ function ReviewPanel({
   onImport,
   onArchive,
   archiving,
+  loading = false,
 }: {
   session: Session;
   cloud: boolean;
@@ -158,6 +159,7 @@ function ReviewPanel({
   onImport: () => void;
   onArchive?: () => void;
   archiving: boolean;
+  loading?: boolean;
 }) {
   const review = session.review,
     graded = review?.status === "graded",
@@ -248,7 +250,7 @@ function ReviewPanel({
       )}
       <div className="session-actions">
         {cloud && !graded && (
-          <Button onClick={onGrade} disabled={grading}>
+          <Button onClick={onGrade} disabled={grading || loading}>
             {grading ? (
               <RefreshCw className="spin" size={16} />
             ) : (
@@ -273,7 +275,7 @@ function ReviewPanel({
               <ExternalLink size={15} />
             </a>
           ) : (
-            <Button onClick={onImport} disabled={importing}>
+            <Button onClick={onImport} disabled={importing || loading}>
               {importing ? (
                 <RefreshCw className="spin" size={16} />
               ) : (
@@ -298,7 +300,7 @@ function ReviewPanel({
         <Button
           variant="outline"
           onClick={onBack}
-          disabled={grading || archiving}
+          disabled={grading || archiving || loading}
         >
           返回练习列表
         </Button>
@@ -307,7 +309,11 @@ function ReviewPanel({
             variant="outline"
             onClick={onArchive}
             disabled={
-              grading || archiving || importing || review?.status === "grading"
+              grading ||
+              archiving ||
+              importing ||
+              loading ||
+              review?.status === "grading"
             }
           >
             <Trash2 size={16} />
@@ -670,7 +676,7 @@ function AvailablePracticeView({
   const masteryWriter = useDraftSave(
     masterySession,
     masteryAnswer,
-    maySave && !busy && !grading && !archiveBusy,
+    maySave && !busy && !grading && !archiveBusy && !loadingSessionId,
     (s) => {
       setMasterySession(s);
       setMasterySaved(`已保存 ${formatTime(s.updatedAt)}`);
@@ -679,7 +685,7 @@ function AvailablePracticeView({
   const drillWriter = useDraftSave(
     drillSession,
     drillAnswer,
-    maySave && !busy && !grading && !archiveBusy,
+    maySave && !busy && !grading && !archiveBusy && !loadingSessionId,
     (s) => {
       setDrillSession(s);
       setDrillSaved(`已保存 ${formatTime(s.updatedAt)}`);
@@ -688,7 +694,7 @@ function AvailablePracticeView({
   const legacyWriter = useDraftSave(
     legacySession,
     legacyAnswer,
-    maySave && !busy && !grading && !archiveBusy,
+    maySave && !busy && !grading && !archiveBusy && !loadingSessionId,
     (s) => {
       setLegacySession(s);
       setLegacySaved(`已保存 ${formatTime(s.updatedAt)}`);
@@ -919,10 +925,8 @@ function AvailablePracticeView({
       unsaved ||
         autoSaving ||
         busy ||
-        grading ||
         importing ||
         archiveBusy ||
-        !!loadingSessionId ||
         !!previewContent,
     );
     return () => onProtectionChange?.(false);
@@ -930,10 +934,8 @@ function AvailablePracticeView({
     unsaved,
     autoSaving,
     busy,
-    grading,
     importing,
     archiveBusy,
-    loadingSessionId,
     previewContent,
     onProtectionChange,
   ]);
@@ -982,7 +984,7 @@ function AvailablePracticeView({
   );
   const [generating, setGenerating] = useState(false);
   async function generate() {
-    if (generating || preview) return;
+    if (generating || preview || loadingSessionId) return;
     setGenerating(true);
     setError("");
     try {
@@ -1020,6 +1022,7 @@ function AvailablePracticeView({
   );
 
   function begin() {
+    if (loadingSessionId) return;
     if (isDrill) {
       const selected = drillCandidates.slice(0, roundSize);
       const items: Item[] = [];
@@ -1079,6 +1082,40 @@ function AvailablePracticeView({
   useEffect(() => {
     if (initialSession) void resume(initialSession);
   }, [initialSession]);
+  function writingSlot(slot: {
+    session: Session | null;
+    writer: { saving: boolean };
+  }) {
+    const id = slot.session?.id;
+    return (
+      slot.writer.saving ||
+      (!!id &&
+        (activeIds.current.busy === id ||
+          activeIds.current.grading === id ||
+          activeIds.current.importing === id ||
+          (archiveBusy && archiveTarget?.id === id)))
+    );
+  }
+  function closeLegacy() {
+    if (
+      writingSlot({ session: legacySession, writer: legacyWriter }) ||
+      loadingSessionId
+    ) {
+      setError("旧版练习正在保存或处理，请完成后再返回当前模式。");
+      return;
+    }
+    if (
+      legacyWriter.dirty &&
+      !window.confirm(
+        "旧版练习有未保存的回答。返回当前模式会丢弃这些改动，是否继续？",
+      )
+    )
+      return;
+    setLegacySession(null);
+    setLegacyAnswer("");
+    setLegacySaved("");
+    setError("");
+  }
   async function resume(candidate: Session) {
     if (
       !candidate.id ||
@@ -1088,15 +1125,41 @@ function AvailablePracticeView({
       setError("本轮已移入回收站，请先在练习记录中恢复。");
       return;
     }
-    if (session?.id === candidate.id) return;
+    if (activeIds.current.loading === candidate.id) return;
+    const target =
+      candidate.mode === "drill"
+        ? { session: drillSession, writer: drillWriter }
+        : candidate.mode === "mastery"
+          ? { session: masterySession, writer: masteryWriter }
+          : { session: legacySession, writer: legacyWriter };
+    const sameSession = target.session?.id === candidate.id;
+    const replacing = sameSession ? [] : [target];
+    if (candidate.mode && legacySession)
+      replacing.push({ session: legacySession, writer: legacyWriter });
+    if (replacing.some(writingSlot)) {
+      setError("要切换的练习正在保存或处理，请完成后再切换。");
+      return;
+    }
     if (
-      session &&
-      answer !== (session.items[session.index]?.answer || "") &&
+      replacing.some((slot) => slot.writer.dirty) &&
       !window.confirm(
-        "当前练习有未保存的回答。切换到另一轮练习会丢弃这些改动，是否继续？",
+        "当前要关闭或替换的练习有未保存的回答。继续切换会丢弃这些改动，是否继续？",
       )
     )
       return;
+    if (sameSession) {
+      resumeSequence.current++;
+      activeIds.current.loading = "";
+      setLoadingSessionId("");
+      if (candidate.mode) {
+        setLegacySession(null);
+        setLegacyAnswer("");
+        setLegacySaved("");
+        onModeChange?.(candidate.mode);
+      }
+      setError("");
+      return;
+    }
     const sequence = ++resumeSequence.current;
     let s = candidate;
     if (cloud && !preview) {
@@ -1151,6 +1214,8 @@ function AvailablePracticeView({
       setLegacySaved(s.updatedAt ? `上次保存 ${formatTime(s.updatedAt)}` : "");
     } else if (s.mode === "drill") {
       setLegacySession(null);
+      setLegacyAnswer("");
+      setLegacySaved("");
       onModeChange?.("drill");
       setDrillSession(
         s.status === "draft" ? { ...s, drillFlow: "guided-v1" } : s,
@@ -1159,6 +1224,8 @@ function AvailablePracticeView({
       setDrillSaved(s.updatedAt ? `上次保存 ${formatTime(s.updatedAt)}` : "");
     } else {
       setLegacySession(null);
+      setLegacyAnswer("");
+      setLegacySaved("");
       onModeChange?.("mastery");
       setMasterySession(s);
       setMasteryAnswer(s.items[s.index]?.answer || "");
@@ -1168,7 +1235,7 @@ function AvailablePracticeView({
   }
 
   async function grade(s: Session) {
-    if (!s.id || grading) return;
+    if (!s.id || grading || loadingSessionId) return;
     const ticket = lifecycle.current.capture(s.id);
     if (!lifecycle.current.current(ticket)) return;
     activeIds.current.grading = s.id;
@@ -1229,7 +1296,7 @@ function AvailablePracticeView({
     }
   }
   async function importNow(s: Session) {
-    if (!s.id || importing || preview) return;
+    if (!s.id || importing || preview || loadingSessionId) return;
     const ticket = lifecycle.current.capture(s.id);
     if (!lifecycle.current.current(ticket)) return;
     activeIds.current.importing = s.id;
@@ -1260,7 +1327,7 @@ function AvailablePracticeView({
   }
 
   async function checkAnswer(value: string) {
-    if (!session?.id || busy) return;
+    if (!session?.id || busy || loadingSessionId) return;
     const ticket = lifecycle.current.capture(session.id);
     if (!lifecycle.current.current(ticket)) return;
     if (!value.trim()) {
@@ -1356,7 +1423,7 @@ function AvailablePracticeView({
   async function save(
     action: "draft" | "answer" | "skip" | "unknown" | "finish" | "next",
   ) {
-    if (!session?.id || busy) return;
+    if (!session?.id || busy || loadingSessionId) return;
     const ticket = lifecycle.current.capture(session.id);
     if (!lifecycle.current.current(ticket)) return;
     const items = session.items.map((i) => ({ ...i }));
@@ -1481,9 +1548,8 @@ function AvailablePracticeView({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
-                setLegacySession(null);
-              }}
+              onClick={closeLegacy}
+              disabled={!!loadingSessionId}
             >
               <ArrowLeft size={14} />
               返回当前模式
@@ -1537,7 +1603,7 @@ function AvailablePracticeView({
                   <span>一次一个小问</span>
                 </div>
                 <Button
-                  disabled={!drillCandidates.length}
+                  disabled={!drillCandidates.length || !!loadingSessionId}
                   onClick={begin}
                   className="begin-button"
                 >
@@ -1564,7 +1630,7 @@ function AvailablePracticeView({
                         <Button
                           variant="outline"
                           onClick={() => void generate()}
-                          disabled={generating}
+                          disabled={generating || !!loadingSessionId}
                         >
                           {generating
                             ? "正在生成小问…"
@@ -1640,7 +1706,9 @@ function AvailablePracticeView({
                   </p>
                 )}
                 <Button
-                  disabled={!validMasteryCandidates.length}
+                  disabled={
+                    !validMasteryCandidates.length || !!loadingSessionId
+                  }
                   onClick={begin}
                   className="begin-button"
                 >
@@ -1663,6 +1731,7 @@ function AvailablePracticeView({
             cloud={cloud}
             preview={preview}
             archiving={archiveBusy}
+            loading={!!loadingSessionId}
             onArchive={
               cloud && maySave
                 ? () => {
@@ -1718,7 +1787,7 @@ function AvailablePracticeView({
               <Textarea
                 id={`recall-answer-${initialCourse}`}
                 value={answer}
-                disabled={busy || grading}
+                disabled={busy || grading || !!loadingSessionId}
                 onChange={(e) => {
                   setAnswer(e.target.value);
                   setSaved("尚有未保存内容");
@@ -1749,7 +1818,7 @@ function AvailablePracticeView({
                       writer.retry();
                       void save("draft");
                     }}
-                    disabled={busy || autoSaving}
+                    disabled={busy || autoSaving || !!loadingSessionId}
                   >
                     重试保存
                   </Button>
@@ -1773,7 +1842,9 @@ function AvailablePracticeView({
                     {drillPassed({ ...current, answer }) ? (
                       <Button
                         onClick={() => save("next")}
-                        disabled={busy || autoSaving || grading}
+                        disabled={
+                          busy || autoSaving || grading || !!loadingSessionId
+                        }
                       >
                         {session.index + 1 === session.items.length
                           ? "完成本轮"
@@ -1782,7 +1853,9 @@ function AvailablePracticeView({
                     ) : (
                       <Button
                         onClick={() => save("answer")}
-                        disabled={busy || autoSaving || grading}
+                        disabled={
+                          busy || autoSaving || grading || !!loadingSessionId
+                        }
                       >
                         {busy ? (
                           <>
@@ -1800,7 +1873,9 @@ function AvailablePracticeView({
                 ) : (
                   <Button
                     onClick={() => save("answer")}
-                    disabled={busy || autoSaving || grading}
+                    disabled={
+                      busy || autoSaving || grading || !!loadingSessionId
+                    }
                   >
                     保存并进入下一{session.mode === "drill" ? "问" : "题"}
                   </Button>
@@ -1808,7 +1883,7 @@ function AvailablePracticeView({
                 <Button
                   variant="outline"
                   onClick={() => save("unknown")}
-                  disabled={busy || autoSaving}
+                  disabled={busy || autoSaving || !!loadingSessionId}
                 >
                   不会
                 </Button>
@@ -1816,7 +1891,7 @@ function AvailablePracticeView({
                   <Button
                     variant="ghost"
                     onClick={() => save("skip")}
-                    disabled={busy || autoSaving}
+                    disabled={busy || autoSaving || !!loadingSessionId}
                   >
                     跳过
                   </Button>
@@ -1826,7 +1901,7 @@ function AvailablePracticeView({
                 <Button
                   variant="ghost"
                   onClick={() => save("draft")}
-                  disabled={busy || autoSaving}
+                  disabled={busy || autoSaving || !!loadingSessionId}
                 >
                   <Save size={15} />
                   保存草稿
@@ -1834,7 +1909,7 @@ function AvailablePracticeView({
                 <Button
                   variant="ghost"
                   onClick={() => save("finish")}
-                  disabled={busy || autoSaving}
+                  disabled={busy || autoSaving || !!loadingSessionId}
                 >
                   结束本轮
                 </Button>

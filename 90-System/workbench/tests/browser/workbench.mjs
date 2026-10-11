@@ -16,7 +16,9 @@ const browser = await chromium.launch({
   ...(executable ? { executablePath: executable } : {}),
 });
 const results = [],
-  errors = [];
+  errors = [],
+  externalRequests = [],
+  authenticatedCookies = new Map();
 async function check(name, fn) {
   await fn();
   results.push(name);
@@ -30,10 +32,26 @@ async function context(role, width = 1280) {
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(8000);
-  await page.goto(worker.url);
-  await page.getByLabel("用户名").fill(role);
-  await page.getByLabel("密码").fill(`synthetic-${role}-only`);
-  await page.getByRole("button", { name: "进入工作台" }).click();
+  await ctx.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === new URL(worker.url).origin)
+      return route.continue();
+    externalRequests.push(new URL(route.request().url()).origin);
+    return route.abort();
+  });
+  const cookies = authenticatedCookies.get(role);
+  if (cookies) {
+    await ctx.addCookies(cookies);
+    const response = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).account.role, role);
+    await page.goto(worker.url);
+  } else {
+    await page.goto(worker.url);
+    await page.getByLabel("用户名").fill(role);
+    await page.getByLabel("密码").fill(`synthetic-${role}-only`);
+    await page.getByRole("button", { name: "进入工作台" }).click();
+    authenticatedCookies.set(role, await ctx.cookies(worker.url));
+  }
   await page.waitForSelector(".page-heading");
   return { ctx, page };
 }
@@ -782,128 +800,160 @@ try {
   await reader.ctx.close();
   const protectedReader = await context("admin"),
     protectedPage = protectedReader.page;
-  await check("取消受保护资料导航保留正文、原URL和返回焦点", async () => {
-    await protectedPage.route("**/api/local/sessions", (route) =>
-      route.fulfill({ status: 503, json: { error: "合成草稿保存失败" } }),
-    );
-    await nav(protectedPage, "掌握检测");
-    await protectedPage
-      .getByRole("button", { name: "开始掌握检测", exact: true })
-      .click();
-    await protectedPage
-      .getByLabel("我的回答")
-      .fill("Synthetic protected reader draft");
-    await text(protectedPage, "保存失败：合成草稿保存失败");
-    let accept = true;
-    const dialogs = [];
-    const decide = (dialog) => {
-      dialogs.push(dialog.message());
-      void (accept ? dialog.accept() : dialog.dismiss());
-    };
-    protectedPage.on("dialog", decide);
-    await nav(protectedPage, "课程与资料");
-    await protectedPage.locator(".course-card").first().click();
-    const source = protectedPage.locator(`[data-study-file="${markdownPath}"]`),
-      otherSource = protectedPage.locator(
-        `[data-study-file="${otherMarkdownPath}"]`,
+  await check(
+    "失败草稿离开每次仅确认一次，隐藏草稿保护刷新但不重复拦资料导航",
+    async () => {
+      await protectedPage.route("**/api/local/sessions", (route) =>
+        route.fulfill({ status: 503, json: { error: "合成草稿保存失败" } }),
       );
-    let reads = 0;
-    protectedPage.on("request", (request) => {
-      const url = new URL(request.url());
-      if (
-        url.pathname === "/api/local/file" &&
-        url.searchParams.get("path") === markdownPath
-      )
-        reads++;
-    });
-    await source.click();
-    await text(protectedPage, "Synthetic revision");
-    const openedUrl = protectedPage.url(),
-      originalReads = reads;
-    await protectedPage.evaluate(() => {
-      window.__protectedReaderBody = document.querySelector(
-        ".reader-dialog .markdown-reader",
+      await nav(protectedPage, "掌握检测");
+      await protectedPage
+        .getByRole("button", { name: "开始掌握检测", exact: true })
+        .click();
+      await protectedPage
+        .getByLabel("我的回答")
+        .fill("Synthetic protected reader draft");
+      await text(protectedPage, "保存失败：合成草稿保存失败");
+      let accept = false;
+      const dialogs = [];
+      const decide = (dialog) => {
+        dialogs.push({ type: dialog.type(), message: dialog.message() });
+        void (accept ? dialog.accept() : dialog.dismiss());
+      };
+      protectedPage.on("dialog", decide);
+      const practiceUrl = protectedPage.url(),
+        practiceIndex = await protectedPage.evaluate(
+          () => history.state.workbenchIndex,
+        );
+      await nav(protectedPage, "掌握检测");
+      assert.equal(dialogs.length, 0, "The current practice link is a no-op");
+      await nav(protectedPage, "课程与资料");
+      assert.equal(dialogs.length, 1);
+      assert.equal(dialogs[0].type, "confirm");
+      assert.equal(protectedPage.url(), practiceUrl);
+      assert.equal(
+        await protectedPage.evaluate(() => history.state.workbenchIndex),
+        practiceIndex,
       );
-    });
-    assert.ok(
-      dialogs.length >= 3,
-      "The hidden failed draft must still protect navigation",
-    );
-    accept = false;
-    let before = dialogs.length;
-    await protectedPage
-      .getByRole("button", { name: "关闭资料", exact: true })
-      .click();
-    assert.equal(dialogs.length, before + 1);
-    await protectedPage.waitForTimeout(100);
-    assert.equal(protectedPage.url(), openedUrl);
-    assert.match(
+      assert.equal(
+        await protectedPage.getByLabel("我的回答").inputValue(),
+        "Synthetic protected reader draft",
+      );
+      accept = true;
+      await nav(protectedPage, "课程与资料");
+      assert.equal(dialogs.length, 2);
+      assert.equal(
+        await protectedPage.evaluate(() => history.state.workbenchIndex),
+        practiceIndex + 1,
+        "An accepted departure performs exactly one internal navigation",
+      );
+      await protectedPage.locator(".course-card").first().click();
+      const source = protectedPage.locator(
+          `[data-study-file="${markdownPath}"]`,
+        ),
+        otherSource = protectedPage.locator(
+          `[data-study-file="${otherMarkdownPath}"]`,
+        );
+      let reads = 0;
+      protectedPage.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+          url.pathname === "/api/local/file" &&
+          url.searchParams.get("path") === markdownPath
+        )
+          reads++;
+      });
+      await source.click();
+      await text(protectedPage, "Synthetic revision");
+      const openedUrl = protectedPage.url(),
+        originalReads = reads;
+      await protectedPage.evaluate(() => {
+        window.__protectedReaderBody = document.querySelector(
+          ".reader-dialog .markdown-reader",
+        );
+      });
+      assert.equal(
+        dialogs.length,
+        2,
+        "Hidden practice does not block course or file navigation",
+      );
+      accept = false;
+      let before = dialogs.length;
+      await protectedPage.reload().catch(() => {});
+      assert.equal(dialogs.length, before + 1);
+      assert.equal(dialogs.at(-1).type, "beforeunload");
+      await protectedPage.waitForTimeout(100);
+      assert.equal(protectedPage.url(), openedUrl);
+      assert.match(
+        await protectedPage
+          .locator(".reader-dialog .markdown-reader")
+          .innerText(),
+        /Synthetic revision/,
+      );
+      await protectedPage.screenshot({
+        path: path.join(worker.temp, "reader-cancel-preserves-content.png"),
+      });
+      assert.equal(
+        await protectedPage.evaluate(
+          () =>
+            window.__protectedReaderBody ===
+            document.querySelector(".reader-dialog .markdown-reader"),
+        ),
+        true,
+      );
+      assert.equal(
+        reads,
+        originalReads,
+        "Cancellation must retain the body without a compensating refetch",
+      );
+      before = dialogs.length;
+      await protectedPage.keyboard.press("Escape");
+      assert.equal(dialogs.length, before);
       await protectedPage
-        .locator(".reader-dialog .markdown-reader")
-        .innerText(),
-      /Synthetic revision/,
-    );
-    await protectedPage.screenshot({
-      path: path.join(worker.temp, "reader-cancel-preserves-content.png"),
-    });
-    assert.equal(
-      await protectedPage.evaluate(
-        () =>
-          window.__protectedReaderBody ===
-          document.querySelector(".reader-dialog .markdown-reader"),
-      ),
-      true,
-    );
-    assert.equal(
-      reads,
-      originalReads,
-      "Cancellation must retain the body without a compensating refetch",
-    );
-    before = dialogs.length;
-    await protectedPage.keyboard.press("Escape");
-    assert.equal(dialogs.length, before + 1);
-    assert.equal(protectedPage.url(), openedUrl);
-    assert.match(
+        .locator(".reader-dialog")
+        .waitFor({ state: "detached" });
+      await protectedPage.waitForFunction(
+        (file) => document.activeElement?.dataset.studyFile === file,
+        markdownPath,
+      );
+      // Read-only course/file transitions retain the hidden failed practice.
+      before = dialogs.length;
+      await otherSource.click();
+      assert.equal(dialogs.length, before);
+      await text(protectedPage, "Synthetic revision");
       await protectedPage
-        .locator(".reader-dialog .markdown-reader")
-        .innerText(),
-      /Synthetic revision/,
-    );
-    accept = true;
-    await protectedPage
-      .getByRole("button", { name: "关闭资料", exact: true })
-      .click();
-    await protectedPage
-      .locator(".reader-dialog")
-      .waitFor({ state: "detached" });
-    await protectedPage.waitForFunction(
-      (file) => document.activeElement?.dataset.studyFile === file,
-      markdownPath,
-    );
-    // The file-row opener uses the same real protected-navigation contract.
-    // Cancel opening another file, then accept the original source again.
-    accept = false;
-    before = dialogs.length;
-    await otherSource.click();
-    assert.equal(dialogs.length, before + 1);
-    assert.equal(new URL(protectedPage.url()).searchParams.get("file"), null);
-    assert.equal(await protectedPage.locator(".reader-dialog").count(), 0);
-    accept = true;
-    await source.click();
-    await text(protectedPage, "Synthetic revision");
-    await protectedPage
-      .getByRole("button", { name: "关闭资料", exact: true })
-      .click();
-    await protectedPage
-      .locator(".reader-dialog")
-      .waitFor({ state: "detached" });
-    await protectedPage.waitForFunction(
-      (file) => document.activeElement?.dataset.studyFile === file,
-      markdownPath,
-    );
-    protectedPage.off("dialog", decide);
-    await protectedPage.unroute("**/api/local/sessions");
-  });
+        .getByRole("button", { name: "关闭资料", exact: true })
+        .click();
+      await protectedPage
+        .locator(".reader-dialog")
+        .waitFor({ state: "detached" });
+      await protectedPage.waitForFunction(
+        (file) => document.activeElement?.dataset.studyFile === file,
+        otherMarkdownPath,
+      );
+      await nav(protectedPage, "练习记录");
+      await nav(protectedPage, "任务中心");
+      await nav(protectedPage, "掌握检测");
+      assert.equal(dialogs.length, before);
+      assert.equal(
+        await protectedPage.getByLabel("我的回答").inputValue(),
+        "Synthetic protected reader draft",
+        "Returning to practice preserves the failed answer",
+      );
+      await protectedPage.unroute("**/api/local/sessions");
+      await protectedPage
+        .getByRole("button", { name: "重试保存", exact: true })
+        .click();
+      await settle(protectedPage);
+      await nav(protectedPage, "课程与资料");
+      assert.equal(
+        dialogs.length,
+        before,
+        "A successful save clears the leave guard",
+      );
+      protectedPage.off("dialog", decide);
+    },
+  );
   await protectedReader.ctx.close();
   const preview = await context("preview", 375),
     p = preview.page;
@@ -1103,11 +1153,13 @@ try {
   );
   await sync.ctx.close();
   assert.deepEqual(errors, []);
+  assert.deepEqual(externalRequests, []);
   console.log(
     JSON.stringify(
       {
         checks: results.length,
         pageErrors: errors.length,
+        externalRequests: externalRequests.length,
         widths: [375, 1280],
         results,
       },

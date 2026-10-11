@@ -6,7 +6,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { useWorkbenchLocation } from "@/hooks/use-workbench-location";
+import {
+  useWorkbenchLocation,
+  type NavigationTransition,
+} from "@/hooks/use-workbench-location";
 import { useCloudSync } from "@/hooks/use-cloud-sync";
 import {
   deadlineFocus,
@@ -207,7 +210,17 @@ export default function Workbench() {
     protections.current[source] = value;
     protection.current = Object.values(protections.current).some(Boolean);
   }, []);
-  const protectedInput = useCallback(() => protection.current, []);
+  const protectedInput = useCallback((transition?: NavigationTransition) => {
+    if (!transition) return protection.current;
+    // Practice remains mounted across internal pages. Its hidden drafts still
+    // protect document exits, but cannot block another page's navigation.
+    const { from, to } = transition;
+    if (from.view === "practice")
+      return to.view !== "practice" && !!protections.current.practice;
+    if (from.view === "tasks") return !!protections.current.tasks;
+    if (from.view === "courses") return !!protections.current.course;
+    return false;
+  }, []);
   const onPracticeProtection = useCallback(
     (value: boolean) => registerProtection("practice", value),
     [registerProtection],

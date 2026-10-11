@@ -14,7 +14,9 @@ const browser = await chromium.launch({
       : undefined),
 });
 const results = [],
-  errors = [];
+  errors = [],
+  externalRequests = [],
+  authenticatedCookies = new Map();
 async function check(name, run) {
   const ctx = await browser.newContext({
       viewport: { width: 1280, height: 900 },
@@ -22,6 +24,12 @@ async function check(name, run) {
     page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on("pageerror", (e) => errors.push(e.message));
+  await ctx.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin === new URL(worker.url).origin)
+      return route.continue();
+    externalRequests.push(new URL(route.request().url()).origin);
+    return route.abort();
+  });
   try {
     await run({ ctx, page });
     results.push({ name, passed: true });
@@ -34,12 +42,39 @@ async function check(name, run) {
   }
 }
 async function login(page, role = "admin") {
-  await page.goto(worker.url);
-  await page.getByLabel("用户名").fill(role);
-  await page.getByLabel("密码").fill(`synthetic-${role}-only`);
-  await page.getByRole("button", { name: "进入工作台" }).click();
+  const ctx = page.context(),
+    cookies = authenticatedCookies.get(role);
+  if (cookies) {
+    await ctx.addCookies(cookies);
+    const response = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).account.role, role);
+    await page.goto(worker.url);
+  } else {
+    await page.goto(worker.url);
+    await page.getByLabel("用户名").fill(role);
+    await page.getByLabel("密码").fill(`synthetic-${role}-only`);
+    await page.getByRole("button", { name: "进入工作台" }).click();
+    authenticatedCookies.set(role, await ctx.cookies(worker.url));
+  }
   await page.waitForSelector(".page-heading");
 }
+function dialogsFor(page, accept = false) {
+  const events = [];
+  page.on("dialog", async (dialog) => {
+    events.push({ type: dialog.type(), message: dialog.message() });
+    await (accept ? dialog.accept() : dialog.dismiss());
+  });
+  return { events, decide: (value) => (accept = value) };
+}
+const nav = (page, name) =>
+  page.getByRole("link", { name, exact: true }).first().click();
+const documentProtected = (page) =>
+  page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
 const saved = (page) =>
   page.waitForFunction(() =>
     document.querySelector(".save-status")?.textContent?.includes("已保存"),
@@ -82,12 +117,14 @@ try {
     async ({ ctx, page }) => {
       await login(page);
       await begin(page);
+      const { events } = dialogsFor(page);
       await page.getByLabel("我的回答").fill("Saved baseline");
       await saved(page);
       await page.clock.install();
       await page.clock.pauseAt(new Date());
       await page.getByLabel("我的回答").fill("Typed inside debounce");
       await page.locator(".saved-session").first().click();
+      assert.equal(events.length, 0);
       assert.equal(
         await page.getByLabel("我的回答").inputValue(),
         "Typed inside debounce",
@@ -105,6 +142,7 @@ try {
     async ({ ctx, page }) => {
       await login(page);
       await begin(page);
+      const { events } = dialogsFor(page);
       await page.getByLabel("我的回答").fill("Saved before failure");
       await saved(page);
       let fail = true;
@@ -120,6 +158,7 @@ try {
       await page.getByLabel("我的回答").fill("Unsaved after failure");
       await page.getByText("保存失败：Synthetic save failed").waitFor();
       await page.locator(".saved-session").first().click();
+      assert.equal(events.length, 0);
       assert.equal(
         await page.getByLabel("我的回答").inputValue(),
         "Unsaved after failure",
@@ -297,13 +336,340 @@ try {
           "Local unsaved draft",
         );
       }
-      page.once("dialog", (d) => d.dismiss());
+      const { events } = dialogsFor(page);
       await page.getByRole("link", { name: "课程与资料", exact: true }).click();
+      assert.equal(events.length, 1);
       assert.equal(
         await page.getByLabel("我的回答").inputValue(),
         "Local unsaved draft",
       );
       assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+    },
+  );
+  await check(
+    "保存成功后同页与跨页导航零确认，返回练习仍显示已保存答案",
+    async ({ page }) => {
+      await login(page);
+      await begin(page);
+      const { events } = dialogsFor(page);
+      await page
+        .getByLabel("我的回答")
+        .fill("Synthetic saved navigation answer");
+      await saved(page);
+      assert.equal(await documentProtected(page), false);
+      for (const label of [
+        "掌握检测",
+        "课程与资料",
+        "任务中心",
+        "练习记录",
+        "掌握检测",
+      ])
+        await nav(page, label);
+      assert.equal(events.length, 0);
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic saved navigation answer",
+      );
+    },
+  );
+  await check(
+    "已提交和只读读取不误拦导航，读取期间不能生成新小问",
+    async ({ page }) => {
+      let splitPosts = 0;
+      await page.route("**/api/local/data", async (route) => {
+        const response = await route.fetch(),
+          d = await response.json();
+        d.questions = d.questions.map((question, index) => ({
+          ...question,
+          mastery: index === 0 ? "模糊" : "未作答",
+          drillQuestions: [],
+          revisedQuestion: index === 0 ? "Synthetic unsplit question" : null,
+          drillEvidence:
+            index === 0
+              ? {
+                  verdict: "Synthetic incomplete answer",
+                  gaps: "Synthetic missing concept",
+                  basis: "Synthetic grader fixture only",
+                }
+              : null,
+        }));
+        await route.fulfill({ response, json: d });
+      });
+      await page.route("**/api/local/questions/split", (route) => {
+        assert.equal(route.request().method(), "POST");
+        splitPosts++;
+        return route.fulfill({ json: { ok: true } });
+      });
+      await login(page);
+      await begin(page);
+      const { events } = dialogsFor(page);
+      let releaseGrade, gradeStarted;
+      const started = new Promise((resolve) => (gradeStarted = resolve)),
+        gradeGate = new Promise((resolve) => (releaseGrade = resolve));
+      await page.route("**/api/local/sessions/grade", async (route) => {
+        gradeStarted();
+        await gradeGate;
+        await route.fulfill({
+          status: 503,
+          json: { error: "Synthetic pending grader only" },
+        });
+      });
+      try {
+        await page.getByLabel("我的回答").fill("Synthetic submitted answer");
+        await page
+          .getByRole("button", { name: "结束本轮", exact: true })
+          .click();
+        await Promise.race([
+          started,
+          page.waitForTimeout(8000).then(() => {
+            throw new Error("The synthetic grading request did not start");
+          }),
+        ]);
+        assert.equal(await documentProtected(page), false);
+        await nav(page, "课程与资料");
+        await nav(page, "任务中心");
+        await nav(page, "掌握检测");
+        assert.equal(events.length, 0);
+      } finally {
+        releaseGrade();
+      }
+      await page
+        .getByText("Synthetic pending grader only", { exact: false })
+        .first()
+        .waitFor();
+      await nav(page, "精细追问");
+      const generate = page.getByRole("button", {
+        name: /^(生成精细小问|重试生成小问)$/,
+      });
+      await generate.waitFor();
+      assert.equal(await generate.isEnabled(), true);
+      assert.equal(splitPosts, 0);
+      let releaseRead, readStarted, readFinished;
+      const reading = new Promise((resolve) => (readStarted = resolve)),
+        readGate = new Promise((resolve) => (releaseRead = resolve)),
+        readDone = new Promise((resolve) => (readFinished = resolve));
+      await page.route("**/api/local/history/session?*", async (route) => {
+        const response = await route.fetch();
+        readStarted();
+        await readGate;
+        await route.fulfill({ response });
+        readFinished();
+      });
+      try {
+        await page.locator(".practice-aside .saved-session").first().click();
+        await Promise.race([
+          reading,
+          page.waitForTimeout(8000).then(() => {
+            throw new Error(
+              "The synthetic read-only session request did not start",
+            );
+          }),
+        ]);
+        await page.getByText("正在读取完整练习…", { exact: false }).waitFor();
+        assert.equal(await generate.isDisabled(), true);
+        await generate.evaluate((button) => button.click());
+        await page.waitForTimeout(100);
+        assert.equal(splitPosts, 0);
+        assert.equal(await documentProtected(page), false);
+        await nav(page, "课程与资料");
+        await nav(page, "练习记录");
+        await nav(page, "精细追问");
+        await page.getByText("正在读取完整练习…", { exact: false }).waitFor();
+        assert.equal(await generate.isDisabled(), true);
+        assert.equal(events.length, 0);
+      } finally {
+        releaseRead();
+        await Promise.race([readDone, page.waitForTimeout(8000)]);
+      }
+      await page
+        .getByText("正在读取完整练习…", { exact: false })
+        .waitFor({ state: "hidden" });
+      await nav(page, "精细追问");
+      await generate.waitFor();
+      assert.equal(await generate.isEnabled(), true);
+      await Promise.all([
+        page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/local/data",
+        ),
+        generate.click(),
+      ]);
+      await page.waitForFunction(
+        () => !document.querySelector(".drill-unresolved button")?.disabled,
+      );
+      assert.equal(splitPosts, 1);
+      assert.equal(events.length, 0);
+    },
+  );
+  await check(
+    "更换另一轮真正未保存答案只确认一次，取消保持答案和轮次",
+    async ({ ctx, page }) => {
+      await login(page);
+      await begin(page);
+      await page.getByLabel("我的回答").fill("Synthetic round A saved");
+      await saved(page);
+      await begin(page);
+      await page.getByLabel("我的回答").fill("Synthetic round B saved");
+      await saved(page);
+      const rounds = (await data(ctx)).sessions.filter(
+          (s) => s.mode === "mastery" && s.status === "draft",
+        ),
+        second = rounds.find(
+          (s) => s.items[0].answer === "Synthetic round B saved",
+        ),
+        first = rounds.find(
+          (s) => s.items[0].answer === "Synthetic round A saved",
+        );
+      assert.ok(first && second && first.id !== second.id);
+      await page.route("**/api/local/sessions", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "Synthetic round B failed" },
+        }),
+      );
+      await page.getByLabel("我的回答").fill("Synthetic round B unsaved");
+      await page.getByText("保存失败：Synthetic round B failed").waitFor();
+      const { events, decide } = dialogsFor(page),
+        target = page.locator(".practice-aside .saved-session").nth(1),
+        reads = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/local/history/session")
+          reads.push(url.searchParams.get("id"));
+      });
+      await target.click();
+      assert.equal(events.length, 1);
+      assert.deepEqual(reads, []);
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic round B unsaved",
+      );
+      decide(true);
+      await target.click();
+      assert.equal(events.length, 2);
+      await page.getByLabel("我的回答").waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('textarea[id^="recall-answer-"]')?.value ===
+          "Synthetic round A saved",
+      );
+      assert.deepEqual(reads, [first.id]);
+      await page.waitForTimeout(100);
+      assert.equal(events.length, 2);
+    },
+  );
+  await check(
+    "课程和掌握追问模式切换保留两套内存答案，同页点击零确认且无持久化",
+    async ({ page }) => {
+      await page.route("**/api/local/data", async (route) => {
+        const response = await route.fetch(),
+          d = await response.json(),
+          original = d.questions[0];
+        d.courses.push({
+          ...d.courses[0],
+          id: "SYNTH",
+          name: "Synthetic second course",
+          files: [],
+          questions: 1,
+          due: 1,
+        });
+        d.questions.push({
+          ...original,
+          id: "SYNTH-W03-RQ01",
+          course: "SYNTH",
+          mastery: "模糊",
+          drillQuestions: ["Synthetic follow-up question"],
+        });
+        await route.fulfill({ response, json: d });
+      });
+      await login(page, "preview");
+      await begin(page);
+      const { events } = dialogsFor(page),
+        writes = [];
+      page.on("request", (request) => {
+        if (request.method() !== "GET")
+          writes.push(new URL(request.url()).pathname);
+      });
+      await page
+        .getByLabel("我的回答")
+        .fill("Synthetic mastery retained answer");
+      await nav(page, "掌握检测");
+      await nav(page, "精细追问");
+      await page.getByRole("combobox", { name: "追问课程" }).click();
+      await page
+        .getByRole("option", {
+          name: "SYNTH · Synthetic second course",
+          exact: true,
+        })
+        .click();
+      await page
+        .getByRole("button", { name: "开始精细追问", exact: true })
+        .click();
+      await page.getByLabel("我的回答").fill("Synthetic drill retained answer");
+      await nav(page, "掌握检测");
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic mastery retained answer",
+      );
+      await nav(page, "精细追问");
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic drill retained answer",
+      );
+      assert.equal(events.length, 0);
+      assert.equal(await documentProtected(page), true);
+      assert.deepEqual(writes, []);
+      assert.deepEqual(
+        await page.evaluate(() => Object.keys(localStorage)),
+        [],
+      );
+    },
+  );
+  await check(
+    "503同账号会话暂停后恢复仍保留未保存答案和离开确认",
+    async ({ page }) => {
+      await login(page);
+      await begin(page);
+      await page.route("**/api/local/sessions", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "Synthetic recovery draft failure" },
+        }),
+      );
+      await page
+        .getByLabel("我的回答")
+        .fill("Synthetic same-account retained answer");
+      await page
+        .getByText("保存失败：Synthetic recovery draft failure")
+        .waitFor();
+      const { events } = dialogsFor(page);
+      await page.route("**/auth/me", (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: "Synthetic session temporarily unavailable" },
+        }),
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page
+        .getByRole("heading", { name: "无法确认当前账号", exact: true })
+        .waitFor();
+      assert.equal(events.length, 0);
+      await page.unroute("**/auth/me");
+      await page
+        .getByRole("button", { name: "重新检查会话", exact: true })
+        .click();
+      await page.getByLabel("我的回答").waitFor();
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic same-account retained answer",
+      );
+      assert.equal(await documentProtected(page), true);
+      await nav(page, "课程与资料");
+      assert.equal(events.length, 1);
+      assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic same-account retained answer",
+      );
     },
   );
   await check(
@@ -352,12 +718,14 @@ try {
     },
   );
   assert.deepEqual(errors, []);
+  assert.deepEqual(externalRequests, []);
   console.log(
     JSON.stringify(
       {
         checks: results.length,
         passed: results.filter((r) => r.passed).length,
         pageErrors: errors.length,
+        externalRequests: externalRequests.length,
         results,
       },
       null,

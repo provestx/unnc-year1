@@ -8,17 +8,24 @@ import {
   restoreLocation,
 } from "@/lib/workbench-state.mjs";
 export type WorkbenchLocation = typeof locationDefaults;
+export type NavigationTransition = {
+  from: WorkbenchLocation;
+  to: WorkbenchLocation;
+};
 type HistorySource = {
   location: WorkbenchLocation;
   scrollY: number;
   index: number;
 };
 type TaskSource = HistorySource & { focusId: string };
-export function useWorkbenchLocation(protectedInput: () => boolean) {
+export function useWorkbenchLocation(
+  protectedInput: (transition?: NavigationTransition) => boolean,
+) {
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
   const current = useRef(locationDefaults),
     index = useRef(0),
-    undoing = useRef(false),
+    restoring = useRef<number | null>(null),
+    restoreFrame = useRef(0),
     guard = useRef(protectedInput);
   useEffect(() => {
     guard.current = protectedInput;
@@ -43,39 +50,65 @@ export function useWorkbenchLocation(protectedInput: () => boolean) {
       "",
       locationHref(initial),
     );
+    function restoreCurrent(state = window.history.state) {
+      window.history.replaceState(
+        {
+          ...state,
+          workbenchIndex: index.current,
+          workbenchLocation: current.current,
+        },
+        "",
+        locationHref(current.current),
+      );
+    }
+    // Coalesce repeated Back/Forward requests before choosing the correction
+    // from the browser's actual cursor. Only the expected index ends recovery;
+    // another traversal cannot consume a one-shot "undoing" flag.
+    function scheduleRestore() {
+      if (restoreFrame.current) return;
+      restoreFrame.current = window.requestAnimationFrame(() => {
+        restoreFrame.current = 0;
+        const expected = restoring.current;
+        if (expected === null) return;
+        const landedIndex = Number(window.history.state?.workbenchIndex) || 0;
+        const delta = expected - landedIndex;
+        if (delta) window.history.go(delta);
+        else {
+          restoring.current = null;
+          restoreCurrent();
+        }
+      });
+    }
     function pop(event: PopStateEvent) {
-      if (undoing.current) {
-        undoing.current = false;
-        return;
-      }
       const nextIndex = Number(event.state?.workbenchIndex) || 0;
-      if (
-        guard.current() &&
-        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
-      ) {
-        const delta = index.current - nextIndex;
-        if (delta) {
-          undoing.current = true;
-          window.history.go(delta);
-        } else
-          window.history.replaceState(
-            {
-              ...event.state,
-              workbenchIndex: index.current,
-              workbenchLocation: current.current,
-            },
-            "",
-            locationHref(current.current),
-          );
+      if (restoring.current !== null) {
+        if (nextIndex === restoring.current) {
+          window.cancelAnimationFrame(restoreFrame.current);
+          restoreFrame.current = 0;
+          restoring.current = null;
+          restoreCurrent(event.state);
+        } else scheduleRestore();
         return;
       }
-      index.current = nextIndex;
-      current.current = restoreLocation(
+      const next = restoreLocation(
         window.location.search,
         window.location.pathname,
         event.state?.workbenchLocation,
       );
-      setLocation(current.current);
+      if (
+        locationHref(next) !== locationHref(current.current) &&
+        guard.current({ from: current.current, to: next }) &&
+        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
+      ) {
+        if (index.current !== nextIndex) {
+          restoring.current = index.current;
+          scheduleRestore();
+        } else restoreCurrent(event.state);
+        return;
+      }
+      index.current = nextIndex;
+      current.current = next;
+      setLocation(next);
     }
     function unload(event: BeforeUnloadEvent) {
       if (guard.current()) {
@@ -88,17 +121,22 @@ export function useWorkbenchLocation(protectedInput: () => boolean) {
     return () => {
       window.removeEventListener("popstate", pop);
       window.removeEventListener("beforeunload", unload);
+      window.cancelAnimationFrame(restoreFrame.current);
+      restoreFrame.current = 0;
+      restoring.current = null;
     };
   }, []);
   const navigate = useCallback(
     (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
+      if (restoring.current !== null) return false;
       const next = readLocation(
         locationSearch({ ...current.current, ...patch }),
       );
       if (locationSearch(next) === locationSearch(current.current)) return true;
       if (
         check &&
-        guard.current() &&
+        locationHref(next) !== locationHref(current.current) &&
+        guard.current({ from: current.current, to: next }) &&
         !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
       )
         return false;
@@ -136,6 +174,7 @@ export function useWorkbenchLocation(protectedInput: () => boolean) {
         "",
         locationHref(previous),
       );
+      replace ||= locationHref(next) === locationHref(previous);
       if (!replace) index.current++;
       const routeChanged =
         next.view !== previous.view ||
@@ -161,6 +200,7 @@ export function useWorkbenchLocation(protectedInput: () => boolean) {
     [],
   );
   const backToHistory = useCallback(() => {
+    if (restoring.current !== null) return false;
     const source = window.history.state?.workbenchHistorySource as
       HistorySource | undefined;
     window.history.replaceState(
@@ -180,6 +220,7 @@ export function useWorkbenchLocation(protectedInput: () => boolean) {
     return navigate({ ...locationDefaults, view: "history" });
   }, [navigate]);
   const backToTaskSource = useCallback(() => {
+    if (restoring.current !== null) return false;
     const source = window.history.state?.workbenchTaskSource as
       TaskSource | undefined;
     window.history.replaceState(

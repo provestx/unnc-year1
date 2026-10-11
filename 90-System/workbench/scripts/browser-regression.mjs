@@ -9,6 +9,7 @@ const tests = [
   "practice-refresh",
   "tasks-and-archives",
   "navigation",
+  "navigation-guard",
   "practice-delete",
   "privacy",
   "multiuser-accounts",
