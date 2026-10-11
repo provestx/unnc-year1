@@ -652,18 +652,22 @@ export function CoursesView({
           closeButtonLabel="关闭资料"
           onCloseAutoFocus={(event) => {
             const trigger = readerTrigger.current;
+            const canFocus = (element: HTMLElement | null | undefined) =>
+              element?.isConnected &&
+              !element.matches(':disabled, [aria-disabled="true"]') &&
+              element.getClientRects().length;
             const fallback = Array.from(
               document.querySelectorAll<HTMLElement>("[data-study-file]"),
             ).find(
               (element) =>
                 element.dataset.studyFile === readerPath.current &&
-                element.getClientRects().length,
+                canFocus(element),
             );
             const target =
               trigger?.isConnected &&
               (trigger.dataset.studyFile || trigger.dataset.readerFile) ===
                 readerPath.current &&
-              trigger.getClientRects().length
+              canFocus(trigger)
                 ? trigger
                 : [
                     fallback,
@@ -673,7 +677,10 @@ export function CoursesView({
                     document.querySelector<HTMLElement>(
                       '.course-tabs [aria-current="page"]',
                     ),
-                  ].find((element) => element?.getClientRects().length);
+                    ...document.querySelectorAll<HTMLElement>(
+                      ".course-tabs button",
+                    ),
+                  ].find(canFocus);
             if (target?.getClientRects().length) {
               event.preventDefault();
               target.focus({ preventScroll: true });

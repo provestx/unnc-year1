@@ -52,7 +52,8 @@ const secrets = [],
   pageErrors = [],
   network = [],
   screenshots = [],
-  pdfExpirationEvidence = [];
+  pdfExpirationEvidence = [],
+  readerCloseEvidence = [];
 const sanitize = (value) => {
   let text = String(value);
   for (const secret of secrets)
@@ -379,6 +380,71 @@ try {
       assert.equal(await page.locator(".account-nav-disabled").count(), 2);
       for (const button of await page.locator(".account-nav-disabled").all())
         assert.ok(await button.isDisabled());
+    },
+  );
+  await check(
+    "普通账号禁用练习分区资料深链关闭恢复可用资料分区与键盘操作",
+    async () => {
+      const reader = await context(1280, 900),
+        p = reader.page;
+      const cookies = await ctx.cookies(url);
+      if (cookies.some((cookie) => cookie.name === "workbench-local"))
+        await reader.ctx.addCookies(cookies);
+      else await login(p, "alice_demo");
+      const identity = await reader.ctx.request.get(url + "/auth/me");
+      assert.equal(identity.status(), 200);
+      assert.equal((await identity.json()).account.username, "alice_demo");
+      const course = await ownCourse(reader.ctx, "MATH", "alice_demo"),
+        file = course.files.find((file) => file.name === "revision.md");
+      assert.ok(file);
+      await p.goto(
+        url +
+          "/courses?course=MATH&ctab=practice&file=" +
+          encodeURIComponent(file.path),
+      );
+      await p
+        .locator(".markdown-reader")
+        .getByText("内容标记：ALICE_ONLY_SYNTHETIC", { exact: false })
+        .waitFor();
+      await p.waitForFunction(
+        () =>
+          !document.documentElement.hasAttribute("data-workbench-revalidating"),
+      );
+      assert.equal(
+        await p.locator('.course-tabs [aria-current="page"]').isDisabled(),
+        true,
+      );
+      await p.keyboard.press("Escape");
+      await p.locator(".reader-dialog").waitFor({ state: "detached" });
+      await p.waitForTimeout(100);
+      const restored = await p.evaluate(() => ({
+        activeTag: document.activeElement?.tagName,
+        activeText: document.activeElement?.textContent?.trim().slice(0, 120),
+        activeDisabled: document.activeElement?.matches(":disabled"),
+        activeInCourseTabs: !!document.activeElement?.closest(".course-tabs"),
+        fileRemoved: !new URL(location.href).searchParams.has("file"),
+        role: document
+          .querySelector("[data-session-owner]")
+          ?.getAttribute("data-session-owner"),
+      }));
+      readerCloseEvidence.push({
+        case: "ordinary-disabled-tab-reader-close",
+        authenticatedRole: "user",
+        username: "alice_demo",
+        ownCourse: course.id,
+        disabledSelectedTab: "practice",
+        ...restored,
+      });
+      assert.equal(restored.activeTag, "BUTTON");
+      assert.equal(restored.activeText, "资料");
+      assert.equal(restored.activeDisabled, false);
+      assert.equal(restored.activeInCourseTabs, true);
+      assert.equal(restored.fileRemoved, true);
+      await p.keyboard.press("Enter");
+      await p.locator('.course-tabs [aria-current="page"]').waitFor();
+      assert.equal(new URL(p.url()).searchParams.get("ctab"), null);
+      await p.getByLabel("搜索文件名").waitFor();
+      await reader.ctx.close();
     },
   );
   await check(
@@ -1119,6 +1185,7 @@ try {
         checks,
         screenshots,
         pdfExpirationEvidence,
+        readerCloseEvidence,
         limitations: [
           "Chromium device viewport validation; native iOS Safari not executed.",
           "All users, files and account-state mutations are synthetic and isolated locally.",
@@ -1162,6 +1229,7 @@ try {
         passed: checks.length,
         checks,
         error: sanitize(error.message),
+        readerCloseEvidence,
         pageErrors,
         temporaryState: state,
         pages: browser
