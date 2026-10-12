@@ -234,7 +234,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
     "账号密码重置",
     `<h1>账号密码重置</h1><p>核实身份后，生成一次性链接，让账号本人设置新密码。</p><p class="notice">学生邮箱尚未验证，只能作为身份核对参考。请通过你已确认的联系方式核实本人。</p>
 <form id="adminResetForm" method="post" action="/auth/reset-links" autocomplete="off"><fieldset id="adminResetFields" disabled>
-<label for="accountId">选择要重置的用户名</label><select id="accountId" name="id" required aria-describedby="accountHint adminStatus"><option value="">正在读取账号…</option></select><p class="hint" id="accountHint">这里显示登录用户名，请让账号本人确认。</p>
+<label for="accountId">选择要重置的用户名</label><select id="accountId" name="id" required aria-describedby="accountHint adminStatus"><option value="">正在读取账号…</option></select><p class="hint" id="accountHint">这里显示登录用户名，请让账号本人确认。管理员、平台所有者和受保护账号不在此列表中。</p>
 <div class="target" id="accountDetails" hidden><dl><dt>用户名</dt><dd class="account-name" id="targetUsername"></dd><dt>学生邮箱（未验证）</dt><dd id="targetEmail"></dd></dl><details class="identifier" id="accountIdentifier"><summary>查看内部账号编号</summary><p id="targetId"></p></details></div>
 <label class="check" for="identityVerified"><input id="identityVerified" type="checkbox" required><span>我已核实账号本人的身份，并确认要重置此账号的密码</span></label>
 <label for="confirmUsername">再次输入用户名确认</label><input id="confirmUsername" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" required aria-describedby="confirmHint"><p class="hint" id="confirmHint">核实本人身份后，输入上方显示的完整用户名。</p>

@@ -21,6 +21,12 @@ import {
   locationDefaults,
 } from "@/lib/workbench-state.mjs";
 import { ListPagination } from "./list-pagination";
+import type { Capability } from "../lib/stage2-contracts";
+export type Stage2TaskAccess = {
+  accountId: string;
+  capabilities: readonly Capability[];
+  saveTask: (input: TaskSaveInput, signal: AbortSignal) => Promise<Response>;
+};
 const taskStatus = (task: Task) =>
   task.savedAt
     ? "已保存到网站"
@@ -67,6 +73,7 @@ export function TasksView({
   onConfirmLeave,
   location,
   navigate,
+  stage2Access,
 }: {
   data: Data;
   onChanged: () => void;
@@ -87,18 +94,26 @@ export function TasksView({
     replace?: boolean,
     check?: boolean,
   ) => boolean;
+  stage2Access?: Stage2TaskAccess;
 }) {
+  // A display hint only. The injected v2 transport still authenticates and
+  // authorizes every mutation on the server; old callers receive no new path.
+  const stage2Write =
+    data.userRole !== "preview" &&
+    stage2Access?.accountId === data.account?.id &&
+    stage2Access?.capabilities.includes("own:tasks:write") === true;
   const accountPreview =
-      data.accountPreview === true || data.userRole === "user",
+      !stage2Write &&
+      (data.accountPreview === true || data.userRole === "user"),
     preview =
       data.userRole === "preview" ||
       accountPreview ||
-      data.previewDisabled?.includes("tasks-write") === true,
+      (!stage2Write && data.previewDisabled?.includes("tasks-write") === true),
     ready =
       data.storageMode === "cloud" &&
       data.taskSync?.authority === "website" &&
       data.taskSync.schemaReady,
-    canWrite = !preview && data.userRole === "admin" && ready;
+    canWrite = !preview && (stage2Write || data.userRole === "admin") && ready;
   const mode = location.tview,
     filter = location.tcourse,
     q = location.tq;
@@ -111,10 +126,21 @@ export function TasksView({
     [attempted, setAttempted] = useState(false),
     [uncertain, setUncertain] = useState(false);
   const busyRef = useRef(false),
+    liveRef = useRef(true),
+    requestsRef = useRef(new Set<AbortController>()),
     attempts = useRef(new Map<string, string>()),
     editorAttempt = useRef<{ fingerprint: string; opId: string } | null>(null),
     editorId = useRef(""),
     [initialForm, setInitialForm] = useState<Form>(blank);
+  useLayoutEffect(() => {
+    liveRef.current = true;
+    const requests = requestsRef.current;
+    return () => {
+      liveRef.current = false;
+      for (const request of requests) request.abort();
+      requests.clear();
+    };
+  }, []);
   const dirty = show && !equal(form, initialForm),
     protectedEditor = show && (dirty || busy || attempted),
     editorContent = JSON.stringify(form);
@@ -225,13 +251,16 @@ export function TasksView({
     if (!canWrite) throw new SaveError("此账号暂未开放任务修改。");
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), 25000);
+    requestsRef.current.add(controller);
     try {
-      const r = await fetch("/api/local/tasks/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      const r = stage2Write
+        ? await stage2Access!.saveTask(body, controller.signal)
+        : await fetch("/api/local/tasks/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
       let d: {
         error?: string;
         saved?: boolean;
@@ -246,12 +275,23 @@ export function TasksView({
           true,
         );
       }
+      if (!liveRef.current)
+        throw new SaveError(
+          "账号或任务页面已改变，本次响应不再用于当前页面。",
+          true,
+        );
       if (!d || typeof d !== "object" || Array.isArray(d))
         throw new SaveError(
           "保存响应无法确认，请保持本次内容并重试保存。",
           true,
         );
-      if (!r.ok) throw new SaveError(d.error || "保存失败", r.status >= 500);
+      if (!r.ok)
+        throw new SaveError(
+          typeof d.error === "string"
+            ? d.error
+            : "保存失败，请核对权限或刷新后重试。",
+          r.status >= 500,
+        );
       const task = confirmedSiteTask(r.status, d, body);
       if (!task)
         throw new SaveError(
@@ -260,6 +300,7 @@ export function TasksView({
         );
       return task;
     } finally {
+      requestsRef.current.delete(controller);
       clearTimeout(timer);
     }
   }

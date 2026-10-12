@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-reset-tests-"));
@@ -193,7 +194,7 @@ beforeEach(async () => {
   sql?.close();
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
-  sql.exec(oldSchema + "\n" + migration);
+  sql.exec(oldSchema + "\n" + migration + "\n" + resetAccessSchema);
   hooks = {};
   queries = [];
   DB = d1(sql, hooks);
