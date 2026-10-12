@@ -204,7 +204,7 @@ try {
     assert.ok(await page.locator(".task-calendar").isVisible());
   });
   await check(
-    "任务真正修改才保护关闭、课程内导航、刷新及浏览器返回",
+    "任务同内容关闭只提示一次并保留表单，实际修改才重新确认；刷新和浏览器返回仍受保护",
     async () => {
       await page.goto(worker.url + "/courses?course=CALC&ctab=tasks");
       await page.getByRole("button", { name: "新增任务", exact: true }).click();
@@ -220,29 +220,74 @@ try {
       await page
         .getByLabel("任务名称", { exact: true })
         .fill("Unsaved synthetic task");
+      const dirtyUrl = page.url(),
+        editorState = () =>
+          page.locator(".task-editor").evaluate((editor) =>
+            Array.from(editor.querySelectorAll("input,select")).map(
+              (field) => ({
+                label: field.getAttribute("aria-label") || "",
+                type: field.type,
+                value: field.value,
+                checked:
+                  field instanceof HTMLInputElement ? field.checked : null,
+              }),
+            ),
+          ),
+        dirtyForm = await editorState();
       await page.getByRole("button", { name: "Close", exact: true }).click();
       assert.equal(prompts, 1);
       assert.equal(
         await page.getByLabel("任务名称", { exact: true }).inputValue(),
         "Unsaved synthetic task",
       );
+      assert.deepEqual(await editorState(), dirtyForm);
+      assert.equal(page.url(), dirtyUrl);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(prompts, 1, "Unchanged task content must not prompt again");
+      assert.ok(await page.locator(".task-editor").isVisible());
+      assert.deepEqual(await editorState(), dirtyForm);
+      assert.equal(page.url(), dirtyUrl);
       await page.goBack().catch(() => {});
       await page.waitForTimeout(120);
       assert.equal(
         await page.getByLabel("任务名称", { exact: true }).inputValue(),
         "Unsaved synthetic task",
       );
+      assert.deepEqual(await editorState(), dirtyForm);
+      assert.equal(page.url(), dirtyUrl);
       assert.ok(prompts >= 2);
       await page.reload().catch(() => {});
       assert.equal(
         await page.getByLabel("任务名称", { exact: true }).inputValue(),
         "Unsaved synthetic task",
       );
+      assert.deepEqual(await editorState(), dirtyForm);
+      assert.equal(page.url(), dirtyUrl);
       page.off("dialog", dismiss);
-      page.once("dialog", (d) => d.accept());
+      const priorPrompts = prompts,
+        accept = (d) => {
+          prompts++;
+          void d.accept();
+        };
+      page.on("dialog", accept);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(
+        prompts,
+        priorPrompts,
+        "Changing the dialog handler cannot authorize discarding unchanged content",
+      );
+      assert.ok(await page.locator(".task-editor").isVisible());
+      assert.deepEqual(await editorState(), dirtyForm);
+      assert.equal(page.url(), dirtyUrl);
+      await page
+        .getByLabel("任务名称", { exact: true })
+        .fill("Revised unsaved synthetic task");
       await page.getByRole("button", { name: "Close", exact: true }).click();
       await page.locator(".task-editor").waitFor({ state: "detached" });
+      assert.equal(prompts, priorPrompts + 1);
       assert.equal(await page.locator(".task-editor").count(), 0);
+      assert.equal(page.url(), dirtyUrl);
+      page.off("dialog", accept);
       await page.getByRole("button", { name: "资料", exact: true }).click();
       await page.locator(".file-row").first().waitFor();
     },
