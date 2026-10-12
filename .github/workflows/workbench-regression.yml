@@ -79,7 +79,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/codex/local-notion-only' &&
-      github.event.before == '0c741cbf100e71400edac19b9419de5a07ca97ec' &&
+      github.event.before == 'd14fb6994d4f4c9e8118ccbe38f10ceb3d2c45da' &&
       github.event.head_commit.message == 'Stage and publish approved v0.5.12 without replacing production assets'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

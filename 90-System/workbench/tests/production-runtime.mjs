@@ -195,7 +195,7 @@ function releaseVerifier(
     "utf8",
   );
   const start = source.indexOf("async function verifyPublicRelease() {");
-  const end = source.indexOf("\n\nif (codeOnly)", start);
+  const end = source.indexOf("\n\nif (retainProductionAssets)", start);
   assert.ok(start >= 0 && end > start);
   const factory = new Function(
     "fs",
