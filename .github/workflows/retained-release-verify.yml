@@ -1,0 +1,67 @@
+name: Verify approved v0.5.12 retained release
+on:
+  push:
+    branches: [codex/local-notion-only]
+    paths: [.github/workflows/retained-release-verify.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.before == '5160ed7d9fd22d496c1b64164247ddafa09916df'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5160ed7d9fd22d496c1b64164247ddafa09916df
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read exact release and preserved state without redeploying
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          UNNC_ORIGINAL_BASELINE: >-
+            {"accountId":"b47e61f0f5f8d4c78c85f941a07ffa50","workerName":"unncstudy-workbench","databaseId":"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6","activeVersionId":"41ced885-a7c4-420a-a456-cc43841b9644","latestVersionId":"41ced885-a7c4-420a-a456-cc43841b9644","bindings":[{"name":"ACCOUNTS_ENABLED","type":"plain_text","text":"true","fingerprint":"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"},{"name":"ASSETS","type":"assets","fingerprint":"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"},{"name":"DB","type":"d1","database_id":"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6","fingerprint":"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"},{"name":"GRADER_API_KEY","type":"secret_text"},{"name":"GRADER_MODEL","type":"secret_text"},{"name":"IMPORT_ROUTINE_TOKEN","type":"secret_text"},{"name":"LOGIN_PASSWORD_HASH","type":"secret_text"},{"name":"PREVIEW_PASSWORD_HASH","type":"secret_text"},{"name":"REGISTRATION_PASSWORD_HASH","type":"secret_text"},{"name":"ROUTINE_FIRE","type":"durable_object_namespace","namespace_id":"158a4130699d4796a8928e6d8f0a19a6","class_name":"RoutineFire","fingerprint":"f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"},{"name":"SESSION_SECRET","type":"secret_text"}],"settingsBindings":[{"name":"ACCOUNTS_ENABLED","type":"plain_text","text":"true","fingerprint":"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"},{"name":"ASSETS","type":"assets","fingerprint":"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"},{"name":"DB","type":"d1","database_id":"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6","fingerprint":"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"},{"name":"GRADER_API_KEY","type":"secret_text"},{"name":"GRADER_MODEL","type":"secret_text"},{"name":"IMPORT_ROUTINE_TOKEN","type":"secret_text"},{"name":"LOGIN_PASSWORD_HASH","type":"secret_text"},{"name":"PREVIEW_PASSWORD_HASH","type":"secret_text"},{"name":"REGISTRATION_PASSWORD_HASH","type":"secret_text"},{"name":"ROUTINE_FIRE","type":"durable_object_namespace","namespace_id":"158a4130699d4796a8928e6d8f0a19a6","class_name":"RoutineFire","fingerprint":"f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"},{"name":"SESSION_SECRET","type":"secret_text"}],"snapshotSha256":"d4c83a755ca0384fb1dc2079d1530bab65e04804fa4b774aa586a537beae3552","fileAssetsCount":63,"previewAssetsCount":26,"publicVersion":"v0.5.11","publicCommit":"98d3f5f926e73a2466c0039d13b848994fd97583","assetsRoutingMetadataAvailable":false}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {readProductionReleaseState,assertSameRetainedState} from './scripts/production-release-state.mjs';
+          const expectedCommit='5160ed7d9fd22d496c1b64164247ddafa09916df';
+          const expectedVersion='v0.5.12';
+          const expectedWorker='3cd8e7fa-cd28-47c9-b849-be53763472f8';
+          const baseline=JSON.parse(process.env.UNNC_ORIGINAL_BASELINE);
+          const source=fs.readFileSync('scripts/publish-cloud.mjs','utf8');
+          const start=source.indexOf('async function verifyPublicRelease() {');
+          const end=source.indexOf('\n\nif (retainProductionAssets)',start);
+          if(start<0 || end<=start)throw new Error('Exact tested verifier boundary is unavailable');
+          const verify=new Function('fs','readCurrentVersion','readBuildCommit','fetch','setTimeout','console',source.slice(start,end)+';return verifyPublicRelease;')(fs,()=>expectedVersion,()=>expectedCommit,fetch,setTimeout,console);
+          await verify();
+          const current=await readProductionReleaseState();
+          assertSameRetainedState(baseline,current,{candidateCommit:expectedCommit,candidateVersion:expectedVersion});
+          if(current.activeVersionId!==expectedWorker)throw new Error('Active Worker is not the approved retained candidate');
+          const snapshot=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query',{
+            method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+            headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'},
+            body:JSON.stringify({sql:"SELECT payload FROM workbench_snapshot WHERE id='personal'",params:[]}),
+          });
+          if(!snapshot.ok)throw new Error('Private routing metadata SELECT failed');
+          const response=await snapshot.json();
+          if(!response.success || !response.result?.[0]?.success)throw new Error('Private routing metadata API failed');
+          const data=JSON.parse(response.result[0].results[0].payload);
+          const urls=[...new Set([...Object.values(data.fileAssets),...Object.values(data.previewAssets)].map(a=>a.url))];
+          let denied=0;
+          for(let index=0;index<urls.length;index+=8){
+            await Promise.all(urls.slice(index,index+8).map(async path=>{
+              const url=new URL(path,'https://unncstudy.online');
+              if(url.origin!=='https://unncstudy.online' || !url.pathname.startsWith('/__private/') || url.search || url.hash)throw new Error('Invalid private routing metadata');
+              const head=await fetch(url,{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(30000),headers:{'Cache-Control':'no-cache'}});
+              if(head.ok || head.status>=500 || head.headers.get('X-Workbench-Version')!==expectedVersion || head.headers.get('X-Workbench-Commit')!==expectedCommit)throw new Error('Private asset route did not enforce the exact approved Worker');
+              denied++;
+            }));
+          }
+          console.log('FINAL_RELEASE_VERIFIED='+JSON.stringify({version:current.publicVersion,commit:current.publicCommit,workerVersion:current.activeVersionId,snapshotSha256:current.snapshotSha256,fileAssets:current.fileAssetsCount,previewAssets:current.previewAssetsCount,anonymousPrivateHeadChecks:denied,bindingsPreserved:true}));
+          NODE
