@@ -1,0 +1,112 @@
+{
+  "commit": "9d56f40a12d3e916ac8e10b51323db372700ce24",
+  "runtimeSourceCommit": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "runtimeSourceDiff": "",
+  "command": "node --test --test-concurrency=1 --test-name-pattern='interrupted second phase|phase2 name collision' tests/stage5-release-joint.mjs",
+  "actualNodeTestChildExitCode": 0,
+  "exitCode": 0,
+  "tests": 2,
+  "pass": 2,
+  "fail": 0,
+  "skip": 0,
+  "cancelled": 0,
+  "durationMs": 24093.846927,
+  "headBefore": "9d56f40a12d3e916ac8e10b51323db372700ce24",
+  "headAfter": "9d56f40a12d3e916ac8e10b51323db372700ce24",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "dirtyAfter": "",
+  "sourceSha256Before": "6c41e4ece59db9b350803b0a43c39e541f19f192dcaba090a63198da773eca5c",
+  "sourceSha256After": "6c41e4ece59db9b350803b0a43c39e541f19f192dcaba090a63198da773eca5c",
+  "changedSources": [],
+  "dependencyHashesStable": true,
+  "deps": {
+    "miniflare": {
+      "version": "4.20260515.0",
+      "packageSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "workerd": {
+      "version": "1.20260515.1",
+      "packageSha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "packageSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "esbuild": {
+      "version": "0.28.0",
+      "packageSha256": "4316bc9a54bbf659d5760f299910d1824045178557e0aea6a1e3c64148fe8a50"
+    },
+    "zod": {
+      "version": "3.25.76",
+      "packageSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "pdfjs-dist": {
+      "version": "6.4.299",
+      "packageSha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+    },
+    "playwright": {
+      "version": "1.64.0",
+      "packageSha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"
+    },
+    "typescript": {
+      "version": "5.9.3",
+      "packageSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+    },
+    "prettier": {
+      "version": "3.9.10",
+      "packageSha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+    },
+    "eslint": {
+      "version": "9.39.4",
+      "packageSha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+    },
+    "react": {
+      "version": "19.2.6",
+      "packageSha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+    },
+    "vite": {
+      "version": "8.0.13",
+      "packageSha256": "5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"
+    },
+    "vinext": {
+      "version": "1.0.0-beta.5",
+      "packageSha256": "299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"
+    }
+  },
+  "installedLockSha256": "d719890bc13c3539806a3f843c1206be767a2d510bdd8aff99c9080aae22460b",
+  "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "fixture": {
+    "runtime": "actual disposable local D1 via Miniflare/workerd",
+    "restore": "independent actual local D1 full schema/rows/FK rehearsal",
+    "mode": "isolated-development",
+    "deploymentRevision": "stage5-synthetic",
+    "syntheticAccountIds": [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222"
+    ],
+    "origin": "http://127.0.0.1",
+    "compatibilityDate": "2026-05-15",
+    "d1Persist": false,
+    "cf": false,
+    "outboundService": "forbidden",
+    "model": "synthetic transport only",
+    "realPaidModelCalls": false,
+    "productionAssembly": "default unbound/unactivated; explicit isolated server binding only"
+  },
+  "originalPassingFiveReexecuted": false,
+  "log": {
+    "path": "/tmp/stage5-repaired-release-joint.log",
+    "sha256": "e3943d10c986d3668aa35acda35509259d9695cfd43d1b3bfaec1613c985f754"
+  },
+  "beforeSnapshot": {
+    "path": "/tmp/stage5-repaired-release-joint-before.json",
+    "sha256": "e76fd1d516392bdb9d0a59227c8c8df4c2ff540d86374423bd52524bbaff5d17"
+  },
+  "afterSnapshot": {
+    "path": "/tmp/stage5-repaired-release-joint-after.json",
+    "sha256": "c9cc97e71b0b6fcf218e750e0176b2c6490dbf2fcf92c19a5a2c5ef62ed56bbf"
+  }
+}

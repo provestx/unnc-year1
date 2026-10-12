@@ -1,0 +1,10 @@
+✔ D1: interrupted second phase keeps closed fence and native/private data, same manifest retry finishes and safely reopens without restoring enrollment (12398.673051ms)
+✔ D1: phase2 name collision fails atomically with no reenrollment, exact synthetic conflict removal permits the same closed manifest retry (11258.330421ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 24093.846927

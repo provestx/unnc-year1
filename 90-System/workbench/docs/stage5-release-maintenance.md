@@ -38,3 +38,5 @@
 集成人员唯一维护未注册 SQL0011：release_maintenance、release_maintenance_operations、release_backup_evidence，以及不可变证据、退休 binding 和回退阶段保护。A 不修改已有入口或 migration；B 只消费 closed checks、准确离线能力和不透明预检端口。回退不自动开门；重新准入还需要独立审阅且全部 owner/name/schema 检查通过。
 
 定向测试文件 `tests/stage5-release-maintenance.mjs` 使用实际 SQLite 与本地 Miniflare D1，包括 CAS/重放/ABA、能力克隆与换代、全部 prepared mutation 方法、混合事务、旧请求跨 close/open、回执损坏、未知响应回读、忽略写整批回滚、owner/alias 同批漂移、实际完整备份与独立恢复、不足/伪造备份拒绝，以及只读预检零 mutation。测试证据须绑定源码 hash、HEAD/dirty、lock/config 与安装版本；dirty 调试成功不能冒充正式发布 SHA 的验收。
+
+固定 clean `d8afec5f2d18b82110b5493171b3b5184192889f` 执行 `node --test tests/stage5-release-maintenance.mjs`：原始完整日志为14 pass/0 fail/0 skip/0 cancel，28.395秒，源码、实际包/二进制与锁指纹前后不变。记录器只保存“测试后写 after 证据”的组合命令 exit0，没有独立捕获 Node 子进程状态；证据明确保留该缺口，不冒称独立 child exit0，也不为补字段重复14项。日志 SHA256=`0ef570c27a5d7a1d6c72b0d36133dffc110c4da48b23942572fdcc28bad10e65`，详见[集成报告](stage5-release-preparation-validation.md)和[机器证据](evidence/stage5-release-preparation.json)。

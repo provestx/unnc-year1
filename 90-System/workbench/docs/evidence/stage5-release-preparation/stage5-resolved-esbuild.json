@@ -1,0 +1,39 @@
+{
+  "head": "9d56f40a12d3e916ac8e10b51323db372700ce24",
+  "entries": [
+    {
+      "scope": "root manifest",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/esbuild/package.json",
+      "packageVersion": "0.28.0",
+      "packageSha256": "4316bc9a54bbf659d5760f299910d1824045178557e0aea6a1e3c64148fe8a50",
+      "modulePath": "/workspace/unnc-year1/90-System/workbench/node_modules/esbuild/lib/main.js",
+      "moduleVersion": "0.28.0",
+      "moduleSha256": "41abefec8704d24e069532fb38a418905d16f8fee4da88e54ecd65adc71f5507",
+      "platformBinary": {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@esbuild/linux-x64/bin/esbuild",
+        "version": "0.28.0",
+        "sha256": "aafacdf135322bf47c882a4ea4db33d0375583f5b9c3fd2d4e12258e470568be"
+      }
+    },
+    {
+      "scope": "fixture wrangler scoped",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+      "packageVersion": "0.27.3",
+      "packageSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+      "modulePath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+      "moduleVersion": "0.27.3",
+      "moduleSha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c",
+      "platformBinary": {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+        "version": "0.27.3",
+        "sha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+      }
+    }
+  ],
+  "rootBinary": {
+    "path": "node_modules/esbuild/bin/esbuild",
+    "version": "0.28.0",
+    "sha256": "aafacdf135322bf47c882a4ea4db33d0375583f5b9c3fd2d4e12258e470568be"
+  },
+  "note": "Fixtures load esbuild from wrangler scope; root package metadata is a separate installed dependency. No package install or mutation."
+}

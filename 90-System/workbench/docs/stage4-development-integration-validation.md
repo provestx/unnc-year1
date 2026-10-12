@@ -2,6 +2,8 @@
 
 # 1.0 开发候选：旧管理员、材料撤回与恢复联合验收
 
+本页保留Stage4历史结果。后续离线维护、备份预检、两阶段回退及生命周期低层可靠性结果以[Stage5报告](stage5-release-preparation-validation.md)为准；不能把本页旧通过数代称维护装配改变后的完整验收。
+
 运行代码 `38a7868433585e0ac32c339c31211b17fa1172ae`；完整联合测试固定在 `2abce3b6202369b11d6ee12d2d0148e4f796aabb`。后续 `48a3e074f6e6996a73d4771016e19b24b1cc9be8` 只追加一个竞争测试，原13项逐字保留、运行代码一致。开发分支 `codex/stage2-contracts`、draft [PR #9](https://github.com/provestx/unnc-year1/pull/9)，北京时间2026-10-13完成。没有合并 main 或发布。源码、配置、实际依赖及原始/归档日志 hash 见[机器证据](evidence/stage4-development-integration.json)。
 
 本批从 `122a2993bc84e5f201026706e7091245b55478fc` 继续，只连接本批边界，不重跑前轮全部模块或全库审计。[前轮报告](stage3-development-integration-validation.md)保留为历史证据，旧未完成列表以本报告为准。
@@ -58,7 +60,7 @@ STAGE2_PREVIEW_MODE=disabled node scripts/stage2-preview.mjs --lifecycle
 
 loopback 动态端口由进程打印；合成 Provest 登录表单可进入owner管理，合成UUID界面可演示本人材料、回收站与私人学习。第二条关闭学习批改、保留上传分类夹具和保存；所有模式没有真实模型或凭据。当前启动机器可访问，浏览器reload读同一一次性DB，重启新建。没有依赖Mac或切换环境绕过中断。
 
-[兼容修订6](stage2-contract-revision6.md)明确principal、DTO、资格版本和端口。[生产身份审阅方案](stage4-production-identity-plan.md)固定正向CAS、参数、准确身份前提及两阶段回退：先持久撤销enrollment，再恢复名字/解绑，retiredrevision和全部审计历史保留。生产fence/adapter/rollback executor未实现；不把文档或开发mode当生产准入。
+[兼容修订6](stage2-contract-revision6.md)明确principal、DTO、资格版本和端口。[生产身份审阅方案](stage4-production-identity-plan.md)固定正向CAS、参数、准确身份前提及两阶段回退：先持久撤销enrollment，再恢复名字/解绑，retiredrevision和全部审计历史保留。Stage5另完成隔离开发fence/备份预检/rollback executor；生产准入及adapter仍未实现，不把文档或开发mode当生产准入。
 
 仍未完成：真实身份与生产schema核实、维护fence和跨资源备份/回退/部署验收；真实扁平笔记分离及可靠题proof（22页0annotations不能证明）；完整生产注销政策；私人不可变答案证据容量/保留和经批准物理清理；核验当前人民币价格/上下文/真实出站与结算执行器。旧管理员桥接及材料回收站的**合成开发闭环已完成**，生产尚未启用。真实账号/权限/数据未变，SQL0009/0010未注册、未迁移生产，未增收费资源，网站没有Notion模块。
 

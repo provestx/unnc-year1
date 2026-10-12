@@ -16,4 +16,4 @@
 node --test --test-concurrency=2 --test-name-pattern='stage5 lifecycle hardening' tests/stage3-material-lifecycle.mjs
 ```
 
-此处尚未记录固定 SHA 执行结果；实际来源、依赖、配置与日志由集成负责人统一固化。未执行生产迁移、账号/权限写入、部署、真实模型调用或永久删除。
+固定 clean 源码 `d8afec5f2d18b82110b5493171b3b5184192889f` 实际执行上述命令：仅新增2项，2 pass/0 fail/0 skip/0 cancel，实际 exit0，5.281秒。前后源码/锁/安装依赖一致；原13项未重跑。原始日志 SHA256=`0a1eb0aaed1a2e6d739bbac442e10654d73671d92a61a41d669f00df76d680c9`，来源及完整归档见[集成报告](stage5-release-preparation-validation.md)和[机器证据](evidence/stage5-release-preparation.json)。未执行生产迁移、账号/权限写入、部署、真实模型调用或永久删除。

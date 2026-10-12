@@ -1,0 +1,99 @@
+{
+  "commit": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "command": "node --test --test-concurrency=1 tests/stage5-release-joint.mjs",
+  "exitCode": 1,
+  "tests": 7,
+  "pass": 5,
+  "fail": 2,
+  "skip": 0,
+  "cancelled": 0,
+  "durationMs": 85952.229979,
+  "headBefore": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "headAfter": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "dirtyAfter": "",
+  "sourceSha256Before": "cacfabcd8eaad8cf4dd80c8ddaacaa6b85a762b1426d83d4238ea6db3858f185",
+  "sourceSha256After": "cacfabcd8eaad8cf4dd80c8ddaacaa6b85a762b1426d83d4238ea6db3858f185",
+  "changedSources": [],
+  "dependenciesStable": true,
+  "dependencies": {
+    "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "node_modules/.package-lock.json": "d719890bc13c3539806a3f843c1206be767a2d510bdd8aff99c9080aae22460b"
+  },
+  "actual": {
+    "miniflare": {
+      "version": "4.20260515.0",
+      "sha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "zod": {
+      "version": "3.25.76",
+      "sha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "pdfjs-dist": {
+      "version": "6.4.299",
+      "sha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+    },
+    "esbuild": {
+      "version": "0.27.3",
+      "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+    }
+  },
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "fixture": {
+    "runtime": "actual local D1 via Miniflare/workerd",
+    "backupRestore": "independent actual local D1 schema/all-row/FK rehearsal",
+    "origin": "http://127.0.0.1",
+    "compatibilityDate": "2026-05-15",
+    "d1Persist": false,
+    "cf": false,
+    "workerOutboundService": "forbidden",
+    "maintenance": {
+      "mode": "isolated-development",
+      "syntheticAccountIds": [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "deploymentRevision": "stage5-synthetic"
+    },
+    "identity": "synthetic real password/native UUID + non-UUID legacy owner",
+    "model": "explicit synthetic transport only",
+    "realModelCalls": false,
+    "credentialsOrBackupBytesLogged": false
+  },
+  "productionAssembly": "Unbound/unactivated by default; explicit isolated server binding only. No deployment, production DDL or paid/outbound call.",
+  "failures": [
+    {
+      "test": 6,
+      "line": 424,
+      "expected": "UNAVAILABLE 503 from premature reopen",
+      "actual": "FORBIDDEN from assertIdentityScope",
+      "notes": "Strict preceding phase2 unsent failure, closed fence/no mutation and direct owner FORBIDDEN all passed; retry section not reached."
+    },
+    {
+      "test": 7,
+      "line": 467,
+      "expected": "FORBIDDEN 403 from owner revalidate during intentional username collision",
+      "actual": "UNAVAILABLE from identity.authenticate",
+      "notes": "Strict preceding phase2 restore UNAVAILABLE and no commit passed; subsequent collision removal/retry not reached."
+    }
+  ],
+  "log": {
+    "path": "/tmp/stage5-final-release-joint.log",
+    "sha256": "5fe9a501d0abe11189f679064aa307b4064297c9ffe62871f524baa458f76165"
+  },
+  "beforeSnapshot": {
+    "path": "/tmp/stage5-final-release-joint-before.json",
+    "sha256": "11839d846531c65ef81ff09fa0d8615ad0a1cfc7ca1a732112cb175a3ebc0459"
+  },
+  "afterSnapshot": {
+    "path": "/tmp/stage5-final-release-joint-after.json",
+    "sha256": "d576010fdcb893e3f0c55662af6af43eaffee3cafe638274943059bf4f4888cc"
+  }
+}

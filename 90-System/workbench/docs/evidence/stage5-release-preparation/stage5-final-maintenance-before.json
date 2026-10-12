@@ -1,0 +1,95 @@
+{
+  "timestamp": "2026-10-12T21:39:52.681Z",
+  "command": "node --test tests/stage5-release-maintenance.mjs",
+  "cwd": "/workspace/unnc-year1/90-System/workbench",
+  "expectedHead": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "head": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "status": "",
+  "node": {
+    "version": "v24.19.0",
+    "platform": "linux",
+    "arch": "x64",
+    "executable": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "sha256": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"
+  },
+  "npm": "11.9.0",
+  "sources": {
+    "cloud/access/release-maintenance.ts": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea",
+    "lib/access/release-maintenance.ts": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+    "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+    "tests/stage5-release-maintenance.mjs": "aca782c751ea6539b008d87616b3108cc5b587a1486eb0860128918d59b725fc",
+    "tests/fixtures/stage2-runtime-fixture.mjs": "edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e",
+    "tests/fixtures/stage2-api.mjs": "40e9ffe10b6daa1d5725aa0258341156f3d2af80aa78634f474887b10ef2ce85",
+    "tests/fixtures/stage2-dataset.mjs": "99dec6d31e4792c2baed580bd679966a65b73bf46f991aa342290df629fc003e",
+    "scripts/stage2-schema-plan.mjs": "b579d95ec7899d98625bb4c09fc5e53b598c0b8ffc8e56bb91d43714674ddddc",
+    "scripts/stage3-schema-plan.mjs": "014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925",
+    "docs/stage5-release-maintenance.md": "ed68c7069a4c0c5767cf422d7716c98ed2918c67e9c07828cf55b2b19db4974e",
+    "cloud/schema.sql": "27e4c75c25e035ac1c76bc26b43102a11b4f31b16d00e2e2a745c26d9c75acad",
+    "cloud/migrations/0001-task-sync-and-practice-archives.sql": "89e04694ef674363e3df0549660af64e2da071968a33730c0a80b8a9ab8e619a",
+    "cloud/migrations/0002-isolated-account-preview.sql": "28e347362b087d5f14fc4f742942b94ebb0c23a735fbe04b6e3583007f807487",
+    "cloud/migrations/0003-owner-task-content.sql": "71e42449e4e1d793f31b313bbf0e644fc4f686281b1370e9732205da87fc9cff",
+    "cloud/migrations/0004-student-email.sql": "930e73bb8f57990e7500e03da66b1fe1421ac4ff88ae50301a429e816d99fde0",
+    "cloud/migrations/0005-password-reset.sql": "843daf2edae4548b49b590249054d3e0e52e9c44b90a06ad0f6e644484fcbd24",
+    "cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e",
+    "cloud/migrations/stage2-drafts/0007-stage2-materials.sql": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5",
+    "cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c",
+    "cloud/migrations/stage3-drafts/0009-private-learning.sql": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf",
+    "cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5",
+    "cloud/migrations/stage3-drafts/0011-release-maintenance.sql": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+    "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+    "eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1",
+    "vite.config.ts": "43f6ba24813e8ddb4186f8c100f26731be22a7e32238639e15f882515581369d",
+    "next.config.ts": "84397354aea3588c3ef7c9011253f3244e4418ee5ab1ff20096b0d20aaef12ab",
+    "postcss.config.mjs": "dfac7ac2d86d326a0e5adb024e7943c181393ed17a5fcb8f0315b24c7da6ddde"
+  },
+  "dependencies": {
+    "typescript": {
+      "version": "5.9.3",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+      "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+    },
+    "miniflare": {
+      "version": "4.20260515.0",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+      "sha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+      "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "zod": {
+      "version": "3.25.76",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+      "sha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "prettier": {
+      "version": "3.9.10",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+      "sha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+    },
+    "workerd": {
+      "version": "1.20260515.1",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+      "sha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b"
+    },
+    "esbuild": {
+      "version": "0.27.3",
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+      "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+    }
+  },
+  "binaries": {
+    "@esbuild/linux-x64/bin/esbuild": {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@esbuild/linux-x64/bin/esbuild",
+      "sha256": "aafacdf135322bf47c882a4ea4db33d0375583f5b9c3fd2d4e12258e470568be"
+    },
+    "@cloudflare/workerd-linux-64/bin/workerd": {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+      "sha256": "5c42f603f6d1df7dff423ef180e5aad854f0a18f7cd35e87e527c4c4cc1e76ce"
+    }
+  },
+  "tempDirs": []
+}

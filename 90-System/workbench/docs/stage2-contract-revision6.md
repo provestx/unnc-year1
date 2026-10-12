@@ -2,6 +2,8 @@
 
 # 1.0 开发候选 · 契约兼容修订 6
 
+后续[Stage5离线契约与验收](stage5-release-preparation-validation.md)增加服务器内部维护/备份/回退端口，不新增公共HTTP管理端点或修改本修订wire DTO。运行 `d8afec5`、定向测试修正 `9d56f40` 的职责与唯一SQL0011所有权以该报告为准；下列Stage4来源保留为历史依据。
+
 运行代码 `38a7868433585e0ac32c339c31211b17fa1172ae`、固定联合测试 `2abce3b6202369b11d6ee12d2d0148e4f796aabb`；`CONTRACT_VERSION=unnc-stage2-v1` 保持，`CONTRACT_REVISION=6`，产品 1.0 尚未发布。本修订承接[修订 5](stage2-contract-revision5.md)，实际闭环和证据见[本批报告](stage4-development-integration-validation.md)。
 
 ## 身份与管理接缝

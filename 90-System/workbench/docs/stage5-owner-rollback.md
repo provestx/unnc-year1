@@ -36,4 +36,6 @@ B 不改 0010 或公共 migration。0011 须包含：
 
 ## 定向验证
 
-待实现测试完成后记录本模块实际命令及源码状态；不复用旧组通过数冒称组合验收。
+运行源码固定 `d8afec5f2d18b82110b5493171b3b5184192889f`。该 clean 提交首次7个场景为6 pass/1 fail，实际 exit1；失败为 `fullDigest` 夹具尝试读取 D1 内部 `_cf_` 表，发生在执行器验证前。测试修正 `9d56f40a12d3e916ac8e10b51323db372700ce24` 过滤内部表，同时独立断言所有应用表与实际完整备份表集合相等，没有删除业务行摘要或状态/权限断言。
+
+仅复验失败场景：`node --test --test-name-pattern='D1: genuine backup proof' tests/stage5-owner-rollback.mjs`，clean `9d56f40` 得到1 pass/0 fail/0 skip，实际 Node 子进程 exit0；前后源码/依赖/锁指纹不变。原6项不重跑，不声称修正提交完整7项重新通过。联合 HTTP 中断/冲突复验及前提、原始失败、日志 SHA 见[集成报告](stage5-release-preparation-validation.md)和[机器证据](evidence/stage5-release-preparation.json)。
