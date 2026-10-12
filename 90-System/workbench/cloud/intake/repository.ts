@@ -140,7 +140,7 @@ export class IntakeRepository implements MaterialReadRepository {
         ],
       },
       {
-        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND formal_ref IS NULL",
+        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND formal_ref IS NULL AND intake_id IS NULL AND state='pending'",
         bindings: [s.intakeId, record.original.originalId, record.ownerId],
       },
       checkpoint(
@@ -610,6 +610,27 @@ export class IntakeRepository implements MaterialReadRepository {
       )
       .bind(id)
       .run();
+  }
+  // Fence a late create transaction before deleting speculative upload bytes.
+  // The matching create can only promote a pending, unlinked artifact. If it
+  // committed first this claim changes zero rows; if cleanup wins, create's
+  // temporary-artifact assertion rolls its entire batch back.
+  async claimUncreatedUpload(record: IntakeRecord): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL AND NOT EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=?) AND NOT EXISTS(SELECT 1 FROM material_originals WHERE original_id=?) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts WHERE original_id=?)",
+      )
+      .bind(
+        record.original.originalId,
+        record.ownerId,
+        record.original.privateStorageKey,
+        record.status.intakeId,
+        record.original.originalId,
+        record.original.originalId,
+      )
+      .run();
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.meta.changes === 1;
   }
   async markArtifactReclaimed(id: string): Promise<void> {
     await this.db

@@ -1,6 +1,8 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# 可转发的两路开工交接
+# 1.0 开发候选 · 可转发的两路开工交接
+
+当前契约为 [修订 4](stage2-contract-revision4.md)，包含可信管理员目标精确查询及独立审查恢复修复；产品 1.0/包 1.0.0，线上 v0.5.13 不变。
 
 共同要求：从父对话给出的 `codex/stage2-contracts` 精确 SHA 建独立开发分支，先完整读根 `AGENTS.md`、`90-System/notes/gemini-self-review-checklist.md`、`docs/stage2-contracts.md`、`lib/stage2-contracts.ts`，确认基线、真实代码根目录 `90-System/workbench/`、自有分支、可写清单和验证计划。当前用户明确授权直接开发两路；冲突以本轮授权为准，不重问已授权事项。
 

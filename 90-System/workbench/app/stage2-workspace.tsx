@@ -4,6 +4,7 @@ import { z } from "zod";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
+import { AdminTargetView } from "./admin/target-view";
 import {
   uuid,
   type CourseIdentity,
@@ -11,6 +12,7 @@ import {
   type ConfirmationReceipt,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
+import { validatedIntakeStatus } from "../lib/intake/client";
 import "./stage2-workspace.css";
 
 const course = z
@@ -43,6 +45,10 @@ export function Stage2Workspace({
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
+  const [privateSource, setPrivateSource] = useState<{
+    originalId: string;
+    serverHash: string;
+  } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let alive = true;
@@ -73,6 +79,31 @@ export function Stage2Workspace({
   }, [principal]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
+    if (principal.kind === "account")
+      void fetch("/api/local/v2/intake/status?intakeId=" + saved.intakeId, {
+        credentials: "same-origin",
+        cache: "no-store",
+      })
+        .then(async (response) => {
+          if (!response.ok) throw Error();
+          const status = validatedIntakeStatus(
+            await response.json(),
+            saved.intakeId,
+            principal.accountId,
+          );
+          if (
+            status.state !== "committed" ||
+            status.receipt?.receiptId !== saved.uploadReceiptId
+          )
+            throw Error();
+          setPrivateSource({
+            originalId: status.receipt.originalId,
+            serverHash: status.receipt.serverSha256,
+          });
+        })
+        .catch(() =>
+          setError("入库已确认，本人原件引用读取未完成，请稍后核对。"),
+        );
     onChanged();
     void fetch("/api/local/data", {
       credentials: "same-origin",
@@ -94,6 +125,7 @@ export function Stage2Workspace({
   };
   return (
     <section className="stage2-workspace">
+      <AdminTargetView principal={principal} csrfToken={csrfToken} />
       {mode === "synthetic" ? (
         <p className="stage2-preview-notice">
           隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
@@ -119,6 +151,25 @@ export function Stage2Workspace({
             csrfToken={csrfToken}
             contributor={receipt.contributor}
           />
+          {privateSource && (
+            <p>
+              <a
+                href={
+                  "/api/local/v2/materials/original?originalId=" +
+                  privateSource.originalId
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                本人原件（可能含笔记，仅本人）
+              </a>
+              <br />
+              <small>
+                原件标识：{privateSource.originalId} · 服务端 SHA256：
+                {privateSource.serverHash}
+              </small>
+            </p>
+          )}
           <p>
             已保存 {receipt.taskIds.length}{" "}
             项本人待办。净副本和初始题仍需可靠来源验证。

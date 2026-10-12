@@ -875,7 +875,8 @@ test("a late status poll cannot overwrite a newer cancellation revision", async 
   assert.equal(result.revision, "intake-3");
   assert.equal(controller.current.state, "cancelled");
   assert.equal(controller.current.revision, "intake-3");
-  assert.deepEqual(controller.editedDraft, edit);
+  assert.deepEqual(controller.retainedEdits, edit);
+  assert.equal(controller.editedDraft, null);
 });
 
 test("late course and client inputs can confirm an existing private draft", async () => {
@@ -906,6 +907,91 @@ test("late course and client inputs can confirm an existing private draft", asyn
     controller.editedDraft.classification.title,
     draft().classification.title,
   );
+});
+
+test("P2 cancel/resume/new draft rebuilds task IDs, evidence baseline, selections and revision while retaining old edits separately", async () => {
+  const sent = [];
+  const controller = session(async (_url, init) => {
+    const input = JSON.parse(init.body);
+    sent.push(input);
+    return json(await receipt(input));
+  });
+  const old = structuredClone(controller.editedDraft);
+  old.tasks[0].title = "Retain the prior user edit";
+  controller.setEditedDraft(old);
+  controller.applyStatus(
+    status({
+      state: "cancelled",
+      revision: "cancel-2",
+      attempt: 2,
+      draft: null,
+    }),
+  );
+  assert.equal(controller.editedDraft, null);
+  assert.deepEqual(controller.retainedEdits, old);
+  controller.applyStatus(
+    status({
+      state: "validating",
+      revision: "resume-3",
+      attempt: 3,
+      draft: null,
+      receipt: null,
+    }),
+  );
+  const next = draft();
+  next.tasks[0].draftTaskId = ID.otherOperation;
+  next.tasks[0].evidence = [{ page: 1, excerpt: "SYNTHETIC_SOURCE_ONLY" }];
+  controller.applyStatus(
+    status({
+      revision: "parsed-4",
+      attempt: 4,
+      draft: { revision: "new-draft-4", value: next },
+    }),
+  );
+  assert.deepEqual(controller.editedDraft, next);
+  assert.equal(controller.isSelected(ID.task), false);
+  assert.equal(controller.isSelected(ID.otherOperation), true);
+  const edited = structuredClone(next);
+  edited.tasks[0].title = "Freshly reviewed task";
+  controller.setEditedDraft(edited);
+  await controller.confirm();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].draftRevision, "new-draft-4");
+  assert.equal(sent[0].expectedRevision, "parsed-4");
+  assert.equal(sent[0].tasks[0].draftTaskId, ID.otherOperation);
+  assert.deepEqual(controller.retainedEdits, old);
+});
+
+test("P2 conflict refresh with new task identities cannot carry the previous task selection into confirmation", async () => {
+  let calls = 0;
+  const sent = [];
+  const controller = session(async (_url, init) => {
+    const input = JSON.parse(init.body);
+    sent.push(input);
+    return ++calls === 1
+      ? contractError("REVISION_CONFLICT")
+      : json(await receipt(input));
+  });
+  const old = structuredClone(controller.editedDraft);
+  old.tasks[0].title = "Old edited task";
+  controller.setEditedDraft(old);
+  await assert.rejects(controller.confirm(), rejectsCode("REVISION_CONFLICT"));
+  const next = draft();
+  next.tasks[0].draftTaskId = ID.otherOperation;
+  controller.applyStatus(
+    status({
+      revision: "new-intake",
+      attempt: 3,
+      draft: { revision: "new-source", value: next },
+    }),
+  );
+  controller.discardPendingConfirmation();
+  assert.deepEqual(controller.retainedEdits, old);
+  assert.deepEqual(controller.editedDraft, next);
+  assert.equal(controller.isSelected(ID.task), false);
+  await controller.confirm();
+  assert.equal(sent[1].tasks[0].draftTaskId, ID.otherOperation);
+  assert.equal(sent[1].draftRevision, "new-source");
 });
 
 test("an unfinished deselected deadline does not block zero-task confirmation", async () => {

@@ -9,6 +9,7 @@ import {
   runtimeFixture,
   ALICE,
   BOB,
+  OWNER,
 } from "../tests/fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../tests/fixtures/stage2-dataset.mjs";
 
@@ -16,6 +17,7 @@ export async function startStage2Preview({
   port = 0,
   runtime = "D1",
   mode = "synthetic",
+  ownerPreview = false,
 } = {}) {
   if (!["disabled", "synthetic"].includes(mode))
     throw new Error("Preview allows disabled/synthetic only");
@@ -31,7 +33,13 @@ export async function startStage2Preview({
     try {
       const url = new URL(req.url, fixture.origin);
       if (url.pathname === "/demo/as") {
-        const actor = url.searchParams.get("actor") === "bob" ? BOB : ALICE;
+        const selected = url.searchParams.get("actor");
+        const actor =
+          selected === "owner" && ownerPreview
+            ? OWNER
+            : selected === "bob"
+              ? BOB
+              : ALICE;
         res.writeHead(303, {
           Location: "/",
           "Set-Cookie": `workbench-local=${fixture.tokens.get(actor)}; HttpOnly; SameSite=Strict; Path=/`,
@@ -80,11 +88,13 @@ export async function startStage2Preview({
           });
         return;
       }
-      const token = String(req.headers.cookie ?? "").includes(
-        fixture.tokens.get(BOB),
-      )
-        ? fixture.tokens.get(BOB)
-        : fixture.tokens.get(ALICE);
+      const token =
+        ownerPreview &&
+        String(req.headers.cookie ?? "").includes(fixture.tokens.get(OWNER))
+          ? fixture.tokens.get(OWNER)
+          : String(req.headers.cookie ?? "").includes(fixture.tokens.get(BOB))
+            ? fixture.tokens.get(BOB)
+            : fixture.tokens.get(ALICE);
       const csrf = await fixture.api.tokenHash("csrf:" + token);
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -92,7 +102,7 @@ export async function startStage2Preview({
         "Set-Cookie": `workbench-local=${token}; HttpOnly; SameSite=Strict; Path=/`,
       });
       res.end(
-        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stage 2 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a><a href="/synthetic.pdf">下载合成样本 PDF</a></nav><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
+        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stage 2 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a>${ownerPreview ? '<a href="/demo/as?actor=owner">合成平台 owner</a>' : ""}<a href="/synthetic.pdf">下载合成样本 PDF</a></nav><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
       );
     } catch {
       failures.push("Preview request failed");
@@ -113,6 +123,7 @@ export async function startStage2Preview({
   try {
     fixture = await runtimeFixture(t, {
       runtime,
+      ownerPreview,
       origin,
       ...(mode === "disabled" ? { provider: disabled } : {}),
     });
@@ -160,6 +171,7 @@ if (
   const preview = await startStage2Preview({
     port: Number(process.env.STAGE2_PREVIEW_PORT ?? 0),
     mode: process.env.STAGE2_PREVIEW_MODE ?? "synthetic",
+    ownerPreview: process.env.STAGE2_PREVIEW_OWNER === "true",
   });
   console.log(
     `Isolated synthetic preview: ${preview.origin} (disposable D1, no paid model calls)`,

@@ -5,6 +5,7 @@ import {
   accessErrorResponse,
 } from "./access/identity";
 import { createGrantManager, AccessError } from "./access/grants";
+import { createAdminTargetLookup } from "./access/account-directory";
 import { createTaskConfirmationPort } from "./access/task-confirmation";
 import { createAdminAuditPort, handleAdminBodyRequest } from "./access/audit";
 import {
@@ -110,6 +111,10 @@ export function createStage2AccessAssembly(
     }
   }
   const adapters: Stage2Adapters = {
+    lookupAdminTarget: (principal, username) =>
+      remap(() =>
+        createAdminTargetLookup(env.DB, identity)(principal, username),
+      ),
     identity: {
       resolve: (request) => remap(() => identity.resolve(request)),
       authorize: (principal, route) =>

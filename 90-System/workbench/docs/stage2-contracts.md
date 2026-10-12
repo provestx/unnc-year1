@@ -1,6 +1,6 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-当前实现以 [修订 3](stage2-contract-revision3.md) 和共享 TypeScript 契约为准。下文初版 schema 表为历史设计计划；实际隔离 SQL 使用 DTO JSON 权威列、A 原生任务链接及 model_calls，未注册生产迁移。
+1.0 开发候选的当前实现以 [修订 4](stage2-contract-revision4.md) 和共享 TypeScript 契约为准。实际隔离 SQL 使用 DTO JSON 权威列、A 原生任务链接及 model_calls，未注册生产迁移。
 
 # 第 2 阶段共享契约 v1
 

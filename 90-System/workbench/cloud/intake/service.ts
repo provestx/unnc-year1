@@ -239,6 +239,25 @@ export class IntakeService implements IntakePort {
       /* A retrying dispatcher may query pendingJobs; never fake parsing success. */
     }
   }
+  private async recoveredUpload(
+    op: IntakeOperation,
+    owner: string,
+    serverHash: string,
+    byteLength: number,
+  ): Promise<IntakeStatus> {
+    const recovered = validatedStatus(op.receipt, owner);
+    const stored = await this.options.repository.load(recovered.intakeId);
+    if (
+      !stored ||
+      stored.ownerId !== owner ||
+      stored.original.serverSha256 !== serverHash ||
+      stored.byteLength !== byteLength
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    if (["staged", "validating"].includes(stored.status.state))
+      await this.dispatch(stored);
+    return recovered;
+  }
   async upload(
     principal: TrustedPrincipal,
     raw: { operationId: string; filename: string; bytes: Uint8Array },
@@ -263,7 +282,8 @@ export class IntakeService implements IntakePort {
       input.operationId,
       hash,
     );
-    if (old?.state === "complete") return validatedStatus(old.receipt, owner);
+    if (old?.state === "complete")
+      return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
     const inspected = inspectDocument(input.bytes, input.filename);
     const sourceUnit =
       inspected.mediaType === "application/pdf"
@@ -331,23 +351,40 @@ export class IntakeService implements IntakePort {
         this.op(owner, routes.upload, input.operationId, hash, status),
       );
     } catch {
-      await this.options.repository
-        .markArtifactCleanup(originalId)
-        .catch(() => undefined);
+      // A rejected response does not prove D1 rolled back. Read the operation
+      // first; unavailable/ambiguous state keeps bytes and durable intent.
+      let replay: IntakeOperation | null;
       try {
-        await this.options.storage.remove(record.original.privateStorageKey);
-        await this.options.repository.markArtifactReclaimed(originalId);
-      } catch {
-        /* durable pending intent survives for explicit maintenance */
+        replay = await this.replay(
+          owner,
+          routes.upload,
+          input.operationId,
+          hash,
+        );
+      } catch (error) {
+        if (
+          error instanceof IntakeError &&
+          error.code === "IDEMPOTENCY_CONFLICT"
+        )
+          throw error;
+        throw new IntakeError("UNAVAILABLE", 503, true);
       }
-      const replay = await this.replay(
-        owner,
-        routes.upload,
-        input.operationId,
-        hash,
-      );
-      if (replay?.state === "complete")
-        return validatedStatus(replay.receipt, owner);
+      try {
+        if (await this.options.repository.claimUncreatedUpload(record)) {
+          await this.options.storage.remove(record.original.privateStorageKey);
+          await this.options.repository.markArtifactReclaimed(originalId);
+        }
+      } catch {
+        /* Uncertain claim/read/delete keeps durable intent for maintenance. */
+      }
+      if (replay?.state === "complete") {
+        return this.recoveredUpload(
+          replay,
+          owner,
+          serverHash,
+          input.bytes.length,
+        );
+      }
       const currentUsage = await this.options.repository.usage(
         owner,
         this.timestamp().slice(0, 10),

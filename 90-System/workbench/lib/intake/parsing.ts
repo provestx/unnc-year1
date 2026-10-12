@@ -609,7 +609,9 @@ function unzipOffice(
       name.split("/").some((p) => p === "." || p === "..") ||
       names.has(name) ||
       folded.has(name.toLowerCase()) ||
-      flags & ~0x808 ||
+      // DEFLATE bits 1/2 describe compression level; they do not encrypt or
+      // authorize features. Stored entries still forbid those method-only bits.
+      flags & ~(method === 8 ? 0x80e : 0x808) ||
       ![0, 8].includes(method) ||
       view.getUint16(cursor + 34, true) ||
       [compressed, expanded, offset].includes(0xffffffff)

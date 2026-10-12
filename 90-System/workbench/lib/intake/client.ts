@@ -439,6 +439,8 @@ export class IntakeSession {
   private selected = new Set<string>();
   private conflicted = false;
   private confirming = false;
+  private retained: AiDraft | null = null;
+  private draftAttempt: number | null = null;
   constructor(
     public client: IntakeClient,
     private readonly options: {
@@ -457,6 +459,19 @@ export class IntakeSession {
   get hasConflict(): boolean {
     return this.conflicted;
   }
+  get retainedEdits(): AiDraft | null {
+    return this.retained ? copy(this.retained) : null;
+  }
+  private resetEditor(status: IntakeStatus) {
+    if (this.editedDraft) this.retained = copy(this.editedDraft);
+    this.editedDraft = copy(status.draft?.value ?? blankDraft());
+    this.evidenceBaseline = copy(this.editedDraft);
+    this.draftRevision = status.draft?.revision ?? status.revision;
+    this.draftAttempt = status.attempt;
+    this.selected = new Set(
+      this.editedDraft.tasks.map((task) => task.draftTaskId),
+    );
+  }
   isSelected(taskId: string): boolean {
     return this.selected.has(taskId);
   }
@@ -466,18 +481,28 @@ export class IntakeSession {
       this.current?.intakeId,
       this.options.accountId,
     );
+    const before = this.current;
     this.current = status;
+    if (
+      !this.pending &&
+      this.editedDraft &&
+      (status.state !== "awaiting_confirmation" ||
+        (before && status.attempt !== before.attempt) ||
+        (status.draft && status.draft.revision !== this.draftRevision))
+    ) {
+      this.retained = copy(this.editedDraft);
+      this.editedDraft = null;
+      this.evidenceBaseline = null;
+      this.draftRevision = null;
+      this.draftAttempt = null;
+      this.selected.clear();
+    }
     if (
       !this.editedDraft &&
       status.state === "awaiting_confirmation" &&
       !["queued", "running", "unknown"].includes(status.modelJob?.state ?? "")
     ) {
-      this.editedDraft = copy(status.draft?.value ?? blankDraft());
-      this.evidenceBaseline = copy(this.editedDraft);
-      this.draftRevision = status.draft?.revision ?? status.revision;
-      this.selected = new Set(
-        this.editedDraft.tasks.map((task) => task.draftTaskId),
-      );
+      this.resetEditor(status);
     }
     // A committed status could belong to another operation. Only confirm()
     // validates the matching operation/hash/upload receipt and marks success.
@@ -542,12 +567,40 @@ export class IntakeSession {
   }
   discardPendingConfirmation(): void {
     if (!this.conflicted) throw new IntakeClientError("UNAVAILABLE");
+    const status = this.current;
+    if (!status || status.state !== "awaiting_confirmation")
+      throw new IntakeClientError("UNAVAILABLE");
     this.pending = null;
     this.pendingReceiptId = null;
     this.conflicted = false;
     this.error = null;
-    this.draftRevision =
-      this.current?.draft?.revision ?? this.current?.revision ?? null;
+    const fresh = status.draft?.value ?? blankDraft();
+    const sameEvidence =
+      JSON.stringify(this.evidenceBaseline?.classification.evidence) ===
+        JSON.stringify(fresh.classification.evidence) &&
+      JSON.stringify(
+        this.evidenceBaseline?.tasks.map((task) => ({
+          id: task.draftTaskId,
+          evidence: task.evidence,
+        })),
+      ) ===
+        JSON.stringify(
+          fresh.tasks.map((task) => ({
+            id: task.draftTaskId,
+            evidence: task.evidence,
+          })),
+        );
+    // This explicit conflict action can keep edits only against the identical
+    // source/task identity set. Otherwise retain a separate copy and rebuild.
+    if (
+      sameEvidence &&
+      this.editedDraft &&
+      this.draftAttempt === status.attempt
+    ) {
+      this.retained = copy(this.editedDraft);
+      this.evidenceBaseline = copy(fresh);
+      this.draftRevision = status.draft?.revision ?? status.revision;
+    } else this.resetEditor(status);
   }
   async confirm(): Promise<ConfirmationReceipt> {
     if (this.confirming) throw new IntakeClientError("UNAVAILABLE");

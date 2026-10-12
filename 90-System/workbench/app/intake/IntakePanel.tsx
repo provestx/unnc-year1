@@ -393,6 +393,15 @@ function OwnedIntakePanel({
               读取最新状态
             </button>
           </div>
+          {session.retainedEdits && (
+            <details className="intake-notice">
+              <summary>上一轮编辑副本（只读）</summary>
+              <p>
+                已保留旧编辑。新解析或新草稿需要重新核对；旧任务编号和依据不会自动套入。
+              </p>
+              <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
+            </details>
+          )}
 
           {draft && status.state === "awaiting_confirmation" && (
             <div className="intake-draft">

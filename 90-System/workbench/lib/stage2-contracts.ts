@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 3 as const;
+export const CONTRACT_REVISION = 4 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -126,6 +126,13 @@ export type RouteSpec = {
 };
 // Exact method+path matching. Unknown routes and other methods fail closed.
 export const STAGE2_ROUTES: readonly RouteSpec[] = [
+  {
+    method: "GET",
+    path: "/api/local/v2/admins/target",
+    module: "A",
+    capability: "platform:admins:assign",
+    scope: "platform",
+  },
   {
     method: "GET",
     path: "/api/local/v2/me",
@@ -293,6 +300,25 @@ export const taskDraftSchema = z
   .strict();
 // Provider output: IDs refer only to server-supplied candidates. No owner,
 // authority, storage key, answer, or persisted task ID can come from the model.
+export const adminTargetQuerySchema = z
+  .object({ username: z.string().regex(/^[A-Za-z0-9_]{1,32}$/) })
+  .strict();
+export const adminTargetSchema = z
+  .object({
+    kind: z.literal("account"),
+    accountId: uuid,
+    username: z.string().min(1).max(32),
+    role: z.enum(["user", "administrator"]),
+    grantRevision: z.string().min(1).max(120),
+  })
+  .strict();
+export const adminTargetResponseSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    target: adminTargetSchema.nullable(),
+  })
+  .strict();
+
 export const aiDraftSchema = z
   .object({
     schemaVersion: z.literal(CONTRACT_VERSION),

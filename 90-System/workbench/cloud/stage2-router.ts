@@ -3,6 +3,7 @@ import {
   CONTRACT_VERSION,
   STAGE2_ROUTES,
   adminAssignmentSchema,
+  adminTargetQuerySchema,
   adminBodySchema,
   confirmationSchema,
   eligibilitySchema,
@@ -35,6 +36,10 @@ export type Stage2Adapters = {
   assignAdmin?: (
     principal: TrustedPrincipal,
     input: z.infer<typeof adminAssignmentSchema>,
+  ) => Promise<unknown>;
+  lookupAdminTarget?: (
+    principal: TrustedPrincipal,
+    username: string,
   ) => Promise<unknown>;
   saveTask?: (principal: TrustedPrincipal, input: unknown) => Promise<unknown>;
 };
@@ -207,7 +212,9 @@ async function readUpload(request: Request) {
   };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
-  if (route.path.endsWith("/admins/assign"))
+  if (route.path.endsWith("/admins/target"))
+    requireAdapter(adapters.lookupAdminTarget);
+  else if (route.path.endsWith("/admins/assign"))
     requireAdapter(adapters.assignAdmin);
   else if (route.path.endsWith("/admin/body")) {
     requireAdapter(adapters.audit);
@@ -251,6 +258,16 @@ async function dispatch(
   if (path === "/api/local/v2/admins/assign") {
     const input = parsed(adminAssignmentSchema, await readJson(request));
     return json(await requireAdapter(adapters.assignAdmin)(principal, input));
+  }
+  if (path === "/api/local/v2/admins/target") {
+    const input = query(url, adminTargetQuerySchema);
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      target: await requireAdapter(adapters.lookupAdminTarget)(
+        principal,
+        input.username,
+      ),
+    });
   }
   if (path === "/api/local/v2/admin/body") {
     const input = parsed(adminBodySchema, await readJson(request));

@@ -16,6 +16,7 @@ import { stage2Api } from "./stage2-api.mjs";
 
 export const ALICE = "11111111-1111-4111-8111-111111111111";
 export const BOB = "22222222-2222-4222-8222-222222222222";
+export const OWNER = "33333333-3333-4333-8333-333333333333";
 export function sqliteDriver(sql) {
   const prepare = (query, values = []) => ({
     query,
@@ -73,6 +74,7 @@ export async function runtimeFixture(
     materialAdapters,
     beforeTaskPrepare,
     enabled = true,
+    ownerPreview = false,
   } = {},
 ) {
   api ??= await stage2Api(t);
@@ -102,6 +104,9 @@ export async function runtimeFixture(
     t.after(() => mf.dispose());
     DB = await mf.getD1Database("DB");
   }
+  // Keep real D1 statements/batches; the mutable forwarding wrapper permits
+  // deterministic response-loss injection instead of patching Miniflare proxy.
+  DB = { prepare: DB.prepare.bind(DB), batch: DB.batch.bind(DB) };
   const run = (sql, ...values) =>
     DB.prepare(sql)
       .bind(...values)
@@ -134,6 +139,7 @@ export async function runtimeFixture(
   for (const [id, username, display, digit] of [
     [ALICE, "alice_demo", "Alice_Demo", "1"],
     [BOB, "bob_demo", "Bob_Demo", "2"],
+    ...(ownerPreview ? [[OWNER, "owner_demo", "Owner_Demo", "3"]] : []),
   ]) {
     const token = "v2." + digit.repeat(64);
     tokens.set(id, token);
@@ -154,6 +160,11 @@ export async function runtimeFixture(
       Date.now() + 3600000,
     );
   }
+  if (ownerPreview)
+    await run(
+      "INSERT INTO platform_owner VALUES(1,?,'synthetic-owner-1')",
+      OWNER,
+    );
   await run(
     "INSERT INTO course_catalog VALUES(?,?)",
     COURSE_ID,

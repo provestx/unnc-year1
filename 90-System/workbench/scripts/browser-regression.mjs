@@ -26,6 +26,7 @@ const tests = [
   "stage2-access-assignment-ui",
   "stage2-intake-ui",
   "stage2-joint-preview",
+  "stage2-review-recovery",
 ];
 const env = {
   ...process.env,
