@@ -1,6 +1,8 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# A 交付集成与 schema 校准
+# A 交付集成与 schema 校准（历史证据）
+
+本文保留 A 单路校准、B 尚未交付时的记录。当前两路已合入开发分支，最新契约为 [修订 4](stage2-contract-revision4.md)，1.0 代码归档及联合/恢复/目录证据见 [1.0 验证报告](stage2-1.0-validation.md)；下文阶段计数和未挂入口说明不代表当前状态。
 
 集成起点 `1e1a7d834a4ac4993fbe8f0c046756ff7f626336`，A 精确源 `b37d16ab7b14d4654eff69b8e484e0972f613ef7`（[Draft PR #10](https://github.com/provestx/unnc-year1/pull/10)，base codex/stage2-contracts）。A 的交接、全部实现与断言原样合入开发分支；集成者未改 A 文件、冻结契约或 B 文件。本记录覆盖 A 校准阶段，B 实际 SHA 尚未到达。
 

@@ -1,6 +1,6 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-1.0 开发候选的当前实现以 [修订 4](stage2-contract-revision4.md) 和共享 TypeScript 契约为准。实际隔离 SQL 使用 DTO JSON 权威列、A 原生任务链接及 model_calls，未注册生产迁移。
+1.0 开发候选的当前实现以 [修订 4](stage2-contract-revision4.md)、[按 SHA 区分的验证](stage2-1.0-validation.md) 和共享 TypeScript 契约为准。实际隔离 SQL 使用 DTO JSON 权威列、A 原生任务链接及 model_calls，未注册生产迁移。
 
 # 第 2 阶段共享契约 v1
 
@@ -52,11 +52,12 @@
 | 方法与路径（省略 `/api/local/v2`） | 输入 / 响应 | 模块与授权 |
 |---|---|---|
 | GET `/me` | 无 body / 去掉会话 token 的 TrustedPrincipal + contractVersion | A；可信 UUID；不向客户端暴露任意授权材料 |
+| GET `/admins/target` | query 完整 username / 严格实际目标 UUID、显示名、role、grantRevision 或 null | A + 集成入口；唯一可信 platform_owner；修订 4 的 NOCASE 精确只读查询 |
 | POST `/admins/assign` | adminAssignmentSchema / operationId、targetAccountId、administrator、grantRevision、requestHash | A；唯一 platform_owner |
 | POST `/admin/body` | adminBodySchema / 经过专用审计的正文响应 | A；`business:body:read`，审计成功先于正文访问 |
 | POST `/tasks/save` | 复用现有 site task 请求/回执，可信 taskScope；新 UUID 自己的 scope | A；`own:tasks:write`，保持现有 CAS 与回执匹配 |
 | GET `/courses` | 无 body / CourseIdentity[] + contractVersion | B；可信 UUID；只输出课程目录元数据，不混入个人作答 |
-| POST `/intake/upload` | multipart：contractVersion、operationId、filename、file；首个版本仅 PDF | B；`own:uploads:write` / IntakeStatus |
+| POST `/intake/upload` | multipart：contractVersion、operationId、filename、file；PDF/PPTX/DOCX/PNG/JPEG 的修订 2 门禁与真实来源单位 | B；`own:uploads:write` / IntakeStatus；截图缺真实 OCR 时拒绝，不代表净化通过 |
 | GET `/intake/status` | query intakeId / IntakeStatus | B；仅该 intake owner |
 | POST `/intake/draft` | intakeOperationSchema / IntakeStatus | B；`own:uploads:write`；用户触发草稿、默认模型禁用或合成 |
 | POST `/intake/confirm` | confirmationSchema / ConfirmationReceipt | B；`own:intake:confirm`；调用 A 事务计划端口 |
@@ -133,7 +134,7 @@ task plan 保留现有 site-tasks:<owner> 独立存储和 CAS，不覆盖旧缓�
 
 ## 共享迁移清单：只有集成负责人生成 SQL
 
-这是保留编号和约束计划，尚无可执行 SQL、无生产迁移。实现者在自有 docs 中提供字段/查询/索引需求，不能写 cloud/migrations 或私自修改 schema/migrate-cloud。新增表最终主键/外键/索引须由集成负责人验证并冻结；旧严格列结构保持。
+以下为共享编号及约束。当前 `cloud/migrations/stage2-drafts/0006–0008` 已有 20 表隔离 SQL，经过本地 SQLite/D1 检查，hash 见 1.0 验证报告；未注册生产迁移器、未执行生产迁移。实现者在自有 docs 中提供字段/查询/索引需求，不能写 cloud/migrations 或私自修改 schema/migrate-cloud。新增表主键/外键/索引仅由集成负责人校准；旧严格列结构保持。
 
 | 保留编号 | 新表/约束计划 | 提供设计输入 |
 |---|---|---|

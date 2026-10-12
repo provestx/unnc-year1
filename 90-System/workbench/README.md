@@ -6,7 +6,7 @@
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站。v0.5.13 让网站任务独立保存，并改进发布验收；本地到 Notion 的既有流程继续保留。
 
-当前大更新候选为 **1.0**（package `1.0.0`），尚未发布。契约、隔离运行和验收入口见 [第 2 阶段联合记录](docs/stage2-joint-validation.md)。在本目录运行 `node scripts/stage2-preview.mjs` 可启动一次性合成预览；终端中的 loopback 地址只可在运行机器访问，不是可转发给用户的线上链接。`STAGE2_PREVIEW_OWNER=true` 额外启用合成平台 owner 演示；没有真实账号权限变更。
+当前大更新候选为 **1.0**（package `1.0.0`），尚未发布。契约、隔离运行、按 SHA 区分的验证及后续审批边界见 [1.0 开发验证记录](docs/stage2-1.0-validation.md)。在本目录运行 `node scripts/stage2-preview.mjs` 可启动一次性合成预览；终端中的 loopback 地址只可在运行机器访问，不是可转发给用户的线上链接。`STAGE2_PREVIEW_OWNER=true` 额外启用合成平台 owner 演示；没有真实账号权限变更。
 
 | 环境或功能 | 当前状态 |
 |---|---|

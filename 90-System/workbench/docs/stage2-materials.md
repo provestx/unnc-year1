@@ -1,6 +1,6 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-以下保留 B 源提交的独立交付证据。接管后的五格式入口、实际 A gate、后台 modelJob/AbortSignal/费用未知恢复、直接 fflate 声明及共享读装配以 [修订 3](stage2-contract-revision3.md) 和当前源码为准；后文“待集成”和传递依赖说明是交付当时状态，不能当作当前联合验收结论。
+以下保留 B 源提交的独立交付证据。接管后的五格式入口、实际 A gate、后台 modelJob/AbortSignal/费用未知恢复、直接 fflate 声明、恢复修复和本地 workerd 以 [修订 4](stage2-contract-revision4.md)、[1.0 验证报告](stage2-1.0-validation.md) 和当前源码为准；后文“待集成”和传递依赖说明是交付当时状态，不能当作当前联合验收结论。
 
 # Stage 2 B：课件、暂存、解析与模型交接
 

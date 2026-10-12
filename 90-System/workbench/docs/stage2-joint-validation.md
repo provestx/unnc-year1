@@ -1,6 +1,8 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# 第 2 阶段联合开发验收记录
+# 第 2 阶段联合开发验收记录（79dfdefa 历史证据）
+
+本文保留 79dfdefa 代码树的执行记录。当前 1.0 / revision 4 代码归档为 `4d163fae1325d8c17827b1b143b18d94ada5f65c`，恢复修复、可信任免目标入口、本地 workerd、真实样本及暂停清单见 [1.0 验证报告](stage2-1.0-validation.md)。以下“当前”、revision 3 和“尚需”均指当时状态；后文 owner 目标发现和本地 Worker 解析已由新记录更新，生产绑定/OCR/付费模型仍未验证。
 
 验收代码 SHA：`79dfdefa7ef1b547890b1bb9b0f0c7d70d78b314`，分支 `codex/stage2-contracts`，日期 2026-10-12。本文件为该代码树的后续文档提交；未改变运行代码、依赖或配置。Draft PR：[9](https://github.com/provestx/unnc-year1/pull/9)。可运行检查点 `40568b5e2723184b19d63a93727fc8267597ae6b` 的[格式 CI 38265550609](https://github.com/provestx/unnc-year1/actions/runs/38265550609) 已成功；此前 `a998ee66` 的六文件 Prettier 失败已经修复。
 

@@ -2,6 +2,8 @@
 
 # 1.0 开发候选 · 契约兼容修订 4
 
+代码归档 `4d163fae1325d8c17827b1b143b18d94ada5f65c`；验证组别的执行代码树、真实解析/拒绝范围、原始元数据和后续审批边界见 [1.0 验证报告](stage2-1.0-validation.md)。
+
 产品统一展示 **1.0**，package/lock 为 `1.0.0`，README 候选为 `1.0`。构建元数据和候选校验共用 `readCurrentVersion()`；线上已发布记录保留 `v0.5.13`。编号变更不授权发布。API `CONTRACT_VERSION=unnc-stage2-v1` 是稳定 wire schema 名称，保留兼容；`CONTRACT_REVISION=4`。修订 3 的身份、事务、五格式、modelJob 和 20 表隔离 SQL 不变。
 
 新增精确只读路由 `GET /api/local/v2/admins/target?username=<完整用户名>`，要求可信平台 owner 且 `platform:admins:assign`。输入只允许一个 1–32 ASCII 字母数字下划线用户名，以兼容既有较长账号；不改变注册的 5–15 约束。服务端按 NOCASE 精确匹配，读取实际 UUID/当前 grant revision/保留大小写显示名，返回严格 `{contractVersion,target:{kind,accountId,username,role,grantRevision}|null}`。不做前缀目录、按显示名猜 UUID，不返回邮箱/正文/重置数据。普通管理员、普通账号、旧 admin/preview 在查询前拒绝；owner 撤权后不披露结果。任免仍使用原 POST `/admins/assign`，expectedRevision 为可信目标当前 grantRevision，不改真实角色。
