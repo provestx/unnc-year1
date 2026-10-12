@@ -1,0 +1,125 @@
+✔ ASCII login case folding preserves unsupported Unicode instead of making aliases (1.109203ms)
+✔ ordinary registration remains exactly 5–15 ASCII letters, digits and underscores (1.130173ms)
+✔ display exception requires the supplied exact stable ID and unchanged ASCII login (0.661225ms)
+✔ bindings reject guessed/non-UUID IDs, duplicates, and caller mutation (0.796737ms)
+✔ plan frees provest by renaming the verified ordinary ID; destiny stays stored as ASCII (3.357772ms)
+✔ missing profiles retain the old fallback until the planned ordinary profile is saved (1.505903ms)
+✔ unknown provest/provestx occupants and duplicate snapshots conflict without guessing IDs (0.507376ms)
+✔ stale CAS and a later profile failure roll the synthetic rename back completely (3.365914ms)
+✔ racing target occupation trips the real NOCASE UNIQUE constraint and preserves both identities (2.118716ms)
+✔ actual draft DDL rejects stored Unicode and Secret-to-UUID owner assignment (1.827362ms)
+✔ names confer no owner authority; trusted singleton alone still selects the one UUID owner (2.854322ms)
+✔ SQLite login lookup uses ASCII NOCASE and never strips or folds Unicode spellings (1.664139ms)
+✔ local HTTP Cookie policy requires isolated mode, exact configured origin and a strict loopback hostname (63.687672ms)
+✔ local session issuance, reading, rotation and deletion use the same independent Cookie names (730.702642ms)
+✔ local Cookie never authenticates HTTPS, other origins or production and secure Cookie is no local fallback (607.149235ms)
+✔ local HTTP keeps exact Origin, fetch metadata, Cookie match, single-use and CSRF replay enforcement (373.17389ms)
+✔ local expired form nonce remains rejected before account creation (4.451922ms)
+✔ browser icon discovery returns empty responses without login redirects, Set-Cookie or new form nonces (412.406865ms)
+✔ another auth tab replaces the form Cookie: stale page fails closed and a fresh page retries safely (383.436281ms)
+✔ production mode has a required masked beta gate, secure Host cookies and no unpublished notice (5.61213ms)
+✔ missing or malformed beta gate configuration suspends registration before scrypt or account writes (11.933155ms)
+✔ missing, incorrect, changed-case and whitespace beta gates cannot create accounts or replace a session (289.555258ms)
+✔ direct POST bypasses and duplicate beta gate fields fail closed without scrypt, snapshots or sessions (7.983782ms)
+✔ a correct beta gate creates an ordinary production account; existing user and legacy logins need no gate (708.946601ms)
+✔ gated beta registration creates a least-privileged user, an explicit empty snapshot and a hashed opaque session (323.097196ms)
+✔ normal users register and log in without any legacy secret or password configuration (687.666892ms)
+✔ same-case and mixed-case duplicate usernames return clear 409 before scrypt; distinct owners and old login remain usable (911.993071ms)
+✔ two absent username prechecks race through real sequential scrypt and atomic SQLite; SQLite error losing registration returns 409 (923.818406ms)
+✔ two absent username prechecks race through real sequential scrypt and atomic SQLite; wrapped D1 cause losing registration returns 409 (823.777175ms)
+✔ unrelated real UNIQUE failures and lookalike username constraints remain 503 with complete registration rollback (573.173458ms)
+✔ registration rejects malformed names, reserved identities, short/long/mismatched passwords and admin claims (295.931344ms)
+✔ 5 to 15 character numeric and underscore usernames register, normalize and log in as ordinary owners (1809.671268ms)
+✔ new passwords accept 8 to 128 printable ASCII characters and symbols, while short, long and non-ASCII input is rejected (2548.85572ms)
+✔ registration requires a valid basic ASCII student email and stores its trimmed value without guessing a school domain (1043.761243ms)
+✔ every registration input rejects Han, Chinese punctuation, fullwidth and emoji before gate validation or password derivation (29.008121ms)
+✔ duplicate prechecks follow the beta gate, email format and password confirmation validation (314.544232ms)
+✔ existing long usernames and Han or fullwidth passwords still log in, while printable password spaces are never trimmed (2466.363438ms)
+✔ independent random password salts; wrong and unknown passwords fail without granting a session (1243.139694ms)
+✔ prelogin CSRF requires exact Origin, matching cookie, stored nonce, correct form content type and single-use token (324.349624ms)
+✔ auth rejects oversized form bodies before parsing and expired form tokens (6.989271ms)
+✔ authentication failures are rate-limited across repeated requests on the same IP (2515.833427ms)
+✔ IP login budgets cannot be bypassed by changing usernames and preauth form issuance is bounded (19080.056077ms)
+✔ registration IP limit does not create users or snapshots after the request is denied (9326.900364ms)
+✔ failed snapshot initialization rolls back account creation; a clean retry registers normally (637.658977ms)
+✔ failed session insertion rolls back registration and preserves the old browser session during rotation (1226.10175ms)
+✔ login rotates the opaque token and invalidates the previous authenticated browser session (640.762565ms)
+✔ forged, tampered, unknown, expired and idle opaque sessions are rejected before reading any private data (685.360446ms)
+✔ logout requires the current session CSRF and exact Origin; logout makes captured cookie replay fail (634.68392ms)
+✔ A and B see only their own courses, questions and files even when request fields claim another owner (696.719124ms)
+✔ same file paths are bound to authenticated owner; PDF GET, HEAD and byte ranges cannot cross users (833.62362ms)
+✔ direct A requests using B exercise and review IDs are denied without reading answers or starting grading/sync (719.946783ms)
+✔ user snapshot is safely projected: hidden legacy/session/task/asset metadata cannot elevate or leak (357.948095ms)
+✔ every non-adapted API and private route denies users before body reads, DB writes, asset fetches or external calls (732.540952ms)
+✔ missing user snapshot, malformed snapshot, missing schema and DB read failure return 503 without legacy fallback (379.816604ms)
+✔ old signed personal/admin sessions remain admin-compatible and become server-revoked after logout (22.72841ms)
+✔ legacy admin/preview password login uses revocable DB sessions and cannot grant a registered user admin rights (354.755209ms)
+✔ reauthenticating a valid signed legacy cookie as admin or an ordinary user revokes its captured token (1025.509385ms)
+✔ account-mode admin and preview data publish the trusted identity for both legacy and opaque cookies (18.699184ms)
+✔ browser wrong-login and duplicate-registration errors have accessible reopen links that issue fresh CSRF (1617.44232ms)
+✔ authentication errors retain a validated retry destination before and after form parsing (7.567482ms)
+✔ concurrent ordinary logins queue for the bounded KDF budget instead of failing (3159.145348ms)
+✔ an overfull KDF queue answers busy before spending the form token or rate budget, and the same form then succeeds (5132.506941ms)
+✔ legacy 32 MB scrypt hashes still log in and are upgraded once to the current parameters (2258.061268ms)
+✔ others' wrong admin passwords cannot lock out the correct admin password, while wrong guesses stay capped (18.48518ms)
+✔ ordinary accounts: one IP gets 8 guesses, other IPs can still log in, and 50 overall failures cap guessing (16565.977312ms)
+✔ Miniflare revalidate and task prepare never touch an idle but valid session (579.510222ms)
+✔ Miniflare assignment persists exact receipt, two grants and audit; simultaneous retry yields one (3748.966228ms)
+✔ Miniflare old reset ticket stays invalid after promotion and demotion (1316.944507ms)
+✔ Miniflare ignored ticket delete aborts authority, audit and gate changes (3356.243119ms)
+✔ Miniflare audit IGNORE rolls back gate and all authority changes (429.322475ms)
+✔ Miniflare state IGNORE rolls back gate and all authority changes (3371.021882ms)
+✔ Miniflare grant IGNORE rolls back gate and all authority changes (385.857599ms)
+✔ privilege transitions permanently revoke pre-promotion reset tickets (969.658604ms)
+✔ ignored ticket revocation and missing ticket schema cannot change grants (8.94193ms)
+✖ UUID principal preserves display, default own capabilities, no inferred staff and no token (11.802411ms)
+✔ request hashing sorts object keys recursively while preserving array order (2.6659ms)
+✔ authorization rejects forged route capabilities and unknown encodings before body reads (4.734142ms)
+✔ POST Origin, CSRF and declared body limits fail before reading body (7.05551ms)
+✔ confirmation accepts thirty schema-valid long tasks before body reading (15.348262ms)
+✔ confirmation retains a 2MiB pre-body ceiling and other JSON routes remain 64KiB (5.688854ms)
+✔ missing grants schema or corrupt profile fails closed; revoked session cannot revalidate (2.497971ms)
+✔ platform owner alone assigns; grant+audit+receipt commit once and replay checks durable audit (7.665188ms)
+✔ audit failure rolls back authority+operation, and stale target revision produces no gate (6.083492ms)
+✖ grant revocation is effective for an already resolved principal on its next authorization (3.301618ms)
+✔ concurrent same operation replays one receipt; competing stale operations cannot both win (5.015762ms)
+✔ historical access requires mapped actor plus exact writer source and verified time window (6.430283ms)
+✔ legacy admin and preview never become a v2 UUID owner or get v2 writes (2.32908ms)
+✔ username canonicalization stays ASCII and corrupt mismatched profiles are rejected (2.225875ms)
+✔ flagged registration atomically saves display; case-insensitive login and duplicate remain compatible (1148.022287ms)
+ℹ tests 89
+ℹ suites 0
+ℹ pass 87
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 86755.038485
+
+✖ failing tests:
+
+test at tests/stage2-access-identity.mjs:259:1
+✖ UUID principal preserves display, default own capabilities, no inferred staff and no token (11.802411ms)
+  Error: FORBIDDEN
+      at Object.authorize (file:///tmp/unnc-stage2-identity-o4B43l/access.mjs:7961:15)
+      at TestContext.<anonymous> (file:///workspace/unnc-account-identity/90-System/workbench/tests/stage2-access-identity.mjs:274:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'FORBIDDEN',
+    status: 403,
+    retryable: false,
+    requestId: 'd0c6cf40-6fd8-444d-9334-80894f8c06cc'
+  }
+
+test at tests/stage2-access-identity.mjs:509:1
+✖ grant revocation is effective for an already resolved principal on its next authorization (3.301618ms)
+  Error: FORBIDDEN
+      at Object.authorize (file:///tmp/unnc-stage2-identity-o4B43l/access.mjs:7961:15)
+      at TestContext.<anonymous> (file:///workspace/unnc-account-identity/90-System/workbench/tests/stage2-access-identity.mjs:514:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'FORBIDDEN',
+    status: 403,
+    retryable: false,
+    requestId: 'c940fe24-9547-4ded-a6ec-591e9a49bcea'
+  }

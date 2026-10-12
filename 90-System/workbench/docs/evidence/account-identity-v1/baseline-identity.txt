@@ -1,0 +1,53 @@
+✔ privilege transitions permanently revoke pre-promotion reset tickets (948.393276ms)
+✔ ignored ticket revocation and missing ticket schema cannot change grants (8.720244ms)
+✖ UUID principal preserves display, default own capabilities, no inferred staff and no token (3.29636ms)
+✔ request hashing sorts object keys recursively while preserving array order (2.239035ms)
+✔ authorization rejects forged route capabilities and unknown encodings before body reads (3.772609ms)
+✔ POST Origin, CSRF and declared body limits fail before reading body (6.758276ms)
+✔ confirmation accepts thirty schema-valid long tasks before body reading (14.444735ms)
+✔ confirmation retains a 2MiB pre-body ceiling and other JSON routes remain 64KiB (5.62624ms)
+✔ missing grants schema or corrupt profile fails closed; revoked session cannot revalidate (2.28957ms)
+✔ platform owner alone assigns; grant+audit+receipt commit once and replay checks durable audit (8.513181ms)
+✔ audit failure rolls back authority+operation, and stale target revision produces no gate (5.918306ms)
+✖ grant revocation is effective for an already resolved principal on its next authorization (3.946518ms)
+✔ concurrent same operation replays one receipt; competing stale operations cannot both win (5.177723ms)
+✔ historical access requires mapped actor plus exact writer source and verified time window (3.521466ms)
+✔ legacy admin and preview never become a v2 UUID owner or get v2 writes (2.219125ms)
+✔ username canonicalization stays ASCII and corrupt mismatched profiles are rejected (2.560865ms)
+✔ flagged registration atomically saves display; case-insensitive login and duplicate remain compatible (859.840038ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 15
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2009.824554
+
+✖ failing tests:
+
+test at ../../../../tmp/unnc-identity-baseline/90-System/workbench/tests/stage2-access-identity.mjs:259:1
+✖ UUID principal preserves display, default own capabilities, no inferred staff and no token (3.29636ms)
+  Error: FORBIDDEN
+      at Object.authorize (file:///tmp/unnc-stage2-identity-xpZEEl/access.mjs:7961:15)
+      at TestContext.<anonymous> (file:///tmp/unnc-identity-baseline/90-System/workbench/tests/stage2-access-identity.mjs:274:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'FORBIDDEN',
+    status: 403,
+    retryable: false,
+    requestId: '8e0d84d1-79a6-48e0-ac0e-b54573125783'
+  }
+
+test at ../../../../tmp/unnc-identity-baseline/90-System/workbench/tests/stage2-access-identity.mjs:509:1
+✖ grant revocation is effective for an already resolved principal on its next authorization (3.946518ms)
+  Error: FORBIDDEN
+      at Object.authorize (file:///tmp/unnc-stage2-identity-xpZEEl/access.mjs:7961:15)
+      at TestContext.<anonymous> (file:///tmp/unnc-identity-baseline/90-System/workbench/tests/stage2-access-identity.mjs:514:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'FORBIDDEN',
+    status: 403,
+    retryable: false,
+    requestId: 'dd67d0f1-874c-4d8c-9c11-9a65e34ad46f'
+  }
