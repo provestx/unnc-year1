@@ -172,6 +172,13 @@ const rejects = (promise, code, status) =>
     (error) =>
       error.code === code && (status === undefined || error.status === status),
   );
+const route = (method, path) => {
+  const found = a.STAGE2_ROUTES.find(
+    (item) => item.method === method && item.path === "/api/local/v2" + path,
+  );
+  assert.ok(found, `${method} ${path} must remain registered`);
+  return found;
+};
 test("privilege transitions permanently revoke pre-promotion reset tickets", async (t) => {
   const f = await fixture(t),
     owner = await f.principal(OWNER);
@@ -271,11 +278,11 @@ test("UUID principal preserves display, default own capabilities, no inferred st
     ownerId: U1,
     source: "provided",
   });
-  await f.port.authorize(p, a.STAGE2_ROUTES[0]);
+  await f.port.authorize(p, route("GET", "/me"));
   await rejects(
     f.port.authorize(
       { ...p, role: "platform_owner", capabilities: a.capabilities },
-      a.STAGE2_ROUTES[0],
+      route("GET", "/me"),
     ),
     "FORBIDDEN",
   );
@@ -302,9 +309,15 @@ test("authorization rejects forged route capabilities and unknown encodings befo
     throw new Error("body was read");
   };
   const p = await f.port.resolve(req);
-  await rejects(f.port.authorize(p, a.STAGE2_ROUTES[1]), "FORBIDDEN");
   await rejects(
-    f.port.authorize(p, { ...a.STAGE2_ROUTES[1], capability: "authenticated" }),
+    f.port.authorize(p, route("POST", "/admins/assign")),
+    "FORBIDDEN",
+  );
+  await rejects(
+    f.port.authorize(p, {
+      ...route("POST", "/admins/assign"),
+      capability: "authenticated",
+    }),
     "FORBIDDEN",
   );
   for (const [method, route] of [
@@ -511,12 +524,15 @@ test("grant revocation is effective for an already resolved principal on its nex
     owner = await f.principal(OWNER);
   const saved = await f.manager.assign(owner, assignment(U1, true));
   const admin = await f.principal(U1, "/admin/body", "POST");
-  await f.port.authorize(admin, a.STAGE2_ROUTES[2]);
+  await f.port.authorize(admin, route("POST", "/admin/body"));
   await f.manager.assign(
     owner,
     assignment(U1, false, OP2, saved.grantRevision),
   );
-  await rejects(f.port.authorize(admin, a.STAGE2_ROUTES[2]), "FORBIDDEN");
+  await rejects(
+    f.port.authorize(admin, route("POST", "/admin/body")),
+    "FORBIDDEN",
+  );
 });
 test("concurrent same operation replays one receipt; competing stale operations cannot both win", async (t) => {
   const f = await fixture(t),
@@ -597,7 +613,7 @@ test("legacy admin and preview never become a v2 UUID owner or get v2 writes", a
     const p = await f.port.resolve(req);
     assert.equal(p.accountId, null);
     assert.deepEqual(p.capabilities, []);
-    await rejects(f.port.authorize(p, a.STAGE2_ROUTES[0]), "FORBIDDEN");
+    await rejects(f.port.authorize(p, route("GET", "/me")), "FORBIDDEN");
   }
 });
 test("username canonicalization stays ASCII and corrupt mismatched profiles are rejected", async (t) => {

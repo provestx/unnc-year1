@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "826536d3acba79d60a34e29d5578e95a4f729f56",
+  "baseCommit": "7c07584ea07ef8df1668df4d770363a256f33384",
+  "sourceSha256": {
+    "lib/access/username.ts": "e9d6848e6039cdda98c6796e024e1e6b585465871d814ba35036a5850dd90de9",
+    "lib/access/identity-names.ts": "06eb955732745317c8afbba86e78d1bbd9c4bafd0acad6eb6555e335fad7501a",
+    "tests/account-identity-names.mjs": "96a78297dbd0c52e100128f72c06c66c6f3dbb3be2ec7a15d0c6d0ea5b1ff8ae",
+    "tests/stage2-access-identity.mjs": "040fb12f5b7e4f712e131d9cbfb9f7a26da66c4ab0996a01f8f5815c23b826b0"
+  },
+  "packageLockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+  "environment": {
+    "node": "v24.19.0",
+    "database": "synthetic in-memory SQLite and local Miniflare D1",
+    "dependencies": "792 packages installed from unchanged lockfile with writable /tmp npm cache"
+  },
+  "checks": [
+    {
+      "command": "node --test tests/account-identity-names.mjs tests/stage2-access-identity.mjs tests/stage2-access-identity-d1.mjs tests/multiuser-accounts.mjs",
+      "exitCode": 1,
+      "tests": 89,
+      "pass": 87,
+      "fail": 2,
+      "skip": 0,
+      "log": "account-identity-v1/initial-targeted.txt",
+      "note": "All 53 multiuser-accounts tests passed. The two identity failures reproduce unchanged on the base commit; corrected exact-route selectors subsequently passed."
+    },
+    {
+      "command": "node --test tests/stage2-access-identity.mjs",
+      "checkout": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "exitCode": 1,
+      "tests": 17,
+      "pass": 15,
+      "fail": 2,
+      "skip": 0,
+      "log": "account-identity-v1/baseline-identity.txt",
+      "note": "Fixed detached base checkout; shared installed dependencies, no source edits."
+    },
+    {
+      "command": "node --test tests/account-identity-names.mjs tests/stage2-access-identity.mjs tests/stage2-access-identity-d1.mjs",
+      "exitCode": 0,
+      "tests": 37,
+      "pass": 37,
+      "fail": 0,
+      "skip": 0,
+      "log": "account-identity-v1/final-identity.txt",
+      "testFiles": {
+        "account-identity-names.mjs": 13,
+        "stage2-access-identity.mjs": 17,
+        "stage2-access-identity-d1.mjs": 7
+      }
+    },
+    {
+      "command": "./node_modules/.bin/tsc --noEmit",
+      "exitCode": 0
+    },
+    {
+      "command": "./node_modules/.bin/eslint lib/access/username.ts lib/access/identity-names.ts tests/account-identity-names.mjs tests/stage2-access-identity.mjs",
+      "exitCode": 0
+    },
+    {
+      "command": "./node_modules/.bin/prettier --check lib/access/username.ts lib/access/identity-names.ts tests/account-identity-names.mjs tests/stage2-access-identity.mjs",
+      "exitCode": 0
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0
+    }
+  ],
+  "aggregateAffectedChecks": {
+    "pass": 90,
+    "fail": 0,
+    "skip": 0,
+    "note": "53 unchanged account tests from initial run plus 37 final identity tests; not represented as one single 90-test invocation."
+  },
+  "protectedPathsChanged": [],
+  "notPerformed": [
+    "real-user credential or account reads",
+    "real-user writes or rename",
+    "password changes or duplicate accounts",
+    "owner bootstrap or private-data remapping",
+    "public-contract/schema/route/dependency changes",
+    "production migration",
+    "merge or deployment",
+    "production receipt/executor validation"
+  ],
+  "remainingIntegration": [
+    "trusted stable-ID policy injection into account and grant display reads and registration admission",
+    "reviewed Secret alias activation only after provest release",
+    "public stable-subject owner principal, singleton and audit design",
+    "approved concrete production transaction/receipt/fence and recovery protocol"
+  ]
+}
