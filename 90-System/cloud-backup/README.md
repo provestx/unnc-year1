@@ -2,7 +2,9 @@
 
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-状态：后台备用已合并并推送main；7项模拟测试与工作流配置验证通过，未配置新增凭据、未做真实云端验收。用户2026-10-09明确要求电脑关机也能运行的备用，接受独立环境及可能的API费用；随后明确只做备用、隐藏新增按钮、保持“立即入账”原样。备用默认关闭。
+状态：后台备用已合并并推送main；7项模拟测试与工作流配置验证通过，未配置新增凭据、未做真实云端验收。用户2026-10-09明确要求电脑关机也能运行的备用，接受独立环境及可能的API费用；此前只做备用、隐藏新增按钮；2026-10-12 的网页同步触发入口范围见下文。备用默认关闭。
+
+2026-10-12 起，本地资料和学习状态不再自动同步到网站。文件归档、本地待办、Notion摘要与任务对齐、Google日历、每日启动检查和独立学业提醒按原安排保留；备用不生成网站任务快照、不唤起网站发布；本地文件接收和整理不回写网站同步完成时间，既有sync后台流程成功结束后的完成状态标记保留。网站本次移除顶部“云端同步”“重新同步”及报告“立即入账”等主动同步触发入口，保留只读同步导航和状态，既有Notion后端、后台对账、账号持久化、资料与练习数据保留，不新增文件上传或解析功能。本次分支仅保存改动与测试，不部署或启用任何新服务。
 
 ## 实际运行
 
@@ -12,7 +14,7 @@ GitHub托管Linux runner运行官方`openai/codex-action@v1`；模型默认`gpt-
 |---|---|---|
 | 每日启动检查 | 北京时间07:30 | 07:45 |
 | 晚间云端同步 | 22:30 | 22:45（启用备用后） |
-| 网页手动触发 | 保留原“云端同步”“立即入账” | 不增加网页按钮 |
+| 网页手动触发 | 顶部同步、重试和报告“立即入账”入口移除，只读状态保留 | 不增加网页按钮 |
 | 独立手动入口 | Claude routine | GitHub Actions → Codex云端学习备用 → Run workflow（sync/import/check） |
 | 正式记录 | 同一Git仓库、Notion、D1 | 同左，不另建学习资料副本 |
 
@@ -31,7 +33,7 @@ Codex分支不依赖Claude API或Claude令牌。GitHub、OpenAI、Notion、Googl
    - `GOOGLE_CALENDAR_ID`：用户主日历的实际ID（Google日历设置 → 集成日历）；不填`primary`，因为服务账号的primary不是用户日历。
    - `CODEX_BACKUP_ENABLED`：开始先不设或设false；服务配置与手动验收准备好后设`true`。
    - `CODEX_BACKUP_MODEL`：可选，默认gpt-6.1-sol。
-3. 不需要新的Worker触发令牌，不更改网页入口。备用通过GitHub Actions手动运行；mode=import只入账，mode=sync对应现有Claude云端同步（入账后按时段规则检查），mode=check只做启动检查。需要停用备用时把CODEX_BACKUP_ENABLED改回false。
+3. 沿用既有Worker触发令牌，不增加网页入口。备用通过GitHub Actions手动运行；mode=import只入账，mode=sync对应现有Claude云端同步（入账后按时段规则检查），mode=check只做启动检查。需要停用备用时把CODEX_BACKUP_ENABLED改回false。
 
 配置入口：[GitHub仓库Secrets](https://github.com/provestx/unnc-year1/settings/secrets/actions)、[GitHub变量](https://github.com/provestx/unnc-year1/settings/variables/actions)、[OpenAI API密钥](https://platform.openai.com/api-keys)、[Notion集成](https://www.notion.so/profile/integrations)。
 
@@ -41,7 +43,7 @@ Codex分支不依赖Claude API或Claude令牌。GitHub、OpenAI、Notion、Googl
 
 租约表`study_writer_lease`首次由脚本建立，按owner条件原子占用，45分钟过期；Codex超时40分钟，结束自动释放，其他owner不能续租／释放；超时后接管仍须重新pull并查重。入账部分写入时不盲目mark-imported，需要核对并补齐，不能重加错误数。Claude须读取当前AGENTS.md并遵守租约步骤后再做并发验收。
 
-GitHub默认GITHUB_TOKEN的推送不会再次自动触发publish-site，所以提示词在资料／快照变更后显式`gh workflow run publish-site.yml --ref main`。执行账号须允许Actions写仓库；有分支保护时应单独配置受控推送身份，否则推送失败并报告，不绕过保护。
+学习项目的推送与网站发布分开：备用只提交本轮获准学习记录，不调用网站发布工作流或导入本地资料。已有网站Notion快照保留，不随本轮生成或更新。旧远端main自动发布仍有效时，安全Git备份只推送已建立且已核实当前隔离分支的同名远端分支；没有安全分支就保留提交并报告备份受阻，不猜测分支、不向main推送，云端运行器也必须自行检查。经审查的停用自动发布变更获准合并后才恢复原main备份，Notion和日历处理继续。执行账号须允许Actions写仓库；有分支保护时推送失败并报告，不绕过保护。
 
 ## 能力边界
 
@@ -51,12 +53,12 @@ Notion AI会议记录的可获取转录能力必须用新集成实际验收：�
 
 ## 验证与验收
 
-本机命令：`node --test 90-System/cloud-backup/backup.test.mjs`；工作台`node node_modules/typescript/bin/tsc --noEmit`。网页代码与main保持一致，原“立即入账”按钮保留。测试使用内存SQLite和模拟HTTP，不接触真实作答或Notion。
+本机命令：`node --test 90-System/cloud-backup/backup.test.mjs`；工作台`node node_modules/typescript/bin/tsc --noEmit`。网页主动同步触发入口移除，只读同步状态、后端处理和持久化保留。测试使用内存SQLite和模拟HTTP，不接触真实作答或Notion。
 
 真实验收顺序：
 
 1. 先手动import且无待入账，确认服务预检、无模型调用、无文件／Notion写入；再以真实待入账轮次手动运行import，检查GitHub run记录。
-2. 核对练习ID只出现一次、掌握度／题干修订符合资料、Notion课后反馈／弱项回读一致、mark-imported及推送／发布完成；并发运行时只有持租约者写入。
+2. 核对练习ID只出现一次、掌握度／题干修订符合资料、Notion课后反馈／弱项回读一致、mark-imported及学习项目推送完成；核对没有网站发布或内容导入，本地文件处理不额外回写网站同步完成时间，实际sync后台流程完成状态收敛仍保留；并发运行时只有持租约者写入。
 3. 手动check，核对Notion字段、课表、DDL、会议记录能力与7行摘要；再验收07:45／22:45计划运行。
 4. 失败时关闭GitHub变量CODEX_BACKUP_ENABLED；Claude入口继续保留。按用户要求仅作备用，保持GitHub开关false，需要时打开并手动运行。
 

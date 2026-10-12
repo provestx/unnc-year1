@@ -18,6 +18,7 @@ const browser = await chromium.launch({
 const results = [],
   errors = [],
   externalRequests = [],
+  syncRequests = [],
   authenticatedCookies = new Map();
 async function check(name, fn) {
   await fn();
@@ -31,6 +32,14 @@ async function context(role, width = 1280) {
     }),
     page = await ctx.newPage();
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      ["/api/local/sync", "/api/local/sessions/import"].includes(pathname)
+    )
+      syncRequests.push(pathname);
+  });
   page.setDefaultTimeout(8000);
   await ctx.route("**/*", (route) => {
     if (new URL(route.request().url()).origin === new URL(worker.url).origin)
@@ -1051,19 +1060,11 @@ try {
   await s.clock.install();
   let run = null,
     reads = 0,
-    fail = true,
     completeRuns = true,
     failData = false,
     failedReads = 0;
-  await s.route("**/api/local/sync", async (route) => {
-    if (fail) {
-      fail = false;
-      await route.fulfill({ status: 502, json: { error: "合成同步失败" } });
-      return;
-    }
-    run = { firedAt: new Date().toISOString(), url: null, finishedAt: null };
-    reads = 0;
-    await route.fulfill({ json: run });
+  await s.route(/\/api\/local\/(?:sync|sessions\/import)$/, async (route) => {
+    await route.fulfill({ status: 409, json: { error: "手动同步入口已移除" } });
   });
   await s.route("**/api/local/data", async (route) => {
     if (failData) {
@@ -1087,43 +1088,51 @@ try {
     }
     await route.fulfill({ json: data });
   });
-  await check(
-    "同步失败可重试，新服务器完成状态收敛，完成停止轮询",
-    async () => {
-      await s.getByRole("button", { name: "云端同步", exact: true }).click();
-      await text(s, "合成同步失败");
-      await s.getByRole("button", { name: "重试云端同步" }).click();
-      await text(s, "学习助手同步中");
-      await s.clock.runFor(15100);
-      await text(s, "上次云端同步");
-      const count = reads;
-      await s.clock.runFor(45000);
-      assert.equal(reads, count);
-      assert.ok(
-        await s
-          .getByRole("button", { name: "云端同步", exact: true })
-          .isEnabled(),
+  await check("手动同步入口已移除，后台完成状态仍收敛并停止轮询", async () => {
+    for (const name of ["云端同步", "重试云端同步", "立即入账"])
+      assert.equal(
+        await s.getByRole("button", { name, exact: true }).count(),
+        0,
       );
-    },
-  );
-  await check("超时状态允许重试且不继续后台轮询", async () => {
     run = {
-      firedAt: new Date(Date.now() - 21 * 60 * 1000).toISOString(),
+      firedAt: new Date(await s.evaluate(() => Date.now())).toISOString(),
+      url: null,
+      finishedAt: null,
+    };
+    reads = 0;
+    await s.getByRole("button", { name: "重新读取网站资料" }).click();
+    await text(s, "学习助手同步中");
+    await s.clock.runFor(15100);
+    await text(s, "上次云端同步");
+    const count = reads;
+    await s.clock.runFor(45000);
+    assert.equal(reads, count);
+    assert.equal(
+      await s.getByRole("button", { name: "云端同步", exact: true }).count(),
+      0,
+    );
+    assert.deepEqual(syncRequests, []);
+  });
+  await check("超时状态只允许刷新读取，不继续轮询或唤起同步", async () => {
+    run = {
+      firedAt: new Date(
+        (await s.evaluate(() => Date.now())) - 21 * 60 * 1000,
+      ).toISOString(),
       url: null,
       finishedAt: null,
     };
     completeRuns = false;
     reads = -100;
     await s.reload();
-    await text(s, "同步等待超时，可重试");
+    await text(s, "同步等待超时，可刷新状态");
     const count = reads;
     await s.clock.runFor(60000);
     assert.equal(reads, count);
-    assert.ok(
-      await s
-        .getByRole("button", { name: "云端同步", exact: true })
-        .isEnabled(),
+    assert.equal(
+      await s.getByRole("button", { name: "云端同步", exact: true }).count(),
+      0,
     );
+    assert.deepEqual(syncRequests, []);
   });
   await check(
     "连续三次读取失败暂停查询，手动刷新重试并恢复完成状态",
@@ -1158,12 +1167,14 @@ try {
   await sync.ctx.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
+  assert.deepEqual(syncRequests, []);
   console.log(
     JSON.stringify(
       {
         checks: results.length,
         pageErrors: errors.length,
         externalRequests: externalRequests.length,
+        syncRequests: syncRequests.length,
         widths: [375, 1280],
         results,
       },

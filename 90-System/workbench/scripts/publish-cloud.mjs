@@ -1,12 +1,12 @@
 // 发布到 unncstudy.online。
 //   node scripts/publish-cloud.mjs                 只列出与上次发布的差异，不上传
-//   node scripts/publish-cloud.mjs --yes           重新导入学习目录（资料 + 任务／回忆题快照）并发布代码
+//   node scripts/publish-cloud.mjs --yes           已停用：不再导入本地学习目录
 //   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { collect, prepare, patchConfig } from './prepare-cloud.mjs';
+import { assertLocalStudyWebsiteImportAllowed } from './local-study-website-policy.mjs';
 import { lease } from '../../cloud-backup/lease.mjs';
 import {
   migrateTaskSchema,
@@ -20,6 +20,9 @@ import {
 const args = process.argv.slice(2),
   yes = args.includes('--yes'),
   codeOnly = args.includes('--code-only');
+// Reject old automated commands before reading sources, building or contacting services.
+if (yes && !codeOnly) assertLocalStudyWebsiteImportAllowed();
+const { collect, prepare, patchConfig } = await import('./prepare-cloud.mjs');
 const state = '.sites-runtime/cloud',
   snapshotFile = path.join(state, 'snapshot.json'),
   privateDir = 'dist/client/__private';
@@ -420,7 +423,7 @@ if (codeOnly) {
   const d = diff();
   console.log(report(d));
   if (!yes) {
-    console.log('\n以上为预览，未上传。确认后加 --yes 发布。');
+    console.log('\n以上为本地差异预览。本地资料导入网站已停用；不会上传。');
     process.exit(0);
   }
   const kept = backupPrivate(false);

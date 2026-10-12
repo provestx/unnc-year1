@@ -16,7 +16,8 @@ const browser = await chromium.launch({
       : undefined),
 });
 const results = [],
-  errors = [];
+  errors = [],
+  syncRequests = [];
 async function check(name, run) {
   const ctx = await browser.newContext({
       viewport: { width: 1280, height: 900 },
@@ -24,6 +25,14 @@ async function check(name, run) {
     page = await ctx.newPage();
   page.setDefaultTimeout(7000);
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      ["/api/local/sync", "/api/local/sessions/import"].includes(pathname)
+    )
+      syncRequests.push(pathname);
+  });
   try {
     await run({ ctx, page });
     results.push({ name, passed: true });
@@ -209,7 +218,7 @@ try {
     },
   );
   await check(
-    "结果按钮按指定顺序新增删除，取消保持原答与结果",
+    "结果只保留导出、返回与删除，取消保持原答与结果且不触发同步",
     async ({ ctx, page }) => {
       await login(page);
       const id = await finish(page, ctx);
@@ -217,8 +226,14 @@ try {
         await page
           .locator(".practice-main .session-actions button")
           .allTextContents(),
-        ["立即入账", "导出原始回答", "返回练习列表", "删除本轮记录"],
+        ["导出原始回答", "返回练习列表", "删除本轮记录"],
       );
+      for (const name of ["云端同步", "重试云端同步", "立即入账"])
+        assert.equal(
+          await page.getByRole("button", { name, exact: true }).count(),
+          0,
+        );
+      assert.deepEqual(syncRequests, []);
       if (process.env.BROWSER_EVIDENCE_DIR) {
         fs.mkdirSync(process.env.BROWSER_EVIDENCE_DIR, { recursive: true });
         await page.locator(".practice-main .session-actions").screenshot({
@@ -471,12 +486,14 @@ try {
     },
   );
   assert.deepEqual(errors, []);
+  assert.deepEqual(syncRequests, []);
   console.log(
     JSON.stringify(
       {
         checks: results.length,
         passed: results.filter((r) => r.passed).length,
         pageErrors: errors.length,
+        syncRequests: syncRequests.length,
         results,
       },
       null,

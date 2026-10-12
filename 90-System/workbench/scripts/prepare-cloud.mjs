@@ -2,9 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { getData } from "../build/local-workbench.mjs";
+import { assertLocalStudyWebsiteImportAllowed } from "./local-study-website-policy.mjs";
 import { collectPreviewMaterials } from "../build/preview-materials.mjs";
 import { snapshotSeed } from "../build/snapshot-seed.mjs";
+if (process.argv[1] === fileURLToPath(import.meta.url))
+  assertLocalStudyWebsiteImportAllowed();
+const { getData } = await import("../build/local-workbench.mjs");
 const app = process.cwd(),
   root = path.resolve(process.env.STUDY_ROOT || path.join(app, "../..")),
   state = path.join(app, ".sites-runtime/cloud");
@@ -118,6 +121,7 @@ export function patchConfig() {
   );
 }
 export function prepare() {
+  assertLocalStudyWebsiteImportAllowed();
   fs.mkdirSync(state, { recursive: true });
   const {
     data,

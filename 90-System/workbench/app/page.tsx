@@ -28,7 +28,6 @@ import {
   GraduationCap,
   CircleCheck,
   Layers,
-  CloudCog,
   Target,
   History,
 } from "lucide-react";
@@ -52,24 +51,13 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  CoursesView,
-  PracticeView,
-  SyncView,
-  startSync,
-} from "./workbench-views";
+import { CoursesView, PracticeView, SyncView } from "./workbench-views";
 import { TasksView } from "./tasks-view";
 import { HistoryView } from "./history-view";
 import { TaskDetailView } from "./task-detail-view";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import appVersion from "virtual:workbench-version";
-import type {
-  Data,
-  Task,
-  CloudSync,
-  RecallMode,
-  Session,
-} from "@/lib/workbench-types";
+import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 const notionToday = "https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
@@ -114,10 +102,7 @@ export default function Workbench() {
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [fired, setFired] = useState<CloudSync | null>(null),
     [checkingNotion, setCheckingNotion] = useState<string | null>(null),
-    [notice, setNotice] = useState(""),
-    [syncError, setSyncError] = useState(""),
     [taskReadError, setTaskReadError] = useState("");
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
@@ -493,7 +478,7 @@ export default function Workbench() {
   const pollRefresh = useCallback(() => refresh(false), [refresh]);
   const syncStatus = useCloudSync(
     data?.cloudSync,
-    fired,
+    null,
     pollRefresh,
     data?.storageMode === "cloud" && !isPreview && !isAccountPreview,
   );
@@ -593,28 +578,6 @@ export default function Workbench() {
     }
   }
 
-  // 云端同步：唤起学习助手对齐 Notion、日历并入账网页批改；完成后推送触发网站发布，约 1 分钟后刷新可见。
-  async function sync() {
-    if (isAccountPreview) return;
-    if (isPreview) {
-      setNotice("预览模式：云端同步只对 admin 开放，本次没有发送任何请求。");
-      return;
-    }
-    setBusy(true);
-    setSyncError("");
-    let ok = false;
-    try {
-      setFired(await startSync("/api/local/sync"));
-      ok = true;
-    } catch (e) {
-      setSyncError(
-        e instanceof Error ? e.message : "云端同步失败，可以稍后再试",
-      );
-    } finally {
-      setBusy(false);
-    }
-    if (ok) void refresh();
-  }
   async function logout() {
     if (loggingOut) return;
     if (
@@ -1159,34 +1122,9 @@ export default function Workbench() {
                     : running
                       ? "学习助手同步中"
                       : syncStatus.state === "timeout"
-                        ? "同步等待超时，可重试"
+                        ? "同步等待超时，可刷新状态"
                         : done}
                 </span>
-                {running ? (
-                  <a
-                    className="notion-link"
-                    href={s?.url || "https://claude.ai/code/routines"}
-                    target="_blank"
-                    rel="noreferrer"
-                    title="学习助手正在同步 Notion、日历和网页批改，约 5–10 分钟"
-                  >
-                    同步中 · 查看进度
-                    <ExternalLink size={15} />
-                  </a>
-                ) : (
-                  <Button
-                    variant="outline"
-                    onClick={sync}
-                    disabled={busy}
-                    title={
-                      done +
-                      "。点一下由学习助手同步 Notion 任务、日历、新录音和网页批改入账"
-                    }
-                  >
-                    <CloudCog className={busy ? "spin" : ""} size={15} />
-                    云端同步
-                  </Button>
-                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -1233,18 +1171,9 @@ export default function Workbench() {
                 </Button>
               </div>
             )}
-            {syncError && (
-              <div role="alert" className="error-box">
-                {syncError}
-                <Button onClick={sync} disabled={busy} variant="outline">
-                  重试云端同步
-                </Button>
-              </div>
-            )}
             {syncStatus.state === "timeout" && (
               <p role="status" className="sync-warning">
-                云端同步超过 20
-                分钟仍未确认完成。可以重新读取状态或再次唤起同步。
+                云端同步超过 20 分钟仍未确认完成。可以刷新读取最新状态。
               </p>
             )}
             {syncStatus.readFailures >= 3 && (
@@ -1269,7 +1198,7 @@ export default function Workbench() {
             {isPreview && (
               <div className="preview-banner" role="status">
                 预览模式：回答仅在当前页面保留，不会保存或同步；请求模型批改时回答只发给模型，结果也只显示在本页。勾选、作答、批改等操作刷新或重新打开后恢复为
-                admin 当前状态。{notice && <strong>{notice}</strong>}
+                admin 当前状态。
               </div>
             )}
             {leaveNotice && (
@@ -1393,7 +1322,7 @@ export default function Workbench() {
                           <p className="task-checked-hint">
                             {isPreview
                               ? `已勾选 ${checkedTasks.length} 项（含 admin 已勾选、待同步的任务）；预览中的勾选不会写入 Notion，刷新后恢复。`
-                              : `已勾选 ${checkedTasks.length} 项，下次云端同步时写入 Notion（点顶部“云端同步”或今晚 22:30）`}
+                              : `已勾选 ${checkedTasks.length} 项，学习助手将在今晚 22:30 或下次启动检查时核对并写入 Notion。`}
                           </p>
                         )}
                         {earliestOverdue ? (
@@ -1730,7 +1659,6 @@ export default function Workbench() {
                       onConfirmLeave={confirmPracticeLeave}
                       cloudSync={syncStatus.sync}
                       syncNow={new Date(syncStatus.now).toISOString()}
-                      onSyncStarted={setFired}
                       onChanged={() => void refresh()}
                       onHistory={openHistory}
                       onBackToList={returnToHistoryList}

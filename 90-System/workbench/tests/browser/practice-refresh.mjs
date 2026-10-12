@@ -16,6 +16,7 @@ const browser = await chromium.launch({
 const results = [],
   errors = [],
   externalRequests = [],
+  syncRequests = [],
   authenticatedCookies = new Map();
 async function check(name, run) {
   const ctx = await browser.newContext({
@@ -24,6 +25,14 @@ async function check(name, run) {
     page = await ctx.newPage();
   page.setDefaultTimeout(5000);
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (
+      request.method() === "POST" &&
+      ["/api/local/sync", "/api/local/sessions/import"].includes(pathname)
+    )
+      syncRequests.push(pathname);
+  });
   await ctx.route("**/*", (route) => {
     if (new URL(route.request().url()).origin === new URL(worker.url).origin)
       return route.continue();
@@ -177,7 +186,7 @@ try {
     },
   );
   await check(
-    "同页等待入账后报告和右侧记录收敛，刷新及重复读取不回退",
+    "无手动入账入口，后台入账后报告和右侧记录收敛且重复读取不回退",
     async ({ page }) => {
       await login(page);
       await begin(page);
@@ -237,6 +246,12 @@ try {
         .filter({ hasText: "已批改 · 待写入记录" })
         .first()
         .waitFor();
+      for (const name of ["云端同步", "重试云端同步", "立即入账"])
+        assert.equal(
+          await page.getByRole("button", { name, exact: true }).count(),
+          0,
+        );
+      assert.deepEqual(syncRequests, []);
       run = { firedAt: startedAt, url: null, finishedAt: null };
       await refresh(page);
       await page.getByText("学习助手同步中", { exact: true }).waitFor();
@@ -734,6 +749,7 @@ try {
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(externalRequests, []);
+  assert.deepEqual(syncRequests, []);
   console.log(
     JSON.stringify(
       {
@@ -741,6 +757,7 @@ try {
         passed: results.filter((r) => r.passed).length,
         pageErrors: errors.length,
         externalRequests: externalRequests.length,
+        syncRequests: syncRequests.length,
         results,
       },
       null,

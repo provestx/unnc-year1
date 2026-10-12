@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   RefreshCw,
   Link2,
-  NotebookPen,
   Target,
   ArrowLeft,
   Trash2,
@@ -103,34 +102,6 @@ function sessionState(s: Session) {
 export function syncRunning(s: CloudSync | null | undefined, now: string) {
   return syncState(s, Date.parse(now)) === "running";
 }
-export async function startSync(path: string, body?: unknown) {
-  const controller = new AbortController(),
-    timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    const r = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body || {}),
-      signal: controller.signal,
-    });
-    const d = (await r.json()) as CloudSync & { error?: string };
-    if (!r.ok) throw new Error(d.error || "唤起同步失败，请重试");
-    if (!d.firedAt || !Number.isFinite(Date.parse(d.firedAt)))
-      throw new Error("未收到有效同步状态，请重新读取后重试");
-    return {
-      firedAt: d.firedAt,
-      url: d.url,
-      finishedAt: d.finishedAt,
-    } as CloudSync;
-  } catch (e) {
-    if (e instanceof Error && e.name === "AbortError")
-      throw new Error("唤起同步超时，请重新读取状态或重试");
-    throw e;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 function ReviewPanel({
   session,
   cloud,
@@ -141,8 +112,6 @@ function ReviewPanel({
   onBack,
   sync,
   now,
-  importing,
-  onImport,
   onArchive,
   archiving,
   loading = false,
@@ -156,8 +125,6 @@ function ReviewPanel({
   onBack: () => void;
   sync: CloudSync | null;
   now: string;
-  importing: boolean;
-  onImport: () => void;
   onArchive?: () => void;
   archiving: boolean;
   loading?: boolean;
@@ -167,8 +134,6 @@ function ReviewPanel({
     hasValidAnswer =
       session.hasValidAnswer ??
       session.items.some((i) => i.state === "answered" && !!i.answer.trim()),
-    awaitingImport =
-      cloud && !preview && graded && hasValidAnswer && !review.importedAt,
     running = syncRunning(sync, now),
     count = (v: string) =>
       review?.items.filter((i) => i.verdict === v).length || 0,
@@ -196,7 +161,7 @@ function ReviewPanel({
             {graded && !hasValidAnswer
               ? "本轮没有有效作答，未计入学习状态。结果仅在当前页面保留，可以导出；刷新或退出后清空。"
               : graded && guided
-                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${preview ? "结果只保留在当前页面。" : review.importedAt ? "补练原文已写入学习记录。" : "每次原答、补答和反馈已保存在云端；可点“立即入账”追加补练记录。"}`
+                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。结果只保留在当前页面。`
                 : graded
                   ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。结果只显示在本页，不保存、不入账，掌握度和复习日期仍是 admin 当前状态；刷新或退出即清空。`
                   : grading
@@ -230,9 +195,9 @@ function ReviewPanel({
             {graded && !hasValidAnswer
               ? "本轮没有有效作答，未计入学习状态；掌握度、复习日期和正式学习统计保持原记录。原始练习仍可查看、导出或移入回收站。"
               : graded && guided
-                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${review.importedAt ? "补练原文已写入学习记录。" : running ? "学习助手正在同步补练原文。" : "每次原答、补答和反馈已保存在云端；可点“立即入账”追加补练记录。"}`
+                ? `本轮逐项补练已结束；${session.items.filter(drillPassed).length}/${session.items.length} 个要点答对。掌握度、连续正确次数与复习安排沿用原记录。${review.importedAt ? "补练原文已写入学习记录。" : running ? "学习助手正在同步补练原文。" : "每次原答、补答和反馈已保存在云端；学习助手将在今晚 22:30 或明早启动检查时追加补练记录。"}`
                 : graded
-                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。${isDrill ? "本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。" : ""}${review.importedAt ? "已写入学习记录和 Notion。" : running ? "掌握度和下次复习日期已在网站更新；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。" : "掌握度和下次复习日期已在网站更新。点“立即入账”由学习助手写入正式记录和 Notion；不点也会在今晚 22:30 或明早启动检查时写入。"}`
+                  ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。${isDrill ? "本轮按原题合并评定；未完成小问会在下方列出。本轮补练不代表重新完整检测原题。" : ""}${review.importedAt ? "已写入学习记录和 Notion。" : running ? "掌握度和下次复习日期已在网站更新；学习助手正在云端同步，写入正式记录和 Notion，约 5–10 分钟后刷新查看。" : "掌握度和下次复习日期已在网站更新。学习助手将在今晚 22:30 或明早启动检查时写入正式记录和 Notion。"}`
                   : grading || review?.status === "grading"
                     ? "按课程整理笔记逐题批改，通常一两分钟。请留在此页等待；如超过 5 分钟没有结果，可以重新批改。"
                     : cloud
@@ -264,27 +229,6 @@ function ReviewPanel({
                 : "开始批改"}
           </Button>
         )}
-        {awaitingImport &&
-          (running ? (
-            <a
-              className="notion-link"
-              href={sync?.url || "https://claude.ai/code/routines"}
-              target="_blank"
-              rel="noreferrer"
-            >
-              入账进行中 · 查看进度
-              <ExternalLink size={15} />
-            </a>
-          ) : (
-            <Button onClick={onImport} disabled={importing || loading}>
-              {importing ? (
-                <RefreshCw className="spin" size={16} />
-              ) : (
-                <NotebookPen size={16} />
-              )}
-              立即入账
-            </Button>
-          ))}
         <Button
           variant="outline"
           onClick={() =>
@@ -310,11 +254,7 @@ function ReviewPanel({
             variant="outline"
             onClick={onArchive}
             disabled={
-              grading ||
-              archiving ||
-              importing ||
-              loading ||
-              review?.status === "grading"
+              grading || archiving || loading || review?.status === "grading"
             }
           >
             <Trash2 size={16} />
@@ -562,7 +502,6 @@ function AvailablePracticeView({
   onProtectionChange,
   onConfirmLeave,
   onCourseChange,
-  onSyncStarted,
   cloudSync = null,
   syncNow = new Date().toISOString(),
 }: {
@@ -586,7 +525,6 @@ function AvailablePracticeView({
     ids?: string[],
   ) => boolean;
   onCourseChange?: (course: string) => void;
-  onSyncStarted?: (sync: CloudSync) => void;
   cloudSync?: CloudSync | null;
   syncNow?: string;
 }) {
@@ -617,7 +555,7 @@ function AvailablePracticeView({
       replacingIds: string[];
     } | null>(null),
     resumeSequence = useRef(0),
-    activeIds = useRef({ busy: "", grading: "", importing: "", loading: "" });
+    activeIds = useRef({ busy: "", grading: "", loading: "" });
   const [archiveTarget, setArchiveTarget] = useState<Session | null>(null),
     [archiveBusy, setArchiveBusy] = useState(false),
     [archiveError, setArchiveError] = useState(""),
@@ -631,8 +569,7 @@ function AvailablePracticeView({
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [grading, setGrading] = useState(false),
-    [importing, setImporting] = useState(false);
+    [grading, setGrading] = useState(false);
   const cloud = data.storageMode === "cloud";
   // preview：练习只存在本组件内存，刷新或退出即清空；不读取也不显示 admin 的练习记录。
   const preview = data.userRole === "preview";
@@ -772,10 +709,6 @@ function AvailablePracticeView({
     if (activeIds.current.grading === id) {
       activeIds.current.grading = "";
       setGrading(false);
-    }
-    if (activeIds.current.importing === id) {
-      activeIds.current.importing = "";
-      setImporting(false);
     }
     if (activeIds.current.loading === id) {
       activeIds.current.loading = "";
@@ -1012,12 +945,7 @@ function AvailablePracticeView({
   protectionContentsRef.current = [...protectedContents.values()];
   useLayoutEffect(() => {
     onProtectionChange?.(
-      unsaved ||
-        autoSaving ||
-        busy ||
-        importing ||
-        archiveBusy ||
-        !!previewContent,
+      unsaved || autoSaving || busy || archiveBusy || !!previewContent,
       JSON.parse(protectionContent),
     );
     return () => onProtectionChange?.(false);
@@ -1025,7 +953,6 @@ function AvailablePracticeView({
     unsaved,
     autoSaving,
     busy,
-    importing,
     archiveBusy,
     previewContent,
     protectionContent,
@@ -1200,7 +1127,6 @@ function AvailablePracticeView({
       (!!id &&
         (activeIds.current.busy === id ||
           activeIds.current.grading === id ||
-          activeIds.current.importing === id ||
           (archiveBusy && archiveTarget?.id === id)))
     );
   }
@@ -1455,37 +1381,6 @@ function AvailablePracticeView({
       }
     }
   }
-  async function importNow(s: Session) {
-    if (!s.id || importing || preview || loadingSessionId) return;
-    const ticket = lifecycle.current.capture(s.id);
-    if (!lifecycle.current.current(ticket)) return;
-    activeIds.current.importing = s.id;
-    setImporting(true);
-    setError("");
-    try {
-      const result = await startSync("/api/local/sessions/import", {
-        id: s.id,
-      });
-      if (lifecycle.current.current(ticket)) {
-        onSyncStarted?.(result);
-        onChanged();
-      }
-    } catch (e) {
-      if (lifecycle.current.current(ticket))
-        setError(
-          e instanceof Error ? e.message : "唤起学习助手失败，可以稍后再试",
-        );
-    } finally {
-      if (
-        lifecycle.current.current(ticket) &&
-        activeIds.current.importing === s.id
-      ) {
-        activeIds.current.importing = "";
-        setImporting(false);
-      }
-    }
-  }
-
   async function checkAnswer(value: string) {
     if (!session?.id || busy || loadingSessionId) return;
     const ticket = lifecycle.current.capture(session.id);
@@ -1943,8 +1838,6 @@ function AvailablePracticeView({
             }}
             sync={cloudSync}
             now={syncNow}
-            importing={importing}
-            onImport={() => void importNow(session)}
           />
         ) : current ? (
           <>
