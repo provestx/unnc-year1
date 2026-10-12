@@ -2,7 +2,7 @@
 
 # 1.0 开发候选 · 契约兼容修订 4
 
-代码归档 `4d163fae1325d8c17827b1b143b18d94ada5f65c`；验证组别的执行代码树、真实解析/拒绝范围、原始元数据和后续审批边界见 [1.0 验证报告](stage2-1.0-validation.md)。
+运行代码归档 `4d163fae1325d8c17827b1b143b18d94ada5f65c`；干净固定检出 `f9ee25ccf594e0628a94f10b0dfbe64231ecfd74` 已补齐最终构建、类型、解析/目录/恢复检查。各组执行代码树、真实解析/拒绝范围、原始元数据和后续审批边界见 [1.0 验证报告](stage2-1.0-validation.md)。
 
 产品统一展示 **1.0**，package/lock 为 `1.0.0`，README 候选为 `1.0`。构建元数据和候选校验共用 `readCurrentVersion()`；线上已发布记录保留 `v0.5.13`。编号变更不授权发布。API `CONTRACT_VERSION=unnc-stage2-v1` 是稳定 wire schema 名称，保留兼容；`CONTRACT_REVISION=4`。修订 3 的身份、事务、五格式、modelJob 和 20 表隔离 SQL 不变。
 

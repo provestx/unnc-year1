@@ -2,13 +2,31 @@
 
 # 1.0 开发候选：验证、复现与暂停边界
 
-记录日期：2026-10-12（北京时间）。当前代码归档 SHA 为 `4d163fae1325d8c17827b1b143b18d94ada5f65c`，分支 `codex/stage2-contracts`；本报告及证据归档为后续仅文档提交。产品展示 **1.0**，package/lock 为 `1.0.0`，API 仍是 `unnc-stage2-v1`、revision 4。开发候选未发布，PR [#9](https://github.com/provestx/unnc-year1/pull/9) 保持 draft。线上验收基线仍为 `v0.5.13` / `0253f5106e8957aedf013c3d57788352908371a2`；main 文档基线是 `f8615ec98583776e36b5aaa560a0d6a5ab1d084d`。
+首版记录：2026-10-12；最终补验记录：2026-10-13（北京时间）。当前运行代码归档 SHA 为 `4d163fae1325d8c17827b1b143b18d94ada5f65c`，分支 `codex/stage2-contracts`；最终定向补验在干净固定检出 `f9ee25ccf594e0628a94f10b0dfbe64231ecfd74` 完成，该提交与 4d163fae 的差异仅 11 份说明/证据文件。本报告及新增日志归档为后续仅文档提交。产品展示 **1.0**，package/lock 为 `1.0.0`，API 仍是 `unnc-stage2-v1`、revision 4。开发候选未发布，PR [#9](https://github.com/provestx/unnc-year1/pull/9) 保持 draft。线上验收基线仍为 `v0.5.13` / `0253f5106e8957aedf013c3d57788352908371a2`；main 文档基线是 `f8615ec98583776e36b5aaa560a0d6a5ab1d084d`。
 
 本轮补齐了 P1 上传提交不明时的原件保护与清理 fence、P2 取消恢复后新草稿身份重建、可信 owner 的精确任免目标发现、1.0 构建/验收版本兼容及受限本地 workerd 解析。父对话回传的独立增量复核在精确 d06b5b1 上通过 P1 的 7 个 SQLite 场景与 P2 的 4 个客户端回归，未发现这两项范围内的新明确缺陷；核心修复 d06b5b1 到 4d163fae 未变，结论适用。复核者的 D1 启动未返回、已停止，不计独立 D1 通过，集成方 D1/浏览器证据仍保持来源标记。当前结果支持继续开发和隔离预览，未覆盖生产资源绑定、真实 OCR、独立净化、付费供应商或整站生产回归。
 
-## 按执行代码树划分的证据
+## 干净固定检出的最终增量验证
 
-后续增量检查在 HEAD 为 `d06b5b185a69af35d9ee36bf195e1d0dafaac5c6` 的开发工作树中执行，相关源码随后保存为 `4d163fae1325d8c17827b1b143b18d94ada5f65c`。没有在干净 4d163fae checkout 重新执行完整功能集合；执行时也没有逐文件源码指纹清单。以下保留执行基线、开发中修改和最终归档 SHA 的区别，不将其包装为干净 4d163fae 的完整复验。各组合互有重叠，不相加为测试总数。
+在独立 detached worktree `/workspace/unnc-year1-stage2-f9-verify` 固定检出 `f9ee25ccf594e0628a94f10b0dfbe64231ecfd74`。执行前后 `git status --porcelain` 均为空；相关运行模块、测试、fixtures 与 lock 的 SHA256 以及原始日志 hash 见 [最终增量证据清单](evidence/stage2-f9-final-checks.json)。工作目录均为该检出的 `90-System/workbench`。没有修改运行代码、删断言或 skip；没有重新跑全库或真实样本。
+
+| 实际命令 | 结果 | 最终变更覆盖与原始日志 |
+|---|---|---|
+| `CLOUDFLARE_DEPLOY=1 CLOUDFLARE_CF_FETCH_ENABLED=false WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false npm run build` | exit 0 | 最终 Worker/server/client/SSR 构建完成；[build 日志](evidence/stage2-f9-final-checks/build.txt) |
+| `./node_modules/.bin/tsc --noEmit --incremental false` | exit 0 | 最终严格目标 schema、UI、parser 及恢复代码的类型检查；[types 日志](evidence/stage2-f9-final-checks/types.txt) 无诊断输出 |
+| `node --test tests/stage2-intake-parsing.mjs tests/stage2-worker-parsing.mjs tests/stage2-admin-directory.mjs tests/stage2-review-recovery.mjs tests/stage2-intake-client.mjs` | 66 pass / 0 fail / 0 skip | Office 最后 metadata PI/namespace 与压缩标记，真实本地 workerd，SQLite/D1 精确目录与撤权，P1 丢提交响应/读回故障/清理 fence，P2 新身份和编辑保留；[定向 Node 日志](evidence/stage2-f9-final-checks/targeted-node.txt) |
+| `CHROMIUM_EXECUTABLE=/usr/bin/chromium node --test tests/browser/stage2-review-recovery.mjs` | 2 pass / 0 fail / 0 skip | 真实 React/公共 handler/A+B/D1：上传丢响应后原件保留、取消恢复、新 UUID 首次确认成功；合成 owner 精确查询和任免、普通账号无目录；[浏览器日志](evidence/stage2-f9-final-checks/recovery-owner-browser.txt) |
+| `node --test /tmp/unnc-stage2-f9-target-response.mjs` | 1 父用例 + 8 反例，runner 9 pass / 0 fail / 0 skip | 真实 owner UI 拦截畸形响应：额外顶层/嵌套授权字段、错误版本、非法 UUID、owner 目标、空/缺 revision、legacy kind。清除之前可信目标、禁用任免、无任免 POST、合成 grants 未变；[原始脚本](evidence/stage2-f9-final-checks/target-response-check.mjs.txt)、[日志](evidence/stage2-f9-final-checks/strict-target-response-browser.txt) |
+
+额外严格响应检查是临时脚本，不修改固定检出；原文含本次 worktree 的绝对路径。复现时将存档复制为 `.mjs`，仅把这两处固定检出路径改为自己的同 SHA 应用路径再运行。它通过真实 React/本地 D1 fixture，但响应反例由测试拦截，不冒称来自生产或独立审查者。
+
+本轮依赖复用现有 node_modules（symlink），没有声称新做 npm ci。当前 lock hash 为 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`；实装 workerd `1.20260515.1`、PDF.js `6.4.299`、fflate `0.7.4`、TypeScript `5.9.3`、Vinext `1.0.0-beta.5`、Vite `8.0.13`，其余环境同下文配置。
+
+构建仍提示代理环境存在（未打印代理值）、部分 chunk 大于 500 kB、plugin timings 和动态 route 静态分类未知；没有构建错误，不把这些提示写成已消除。build 日志存档仅去除行尾空白与末尾空行以通过 Git 空白检查，清单同时保留原始和归档 hash，其他日志原样保存。命令只生成本地 dist，未调用发布流程或生产库。此轮闭合了此前最后修改后缺少干净固定检出构建/类型/目标响应/解析/恢复 UI 证据的问题，未覆盖下文 OCR、真实净化、付费模型、生产绑定与云端资源限制，也未把历史 373/564 组改记为重新执行。
+
+## 按执行代码树划分的历史证据
+
+以下表格保留最终固定检出补验之前的记录：增量检查当时在 HEAD 为 `d06b5b185a69af35d9ee36bf195e1d0dafaac5c6` 的开发工作树中执行，相关源码随后保存为 `4d163fae1325d8c17827b1b143b18d94ada5f65c`。当时没有干净最终代码的完整功能集合复验，也没有逐文件源码指纹清单。保留执行基线、开发中修改和最终归档 SHA 的区别；上节最终定向补验另有干净检出及指纹记录。各组合互有重叠，不相加为测试总数。
 
 | 组别与实际结果 | 执行 SHA / 源码范围 | 命令或证据 |
 |---|---|---|
@@ -25,7 +43,7 @@
 | 增量 Worker 构建通过 | d06b5b1 开发工作树，早于最后 Office PI/目录响应/UI 文案修改；是开发构建证据 | `CLOUDFLARE_DEPLOY=1 CLOUDFLARE_CF_FETCH_ENABLED=false WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false npm run build`；未称为干净 4d163fae 的最终完整构建 |
 | 4d163fae 格式 CI 成功 | 精确 `4d163fae1325d8c17827b1b143b18d94ada5f65c`，干净 GitHub checkout | [Workbench formatting / 38272668057](https://github.com/provestx/unnc-year1/actions/runs/38272668057)；只证明该 workflow 的格式范围 |
 
-本次文档更新只运行受影响文档的 Prettier、发布说明一致性及 `git diff --check`，均通过；`node --test tests/audit-docs.mjs` 为 3 pass / 0 skip。本地文档链接、迁移/lock hash 及归档原始字段一致性检查通过，不重复完整代码集合。生产旧 586 Node / 178 浏览器记录来自原交接，没有用于证明 1.0 功能。
+首版 f9ee25c 文档检查的受影响 Prettier、发布说明一致性及 `git diff --check` 均通过；`node --test tests/audit-docs.mjs` 为 3 pass / 0 skip。此次仅报告/日志收尾复用未改变的 README/版本证据，只检查新说明格式、链接和归档 hash，不重复该组或完整代码集合。生产旧 586 Node / 178 浏览器记录来自原交接，没有用于证明 1.0 功能。
 
 工作目录为 `90-System/workbench`；Node `v24.19.0`、npm `11.9.0`。隔离 Miniflare `4.20260515.0`、compatibilityDate `2026-05-15`；D1 无持久化、SQLite foreign_keys=ON、仅 loopback、外呼禁用。Playwright `1.64.0` 使用系统 `/usr/bin/chromium`（`151.0.7922.173`），测试启动带 `--no-sandbox`；没有使用下载失败的配套 Chromium。
 
@@ -97,6 +115,12 @@ STAGE2_PREVIEW_OWNER=true node scripts/stage2-preview.mjs
 当前 adapter 技术上限为请求/响应各 256000 bytes、来源文本 60000 chars、输出 8192 tokens；service 工作期限最多 120 秒，provider 默认 150 秒且接受取消。首轮方案应显式收窄期限，不能把技术上限当费用批准。官方请求格式依据 [Chat completion](https://api-docs.deepseek.com/api/create-chat-completion/) 与 [JSON mode](https://api-docs.deepseek.com/guides/json_mode/)；文档匹配及 fake fetch 测试不证明真实供应商运行。
 
 当前本地工作没有新增依赖需求，沿用已锁定的 PDF.js、fflate、Miniflare/workerd 和 Playwright。生产装配根仍拒绝 `approved_live`；缺 flag/显式 factory 时 v2 返回 503，没有自动从环境发现密钥或启用 mock。真实 OCR/模型/生产资源相关工作暂停于以上边界，其余本地证据已归档。未执行生产迁移、部署、main 合并、真实账号/权限/凭据操作或付费调用。
+
+## 剩余工作：可继续开发与用户决定
+
+无需凭据、费用或真实权限即可继续的具体开发包括：有限费用 approvalGuard/预算预约与 unknown 复核的配置化实现及合成账本测试；现有私有 object/queue 适配的本地故障、回收、出网拒绝和死信恢复；截图 OCR 端口与来源证明的合成输入输出校验；干净页/初始题证据链的离线 proof harness，以及合成资料下的 UI/无障碍改进。这些可以独立开发分支推进，仍保持模型禁用、原件私有、失败页 blocked，不需要先配置真实服务。
+
+确实需要用户决定的事项是：真实 DeepSeek/OCR 的数据范围和调用/金额上限、已有账户与安全凭据配置；可用的独立干净源及实际净化/题源验收依据；生产 object/queue 的复用或新增、区域/绑定/留存/总量/费用选择；迁移和发布精确提交的批准，以及真实平台 owner/旧主人映射的证据和授权。技术实现不能替用户指定预算、认定文件已净化或授予真实角色。此轮只补齐候选验证证据，不开启这些依赖项。
 
 ## 共享迁移与后续职责
 

@@ -1,0 +1,18 @@
+▶ final target UI rejects malformed authority responses, clears prior target and sends no assignment
+  ✔ extra top-level authority (93.706534ms)
+  ✔ extra nested authority (97.305849ms)
+  ✔ wrong contract version (90.030347ms)
+  ✔ invalid UUID (103.202846ms)
+  ✔ platform owner target (92.775978ms)
+  ✔ empty grant revision (104.549129ms)
+  ✔ missing revision (83.618032ms)
+  ✔ legacy target kind (94.650991ms)
+✔ final target UI rejects malformed authority responses, clears prior target and sends no assignment (4275.572102ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5124.327743
