@@ -1,14 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# UNNC 学习工作台 · v0.5.11 已上线，v0.5.12 发布候选
+# UNNC 学习工作台 · v0.5.12 已上线
 
-<!-- workbench-status: {"published":"v0.5.11","candidate":"v0.5.12","notion":"disabled"} -->
+<!-- workbench-status: {"published":"v0.5.12","candidate":null,"notion":"disabled"} -->
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站；Notion 保持任务与截止的正式来源。
 
 | 环境或功能 | 当前状态 |
 |---|---|
-| 正式网站 | v0.5.11 / 98d3f5f 已验证；v0.5.12 移除主动同步入口，发布受既有资料缓存缺失阻塞；真实 Notion 连接仍未配置 |
+| 正式网站 | v0.5.12 / 5160ed7 已验证；主动同步入口已移除，生产资料完整保留；真实 Notion 连接仍未配置 |
 | v0.5.2 | 普通账号同时登录改为排队（每实例最多同时 3 个密码计算），新密码参数每次约 16 MB，旧参数登录时自动升级；登录页遇到人数较多自动重试，见 CHANGELOG |
 | v0.5.3 | 管理员核实身份后给普通账号本人签发一次性改密链接，另有隐蔽输入的本机工具；原子撤销旧会话，保护指定账号，发布核对完整提交号 |
 | v0.5.4 | 重置列表易读性检查已通过，发布在数据库保护检查处停止；改动合入 v0.5.5 |
@@ -80,6 +80,8 @@ node --test tests/*.mjs
 2026-10-08 用户已批准官方 Wrangler 工具授权、57 份课程资料（35.5 MB）及任务／回忆题状态上传到自己的 Cloudflare 账户。D1 数据库为 `unncstudy-personal`；发布 Worker 为 `unncstudy-workbench`，仅绑定个人域名，预览域名关闭。个人密码保存在 `.sites-runtime/cloud/access-password.txt`（仅当前 macOS 用户可读），云端仅保存密码摘要和会话签名密钥。
 
 构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`。本地资料打包与完整导入已停用。经授权的正式代码发布走 `.github/workflows/publish-site.yml` 人工入口：验证后取得共享 D1 writer lease，核对生产活动版本、绑定及快照摘要。使用 `--code-only --retain-production-assets --yes` 保留生产 ASSETS，新前端公共资源作为 Worker 模块打包，显式保持所有请求先经过 Worker 鉴权；不上传资料 manifest、不生成资料包、不写快照或执行种子导入。先上传不接流量的候选版本，绑定与快照核验一致且远端 main 是精确获准提交后才切流，回读版本及保留摘要，最后释放本人租约。缺少可靠生产基线或核验不一致时停止。旧缓存模式 `--code-only --yes` 仍要求完整既有 `fileAssets` 和 `previewAssets` 缓存。手动获准运行发布脚本时也须传入已取得的 `UNNC_LEASE_OWNER`。
+
+提交前可运行 `npm run test:release-preflight`：先核对 CHANGELOG 与 README 的已发布／候选标记，再运行发布脚本与资料保护的定向测试。CI 将文档检查放在依赖安装之前、发布脚本检查放在完整回归之前；完整 Node、类型、格式、构建与浏览器门禁保留。发布后只读验收对各端点的公开版本和完整 SHA 使用同一个 30 秒上限，只重试明确的版本差异或临时网络错误；注册门槛、Cookie、权限和隐私检查失败立即停止，重试不会再次部署。
 
 `npm run publish-cloud` 不带参数只列出本地差异；旧 `-- --yes` 命令拒绝执行。经授权使用 `-- --code-only --yes` 只发布代码，沿用已有资料与快照。页面顶部显示“资料更新于”，超过 24 小时标黄。发布授权范围见学习目录 `AGENTS.md`。
 

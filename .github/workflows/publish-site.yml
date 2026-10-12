@@ -31,6 +31,9 @@ jobs:
           cache: npm
           cache-dependency-path: 90-System/workbench/package-lock.json
 
+      - name: 发布版本与文档预检
+        run: npm run test:release-docs
+
       - name: 检查部署令牌
         id: token
         env:
@@ -46,6 +49,10 @@ jobs:
       - name: 安装依赖
         if: steps.token.outputs.ready == 'true'
         run: npm ci
+
+      - name: 发布脚本定向预检
+        if: steps.token.outputs.ready == 'true'
+        run: npm run test:release-runtime
 
       - name: 验证工作台代码与增量迁移
         if: steps.token.outputs.ready == 'true'

@@ -3,7 +3,7 @@ name: Workbench regression
 # Branch pushes run the full suite before this workflow reaches main.
 on:
   push:
-    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only]
+    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only, codex/release-preflight-retry]
     paths:
       - "90-System/workbench/**"
       - ".github/workflows/workbench-regression.yml"
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   regression:
-    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' }}
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -37,8 +37,14 @@ jobs:
         with:
           node-version: 24
 
+      - name: Release version and documentation preflight
+        run: npm run test:release-docs
+
       - name: Clean dependency installation
         run: timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+
+      - name: Release script preflight
+        run: npm run test:release-runtime
 
       - name: Node regression
         run: node --test tests/*.mjs

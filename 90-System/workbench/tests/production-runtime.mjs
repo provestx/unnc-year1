@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { verifyPublicRelease } from "../scripts/public-release-verification.mjs";
 import versionPlugin, {
   readBuildCommit,
   readCurrentVersion,
@@ -188,24 +189,8 @@ function releaseVerifier(
   headerPatch = {},
   routeOverrides = {},
 ) {
-  // Execute the actual verifier function without importing the publishing
-  // script's deployment entry point. Every dependency is synthetic/local.
-  const source = fs.readFileSync(
-    path.join(app, "scripts/publish-cloud.mjs"),
-    "utf8",
-  );
-  const start = source.indexOf("async function verifyPublicRelease() {");
-  const end = source.indexOf("\n\nif (retainProductionAssets)", start);
-  assert.ok(start >= 0 && end > start);
-  const factory = new Function(
-    "fs",
-    "readCurrentVersion",
-    "readBuildCommit",
-    "fetch",
-    "setTimeout",
-    "console",
-    source.slice(start, end) + ";return verifyPublicRelease;",
-  );
+  // Import the actual read-only module; publishing entry points never execute.
+  let clock = 0;
   const calls = [],
     logs = [];
   const headers = {
@@ -220,127 +205,116 @@ function releaseVerifier(
       headers: { ...options.headers, ...patch.headers },
     });
   };
-  const verify = factory(
-    {
-      readFileSync: () =>
-        JSON.stringify({ domain: "release-synthetic.invalid" }),
-    },
-    () => "v0.5.3",
-    (options) => {
-      assert.equal(options.required, true);
-      return syntheticCommit;
-    },
-    async (url, options = {}) => {
-      assert.equal(url.origin, "https://release-synthetic.invalid");
-      assert.equal(url.username, "");
-      assert.equal(url.password, "");
-      assert.equal(options.method || "GET", "GET");
-      assert.equal(options.body, undefined);
-      const sentHeaders = new Headers(options.headers);
-      assert.equal(sentHeaders.get("Cookie"), null);
-      assert.equal(sentHeaders.get("Authorization"), null);
-      const route = url.pathname + url.search;
-      calls.push(route);
-      if (url.pathname === "/api/public/app-version")
-        return new Response(
-          JSON.stringify({
-            version: "v0.5.3",
-            commit: syntheticCommit,
-            ...metadataPatch,
-          }),
-          {
-            headers: { ...headers, ...headerPatch },
-          },
-        );
-      if (url.pathname === "/auth/login")
-        return new Response("synthetic login", { headers });
-      if (url.pathname === "/auth/register")
-        return reply(
-          route,
-          '<input name="registrationPassword" required minlength="8">',
-          {
-            headers: {
-              ...headers,
-              "Set-Cookie":
-                "__Host-workbench-csrf=synthetic; Path=/; HttpOnly; Secure; SameSite=Strict",
+  const verify = () =>
+    verifyPublicRelease({
+      domain: "release-synthetic.invalid",
+      expectedVersion: "v0.5.3",
+      expectedCommit: syntheticCommit,
+      now: () => clock,
+      sleep: async (milliseconds) => {
+        clock += milliseconds;
+      },
+      log: (message) => {
+        logs.push(message);
+      },
+      fetchImpl: async (url, options = {}) => {
+        assert.equal(url.origin, "https://release-synthetic.invalid");
+        assert.equal(url.username, "");
+        assert.equal(url.password, "");
+        assert.equal(options.method || "GET", "GET");
+        assert.equal(options.body, undefined);
+        const sentHeaders = new Headers(options.headers);
+        assert.equal(sentHeaders.get("Cookie"), null);
+        assert.equal(sentHeaders.get("Authorization"), null);
+        const route = url.pathname + url.search;
+        calls.push(route);
+        if (url.pathname === "/api/public/app-version")
+          return new Response(
+            JSON.stringify({
+              version: "v0.5.3",
+              commit: syntheticCommit,
+              ...metadataPatch,
+            }),
+            {
+              headers: { ...headers, ...headerPatch },
             },
-          },
-        );
-      if (
-        url.pathname.startsWith("/auth/reset") ||
-        url.pathname === "/auth/password-reset"
-      ) {
-        assert.equal(options.credentials, "omit");
-        if (url.search) {
-          assert.equal(route, "/auth/reset?token=synthetic-invalid");
-          return reply(route, JSON.stringify({ error: "重置链接格式无效" }), {
-            status: 400,
-            headers,
-          });
-        }
-        if (url.pathname === "/auth/reset")
+          );
+        if (url.pathname === "/auth/login")
+          return new Response("synthetic login", { headers });
+        if (url.pathname === "/auth/register")
           return reply(
             route,
-            '<input name="password" type="password" minlength="8" maxlength="128" required><input name="confirmPassword" type="password" minlength="8" maxlength="128" required>',
+            '<input name="registrationPassword" required minlength="8">',
             {
               headers: {
                 ...headers,
-                "Cache-Control": "private, no-store",
-                "Referrer-Policy": "no-referrer",
-                "X-Robots-Tag": "noindex, nofollow",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Security-Policy":
-                  "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
                 "Set-Cookie":
-                  "__Host-workbench-csrf=" +
-                  "a".repeat(64) +
-                  "; Path=/; HttpOnly; Secure; SameSite=Strict",
+                  "__Host-workbench-csrf=synthetic; Path=/; HttpOnly; Secure; SameSite=Strict",
               },
             },
           );
-        assert.ok(
-          [
-            "/auth/reset-accounts",
-            "/auth/reset-links",
-            "/auth/password-reset",
-          ].includes(url.pathname),
-        );
-        return reply(route, JSON.stringify({ error: "请先登录工作台" }), {
-          status: 401,
-          headers,
-        });
-      }
-      assert.equal(url.pathname, "/api/local/history/capabilities");
-      return new Response("synthetic unauthorized", { status: 401 });
-    },
-    (callback) => callback(),
-    {
-      log(message) {
-        logs.push(message);
+        if (
+          url.pathname.startsWith("/auth/reset") ||
+          url.pathname === "/auth/password-reset"
+        ) {
+          assert.equal(options.credentials, "omit");
+          if (url.search) {
+            assert.equal(route, "/auth/reset?token=synthetic-invalid");
+            return reply(route, JSON.stringify({ error: "重置链接格式无效" }), {
+              status: 400,
+              headers,
+            });
+          }
+          if (url.pathname === "/auth/reset")
+            return reply(
+              route,
+              '<input name="password" type="password" minlength="8" maxlength="128" required><input name="confirmPassword" type="password" minlength="8" maxlength="128" required>',
+              {
+                headers: {
+                  ...headers,
+                  "Cache-Control": "private, no-store",
+                  "Referrer-Policy": "no-referrer",
+                  "X-Robots-Tag": "noindex, nofollow",
+                  "X-Content-Type-Options": "nosniff",
+                  "Content-Security-Policy":
+                    "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+                  "Set-Cookie":
+                    "__Host-workbench-csrf=" +
+                    "a".repeat(64) +
+                    "; Path=/; HttpOnly; Secure; SameSite=Strict",
+                },
+              },
+            );
+          assert.ok(
+            [
+              "/auth/reset-accounts",
+              "/auth/reset-links",
+              "/auth/password-reset",
+            ].includes(url.pathname),
+          );
+          return reply(route, JSON.stringify({ error: "请先登录工作台" }), {
+            status: 401,
+            headers,
+          });
+        }
+        assert.equal(url.pathname, "/api/local/history/capabilities");
+        return new Response("synthetic unauthorized", { status: 401, headers });
       },
-    },
-  );
-  return { verify, calls, logs };
+    });
+  return { verify, calls, logs, elapsed: () => clock };
 }
 
-test("publishing preserves every registration assertion and logs only status and boolean checks", async () => {
+test("publishing stops on every registration security assertion without logging sensitive content", async () => {
   const validForm =
     '<input name="registrationPassword" required minlength="8">';
   const sensitiveMarker = "synthetic-private-do-not-log";
-  const checks = [
-    ["status200", { status: 503 }],
-    ["exactBuild", { headers: { "X-Workbench-Commit": "cd".repeat(20) } }],
-    [
-      "registrationPasswordRequired",
-      { body: '<input name="registrationPassword" minlength="8">' },
-    ],
-    [
-      "passwordMinLength8",
-      { body: '<input name="registrationPassword" required>' },
-    ],
-    ["productionForm", { body: validForm + "未发布的隔离预览" }],
-  ];
-  for (const [failedCheck, patch] of checks) {
+  for (const patch of [
+    { status: 503 },
+    { body: '<input name="registrationPassword" minlength="8">' },
+    { body: '<input name="registrationPassword" required>' },
+    { body: validForm + "未发布的隔离预览" },
+    { headers: { "Set-Cookie": sensitiveMarker } },
+  ]) {
     const release = releaseVerifier(
       {},
       {},
@@ -348,33 +322,18 @@ test("publishing preserves every registration assertion and logs only status and
         "/auth/register": {
           ...patch,
           body: (patch.body ?? validForm) + `<div>${sensitiveMarker}</div>`,
-          headers: { ...patch.headers, "Set-Cookie": sensitiveMarker },
         },
       },
     );
-    await assert.rejects(release.verify(), /线上内测注册表单验证失败/);
+    await assert.rejects(release.verify(), /线上.*注册/);
     assert.deepEqual(release.calls, [
       "/api/public/app-version",
       "/auth/login",
       "/auth/register",
     ]);
-    assert.equal(release.logs.length, 1);
-    assert.ok(release.logs[0].startsWith("线上注册表单只读诊断："));
-    const diagnostic = JSON.parse(
-      release.logs[0].slice("线上注册表单只读诊断：".length),
-    );
-    assert.deepEqual(Object.keys(diagnostic), ["status", "checks"]);
-    assert.equal(diagnostic.status, patch.status ?? 200);
-    assert.deepEqual(
-      diagnostic.checks,
-      Object.fromEntries(checks.map(([name]) => [name, name !== failedCheck])),
-    );
-    assert.ok(
-      Object.values(diagnostic.checks).every(
-        (value) => typeof value === "boolean",
-      ),
-    );
-    assert.ok(!release.logs[0].includes(sensitiveMarker));
+    assert.equal(release.elapsed(), 0);
+    assert.ok(release.logs.length > 0);
+    assert.ok(!release.logs.join("\n").includes(sensitiveMarker));
   }
 });
 
@@ -394,21 +353,23 @@ test("publishing accepts only matching version and full SHA in public metadata a
   ]);
   for (const [metadata, headers] of [
     [{ commit: "cd".repeat(20) }, {}],
-    [{ commit: syntheticCommit.slice(0, 7) }, {}],
     [{ version: "v0.5.2" }, {}],
     [{}, { "X-Workbench-Commit": "cd".repeat(20) }],
     [{}, { "X-Workbench-Version": "v0.5.2" }],
   ]) {
     const stale = releaseVerifier(metadata, headers);
     await assert.rejects(stale.verify(), /完整提交SHA/);
-    assert.equal(stale.calls.length, 6);
-    assert.ok(
-      stale.calls.every((route) => route === "/api/public/app-version"),
+    assert.equal(
+      stale.calls.filter((route) => route === "/api/public/app-version").length,
+      6,
     );
+    assert.equal(stale.elapsed(), 30000);
   }
+  const invalid = releaseVerifier({ commit: syntheticCommit.slice(0, 7) });
+  await assert.rejects(invalid.verify(), /元数据|完整提交SHA/);
+  assert.equal(invalid.elapsed(), 0);
   for (const [route, patch] of [
     ["/auth/reset", { status: 401 }],
-    ["/auth/reset", { headers: { "X-Workbench-Commit": "cd".repeat(20) } }],
     ["/auth/reset", { headers: { "Cache-Control": "public" } }],
     ["/auth/reset", { headers: { "Referrer-Policy": "origin" } }],
     [
@@ -430,10 +391,6 @@ test("publishing accepts only matching version and full SHA in public metadata a
     ["/auth/reset-accounts", { status: 200 }],
     ["/auth/reset-links", { status: 403 }],
     [
-      "/auth/password-reset",
-      { headers: { "X-Workbench-Commit": "cd".repeat(20) } },
-    ],
-    [
       "/auth/reset-accounts",
       {
         body: JSON.stringify({
@@ -451,13 +408,24 @@ test("publishing accepts only matching version and full SHA in public metadata a
       "/auth/reset?token=synthetic-invalid",
       { body: JSON.stringify({ error: "synthetic-invalid" }) },
     ],
-    [
-      "/auth/reset?token=synthetic-invalid",
-      { headers: { "X-Workbench-Commit": "cd".repeat(20) } },
-    ],
   ]) {
     const unsafe = releaseVerifier({}, {}, { [route]: patch });
     await assert.rejects(unsafe.verify(), /线上.*重置/);
+    assert.equal(unsafe.elapsed(), 0);
+  }
+  for (const route of [
+    "/auth/register",
+    "/auth/reset",
+    "/auth/password-reset",
+    "/auth/reset?token=synthetic-invalid",
+  ]) {
+    const stale = releaseVerifier(
+      {},
+      {},
+      { [route]: { headers: { "X-Workbench-Commit": "cd".repeat(20) } } },
+    );
+    await assert.rejects(stale.verify(), /完整提交SHA/);
+    assert.equal(stale.elapsed(), 30000);
   }
 });
 

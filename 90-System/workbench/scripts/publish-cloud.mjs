@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { assertLocalStudyWebsiteImportAllowed } from './local-study-website-policy.mjs';
 import { lease } from '../../cloud-backup/lease.mjs';
+import { verifyPublicRelease as verifyRelease } from './public-release-verification.mjs';
 import {
   migrateTaskSchema,
   migrateAccountSchema,
@@ -245,170 +246,13 @@ async function migrateBeforeDeploy() {
 }
 async function verifyPublicRelease() {
   const { domain } = JSON.parse(
-      fs.readFileSync('data/cloud-settings.json', 'utf8'),
-    ),
-    expected = readCurrentVersion(),
-    expectedCommit = readBuildCommit({ required: true });
-  const releaseOrigin = new URL('https://' + domain);
-  if (
-    releaseOrigin.username ||
-    releaseOrigin.password ||
-    releaseOrigin.pathname !== '/' ||
-    releaseOrigin.search ||
-    releaseOrigin.hash
-  )
-    throw new Error('发布域名格式无效，停止只读验收');
-  const exactBuild = (response) =>
-    response.headers.get('X-Workbench-Version') === expected &&
-    response.headers.get('X-Workbench-Commit') === expectedCommit;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const response = await fetch(
-      new URL('/api/public/app-version', releaseOrigin),
-      {
-        redirect: 'manual',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(15000),
-      },
-    );
-    const metadata = await response.json().catch(() => null);
-    if (
-      response.status === 200 &&
-      exactBuild(response) &&
-      metadata?.version === expected &&
-      metadata?.commit === expectedCommit
-    ) {
-      const login = await fetch(new URL('/auth/login', releaseOrigin), {
-        redirect: 'manual',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(15000),
-      });
-      if (login.status !== 200 || !exactBuild(login))
-        throw new Error('线上登录页与本次构建提交不一致');
-      const registration = await fetch(
-          new URL('/auth/register', releaseOrigin),
-          {
-            redirect: 'manual',
-            cache: 'no-store',
-            signal: AbortSignal.timeout(15000),
-          },
-        ),
-        html = await registration.text();
-      const registrationChecks = {
-        status200: registration.status === 200,
-        exactBuild: exactBuild(registration),
-        registrationPasswordRequired:
-          /name="registrationPassword"[^>]*required/.test(html),
-        passwordMinLength8: html.includes('minlength="8"'),
-        productionForm: !html.includes('未发布的隔离预览'),
-      };
-      console.log(
-        '线上注册表单只读诊断：' +
-          JSON.stringify({
-            status: registration.status,
-            checks: registrationChecks,
-          }),
-      );
-      if (Object.values(registrationChecks).some((passed) => !passed))
-        throw new Error('线上内测注册表单验证失败');
-      const formCookie = registration.headers.get('Set-Cookie') || '';
-      if (
-        !formCookie.startsWith('__Host-workbench-csrf=') ||
-        !formCookie.includes('Secure') ||
-        !formCookie.includes('HttpOnly')
-      )
-        throw new Error('线上注册Cookie验证失败');
-      const unauthorized = await fetch(
-        new URL('/api/local/history/capabilities', releaseOrigin),
-        { redirect: 'manual', signal: AbortSignal.timeout(15000) },
-      );
-      if (unauthorized.status !== 401)
-        throw new Error('线上个人历史权限验证失败');
-      const resetGet = (route) =>
-        fetch(new URL(route, releaseOrigin), {
-          method: 'GET',
-          credentials: 'omit',
-          redirect: 'manual',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(15000),
-        });
-      const resetPage = await resetGet('/auth/reset'),
-        resetHtml = await resetPage.text(),
-        resetCookie = resetPage.headers.get('Set-Cookie') || '',
-        resetCsp = resetPage.headers.get('Content-Security-Policy') || '',
-        inputs = [...resetHtml.matchAll(/<input\b[^>]*>/gi)].map(
-          (match) => match[0],
-        ),
-        passwordFields = ['password', 'confirmPassword'].every((name) =>
-          inputs.some(
-            (input) =>
-              new RegExp(`\\bname=["']${name}["']`, 'i').test(input) &&
-              /\btype=["']password["']/i.test(input) &&
-              /\brequired\b/i.test(input) &&
-              /\bminlength=["']8["']/i.test(input) &&
-              /\bmaxlength=["']128["']/i.test(input),
-          ),
-        ),
-        secureResetCookie =
-          /^__Host-workbench-csrf=[a-f0-9]{64}(?:;|$)/.test(resetCookie) &&
-          /;\s*Path=\/(?:;|$)/i.test(resetCookie) &&
-          /;\s*HttpOnly(?:;|$)/i.test(resetCookie) &&
-          /;\s*Secure(?:;|$)/i.test(resetCookie) &&
-          /;\s*SameSite=Strict(?:;|$)/i.test(resetCookie);
-      if (
-        resetPage.status !== 200 ||
-        !exactBuild(resetPage) ||
-        !passwordFields ||
-        !secureResetCookie ||
-        !resetPage.headers.get('Cache-Control')?.includes('no-store') ||
-        resetPage.headers.get('Referrer-Policy') !== 'no-referrer' ||
-        resetPage.headers.get('X-Robots-Tag') !== 'noindex, nofollow' ||
-        resetPage.headers.get('X-Content-Type-Options') !== 'nosniff' ||
-        !resetCsp.includes("default-src 'none'") ||
-        !resetCsp.includes("form-action 'self'") ||
-        !resetCsp.includes("frame-ancestors 'none'")
-      )
-        throw new Error('线上重置页面只读隐私／表单验收失败');
-      for (const route of [
-        '/auth/reset-accounts',
-        '/auth/reset-links',
-        '/auth/password-reset',
-      ]) {
-        const denied = await resetGet(route),
-          body = await denied.json().catch(() => null);
-        if (
-          denied.status !== 401 ||
-          !exactBuild(denied) ||
-          !body ||
-          body.error !== '请先登录工作台' ||
-          Object.keys(body).length !== 1 ||
-          denied.headers.get('Set-Cookie')
-        )
-          throw new Error('线上未登录重置管理接口权限／无账户回显验收失败');
-      }
-      const invalidMarker = 'synthetic-invalid',
-        invalid = await resetGet('/auth/reset?token=' + invalidMarker),
-        invalidBody = await invalid.text();
-      if (
-        invalid.status !== 400 ||
-        !exactBuild(invalid) ||
-        invalidBody.includes(invalidMarker)
-      )
-        throw new Error('线上重置查询参数格式拒绝／无回显验收失败');
-      console.log(
-        '线上只读验证：' +
-          expected +
-          '（' +
-          expectedCommit +
-          '）' +
-          '，登录／注册／重置页200、安全Cookie与重置隐私headers、未登录历史／重置管理接口401、查询参数400且无回显',
-      );
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5000));
-  }
-  throw new Error(
-    '线上版本与完整提交SHA未回读到本次发布，待核对部署传播／域名',
+    fs.readFileSync('data/cloud-settings.json', 'utf8'),
   );
+  await verifyRelease({
+    domain,
+    expectedVersion: readCurrentVersion(),
+    expectedCommit: readBuildCommit({ required: true }),
+  });
 }
 
 if (retainProductionAssets) {
