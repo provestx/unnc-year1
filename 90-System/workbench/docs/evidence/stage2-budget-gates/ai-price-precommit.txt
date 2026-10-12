@@ -1,0 +1,31 @@
+✔ unverified current CNY version cannot be replaced with caller prices, byte estimates, zero costs or environment flags (4.124245ms)
+✔ valid source-backed drafts pass without mutation; unknown classification and zero tasks are allowed (17.40237ms)
+✔ strict schema rejects model authority and nested extra properties without leaking them (6.16935ms)
+✔ candidate membership, academic-year relationship and selected term are independently checked (2.311478ms)
+✔ evidence must be literal on the cited page, never concatenated or invented (3.838323ms)
+✔ task IDs are unique including UUID case variants (0.79095ms)
+✔ deadline basis/value consistency and literal source date cannot be forged (2.982624ms)
+✔ active markup, obfuscated links, role delimiters and source-backed malicious instructions are rejected (14.082081ms)
+✔ aggregate output and source limits reject oversized input instead of silently truncating (3.072731ms)
+✔ confirmation can edit titles/body/planned deadline and delete all tasks while preserving provenance (1.913065ms)
+✔ confirmation rejects unresolved course/date, added task IDs and altered even genuine evidence (3.760965ms)
+✔ disabled-model manual confirmation accepts complete classification and zero tasks only (1.864065ms)
+✔ disabled and missing live approval never fetch, including when a key is provided (10.747943ms)
+✔ synthetic mode requires explicit injection and sanitizes injected failures (0.734651ms)
+✔ native request is fixed Flash/disabled-thinking/json, bounded and accounted before/after fake fetch (60.155601ms)
+✔ invalid provider JSON, truncation and model mismatch retain returned usage and expose only safe codes (3.419445ms)
+✔ malicious or schema-invalid model drafts are rejected before provider success and recorded with usage (6.37085ms)
+✔ HTTP failure, malformed envelope and missing usage are unknown billing, never zero or raw error bodies (10.007588ms)
+✔ oversized streaming response fails boundedly without content-length and does not return partial output (1.76479ms)
+✔ oversized declared response is cancelled before any body read (1.083366ms)
+✔ timeout is fenced and recorded without automatic model retry (16.149176ms)
+✔ budget/expiry and ledger failures fail closed; output cap cannot be raised (11.502721ms)
+✔ vision helper creates bounded inline image arrays and rejects URLs, fake MIME or unsupported images (1.155983ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 554.758198

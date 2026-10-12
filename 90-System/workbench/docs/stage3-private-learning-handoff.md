@@ -4,6 +4,8 @@
 
 开工代码基线 `7c07584ea07ef8df1668df4d770363a256f33384`，开发分支 `codex/stage2-contracts`；先读取根规则和本批用户授权。用户明确解除此前“仅 admin 持久化学习”的限制：所有真正注册且有可信 UUID 的用户均可拥有自己的作答、掌握记录和批改。固定 preview/未知身份不是可信注册 UUID；不得把全注册用户能力解释为读取其他用户或旧 admin 私人范围。网站不新增 Notion 模块。
 
+后续唯一集成基线为 `1b28ea5a43ad9a1177f30b24239c778a1854350d`，参见[预算四门禁及来源](stage2-budget-gates-validation.md)。账户/材料两路仍保留其独立开工 SHA；PR #12/#13 和私人学习模块尚未合入。`cloud/model-egress.ts`、`cloud/model-pricing.ts`、`cloud/intake/budget.ts`、`cloud/intake/deepseek.ts`、公共入口和共享迁移均归集成负责人；其他实现不得新增真实 fetch 或 live 注册。模拟模型只通过服务器显式注入，真实价格/数据/预算装配未齐时拒绝。
+
 ## 已独立分配的两路，禁止重复写入
 
 | 任务 | 交付内容 | 禁止修改 |
