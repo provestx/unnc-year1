@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUtc": "2026-10-12T18:36:06.981784+00:00",
+  "repository": "provestx/unnc-year1",
+  "branch": "codex/private-learning-v1",
+  "requestedBaseline": "7c07584ea07ef8df1668df4d770363a256f33384",
+  "selectedBaseline": "73ce1ac6d76d38194d2ed1fe6a442abc52e4f5f7",
+  "laterObservedBase": "2fbc05da2b7a6b49b617ab8246e44d889a1e95e6",
+  "baseDifferences": "73ce1ac: 9 evidence/handoff documents only; 2fbc05d: 2 foundation gate lines only; no runtime/contract code difference.",
+  "testedSourceCommit": "d485f8fd7c3ad1e954d29a3abfcaee2dc646f302",
+  "workingTreeCleanBeforeAndAfterTests": true,
+  "nodeVersion": "v24.19.0",
+  "npmVersion": "11.9.0",
+  "dependencies": {
+    "command": "npm ci --prefix /tmp/unnc-learning-locked-deps --cache /tmp/unnc-learning-npm-cache --ignore-scripts --no-audit --no-fund",
+    "exitCode": 0,
+    "installedPackages": 792,
+    "packageLockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "note": "Exact copied package.json and package-lock; workspace node_modules symlink to isolated /tmp install. Initial default-cache installation failed, replaced before final tests; no dependency/config source edits."
+  },
+  "tests": {
+    "total": 145,
+    "passed": 145,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0,
+    "repository": 19,
+    "service": 38,
+    "modelIncludingSubtests": 88
+  },
+  "storageBoundary": "Real node:sqlite file DB and SQL; D1 API shim executes against SQLite. Real createIdentityPort/tokenHash with synthetic auth/account rows. No production DB.",
+  "syntheticPorts": [
+    "MaterialPort",
+    "LearningCommitGuard (auth/source scalar SQL assertions tested in same SQLite transaction)",
+    "LearningModelBudgetPort reserve/authorizeSend/settle",
+    "LearningGradeValidatorPort semantic validation",
+    "LearningEgressPort",
+    "model transport"
+  ],
+  "unverified": [
+    "Miniflare D1 runtime: optional probe stalled at startup; no schema/commit/assertions executed",
+    "public route/DTO/capability/CSRF and browser UI",
+    "production identity/source same-transaction guard",
+    "actual shared-platform learning resource budget policy/pricing/settlement/send-day bridge",
+    "live model transport, real source/rubric grading and per-payload egress consent",
+    "admin audited BodyTarget and legacy owner mapping",
+    "long-term evidence capacity/retention and permanent cleanup"
+  ],
+  "scope": {
+    "productionDataWrites": false,
+    "realPermissionWrites": false,
+    "realModelCalls": false,
+    "registeredMigrations": false,
+    "deployed": false,
+    "mergedMain": false,
+    "paidResourcesCreated": false,
+    "draftPrOnly": true
+  },
+  "sourceFileHashes": [
+    {
+      "path": "90-System/workbench/cloud/learning/model.ts",
+      "sha256": "457821a1238de54c7b95b5be07e10b3c4c5a426bdc79253971fb569ba582b21e"
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/ports.ts",
+      "sha256": "b75139a875b367903ab468514d79fcd04b3e4e380cdcc372cff02ea9964d4151"
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/repository.ts",
+      "sha256": "2beaae11109bd0b117ccb95fc042abf1d746a57fd89f80b0ccc1e5d59204c3dc"
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/schema-proposal.sql",
+      "sha256": "f1630ca0286d4b709a0c2f55a6f91ec81a69a99c8a6679f0b8bdfb6a890ee5ce"
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/service.ts",
+      "sha256": "d4766e76c0e9476e513e48d97a0751575362c591b67e01017d900705163249ad"
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/source.ts",
+      "sha256": "0f455d95464b4e3d819ce56488edc0f70b6e46b3629c37b11a28c52a195ca3ed"
+    },
+    {
+      "path": "90-System/workbench/docs/stage3-learning-integration.md",
+      "sha256": "0ca04ff9b39a491cdd7463b752e74fea4a5157c596d6b9301e776adfd1690866"
+    },
+    {
+      "path": "90-System/workbench/lib/learning/domain.ts",
+      "sha256": "2a77fedc3db923abbdda17a217f8a42b606d0bb8cf2629d2f424dd3b1f25f368"
+    },
+    {
+      "path": "90-System/workbench/lib/learning/validation.ts",
+      "sha256": "053b924c199f3959b1206f682ca230a9dbdad62a7d6f9dee50083185899a7a71"
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-fixture.mjs",
+      "sha256": "6ef9bcf2fe66d9ec948b297d8d98c75a54e8c2471c9555d067d411c570b44277"
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-model.mjs",
+      "sha256": "45d7b3602d5582ae5a46a452997149d8761f621dfa15a45c2c9e226326271922"
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-repository.mjs",
+      "sha256": "a1fedfcd17bd24b47fc60a42d3002e95573383b2144fecbcf1e96c289783ca02"
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-service.mjs",
+      "sha256": "72f70bc159321c65871e4f15e32cdad562d70f12f5bf128a8a053efc66d23869"
+    }
+  ],
+  "checks": [
+    {
+      "command": "node --test --test-concurrency=2 tests/stage3-learning-repository.mjs tests/stage3-learning-service.mjs tests/stage3-learning-model.mjs",
+      "cwd": "90-System/workbench",
+      "exitCode": 0,
+      "log": "evidence/stage3-private-learning/node.txt",
+      "sha256": "d124cafb13b096b62614c32b7636257242582a773b9ced153b7555e749a8018f"
+    },
+    {
+      "command": "./node_modules/.bin/tsc --noEmit --incremental false",
+      "cwd": "90-System/workbench",
+      "exitCode": 0,
+      "log": "evidence/stage3-private-learning/types.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "./node_modules/.bin/eslint lib/learning/*.ts cloud/learning/*.ts tests/stage3-learning*.mjs",
+      "cwd": "90-System/workbench",
+      "exitCode": 0,
+      "log": "evidence/stage3-private-learning/lint.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "./node_modules/.bin/prettier --check lib/learning/*.ts cloud/learning/*.ts tests/stage3-learning*.mjs",
+      "cwd": "90-System/workbench",
+      "exitCode": 0,
+      "log": "evidence/stage3-private-learning/format.txt",
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    }
+  ]
+}

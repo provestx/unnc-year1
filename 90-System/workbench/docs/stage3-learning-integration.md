@@ -58,4 +58,6 @@ const session = await learning.readSession(principal!, saved.sessionId);
 
 实际 Node 定向联合集合目前 145/145：仓储 19、服务 38、模型 88（模型数量包含子用例），无 skip。仓储/服务使用真实 node:sqlite 文件数据库与真实 SQL；服务身份使用真实 createIdentityPort/tokenHash 及合成 auth/account 行。D1 API shim 只是本地 SQLite 执行适配，材料、同事务 guard、预算、语义 validator 和 transport 均为合成端口，不能称作生产联合验收。发送许可拒绝/合成跨午夜/等待期间取消只验证端口控制流，不代表实际平台金额政策已接入。额外 Miniflare 探针停在启动阶段，未执行 schema/commit/assertions，不计为 D1 runtime 通过。证据会绑定最终测试的源 commit。
 
+最终源 commit `d485f8fd7c3ad1e954d29a3abfcaee2dc646f302` 的干净工作树重新执行上述集合，145/145、tsc noEmit、定向 ESLint、Prettier 均 exit 0；测试前后工作树干净。精确依赖锁在隔离 /tmp 安装（npm ci --ignore-scripts），无依赖/全局配置改动。[命令、日志与源文件 SHA-256 证据](evidence/stage3-private-learning.json) 绑定该源 commit；后续证据文档 commit 不改源码/测试。未运行全库、build 或浏览器集合。
+
 未测/未接：公共学习 DTO/能力/路由和 CSRF、浏览器 UI、生产 D1 真实会话/资格 SQL guard、统一预算的学习资源与可信计价结算桥、真实材料上下文/语义批改、外发同意与 live transport、旧主人映射与管理员 BodyTarget。无生产数据/权限写入、真实模型请求、迁移执行、部署、main 合并或新付费资源。此模块不代表线上所有注册用户已经启用。
