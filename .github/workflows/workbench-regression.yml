@@ -87,8 +87,8 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/codex/joint-task-release-v0513' &&
-      github.event.before == '2605122fa78304c6f15e9759c7ae56139bc5d8a9' &&
-      github.event.head_commit.message == 'Validate and release approved joint v0.5.13 with retained assets'
+      github.event.before == 'c1fb55ffd011d5f4bcab60537f5bc8bc6c2b8f32' &&
+      github.event.head_commit.message == 'Validate corrected joint v0.5.13 navigation and account checks with retained assets'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:

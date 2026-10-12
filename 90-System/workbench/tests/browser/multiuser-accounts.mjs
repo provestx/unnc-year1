@@ -579,6 +579,7 @@ try {
         "/api/local/sessions",
         "/api/local/preview/grade",
         "/api/local/tasks/check",
+        "/api/local/tasks/save",
       ])
         assert.equal(
           (
@@ -619,7 +620,7 @@ try {
       await page.goto(url + "/tasks");
       await page
         .getByText(
-          "任务与已同步正文仅供查看。新增、编辑、完成与 Notion 同步在本次账号预览中暂未开放。",
+          "此账号的任务与已保存正文仅供查看。新增、编辑与完成暂未开放。",
           { exact: true },
         )
         .waitFor();
@@ -634,9 +635,15 @@ try {
         .getByRole("button", { name: "完成", exact: true })
         .all())
         assert.ok(await button.isDisabled());
-      for (const name of ["新增任务", "读取 Notion", "同步待办到 Notion"])
-        assert.ok(
-          await page.getByRole("button", { name, exact: true }).isDisabled(),
+      assert.ok(
+        await page
+          .getByRole("button", { name: "新增任务", exact: true })
+          .isDisabled(),
+      );
+      for (const name of ["读取 Notion", "同步待办到 Notion"])
+        assert.equal(
+          await page.getByRole("button", { name, exact: true }).count(),
+          0,
         );
       assert.deepEqual(
         network.filter(

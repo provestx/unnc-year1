@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { testWorker } from "./fixture.mjs";
+import { taskRouteId } from "../../lib/workbench-state.mjs";
 const { chromium } = await import(
     process.env.PLAYWRIGHT_MODULE || "playwright"
   ),
@@ -427,7 +428,7 @@ try {
   await lp.clock.install();
   let fullReads = 0,
     taskReads = 0,
-    pulls = 0,
+    retiredRequests = 0,
     failTask = false;
   let authMode = "hold",
     releaseAuth;
@@ -448,12 +449,11 @@ try {
     fullReads++;
     const response = await route.fetch(),
       data = await response.json();
-    data.taskSync.configured = true;
     await route.fulfill({ json: data });
   });
-  await lp.route("**/api/local/tasks/pull", async (route) => {
-    pulls++;
-    await route.fulfill({ json: { ok: true } });
+  await lp.route(/\/api\/local\/tasks\/(pull|retry)(?:\?|$)/, async (route) => {
+    retiredRequests++;
+    await route.continue();
   });
   await lp.route("**/api/local/tasks/data", async (route) => {
     taskReads++;
@@ -466,7 +466,6 @@ try {
     }
     const response = await route.fetch(),
       data = await response.json();
-    data.taskSync.configured = true;
     await route.fulfill({ json: data });
   });
   async function waitForTaskReads(minimum) {
@@ -474,11 +473,11 @@ try {
       await new Promise((r) => setTimeout(r, 30));
     assert.ok(
       taskReads >= minimum,
-      "Confirmed identity must resume a deferred task pull promptly",
+      "Confirmed identity must allow an explicit website task read promptly",
     );
   }
   await check(
-    "初始账号确认前不拉取任务，确认同账号后补首次拉取，普通focus不重复拉取",
+    "初始账号确认前隐藏任务，确认同账号后恢复手动网站读取，普通focus不自动拉取",
     async () => {
       await lp.goto(worker.url + "/tasks");
       await lp
@@ -497,14 +496,22 @@ try {
         1,
         "Task data must arrive before the held identity response",
       );
-      assert.equal(pulls, 0);
+      assert.equal(
+        await lp
+          .getByRole("button", { name: "刷新任务", exact: true })
+          .isVisible(),
+        false,
+      );
+      assert.equal(retiredRequests, 0);
       assert.equal(taskReads, 0);
       authMode = "normal";
       releaseAuth();
       await lp.locator(".task-center-card").first().waitFor();
+      await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await waitForTaskReads(1);
-      assert.equal(pulls, 1);
-      // A later validation without a scheduled poll must not invent a new pull.
+      assert.equal(fullReads, 1);
+      assert.equal(retiredRequests, 0);
+      // Identity validation restores the existing data; it cannot revive retired pulls.
       authMode = "hold";
       authHeld = new Promise((resolve) => (releaseAuth = resolve));
       await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -515,41 +522,50 @@ try {
       releaseAuth();
       await lp.locator(".task-center-card").first().waitFor();
       await new Promise((resolve) => setTimeout(resolve, 100));
-      assert.equal(pulls, 1);
+      assert.equal(taskReads, 1);
+      assert.equal(retiredRequests, 0);
     },
   );
   await check(
-    "账号校验503期间定时拉取延后，同账号重新确认后只补一次",
+    "账号校验503期间隐藏任务操作且不启动旧轮询，同账号重新确认后恢复手动读取",
     async () => {
       authMode = "fail";
       await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
       await lp
         .getByRole("heading", { name: "无法确认当前账号", exact: true })
         .waitFor();
-      const previousPulls = pulls,
-        previousTaskReads = taskReads,
+      const previousTaskReads = taskReads,
         previousFullReads = fullReads;
+      assert.equal(
+        await lp
+          .getByRole("button", { name: "刷新任务", exact: true })
+          .isVisible(),
+        false,
+      );
       await lp.clock.runFor(60100);
-      assert.equal(pulls, previousPulls);
+      assert.equal(retiredRequests, 0);
       assert.equal(taskReads, previousTaskReads);
       authMode = "normal";
       await lp
         .getByRole("button", { name: "重新检查会话", exact: true })
         .click();
       await lp.locator(".task-center-card").first().waitFor();
+      await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await waitForTaskReads(previousTaskReads + 1);
       await new Promise((resolve) => setTimeout(resolve, 100));
-      assert.equal(pulls, previousPulls + 1);
+      assert.equal(taskReads, previousTaskReads + 1);
+      assert.equal(retiredRequests, 0);
       assert.equal(fullReads, previousFullReads);
     },
   );
   await check(
-    "自动只读拉取使用轻量任务刷新，失败保留任务和课程题目状态并可重试",
+    "手动网站读取使用轻量任务刷新，503保留任务和课程题目状态并可重试",
     async () => {
       await lp.locator(".task-center-card").first().waitFor();
-      const previous = fullReads;
+      const previous = fullReads,
+        previousTaskReads = taskReads;
       failTask = true;
-      await lp.clock.runFor(60100);
+      await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await lp
         .getByText("任务状态读取失败：Synthetic task read failure", {
           exact: false,
@@ -568,7 +584,8 @@ try {
           ),
       );
       assert.equal(fullReads, previous);
-      assert.ok(pulls >= 2);
+      assert.equal(taskReads, previousTaskReads + 2);
+      assert.equal(retiredRequests, 0);
       await lp.getByRole("link", { name: "掌握检测", exact: true }).click();
       await lp
         .getByRole("button", { name: "开始掌握检测", exact: true })
@@ -579,24 +596,12 @@ try {
   await closeContext(light.ctx);
   const conflict = await login("admin"),
     cp = conflict.page;
-  let fresh = false;
-  const versions = [];
+  let currentTask;
+  const versions = [],
+    saveStatuses = [],
+    retiredConflictRequests = [];
   const conflictData = (data) => {
-    data.tasks = [
-      {
-        ...data.tasks[0],
-        syncStatus: "conflict",
-        operationId: "00000000-0000-4000-8000-000000000044",
-        conflictVersion: fresh ? "display-v2" : "display-v1",
-        conflict: {
-          due: {
-            base: "2026-10-10",
-            remote: fresh ? "2026-10-13" : "2026-10-12",
-            local: "2026-10-11",
-          },
-        },
-      },
-    ];
+    currentTask = data.tasks[0];
     data.readWarnings = [
       {
         area: "archives",
@@ -614,18 +619,18 @@ try {
     const response = await route.fetch();
     await route.fulfill({ json: conflictData(await response.json()) });
   });
-  await cp.route("**/api/local/tasks/retry", async (route) => {
-    versions.push(route.request().postDataJSON().conflictVersion);
-    if (!fresh) {
-      fresh = true;
-      await route.fulfill({
-        status: 409,
-        json: { error: "Synthetic conflict changed; read again" },
-      });
-    } else await route.fulfill({ json: { ok: true } });
+  await cp.route("**/api/local/tasks/save", async (route) => {
+    versions.push(route.request().postDataJSON().baseVersion);
+    const response = await route.fetch();
+    saveStatuses.push(response.status());
+    await route.fulfill({ response });
+  });
+  cp.on("request", (request) => {
+    if (/\/api\/local\/tasks\/(pull|retry)(?:\?|$)/.test(request.url()))
+      retiredConflictRequests.push(request.url());
   });
   await check(
-    "冲突弹窗显示失败与新版本，旧选择禁用，重新载入后要求再次选择；降级告警可见",
+    "网站版本冲突保留编辑输入，刷新后以新版本重新编辑保存；降级告警可见",
     async () => {
       await cp.goto(worker.url + "/tasks");
       await cp
@@ -634,44 +639,84 @@ try {
           { exact: true },
         )
         .waitFor();
-      await cp.getByRole("button", { name: "处理冲突", exact: true }).click();
-      await cp.getByLabel("冲突 截止", { exact: true }).selectOption("remote");
+      await cp.locator(".task-center-card").first().waitFor();
+      const staleVersion = currentTask.version;
+      assert.ok(staleVersion);
       await cp
-        .getByRole("button", { name: "保存选择并重新比较", exact: true })
+        .locator(".task-center-card")
+        .first()
+        .getByRole("button", { name: "编辑", exact: true })
         .click();
+      await cp.getByLabel("截止类型", { exact: true }).selectOption("date");
+      await cp.getByLabel("任务截止", { exact: true }).fill("2026-10-11");
+      // A second admin request updates only the isolated synthetic task. The
+      // editor must encounter the real website version check rather than a
+      // mocked retired Notion conflict endpoint or a fabricated saved receipt.
+      const concurrent = await conflict.ctx.request.post(
+        worker.url + "/api/local/tasks/save",
+        {
+          headers: { Origin: worker.url },
+          data: {
+            opId: crypto.randomUUID(),
+            kind: "update",
+            pageId: taskRouteId(currentTask),
+            baseVersion: staleVersion,
+            patch: { due: "2026-10-13" },
+          },
+        },
+      );
+      assert.equal(concurrent.status(), 200);
+      const concurrentSaved = await concurrent.json();
+      assert.equal(concurrentSaved.saved, true);
+      assert.notEqual(concurrentSaved.task.version, staleVersion);
+      await cp.getByRole("button", { name: "保存任务", exact: true }).click();
       await cp
         .getByRole("dialog")
-        .getByText("Synthetic conflict changed; read again", { exact: true })
+        .getByText("任务已在其他页面改变，请刷新后重新编辑", { exact: true })
         .waitFor();
-      await cp
-        .getByText("冲突已变化，原选择已暂停。请载入最新冲突后重新选择。", {
-          exact: true,
-        })
-        .waitFor();
-      assert.ok(
-        await cp
-          .getByRole("button", { name: "保存选择并重新比较", exact: true })
-          .isDisabled(),
+      assert.equal(
+        await cp.getByLabel("任务截止", { exact: true }).inputValue(),
+        "2026-10-11",
       );
+      assert.deepEqual(saveStatuses, [409]);
+      cp.once("dialog", (dialog) => dialog.accept());
+      await cp.getByRole("button", { name: "Close", exact: true }).click();
+      await cp.getByRole("dialog").waitFor({ state: "detached" });
+      const refreshed = cp.waitForResponse((response) =>
+        response.url().endsWith("/api/local/tasks/data"),
+      );
+      await cp.getByRole("button", { name: "刷新任务", exact: true }).click();
+      await refreshed;
       await cp
-        .getByRole("button", { name: "载入最新冲突", exact: true })
+        .locator(".task-center-card")
+        .first()
+        .getByText("2026-10-13", { exact: false })
+        .waitFor();
+      assert.equal(currentTask.version, concurrentSaved.task.version);
+      await cp
+        .locator(".task-center-card")
+        .first()
+        .getByRole("button", { name: "编辑", exact: true })
         .click();
       assert.equal(
-        await cp.getByLabel("冲突 截止", { exact: true }).inputValue(),
-        "",
+        await cp.getByLabel("任务截止", { exact: true }).inputValue(),
+        "2026-10-13",
       );
-      assert.ok(
-        await cp
-          .getByRole("button", { name: "保存选择并重新比较", exact: true })
-          .isDisabled(),
+      await cp.getByLabel("任务截止", { exact: true }).fill("2026-10-11");
+      const savedRead = cp.waitForResponse((response) =>
+        response.url().endsWith("/api/local/tasks/data"),
       );
-      await cp.getByText("2026-10-13", { exact: false }).last().waitFor();
-      await cp.getByLabel("冲突 截止", { exact: true }).selectOption("remote");
-      await cp
-        .getByRole("button", { name: "保存选择并重新比较", exact: true })
-        .click();
+      await cp.getByRole("button", { name: "保存任务", exact: true }).click();
       await cp.getByRole("dialog").waitFor({ state: "detached" });
-      assert.deepEqual(versions, ["display-v1", "display-v2"]);
+      await savedRead;
+      await cp
+        .locator(".task-center-card")
+        .first()
+        .getByText("2026-10-11", { exact: false })
+        .waitFor();
+      assert.deepEqual(versions, [staleVersion, concurrentSaved.task.version]);
+      assert.deepEqual(saveStatuses, [409, 200]);
+      assert.deepEqual(retiredConflictRequests, []);
     },
   );
   await closeContext(conflict.ctx);
@@ -756,7 +801,7 @@ try {
           writes.push(r.url());
         if (
           r.url().includes("/api/local/history/") ||
-          r.url().includes("/api/local/tasks/body")
+          /\/api\/local\/tasks\/(body|detail)(?:\?|$)/.test(r.url())
         )
           privateReads.push(r.url());
       });
@@ -765,10 +810,13 @@ try {
         .getByRole("heading", { name: "预览模式不保存历史练习" })
         .waitFor();
       await preview.page.goto(
-        worker.url + "/tasks?tdetail=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        worker.url + "/tasks/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       );
       await preview.page
-        .getByText("私人任务详情仅对 admin 开放。", { exact: false })
+        .getByRole("heading", {
+          name: "私人任务详情仅对所属账号开放",
+          exact: true,
+        })
         .waitFor();
       assert.deepEqual(privateReads, []);
       assert.deepEqual(writes, []);

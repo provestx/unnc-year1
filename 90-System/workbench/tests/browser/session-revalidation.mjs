@@ -8,6 +8,7 @@ import path from "node:path";
 import net from "node:net";
 import { spawn, spawnSync } from "node:child_process";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
+import { taskRouteId } from "../../lib/workbench-state.mjs";
 import { testWorker } from "./fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
@@ -935,17 +936,28 @@ try {
           clearTimeout(timer);
         }
       };
-      const taskRoute = /\/api\/local\/tasks\/(check|operations)$/,
+      const taskRoute = /\/api\/local\/tasks\/save$/,
         heldPost = async (route) => {
           if (route.request().method() !== "POST") return route.continue();
           try {
             // The write really reaches disposable D1. Only its returned result
             // is held, then changed to 503 to enter the old callback's catch.
-            const response = await route.fetch();
+            const input = route.request().postDataJSON(),
+              response = await route.fetch();
+            assert.equal(response.status(), 200);
+            const result = await response.json();
+            assert.equal(result.saved, true);
+            assert.equal(result.operationId, input.opId);
+            assert.equal(taskRouteId(result.task), input.pageId);
+            assert.equal(result.task.completed, input.patch.completed);
+            assert.ok(result.task.version);
+            assert.ok(result.task.savedAt);
             postSourceReady = true;
             postArrival.resolve({
               path: new URL(route.request().url()).pathname,
               status: response.status(),
+              saved: result.saved,
+              matchingOperation: result.operationId === input.opId,
             });
             await postGate.promise;
             await route.fulfill({
@@ -1090,11 +1102,10 @@ try {
           "The real task POST never reached the isolated Worker",
         );
         if (postError) throw postError.error;
-        assert.ok([200, 202].includes(original.status));
-        assert.match(
-          original.path,
-          /^\/api\/local\/tasks\/(check|operations)$/,
-        );
+        assert.equal(original.status, 200);
+        assert.equal(original.saved, true);
+        assert.equal(original.matchingOperation, true);
+        assert.equal(original.path, "/api/local/tasks/save");
         assert.deepEqual(unsafe, [{ path: original.path, method: "POST" }]);
         await page.route("**/auth/login", heldNavigation);
         await page.route("**/auth/me", expired);
@@ -1109,6 +1120,8 @@ try {
           role: "synthetic admin",
           originalTaskHttpPath: original.path,
           actualIsolatedWorkerWriteStatus: original.status,
+          actualIsolatedWorkerSaved: original.saved,
+          matchedTaskOperationReceipt: original.matchingOperation,
           authFault: "page.route injected trusted HTTP 401",
           navigationFault:
             "login document held then Page.stopLoading before commit",
