@@ -7,7 +7,7 @@ import {
   officeSample,
   screenshotPng,
 } from "./fixtures/stage2-dataset.mjs";
-import { zipSync, strToU8 } from "fflate";
+import { zipSync, strToU8, unzipSync } from "fflate";
 
 function officeFlags(input, extra) {
   const bytes = Uint8Array.from(input);
@@ -35,6 +35,37 @@ test("workerd accepts standard DEFLATE compression flags used by Office, while e
         .status,
       422,
     );
+});
+
+test("unread Office metadata can reuse a namespace prefix; extracted main-part namespace shadowing still fails", async (t) => {
+  const w = await startParserWorker(t);
+  const parts = unzipSync(officeSample("pptx"));
+  parts["customXml/item1.xml"] = strToU8(
+    '<?mso-contentType?><p:properties xmlns:p="http://schemas.microsoft.com/office/2006/metadata/properties"><p:property>SYNTHETIC_METADATA_NOT_EXTRACTED</p:property></p:properties><?mso-contentType synthetic="inert"?>',
+  );
+  const safe = await w.parse(zipSync(parts), "metadata.pptx");
+  assert.equal(safe.status, 200);
+  assert.equal(safe.value.textChars, 41);
+  const stylesheet = {
+    ...parts,
+    "customXml/item1.xml": strToU8(
+      '<?xml-stylesheet href="https://synthetic.invalid/no-fetch"?><properties/>',
+    ),
+  };
+  assert.equal(
+    (await w.parse(zipSync(stylesheet), "stylesheet.pptx")).status,
+    422,
+  );
+  const wrong = unzipSync(officeSample("pptx"));
+  wrong["ppt/slides/slide1.xml"] = strToU8(
+    new TextDecoder()
+      .decode(wrong["ppt/slides/slide1.xml"])
+      .replace(
+        "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "https://synthetic.invalid/shadow",
+      ),
+  );
+  assert.equal((await w.parse(zipSync(wrong), "shadow.pptx")).status, 422);
 });
 
 test("bounded workerd runs actual PDF/PPTX/DOCX parsers and refuses OCR without a real approved service", async (t) => {

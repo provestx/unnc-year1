@@ -1,4 +1,5 @@
 import { transientNetworkError } from "./public-release-verification.mjs";
+import { validReleaseVersion as validVersion } from "./release-version.mjs";
 
 const assetQueryUrl =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query";
@@ -11,10 +12,7 @@ const apiRoutes = [
   "/api/local/tasks/detail?id=synthetic-readonly",
   "/api/local/tasks/save",
 ];
-const versionPattern = /^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 const commitPattern = /^[a-f0-9]{40}$/;
-const validVersion = (value) =>
-  typeof value === "string" && versionPattern.test(value);
 const validCommit = (value) =>
   typeof value === "string" && commitPattern.test(value);
 const record = (value) =>

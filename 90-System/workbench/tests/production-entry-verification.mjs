@@ -5,7 +5,7 @@ import {
   verifyProductionEntrypoints,
 } from "../scripts/production-entry-verification.mjs";
 
-const expectedVersion = "v0.5.13",
+const expectedVersion = "1.0",
   expectedCommit = "ab".repeat(20);
 const headers = {
   "X-Workbench-Version": expectedVersion,

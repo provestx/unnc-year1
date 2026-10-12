@@ -759,7 +759,11 @@ function xmlEntities(text: string): string {
 }
 // A deliberately restricted OOXML reader: no DTD/entities, namespaces must use
 // conventional OOXML prefixes, balanced XML only; no browser DOM or evaluation.
-function parseXml(bytes: Uint8Array, budget?: Budget): XmlNode {
+function parseXml(
+  bytes: Uint8Array,
+  budget?: Budget,
+  allowMetadataPi = false,
+): XmlNode {
   const source = utf8.decode(bytes).replace(/^\uFEFF/, "");
   if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[/i.test(source)) throw unsafe();
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(source)) throw bad();
@@ -802,6 +806,14 @@ function parseXml(bytes: Uint8Array, budget?: Budget): XmlNode {
       continue;
     }
     if (token.startsWith("<?")) {
+      // An inert Office customXml content-type hint is never extracted or
+      // fetched. Stylesheet/executable PIs remain forbidden everywhere.
+      if (
+        allowMetadataPi &&
+        !stack.length &&
+        /^<\?mso-contentType(?:\s[^?]{0,8192})?\?>$/.test(token)
+      )
+        continue;
       if (
         roots.length ||
         stack.length ||
@@ -937,7 +949,7 @@ function validateOffice(
   for (const [name, bytes] of parts) {
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
-    const xml = parseXml(bytes, budget);
+    const xml = parseXml(bytes, budget, name.startsWith("customXml/"));
     for (const node of nodes(xml, "Override").concat(nodes(xml, "Default")))
       if (
         /macro|vba|activex|oleObject/i.test(node.attributes.ContentType ?? "")
@@ -961,6 +973,12 @@ function validateOffice(
         ["a", drawingNs],
       ])
         if (
+          // Prefixes are local to each XML part. Unread customXml metadata
+          // may legitimately use p/w/a for another namespace; only extracted
+          // document/presentation/slide parts depend on these fixed prefixes.
+          /^(?:word\/document\.xml|ppt\/presentation\.xml|ppt\/slides\/slide[0-9]+\.xml)$/.test(
+            name,
+          ) &&
           Object.hasOwn(node.attributes, "xmlns:" + prefix) &&
           node.attributes["xmlns:" + prefix] !== namespace
         )

@@ -12,6 +12,7 @@ import {
   OWNER,
 } from "../tests/fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../tests/fixtures/stage2-dataset.mjs";
+import { readCurrentVersion } from "../build/version-plugin.mjs";
 
 export async function startStage2Preview({
   port = 0,
@@ -102,7 +103,7 @@ export async function startStage2Preview({
         "Set-Cookie": `workbench-local=${token}; HttpOnly; SameSite=Strict; Path=/`,
       });
       res.end(
-        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stage 2 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a>${ownerPreview ? '<a href="/demo/as?actor=owner">合成平台 owner</a>' : ""}<a href="/synthetic.pdf">下载合成样本 PDF</a></nav><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
+        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${readCurrentVersion()} 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a>${ownerPreview ? '<a href="/demo/as?actor=owner">合成平台 owner</a>' : ""}<a href="/synthetic.pdf">下载合成样本 PDF</a></nav><p>${readCurrentVersion()} 开发候选 · 未发布</p><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
       );
     } catch {
       failures.push("Preview request failed");

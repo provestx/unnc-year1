@@ -33,13 +33,11 @@ test("P1/P2 browser: lost committed upload response preserves source, cancel/res
       confirms.push(JSON.parse(request.postData()));
   });
   await page.goto(preview.origin);
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "review.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from(textPdf()),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "review.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(textPdf()),
+  });
   await page.getByRole("button", { name: "上传并读取", exact: true }).click();
   await page
     .getByRole("heading", { name: "核对整理草稿" })
@@ -131,8 +129,8 @@ test("owner browser resolves a trusted target and assigns only the synthetic acc
   await page.getByLabel("完整用户名", { exact: true }).fill("bOb_DeMo");
   await page.getByRole("button", { name: "查询账号", exact: true }).click();
   await page.getByText("已核对账号：Bob_Demo", { exact: false }).waitFor();
-  await page.locator(".admin-assignment select").selectOption("appoint");
-  await page.locator(".admin-assignment input[type=checkbox]").check();
+  await page.getByLabel("任免动作", { exact: true }).selectOption("appoint");
+  await page.locator(".admin-assignment-view input[type=checkbox]").check();
   await page.getByRole("button", { name: "确认任免", exact: true }).click();
   await page.waitForFunction(async () => {
     const r = await fetch("/api/local/v2/admins/target?username=bob_demo");

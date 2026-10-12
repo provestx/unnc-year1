@@ -4,6 +4,7 @@ import {
   STAGE2_ROUTES,
   adminAssignmentSchema,
   adminTargetQuerySchema,
+  adminTargetResponseSchema,
   adminBodySchema,
   confirmationSchema,
   eligibilitySchema,
@@ -261,13 +262,15 @@ async function dispatch(
   }
   if (path === "/api/local/v2/admins/target") {
     const input = query(url, adminTargetQuerySchema);
-    return json({
+    const response = adminTargetResponseSchema.safeParse({
       contractVersion: CONTRACT_VERSION,
       target: await requireAdapter(adapters.lookupAdminTarget)(
         principal,
         input.username,
       ),
     });
+    if (!response.success) throw new Stage2BoundaryError("UNAVAILABLE", 503);
+    return json(response.data);
   }
   if (path === "/api/local/v2/admin/body") {
     const input = parsed(adminBodySchema, await readJson(request));

@@ -151,7 +151,9 @@ function OwnedIntakePanel({
   const status = session.current;
   const draft = session.editedDraft;
   const pending = session.pendingConfirmation;
-  const protectedContents = Boolean(file || draft || pending || pendingUpload);
+  const protectedContents = Boolean(
+    file || draft || pending || pendingUpload || session.retainedEdits,
+  );
   const editable =
     canConfirm &&
     !busy &&

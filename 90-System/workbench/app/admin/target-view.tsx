@@ -76,7 +76,7 @@ function TargetPanel({
   };
   return (
     <section aria-label="管理员账号查询">
-      <h3>管理员任免</h3>
+      <h3>平台管理员账号查询</h3>
       <form
         onSubmit={(event) => {
           event.preventDefault();

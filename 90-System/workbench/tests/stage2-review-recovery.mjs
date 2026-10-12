@@ -68,7 +68,7 @@ test("D1: P1 ambiguous commit/read failure preserves bytes and a later identical
     prepare = f.DB.prepare.bind(f.DB);
   let lost = false;
   f.DB.batch = async (statements) => {
-    const result = await batch(statements);
+    await batch(statements);
     lost = true;
     throw Error("Synthetic response lost");
   };

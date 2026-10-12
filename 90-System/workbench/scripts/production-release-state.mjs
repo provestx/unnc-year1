@@ -1,3 +1,4 @@
+import { validStateVersion } from "./release-version.mjs";
 // Read-only production metadata guard. ASSETS binding metadata does not prove
 // retained asset bytes or routing: that requires the separate keep_assets path.
 import { createHash } from "node:crypto";
@@ -224,15 +225,12 @@ async function readConvergedPublicBuild({
       }
       const version = response.headers?.get("X-Workbench-Version");
       const commit = response.headers?.get("X-Workbench-Commit");
-      if (
-        !/^v\d+\.\d+\.\d+$/.test(version || "") ||
-        !/^[a-f0-9]{40}$/.test(commit || "")
-      )
+      if (!validStateVersion(version) || !/^[a-f0-9]{40}$/.test(commit || ""))
         stop("public app version headers are invalid");
       if (
         bodyRead &&
         (!record(data) ||
-          !/^v\d+\.\d+\.\d+$/.test(data.version || "") ||
+          !validStateVersion(data.version) ||
           !/^[a-f0-9]{40}$/.test(data.commit || ""))
       )
         stop("public app version metadata is invalid");
@@ -290,7 +288,7 @@ export async function readProductionReleaseState({
   if (
     expectedPublicBuild !== undefined &&
     (!record(expectedPublicBuild) ||
-      !/^v\d+\.\d+\.\d+$/.test(expectedPublicBuild.version || "") ||
+      !validStateVersion(expectedPublicBuild.version) ||
       !/^[a-f0-9]{40}$/.test(expectedPublicBuild.commit || "") ||
       [publicTimeoutMs, publicRetryIntervalMs, publicRequestTimeoutMs].some(
         (value) => !Number.isSafeInteger(value) || value <= 0,
@@ -403,7 +401,7 @@ export async function readProductionReleaseState({
         "Public app version",
       );
   if (
-    !/^v\d+\.\d+\.\d+$/.test(publicData?.version || "") ||
+    !validStateVersion(publicData?.version) ||
     !/^[a-f0-9]{40}$/.test(publicData?.commit || "")
   )
     stop("public app version metadata is invalid");
@@ -441,7 +439,7 @@ function validateState(state, allowStaged = false) {
     state.fileAssetsCount < 0 ||
     !Number.isSafeInteger(state.previewAssetsCount) ||
     state.previewAssetsCount < 0 ||
-    !/^v\d+\.\d+\.\d+$/.test(state.publicVersion || "") ||
+    !validStateVersion(state.publicVersion) ||
     !/^[a-f0-9]{40}$/.test(state.publicCommit || "")
   )
     stop("saved production metadata is incomplete or inconsistent");
@@ -521,7 +519,7 @@ export function assertSameRetainedState(
   retainedSnapshot(before, after);
   if (
     !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
-    !/^v\d+\.\d+\.\d+$/.test(candidateVersion || "") ||
+    !validStateVersion(candidateVersion) ||
     after.publicCommit !== candidateCommit ||
     after.publicVersion !== candidateVersion
   )

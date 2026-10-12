@@ -11,6 +11,7 @@ const repo = path.resolve(app, "../..");
 const files = [
   "10-Semester-1/CALC/Week03/week03-lecture-01-functions.pdf",
   "10-Semester-1/ECON/Week03/week03-lecture-01-topic1-intro.pdf",
+  "10-Semester-1/RWAC/Week03/week03-other-01-lesson1-email-genre.pptx",
   "10-Semester-1/RWAC/Week03/week03-lecture-01-lesson1-1-introduction-to-rwac.pptx",
   "20-Admin/ITSTP/course-guide-itstp-autumn-2026.docx",
 ];
