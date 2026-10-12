@@ -4,7 +4,12 @@ const existing = /^[A-Za-z0-9_]{1,32}$/;
 const reserved = new Set(["admin", "preview", "personal", "root", "system"]);
 
 export function normalizeUsername(value: string): string {
-  return value.trim().toLowerCase();
+  // SQLite NOCASE and the login alphabet are ASCII. Unicode case folding
+  // (for example Kelvin sign -> k) or Unicode whitespace trimming must never
+  // turn a different spelling into an existing login identity.
+  return value
+    .replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "")
+    .replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 export function registrationUsername(value: string) {
