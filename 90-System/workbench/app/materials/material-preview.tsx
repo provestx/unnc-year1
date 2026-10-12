@@ -9,6 +9,10 @@ import {
   type InitialQuestionSet,
 } from "../../lib/stage2-contracts";
 import { ContributorBadge, type Contributor } from "./contributor-badge";
+import {
+  selectMaterialPreview,
+  type PersonalOriginal,
+} from "../../lib/materials/display";
 
 const eligibility = z
   .object({
@@ -62,11 +66,18 @@ type PreviewProps = {
   materialVersionId: string;
   csrfToken: string;
   contributor: Contributor | null;
+  personalOriginal?: PersonalOriginal | null;
 };
 export function MaterialPreview(props: PreviewProps) {
   return (
     <BoundPreview
-      key={props.materialVersionId + ":" + props.csrfToken}
+      key={
+        props.materialVersionId +
+        ":" +
+        props.csrfToken +
+        ":" +
+        JSON.stringify(props.personalOriginal ?? null)
+      }
       {...props}
     />
   );
@@ -75,14 +86,16 @@ function BoundPreview({
   materialVersionId,
   csrfToken,
   contributor,
-}: {
-  materialVersionId: string;
-  csrfToken: string;
-  contributor: Contributor | null;
-}) {
+  personalOriginal = null,
+}: PreviewProps) {
   const [access, setAccess] = useState<Eligibility | null>(null);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [error, setError] = useState("");
+  const display = selectMaterialPreview(
+    materialVersionId,
+    access,
+    personalOriginal,
+  );
   useEffect(() => {
     let alive = true;
     const controller = new AbortController();
@@ -139,8 +152,21 @@ function BoundPreview({
         aria-label="课件预览按钮栏"
       >
         <ContributorBadge contributor={contributor} />
-        {access?.eligible && access.availablePages.length ? (
-          access.availablePages.map((page) => (
+        {display.originalId && (
+          <a
+            href={
+              "/api/local/v2/materials/original?originalId=" +
+              encodeURIComponent(display.originalId)
+            }
+            data-preferred="true"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            我的私人原件
+          </a>
+        )}
+        {display.cleanPages.length ? (
+          display.cleanPages.map((page) => (
             <a
               key={page}
               href={
@@ -151,6 +177,7 @@ function BoundPreview({
               }
               target="_blank"
               rel="noopener noreferrer"
+              data-preferred={display.preferred === "verified_clean"}
             >
               净副本 · 第 {page} 单位
             </a>
@@ -159,13 +186,16 @@ function BoundPreview({
           <button disabled>净副本尚未验证</button>
         )}
         <button
-          disabled={!access?.eligible || access.initialQuestions !== "ready"}
+          disabled={!display.initialReady}
           onClick={() => void loadInitial()}
         >
           查看可靠初始题
         </button>
       </div>
-      <p>仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。</p>
+      <p>
+        {display.originalId && "本人课件优先查看私人原件。"}
+        仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。
+      </p>
       {error && <p role="alert">{error}</p>}
       {initial && (
         <ol>
