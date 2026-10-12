@@ -421,7 +421,7 @@ test("D1: interrupted second phase keeps closed fence and native/private data, s
   await phase2NotCommitted(f);
   await ownerIsRevoked(f);
   assert.deepEqual(await effects(f), phaseBefore);
-  await rejects(f.open(), "UNAVAILABLE", 503);
+  await rejects(f.open(), "FORBIDDEN", 403);
   assert.deepEqual(await effects(f), phaseBefore);
   const phase2 = await f.executor.restore(f.manifest);
   assert.equal(phase2.namesRestored, true);
@@ -455,6 +455,7 @@ test("D1: interrupted second phase keeps closed fence and native/private data, s
 test("D1: phase2 name collision fails atomically with no reenrollment, exact synthetic conflict removal permits the same closed manifest retry", async (t) => {
   const f = await setupRollback(t);
   await f.executor.revoke(f.manifest);
+  await ownerIsRevoked(f);
   await f.offlineBatch([
     f.DB.prepare("UPDATE auth_users SET username=? WHERE id=?").bind(
       f.manifest.before.formerLogin,
@@ -464,13 +465,26 @@ test("D1: phase2 name collision fails atomically with no reenrollment, exact syn
   const conflicted = await effects(f);
   await rejects(f.executor.restore(f.manifest), "UNAVAILABLE", 503);
   await phase2NotCommitted(f);
-  await ownerIsRevoked(f);
+  // The deliberately inconsistent username/profile mapping must fail closed
+  // before resolving an owner. It is a metadata failure, not a missing token.
+  await rejects(
+    f.identity.revalidateLegacyOwner(f.ownerPrincipal),
+    "UNAVAILABLE",
+    503,
+  );
+  await rejects(
+    f.identity.resolve(await f.request(f.ownerCookie, "/me")),
+    "UNAVAILABLE",
+    503,
+  );
+  assert.equal(await count(f, "legacy_owner_sessions"), 0);
   assert.deepEqual(await effects(f), conflicted);
   await f.offlineBatch([
     f.DB.prepare("UPDATE auth_users SET username='destinyrr' WHERE id=?").bind(
       BOB,
     ),
   ]);
+  await ownerIsRevoked(f);
   const receipt = await f.executor.restore(f.manifest);
   assert.equal(receipt.namesRestored, true);
   assert.equal(receipt.ownerAuthorized, false);

@@ -16,11 +16,18 @@ async function code(promise, expected) {
   await assert.rejects(promise, (error) => error.code === expected);
 }
 async function fullDigest(f) {
-  const tables = (
+  const inventory = (
     await f.DB.prepare(
       "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     ).all()
   ).results;
+  const tables = inventory.filter(({ name }) => !name.startsWith("_cf_"));
+  const verifiedTables = JSON.parse(new TextDecoder().decode(f.backupBytes))
+    .tables.map(({ name }) => name)
+    .sort();
+  // Cloudflare's protected _cf_* tables are backend internals, not application
+  // backup data. Keep exact coverage of every verified application table.
+  assert.deepEqual(tables.map(({ name }) => name).sort(), verifiedTables);
   const data = [];
   for (const { name } of tables) {
     const quoted = '"' + name.replaceAll('"', '""') + '"';
