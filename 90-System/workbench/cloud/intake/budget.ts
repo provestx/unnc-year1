@@ -431,9 +431,17 @@ export class FiniteBudgetGuard {
         await this.dispatch(input);
       },
       finish: async (input) => {
+        const { state } = await this.read();
+        const reservation = this.matching(state, input);
+        if (
+          reservation.resultHash !== null &&
+          reservation.resultHash !== (await requestHash(input))
+        )
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
         if (
           input.billing === "not_sent" &&
-          (input.usage !== null ||
+          (reservation.dispatchedAt !== null ||
+            input.usage !== null ||
             input.providerRequestId !== null ||
             !["failed", "timeout"].includes(input.outcome))
         )
