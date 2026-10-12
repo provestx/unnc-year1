@@ -1,0 +1,422 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  uuid,
+  type InitialQuestionSet,
+  type TrustedPrincipal,
+} from "../../lib/stage2-contracts";
+import type { LearningSession, Mastery } from "../../lib/learning/domain";
+import {
+  canUsePrivateLearning,
+  createLearningClient,
+  LearningMutationQueue,
+  type LearningHistory,
+  type LearningMutationInput,
+  type LearningRoute,
+} from "../../lib/learning/client";
+
+type Props = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  materialVersionId?: string;
+  mode: "disabled" | "synthetic";
+};
+type LearningScope = {
+  controller: AbortController;
+  client: ReturnType<typeof createLearningClient>;
+  queue: LearningMutationQueue;
+};
+export function PrivateLearningPanel(props: Props) {
+  if (
+    !canUsePrivateLearning(props.principal) ||
+    props.principal.kind !== "account" ||
+    !props.csrfToken
+  )
+    return null;
+  return (
+    <BoundPrivateLearningPanel
+      key={JSON.stringify([
+        props.principal,
+        props.csrfToken,
+        props.materialVersionId,
+        props.mode,
+      ])}
+      {...props}
+      accountId={props.principal.accountId}
+    />
+  );
+}
+function BoundPrivateLearningPanel({
+  accountId,
+  csrfToken,
+  materialVersionId,
+  mode,
+}: Props & { accountId: string }) {
+  const scopeRef = useRef<LearningScope | null>(null);
+  const [history, setHistory] = useState<LearningHistory>([]);
+  const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [session, setSession] = useState<LearningSession | null>(null);
+  const [questionId, setQuestionId] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [mastery, setMastery] = useState<(Mastery | null)[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    // A fresh scope for each effect setup also supports React StrictMode's
+    // setup/cleanup/setup cycle; every old callback retains its aborted signal.
+    const controller = new AbortController();
+    const { signal } = controller;
+    const client = createLearningClient({ accountId, csrfToken, signal });
+    const scope = {
+      controller,
+      client,
+      queue: new LearningMutationQueue(client),
+    };
+    scopeRef.current = scope;
+    void scope.client
+      .history()
+      .then((value) => {
+        if (!signal.aborted) setHistory(value);
+      })
+      .catch(() => {
+        if (!signal.aborted) setError("练习记录读取未完成，请重试。");
+      });
+    if (materialVersionId && uuid.safeParse(materialVersionId).success)
+      void scope.client
+        .initial(materialVersionId)
+        .then((value) => {
+          if (!signal.aborted) {
+            setInitial(value);
+            setSelected(
+              value?.questions.slice(0, 20).map((q) => q.questionId) ?? [],
+            );
+          }
+        })
+        .catch(() => {
+          if (!signal.aborted) setError("当前课件的验证初始题尚不可用。");
+        });
+    return () => {
+      controller.abort();
+      if (scopeRef.current === scope) scopeRef.current = null;
+    };
+  }, [accountId, csrfToken, materialVersionId]);
+  const refreshHistory = async () => {
+    const scope = scopeRef.current;
+    if (!scope) return;
+    const value = await scope.client.history();
+    if (!scope.controller.signal.aborted) setHistory(value);
+  };
+  const showSession = async (value: LearningSession, scope: LearningScope) => {
+    if (scope.controller.signal.aborted) return;
+    setSession(value);
+    setQuestionId((previous) =>
+      value.source.questions.some((q) => q.questionId === previous)
+        ? previous
+        : (value.source.questions[0]?.questionId ?? ""),
+    );
+    setAnswer("");
+    setMastery([]);
+    try {
+      const items = await scope.client.mastery(value.source.selection);
+      if (!scope.controller.signal.aborted) setMastery(items);
+    } catch {
+      if (!scope.controller.signal.aborted)
+        setError("作答记录已读取，掌握情况暂未读取完成。");
+    }
+  };
+  const mutate = async (
+    route?: LearningRoute,
+    input?: LearningMutationInput,
+  ) => {
+    const scope = scopeRef.current;
+    if (!scope || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result =
+        route && input
+          ? await scope.queue.perform(route, input)
+          : await scope.queue.retry();
+      if (scope.controller.signal.aborted) return;
+      setPending(false);
+      await showSession(result.session, scope);
+      if (scope.controller.signal.aborted) return;
+      setNotice("本人的练习记录已保存并核对。");
+      await refreshHistory();
+    } catch {
+      if (!scope.controller.signal.aborted) {
+        setPending(scope.queue.hasPending);
+        setError(
+          scope.queue.hasPending
+            ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
+            : "操作未完成，请重试。",
+        );
+      }
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const restoreHistory = async (sessionId: string) => {
+    const scope = scopeRef.current;
+    if (!scope || busy || pending) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await showSession(await scope.client.session(sessionId), scope);
+    } catch {
+      if (!scope.controller.signal.aborted) {
+        setSession(null);
+        setMastery([]);
+        setAnswer("");
+        setError("此练习记录尚不能读取，请核对课件资格后重试。");
+      }
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const mutationInput = session
+    ? { sessionId: session.sessionId, expectedRevision: session.revision }
+    : null;
+  const question = session?.source.questions.find(
+    (q) => q.questionId === questionId,
+  );
+  const latestAnswer = session?.answers
+    .filter((a) => a.questionId === questionId)
+    .at(-1);
+  const currentMastery = mastery.find((m) => m?.questionId === questionId);
+  const grading =
+    session?.job &&
+    ["queued", "running", "validated"].includes(session.job.state);
+  const locked = busy || pending;
+  const gradeable =
+    session?.state === "active" &&
+    session.source.questions.some((q) => {
+      const latest = session.answers
+        .filter((a) => a.questionId === q.questionId)
+        .at(-1);
+      return latest && !latest.grade;
+    }) &&
+    !grading &&
+    session.job?.state !== "unknown" &&
+    session.job?.delivery !== "possibly_sent";
+  return (
+    <section aria-label="我的私人练习" className="private-learning-panel">
+      <h3>我的练习</h3>
+      <p>作答、评分和掌握情况仅保存到本人账号。</p>
+      {mode === "synthetic" ? (
+        <p role="note">模拟评分预览：结果仅用于开发验证，没有调用真实 AI。</p>
+      ) : (
+        <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {pending && (
+        <button type="button" disabled={busy} onClick={() => void mutate()}>
+          继续核对原操作
+        </button>
+      )}
+      {initial && (
+        <fieldset disabled={locked}>
+          <legend>选择此课件的验证初始题（最多 20 题）</legend>
+          {initial.questions.map((q, index) => (
+            <label key={q.questionId} style={{ display: "block" }}>
+              <input
+                type="checkbox"
+                checked={selected.includes(q.questionId)}
+                disabled={
+                  locked ||
+                  (!selected.includes(q.questionId) && selected.length >= 20)
+                }
+                onChange={(event) =>
+                  setSelected((ids) =>
+                    event.target.checked
+                      ? [...ids, q.questionId]
+                      : ids.filter((id) => id !== q.questionId),
+                  )
+                }
+              />
+              第 {index + 1} 题：{q.prompt}
+            </label>
+          ))}
+          <button
+            type="button"
+            disabled={locked || selected.length === 0}
+            onClick={() =>
+              void mutate("open", {
+                source: {
+                  materialVersionId: initial.materialVersionId,
+                  setId: initial.setId,
+                  setRevision: initial.revision,
+                  questionIds: initial.questions
+                    .filter((q) => selected.includes(q.questionId))
+                    .map((q) => q.questionId),
+                },
+              })
+            }
+          >
+            开始个人练习
+          </button>
+        </fieldset>
+      )}
+      {!initial && materialVersionId && <p>此课件暂没有可用的验证初始题。</p>}
+      <div aria-label="本人练习历史">
+        <h4>已保存的练习</h4>
+        <button
+          type="button"
+          disabled={locked}
+          onClick={() =>
+            void refreshHistory().catch(() => {
+              if (
+                scopeRef.current &&
+                !scopeRef.current.controller.signal.aborted
+              )
+                setError("练习记录读取未完成，请重试。");
+            })
+          }
+        >
+          刷新练习列表
+        </button>
+        {history.length === 0 ? (
+          <p>暂无练习记录。</p>
+        ) : (
+          <ul>
+            {history.map((entry, index) => (
+              <li key={entry.sessionId}>
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => void restoreHistory(entry.sessionId)}
+                >
+                  练习 {index + 1} ·{" "}
+                  {new Date(entry.updatedAt).toLocaleString("zh-CN")} ·{" "}
+                  {entry.state === "archived" ? "已归档" : "进行中"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {session && (
+        <div aria-label="当前个人练习">
+          <p>
+            {session.state === "archived"
+              ? "此练习已归档，可在保留期内恢复。"
+              : "逐题作答并保存。"}
+          </p>
+          <label>
+            选择题目{" "}
+            <select
+              value={questionId}
+              disabled={locked}
+              onChange={(event) => {
+                setQuestionId(event.target.value);
+                setAnswer("");
+                setNotice("");
+              }}
+            >
+              {session.source.questions.map((q, index) => (
+                <option key={q.questionId} value={q.questionId}>
+                  第 {index + 1} 题
+                </option>
+              ))}
+            </select>
+          </label>
+          {question && <p>{question.prompt}</p>}
+          {latestAnswer && (
+            <div>
+              <h4>最近保存的本人作答</h4>
+              <p style={{ whiteSpace: "pre-wrap" }}>{latestAnswer.text}</p>
+              {latestAnswer.grade && (
+                <p>
+                  评分：
+                  {
+                    {
+                      correct: "正确",
+                      partial: "部分正确",
+                      incorrect: "需要修正",
+                    }[latestAnswer.grade.verdict]
+                  }
+                  。{latestAnswer.grade.feedback}
+                </p>
+              )}
+            </div>
+          )}
+          {currentMastery && (
+            <p>
+              掌握情况：{currentMastery.mastery}。下次练习提示：
+              {currentMastery.nextPrompt}
+            </p>
+          )}
+          <label>
+            我的新作答{" "}
+            <textarea
+              value={answer}
+              maxLength={8000}
+              disabled={locked || session.state !== "active"}
+              onChange={(event) => setAnswer(event.target.value)}
+            />
+          </label>
+          <div>
+            <button
+              type="button"
+              disabled={
+                locked ||
+                session.state !== "active" ||
+                !question ||
+                !answer.trim()
+              }
+              onClick={() =>
+                mutationInput &&
+                void mutate("answer", { ...mutationInput, questionId, answer })
+              }
+            >
+              保存本题作答
+            </button>
+            <button
+              type="button"
+              disabled={locked || mode !== "synthetic" || !gradeable}
+              onClick={() =>
+                mutationInput && void mutate("grade", mutationInput)
+              }
+            >
+              模拟批改已保存作答
+            </button>
+            <button
+              type="button"
+              disabled={locked || !grading}
+              onClick={() =>
+                mutationInput && void mutate("cancel", mutationInput)
+              }
+            >
+              取消当前批改
+            </button>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() =>
+                mutationInput &&
+                void mutate(
+                  session.state === "archived" ? "restore" : "archive",
+                  mutationInput,
+                )
+              }
+            >
+              {session.state === "archived" ? "恢复练习" : "归档练习"}
+            </button>
+          </div>
+          {session.job?.state === "unknown" ||
+          session.job?.delivery === "possibly_sent" ? (
+            <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+          ) : grading ? (
+            <p role="status">批改处理中，可稍后重新打开此练习核对结果。</p>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}

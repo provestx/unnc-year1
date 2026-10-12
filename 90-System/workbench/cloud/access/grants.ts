@@ -7,7 +7,7 @@ import {
   type ErrorCode,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
-import { displayUsername } from "../../lib/access/username";
+import { accountDisplayNames } from "./account-names";
 import { z } from "zod";
 import {
   auditColumns,
@@ -31,6 +31,9 @@ export const OWN_CAPABILITIES: readonly Capability[] = [
   "own:tasks:write",
   "own:uploads:write",
   "own:intake:confirm",
+  "own:learning:read",
+  "own:learning:write",
+  "own:learning:grade",
 ];
 const BUSINESS = ["business:manage", "business:body:read"] as const;
 const revisionValid = (value: unknown): value is string =>
@@ -118,7 +121,11 @@ export async function readAccountAuthority(
       kind: "account",
       accountId,
       dataOwner: accountId,
-      username: displayUsername(row.username, row.display_username),
+      username: accountDisplayNames(db, {
+        accountId,
+        usernameNormalized: row.username,
+        usernameDisplay: row.display_username,
+      }).usernameDisplay!,
       role,
       capabilities: Object.freeze(
         knownCapabilities.filter((cap) => active.has(cap)),

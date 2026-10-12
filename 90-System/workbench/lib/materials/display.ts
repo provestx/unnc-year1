@@ -11,6 +11,18 @@ export const personalOriginalSchema = z
   })
   .strict();
 export type PersonalOriginal = z.infer<typeof personalOriginalSchema>;
+export const ownedMaterialSchema = z
+  .object({
+    materialVersionId: uuid,
+    filename: z.string().min(1).max(200),
+    committedAt: z.string().datetime({ offset: true }),
+    contributor: z
+      .object({ accountId: uuid, displayName: z.string().min(1).max(120) })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type OwnedMaterial = z.infer<typeof ownedMaterialSchema>;
 
 export function selectMaterialPreview(
   materialVersionId: string,

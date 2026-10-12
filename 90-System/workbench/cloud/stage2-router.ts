@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { LearningError } from "../lib/learning/domain";
+import type { PrivateLearningService } from "./learning/service";
+import {
+  personalOriginalSchema,
+  ownedMaterialSchema,
+  type PersonalOriginal,
+  type OwnedMaterial,
+} from "../lib/materials/display";
 import {
   CONTRACT_VERSION,
   STAGE2_ROUTES,
@@ -43,6 +51,14 @@ export type Stage2Adapters = {
     username: string,
   ) => Promise<unknown>;
   saveTask?: (principal: TrustedPrincipal, input: unknown) => Promise<unknown>;
+  learning?: PrivateLearningService;
+  materialLibrary?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly OwnedMaterial[]>;
+  materialPreview?: (
+    principal: TrustedPrincipal,
+    versionId: string,
+  ) => Promise<PersonalOriginal | null>;
 };
 const statusFor: Record<ErrorCode, number> = {
   AUTH_REQUIRED: 401,
@@ -56,6 +72,8 @@ const statusFor: Record<ErrorCode, number> = {
   MODEL_DISABLED: 503,
   RECLAIMED: 409,
   UNAVAILABLE: 503,
+  SOURCE_UNAVAILABLE: 403,
+  GRADE_UNCERTAIN: 409,
 };
 export class Stage2BoundaryError extends Error {
   constructor(
@@ -108,7 +126,8 @@ function privateResponse(response: Response) {
 const json = (value: unknown) => privateResponse(Response.json(value));
 function errorResponse(error: unknown, requestId: string) {
   // No exception text, model output or caller-owned error body crosses the API.
-  const known = error instanceof Stage2BoundaryError;
+  const known =
+    error instanceof Stage2BoundaryError || error instanceof LearningError;
   const code = known ? error.code : "UNAVAILABLE";
   return privateResponse(
     Response.json(
@@ -116,7 +135,13 @@ function errorResponse(error: unknown, requestId: string) {
         contractVersion: CONTRACT_VERSION,
         error: { code, retryable: code === "UNAVAILABLE", requestId },
       },
-      { status: known ? error.status : 503 },
+      {
+        status: known
+          ? error instanceof LearningError && error.code === "INVALID_INPUT"
+            ? 422
+            : error.status
+          : 503,
+      },
     ),
   );
 }
@@ -225,6 +250,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   else if (route.path.endsWith("/courses")) requireAdapter(adapters.courses);
   else if (route.path.startsWith("/api/local/v2/intake/"))
     requireAdapter(adapters.intake);
+  else if (route.path.startsWith("/api/local/v2/learning/"))
+    requireAdapter(adapters.learning);
   else if (route.path.startsWith("/api/local/v2/materials/"))
     requireAdapter(adapters.materials);
 }
@@ -236,6 +263,70 @@ async function dispatch(
   requestId: string,
 ) {
   const path = url.pathname;
+  if (path.startsWith("/api/local/v2/learning/")) {
+    const learning = requireAdapter(adapters.learning);
+    if (path.endsWith("/session"))
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        session: await learning.readSession(
+          principal,
+          query(url, z.object({ sessionId: uuid }).strict()).sessionId,
+        ),
+      });
+    if (path.endsWith("/history")) {
+      const input = query(
+        url,
+        z
+          .object({ limit: z.coerce.number().int().min(1).max(100).optional() })
+          .strict(),
+      );
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        history: await learning.readHistory(principal, input.limit),
+      });
+    }
+    const raw = await readJson(request);
+    if (
+      !raw ||
+      typeof raw !== "object" ||
+      Array.isArray(raw) ||
+      (raw as Record<string, unknown>).contractVersion !== CONTRACT_VERSION
+    )
+      throw new Stage2BoundaryError("INVALID_INPUT");
+    const input = { ...(raw as Record<string, unknown>) };
+    delete input.contractVersion;
+    if (path.endsWith("/mastery")) {
+      const parsedInput = parsed(
+        z.object({ source: z.unknown() }).strict(),
+        input,
+      );
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        mastery: await learning.readMastery(principal, parsedInput.source),
+      });
+    }
+    let receipt;
+    if (path.endsWith("/open")) receipt = await learning.open(principal, input);
+    else if (path.endsWith("/answer"))
+      receipt = await learning.saveAnswer(principal, input);
+    else if (path.endsWith("/cancel"))
+      receipt = await learning.cancelGrade(principal, input);
+    else if (path.endsWith("/archive"))
+      receipt = await learning.archive(principal, input);
+    else if (path.endsWith("/restore"))
+      receipt = await learning.restore(principal, input);
+    else if (path.endsWith("/grade")) {
+      receipt = await learning.requestGrade(principal, input);
+      // Same authenticated principal remains in this HTTP request; never
+      // reconstruct it from a queue/job or serialize the session credentials.
+      await learning.executeGrade(
+        principal,
+        receipt.sessionId,
+        receipt.operationId,
+      );
+    } else throw new Stage2BoundaryError("NOT_FOUND");
+    return json({ contractVersion: CONTRACT_VERSION, receipt });
+  }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());
     return json({
@@ -314,6 +405,31 @@ async function dispatch(
   }
   if (path.startsWith("/api/local/v2/materials/")) {
     const materials = requireAdapter(adapters.materials);
+    if (path.endsWith("/mine")) {
+      query(url, z.object({}).strict());
+      const library = await requireAdapter(adapters.materialLibrary)(principal);
+      const valid = ownedMaterialSchema.array().max(50).safeParse(library);
+      if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
+      return json({ contractVersion: CONTRACT_VERSION, materials: valid.data });
+    }
+    if (path.endsWith("/preview")) {
+      const input = query(url, queryVersion);
+      const descriptor = await requireAdapter(adapters.materialPreview)(
+        principal,
+        input.materialVersionId,
+      );
+      if (
+        descriptor !== null &&
+        (!personalOriginalSchema.safeParse(descriptor).success ||
+          descriptor.materialVersionId !== input.materialVersionId)
+      )
+        throw new Stage2BoundaryError("UNAVAILABLE");
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        materialVersionId: input.materialVersionId,
+        personalOriginal: descriptor,
+      });
+    }
     if (path.endsWith("/eligibility"))
       return json(
         await materials.eligibility(

@@ -13,12 +13,14 @@ import {
 } from "../tests/fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../tests/fixtures/stage2-dataset.mjs";
 import { readCurrentVersion } from "../build/version-plugin.mjs";
+import { stage3Fixture } from "../tests/fixtures/stage3-runtime-fixture.mjs";
 
 export async function startStage2Preview({
   port = 0,
   runtime = "D1",
   mode = "synthetic",
   ownerPreview = false,
+  learning = false,
 } = {}) {
   if (!["disabled", "synthetic"].includes(mode))
     throw new Error("Preview allows disabled/synthetic only");
@@ -99,7 +101,8 @@ export async function startStage2Preview({
       const csrf = await fixture.api.tokenHash("csrf:" + token);
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, no-store",
+        Vary: "Cookie",
         "Set-Cookie": `workbench-local=${token}; HttpOnly; SameSite=Strict; Path=/`,
       });
       res.end(
@@ -122,19 +125,26 @@ export async function startStage2Preview({
     },
   };
   try {
-    fixture = await runtimeFixture(t, {
-      runtime,
-      ownerPreview,
-      origin,
-      ...(mode === "disabled" ? { provider: disabled } : {}),
-    });
+    fixture = learning
+      ? await stage3Fixture(t, {
+          runtime,
+          ownerPreview,
+          origin,
+          modelMode: mode,
+        })
+      : await runtimeFixture(t, {
+          runtime,
+          ownerPreview,
+          origin,
+          ...(mode === "disabled" ? { provider: disabled } : {}),
+        });
     fs.writeFileSync(
       path.join(temp, "harness.tsx"),
       `
 import {createRoot} from "react-dom/client";
 import {useEffect,useState} from "react";
 import {Stage2Workspace} from ${JSON.stringify(path.join(app, "app/stage2-workspace.tsx"))};
-function App(){const [principal,setPrincipal]=useState(null);const [error,setError]=useState("");useEffect(()=>{fetch("/api/local/v2/me").then(async r=>{if(!r.ok)throw Error();const {contractVersion,...p}=await r.json();setPrincipal(p);}).catch(()=>setError("身份读取未完成"));},[]);return principal?<><h1>隔离预览 · {principal.username}</h1><Stage2Workspace principal={principal} csrfToken={window.__csrf} mode={window.__mode} onChanged={()=>{}} onProtectionChange={()=>{}}/></>:<p>{error||"读取本人身份…"}</p>;}
+function App(){const [principal,setPrincipal]=useState(null);const [error,setError]=useState("");useEffect(()=>{fetch("/api/local/v2/me").then(async r=>{if(!r.ok)throw Error();const {contractVersion,...p}=await r.json();setPrincipal(p);}).catch(()=>setError("身份读取未完成"));},[]);return principal?<><h1>隔离预览 · {principal.username}</h1><Stage2Workspace principal={principal} csrfToken={window.__csrf} mode=${JSON.stringify(learning ? "synthetic" : mode)} learningEnabled={${JSON.stringify(learning)}} learningMode={${JSON.stringify(mode)}} onChanged={()=>{}} onProtectionChange={()=>{}}/></>:<p>{error||"读取本人身份…"}</p>;}
 createRoot(document.getElementById("root")).render(<App/>);`,
     );
     const require = createRequire(path.join(app, "package.json"));
@@ -172,6 +182,7 @@ if (
   const preview = await startStage2Preview({
     port: Number(process.env.STAGE2_PREVIEW_PORT ?? 0),
     mode: process.env.STAGE2_PREVIEW_MODE ?? "synthetic",
+    learning: process.argv.includes("--learning"),
     ownerPreview: process.env.STAGE2_PREVIEW_OWNER === "true",
   });
   console.log(

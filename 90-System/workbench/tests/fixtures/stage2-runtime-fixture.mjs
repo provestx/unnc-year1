@@ -75,6 +75,9 @@ export async function runtimeFixture(
     beforeTaskPrepare,
     enabled = true,
     ownerPreview = false,
+    beforeRuntime,
+    extendModules,
+    namePolicy,
   } = {},
 ) {
   api ??= await stage2Api(t);
@@ -200,39 +203,42 @@ export async function runtimeFixture(
     STAGE2_ACCESS_ENABLED: enabled ? "true" : "false",
   };
   let instance;
+  await beforeRuntime?.({ env, DB, run, api });
   if (enabled)
     instance = api.createStage2Runtime(env, {
-      createModules: (ports) =>
-        api.createStage2Modules(
-          DB,
-          beforeTaskPrepare
-            ? {
-                ...ports,
-                tasks: {
-                  ...ports.tasks,
-                  async prepare(...args) {
-                    await beforeTaskPrepare();
-                    return ports.tasks.prepare(...args);
-                  },
+      namePolicy,
+      createModules: (ports) => {
+        const modulePorts = beforeTaskPrepare
+          ? {
+              ...ports,
+              tasks: {
+                ...ports.tasks,
+                async prepare(...args) {
+                  await beforeTaskPrepare();
+                  return ports.tasks.prepare(...args);
                 },
-              }
-            : ports,
-          {
-            storage,
-            parser: parser ?? api.createIntakeDocumentParser(),
-            provider,
-            parseTimeoutMs,
-            materialAdapters,
-            dispatcher: {
-              async enqueue(job) {
-                jobs.push({ kind: "parse", ...job });
               },
-            },
-            async enqueueWork(job) {
-              jobs.push(job);
+            }
+          : ports;
+        const moduleOptions = {
+          storage,
+          parser: parser ?? api.createIntakeDocumentParser(),
+          provider,
+          parseTimeoutMs,
+          materialAdapters,
+          dispatcher: {
+            async enqueue(job) {
+              jobs.push({ kind: "parse", ...job });
             },
           },
-        ),
+          async enqueueWork(job) {
+            jobs.push(job);
+          },
+        };
+        return extendModules
+          ? extendModules(modulePorts, moduleOptions, { env, DB, api })
+          : api.createStage2Modules(DB, modulePorts, moduleOptions);
+      },
     });
   async function request(
     actor,

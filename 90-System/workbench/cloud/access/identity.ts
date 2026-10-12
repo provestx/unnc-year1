@@ -12,6 +12,7 @@ import {
   validAccountCsrf,
   mutationOrigin,
   resolveAccountIdentity,
+  tokenHash,
   type AccountEnv,
   type Identity,
 } from "../accounts";
@@ -28,6 +29,12 @@ export type AccessIdentityPort = IdentityPort & {
     principal: TrustedPrincipal,
     capability?: Capability,
   ): Promise<AccountPrincipal>;
+  transactionChecks(principal: TrustedPrincipal): Promise<
+    readonly {
+      sql: string;
+      bindings: readonly (string | number | null)[];
+    }[]
+  >;
 };
 type Context = { request: Request; identity: Identity };
 type IdentityOptions = {
@@ -154,6 +161,37 @@ export function createIdentityPort(
       if (capability && !fresh.capabilities.includes(capability))
         throw new AccessError("FORBIDDEN");
       return fresh;
+    },
+    async transactionChecks(principal) {
+      const context = contexts.get(principal);
+      const fresh = await port.revalidate(principal);
+      if (
+        !context ||
+        context.identity.role !== "user" ||
+        !/^v2\.[a-f0-9]{64}$/.test(context.identity.token) ||
+        fresh.grantRevision !== principal.grantRevision
+      )
+        throw new AccessError("FORBIDDEN");
+      // SQLite/D1 time is evaluated inside the write batch, after any await.
+      const now =
+        "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+      return [
+        {
+          sql: `SELECT CASE WHEN EXISTS(
+          SELECT 1 FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id
+          WHERE s.token_hash=? AND s.user_id=? AND s.role='user' AND u.role='user'
+          AND s.expires_at>${now} AND s.last_seen_at>${now}-86400000
+          AND s.created_at<=${now} AND s.expires_at<=s.created_at+604800000
+          AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')
+          ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?
+        ) THEN 1 ELSE 0 END`,
+          bindings: [
+            await tokenHash(context.identity.token),
+            fresh.accountId,
+            fresh.grantRevision,
+          ],
+        },
+      ];
     },
     async authorize(principal, route) {
       const context = contexts.get(principal);

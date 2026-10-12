@@ -1,6 +1,12 @@
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
 import { MaterialService } from "./materials/service";
+import { createD1QuestionEvidenceVerifier } from "./materials/question-evidence";
+import { createD1LearningCommitGuard } from "./learning/commit-guard";
+import { D1LearningRepository } from "./learning/repository";
+import { PrivateLearningService } from "./learning/service";
+import type { LearningModelPort } from "./learning/ports";
+import { ownedMaterialSchema } from "../lib/materials/display";
 import { D1DraftAttemptLedger } from "./intake/ledger";
 import { createDeepSeekDraftProvider } from "./intake/deepseek";
 import { draftValidator } from "../lib/intake/validation";
@@ -35,6 +41,7 @@ export function createStage2Modules(
     parser: DocumentParser;
     dispatcher: ParseDispatcher;
     provider?: DraftProviderPort;
+    learning?: { model?: LearningModelPort };
     parseTimeoutMs?: number;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
     materialAdapters?: Pick<
@@ -73,7 +80,9 @@ export function createStage2Modules(
     initialEvidence: options.materialAdapters?.initialEvidence,
   });
   const materials = new MaterialService(repository, options.storage, {
-    questionEvidence: options.materialAdapters?.initialEvidence,
+    questionEvidence: options.learning
+      ? createD1QuestionEvidenceVerifier(db)
+      : options.materialAdapters?.initialEvidence,
     auditOwner: async (id) =>
       (await repository.contributor(id))?.accountId ?? null,
   });
@@ -126,6 +135,61 @@ export function createStage2Modules(
   }
   return {
     provider,
+    learningModelMode: options.learning?.model?.enabled
+      ? "synthetic"
+      : "disabled",
+    ...(options.learning
+      ? {
+          learning: new PrivateLearningService({
+            identity: ports.identity,
+            materials,
+            repository: new D1LearningRepository(db),
+            commitGuard: createD1LearningCommitGuard(db, ports.identity),
+            model: options.learning.model,
+          }),
+        }
+      : {}),
+    materialPreview: (actor, id) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const descriptor = await materials.personalOriginal(fresh, id);
+        await ports.identity.revalidate(actor);
+        return descriptor;
+      }),
+    materialLibrary: (actor) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const rows = await db
+          .prepare(
+            `SELECT r.version_id,r.committed_at,json_extract(i.payload,'$.filename') filename
+        FROM material_upload_receipts r JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+        WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
+          AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
+          AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 50`,
+          )
+          .bind(fresh.accountId)
+          .all<{
+            version_id: string;
+            committed_at: string;
+            filename: string;
+          }>();
+        const items = [];
+        for (const row of rows.results) {
+          if ((await materials.eligibility(fresh, row.version_id)).eligible)
+            items.push(
+              ownedMaterialSchema.parse({
+                materialVersionId: row.version_id,
+                filename: row.filename,
+                committedAt: row.committed_at,
+                contributor: await repository.contributor(row.version_id),
+              }),
+            );
+        }
+        await ports.identity.revalidate(actor);
+        return items;
+      }),
     intake: {
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       status: (actor, id) => safe(() => intake.status(actor, id)),

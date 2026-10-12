@@ -345,6 +345,26 @@ export class IntakeRepository implements MaterialReadRepository {
           v.version.serverSha256,
         ],
       ),
+      ...(v.initial
+        ? [
+            {
+              sql: "INSERT INTO material_initial_questions(version_id,revision,payload) VALUES(?,?,?) ON CONFLICT(version_id,revision) DO NOTHING",
+              bindings: [
+                v.version.materialVersionId,
+                v.initial.revision,
+                json(v.initial),
+              ],
+            },
+            checkpoint(
+              "EXISTS(SELECT 1 FROM material_initial_questions WHERE version_id=? AND revision=? AND payload=?)",
+              [
+                v.version.materialVersionId,
+                v.initial.revision,
+                json(v.initial),
+              ],
+            ),
+          ]
+        : []),
       ...plan.statements,
       ...input.taskChecks,
       {

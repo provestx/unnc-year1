@@ -28,6 +28,8 @@ import type {
   TaskAtomicConfirmationPort,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
+import type { PrivateLearningService } from "./learning/service";
+import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
 
 // Integrator-owned assembly of actual A ports. Not registered in production.
 // B ports must be injected explicitly; there is no synthetic/live fallback.
@@ -42,6 +44,14 @@ export function createStage2AccessAssembly(
     materialBodyReader?: BodyReaderPort;
     intake?: IntakePort;
     materials?: MaterialPort;
+    learning?: PrivateLearningService;
+    materialLibrary?: (
+      principal: TrustedPrincipal,
+    ) => Promise<readonly OwnedMaterial[]>;
+    materialPreview?: (
+      principal: TrustedPrincipal,
+      versionId: string,
+    ) => Promise<PersonalOriginal | null>;
     courses?: (
       principal: TrustedPrincipal,
     ) => Promise<readonly CourseIdentity[]>;
@@ -51,6 +61,14 @@ export function createStage2AccessAssembly(
     }) => {
       intake?: IntakePort;
       materials?: MaterialPort;
+      learning?: PrivateLearningService;
+      materialLibrary?: (
+        principal: TrustedPrincipal,
+      ) => Promise<readonly OwnedMaterial[]>;
+      materialPreview?: (
+        principal: TrustedPrincipal,
+        versionId: string,
+      ) => Promise<PersonalOriginal | null>;
       courses?: (
         principal: TrustedPrincipal,
       ) => Promise<readonly CourseIdentity[]>;
@@ -134,6 +152,9 @@ export function createStage2AccessAssembly(
     intake,
     materials,
     courses,
+    learning: options.learning ?? modules?.learning,
+    materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
+    materialPreview: options.materialPreview ?? modules?.materialPreview,
   };
   return {
     identity,

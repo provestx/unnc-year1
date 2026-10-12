@@ -1,0 +1,393 @@
+// Client boundaries only: synthetic HTTP responses; no real provider or data.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-learning-client-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  entryPoints: [path.join(app, "lib/learning/client.ts")],
+  outfile: path.join(temp, "client.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  createLearningClient,
+  LearningMutationQueue,
+  validatedLearningSession,
+  canUsePrivateLearning,
+} = await import(pathToFileURL(path.join(temp, "client.mjs")));
+const version = "unnc-stage2-v1";
+const ids = {
+  owner: "11111111-1111-4111-8111-111111111111",
+  other: "22222222-2222-4222-8222-222222222222",
+  material: "33333333-3333-4333-8333-333333333333",
+  set: "44444444-4444-4444-8444-444444444444",
+  session: "55555555-5555-4555-8555-555555555555",
+  revision: "66666666-6666-4666-8666-666666666666",
+  newer: "77777777-7777-4777-8777-777777777777",
+  answer: "88888888-8888-4888-8888-888888888888",
+  operation: "99999999-9999-4999-8999-999999999999",
+};
+const time = "2026-10-13T03:00:00.000Z";
+const selection = {
+  materialVersionId: ids.material,
+  setId: ids.set,
+  setRevision: "synthetic-v1",
+  questionIds: ["SYN-Q1"],
+};
+const question = {
+  questionId: "SYN-Q1",
+  prompt: "Explain the synthetic concept.",
+  sources: [{ page: 1, excerptHash: "a".repeat(64), unit: "page" }],
+};
+function session(overrides = {}) {
+  return {
+    ownerId: ids.owner,
+    sessionId: ids.session,
+    revision: ids.revision,
+    source: {
+      selection: structuredClone(selection),
+      questions: [structuredClone(question)],
+      fingerprint: "b".repeat(64),
+    },
+    answers: [],
+    job: null,
+    state: "active",
+    createdAt: time,
+    updatedAt: time,
+    archivedAt: null,
+    retentionUntil: null,
+    ...overrides,
+  };
+}
+const json = (value, status = 200) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+const envelope = (value) => ({ contractVersion: version, session: value });
+function canonical(value) {
+  return JSON.stringify(value, (_key, item) =>
+    item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]]),
+        )
+      : item,
+  );
+}
+function receipt(body, overrides = {}) {
+  const payload = { ...body };
+  delete payload.contractVersion;
+  return {
+    status: "saved",
+    operationId: payload.operationId,
+    requestHash: createHash("sha256").update(canonical(payload)).digest("hex"),
+    sessionId: ids.session,
+    revision: ids.revision,
+    ...overrides,
+  };
+}
+const client = (fetch, controller = new AbortController()) =>
+  createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: controller.signal,
+    fetch,
+  });
+const rejects = (promise, code = "INVALID_RESPONSE") =>
+  assert.rejects(promise, (error) => error.code === code);
+
+test("own-learning capability requires a UUID account and matching data owner", () => {
+  const principal = {
+    kind: "account",
+    accountId: ids.owner,
+    dataOwner: ids.owner,
+    username: "SYNTHETIC",
+    role: "user",
+    capabilities: [
+      "own:learning:read",
+      "own:learning:write",
+      "own:learning:grade",
+    ],
+    grantRevision: "synthetic-grant",
+  };
+  assert.equal(canUsePrivateLearning(principal), true);
+  for (const changed of [
+    { dataOwner: ids.other },
+    { accountId: "client-username" },
+    { capabilities: [] },
+    { kind: "legacy_admin" },
+    { kind: "preview" },
+  ])
+    assert.equal(canUsePrivateLearning({ ...principal, ...changed }), false);
+});
+test("session rejects another owner, unknown fields and inconsistent source or grade", () => {
+  assert.deepEqual(
+    validatedLearningSession(envelope(session()), ids.owner, ids.session),
+    session(),
+  );
+  const changed = [
+    session({ ownerId: ids.other }),
+    session({ sessionId: ids.other }),
+    session({ unreviewed: true }),
+    session({
+      source: {
+        ...session().source,
+        selection: { ...selection, questionIds: ["SYN-Q2"] },
+      },
+    }),
+    session({
+      answers: [
+        {
+          answerId: ids.answer,
+          questionId: "SYN-Q1",
+          text: "SYNTHETIC_ANSWER",
+          savedAt: time,
+          grade: {
+            answerId: ids.answer,
+            questionId: "SYN-Q1",
+            verdict: "correct",
+            errorKind: "none",
+            feedback: "Synthetic feedback",
+            nextPrompt: "Try another synthetic example",
+            sources: [{ page: 2, excerptHash: "c".repeat(64) }],
+          },
+        },
+      ],
+    }),
+  ];
+  for (const value of changed)
+    assert.throws(
+      () => validatedLearningSession(envelope(value), ids.owner, ids.session),
+      (error) => error.code === "INVALID_RESPONSE",
+    );
+});
+test("learning HTTP requests use same-origin no-store, CSRF and server-shaped hash", async () => {
+  const sent = [];
+  const api = client(async (url, init) => {
+    sent.push({ url, init });
+    const body = JSON.parse(init.body);
+    return json({ contractVersion: version, receipt: receipt(body) });
+  });
+  const payload = {
+    operationId: ids.operation,
+    sessionId: ids.session,
+    expectedRevision: ids.revision,
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_ANSWER",
+  };
+  const result = await api.mutate("answer", payload);
+  assert.equal(result.operationId, ids.operation);
+  assert.equal(sent[0].url, "/api/local/v2/learning/answer");
+  assert.equal(sent[0].init.credentials, "same-origin");
+  assert.equal(sent[0].init.cache, "no-store");
+  assert.equal(sent[0].init.headers["X-Workbench-CSRF"], "synthetic-csrf");
+  assert.deepEqual(JSON.parse(sent[0].init.body), {
+    contractVersion: version,
+    ...payload,
+  });
+});
+test("lost mutation reply retains exact operation/body and prevents a changed answer", async () => {
+  const bodies = [];
+  const api = client(async (url, init) => {
+    if (url.includes("/session?")) return json(envelope(session()));
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if (bodies.length === 1) throw new Error("Synthetic lost response");
+    return json({ contractVersion: version, receipt: receipt(body) });
+  });
+  const queue = new LearningMutationQueue(api);
+  const input = {
+    sessionId: ids.session,
+    expectedRevision: ids.revision,
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_ORIGINAL",
+  };
+  await assert.rejects(queue.perform("answer", input));
+  input.answer = "CHANGED_AFTER_LOSS";
+  assert.equal(queue.hasPending, true);
+  assert.throws(
+    () => queue.perform("answer", input),
+    (error) => error.code === "PENDING_OPERATION",
+  );
+  await queue.retry();
+  assert.deepEqual(bodies[1], bodies[0]);
+  assert.equal(bodies[1].answer, "SYNTHETIC_ORIGINAL");
+  assert.equal(queue.hasPending, false);
+});
+test("unbound receipts never advance queue and later retries reuse the original operation", async () => {
+  const bodies = [];
+  let wrong = true;
+  const api = client(async (url, init) => {
+    if (url.includes("/session?")) return json(envelope(session()));
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    return json({
+      contractVersion: version,
+      receipt: receipt(body, wrong ? { requestHash: "0".repeat(64) } : {}),
+    });
+  });
+  const queue = new LearningMutationQueue(api);
+  await rejects(
+    queue.perform("archive", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+  );
+  assert.equal(queue.hasPending, true);
+  wrong = false;
+  await queue.retry();
+  assert.equal(bodies[1].operationId, bodies[0].operationId);
+});
+test("a receipt is followed by owned current readback, accepting an advanced grade revision", async () => {
+  const urls = [];
+  const api = client(async (url, init) => {
+    urls.push(url);
+    if (url.includes("/session?"))
+      return json(envelope(session({ revision: ids.newer })));
+    return json({
+      contractVersion: version,
+      receipt: receipt(JSON.parse(init.body)),
+    });
+  });
+  const queue = new LearningMutationQueue(api);
+  const result = await queue.perform("grade", {
+    sessionId: ids.session,
+    expectedRevision: ids.revision,
+  });
+  assert.equal(result.receipt.revision, ids.revision);
+  assert.equal(result.session.revision, ids.newer);
+  assert.equal(urls.length, 2);
+  assert.ok(urls[1].includes("/session?"));
+});
+test("another owner during readback retains the confirmed operation without rendering it", async () => {
+  const bodies = [];
+  const api = client(async (url, init) => {
+    if (url.includes("/session?"))
+      return json(envelope(session({ ownerId: ids.other })));
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    return json({ contractVersion: version, receipt: receipt(body) });
+  });
+  const queue = new LearningMutationQueue(api);
+  await rejects(queue.perform("open", { source: selection }));
+  assert.equal(queue.hasPending, true);
+  await rejects(queue.retry());
+  assert.deepEqual(bodies[1], bodies[0]);
+});
+test("initial questions bind exact version and mastery binds owner/order", async () => {
+  const set = {
+    ...selection,
+    revision: selection.setRevision,
+    provenance: "existing_verified",
+    questions: [question],
+  };
+  delete set.setRevision;
+  delete set.questionIds;
+  assert.deepEqual(
+    await client(async () => json(set)).initial(ids.material),
+    set,
+  );
+  await rejects(
+    client(async () => json({ ...set, materialVersionId: ids.other })).initial(
+      ids.material,
+    ),
+  );
+  const mastery = {
+    ownerId: ids.other,
+    key: "synthetic-key",
+    revision: ids.revision,
+    materialVersionId: ids.material,
+    setId: ids.set,
+    questionId: "SYN-Q1",
+    mastery: "掌握",
+    streak: 1,
+    errors: 0,
+    last: "2026-10-13",
+    next: "2026-10-14",
+    nextPrompt: "Synthetic next prompt",
+    sessionId: ids.session,
+    answerId: ids.answer,
+  };
+  await rejects(
+    client(async () =>
+      json({ contractVersion: version, mastery: [mastery] }),
+    ).mastery(selection),
+  );
+  await rejects(
+    client(async () =>
+      json({
+        contractVersion: version,
+        mastery: [{ ...mastery, ownerId: ids.owner, questionId: "SYN-Q2" }],
+      }),
+    ).mastery(selection),
+  );
+  const valid = {
+    ...mastery,
+    ownerId: ids.owner,
+    key: `${ids.material}:${ids.set}:SYN-Q1`,
+  };
+  assert.deepEqual(
+    await client(async () =>
+      json({ contractVersion: version, mastery: [valid] }),
+    ).mastery(selection),
+    [valid],
+  );
+  for (const invalidDate of [
+    time,
+    "2026-02-30",
+    "2026-13-01",
+    "2026-1-01",
+    "<script>",
+  ])
+    await rejects(
+      client(async () =>
+        json({
+          contractVersion: version,
+          mastery: [{ ...valid, next: invalidDate }],
+        }),
+      ).mastery(selection),
+    );
+});
+test("aborted identity scope rejects a delayed response even if its adapter ignores abort", async () => {
+  const controller = new AbortController();
+  let release;
+  const waiting = new Promise((resolve) => {
+    release = resolve;
+  });
+  const api = client(async () => {
+    await waiting;
+    return json(envelope(session()));
+  }, controller);
+  const request = api.session(ids.session);
+  controller.abort();
+  release();
+  await rejects(request, "ABORTED");
+});
+test("bounded response rejects a streamed oversize JSON and malformed content type", async () => {
+  await rejects(
+    client(async () =>
+      json({ padding: "x".repeat(1024 * 1024 + 1) }),
+    ).history(),
+  );
+  await rejects(
+    client(
+      async () =>
+        new Response("{}", { headers: { "content-type": "text/html" } }),
+    ).history(),
+  );
+});

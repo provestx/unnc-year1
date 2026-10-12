@@ -18,10 +18,23 @@ import {
   type Stage2WorkJob,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
+import type { PrivateLearningService } from "./learning/service";
+import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
+import { bindAccountNamePolicy } from "./access/account-names";
+import type { createIdentityNamePolicy } from "../lib/access/identity-names";
 
 export type Stage2Package = {
   intake: IntakePort;
   materials: MaterialPort;
+  learning?: PrivateLearningService;
+  learningModelMode?: "disabled" | "synthetic";
+  materialLibrary?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly OwnedMaterial[]>;
+  materialPreview?: (
+    principal: TrustedPrincipal,
+    versionId: string,
+  ) => Promise<PersonalOriginal | null>;
   courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
   provider: DraftProviderPort;
   catalog: () => Promise<readonly CourseIdentity[]>;
@@ -54,6 +67,7 @@ export function createStage2Runtime(
     NonNullable<Parameters<typeof createStage2AccessAssembly>[1]>,
     "createModules"
   > & {
+    namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
     createModules: (
       ports: Parameters<
         NonNullable<
@@ -67,6 +81,7 @@ export function createStage2Runtime(
 ) {
   if (env.STAGE2_ACCESS_ENABLED !== "true")
     throw new AccessError("UNAVAILABLE", 503, true);
+  if (options.namePolicy) bindAccountNamePolicy(env.DB, options.namePolicy);
   let modules: Stage2Package;
   const loadOwn =
     options.readOwnData ??
@@ -106,7 +121,10 @@ export function createStage2Runtime(
       modules = options.createModules(ports);
       if (modules.provider.mode === "approved_live")
         throw new AccessError("MODEL_DISABLED", 503);
-      if (modules.provider.mode === "synthetic") {
+      if (
+        modules.provider.mode === "synthetic" ||
+        modules.learningModelMode === "synthetic"
+      ) {
         const origin = env.ACCOUNT_PREVIEW_HTTP_ORIGIN
           ? new URL(env.ACCOUNT_PREVIEW_HTTP_ORIGIN)
           : null;
@@ -124,7 +142,8 @@ export function createStage2Runtime(
     access,
     async request(request: Request) {
       if (
-        modules.provider.mode === "synthetic" &&
+        (modules.provider.mode === "synthetic" ||
+          modules.learningModelMode === "synthetic") &&
         new URL(request.url).origin !== env.ACCOUNT_PREVIEW_HTTP_ORIGIN
       )
         return accessErrorResponse(new AccessError("FORBIDDEN", 403));

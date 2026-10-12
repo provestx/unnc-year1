@@ -5,6 +5,13 @@ import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import { AdminTargetView } from "./admin/target-view";
+import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import {
+  personalOriginalSchema,
+  ownedMaterialSchema,
+  type PersonalOriginal,
+  type OwnedMaterial,
+} from "../lib/materials/display";
 import {
   uuid,
   type CourseIdentity,
@@ -12,7 +19,6 @@ import {
   type ConfirmationReceipt,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
-import { validatedIntakeStatus } from "../lib/intake/client";
 import "./stage2-workspace.css";
 
 const course = z
@@ -29,27 +35,109 @@ const course = z
     ),
   })
   .strict();
-export function Stage2Workspace({
+type WorkspaceProps = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  mode: "disabled" | "synthetic";
+  learningEnabled?: boolean;
+  learningMode?: "disabled" | "synthetic";
+  onChanged: () => void;
+  onProtectionChange: (value: boolean) => void;
+};
+export function Stage2Workspace(props: WorkspaceProps) {
+  const actor = props.principal;
+  return (
+    <WorkspaceSession
+      key={`${actor.kind}:${actor.accountId}:${actor.grantRevision}:${props.csrfToken}:${props.mode}`}
+      {...props}
+    />
+  );
+}
+function WorkspaceSession({
   principal,
   csrfToken,
   mode,
   onChanged,
   onProtectionChange,
-}: {
-  principal: TrustedPrincipal;
-  csrfToken: string;
-  mode: "disabled" | "synthetic";
-  onChanged: () => void;
-  onProtectionChange: (value: boolean) => void;
-}) {
+  learningEnabled = false,
+  learningMode = "disabled",
+}: WorkspaceProps) {
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
-  const [privateSource, setPrivateSource] = useState<{
-    originalId: string;
-    serverHash: string;
-  } | null>(null);
+  const [personalOriginal, setPersonalOriginal] =
+    useState<PersonalOriginal | null>(null);
+  const [library, setLibrary] = useState<OwnedMaterial[]>([]);
+  const [selectedMaterial, setSelectedMaterial] =
+    useState<OwnedMaterial | null>(null);
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    let alive = true;
+    void fetch("/api/local/v2/materials/mine", {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const data = z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            materials: ownedMaterialSchema.array().max(50),
+          })
+          .strict()
+          .parse(await response.json());
+        if (alive) setLibrary(data.materials);
+      })
+      .catch(() => {
+        if (alive) setError("本人课件列表读取未完成，请稍后重试。");
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [libraryRevision]);
+  const previewVersion =
+    selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const currentOriginal =
+    personalOriginal?.materialVersionId === previewVersion
+      ? personalOriginal
+      : null;
+  useEffect(() => {
+    if (!previewVersion) return;
+    let alive = true;
+    const controller = new AbortController();
+    void fetch(
+      "/api/local/v2/materials/preview?materialVersionId=" + previewVersion,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: controller.signal,
+      },
+    )
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const metadata = z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            materialVersionId: uuid,
+            personalOriginal: personalOriginalSchema.nullable(),
+          })
+          .strict()
+          .parse(await response.json());
+        if (metadata.materialVersionId !== previewVersion) throw Error();
+        if (alive) setPersonalOriginal(metadata.personalOriginal);
+      })
+      .catch(() => {
+        if (alive) setError("本人原件引用读取未完成，请稍后核对。");
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [previewVersion, libraryRevision]);
   useEffect(() => {
     let alive = true;
     const controller = new AbortController();
@@ -79,31 +167,8 @@ export function Stage2Workspace({
   }, [principal]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
-    if (principal.kind === "account")
-      void fetch("/api/local/v2/intake/status?intakeId=" + saved.intakeId, {
-        credentials: "same-origin",
-        cache: "no-store",
-      })
-        .then(async (response) => {
-          if (!response.ok) throw Error();
-          const status = validatedIntakeStatus(
-            await response.json(),
-            saved.intakeId,
-            principal.accountId,
-          );
-          if (
-            status.state !== "committed" ||
-            status.receipt?.receiptId !== saved.uploadReceiptId
-          )
-            throw Error();
-          setPrivateSource({
-            originalId: status.receipt.originalId,
-            serverHash: status.receipt.serverSha256,
-          });
-        })
-        .catch(() =>
-          setError("入库已确认，本人原件引用读取未完成，请稍后核对。"),
-        );
+    setSelectedMaterial(null);
+    setLibraryRevision((value) => value + 1);
     onChanged();
     void fetch("/api/local/data", {
       credentials: "same-origin",
@@ -143,6 +208,38 @@ export function Stage2Workspace({
         onCommitted={committed}
         onProtectionChange={onProtectionChange}
       />
+      {library.length > 0 && (
+        <section aria-label="本人已上传课件">
+          <h3>已上传的课件</h3>
+          <ul>
+            {library.map((item) => (
+              <li key={item.materialVersionId}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMaterial(item);
+                    setReceipt(null);
+                    setTasks([]);
+                  }}
+                >
+                  {item.filename}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {selectedMaterial && (
+        <section aria-label="当前本人课件">
+          <h3>{selectedMaterial.filename}</h3>
+          <MaterialPreview
+            materialVersionId={selectedMaterial.materialVersionId}
+            csrfToken={csrfToken}
+            contributor={selectedMaterial.contributor}
+            personalOriginal={currentOriginal}
+          />
+        </section>
+      )}
       {receipt && (
         <section className="stage2-receipt" aria-label="本人入库结果">
           <h3>入库已确认</h3>
@@ -150,26 +247,8 @@ export function Stage2Workspace({
             materialVersionId={receipt.materialVersionId}
             csrfToken={csrfToken}
             contributor={receipt.contributor}
+            personalOriginal={currentOriginal}
           />
-          {privateSource && (
-            <p>
-              <a
-                href={
-                  "/api/local/v2/materials/original?originalId=" +
-                  privateSource.originalId
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                本人原件（可能含笔记，仅本人）
-              </a>
-              <br />
-              <small>
-                原件标识：{privateSource.originalId} · 服务端 SHA256：
-                {privateSource.serverHash}
-              </small>
-            </p>
-          )}
           <p>
             已保存 {receipt.taskIds.length}{" "}
             项本人待办。净副本和初始题仍需可靠来源验证。
@@ -180,6 +259,14 @@ export function Stage2Workspace({
             ))}
           </ul>
         </section>
+      )}
+      {learningEnabled && (
+        <PrivateLearningPanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={previewVersion}
+          mode={learningMode}
+        />
       )}
       {principal.kind === "account" &&
         principal.capabilities.includes("business:body:read") && (

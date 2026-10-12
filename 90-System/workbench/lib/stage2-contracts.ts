@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 4 as const;
+export const CONTRACT_REVISION = 5 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -81,6 +81,9 @@ export const capabilities = [
   "own:tasks:write",
   "own:uploads:write",
   "own:intake:confirm",
+  "own:learning:read",
+  "own:learning:write",
+  "own:learning:grade",
   "business:manage",
   "business:body:read",
   "platform:admins:assign",
@@ -126,6 +129,48 @@ export type RouteSpec = {
 };
 // Exact method+path matching. Unknown routes and other methods fail closed.
 export const STAGE2_ROUTES: readonly RouteSpec[] = [
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/mine",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  ...["session", "history"].map((name) => ({
+    method: "GET" as const,
+    path: "/api/local/v2/learning/" + name,
+    module: "B" as const,
+    capability: "own:learning:read" as const,
+    scope: "self" as const,
+  })),
+  ...["open", "answer", "cancel", "archive", "restore"].map((name) => ({
+    method: "POST" as const,
+    path: "/api/local/v2/learning/" + name,
+    module: "B" as const,
+    capability: "own:learning:write" as const,
+    scope: "self" as const,
+  })),
+  {
+    method: "POST",
+    path: "/api/local/v2/learning/mastery",
+    module: "B",
+    capability: "own:learning:read",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/learning/grade",
+    module: "B",
+    capability: "own:learning:grade",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/preview",
+    module: "B",
+    capability: "authenticated",
+    scope: "exact-version",
+  },
   {
     method: "GET",
     path: "/api/local/v2/admins/target",
@@ -514,7 +559,9 @@ export type ErrorCode =
   | "UNSAFE_OUTPUT"
   | "MODEL_DISABLED"
   | "RECLAIMED"
-  | "UNAVAILABLE";
+  | "UNAVAILABLE"
+  | "SOURCE_UNAVAILABLE"
+  | "GRADE_UNCERTAIN";
 export type ContractError = {
   contractVersion: typeof CONTRACT_VERSION;
   error: { code: ErrorCode; retryable: boolean; requestId: string };

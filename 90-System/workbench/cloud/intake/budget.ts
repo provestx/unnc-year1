@@ -13,6 +13,38 @@ import {
 } from "./deepseek";
 
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const resourceScope = z
+  .object({ kind: z.literal("learning_session"), id: uuid })
+  .strict();
+type ResourceScope = z.infer<typeof resourceScope>;
+export type ResourceApprovalRequest = Omit<ApprovalRequest, "intakeId"> & {
+  resource: ResourceScope;
+  ownerId: string;
+  payloadHash: string;
+  sourceFingerprint: string;
+};
+export type PlatformBudgetAttemptStart = Omit<DraftAttemptStart, "intakeId"> & {
+  resource: ResourceScope;
+  ownerId: string;
+  payloadHash: string;
+  sourceFingerprint: string;
+};
+export type PlatformBudgetAttemptResult = PlatformBudgetAttemptStart &
+  Omit<DraftAttemptResult, keyof DraftAttemptStart>;
+export interface PlatformBudgetLedger {
+  begin(input: PlatformBudgetAttemptStart): Promise<void>;
+  beforeSend?(input: PlatformBudgetAttemptStart): Promise<void>;
+  finish(input: PlatformBudgetAttemptResult): Promise<void>;
+}
+type BudgetStart = Omit<DraftAttemptStart, "intakeId"> & {
+  intakeId?: string;
+  resource?: ResourceScope;
+  ownerId?: string;
+  payloadHash?: string;
+  sourceFingerprint?: string;
+};
+type BudgetResult = BudgetStart &
+  Omit<DraftAttemptResult, keyof DraftAttemptStart>;
 // User-approved monetary ceilings, not a configured policy or permission to
 // send data. Every AI entry must share one platform policy/store key.
 export const APPROVED_PLATFORM_AI_LIMITS = {
@@ -39,7 +71,8 @@ const policySchema = z
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     currency: z.enum(["CNY", "XTS"]),
     model: z.literal(DEEPSEEK_MODEL),
-    intakeIds: z.array(uuid).min(1).max(1000),
+    intakeIds: z.array(uuid).max(1000),
+    resourceScopes: z.array(resourceScope).min(1).max(1000).optional(),
     expiresAt: z.string().datetime({ offset: true }),
     maxCalls: positive.max(1000),
     maxTotalCostMicros: positive,
@@ -54,7 +87,11 @@ export type FiniteBudgetPolicy = z.infer<typeof policySchema>;
 const requestSchema = z
   .object({
     attemptId: uuid,
-    intakeId: uuid,
+    intakeId: uuid.optional(),
+    resource: resourceScope.optional(),
+    ownerId: uuid.optional(),
+    payloadHash: sha256.optional(),
+    sourceFingerprint: sha256.optional(),
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
     model: z.literal(DEEPSEEK_MODEL),
@@ -144,6 +181,11 @@ export class FiniteBudgetGuard {
       this.policy &&
       (this.policy.perCallCostMicros > this.policy.maxTotalCostMicros ||
         new Set(this.policy.intakeIds).size !== this.policy.intakeIds.length ||
+        (!this.policy.intakeIds.length &&
+          !this.policy.resourceScopes?.length) ||
+        (this.policy.resourceScopes &&
+          new Set(this.policy.resourceScopes.map((r) => r.kind + ":" + r.id))
+            .size !== this.policy.resourceScopes.length) ||
         (this.policy.currency === "CNY" &&
           (this.policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
             !this.policy.maxDailyCostMicros ||
@@ -161,7 +203,14 @@ export class FiniteBudgetGuard {
     const monetaryPolicy = this.policy ? { ...this.policy } : null;
     if (monetaryPolicy)
       delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).intakeIds;
+    if (monetaryPolicy)
+      delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).resourceScopes;
     this.policyHash = monetaryPolicy ? requestHash(monetaryPolicy) : null;
+  }
+  private validResource(r: z.infer<typeof requestSchema>) {
+    return r.resource
+      ? !r.intakeId && !!r.ownerId && !!r.payloadHash && !!r.sourceFingerprint
+      : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
   }
   private now() {
     return (this.options.now?.() ?? new Date()).toISOString();
@@ -223,6 +272,7 @@ export class FiniteBudgetGuard {
       } = reservation;
       if (
         reservedCostMicros !== policy.perCallCostMicros ||
+        !this.validResource(r) ||
         r.inputBytes > policy.maxInputBytes ||
         r.maxOutputTokens > policy.maxOutputTokens ||
         digest !== (await requestHash(r)) ||
@@ -245,7 +295,13 @@ export class FiniteBudgetGuard {
   }
   approveRequest = async (
     input: ApprovalRequest,
-  ): Promise<LiveApproval | null> => {
+  ): Promise<LiveApproval | null> => this.approve(input);
+  approveResourceRequest = async (
+    input: ResourceApprovalRequest,
+  ): Promise<LiveApproval | null> => this.approve(input);
+  private async approve(
+    input: ApprovalRequest | ResourceApprovalRequest,
+  ): Promise<LiveApproval | null> {
     const policy = this.policy;
     const now = this.now();
     const parsed = requestSchema.safeParse(input);
@@ -254,7 +310,14 @@ export class FiniteBudgetGuard {
       !this.options.store ||
       !parsed.success ||
       Date.parse(policy.expiresAt) <= Date.parse(now) ||
-      !policy.intakeIds.includes(parsed.data.intakeId) ||
+      !this.validResource(parsed.data) ||
+      (parsed.data.resource
+        ? !policy.resourceScopes?.some(
+            (r) =>
+              r.kind === parsed.data.resource!.kind &&
+              r.id === parsed.data.resource!.id,
+          )
+        : !policy.intakeIds.includes(parsed.data.intakeId!)) ||
       parsed.data.inputBytes > policy.maxInputBytes ||
       parsed.data.maxOutputTokens > policy.maxOutputTokens
     )
@@ -326,8 +389,8 @@ export class FiniteBudgetGuard {
       };
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
-  };
-  private matching(state: BudgetState, input: DraftAttemptStart) {
+  }
+  private matching(state: BudgetState, input: BudgetStart) {
     const reservation = state.reservations.find(
       (r) => r.attemptId === input.attemptId,
     );
@@ -335,6 +398,11 @@ export class FiniteBudgetGuard {
       !reservation ||
       input.approvalId !== this.policy?.approvalId ||
       reservation.intakeId !== input.intakeId ||
+      reservation.resource?.kind !== input.resource?.kind ||
+      reservation.resource?.id !== input.resource?.id ||
+      reservation.ownerId !== input.ownerId ||
+      reservation.payloadHash !== input.payloadHash ||
+      reservation.sourceFingerprint !== input.sourceFingerprint ||
       reservation.operationId !== input.operationId ||
       reservation.reservedCostMicros !== input.reservedCostMicros ||
       input.provider !== "deepseek" ||
@@ -343,7 +411,7 @@ export class FiniteBudgetGuard {
       throw new IntakeError("UNAVAILABLE", 503);
     return reservation;
   }
-  private async settle(input: DraftAttemptResult) {
+  private async settle(input: BudgetResult) {
     const digest = await requestHash(input);
     for (let tries = 0; tries < 8; tries++) {
       const { raw, state } = await this.read();
@@ -384,7 +452,7 @@ export class FiniteBudgetGuard {
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
-  private async dispatch(input: DraftAttemptStart) {
+  private async dispatch(input: BudgetStart) {
     for (let tries = 0; tries < 8; tries++) {
       const { raw, state } = await this.read();
       const reservation = this.matching(state, input);
@@ -413,8 +481,20 @@ export class FiniteBudgetGuard {
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
   wrapLedger(ledger: DraftAttemptLedger): DraftAttemptLedger {
+    return this.wrap<DraftAttemptStart, DraftAttemptResult>(ledger);
+  }
+  wrapResourceLedger(ledger: PlatformBudgetLedger): PlatformBudgetLedger {
+    return this.wrap<PlatformBudgetAttemptStart, PlatformBudgetAttemptResult>(
+      ledger,
+    );
+  }
+  private wrap<S extends BudgetStart, R extends BudgetResult>(ledger: {
+    begin(input: S): Promise<void>;
+    beforeSend?(input: S): Promise<void>;
+    finish(input: R): Promise<void>;
+  }) {
     return {
-      begin: async (input) => {
+      begin: async (input: S) => {
         const { state } = await this.read();
         const reservation = this.matching(state, input);
         if (
@@ -424,13 +504,13 @@ export class FiniteBudgetGuard {
           throw new IntakeError("UNAVAILABLE", 503);
         await ledger.begin(input);
       },
-      beforeSend: async (input) => {
+      beforeSend: async (input: S) => {
         // Runs after the potentially delayed audit begin and immediately
         // before dispatch. A reservation remains held throughout the gap.
         await ledger.beforeSend?.(input);
         await this.dispatch(input);
       },
-      finish: async (input) => {
+      finish: async (input: R) => {
         const { state } = await this.read();
         const reservation = this.matching(state, input);
         if (

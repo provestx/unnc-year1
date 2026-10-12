@@ -34,7 +34,11 @@ import {
   renderResetErrorPage,
 } from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
-import { normalizeUsername, displayUsername } from "../lib/access/username";
+import { normalizeUsername } from "../lib/access/username";
+import {
+  accountDisplayNames,
+  accountRegistrationNames,
+} from "./access/account-names";
 import { historyApi, HistoryInputError } from "../lib/history.mjs";
 import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
 import {
@@ -519,7 +523,11 @@ async function identify(
       )
         .bind(row.user_id)
         .first<{ display_username: string }>();
-      username = displayUsername(username, profile?.display_username ?? null);
+      username = accountDisplayNames(env.DB, {
+        accountId: row.user_id!,
+        usernameNormalized: username,
+        usernameDisplay: profile?.display_username ?? null,
+      }).usernameDisplay!;
     }
     return {
       id: row.user_id || "legacy:" + row.role,
@@ -861,6 +869,13 @@ export async function accountAuth(
             )
           )
             throw new AuthError("用户名格式无效或已保留");
+          if (env.STAGE2_ACCESS_ENABLED === "true") {
+            try {
+              accountRegistrationNames(env.DB, form.get("username") || "");
+            } catch {
+              throw new AuthError("用户名格式无效或已保留");
+            }
+          }
           const studentEmail = (form.get("studentEmail") || "").trim();
           if (!validStudentEmail(studentEmail))
             throw new AuthError("请输入有效的学生邮箱");
@@ -892,7 +907,11 @@ export async function accountAuth(
             create.push(
               env.DB.prepare(
                 "INSERT INTO account_profiles(user_id,display_username) VALUES(?,?)",
-              ).bind(id, (form.get("username") || "").trim()),
+              ).bind(
+                id,
+                accountRegistrationNames(env.DB, form.get("username") || "")
+                  .usernameDisplay,
+              ),
             );
           identity = { id, role: "user", verifiedHash: hash };
         } else if (username === "admin" || username === "preview") {
