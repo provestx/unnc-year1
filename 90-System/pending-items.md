@@ -25,7 +25,7 @@
 | T-054 | ECON Quiz 8 | 学习 | 2026-12-14 18:00 | 2026-12-07 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea38187a823f4d60abf9829 | [详情](notes/pending-details.md#T-054) |
 | T-055 | ECON Quiz 9 | 学习 | 2026-12-21 18:00 | 2026-12-14 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea3817892ebecbbbd758e5b | [详情](notes/pending-details.md#T-055) |
 | T-056 | ECON Quiz 10 | 学习 | 2026-12-28 18:00 | 2026-12-21 16:00 开放后独立完成（10题选择，40分钟，取最高分） | https://app.notion.com/p/3f0d47655ea38173b00ede579eab0e5c | [详情](notes/pending-details.md#T-056) |
-| T-057 | ECON Seminar 1 题目准备 | 学习 | 2026-10-13 10:30 | 继续巩固边际定义与不同基准的比较；自行准备 Seminar 1 的 8 题，Lecture 2 后补齐供需题并带去课堂 | https://app.notion.com/p/3f0d47655ea38170bc13fed7d6d6baaa | [详情](notes/pending-details.md#T-057) |
+| T-057 | ECON Seminar 1 题目准备 | 学习 | 2026-10-13 10:30 | 复习10-12供需讲座（录音已导出），补齐8题中的供需题并带独立答案到Seminar 1 | https://app.notion.com/p/3f0d47655ea38170bc13fed7d6d6baaa | [详情](notes/pending-details.md#T-057) |
 | T-062 | 【可选】申请CELE LCF学生代表 | 事务 | 2026-10-16 | 先考虑每学期约6小时、参与两学期的承诺，再本人填写招募表 | https://app.notion.com/p/3f2d47655ea3815c8f84fffffd1cd77c | [详情](notes/pending-details.md#T-062) |
 | T-064 | 【可选】参加ICONIC开幕夜 | 事务 | 2026-10-28 18:30 | 有兴趣时于10月28日18:30前往UNNC Library Gallery | https://app.notion.com/p/3f2d47655ea381a29cfcc55d1f6cbc3d | [详情](notes/pending-details.md#T-064) |
 | T-068 | CALC Week1指定32道教材练习 | 学习 | 2026-10-14 09:00 | 自行完成1.1／1.2／1.3／1.5指定题并核对答案；缺图题查电子教材 | https://app.notion.com/p/3f2d47655ea38144b4d4f3b07d1c2e80 | [详情](notes/pending-details.md#T-068) |
