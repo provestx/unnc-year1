@@ -19,6 +19,9 @@ const token = "synthetic-token-never-log";
 const privateUrl = "https://private.invalid/private-study-material.pdf";
 const sensitive = "synthetic-private-response-never-log";
 const sql = "SELECT payload FROM workbench_snapshot WHERE id='personal'";
+const publicUrl = "https://unncstudy.online/api/public/app-version";
+const newBuild = { version: "v0.5.12", commit: candidateCommit };
+const oldBuild = { version: "v0.5.11", commit: oldCommit };
 
 function fixture() {
   const bindings = [
@@ -537,4 +540,263 @@ test("final validation refuses incomplete metadata, changed state, stale build a
       }),
     assertSanitized,
   );
+});
+
+function convergingFixture(sequence, { rollback = false } = {}) {
+  const f = fixture();
+  if (rollback) stage(f);
+  else deploy(f);
+  const fetcher = f.fetcher;
+  const sleeps = [],
+    logs = [];
+  let clock = 0,
+    publicCalls = 0;
+  f.fetcher = async (url, init) => {
+    if (url !== publicUrl) return fetcher(url, init);
+    f.calls.push({ url, ...init });
+    const sample = sequence[Math.min(publicCalls++, sequence.length - 1)];
+    clock += 1000;
+    if (sample instanceof Error) throw sample;
+    return new Response(
+      JSON.stringify(
+        Object.hasOwn(sample, "metadata") ? sample.metadata : sample,
+      ),
+      {
+        status: sample.status ?? 200,
+        headers: {
+          "X-Workbench-Version": sample.headerVersion ?? sample.version,
+          "X-Workbench-Commit": sample.headerCommit ?? sample.commit,
+        },
+      },
+    );
+  };
+  const options = {
+    ...(rollback ? { candidateVersionId: candidateId } : {}),
+    expectedPublicBuild: rollback ? oldBuild : newBuild,
+    publicTimeoutMs: 10000,
+    publicRetryIntervalMs: 2000,
+    now: () => clock,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    log: (message) => logs.push(message),
+  };
+  return {
+    f,
+    options,
+    sleeps,
+    logs,
+    publicCalls: () => publicCalls,
+    clock: () => clock,
+  };
+}
+
+test("post-cut state retries only public old builds and transient network errors; CF and D1 are read once", async () => {
+  const transient = new Error(sensitive);
+  transient.cause = { code: "ECONNRESET" };
+  const c = convergingFixture([oldBuild, transient, newBuild]);
+  const result = await read(c.f, c.options);
+  assert.equal(result.publicVersion, newBuild.version);
+  assert.equal(result.publicCommit, newBuild.commit);
+  assert.equal(c.publicCalls(), 3);
+  assert.deepEqual(c.sleeps, [2000, 2000]);
+  const apiCalls = c.f.calls.filter((call) => call.url !== publicUrl);
+  assert.equal(apiCalls.length, 5);
+  assert.equal(new Set(apiCalls.map((call) => call.url)).size, 5);
+  for (const call of c.f.calls.filter((call) => call.url === publicUrl)) {
+    assert.equal(call.method, "GET");
+    assert.equal(call.credentials, "omit");
+    assert.equal(call.cache, "no-store");
+    assert.equal(call.body, undefined);
+    assert.equal(call.headers.Authorization, undefined);
+  }
+  assert.ok(
+    c.logs.every(
+      (message) =>
+        ![token, sensitive, privateUrl].some((raw) => message.includes(raw)),
+    ),
+  );
+});
+
+test("rollback public read converges to the fixed baseline while latest remains the failed candidate", async () => {
+  const baseline = fixture();
+  const before = await read(baseline);
+  const c = convergingFixture([newBuild, oldBuild], { rollback: true });
+  const after = await read(c.f, c.options);
+  assert.equal(c.publicCalls(), 2);
+  assertStagedRetainedState(before, after, { candidateVersionId: candidateId });
+});
+
+test("persistent mixed public metadata and headers exhaust a finite deadline without CF or D1 rereads", async () => {
+  const c = convergingFixture([{ ...newBuild, headerCommit: oldCommit }]);
+  await assert.rejects(
+    read(c.f, c.options),
+    /did not converge before the deadline/,
+  );
+  assert.equal(c.clock(), 10000);
+  assert.equal(c.publicCalls(), 4);
+  assert.equal(c.f.calls.filter((call) => call.url !== publicUrl).length, 5);
+});
+
+for (const [label, sample] of [
+  ["HTTP failure", { ...oldBuild, status: 503 }],
+  [
+    "invalid metadata",
+    { ...oldBuild, metadata: { version: sensitive, commit: oldCommit } },
+  ],
+  ["null metadata", { ...oldBuild, metadata: null }],
+  ["invalid headers", { ...oldBuild, headerCommit: oldCommit.slice(0, 7) }],
+  ["unclassified network error", new Error(sensitive)],
+])
+  test(`expected public build ${label} stops immediately without retries`, async () => {
+    const c = convergingFixture([sample, newBuild]);
+    await assert.rejects(read(c.f, c.options), assertSanitized);
+    assert.equal(c.publicCalls(), 1);
+    assert.deepEqual(c.sleeps, []);
+  });
+
+for (const [label, corrupt] of [
+  [
+    "D1 failure",
+    (f) => {
+      f.remote.snapshot[0].success = false;
+    },
+  ],
+  [
+    "binding failure",
+    (f) => {
+      f.remote.details[candidateId].resources.bindings.pop();
+    },
+  ],
+  [
+    "CF deployment failure",
+    (f) => {
+      f.remote.deployments.deployments[0].versions[0].percentage = 99;
+    },
+  ],
+])
+  test(`expected build cannot retry or postpone ${label}`, async () => {
+    const c = convergingFixture([oldBuild, newBuild]);
+    corrupt(c.f);
+    await assert.rejects(read(c.f, c.options), assertSanitized);
+    assert.equal(c.publicCalls(), 0);
+    assert.deepEqual(c.sleeps, []);
+    const urls = c.f.calls.map((call) => call.url);
+    assert.equal(new Set(urls).size, urls.length);
+  });
+
+test("a transient CF API failure is never retried even when a public build is expected", async () => {
+  const c = convergingFixture([newBuild]);
+  const fetcher = c.f.fetcher;
+  c.f.fetcher = async (url, init) => {
+    if (url.endsWith("/deployments")) {
+      c.f.calls.push({ url, ...init });
+      const error = new Error(sensitive);
+      error.code = "ECONNRESET";
+      throw error;
+    }
+    return fetcher(url, init);
+  };
+  await assert.rejects(read(c.f, c.options), assertSanitized);
+  assert.equal(c.publicCalls(), 0);
+  assert.equal(
+    c.f.calls.filter((call) => call.url.endsWith("/deployments")).length,
+    1,
+  );
+  assert.deepEqual(c.sleeps, []);
+});
+
+test("expected public build is captured before asynchronous reads and cannot change during retry", async () => {
+  const c = convergingFixture([oldBuild]);
+  const expected = { ...newBuild };
+  c.options.expectedPublicBuild = expected;
+  let time = 0;
+  c.options.now = () => time;
+  c.options.sleep = async (ms) => {
+    time += ms;
+    expected.version = oldBuild.version;
+    expected.commit = oldBuild.commit;
+  };
+  await assert.rejects(
+    read(c.f, c.options),
+    /did not converge before the deadline/,
+  );
+  assert.equal(time, 10000);
+});
+
+test("native abort bounds a stalled public body and allows one later successful read", async (t) => {
+  const f = fixture();
+  deploy(f);
+  const fetcher = f.fetcher;
+  const keepAlive = setTimeout(() => {}, 1000);
+  t.after(() => clearTimeout(keepAlive));
+  let calls = 0;
+  f.fetcher = async (url, init) => {
+    if (url !== publicUrl) return fetcher(url, init);
+    calls++;
+    const response = new Response(JSON.stringify(newBuild), {
+      headers: {
+        "X-Workbench-Version": newBuild.version,
+        "X-Workbench-Commit": newBuild.commit,
+      },
+    });
+    if (calls === 1) response.json = () => new Promise(() => {});
+    return response;
+  };
+  const result = await read(f, {
+    expectedPublicBuild: newBuild,
+    publicTimeoutMs: 200,
+    publicRequestTimeoutMs: 10,
+    publicRetryIntervalMs: 1,
+    log: () => {},
+  });
+  assert.equal(result.publicCommit, candidateCommit);
+  assert.equal(calls, 2);
+});
+
+test("native public total deadline aborts a stalled fetch even if the transport ignores its signal", async (t) => {
+  const f = fixture();
+  deploy(f);
+  const fetcher = f.fetcher;
+  const keepAlive = setTimeout(() => {}, 1000);
+  t.after(() => clearTimeout(keepAlive));
+  let calls = 0;
+  f.fetcher = async (url, init) => {
+    if (url !== publicUrl) return fetcher(url, init);
+    calls++;
+    return new Promise(() => {});
+  };
+  await assert.rejects(
+    read(f, {
+      expectedPublicBuild: newBuild,
+      publicTimeoutMs: 15,
+      publicRequestTimeoutMs: 200,
+      publicRetryIntervalMs: 1,
+      log: () => {},
+    }),
+    /did not converge before the deadline/,
+  );
+  assert.equal(calls, 1);
+});
+
+test("invalid expected public builds or deadlines stop before credentials and requests", async () => {
+  for (const options of [
+    { expectedPublicBuild: { ...newBuild, commit: oldCommit.slice(0, 7) } },
+    { expectedPublicBuild: { ...newBuild, version: sensitive } },
+    { expectedPublicBuild: newBuild, publicTimeoutMs: 0 },
+    { expectedPublicBuild: newBuild, publicRetryIntervalMs: Infinity },
+  ]) {
+    const f = fixture();
+    f.env = new Proxy(
+      {},
+      {
+        get() {
+          assert.fail("invalid parameters read credentials");
+        },
+      },
+    );
+    await assert.rejects(read(f, options), assertSanitized);
+    assert.deepEqual(f.calls, []);
+  }
 });

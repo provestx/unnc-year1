@@ -2,6 +2,7 @@
 // retained asset bytes or routing: that requires the separate keep_assets path.
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { transientNetworkError } from "./public-release-verification.mjs";
 
 const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
 const workerName = "unncstudy-workbench";
@@ -160,13 +161,149 @@ async function readJson(fetcher, url, init, label) {
   }
 }
 
+// Bound both fetch and body reads even when an injected transport ignores abort.
+function withinSignal(action, signal) {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(signal.reason);
+    signal.addEventListener("abort", aborted, { once: true });
+    Promise.resolve()
+      .then(action)
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", aborted));
+  });
+}
+
+async function readConvergedPublicBuild({
+  fetcher,
+  expected,
+  timeoutMs,
+  retryIntervalMs,
+  requestTimeoutMs,
+  now,
+  sleep,
+  log,
+}) {
+  const deadline = now() + timeoutMs;
+  const maxRounds = Math.ceil(timeoutMs / retryIntervalMs) + 1;
+  const exhausted = () =>
+    stop("public build did not converge before the deadline");
+  for (let round = 0; round < maxRounds && now() < deadline; round++) {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) exhausted();
+    const signal = AbortSignal.timeout(Math.min(requestTimeoutMs, remaining));
+    let response;
+    let data;
+    let bodyRead = false;
+    try {
+      response = await withinSignal(
+        () =>
+          fetcher(publicUrl, {
+            method: "GET",
+            headers: { "Cache-Control": "no-cache" },
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+            signal,
+          }),
+        signal,
+      );
+    } catch (error) {
+      if (!transientNetworkError(error, signal))
+        stop("Public app version request failed");
+    }
+    if (response) {
+      if (response.status !== 200)
+        stop("Public app version returned a non-success HTTP status");
+      try {
+        data = await withinSignal(() => response.json(), signal);
+        bodyRead = true;
+      } catch (error) {
+        if (!transientNetworkError(error, signal))
+          stop("Public app version returned invalid JSON");
+      }
+      const version = response.headers?.get("X-Workbench-Version");
+      const commit = response.headers?.get("X-Workbench-Commit");
+      if (
+        !/^v\d+\.\d+\.\d+$/.test(version || "") ||
+        !/^[a-f0-9]{40}$/.test(commit || "")
+      )
+        stop("public app version headers are invalid");
+      if (
+        bodyRead &&
+        (!record(data) ||
+          !/^v\d+\.\d+\.\d+$/.test(data.version || "") ||
+          !/^[a-f0-9]{40}$/.test(data.commit || ""))
+      )
+        stop("public app version metadata is invalid");
+      log(
+        "Production public build read: " +
+          JSON.stringify({
+            endpoint: "/api/public/app-version",
+            status: response.status,
+            version,
+            commit,
+            metadataVersion: data?.version ?? null,
+            metadataCommit: data?.commit ?? null,
+          }),
+      );
+      if (now() >= deadline) exhausted();
+      if (
+        bodyRead &&
+        version === expected.version &&
+        commit === expected.commit &&
+        data.version === expected.version &&
+        data.commit === expected.commit
+      )
+        return data;
+    } else {
+      log(
+        "Production public build read: " +
+          JSON.stringify({
+            endpoint: "/api/public/app-version",
+            status: null,
+            version: null,
+            commit: null,
+          }),
+      );
+    }
+    if (round + 1 >= maxRounds || now() >= deadline) break;
+    await sleep(Math.min(retryIntervalMs, Math.max(0, deadline - now())));
+  }
+  exhausted();
+}
+
 export async function readProductionReleaseState({
   env = process.env,
   fetcher = fetch,
   candidateVersionId,
+  expectedPublicBuild,
+  publicTimeoutMs = 30000,
+  publicRetryIntervalMs = 5000,
+  publicRequestTimeoutMs = 15000,
+  now = () => performance.now(),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  log = (message) => console.log(message),
 } = {}) {
   if (candidateVersionId !== undefined && !uuid.test(candidateVersionId))
     stop("invalid candidate Worker version ID");
+  if (
+    expectedPublicBuild !== undefined &&
+    (!record(expectedPublicBuild) ||
+      !/^v\d+\.\d+\.\d+$/.test(expectedPublicBuild.version || "") ||
+      !/^[a-f0-9]{40}$/.test(expectedPublicBuild.commit || "") ||
+      [publicTimeoutMs, publicRetryIntervalMs, publicRequestTimeoutMs].some(
+        (value) => !Number.isSafeInteger(value) || value <= 0,
+      ))
+  )
+    stop("invalid expected public build or convergence deadline");
+  const publicBuild =
+    expectedPublicBuild === undefined
+      ? undefined
+      : {
+          version: expectedPublicBuild.version,
+          commit: expectedPublicBuild.commit,
+        };
   const token = env.CLOUDFLARE_API_TOKEN;
   if (typeof token !== "string" || !token.trim())
     stop("existing Cloudflare token is unavailable");
@@ -248,12 +385,23 @@ export async function readProductionReleaseState({
   }
   if (!record(data?.fileAssets) || !record(data?.previewAssets))
     stop("production snapshot asset manifests are missing");
-  const publicData = await readJson(
-    fetcher,
-    publicUrl,
-    { method: "GET", headers: { "Cache-Control": "no-cache" } },
-    "Public app version",
-  );
+  const publicData = publicBuild
+    ? await readConvergedPublicBuild({
+        fetcher,
+        expected: publicBuild,
+        timeoutMs: publicTimeoutMs,
+        retryIntervalMs: publicRetryIntervalMs,
+        requestTimeoutMs: publicRequestTimeoutMs,
+        now,
+        sleep,
+        log,
+      })
+    : await readJson(
+        fetcher,
+        publicUrl,
+        { method: "GET", headers: { "Cache-Control": "no-cache" } },
+        "Public app version",
+      );
   if (
     !/^v\d+\.\d+\.\d+$/.test(publicData?.version || "") ||
     !/^[a-f0-9]{40}$/.test(publicData?.commit || "")

@@ -11,6 +11,7 @@ const tests = [
   "practice-close-confirmation",
   "practice-prompt-once",
   "tasks-and-archives",
+  "site-tasks",
   "navigation",
   "navigation-guard",
   "practice-delete",

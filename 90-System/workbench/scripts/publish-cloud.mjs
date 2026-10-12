@@ -10,6 +10,10 @@ import { assertLocalStudyWebsiteImportAllowed } from './local-study-website-poli
 import { lease } from '../../cloud-backup/lease.mjs';
 import { verifyPublicRelease as verifyRelease } from './public-release-verification.mjs';
 import {
+  readProductionAssetUrls,
+  verifyProductionEntrypoints,
+} from './production-entry-verification.mjs';
+import {
   migrateTaskSchema,
   migrateAccountSchema,
   migratePasswordResetSchema,
@@ -31,6 +35,7 @@ const { collect, prepare } = retainProductionAssets
 const state = '.sites-runtime/cloud',
   snapshotFile = path.join(state, 'snapshot.json'),
   privateDir = 'dist/client/__private';
+let retainedAssetUrls;
 const previous =
   !retainProductionAssets && fs.existsSync(snapshotFile)
     ? JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
@@ -248,11 +253,27 @@ async function verifyPublicRelease() {
   const { domain } = JSON.parse(
     fs.readFileSync('data/cloud-settings.json', 'utf8'),
   );
+  const expectedVersion = readCurrentVersion();
+  const expectedCommit = readBuildCommit({ required: true });
   await verifyRelease({
     domain,
-    expectedVersion: readCurrentVersion(),
-    expectedCommit: readBuildCommit({ required: true }),
+    expectedVersion,
+    expectedCommit,
   });
+  const entries = await verifyProductionEntrypoints({
+    domain,
+    expectedVersion,
+    expectedCommit,
+    privateAssetUrls: retainedAssetUrls || (await readProductionAssetUrls()),
+  });
+  console.log(
+    'PRODUCTION_ENTRY_VERIFIED=' +
+      JSON.stringify({
+        version: expectedVersion,
+        commit: expectedCommit,
+        ...entries,
+      }),
+  );
 }
 
 if (retainProductionAssets) {
@@ -269,6 +290,15 @@ if (retainProductionAssets) {
     args.includes('--stage-retained-version')
   )
     throw new Error('候选上传与切流模式必须分开，停止');
+  let stagedBaseline = null;
+  if (args.includes('--deploy-retained-version')) {
+    try {
+      stagedBaseline = JSON.parse(process.env.UNNC_RETAINED_BASELINE);
+    } catch {
+      throw new Error('候选保留基线格式无效，停止切流');
+    }
+  }
+  retainedAssetUrls = await readProductionAssetUrls();
   const { publishRetainedProduction } =
     await import('./remote-code-release.mjs');
   await publishRetainedProduction({
@@ -282,9 +312,7 @@ if (retainProductionAssets) {
     stagedVersionId: args.includes('--deploy-retained-version')
       ? process.env.UNNC_RETAINED_VERSION_ID
       : null,
-    stagedBaseline: args.includes('--deploy-retained-version')
-      ? JSON.parse(process.env.UNNC_RETAINED_BASELINE || 'null')
-      : null,
+    stagedBaseline,
   });
 } else if (codeOnly) {
   if (!previous) throw new Error('还没有完整发布过，不能只发布代码。');

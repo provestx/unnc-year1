@@ -16,7 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "publish-cloud": "node scripts/publish-cloud.mjs",
     "test:release-docs": "node --test tests/audit-docs.mjs",
-    "test:release-runtime": "node --test tests/local-study-website-policy.mjs tests/publish-private-assets.mjs tests/production-runtime.mjs tests/production-release-state.mjs tests/retain-production-assets.mjs tests/public-release-verification.mjs tests/remote-code-release.mjs",
+    "test:release-runtime": "node --test tests/local-study-website-policy.mjs tests/publish-private-assets.mjs tests/production-runtime.mjs tests/production-release-state.mjs tests/retain-production-assets.mjs tests/public-release-verification.mjs tests/remote-code-release.mjs tests/production-task-preflight.mjs tests/production-entry-verification.mjs tests/site-tasks.mjs",
     "test:release-preflight": "npm run test:release-docs && npm run test:release-runtime",
     "pull-reviews": "node scripts/pull-reviews.mjs",
     "test:recall": "node --test tests/recall-modes.mjs",

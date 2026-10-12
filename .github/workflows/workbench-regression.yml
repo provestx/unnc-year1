@@ -3,7 +3,7 @@ name: Workbench regression
 # Branch pushes run the full suite before this workflow reaches main.
 on:
   push:
-    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only, codex/release-preflight-retry]
+    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only, codex/release-preflight-retry, codex/joint-task-release-v0513]
     paths:
       - "90-System/workbench/**"
       - ".github/workflows/workbench-regression.yml"
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   regression:
-    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' }}
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -74,7 +74,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: isolated-regression-browser-logs
-          path: /tmp/unnc-browser-failures/*
+          path: |
+            /tmp/unnc-browser-failures/*
+            /tmp/unnc-site-task-browser-failures/*
           if-no-files-found: ignore
           retention-days: 7
 
@@ -84,9 +86,9 @@ jobs:
     needs: regression
     if: >-
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/codex/local-notion-only' &&
-      github.event.before == 'd14fb6994d4f4c9e8118ccbe38f10ceb3d2c45da' &&
-      github.event.head_commit.message == 'Stage and publish approved v0.5.12 without replacing production assets'
+      github.ref == 'refs/heads/codex/joint-task-release-v0513' &&
+      github.event.before == '2605122fa78304c6f15e9759c7ae56139bc5d8a9' &&
+      github.event.head_commit.message == 'Validate and release approved joint v0.5.13 with retained assets'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:

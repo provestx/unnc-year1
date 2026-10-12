@@ -44,7 +44,7 @@ await bundle({
         b.onResolve(
           {
             filter:
-              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs)$/,
+              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs|\.\/production-task-preflight\.mjs)$/,
           },
           (args) => ({ path: args.path, namespace: "release-boundary" }),
         );
@@ -59,6 +59,7 @@ await bundle({
             "../../cloud-backup/lease.mjs": `${runtimeImport} export const lease=(...args)=>getRuntime().lease(...args);`,
             "./retain-production-assets.mjs": `${runtimeImport} export const prepareRetainedAssets=()=>getRuntime().forbidden('prepareRetainedAssets');`,
             "./production-release-state.mjs": `${runtimeImport} export const readProductionReleaseState=(...args)=>getRuntime().readState(...args);export const assertStagedRetainedState=(...args)=>getRuntime().assertStaged(...args);export const assertSameRetainedState=(...args)=>getRuntime().assertSame(...args);`,
+            "./production-task-preflight.mjs": `${runtimeImport} export const readProductionTaskState=(...args)=>getRuntime().readTaskState(...args);export const assertProductionTaskStateUnchanged=(...args)=>getRuntime().assertTaskState(...args);`,
           }[args.path];
           assert.ok(contents, "unmocked release boundary");
           return { contents };
@@ -73,16 +74,64 @@ const { publishRetainedProduction, setRuntime } = await import(
 );
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
-function fixture(t, { persistent = false, unsafe = null } = {}) {
-  const baseline = {
+function fixture(
+  t,
+  {
+    persistent = false,
+    unsafe = null,
+    stateFailure = null,
+    rollbackFailure = null,
+    preflightFailure = false,
+    deployFailure = false,
+    taskFailure = null,
+    missingTaskProof = false,
+  } = {},
+) {
+  const taskProof = {
+      version: 1,
+      tables: Object.fromEntries(
+        [
+          "personal",
+          "task_cache",
+          "task_operations",
+          "task_checks",
+          "account_task_content",
+          "task_sync_state",
+          "task_versions",
+          "site_tasks",
+          "site_task_receipts",
+        ].map((name) => [
+          name,
+          { present: true, count: 0, sha256: "a".repeat(64) },
+        ]),
+      ),
+      view: {
+        tasks: 0,
+        completed: 0,
+        saved: 0,
+        legacyPending: 0,
+        mapped: 0,
+        unmapped: 0,
+      },
+    },
+    baseline = {
       activeVersionId: oldId,
       latestVersionId: oldId,
       snapshotSha256: "ef".repeat(32),
       fileAssetsCount: 63,
       previewAssetsCount: 26,
+      publicVersion: "v0.5.11",
+      publicCommit: oldCommit,
+      ...(missingTaskProof ? {} : { protectedTaskState: taskProof }),
     },
     staged = { ...baseline, latestVersionId: candidateId },
-    released = { ...staged, activeVersionId: candidateId },
+    released = {
+      ...staged,
+      activeVersionId: candidateId,
+      publicVersion: version,
+      publicCommit: commit,
+    },
+    rolledBack = { ...staged },
     commands = [],
     stateReads = [],
     stagedChecks = [],
@@ -94,6 +143,8 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
     sleeps = [],
     logs = [],
     forbiddenCalls = [];
+  const taskReads = [],
+    taskChecks = [];
   let clock = 0,
     round = 0,
     verifications = 0;
@@ -104,6 +155,10 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
     );
   };
   const deployCalls = () => commands.filter(({ args }) => args[2] === "deploy");
+  const candidateCalls = () =>
+    deployCalls().filter(({ args }) => args[3] === candidateId + "@100%");
+  const rollbackCalls = () =>
+    deployCalls().filter(({ args }) => args[3] === oldId + "@100%");
   setRuntime({
     forbidden,
     mkdir(directory, options) {
@@ -134,45 +189,116 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
         return { status: 0, stdout: `${commit}\trefs/heads/main\n` };
       }
       assert.equal(command, "synthetic-node");
+      const rollback = args[3] === oldId + "@100%";
       assert.deepEqual(args, [
         "node_modules/wrangler/bin/wrangler.js",
         "versions",
         "deploy",
-        candidateId + "@100%",
+        (rollback ? oldId : candidateId) + "@100%",
         "--config",
         configPath,
         "--yes",
       ]);
       assert.deepEqual(options.env, { UNNC_LEASE_OWNER: leaseOwner });
-      assert.equal(deployCalls().length, 1, "verification must never redeploy");
+      assert.equal(
+        candidateCalls().length,
+        1,
+        "verification must never redeploy the candidate",
+      );
       assert.equal(commands[0].command, "git");
-      assert.equal(stateReads.length, 2);
       assert.equal(stagedChecks.length, 2);
-      assert.deepEqual(leaseCalls, ["renew", "assert", "renew", "assert"]);
-      assert.deepEqual(requests, []);
-      assert.deepEqual(finalChecks, []);
+      assert.equal(
+        taskReads.length >= 2,
+        true,
+        "task proofs must be checked before any traffic change",
+      );
+      assert.deepEqual(
+        leaseCalls,
+        rollback
+          ? ["renew", "assert", "renew", "assert", "renew", "assert"]
+          : ["renew", "assert", "renew", "assert"],
+      );
+      if (rollback) {
+        assert.equal(
+          rollbackCalls().length,
+          1,
+          "only one previous-version rollback is allowed",
+        );
+        assert.equal(verifications, 1);
+        assert.ok(
+          logs.some((message) => message.includes('"verification-failed"')),
+        );
+        if (rollbackFailure === "command") return { status: 1 };
+      } else {
+        assert.equal(stateReads.length, 2);
+        assert.deepEqual(requests, []);
+        assert.deepEqual(finalChecks, []);
+        if (deployFailure) return { status: 1 };
+      }
       return { status: 0, stdout: "" };
     },
     async lease(action, owner) {
       assert.equal(owner, leaseOwner);
       assert.ok(["renew", "assert"].includes(action));
       leaseCalls.push(action);
+      if (rollbackFailure === "lease" && leaseCalls.length === 5)
+        throw new Error(privateMarker);
       return { held: true };
     },
     async readState(options) {
       stateReads.push(options);
-      if (options) {
+      if (!options.expectedPublicBuild) {
         assert.deepEqual(options, { candidateVersionId: candidateId });
         return staged;
       }
-      assert.equal(deployCalls().length, 1);
+      if (options.candidateVersionId) {
+        assert.deepEqual(options, {
+          candidateVersionId: candidateId,
+          expectedPublicBuild: {
+            version: baseline.publicVersion,
+            commit: oldCommit,
+          },
+        });
+        assert.equal(rollbackCalls().length, 1);
+        if (rollbackFailure === "state") throw new Error(privateMarker);
+        return rolledBack;
+      }
+      assert.deepEqual(options, { expectedPublicBuild: { version, commit } });
+      assert.equal(candidateCalls().length, 1);
+      assert.equal(rollbackCalls().length, 0);
+      if (stateFailure === "read")
+        throw new Error("synthetic post-deploy state failure");
       return released;
+    },
+    async readTaskState(...args) {
+      assert.deepEqual(args, []);
+      taskReads.push(taskProof);
+      const phase = rollbackCalls().length
+        ? "rollback"
+        : taskReads.length === 1
+          ? "stage"
+          : taskReads.length === 2
+            ? "cut"
+            : "final";
+      if (taskFailure === phase)
+        throw new Error("synthetic protected task state failure");
+      return taskProof;
+    },
+    assertTaskState(before, after) {
+      if (!before || !after)
+        throw new Error("synthetic task baseline proof missing");
+      assert.equal(before, taskProof);
+      assert.equal(after, taskProof);
+      taskChecks.push({ before, after });
     },
     assertStaged(before, actual, options) {
       assert.equal(before, baseline);
-      assert.equal(actual, staged);
+      assert.ok(actual === staged || actual === rolledBack);
       assert.deepEqual(options, { candidateVersionId: candidateId });
       stagedChecks.push(options);
+      if (preflightFailure) throw new Error("synthetic unsafe staged state");
+      if (actual === rolledBack && rollbackFailure === "guard")
+        throw new Error(privateMarker);
     },
     assertSame(before, actual, options) {
       assert.equal(before, baseline);
@@ -182,6 +308,8 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
         candidateVersion: version,
       });
       finalChecks.push(options);
+      if (stateFailure === "guard")
+        throw new Error("synthetic post-deploy retention failure");
     },
   });
   t.after(() => setRuntime(null));
@@ -205,7 +333,8 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
       const sentHeaders = new Headers(options.headers);
       assert.equal(sentHeaders.get("Cookie"), null);
       assert.equal(sentHeaders.get("Authorization"), null);
-      assert.equal(deployCalls().length, 1);
+      assert.equal(candidateCalls().length, 1);
+      assert.equal(rollbackCalls().length, 0);
       clock += 1000;
       const route = url.pathname + url.search;
       requests.push(route);
@@ -299,19 +428,47 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
         });
       },
     });
-  const assertSingleDeploy = () => {
-    assert.equal(deployCalls().length, 1);
+  const assertSingleDeploy = ({
+    rollback = false,
+    unverified = false,
+    leaseFailed = false,
+  } = {}) => {
+    assert.equal(candidateCalls().length, 1);
+    assert.equal(rollbackCalls().length, rollback ? 1 : 0);
     assert.equal(
       commands.length,
-      2,
-      "only main lookup and one deploy are allowed",
+      rollback ? 3 : 2,
+      "only main lookup, one candidate deploy and optionally one old-version rollback are allowed",
     );
     assert.equal(verifications, 1);
     assert.deepEqual(forbiddenCalls, []);
-    assert.deepEqual(directories, [".sites-runtime/cloud"]);
-    assert.deepEqual(writes, [configPath]);
-    assert.deepEqual(leaseCalls, ["renew", "assert", "renew", "assert"]);
-    assert.equal(stagedChecks.length, 2);
+    assert.deepEqual(
+      directories,
+      Array(rollback ? 2 : 1).fill(".sites-runtime/cloud"),
+    );
+    assert.deepEqual(writes, Array(rollback ? 2 : 1).fill(configPath));
+    assert.deepEqual(
+      leaseCalls,
+      leaseFailed
+        ? ["renew", "assert", "renew", "assert", "renew"]
+        : rollback
+          ? ["renew", "assert", "renew", "assert", "renew", "assert"]
+          : ["renew", "assert", "renew", "assert"],
+    );
+    if (rollback && !unverified) {
+      assert.equal(stagedChecks.length, 3);
+      assert.ok(
+        logs.some((message) => message.includes('"rollback-verified"')),
+      );
+    }
+    if (unverified) {
+      assert.ok(
+        logs.some((message) => message.includes('"rollback-unverified"')),
+      );
+      assert.ok(
+        logs.every((message) => !message.includes('"rollback-verified"')),
+      );
+    }
     assert.ok(logs.every((message) => !message.includes(privateMarker)));
   };
   return {
@@ -321,6 +478,11 @@ function fixture(t, { persistent = false, unsafe = null } = {}) {
     sleeps,
     stateReads,
     finalChecks,
+    commands,
+    leaseCalls,
+    logs,
+    taskReads,
+    taskChecks,
     clock: () => clock,
   };
 }
@@ -335,16 +497,18 @@ test("a staged release deploys exactly once while real public verification retri
   assert.equal(f.clock(), 28000);
   assert.equal(f.stateReads.length, 3);
   assert.equal(f.finalChecks.length, 1);
+  assert.equal(f.taskReads.length, 3);
+  assert.equal(f.taskChecks.length, 4);
 });
 
 test("persistent mixed public versions exhaust the deadline without reuploading or redeploying the staged release", async (t) => {
   const f = fixture(t, { persistent: true });
   await assert.rejects(f.publish(), /线上版本与完整提交SHA未回读/);
-  f.assertSingleDeploy();
+  f.assertSingleDeploy({ rollback: true });
   assert.equal(f.requests.length, 18);
   assert.deepEqual(f.sleeps, [10000, 2000]);
   assert.equal(f.clock(), 30000);
-  assert.equal(f.stateReads.length, 2);
+  assert.equal(f.stateReads.length, 3);
   assert.deepEqual(f.finalChecks, []);
 });
 
@@ -352,13 +516,96 @@ for (const [unsafe, error, requestCount] of [
   ["registration", /线上内测注册表单验证失败/, 3],
   ["history", /线上个人历史权限验证失败/, 4],
 ]) {
-  test(`a stale registration version cannot delay ${unsafe} security failure or cause a second deployment`, async (t) => {
+  test(`a stale registration version stops on ${unsafe} failure and rolls back only to the known baseline`, async (t) => {
     const f = fixture(t, { unsafe });
     await assert.rejects(f.publish(), error);
-    f.assertSingleDeploy();
+    f.assertSingleDeploy({ rollback: true });
     assert.equal(f.requests.length, requestCount);
     assert.deepEqual(f.sleeps, []);
-    assert.equal(f.stateReads.length, 2);
+    assert.equal(f.stateReads.length, 3);
     assert.deepEqual(f.finalChecks, []);
   });
 }
+
+for (const failure of ["read", "guard"])
+  test(`post-cut ${failure} failure triggers one verified rollback and still fails the release`, async (t) => {
+    const f = fixture(t, { stateFailure: failure });
+    await assert.rejects(f.publish(), /synthetic post-deploy/);
+    f.assertSingleDeploy({ rollback: true });
+    assert.equal(f.stateReads.length, 4);
+    assert.equal(f.finalChecks.length, failure === "guard" ? 1 : 0);
+  });
+
+for (const failure of ["lease", "command", "state", "guard"])
+  test(`rollback ${failure} failure reports unverified production without masking it as success`, async (t) => {
+    const f = fixture(t, { unsafe: "history", rollbackFailure: failure });
+    await assert.rejects(f.publish(), (error) => {
+      assert.equal(error.code, "RETAINED_ROLLBACK_UNVERIFIED");
+      assert.match(error.message, /rollback could not be safely verified/);
+      assert.equal(error.cause, undefined);
+      assert.ok(!error.message.includes("synthetic-private"));
+      return true;
+    });
+    f.assertSingleDeploy({
+      rollback: failure !== "lease",
+      unverified: true,
+      leaseFailed: failure === "lease",
+    });
+  });
+
+test("an unsafe staged state never deploys or rolls back", async (t) => {
+  const f = fixture(t, { preflightFailure: true });
+  await assert.rejects(f.publish(), /unsafe staged state/);
+  assert.deepEqual(f.commands, []);
+  assert.equal(f.stateReads.length, 1);
+  assert.deepEqual(f.requests, []);
+  assert.ok(f.logs.every((message) => !message.includes("rollback")));
+});
+
+test("an unacknowledged candidate deployment never starts rollback", async (t) => {
+  const f = fixture(t, { deployFailure: true });
+  await assert.rejects(f.publish(), /Code release command failed/);
+  assert.equal(f.commands.length, 2);
+  assert.equal(f.commands[1].args[3], candidateId + "@100%");
+  assert.equal(f.stateReads.length, 2);
+  assert.deepEqual(f.requests, []);
+  assert.ok(f.logs.every((message) => !message.includes("rollback")));
+});
+
+test("a staged release without its original task proof stops before state reads or traffic changes", async (t) => {
+  const f = fixture(t, { missingTaskProof: true });
+  await assert.rejects(f.publish(), /task baseline proof missing/);
+  assert.deepEqual(f.stateReads, []);
+  assert.deepEqual(f.taskReads, []);
+  assert.deepEqual(f.commands, []);
+});
+
+for (const phase of ["stage", "cut"])
+  test(`protected task ${phase} read failure stops before traffic change without retry or rollback`, async (t) => {
+    const f = fixture(t, { taskFailure: phase });
+    await assert.rejects(f.publish(), /protected task state failure/);
+    assert.equal(f.taskReads.length, phase === "stage" ? 1 : 2);
+    assert.equal(
+      f.commands.some(({ args }) => args[2] === "deploy"),
+      false,
+    );
+    assert.deepEqual(f.requests, []);
+    assert.ok(f.logs.every((message) => !message.includes("rollback")));
+  });
+
+test("post-cut protected task failure rolls back once and preserves the original failed release result", async (t) => {
+  const f = fixture(t, { taskFailure: "final" });
+  await assert.rejects(f.publish(), /protected task state failure/);
+  f.assertSingleDeploy({ rollback: true });
+  assert.equal(f.taskReads.length, 4);
+});
+
+test("unproved task integrity after rollback is reported as unverified", async (t) => {
+  const f = fixture(t, { unsafe: "history", taskFailure: "rollback" });
+  await assert.rejects(
+    f.publish(),
+    (error) => error.code === "RETAINED_ROLLBACK_UNVERIFIED",
+  );
+  f.assertSingleDeploy({ rollback: true, unverified: true });
+  assert.equal(f.taskReads.length, 3);
+});

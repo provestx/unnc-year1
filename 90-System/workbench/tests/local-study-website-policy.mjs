@@ -118,6 +118,45 @@ test("study pushes cannot trigger a website publish while independent study sche
   assert.match(prompt, /日历/);
 });
 
+test("malformed staged baseline stops before production reads or build output", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-invalid-baseline-"));
+  try {
+    const forbidNetwork =
+      "data:text/javascript," +
+      encodeURIComponent(
+        'globalThis.fetch=()=>{throw new Error("synthetic-network-forbidden")}',
+      );
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        forbidNetwork,
+        path.join(app, "scripts/publish-cloud.mjs"),
+        "--code-only",
+        "--retain-production-assets",
+        "--deploy-retained-version",
+        "--yes",
+      ],
+      {
+        cwd: temp,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          CLOUDFLARE_API_TOKEN: "synthetic-token-never-used",
+          UNNC_RETAINED_VERSION_ID: "bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb",
+          UNNC_RETAINED_BASELINE: "{",
+        },
+      },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /候选保留基线格式无效/);
+    assert.doesNotMatch(result.stderr, /synthetic-network-forbidden/);
+    assert.deepEqual(fs.readdirSync(temp), []);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("retained deployment without a staged version and baseline cannot build, upload or read study files", () => {
   const temp = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-no-staged-release-"),

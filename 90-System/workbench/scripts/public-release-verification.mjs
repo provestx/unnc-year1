@@ -21,7 +21,7 @@ const safetyFailure = (message) => new ReleaseSafetyError(message);
 const convergenceFailure = () =>
   new Error("线上版本与完整提交SHA未回读到本次发布，待核对部署传播／域名");
 
-function transientNetworkError(error, signal) {
+export function transientNetworkError(error, signal) {
   if (
     signal.aborted &&
     signal.reason?.name === "TimeoutError" &&

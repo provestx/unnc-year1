@@ -9,6 +9,10 @@ import {
   assertStagedRetainedState,
   assertSameRetainedState,
 } from "./production-release-state.mjs";
+import {
+  readProductionTaskState,
+  assertProductionTaskStateUnchanged,
+} from "./production-task-preflight.mjs";
 
 function command(args, { capture = false } = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -32,6 +36,23 @@ async function assertLease() {
     throw new Error("Production code release requires the shared lease");
   await lease("renew", owner);
   await lease("assert", owner);
+}
+
+function versionSelectionConfig() {
+  // No non-versioned settings, bindings or assets are supplied for selection.
+  const configPath = ".sites-runtime/cloud/retained-version-config.json";
+  fs.mkdirSync(".sites-runtime/cloud", { recursive: true });
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      name: "unncstudy-workbench",
+      account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
+      compatibility_date: "2026-05-15",
+      workers_dev: false,
+      preview_urls: false,
+    }),
+  );
+  return configPath;
 }
 
 async function waitForMain(commit) {
@@ -78,6 +99,14 @@ export async function publishRetainedProduction({
     );
   await assertLease();
   const before = stagedBaseline || (await readProductionReleaseState());
+  if (!stagedBaseline)
+    before.protectedTaskState = await readProductionTaskState();
+  // The staged JSON must carry the original validated task proof. Missing or
+  // malformed proof is never reconstructed from whatever production has now.
+  assertProductionTaskStateUnchanged(
+    before.protectedTaskState,
+    before.protectedTaskState,
+  );
   console.log("Production retention baseline: " + JSON.stringify(before));
   let configPath = "dist/server/wrangler.json";
   let candidateVersionId = stagedVersionId;
@@ -125,18 +154,7 @@ export async function publishRetainedProduction({
   } else {
     // versions deploy only selects an already-uploaded version. It must not
     // build/upload assets, update script settings, routes, crons or bindings.
-    fs.mkdirSync(".sites-runtime/cloud", { recursive: true });
-    configPath = ".sites-runtime/cloud/retained-version-config.json";
-    fs.writeFileSync(
-      configPath,
-      JSON.stringify({
-        name: "unncstudy-workbench",
-        account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
-        compatibility_date: "2026-05-15",
-        workers_dev: false,
-        preview_urls: false,
-      }),
-    );
+    configPath = versionSelectionConfig();
   }
   if (!candidateVersionId)
     throw new Error(
@@ -144,6 +162,10 @@ export async function publishRetainedProduction({
     );
   const staged = await readProductionReleaseState({ candidateVersionId });
   assertStagedRetainedState(before, staged, { candidateVersionId });
+  assertProductionTaskStateUnchanged(
+    before.protectedTaskState,
+    await readProductionTaskState(),
+  );
   console.log(
     "UNDEPLOYED_CANDIDATE=" +
       JSON.stringify({
@@ -180,6 +202,10 @@ export async function publishRetainedProduction({
   await assertLease();
   const fresh = await readProductionReleaseState({ candidateVersionId });
   assertStagedRetainedState(before, fresh, { candidateVersionId });
+  assertProductionTaskStateUnchanged(
+    before.protectedTaskState,
+    await readProductionTaskState(),
+  );
   command([
     "node_modules/wrangler/bin/wrangler.js",
     "versions",
@@ -189,13 +215,81 @@ export async function publishRetainedProduction({
     configPath,
     "--yes",
   ]);
-  await verifyPublicRelease();
-  const after = await readProductionReleaseState();
-  if (after.activeVersionId !== candidateVersionId)
-    throw new Error("Active deployment is not the exact staged Worker version");
-  assertSameRetainedState(before, after, {
-    candidateCommit: expectedCommit,
-    candidateVersion: expectedVersion,
-  });
-  console.log("Production retained state verified: " + JSON.stringify(after));
+  // Only an acknowledged candidate deployment can enter rollback. Preflight,
+  // staged protection, main/lease failures and an uncertain deploy never do.
+  try {
+    await verifyPublicRelease();
+    const after = await readProductionReleaseState({
+      expectedPublicBuild: { version: expectedVersion, commit: expectedCommit },
+    });
+    if (after.activeVersionId !== candidateVersionId)
+      throw new Error(
+        "Active deployment is not the exact staged Worker version",
+      );
+    assertSameRetainedState(before, after, {
+      candidateCommit: expectedCommit,
+      candidateVersion: expectedVersion,
+    });
+    assertProductionTaskStateUnchanged(
+      before.protectedTaskState,
+      await readProductionTaskState(),
+    );
+    console.log("Production retained state verified: " + JSON.stringify(after));
+  } catch (releaseError) {
+    console.log(
+      "RETAINED_RELEASE_STATUS=" +
+        JSON.stringify({
+          status: "verification-failed",
+          candidateVersionId,
+        }),
+    );
+    try {
+      await assertLease();
+      const rollbackConfig = versionSelectionConfig();
+      command([
+        "node_modules/wrangler/bin/wrangler.js",
+        "versions",
+        "deploy",
+        before.activeVersionId + "@100%",
+        "--config",
+        rollbackConfig,
+        "--yes",
+      ]);
+      const rolledBack = await readProductionReleaseState({
+        candidateVersionId,
+        expectedPublicBuild: {
+          version: before.publicVersion,
+          commit: before.publicCommit,
+        },
+      });
+      assertStagedRetainedState(before, rolledBack, { candidateVersionId });
+      assertProductionTaskStateUnchanged(
+        before.protectedTaskState,
+        await readProductionTaskState(),
+      );
+      console.log(
+        "RETAINED_RELEASE_STATUS=" +
+          JSON.stringify({
+            status: "rollback-verified",
+            activeVersionId: before.activeVersionId,
+            version: rolledBack.publicVersion,
+            commit: rolledBack.publicCommit,
+          }),
+      );
+    } catch {
+      console.log(
+        "RETAINED_RELEASE_STATUS=" +
+          JSON.stringify({
+            status: "rollback-unverified",
+            candidateVersionId,
+          }),
+      );
+      const error = new Error(
+        "Release verification failed and rollback could not be safely verified; production state requires manual review",
+      );
+      error.code = "RETAINED_ROLLBACK_UNVERIFIED";
+      throw error;
+    }
+    throw releaseError;
+  }
 }
