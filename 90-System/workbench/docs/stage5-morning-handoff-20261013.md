@@ -2,7 +2,7 @@
 
 # 2026-10-13 晨间交付状态：只读核对固定候选
 
-核对时间：2026-10-12 21:58 UTC／北京时间2026-10-13 05:58。核对对象固定为 `d66c65c982bd8f8fe9b0ab95a8d0c960e636f0e2`，分支 `codex/stage2-contracts`。此轮只读实现与已有证据，未运行测试、启动端口、连接Mac、查询生产、调用模型或执行清理。保存本汇报及[只读核对结果](evidence/stage5-morning-handoff-readonly-20261013.json)是本轮唯一仓库变更。
+首次只读核对时间：2026-10-12 21:58 UTC／北京时间2026-10-13 05:58。核对对象固定为 `d66c65c982bd8f8fe9b0ab95a8d0c960e636f0e2`，分支 `codex/stage2-contracts`。首次核对未运行测试，保存本汇报及[只读核对结果](evidence/stage5-morning-handoff-readonly-20261013.json)。后续按明确授权于北京时间06:06只补一个本地合成D1备份/独立恢复场景，新增[独立子进程证据](evidence/stage5-single-d1-backup-20261013.json)，不改运行代码或原14项记录。没有启动用户预览端口、连接Mac、查询生产、调用模型、配置资源或执行永久清理；证据保存后暂停新增开发，等用户早晨的预览与外部验收决策。
 
 最终运行代码为 **R=`d8afec5f2d18b82110b5493171b3b5184192889f`**；测试修正为 **T=`9d56f40a12d3e916ac8e10b51323db372700ce24`**。R→核对对象只有两份测试修正及docs/evidence。378项源码/配置与T验收后的hash一致，40份Stage5归档hash全部一致。下列各组按自己的执行SHA、配置、锁及实际安装依赖复用；没有把历史数量累计成R或T的全量验收。
 
@@ -26,7 +26,7 @@
 
 **代码：** 最终R内上传→模拟分类/待办草稿→本人修改确认入库、版本/hash/收据/贡献者、本人原件优先、同确切版本资格、净页失败无原件共享回退已接通。Stage4的非UUID旧owner桥接/任免审计、全部有效本人收据撤回、30天持久回收站/捕获集合恢复和匿名贡献者投影已实现于合成范围。Stage5新增维护epoch/CAS/完整回执检查、合成完整备份/独立D1恢复、先持久撤owner enrollment后独立恢复名称的两阶段执行器；第二阶段失败保留失权和closed。数据库真实时钟上界及同批准确操作证据检查也在R。
 
-**合成／本地D1：** Stage4上述13/3联合证据及模块记录属于Stage4来源；R的新材料低层故障仅2/2通过，原13正文保留但未重跑。R维护原始日志14 pass/0 fail/skip/cancel，有独立child退出码缺口。R回退初次6 pass/1 fail、HTTP初次5 pass/2 fail；T仅重跑失败D1回退1/1和失败HTTP两场景2/2，实际child exit0，其余6/5不重跑。没有一个T完整7项回退或7项HTTP执行记录。[Stage5报告与全部原始证据](stage5-release-preparation-validation.md)。
+**合成／本地D1：** Stage4上述13/3联合证据及模块记录属于Stage4来源；R的新材料低层故障仅2/2通过，原13正文保留但未重跑。R维护原始日志14 pass/0 fail/skip/cancel，有独立child退出码缺口。后续clean `c4625e59ca42919c3bc2bae2cc72c50fe98f8cda`只补选定D1备份恢复1/1、实际child status0/signal=null，原14项缺口不追溯更改。R回退初次6 pass/1 fail、HTTP初次5 pass/2 fail；T仅重跑失败D1回退1/1和失败HTTP两场景2/2，实际child exit0，其余6/5不重跑。没有一个T完整7项回退或7项HTTP执行记录。[Stage5报告与全部原始证据](stage5-release-preparation-validation.md)。
 
 **真实外部：** 原件存储、净页、可靠题、密码/身份及模型均为合成；没有生产R2或真实用户闭环。**生产：** 没有真实改名、任免、迁移或启用。既定账户目标及30天规则不再询问。
 
@@ -60,13 +60,15 @@
 
 核对git diff确认T仅修改 `tests/stage5-owner-rollback.mjs` 与 `tests/stage5-release-joint.mjs`，**没有修改运行代码或共享fixtures**。时钟/忽略写的实现修补属于之前固定R，不是通过测试失败后再改运行代码。
 
-维护14项的现有result明确写明组合命令exit0是在测试之后生成after记录，独立child exit未捕获；raw Node摘要及cleanup支持14项场景通过，但不能可靠恢复进程退出码。不能由另一个HTTP或回退结果替代，也不改原字段。最小后续补证只选择以下一个实际D1完整备份/独立恢复场景，**本轮没有执行**：
+维护14项的原result明确写明组合命令exit0是在测试之后生成after记录，独立child exit未捕获；raw Node摘要及cleanup支持14项场景通过，但不能可靠恢复进程退出码。不能由另一个HTTP或回退结果替代，也不改原字段。现按授权只执行以下一个实际D1完整备份/独立恢复场景：
 
 ```sh
 node --test --test-reporter=tap --test-name-pattern='^D1: complete backup bytes and actual independent restore issue an immutable read-only proof$' tests/stage5-release-maintenance.mjs
 ```
 
-在固定d66或源码/配置/依赖逐项相同的检出运行，用父记录器 `spawnSync(process.execPath,args)` 直接保存 `.status`、`.signal`、原始stdout/stderr、日志hash及before/after源码/安装指纹，再以该status决定记录器退出，不用后置写JSON的退出码代替。新增记录只能说明“这个单项在该来源实际child exit0”，**不能追溯补齐原14项的退出码**，不能写作新完整14项执行；若必须取得原集合进程status，旧证据无法满足，本轮不以全重跑掩盖缺口。
+实际执行HEAD为clean `c4625e59ca42919c3bc2bae2cc72c50fe98f8cda`，维护运行代码/选定测试/fixtures/config与R准确diff为空。2026-10-12 22:06:41–22:06:50 UTC执行，父记录器 `spawnSync(process.execPath,args)` 在after记录器之前直接捕获**child status=0、signal=null、spawnError=null**；1 test/1 pass/0 fail/skip/cancel/todo，用时8.359秒。before/after同HEAD且clean，378项源码/配置、根与安装锁、13项根安装包及实际Wrangler scope esbuild/workerd二进制指纹一致；全部Node after hooks完成，没有新增遗留stage5模块临时目录。原始stdout、stderr、合并日志、结果、前后指纹和父记录器7文件归档见新证据。日志SHA256=`4c38a86dff68cc46c60706364a4c29ddb2ed39481d3fa223708e18feb3c26761`。
+
+这只说明“选定单项在c462来源实际child exit0”，**不能追溯补齐原14项的退出码**，不代表重新运行完整集合，也不相加为15项全量验收。原40份证据及原child未知字段原样保留；若必须取得原集合进程status，旧记录仍无法满足。本次没有真实外部或生产验收。
 
 ## 今天能打开的预览与最新候选必要步骤
 
@@ -81,7 +83,7 @@ node --test --test-reporter=tap --test-name-pattern='^D1: complete backup bytes 
 
 ## 可以继续离线与至多五项用户决策
 
-完成本轮后，在后续已批准范围内可继续离线：本地合成适配与预检、单项退出码补证、维护/回退中断恢复证据整理、既有parser的受限真实文件可行性分析、净化所需底稿/proof设计、资源测量方案和候选易用性检查清单。缺真实模型/资源不能阻止这些工作，但模拟不能代替真实质量、云端限制或生产恢复验收。本轮不继续实施这些任务。
+本次授权单项退出码补证完成后，**暂停新增开发，等待用户早晨的预览与外部验收决策**。后续另有明确指令时仍可离线处理合成适配/预检、维护回退证据、既有parser受限真实文件可行性、净化底稿/proof设计、资源测量方案及候选易用性检查清单。缺真实模型/资源不能阻止这些工作，但模拟不能代替真实质量、云端限制或生产恢复验收；本次不自动继续。
 
 真正尚待用户决策只有以下五项，均不重问预算金额、账户目标或30天回收规则：
 
