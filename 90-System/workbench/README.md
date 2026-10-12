@@ -1,14 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# UNNC 学习工作台 · v0.5.10 已上线，v0.5.11 发布验证
+# UNNC 学习工作台 · v0.5.11 已上线，v0.5.12 发布候选
 
-<!-- workbench-status: {"published":"v0.5.10","candidate":"v0.5.11","notion":"disabled"} -->
+<!-- workbench-status: {"published":"v0.5.11","candidate":"v0.5.12","notion":"disabled"} -->
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站；Notion 保持任务与截止的正式来源。
 
 | 环境或功能 | 当前状态 |
 |---|---|
-| 正式网站 | v0.5.10 / 186a13a 已部署，v0.5.11 单次提示修复正在发布验证；真实 Notion 连接仍未配置 |
+| 正式网站 | v0.5.11 / 98d3f5f 已验证；v0.5.12 移除主动同步入口，发布受既有资料缓存缺失阻塞；真实 Notion 连接仍未配置 |
 | v0.5.2 | 普通账号同时登录改为排队（每实例最多同时 3 个密码计算），新密码参数每次约 16 MB，旧参数登录时自动升级；登录页遇到人数较多自动重试，见 CHANGELOG |
 | v0.5.3 | 管理员核实身份后给普通账号本人签发一次性改密链接，另有隐蔽输入的本机工具；原子撤销旧会话，保护指定账号，发布核对完整提交号 |
 | v0.5.4 | 重置列表易读性检查已通过，发布在数据库保护检查处停止；改动合入 v0.5.5 |
@@ -75,13 +75,13 @@ node --test tests/*.mjs
 
 域名：`https://unncstudy.online`。已接入 Cloudflare 免费 DNS，Spaceship 名称服务器为 `deborah.ns.cloudflare.com` 与 `leo.ns.cloudflare.com`；Cloudflare 已激活域名并完成工作台绑定。
 
-云端入口在 `cloud/worker.ts`，资料由受登录保护的 Cloudflare 静态资源存储提供，D1 保存任务缓存、操作队列、练习草稿、批改和可恢复归档元数据。所有资源先经过 Worker 登录校验；未配置登录密钥时关闭访问。云端不依赖电脑在线，资料更新由 GitHub Actions 导入 Git 课程目录；持续 Notion 连接未配置时仍显示旧任务缓存。
+云端入口在 `cloud/worker.ts`，资料由受登录保护的 Cloudflare 静态资源存储提供，D1 保存任务缓存、操作队列、练习草稿、批改和可恢复归档元数据。所有资源先经过 Worker 登录校验；未配置登录密钥时关闭访问。云端不依赖电脑在线；本地资料不再随 Git 推送自动导入网站，持续 Notion 连接未配置时仍显示旧任务缓存。
 
 2026-10-08 用户已批准官方 Wrangler 工具授权、57 份课程资料（35.5 MB）及任务／回忆题状态上传到自己的 Cloudflare 账户。D1 数据库为 `unncstudy-personal`；发布 Worker 为 `unncstudy-workbench`，仅绑定个人域名，预览域名关闭。个人密码保存在 `.sites-runtime/cloud/access-password.txt`（仅当前 macOS 用户可读），云端仅保存密码摘要和会话签名密钥。
 
-构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`，然后运行 `node scripts/prepare-cloud.mjs`。发布包、上传清单及种子数据只写入被忽略的 `dist/` 与 `.sites-runtime/cloud/`，不将资料写入公共代码仓库。正式发布默认走 `.github/workflows/publish-site.yml`：验证后取得共享 D1 writer lease，检查源版本、恢复书签及受保护记录数量，再迁移、发布和导入，最后释放本人租约。手动获准运行发布脚本时也须传入已取得的 `UNNC_LEASE_OWNER`，不直接执行绕过该流程的远端导入。重新导入会更新资料与任务快照，保留云端练习记录。
+构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`。本地资料打包与完整导入已停用。经授权的正式代码发布走 `.github/workflows/publish-site.yml` 人工入口：验证后取得共享 D1 writer lease，检查源版本、恢复书签及受保护记录数量，再只发布代码，最后释放本人租约。必须恢复完整的既有 `fileAssets` 和 `previewAssets` 缓存；缺失时停止，不生成新资料包或执行种子导入。手动获准运行发布脚本时也须传入已取得的 `UNNC_LEASE_OWNER`。
 
-日常发布用 `npm run publish-cloud`：不带参数只列出与上次导入相比新增、变更、移除的资料，以及回忆题和任务的变化；加 `-- --yes` 重新导入学习目录并发布（构建期间保留上次的资料文件，避免导入前短暂缺文件，记录追加到 `.sites-runtime/cloud/publish-log.md`）；加 `-- --code-only --yes` 只发布代码。页面顶部显示“资料更新于”，超过 24 小时标黄。发布授权范围见学习目录 `AGENTS.md`。
+`npm run publish-cloud` 不带参数只列出本地差异；旧 `-- --yes` 命令拒绝执行。经授权使用 `-- --code-only --yes` 只发布代码，沿用已有资料与快照。页面顶部显示“资料更新于”，超过 24 小时标黄。发布授权范围见学习目录 `AGENTS.md`。
 
 云端批改：网页结束一轮回忆练习后，Worker 按学习目录 `AGENTS.md` 的批改规则逐题调用模型（默认 DeepSeek `deepseek-v4-pro`，OpenAI 兼容接口；密钥为 Cloudflare Secret `GRADER_API_KEY`，可选 `GRADER_BASE_URL`、`GRADER_MODEL`、`GRADER_REASONING`），依据来源周 `revision.md` 给出判定、缺漏、正确要点和下次题干；题目掌握度与下次复习日期由代码按规则计算，结果存入 D1 `cloud_reviews` 并立即叠加到网站。学习助手用 `npm run pull-reviews` 取回已批改未入账的轮次写入学习目录和 Notion，完成后 `npm run pull-reviews -- --mark-imported <ID>`。没有构建产物（如云端新克隆）时，`pull-reviews` 用 `data/cloud-settings.json` 生成只含 D1 绑定的临时配置，需要先 `npm ci` 和环境变量 `CLOUDFLARE_API_TOKEN`（云端建议用仅限 D1 编辑权限的令牌）。复核需要更正时，用 `npm run pull-reviews -- --apply <更正.json>` 写回网页报告，原判保存在 `cloudOriginal`，报告显示更正说明。未配置密钥时批改接口返回“尚未配置”，其余功能不受影响。
 

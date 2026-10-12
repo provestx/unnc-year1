@@ -116,14 +116,26 @@ function report(d) {
   ].join('\n');
 }
 // 新构建会清空 dist；保留上次快照引用的资料，避免导入新快照前出现短暂缺文件。
+function privateAssets() {
+  return [
+    ...new Map(
+      [
+        ...Object.values(previous?.fileAssets || {}),
+        ...Object.values(previous?.previewAssets || {}),
+      ].map((asset) => [asset.url, asset]),
+    ).values(),
+  ];
+}
 function backupPrivate(strict) {
   if (!previous) return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'unncstudy-private-'));
-  for (const { url } of Object.values(previous.fileAssets)) {
+  for (const { url } of privateAssets()) {
     const from = path.join('dist/client', url);
     if (!fs.existsSync(from)) {
       if (strict)
-        throw new Error('上次发布的资料不在 dist 中，请改用完整发布：' + url);
+        throw new Error(
+          '上次发布的资料缓存不完整，已停止；不得重新导入本地资料：' + url,
+        );
       continue;
     }
     fs.mkdirSync(path.dirname(path.join(dir, url)), { recursive: true });
@@ -409,7 +421,7 @@ if (codeOnly) {
   build();
   restorePrivate(kept);
   patchConfig();
-  const missing = Object.values(previous.fileAssets).filter(
+  const missing = privateAssets().filter(
     (a) => !fs.existsSync(path.join('dist/client', a.url)),
   );
   if (missing.length)
