@@ -1,0 +1,107 @@
+{
+  "finalCodeSha": "7c07584ea07ef8df1668df4d770363a256f33384",
+  "baselineCleanCheckout": {
+    "checkoutSha": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+    "dirtyWorkingTreeBefore": false,
+    "dependencyReuse": "Existing node_modules symlink; no dependency/config change and no npm ci repeated.",
+    "fingerprints": {
+      "cloud/intake/budget.ts": "92e7093d345e4243f54ed73929984b1289fe7023a698efcd656e4b8eb79bb014",
+      "cloud/intake/adapters.ts": "60ce898d8f6e3e1dc8c40ea6351d96079903efa6c7f9bcf283ef84da852d81ec",
+      "cloud/intake/deepseek.ts": "0117f8beee9029ab453bad9add9518785a01e5eaa55bdb8d80d470e56f534a54",
+      "cloud/intake/repository.ts": "90d807de976839de8f7363bf3e50057959dc46d0b0b529cd265d30e050158d88",
+      "cloud/intake/service.ts": "889f60005a373ea1f20733499f78784e9fb4926d9e446e85bac12df5fc2db3f3",
+      "tests/stage2-offline-recovery.mjs": "5a16fd72b0b08ba53f70203e8227c0e4d5841bc9f45a5633f9e0077a1c6067cd",
+      "tests/stage2-intake-adapters.mjs": "1dbfef8aa78ff97ef138a14e1088b7025300d2c4399ae3faaf8c1691f45ae876",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8"
+    },
+    "dirtyWorkingTreeAfter": false
+  },
+  "currentCodeFingerprints": {
+    "cloud/intake/budget.ts": "22e92a2985a96694fbad6ba1b87e85bd671160f5506d319757f44a4fef1759ab",
+    "cloud/intake/adapters.ts": "60ce898d8f6e3e1dc8c40ea6351d96079903efa6c7f9bcf283ef84da852d81ec",
+    "cloud/intake/deepseek.ts": "66a1a854410a6fe2976c667a894eb192b41a25c77343cf1d4bf15a33ee0a0087",
+    "cloud/intake/repository.ts": "90d807de976839de8f7363bf3e50057959dc46d0b0b529cd265d30e050158d88",
+    "cloud/intake/service.ts": "889f60005a373ea1f20733499f78784e9fb4926d9e446e85bac12df5fc2db3f3",
+    "tests/stage2-offline-recovery.mjs": "2293f2668ae5238f140db4f7600330302338ac582182b90eec43a767d783b514",
+    "tests/stage2-intake-adapters.mjs": "1dbfef8aa78ff97ef138a14e1088b7025300d2c4399ae3faaf8c1691f45ae876",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8"
+  },
+  "checks": [
+    {
+      "name": "baseline-node",
+      "executionHead": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+      "dirtyWorkingTree": false,
+      "archivedCodeSha": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+      "command": "node --test --test-concurrency=2 tests/stage2-offline-recovery.mjs tests/stage2-intake-adapters.mjs tests/stage2-intake-ai.mjs tests/stage2-joint-runtime.mjs tests/stage2-intake-lifecycle.mjs tests/stage2-review-recovery.mjs",
+      "exitCode": 0,
+      "runnerPass": 97,
+      "skip": 0,
+      "rawLogSha256": "b6e84f174df0bc6a13ebf60c1bf1b2d1eba475739e6a5f99552215379ec497ca",
+      "storedLogSha256": "b6e84f174df0bc6a13ebf60c1bf1b2d1eba475739e6a5f99552215379ec497ca",
+      "log": "stage2-offline-foundation/baseline-node.txt",
+      "normalization": "Only trailing spaces/tabs and final empty lines removed."
+    },
+    {
+      "name": "baseline-browser",
+      "executionHead": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+      "dirtyWorkingTree": false,
+      "archivedCodeSha": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+      "command": "CHROMIUM_EXECUTABLE=/usr/bin/chromium node --test tests/browser/stage2-review-recovery.mjs",
+      "exitCode": 0,
+      "runnerPass": 2,
+      "skip": 0,
+      "rawLogSha256": "153f67eac20979f408ded1f9f0946f3c1d105e39b9afb5c49d290ab8b9fd4af9",
+      "storedLogSha256": "153f67eac20979f408ded1f9f0946f3c1d105e39b9afb5c49d290ab8b9fd4af9",
+      "log": "stage2-offline-foundation/baseline-browser.txt",
+      "normalization": "Only trailing spaces/tabs and final empty lines removed."
+    },
+    {
+      "name": "platform-budget-node",
+      "executionHead": "3e3170db695bd21fa1d0d31fdf84337ee7326612",
+      "dirtyWorkingTree": true,
+      "archivedCodeSha": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "command": "node --test tests/stage2-offline-recovery.mjs tests/stage2-intake-ai.mjs tests/stage2-intake-adapters.mjs",
+      "exitCode": 0,
+      "runnerPass": 53,
+      "skip": 0,
+      "rawLogSha256": "2ba970fe164073c9dd5b8b63b4496da28068fdd7db997807855741e97811341b",
+      "storedLogSha256": "2ba970fe164073c9dd5b8b63b4496da28068fdd7db997807855741e97811341b",
+      "log": "stage2-offline-foundation/platform-budget-node.txt",
+      "normalization": "Only trailing spaces/tabs and final empty lines removed."
+    },
+    {
+      "name": "final-build",
+      "executionHead": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "dirtyWorkingTree": false,
+      "archivedCodeSha": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "command": "CLOUDFLARE_DEPLOY=1 CLOUDFLARE_CF_FETCH_ENABLED=false WRANGLER_SEND_METRICS=false WRANGLER_WRITE_LOGS=false npm run build",
+      "exitCode": 0,
+      "runnerPass": null,
+      "skip": null,
+      "rawLogSha256": "ead58e147dad2a2544ace281a8779841a5272c7090cb69b212291502af33c2ad",
+      "storedLogSha256": "d753c18b45f8b8847c226924d9d816c924226a4f4b6ab099c1f56053f7701b54",
+      "log": "stage2-offline-foundation/final-build.txt",
+      "normalization": "Only trailing spaces/tabs and final empty lines removed."
+    },
+    {
+      "name": "final-types",
+      "executionHead": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "dirtyWorkingTree": false,
+      "archivedCodeSha": "7c07584ea07ef8df1668df4d770363a256f33384",
+      "command": "./node_modules/.bin/tsc --noEmit --incremental false",
+      "exitCode": 0,
+      "runnerPass": null,
+      "skip": null,
+      "rawLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "storedLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "log": "stage2-offline-foundation/final-types.txt",
+      "normalization": "Only trailing spaces/tabs and final empty lines removed."
+    }
+  ],
+  "recordedAtAsiaShanghai": "2026-10-13T01:48:45.667084+08:00",
+  "scope": "Disposable SQLite/D1, reference-only queues, synthetic policies/fake fetch. No real account/role/data changes, credentials, live API, resources, production migration or deployment. New platform-budget test ran before its commit; no clean-final full Node rerun claimed.",
+  "reuse": "Repository/service/R2 adapter/UI are unchanged from clean 3e; final budget/provider changes are covered by the 53-test development-tree increment. Counts overlap and are not summed.",
+  "environment": "Node v24.19.0 / npm 11.9.0; same dependency/config as f9 manifest; existing node_modules reused, no npm ci repeated."
+}
