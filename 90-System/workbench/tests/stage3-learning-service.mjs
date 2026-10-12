@@ -64,13 +64,19 @@ test("registered UUIDs persist isolated sessions/answers/history/mastery across 
   );
   assert.equal(f.counters.sends, 1);
   assert.equal(f.counters.reserves, 1);
-  assert.deepEqual(f.counters.events, [
-    "egress",
-    "reserve",
-    "egress",
-    "send",
-    "settle",
-  ]);
+  assert.equal(f.counters.sendPermissions, 1);
+  assert.deepEqual(
+    f.counters.events.filter((event) => event !== "authorizeSend"),
+    ["egress", "reserve", "egress", "send", "settle"],
+  );
+  assert.ok(
+    f.counters.events.indexOf("authorizeSend") >
+      f.counters.events.indexOf("reserve"),
+  );
+  assert.ok(
+    f.counters.events.indexOf("authorizeSend") <
+      f.counters.events.indexOf("send"),
+  );
   assert.equal(f.counters.settlements[0].state, "reported");
 });
 

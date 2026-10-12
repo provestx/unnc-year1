@@ -241,6 +241,7 @@ export async function setup(t, options = {}) {
   const counters = {
     sends: 0,
     reserves: 0,
+    sendPermissions: 0,
     egress: 0,
     validations: 0,
     settlements: [],
@@ -259,6 +260,15 @@ export async function setup(t, options = {}) {
         assert.equal(request.purpose, "private_learning_grade");
         if (options.reserve) return options.reserve(request);
         return { reservationId: "synthetic-reservation-" + request.attemptId };
+      },
+      async authorizeSend(reservationId, request) {
+        counters.sendPermissions++;
+        counters.events.push("authorizeSend");
+        assert.ok(reservationId);
+        assert.equal(request.resource.kind, "learning_session");
+        assert.equal(request.purpose, "private_learning_grade");
+        if (options.authorizeSend)
+          await options.authorizeSend(reservationId, request);
       },
       async settle(reservationId, outcome) {
         counters.settlements.push({ reservationId, ...outcome });

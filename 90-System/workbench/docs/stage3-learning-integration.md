@@ -11,7 +11,7 @@
 - 请求装配保留同一个可信 `AccessIdentityPort` principal 对象；新学习路由逐一校验 CSRF/origin/实际 body 上限。`own:learning:read/write/grade` 能力/路由枚举由协调统一新增。本模块对所有真正已注册 UUID 开放本人服务，不把角色/显示名当授权，不桥接旧 admin 范围。
 - 必需 `LearningCommitGuard.checks(principal, verifiedSource|null)`：生成只能来自服务器的参数化 SQL assertions，在学习 CAS 同一个 D1 batch 内检查准确签名会话仍活跃、账号仍可用、grantRevision 未变、该 UUID 的确切材料资格/题源证据仍有效。每个 check 必须返回单个 scalar `1`；false/null/空结果会使事务失败。取消、归档、崩溃恢复传入 null，只要求身份检查，因此题源撤回不妨碍停止任务或归档。当前 IdentityPort 不暴露 token hash/原子 fence，MaterialPort 也不提供同批 SQL，因此不能提供生产默认实现。缺少 guard 拒绝写入。
 - 复用 `MaterialPort.eligibility/initialQuestions`，需要正常配置其问题证据验证器。HTTP 只能给 stable version/set/revision/question IDs；不能提交题干/来源/评分/owner。
-- 必需统一 `LearningModelBudgetPort.reserve/settle` 支持 `resource.kind=learning_session`，共享现有平台池与日¥10/累计¥100/验收¥20政策。不会伪造 intake 行绕开 FK，不增加个人钱包或计价。阶段/上下文/输出上限与外发授权由可信装配提供。
+- 必需统一 `LearningModelBudgetPort.reserve/authorizeSend/settle` 支持 `resource.kind=learning_session`，共享现有平台池与日¥10/累计¥100/验收¥20政策。`authorizeSend(reservationId, request)` 在发送点检查实际发送日（含跨午夜）、策略/价格版本与有效期限；此前预留不能永久批准发送。不会伪造 intake 行绕开 FK，不增加个人钱包或计价。阶段/上下文/输出上限与外发授权由可信装配提供。
 - 批改结构化验证端口 `LearningGradeValidatorPort`，服务仍独立复验 strict schema、exact answer IDs 与题源；必须提供该材料支持的评分上下文/语义验证，初始题 DTO 本身没有课程正文或 rubric。新增 adapter 默认 disabled，synthetic transport 才可显式注入。旧 grader.gradeItem 不复用。
 - 管理员正文 BodyTarget 和目的审计由协调扩展既有 AdminAuditPort。本模块不提供跨 UUID 读写/admin bypass；legacy 数据不复制。
 
@@ -56,6 +56,6 @@ const session = await learning.readSession(principal!, saved.sessionId);
 
 ## 验证边界
 
-实际 Node 定向联合集合目前 142/142：仓储 19、服务 38、模型 85（模型数量包含子用例），无 skip。仓储/服务使用真实 node:sqlite 文件数据库与真实 SQL；服务身份使用真实 createIdentityPort/tokenHash 及合成 auth/account 行。D1 API shim 只是本地 SQLite 执行适配，材料、同事务 guard、预算、语义 validator 和 transport 均为合成端口，不能称作生产联合验收。证据会绑定最终测试的源 commit。
+实际 Node 定向联合集合目前 145/145：仓储 19、服务 38、模型 88（模型数量包含子用例），无 skip。仓储/服务使用真实 node:sqlite 文件数据库与真实 SQL；服务身份使用真实 createIdentityPort/tokenHash 及合成 auth/account 行。D1 API shim 只是本地 SQLite 执行适配，材料、同事务 guard、预算、语义 validator 和 transport 均为合成端口，不能称作生产联合验收。发送许可拒绝/合成跨午夜/等待期间取消只验证端口控制流，不代表实际平台金额政策已接入。额外 Miniflare 探针停在启动阶段，未执行 schema/commit/assertions，不计为 D1 runtime 通过。证据会绑定最终测试的源 commit。
 
 未测/未接：公共学习 DTO/能力/路由和 CSRF、浏览器 UI、生产 D1 真实会话/资格 SQL guard、统一预算的学习资源与可信计价结算桥、真实材料上下文/语义批改、外发同意与 live transport、旧主人映射与管理员 BodyTarget。无生产数据/权限写入、真实模型请求、迁移执行、部署、main 合并或新付费资源。此模块不代表线上所有注册用户已经启用。

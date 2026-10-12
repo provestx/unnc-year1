@@ -42,6 +42,12 @@ export type LearningBudgetRequest = {
 // Coordinator supplies durable unknown/settlement semantics and trusted pricing.
 export interface LearningModelBudgetPort {
   reserve(request: LearningBudgetRequest): Promise<{ reservationId: string }>;
+  // The unified pool rechecks the ACTUAL send day, policy/pricing revision and
+  // reservation deadline. A prior reservation is not a perpetual send permit.
+  authorizeSend(
+    reservationId: string,
+    request: LearningBudgetRequest,
+  ): Promise<void>;
   settle(
     reservationId: string,
     outcome: {

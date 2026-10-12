@@ -125,6 +125,7 @@ async function harness(overrides = {}) {
   const calls = {
     events: [],
     reserve: [],
+    authorizeSend: [],
     settle: [],
     egress: [],
     send: [],
@@ -141,6 +142,15 @@ async function harness(overrides = {}) {
         calls.events.push("reserve");
         calls.reserve.push(clone(value));
         return overrides.reserve ? overrides.reserve(value) : { reservationId };
+      },
+      async authorizeSend(value, request) {
+        calls.events.push("authorizeSend");
+        calls.authorizeSend.push({
+          reservationId: value,
+          request: clone(request),
+        });
+        if (overrides.authorizeSend)
+          await overrides.authorizeSend(value, request);
       },
       async settle(value, outcome) {
         calls.events.push("settle");
@@ -261,6 +271,9 @@ test("trusted platform metadata and caps are reserved; transport receives only h
       },
     ]);
     assert.deepEqual(h.calls.send, [model.modelPayload(h.request)]);
+    assert.deepEqual(h.calls.authorizeSend, [
+      { reservationId, request: h.calls.reserve[0] },
+    ]);
     assert.deepEqual(Object.keys(h.calls.send[0]).sort(), [
       "answers",
       "attemptId",
@@ -275,16 +288,23 @@ test("trusted platform metadata and caps are reserved; transport receives only h
       "questionId",
       "text",
     ]);
-    assert.deepEqual(h.calls.events, [
-      "execution",
-      "egress",
-      "reserve",
-      "egress",
-      "execution",
-      "send",
-      "settle",
-      "validate",
-    ]);
+    assert.deepEqual(
+      h.calls.events.filter((event) => event !== "authorizeSend"),
+      [
+        "execution",
+        "egress",
+        "reserve",
+        "egress",
+        "execution",
+        "send",
+        "settle",
+        "validate",
+      ],
+    );
+    const sendGate = h.calls.events.indexOf("authorizeSend");
+    assert.ok(sendGate > h.calls.events.indexOf("reserve"));
+    assert.ok(sendGate < h.calls.events.lastIndexOf("execution"));
+    assert.ok(sendGate < h.calls.events.indexOf("send"));
     assertSettlement(h, "reported", { inputTokens: 80, outputTokens: 32 });
   }
 });
@@ -326,6 +346,75 @@ test("initial execution/egress refusal and budget denial never send or settle", 
     assert.equal(h.calls.settle.length, 0);
     assert.equal(h.calls.reserve.length, port === "reserve" ? 1 : 0);
   }
+});
+
+test("platform send permission denial after reservation prevents transport and settles not_sent", async () => {
+  const h = await harness({
+    authorizeSend: async () => {
+      throw new Error("Synthetic shared-pool send permission denied");
+    },
+  });
+  await assert.rejects(h.run(), outcomeIs("not_sent"));
+  assertNoSend(h);
+  assert.equal(h.calls.reserve.length, 1);
+  assert.deepEqual(h.calls.authorizeSend, [
+    { reservationId, request: h.calls.reserve[0] },
+  ]);
+  assertSettlement(h, "not_sent");
+});
+
+test("synthetic budget date rollover requires new send permission without guessing fees", async () => {
+  const entered = deferred();
+  const release = deferred();
+  let currentBudgetDate = "2026-10-13";
+  let reservedBudgetDate;
+  const h = await harness({
+    reserve: async () => {
+      reservedBudgetDate = currentBudgetDate;
+      entered.resolve();
+      await release.promise;
+      return { reservationId };
+    },
+    authorizeSend: async () => {
+      assert.equal(reservedBudgetDate, "2026-10-13");
+      assert.equal(currentBudgetDate, "2026-10-14");
+      throw new Error(
+        "Synthetic shared-pool send permission expired across midnight",
+      );
+    },
+  });
+  const pending = h.run();
+  await entered.promise;
+  currentBudgetDate = "2026-10-14";
+  release.resolve();
+  await assert.rejects(pending, outcomeIs("not_sent"));
+  assertNoSend(h);
+  assert.deepEqual(h.calls.authorizeSend, [
+    { reservationId, request: h.calls.reserve[0] },
+  ]);
+  assertSettlement(h, "not_sent");
+  assert.equal("usage" in h.calls.settle[0], false);
+  assert.equal("cost" in h.calls.settle[0], false);
+});
+
+test("cancellation while send permission awaits is rechecked before transport", async () => {
+  const entered = deferred();
+  const release = deferred();
+  const h = await harness({
+    authorizeSend: async () => {
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  const controller = new AbortController();
+  const pending = h.run(controller.signal);
+  await entered.promise;
+  controller.abort();
+  release.resolve();
+  await assert.rejects(pending, outcomeIs("not_sent"));
+  assertNoSend(h);
+  assertSettlement(h, "not_sent");
+  assert.equal(h.calls.execution, 2);
 });
 
 test("aborted signal before reservation never sends or charges", async () => {

@@ -7,6 +7,7 @@ import type {
   LearningGradeValidatorPort,
   LearningModelPort,
   LearningModelRequest,
+  LearningBudgetRequest,
 } from "./ports";
 
 export const disabledLearningModel: LearningModelPort = Object.freeze({
@@ -97,10 +98,10 @@ export function createLearningModel(
       await authorizeExecution();
       await options.egress.authorize(context());
       if (signal?.aborted) throw new LearningModelFailure("not_sent");
-      const reservation = await options.budget.reserve({
+      const budgetRequest: LearningBudgetRequest = {
         actor: request.actor,
         purpose: "private_learning_grade",
-        resource: { kind: "learning_session", id: request.sessionId },
+        resource: { kind: "learning_session", id: payload.sessionId },
         operationId: payload.operationId,
         attemptId: payload.attemptId,
         requestHash: payload.requestHash,
@@ -108,13 +109,22 @@ export function createLearningModel(
         contextCharacters,
         maxOutputTokens: options.maxOutputTokens,
         stage: options.stage,
+      };
+      const budgetContext = () => ({
+        ...structuredClone(budgetRequest),
+        actor: request.actor,
       });
+      const reservation = await options.budget.reserve(budgetContext());
       if (!reservation || !reservation.reservationId)
         throw new LearningModelFailure("unknown");
       let response: Awaited<ReturnType<SyntheticLearningTransport["send"]>>;
       try {
         // Recheck explicit egress immediately before sending after budget await.
         await options.egress.authorize(context());
+        await options.budget.authorizeSend(
+          reservation.reservationId,
+          budgetContext(),
+        );
         await authorizeExecution();
         if (signal?.aborted) throw new LearningNotSentError();
       } catch {
