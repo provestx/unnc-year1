@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
 const executablePath =
+  process.env.CHROMIUM_EXECUTABLE ??
   process.env.CHROMIUM_EXECUTABLE_PATH ??
   (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
 
@@ -45,9 +46,23 @@ test("browser uploads a real PDF, receives queued draft, edits and confirms exac
     .locator(".stage2-receipt")
     .getByText("Browser edited synthetic task", { exact: true })
     .waitFor();
-  const badge = page.locator(".stage2-receipt .contributor-badge");
+  const badge = page.locator(".material-preview-toolbar .contributor-badge");
   await badge.waitFor();
   assert.match(await badge.innerText(), /Alice_Demo/);
+  assert.equal(
+    await badge.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgb(255, 243, 206)",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "净副本尚未验证", exact: true })
+      .isDisabled(),
+    true,
+  );
+  await page.screenshot({
+    path: "/tmp/unnc-stage2-joint-preview.png",
+    fullPage: true,
+  });
   assert.equal(
     (
       await preview.fixture.DB.prepare(

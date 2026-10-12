@@ -27,6 +27,8 @@
 
 `cloud/stage2-runtime.ts` 是显式注册器，默认没有 runtime，公共 v2 返回 503；默认模型 disabled。synthetic 仅允许 isolated-local 与明确 loopback origin；approved_live 在装配入口拒绝。worker queue 消费旧/新消息；无效或过期消息 ack，故障 retry；reconcile 默认仅恢复检查与 outbox 补投，回收写操作需显式选择。
 
+装配允许显式服务端 `materialAdapters.prepareClean/initialCandidates/initialEvidence` 信任端口；默认均无证明。只有来自审核独立源的净页证明和确切题集/hash/页证据才能发布。读取优先查 material_initial_questions 的可靠既有候选，再查已记录的 initial；不存在时不生成题。预览的课件按钮栏只链接 verified 净页，初始题未 ready 则禁用，贡献者使用确认回执中的稳定 UUID。
+
 在 `90-System/workbench` 安装现有 lock 后运行 `node scripts/stage2-preview.mjs`，终端打印 loopback 地址。一次性 D1、Alice/Bob 合成 UUID、内存私有原件、真实 PDF/Office parser、合成 DeepSeek 草稿、实际 React Stage2Workspace 与实际公共 handler。下载页内合成 PDF 后上传，可修改草稿并确认，另一个合成账号看不到本人待办。`STAGE2_PREVIEW_MODE=disabled` 验证模型关闭状态。无真实账号、凭据、模型外呼或持久 D1。关闭进程即清理预览。
 
 ## 所有权与剩余边界

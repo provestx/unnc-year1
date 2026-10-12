@@ -6,6 +6,7 @@ import { createDeepSeekDraftProvider } from "./intake/deepseek";
 import { draftValidator } from "../lib/intake/validation";
 import { IntakeError } from "../lib/intake/errors";
 import { readAccountAuthority } from "./access/grants";
+import { AccessError } from "./access/grants";
 import { validateCourseIdentity } from "../lib/materials/courses";
 import { Stage2BoundaryError } from "./stage2-router";
 import type { Stage2Package } from "./stage2-runtime";
@@ -36,6 +37,10 @@ export function createStage2Modules(
     provider?: DraftProviderPort;
     parseTimeoutMs?: number;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
+    materialAdapters?: Pick<
+      ConstructorParameters<typeof IntakeService>[0],
+      "prepareClean" | "initialCandidates" | "initialEvidence"
+    >;
   },
 ): Stage2Package {
   const repository = new IntakeRepository(db);
@@ -63,8 +68,12 @@ export function createStage2Modules(
     dispatcher: options.dispatcher,
     autoDraft: provider.mode !== "disabled",
     parseTimeoutMs: options.parseTimeoutMs,
+    prepareClean: options.materialAdapters?.prepareClean,
+    initialCandidates: options.materialAdapters?.initialCandidates,
+    initialEvidence: options.materialAdapters?.initialEvidence,
   });
   const materials = new MaterialService(repository, options.storage, {
+    questionEvidence: options.materialAdapters?.initialEvidence,
     auditOwner: async (id) =>
       (await repository.contributor(id))?.accountId ?? null,
   });
@@ -110,7 +119,7 @@ export function createStage2Modules(
     try {
       return await work();
     } catch (error) {
-      if (error instanceof IntakeError)
+      if (error instanceof IntakeError || error instanceof AccessError)
         throw new Stage2BoundaryError(error.code, error.status);
       throw error;
     }

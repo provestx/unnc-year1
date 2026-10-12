@@ -472,9 +472,13 @@ export class MaterialService implements MaterialPort {
     return this.readClean(stored, page);
   }
 
-  private verifiedQuestions(stored: StoredVersion) {
+  private async verifiedQuestions(stored: StoredVersion) {
+    const candidates =
+      (await this.repository.initialCandidates?.(
+        stored.version.materialVersionId,
+      )) ?? [];
     return selectVerifiedInitialQuestions(
-      stored.initial ? [stored.initial] : [],
+      [...candidates, ...(stored.initial ? [stored.initial] : [])],
       stored.version,
       stored.manifest,
       this.options.questionEvidence ?? denyQuestionEvidence,

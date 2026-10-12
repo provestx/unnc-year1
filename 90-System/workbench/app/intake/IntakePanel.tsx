@@ -280,11 +280,13 @@ function OwnedIntakePanel({
         </div>
         {status && (
           <span className="intake-state" role="status">
-            {status.modelJob?.state === "queued"
-              ? "草稿等待处理"
-              : status.modelJob?.state === "running"
-                ? "正在整理草稿"
-                : stateLabels[status.state]}
+            {session.receipt
+              ? stateLabels.committed
+              : status.modelJob?.state === "queued"
+                ? "草稿等待处理"
+                : status.modelJob?.state === "running"
+                  ? "正在整理草稿"
+                  : stateLabels[status.state]}
           </span>
         )}
       </header>
@@ -364,7 +366,7 @@ function OwnedIntakePanel({
         <>
           <div className="intake-status-detail">
             <p>
-              {status.state === "committed" ? (
+              {session.receipt || status.state === "committed" ? (
                 "资料已转为正式保存。"
               ) : (
                 <>

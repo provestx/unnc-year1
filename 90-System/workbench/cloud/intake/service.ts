@@ -866,14 +866,44 @@ export class IntakeService implements IntakePort {
         stored.manifest,
         this.options.initialEvidence,
       );
-    const plan = await this.options.tasks.prepare(
-      principal,
-      input.operationId,
-      hash,
-      selection.tasks,
-      courseId,
-      versionId,
-    );
+    let plan: TaskWritePlan;
+    try {
+      plan = await this.options.tasks.prepare(
+        principal,
+        input.operationId,
+        hash,
+        selection.tasks,
+        courseId,
+        versionId,
+      );
+    } catch (error) {
+      // The first receipt read can precede a concurrent winner while native A
+      // prepare sees its already-created task IDs. Read the same operation's
+      // durable receipt; never retry a write or return another operation.
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? error.code
+          : null;
+      if (code === "IDEMPOTENCY_CONFLICT" || code === "REVISION_CONFLICT") {
+        const completed = await this.replay(
+          owner,
+          routes.confirm,
+          input.operationId,
+          hash,
+        );
+        if (completed?.state === "complete") {
+          const receipt = completed.receipt as ConfirmationReceipt;
+          if (
+            receipt?.saved &&
+            receipt.operationId === input.operationId &&
+            receipt.requestHash === hash &&
+            receipt.intakeId === input.intakeId
+          )
+            return clone(receipt);
+        }
+      }
+      throw error;
+    }
     if (
       plan.ownerId !== owner ||
       plan.operationId !== input.operationId ||

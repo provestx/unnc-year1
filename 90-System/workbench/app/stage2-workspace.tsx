@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { IntakePanel } from "./intake/IntakePanel";
-import { ContributorBadge } from "./materials/contributor-badge";
+import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import {
   uuid,
@@ -114,7 +114,11 @@ export function Stage2Workspace({
       {receipt && (
         <section className="stage2-receipt" aria-label="本人入库结果">
           <h3>入库已确认</h3>
-          <ContributorBadge contributor={receipt.contributor} />
+          <MaterialPreview
+            materialVersionId={receipt.materialVersionId}
+            csrfToken={csrfToken}
+            contributor={receipt.contributor}
+          />
           <p>
             已保存 {receipt.taskIds.length}{" "}
             项本人待办。净副本和初始题仍需可靠来源验证。

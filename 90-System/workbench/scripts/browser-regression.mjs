@@ -21,6 +21,11 @@ const tests = [
   "task-details",
   "session-revalidation",
   "password-reset",
+  "stage2-access-tasks-ui",
+  "stage2-access-audit-ui",
+  "stage2-access-assignment-ui",
+  "stage2-intake-ui",
+  "stage2-joint-preview",
 ];
 const env = {
   ...process.env,

@@ -70,6 +70,8 @@ export async function runtimeFixture(
     provider = syntheticProvider,
     parser,
     parseTimeoutMs,
+    materialAdapters,
+    beforeTaskPrepare,
     enabled = true,
   } = {},
 ) {
@@ -190,20 +192,36 @@ export async function runtimeFixture(
   if (enabled)
     instance = api.createStage2Runtime(env, {
       createModules: (ports) =>
-        api.createStage2Modules(DB, ports, {
-          storage,
-          parser: parser ?? api.createIntakeDocumentParser(),
-          provider,
-          parseTimeoutMs,
-          dispatcher: {
-            async enqueue(job) {
-              jobs.push({ kind: "parse", ...job });
+        api.createStage2Modules(
+          DB,
+          beforeTaskPrepare
+            ? {
+                ...ports,
+                tasks: {
+                  ...ports.tasks,
+                  async prepare(...args) {
+                    await beforeTaskPrepare();
+                    return ports.tasks.prepare(...args);
+                  },
+                },
+              }
+            : ports,
+          {
+            storage,
+            parser: parser ?? api.createIntakeDocumentParser(),
+            provider,
+            parseTimeoutMs,
+            materialAdapters,
+            dispatcher: {
+              async enqueue(job) {
+                jobs.push({ kind: "parse", ...job });
+              },
+            },
+            async enqueueWork(job) {
+              jobs.push(job);
             },
           },
-          async enqueueWork(job) {
-            jobs.push(job);
-          },
-        }),
+        ),
     });
   async function request(
     actor,
