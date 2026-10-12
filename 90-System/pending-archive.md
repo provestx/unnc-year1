@@ -64,3 +64,5 @@ ID 保留；完整过程见 notes/pending-details.md。
 | T-108 | 【按需】参加FHSS院长首讲 | 按 Notion 勾选关闭 | 2026-10-09 |
 | T-061 | 【可选】报名ICONIC展览志愿者 | 按 Notion 勾选关闭（网页勾选，云端同步写入 Notion） | 2026-10-09 |
 | S-034 | 练习记录按课程／资料周次分类、搜索与题目历次作答回看 | v0.3.11 已完成并上线；[发布成功](https://github.com/provestx/unnc-year1/actions/runs/38026880791)，32组测试及桌面／手机验收通过 | 2026-10-10 |
+| T-104 | 参加青协LIGHT寻春组部三面 | 按 Notion 勾选关闭（网页勾选，云端同步写入 Notion） | 2026-10-10 |
+| T-080 | 【按需】AWL Quiz 1（Set 1 1–20） | 按 Notion 勾选关闭 | 2026-10-10 |

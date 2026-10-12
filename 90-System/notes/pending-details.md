@@ -595,6 +595,8 @@ OCSA-W03 摘要更新为 lecture-review（revision 与 8 道回忆题完成）�
 
 2026-10-05 23:47 T-057关联补强进展：原未答题已作答；经用户澄清基准判定正确，原错误判定为AI误读，误计已撤销；原文与更正保存在ECON Week03/recall-answers.md，边际历史累计错误1次。本题作答不等于完成Seminar准备，继续巩固定义和换基准比较。
 
+2026-10-12补充：Lecture 2供需录音已导出到`10-Semester-1/ECON/Week04/week04-transcript-01-lecture2-supply-demand-equilibrium.md`；新课件为`week04-lecture-01-supply-demand-equilibrium.pdf`（40页，含批注）。复习供需，补齐Q2–4、Q7–8并带独立答案参加10-13 10:30 Seminar。要求合并T-057，Notion正文追加并回读。
+
 ## S-002
 
 2026-10-05 16:35 首次完整闭环完成：ECON Week03真实lecture／笔记／手册／转录已归档并整理revision，8题用户闭卷作答后统一批改，原文保存于`10-Semester-1/ECON/Week03/recall-answers.md`，tracker更新至10-06复习；本轮正确0、部分正确3、错误5，8次实质性错误归8个知识点，`mistakes.md`及Notion8条弱项各计1次，既有ECON-XW03反馈更新为需复习／未掌握／错误数8，课程关系与资料代码样式回读一致；本地摘要synced。按原待办“跑完即关闭”从system-backlog移入pending-archive，学习复习继续按tracker处理。
@@ -1550,3 +1552,31 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 网络验收边界：本云端访问站点被出站代理拒绝（CONNECT 403），未直接登录线上账号；发布结果由实际 Cloudflare 部署与远端 D1 执行日志确认，交互验收在实际本机 Worker 完成。S-034 已从系统待办移至归档。
 
 发布差异摘要：CI未保留上次导入记录，本次发布报告基线为空，列63份资料、40道题、94项任务；报告变更及移除为0。这是全量导入报告，不代表这些资料或任务均在本次新增。
+
+
+## T-119
+
+### OCSA Lesson3.1课前：准备高中与大学的三个最大差异
+
+来源：2026-10-12 OCSA Lesson2.1 Homework投影（`10-Semester-1/OCSA/Week04/week04-coursework-brief-01-lesson3-1-homework.jpeg`），并与当天课堂转录末段核对。投影Due为Lesson3.1；Personal Timetable下周一CELEN069/S1 - Group A/22为2026-10-19 09:00–11:00，PB-221+，故课前截止2026-10-19 09:00（北京时间），日期性质为官方截止（Lesson3.1课前）。参加要求：必须。结合个人经历，准备三个差异及说明，带到Lesson3.1。
+
+
+## T-120
+
+### OCSA Lesson3.1 Vocabulary building A、B
+
+来源：2026-10-12 OCSA Lesson2.1 Homework投影（`10-Semester-1/OCSA/Week04/week04-coursework-brief-01-lesson3-1-homework.jpeg`），并与当天课堂转录末段核对。投影Due为Lesson3.1；Personal Timetable下周一CELEN069/S1 - Group A/22为2026-10-19 09:00–11:00，PB-221+，故课前截止2026-10-19 09:00（北京时间），日期性质为官方截止（Lesson3.1课前）。参加要求：必须。完成Class Workbook Lesson3.1的Vocabulary building tasks A、B。
+
+
+## T-121
+
+### 【可选】OCSA 今日讲座摘要并上传Teams
+
+来源：2026-10-12 OCSA Lesson2.1 Homework投影（`10-Semester-1/OCSA/Week04/week04-coursework-brief-01-lesson3-1-homework.jpeg`），并与当天课堂转录末段核对。投影Due为Lesson3.1；Personal Timetable下周一CELEN069/S1 - Group A/22为2026-10-19 09:00–11:00，PB-221+，故课前截止2026-10-19 09:00（北京时间），日期性质为官方截止（Lesson3.1课前）。参加要求：按需。按需自行写今天讲座的摘要并上传Teams；照片标明Optional。
+
+
+## S-035
+
+### 本机网页批改拉取与共享租约受阻
+
+2026-10-12 16:31启动：现有`pull-reviews.mjs`拉取D1失败，报`fetch failed`；环境未提供`CLOUDFLARE_API_TOKEN`，`lease.mjs acquire`未取得租约。网页批改待入账数量未取得。下次启动先恢复可信D1连接与有效租约，再按admin归属、练习ID查重和原判复核入账。
