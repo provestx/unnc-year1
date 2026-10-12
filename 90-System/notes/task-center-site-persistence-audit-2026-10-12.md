@@ -2,7 +2,7 @@
 
 # 任务中心网站持久化修复：审计与接续说明
 
-状态：仅完成只读审计，功能尚未修复；必看截图的下载受当前环境代理 403 阻塞，未取得本地 PNG、未查看像素。不能把 Library 的 OCR 当成识图验收。
+状态：网站任务持久化修复及合成验证已完成；未合并或部署。最初的截图下载受代理 403 阻塞；父线程已实际识图并提供准确文字证据，随后明确解除本环境截图下载前置条件，未再尝试该下载。
 
 - 授权：修复现有任务页并以合成数据测试、保存可恢复成果；不合并、不部署。统一上传、AI 分类、新后台仍仅供审阅。
 - 基线：`5160ed7d9fd22d496c1b64164247ddafa09916df`（远端 main）。
@@ -30,7 +30,7 @@
 
 可信服务端身份 admin 才能持久写入；可信 admin 内容键为 `legacy:admin`。普通 user 的所有 mutation 在 `cloud/accounts.ts:userRequest` 返回 403，只读其 user_workbench_snapshots/user_files/account_task_content；preview 只在页面内存体验，不能写库。不能从 provest/destiny 用户名推定角色，也不顺带开放普通账号权限。若父线程要求普通账号也新增持久化，须另报具体权限方案。
 
-## 可接续的最小方案（尚未实现）
+## 初次审计提出的最小方案
 
 可复用已存在的 workbench_snapshot 表，独立 `site-tasks:legacy:admin` 行保存网站任务，独立 `site-task-op:legacy:admin:<UUID>` 行保存幂等回执；不覆盖 personal 原快照，不修改旧队列表或真实账号数据。实施前需核对既有发布和备份检查对新增行的兼容性；不改另一发布分支的脚本或工作流。
 
@@ -52,10 +52,10 @@
 
 旧 `tests/tasks-and-archives.mjs` 的 Notion 回读测试可保留为旧后台兼容测试；网站持久化另建测试，不改测试去认可排队等于保存。
 
-## 当前验证与阻塞
+## 初次审计验证与后续结果
 
-没有代码改动，没有真实账号/Notion/D1 写入，没有合并或部署。只读审计已经定位完整调用链。首次尝试运行 `node --test tests/task-details.mjs tests/tasks-and-archives.mjs` 被现有 node_modules 与基线不一致阻塞（无法解析 @noble/hashes），尚未执行到测试断言。首次 npm ci 的默认缓存目录不可写，改用 /tmp 下缓存后成功安装 792 个包，未改 package.json 或 lockfile。
+首次只读审计时尚未修改代码，没有真实账号/Notion/D1 写入，没有合并或部署。审计定位完整调用链。首次尝试运行 `node --test tests/task-details.mjs tests/tasks-and-archives.mjs` 被现有 node_modules 与基线不一致阻塞（无法解析 @noble/hashes），尚未执行到测试断言。首次 npm ci 的默认缓存目录不可写，改用 /tmp 下缓存后成功安装 792 个包，未改 package.json 或 lockfile。
 
 随后同一测试命令通过：51 tests、51 pass、0 fail，耗时 23.65 秒。测试使用既有合成账号、SQLite/D1 适配器及模拟 Notion 响应；没有真实 Notion 请求。这是基线回归证据，包含“confirmation requires Notion reread”的旧行为断言，不是网站持久化修复验收。完整输出在本环境 `/tmp/unnc-task-baseline-tests.log`。`git diff --check` 通过。
 
-父线程接续前需提供本环境可 materialize 的原 PNG 字节或修复 Library 下载可达性，然后验证文件和查看像素。不能声称本次已修复或通过回归。
+接续结果：网站保存使用独立状态与幂等回执，首页和任务中心共用完整回执校验；旧数据、来源及禁写权限保留。存储范围由服务端明确传入，当前 admin 使用兼容适配，新任务稳定 ID 不依赖 Notion。持久化补测 20/20、浏览器 32 项、类型、lint（无错误）、格式与构建检查通过；全量 Node 的 457 项结果中仅文档一项需修正，随后文档 3/3 补测通过，新增作用域 2 项由上述持久化补测覆盖。未变化检查复用。没有真实数据写入、结构迁移、权限扩展、生产合并或部署。

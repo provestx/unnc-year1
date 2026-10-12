@@ -461,34 +461,28 @@ test("publishing accepts only matching version and full SHA in public metadata a
   }
 });
 
-test("production accounts preserve the existing scheduled admin task job", async () => {
-  const calls = [],
-    pending = [],
-    data = { tasks: [], marker: "synthetic existing admin snapshot" };
-  const env = {
-    ACCOUNTS_ENABLED: "true",
-    NOTION_TOKEN: "synthetic unused token",
-    NOTION_TASK_SYNC_ENABLED: "true",
-    DB: {
-      prepare(sql) {
-        assert.equal(
-          sql,
-          "SELECT payload FROM workbench_snapshot WHERE id='personal'",
-        );
-        return { first: async () => ({ payload: JSON.stringify(data) }) };
+test("website cron never reads or writes external tasks even with historical connection settings", async () => {
+  await worker.scheduled(
+    { scheduledTime: 1000 },
+    {
+      ACCOUNTS_ENABLED: "true",
+      NOTION_TOKEN: "synthetic unused token",
+      NOTION_TASK_SYNC_ENABLED: "true",
+      DB: {
+        prepare() {
+          assert.fail("website cron read task storage");
+        },
+      },
+      onNightly() {
+        assert.fail("website cron called external task work");
       },
     },
-    onNightly(value, time) {
-      calls.push({ value, time });
+    {
+      waitUntil() {
+        assert.fail("website cron started task work");
+      },
     },
-  };
-  await worker.scheduled({ scheduledTime: 1000 }, env, {
-    waitUntil(promise) {
-      pending.push(promise);
-    },
-  });
-  await Promise.all(pending);
-  assert.deepEqual(calls, [{ value: data, time: 1000 }]);
+  );
 });
 
 test("isolated local mode still skips all scheduled database and Notion work", async () => {

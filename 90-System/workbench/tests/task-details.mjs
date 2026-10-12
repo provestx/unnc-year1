@@ -1469,7 +1469,7 @@ test("selected synthetic exports map flattened attributes and exact course relat
   assert.equal(selectedApi.status, 200, selectedApi.text);
   assert.equal(selectedApi.body.task.course, "CALC");
   assert.deepEqual(selectedApi.body.task.courses, ["CALC"]);
-  assert.equal(selectedApi.body.task.courseMapping, "relation");
+  assert.equal(selectedApi.body.task.courseMapping, "website");
   assert.equal(selectedApi.body.task.attributesReadAt, bodyAt);
   const adminData = await call("/api/local/data", { cookie: adminCookie });
   assert.equal(adminData.status, 200, adminData.text);

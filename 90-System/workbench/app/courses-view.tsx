@@ -391,7 +391,7 @@ export function CoursesView({
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Notion 课程页
+                  课程来源
                   <ExternalLink size={15} />
                 </a>
               )}
@@ -532,9 +532,9 @@ export function CoursesView({
                   "当前仅显示属于此账号的课程任务；新增、修改与同步暂未开放。"
                 ) : (
                   <>
-                    课程任务只按 Notion 课程关联显示。
+                    课程任务按网站中保存的课程关联显示。
                     {data.tasks.some((t) => t.courseMapping === "missing")
-                      ? "部分任务尚未读取课程关联；连接并读取 Notion 后会归入对应课程。"
+                      ? "部分旧任务尚未关联课程，可在任务中心编辑。"
                       : "没有匹配任务时，请检查作业的课程关联。"}
                   </>
                 )}
@@ -695,7 +695,7 @@ export function CoursesView({
               {feedbackDetail?.summary || ""}
             </ReactMarkdown>
             {feedbackDetail?.summaryTruncated && (
-              <p>摘要较长，更多内容请在 Notion 课程页查看。</p>
+              <p>摘要较长，更多内容请查看课程原始记录。</p>
             )}
           </div>
         </DialogContent>

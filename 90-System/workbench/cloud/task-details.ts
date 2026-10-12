@@ -283,7 +283,9 @@ export async function readOwnTaskDetail(
     : {
         state: "unavailable" as const,
         blocks: [],
-        warnings: ["正文尚未同步。以下摘要来自任务快照，不能代替完整正文。"],
+        warnings: [
+          "网站暂未保存正文。以下摘要来自已有任务记录，不能代替完整正文。",
+        ],
       };
   return {
     ownerId,

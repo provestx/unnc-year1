@@ -527,6 +527,17 @@ test("preview 的所有写入、批改、入账、拆题、同步请求在读取
     ["/api/local/sessions/grade", { id: sid, role: "admin" }],
     ["/api/local/sessions/import", { id: sid, owner: "admin" }],
     ["/api/local/questions/split", { id: qid }],
+    [
+      "/api/local/tasks/save",
+      { requestId: crypto.randomUUID(), completed: true, canSync: true },
+    ],
+    [
+      "/api/local/tasks/operations",
+      { kind: "create", patch: { title: "forged" } },
+    ],
+    ["/api/local/tasks/retry", {}],
+    ["/api/local/tasks/pull", {}],
+    ["/api/local/tasks/sync", {}],
     ["/api/local/tasks/check", { notion, checked: true, canSync: true }],
     ["/api/local/sync", {}],
     ["/api/local/notion-refresh", {}],
@@ -586,7 +597,9 @@ test("preview 读取到 admin 当前状态，但不含练习记录、原始回�
   assert.equal(q.question, "解释 A 的条件。");
   assert.equal(q.drillEvidence, null);
   assert.equal(q.revisionBasis, null);
-  assert.equal(r.body.tasks[0].webChecked, true);
+  assert.equal(r.body.tasks[0].completed, false);
+  assert.equal(Boolean(r.body.tasks[0].webChecked), false);
+  assert.equal(r.body.tasks[0].legacyPending, true);
   assert.deepEqual(
     r.body.courses[0].files.map((f) => f.path),
     [
@@ -657,7 +670,7 @@ test("资料接口：preview 直接请求作答与报告类资料 403，课件�
     200,
   );
 });
-test("admin 回归：新练习归属 admin，旧 personal 练习保留归属，可见、可勾选；未知归属结果不叠加不显示", async () => {
+test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役勾选不改记录，未知归属结果不叠加不显示", async () => {
   const admin = await cookieFor("admin");
   const s = await call("/api/local/sessions", {
     cookie: admin,
@@ -707,9 +720,13 @@ test("admin 回归：新练习归属 admin，旧 personal 练习保留归属，�
         body: { notion, checked: false },
       })
     ).status,
-    200,
+    410,
   );
-  assert.equal(counts().task_checks, 0);
+  assert.equal(counts().task_checks, 1);
+  const tasks = (await call("/api/local/data", { cookie: admin })).body.tasks;
+  assert.equal(tasks[0].completed, false);
+  assert.equal(Boolean(tasks[0].webChecked), false);
+  assert.equal(tasks[0].legacyPending, true);
   // 归属不明（非 admin／personal）的批改结果：不显示、不改变掌握度，也不能被唤起入账
   const foreign = "33333333-3333-4333-8333-333333333333";
   sql

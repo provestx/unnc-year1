@@ -79,6 +79,8 @@ export type Task = {
     { base: unknown; remote: unknown; local: unknown }
   > | null;
   previewLocal?: boolean;
+  savedAt?: string;
+  legacyPending?: boolean;
 };
 export type ModelUsage = {
   provider: "deepseek" | "custom";
@@ -255,6 +257,7 @@ export type TaskSyncMetrics = {
   modelCalls: number;
 };
 export type TaskSync = {
+  authority?: "website";
   configured: boolean;
   schemaReady: boolean;
   pending: number;

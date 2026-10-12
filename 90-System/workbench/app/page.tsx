@@ -58,7 +58,7 @@ import { TaskDetailView } from "./task-detail-view";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
-const notionToday = "https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58";
+import { confirmedSiteTask } from "@/lib/site-task-save";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -102,7 +102,7 @@ export default function Workbench() {
   const [data, setData] = useState<Data | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [checkingNotion, setCheckingNotion] = useState<string | null>(null),
+    [checkingTask, setCheckingTask] = useState<string | null>(null),
     [taskReadError, setTaskReadError] = useState("");
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
@@ -110,6 +110,8 @@ export default function Workbench() {
     [loggingOut, setLoggingOut] = useState(false),
     [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
     [sessionValidationPending, setSessionValidationPending] = useState(false);
+  const taskWriteBusy = useRef(false),
+    taskAttempts = useRef(new Map<string, string>());
   const protection = useRef(false),
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
@@ -483,98 +485,81 @@ export default function Workbench() {
     data?.storageMode === "cloud" && !isPreview && !isAccountPreview,
   );
   async function checkTask(t: Task, nextChecked: boolean) {
-    if (sessionEnded.current || isAccountPreview) return;
-    const identity = sessionIdentity.current;
-    // Background reads may advance readSequence for this same account. Only
-    // ending/changing the identity invalidates this task's optimistic rollback.
-    const current = () =>
-      !sessionEnded.current && sessionIdentity.current === identity;
+    if (sessionEnded.current || isAccountPreview || taskWriteBusy.current)
+      return;
+    const identity = sessionIdentity.current,
+      id = t.pageId || taskRouteId(t),
+      current = () =>
+        !sessionEnded.current && sessionIdentity.current === identity;
     if (isPreview) {
-      if (data)
-        setData({
-          ...data,
-          tasks: data.tasks.map((task) =>
-            task.notion === t.notion
-              ? {
-                  ...task,
-                  webChecked: nextChecked,
-                  webCheckedAt: nextChecked ? new Date().toISOString() : null,
-                  webSyncedAt: null,
-                  previewLocal: true,
-                }
-              : task,
-          ),
-        });
+      setData((previous) =>
+        previous
+          ? {
+              ...previous,
+              tasks: previous.tasks.map((task) =>
+                (task.pageId || taskRouteId(task)) === id
+                  ? { ...task, webChecked: nextChecked, previewLocal: true }
+                  : task,
+              ),
+            }
+          : previous,
+      );
       return;
     }
-    setCheckingNotion(t.notion);
+    const attemptKey = JSON.stringify([identity, id, t.version, nextChecked]),
+      opId = taskAttempts.current.get(attemptKey) || crypto.randomUUID();
+    taskAttempts.current.set(attemptKey, opId);
+    taskWriteBusy.current = true;
+    setCheckingTask(id);
     setError("");
-    const prev = data;
-    if (data)
-      setData({
-        ...data,
-        tasks: data.tasks.map((task) =>
-          task.notion === t.notion
-            ? {
-                ...task,
-                webChecked: nextChecked,
-                webCheckedAt: nextChecked ? new Date().toISOString() : null,
-              }
-            : task,
-        ),
-      });
+    const controller = new AbortController(),
+      timeout = setTimeout(() => controller.abort(), 25000);
     try {
-      if (
-        data?.taskSync?.schemaReady &&
-        t.version &&
-        (!t.webChecked || t.operationId)
-      ) {
-        const queued = await fetch("/api/local/tasks/operations", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            opId: crypto.randomUUID(),
-            kind: "update",
-            pageId: t.pageId,
-            baseVersion: t.version,
-            patch: { completed: nextChecked },
-          }),
-        });
-        const result = (await queued.json()) as { error?: string };
-        if (!current()) return;
-        if (!queued.ok) throw new Error(result.error || "操作失败");
-        if (data.taskSync.configured) {
-          const synced = await fetch("/api/local/tasks/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          });
-          if (!current()) return;
-          if (!synced.ok) {
-            const result = (await synced.json()) as { error?: string };
-            if (!current()) return;
-            setError(result.error || "待同步，请在任务中心重试");
-          }
-        }
-        await refresh();
-        return;
-      }
-      const r = await fetch("/api/local/tasks/check", {
+      const input = {
+        opId,
+        kind: "update" as const,
+        pageId: taskRouteId(t),
+        baseVersion: t.version,
+        patch: { completed: nextChecked },
+      };
+      const response = await fetch("/api/local/tasks/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notion: t.notion, checked: nextChecked }),
+        body: JSON.stringify(input),
+        signal: controller.signal,
       });
-      const d = (await r.json()) as { ok?: boolean; error?: string };
+      const result = (await response.json()) as { error?: string } | null;
       if (!current()) return;
-      if (!r.ok) throw new Error(d.error || "操作失败");
-      await refresh();
+      const saved = confirmedSiteTask(response.status, result, input);
+      if (!response.ok || !saved)
+        throw new Error(
+          result?.error || "尚未确认任务保存，请重试或刷新查看。",
+        );
+      taskAttempts.current.delete(attemptKey);
+      setData((previous) =>
+        previous
+          ? {
+              ...previous,
+              tasks: previous.tasks.map((task) =>
+                (task.pageId || taskRouteId(task)) === id ? saved : task,
+              ),
+            }
+          : previous,
+      );
+      await refreshTasks();
     } catch (e) {
-      if (current()) {
-        setData(prev);
-        setError(e instanceof Error ? e.message : "操作失败");
-      }
+      if (current())
+        setError(
+          e instanceof Error && e.name === "AbortError"
+            ? "保存响应超时，尚未确认结果；可再次点击重试或刷新查看。"
+            : e instanceof Error
+              ? e.message
+              : "任务保存失败，请重试。",
+        );
     } finally {
-      if (current()) setCheckingNotion(null);
+      clearTimeout(timeout);
+      taskWriteBusy.current = false;
+      if (current()) setCheckingTask(null);
     }
   }
 
@@ -1018,11 +1003,6 @@ export default function Workbench() {
                   ? "每个账号拥有独立的课程空间。"
                   : "桌面学习，手机查看。"}
               </p>
-              {!isAccountPreview && (
-                <a href={notionToday} target="_blank" rel="noreferrer">
-                  打开 Notion <ExternalLink size={14} />
-                </a>
-              )}
             </div>
           </SidebarContent>
           <SidebarFooter>
@@ -1252,17 +1232,6 @@ export default function Workbench() {
                           : nav.find((n) => n.id === view)?.label}
                     </h1>
                   </div>
-                  {!isAccountPreview && (
-                    <a
-                      className="notion-link"
-                      href={notionToday}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Notion 手机入口
-                      <ExternalLink size={16} />
-                    </a>
-                  )}
                 </div>
                 {view === "today" && isAccountPreview && (
                   <AccountToday
@@ -1321,8 +1290,8 @@ export default function Workbench() {
                         {checkedTasks.length > 0 && (
                           <p className="task-checked-hint">
                             {isPreview
-                              ? `已勾选 ${checkedTasks.length} 项（含 admin 已勾选、待同步的任务）；预览中的勾选不会写入 Notion，刷新后恢复。`
-                              : `已勾选 ${checkedTasks.length} 项，学习助手将在今晚 22:30 或下次启动检查时核对并写入 Notion。`}
+                              ? `已勾选 ${checkedTasks.length} 项，仅本页预览，刷新后恢复。`
+                              : `已有 ${checkedTasks.length} 项历史勾选尚未确认，请在任务中心核对。`}
                           </p>
                         )}
                         {earliestOverdue ? (
@@ -1334,7 +1303,7 @@ export default function Workbench() {
                             <TaskRow
                               task={earliestOverdue}
                               cloud={isCloud}
-                              disabled={busy || !!checkingNotion}
+                              disabled={busy || !!checkingTask}
                               onCheck={checkTask}
                               onOpen={isPreview ? undefined : openTask}
                             />
@@ -1348,7 +1317,7 @@ export default function Workbench() {
                             <TaskRow
                               task={nearestMandatory}
                               cloud={isCloud}
-                              disabled={busy || !!checkingNotion}
+                              disabled={busy || !!checkingTask}
                               onCheck={checkTask}
                               onOpen={isPreview ? undefined : openTask}
                             />
@@ -1434,16 +1403,20 @@ export default function Workbench() {
                                 {/推断/.test(nearestMandatory.next) && (
                                   <span className="task-type">推测截止</span>
                                 )}
-                                <a
-                                  href={nearestMandatory.notion}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  aria-label={
-                                    "在 Notion 打开 " + nearestMandatory.title
-                                  }
-                                >
-                                  <ExternalLink size={14} />
-                                </a>
+                                {/^https:\/\//i.test(
+                                  nearestMandatory.notion || "",
+                                ) && (
+                                  <a
+                                    href={nearestMandatory.notion}
+                                    target="_blank"
+                                    rel="noreferrer noopener"
+                                    aria-label={
+                                      "查看来源：" + nearestMandatory.title
+                                    }
+                                  >
+                                    <ExternalLink size={14} />
+                                  </a>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1464,7 +1437,7 @@ export default function Workbench() {
                                 <TaskRow
                                   task={nearestMandatory}
                                   cloud={isCloud}
-                                  disabled={busy || !!checkingNotion}
+                                  disabled={busy || !!checkingTask}
                                   onCheck={checkTask}
                                   onOpen={isPreview ? undefined : openTask}
                                 />
@@ -1483,7 +1456,7 @@ export default function Workbench() {
                                     <TaskRow
                                       task={nearestMandatory}
                                       cloud={isCloud}
-                                      disabled={busy || !!checkingNotion}
+                                      disabled={busy || !!checkingTask}
                                       onCheck={checkTask}
                                       onOpen={isPreview ? undefined : openTask}
                                     />
@@ -1500,10 +1473,10 @@ export default function Workbench() {
                               .filter((t) => t.overdue)
                               .map((t) => (
                                 <TaskRow
-                                  key={t.notion}
+                                  key={taskRouteId(t)}
                                   task={t}
                                   cloud={isCloud}
-                                  disabled={busy || !!checkingNotion}
+                                  disabled={busy || !!checkingTask}
                                   onCheck={checkTask}
                                   onOpen={isPreview ? undefined : openTask}
                                 />
@@ -1515,10 +1488,10 @@ export default function Workbench() {
                           .filter((t) => !t.optional)
                           .map((t) => (
                             <TaskRow
-                              key={t.notion}
+                              key={taskRouteId(t)}
                               task={t}
                               cloud={isCloud}
-                              disabled={busy || !!checkingNotion}
+                              disabled={busy || !!checkingTask}
                               onCheck={checkTask}
                               onOpen={isPreview ? undefined : openTask}
                             />
@@ -1533,10 +1506,10 @@ export default function Workbench() {
                           .filter((t) => t.optional)
                           .map((t) => (
                             <TaskRow
-                              key={t.notion}
+                              key={taskRouteId(t)}
                               task={t}
                               cloud={isCloud}
-                              disabled={busy || !!checkingNotion}
+                              disabled={busy || !!checkingTask}
                               onCheck={checkTask}
                               onOpen={isPreview ? undefined : openTask}
                             />
@@ -1588,18 +1561,11 @@ export default function Workbench() {
                         </section>
                         <section className="connection-note">
                           <Layers size={20} />
-                          <h3>Notion 仍是移动端入口</h3>
+                          <h3>任务保存在网站</h3>
                           <p>
-                            任务完成以 Notion
-                            勾选为准；网站勾选会在云端同步时写入 Notion。
+                            新增、编辑、完成和重新打开在网站保存成功后生效。
                           </p>
-                          <span>
-                            任务快照读取：{time(data.sync.notionReadAt)}
-                          </span>
-                          <span>
-                            本地任务对齐：
-                            {data.sync.localAlignedAt || "尚未记录"}
-                          </span>
+                          <span>任务读取：{time(data.readAt)}</span>
                           <button onClick={() => setView("sync")}>
                             查看同步状态
                           </button>
@@ -1711,12 +1677,6 @@ function TaskRow({
   onCheck?: (task: Task, checked: boolean) => void;
   onOpen?: (task: Task) => void;
 }) {
-  disabled =
-    disabled ||
-    (!!t.operationId &&
-      ["pending", "uncertain", "failed", "conflict"].includes(
-        t.syncStatus || "",
-      ));
   const id = taskRouteId(t);
   const content = (
     <>
@@ -1726,15 +1686,11 @@ function TaskRow({
       </div>
       <div className="task-copy">
         <div>
-          <span className="task-id">{t.id || "Notion"}</span>
+          <span className="task-id">{t.id || "任务"}</span>
           <span className="task-type">{t.type}</span>
           {t.webChecked && (
             <span className="task-type task-checked-tag">
-              {t.previewLocal
-                ? "已勾选 · 仅本页预览"
-                : t.webSyncedAt
-                  ? "已勾选 · 已写入 Notion"
-                  : "已勾选 · 待同步 Notion"}
+              {t.previewLocal ? "已勾选 · 仅本页预览" : "已完成 · 网站已保存"}
             </span>
           )}
           {/推断/.test(t.next) && <span className="task-type">推测截止</span>}
@@ -1750,7 +1706,7 @@ function TaskRow({
         <label className={"task-check-target" + (disabled ? " disabled" : "")}>
           <Checkbox
             className="task-checkbox rounded-full"
-            checked={!!t.webChecked}
+            checked={t.previewLocal ? !!t.webChecked : t.completed}
             disabled={disabled}
             onCheckedChange={(c) => onCheck?.(t, !!c)}
             aria-label={"标记完成：" + t.title}
@@ -1791,7 +1747,7 @@ function TaskRow({
           href={t.notion}
           target="_blank"
           rel="noreferrer noopener"
-          aria-label={"在 Notion 打开 " + t.title}
+          aria-label={"查看来源：" + t.title}
         >
           <ExternalLink size={17} />
         </a>

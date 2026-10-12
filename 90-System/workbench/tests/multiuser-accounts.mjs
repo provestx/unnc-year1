@@ -289,7 +289,7 @@ function seedLegacy() {
       "synthetic-v1",
       at,
       ADMIN_MARKER,
-      JSON.stringify({ title: ADMIN_MARKER }),
+      JSON.stringify({ ...adminSnapshot.tasks[0], pageId: "a".repeat(32) }),
     );
   sql
     .prepare("INSERT INTO task_versions(page_id,version,payload) VALUES(?,?,?)")

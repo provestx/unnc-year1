@@ -1,0 +1,484 @@
+import type { Data, Task } from "../lib/workbench-types";
+import { siteCourseIds, sitePatchValues } from "../lib/site-tasks.mjs";
+import { taskKey } from "./task-details";
+
+// Server-only boundary: the authenticated handler supplies both the owner and
+// the allowed seed source. This interface grants no account write permissions.
+export type SiteTaskScope = {
+  ownerId: string;
+  source: "legacy-admin" | "provided";
+};
+type StoreScope = SiteTaskScope & { stateId: string; receiptPrefix: string };
+type SiteTask = Task & { savedAt?: string; legacyPending?: boolean };
+type SiteState = {
+  version: 1;
+  ownerId: string;
+  tasks: SiteTask[];
+  legacyPending: number;
+  updatedAt: string | null;
+};
+type SaveResult = { saved: true; task: SiteTask; operationId: string };
+type Receipt = SaveResult & {
+  version: 1;
+  ownerId: string;
+  requestHash: string;
+};
+type SiteEnv = { DB: D1Database };
+type LegacyOperation = {
+  op_id: string;
+  entity_id: string;
+  kind: string;
+  base: string;
+  patch: string;
+  result_page_id: string | null;
+};
+export class SiteTaskInputError extends Error {}
+export class SiteTaskConflict extends Error {}
+export class SiteTaskUnavailable extends Error {}
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+    value,
+  );
+function storeScope(scope: SiteTaskScope): StoreScope {
+  if (!object(scope) || typeof scope.ownerId !== "string")
+    throw new SiteTaskUnavailable("网站任务存储作用域未正确配置");
+  const ownerId = scope.ownerId.toLowerCase(),
+    legacy = scope.source === "legacy-admin" && ownerId === "legacy:admin",
+    provided =
+      scope.source === "provided" &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+        ownerId,
+      );
+  if (!legacy && !provided)
+    throw new SiteTaskUnavailable("网站任务存储作用域未正确配置");
+  return {
+    ownerId,
+    source: scope.source,
+    stateId: "site-tasks:" + ownerId,
+    receiptPrefix: "site-task-op:" + ownerId + ":",
+  };
+}
+const identifier = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(value);
+const pageKey = (value: string) =>
+  /^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(
+    value,
+  )
+    ? value.replaceAll("-", "").toLowerCase()
+    : value;
+const stable = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(stable)
+    : object(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, stable(value[key])]),
+        )
+      : value;
+async function hash(value: unknown) {
+  return [
+    ...new Uint8Array(
+      await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify(stable(value))),
+      ),
+    ),
+  ]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+function available(error: unknown): never {
+  if (
+    error instanceof SiteTaskInputError ||
+    error instanceof SiteTaskConflict ||
+    error instanceof SiteTaskUnavailable
+  )
+    throw error;
+  throw new SiteTaskUnavailable("网站任务暂时无法读取或保存，请稍后重试");
+}
+async function row(env: SiteEnv, id: string) {
+  return env.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(id)
+    .first<{ payload: string }>();
+}
+function parseState(payload: string, scope: StoreScope): SiteState {
+  const value = JSON.parse(payload);
+  if (
+    !object(value) ||
+    value.version !== 1 ||
+    value.ownerId !== scope.ownerId ||
+    !Array.isArray(value.tasks) ||
+    !Number.isSafeInteger(value.legacyPending) ||
+    (value.legacyPending as number) < 0 ||
+    !value.tasks.every(
+      (task) =>
+        object(task) &&
+        typeof task.title === "string" &&
+        typeof task.completed === "boolean" &&
+        typeof task.version === "string" &&
+        taskKey(task as Task),
+    )
+  )
+    throw new SiteTaskUnavailable("网站任务保存记录格式异常，已保留原记录");
+  const keys = value.tasks.map((task) => taskKey(task as Task));
+  if (new Set(keys).size !== keys.length)
+    throw new SiteTaskUnavailable("网站任务标识重复，已保留原记录");
+  return value as unknown as SiteState;
+}
+async function receipt(
+  env: SiteEnv,
+  opId: string,
+  requestHash: string,
+  scope: StoreScope,
+): Promise<SaveResult | null> {
+  const saved = await row(env, scope.receiptPrefix + opId);
+  if (!saved) return null;
+  const value = JSON.parse(saved.payload) as Receipt;
+  if (
+    !object(value) ||
+    value.version !== 1 ||
+    value.ownerId !== scope.ownerId ||
+    value.saved !== true ||
+    value.operationId !== opId ||
+    typeof value.requestHash !== "string" ||
+    !object(value.task) ||
+    typeof value.task.version !== "string" ||
+    !taskKey(value.task)
+  )
+    throw new SiteTaskUnavailable("网站任务保存回执异常，已保留原记录");
+  if (value.requestHash !== requestHash)
+    throw new SiteTaskConflict("同一操作 ID 的内容不能改变");
+  // An old completion replay must show a later durable reopen correctly.
+  // The immutable receipt proves this operation committed; the response uses
+  // the latest durable task rather than presenting an obsolete task state.
+  const latest = await row(env, scope.stateId),
+    task =
+      latest &&
+      parseState(latest.payload, scope).tasks.find(
+        (task) => taskKey(task) === taskKey(value.task),
+      );
+  if (!task) throw new SiteTaskUnavailable("网站任务与保存回执不一致，请重试");
+  return { saved: true, task, operationId: value.operationId };
+}
+async function legacyRows<T>(env: SiteEnv, sql: string): Promise<T[]> {
+  try {
+    const result = await env.DB.prepare(sql).all<T>();
+    if (result.success !== true || !Array.isArray(result.results))
+      throw new SiteTaskUnavailable("旧任务状态暂时无法读取，已保留原记录");
+    return result.results;
+  } catch (error) {
+    // These optional legacy tables may not exist in an older installation.
+    if (/no such table:/i.test(String(error))) return [];
+    throw error;
+  }
+}
+function projected(task: SiteTask, data: Data): SiteTask {
+  const ids = siteCourseIds(task, data.courses) as string[],
+    courses = ids.filter((id) =>
+      data.courses.some((course) => course.id === id),
+    );
+  return {
+    ...task,
+    courseIds: ids,
+    courses,
+    course: courses.length === 1 ? courses[0] : null,
+    courseMapping: ids.length === courses.length ? "website" : "unmapped",
+    desiredCompleted: task.completed,
+    webChecked: false,
+    webCheckedAt: null,
+    webSyncedAt: null,
+    conflict: null,
+    conflictVersion: null,
+    syncError: null,
+  };
+}
+async function seed(
+  env: SiteEnv,
+  data: Data,
+  scope: StoreScope,
+): Promise<SiteState> {
+  const legacy =
+      scope.source === "legacy-admin" && scope.ownerId === "legacy:admin",
+    cached = legacy
+      ? await legacyRows<{ payload: string }>(
+          env,
+          "SELECT payload FROM task_cache",
+        )
+      : [],
+    ops = legacy
+      ? await legacyRows<LegacyOperation>(
+          env,
+          "SELECT op_id,entity_id,kind,base,patch,result_page_id FROM task_operations WHERE status!='confirmed'",
+        )
+      : [],
+    checks = legacy
+      ? await legacyRows<{ page_id: string }>(
+          env,
+          "SELECT page_id FROM task_checks WHERE synced_at IS NULL",
+        )
+      : [],
+    tasks = new Map<string, SiteTask>();
+  for (const [index, raw] of data.tasks.entries()) {
+    const task = { ...raw };
+    let key = taskKey(task);
+    if (!key) {
+      key = "legacy_" + (await hash({ index, task })).slice(0, 32);
+      task.id = key;
+    }
+    if (tasks.has(key))
+      throw new SiteTaskUnavailable("旧任务标识重复，已保留原记录");
+    tasks.set(key, task);
+  }
+  for (const cachedTask of cached) {
+    const task = JSON.parse(cachedTask.payload) as SiteTask,
+      key = taskKey(task);
+    if (
+      !key ||
+      typeof task.title !== "string" ||
+      typeof task.completed !== "boolean"
+    )
+      throw new SiteTaskUnavailable("旧任务缓存格式异常，已保留原记录");
+    const old = tasks.get(key);
+    tasks.set(key, { ...old, ...task, id: old?.id || task.id || null });
+  }
+  for (const op of ops) {
+    const key = pageKey(op.result_page_id || op.entity_id),
+      task = tasks.get(key);
+    if (task) {
+      task.legacyPending = true;
+      continue;
+    }
+    const base = JSON.parse(op.base);
+    if (op.kind !== "create") {
+      if (
+        object(base) &&
+        taskKey(base as Task) &&
+        typeof base.title === "string" &&
+        typeof base.completed === "boolean"
+      )
+        tasks.set(taskKey(base as Task), {
+          ...(base as SiteTask),
+          legacyPending: true,
+        });
+      continue;
+    }
+    const patch = JSON.parse(op.patch);
+    if (
+      !object(patch) ||
+      typeof patch.title !== "string" ||
+      !identifier(op.op_id)
+    )
+      throw new SiteTaskUnavailable("旧新增任务记录格式异常，已保留原记录");
+    const id = "legacy_draft_" + op.op_id;
+    if (!identifier(id))
+      throw new SiteTaskUnavailable("旧新增任务标识异常，已保留原记录");
+    tasks.set(id, {
+      id,
+      pageId: id,
+      title: patch.title,
+      type: "事务",
+      due: null,
+      start: null,
+      next: "旧新增记录尚未确认，请保存到网站",
+      notion: "",
+      course: null,
+      optional: false,
+      verified: false,
+      overdue: false,
+      withinWeek: false,
+      changed: false,
+      ...patch,
+      completed: false,
+      legacyPending: true,
+      syncStatus: "legacy-draft",
+    } as SiteTask);
+  }
+  for (const check of checks) {
+    const task = tasks.get(pageKey(check.page_id));
+    if (task) task.legacyPending = true;
+  }
+  const normalized = [];
+  for (const raw of tasks.values()) {
+    const task = projected(raw, data);
+    // Source versions are retained separately; they are never website authority.
+    const sourceVersion = task.version;
+    delete task.version;
+    delete task.operationId;
+    task.syncStatus =
+      task.syncStatus === "legacy-draft" ? "legacy-draft" : "legacy";
+    task.version = "site-legacy:" + (await hash(task));
+    normalized.push({ ...task, ...(sourceVersion ? { sourceVersion } : {}) });
+  }
+  return {
+    version: 1,
+    ownerId: scope.ownerId,
+    tasks: normalized,
+    legacyPending: ops.length + checks.length,
+    updatedAt: null,
+  };
+}
+async function current(env: SiteEnv, data: Data, scope: StoreScope) {
+  const saved = await row(env, scope.stateId);
+  return {
+    payload: saved?.payload || null,
+    state: saved
+      ? parseState(saved.payload, scope)
+      : await seed(env, data, scope),
+  };
+}
+export async function overlaySiteTasks(
+  env: SiteEnv,
+  data: Data,
+  inputScope: SiteTaskScope,
+) {
+  try {
+    const scope = storeScope(inputScope),
+      { state } = await current(env, data, scope);
+    data.tasks = state.tasks.map((task) => projected(task, data));
+    data.taskSync = {
+      authority: "website",
+      configured: true,
+      schemaReady: true,
+      pending: 0,
+      failed: 0,
+      queueRemaining: 0,
+      retryable: 0,
+      legacyPending: state.legacyPending,
+      readAt: state.updatedAt || undefined,
+    };
+  } catch (error) {
+    available(error);
+  }
+}
+export async function saveSiteTask(
+  env: SiteEnv,
+  data: Data,
+  input: Record<string, unknown>,
+  inputScope: SiteTaskScope,
+): Promise<SaveResult> {
+  try {
+    const scope = storeScope(inputScope);
+    if (
+      !object(input) ||
+      Object.keys(input).some(
+        (key) =>
+          !["opId", "kind", "pageId", "baseVersion", "patch"].includes(key),
+      )
+    )
+      throw new SiteTaskInputError("任务请求字段无效");
+    if (!uuid(input.opId)) throw new SiteTaskInputError("操作 UUID 无效");
+    if (!["create", "update"].includes(input.kind as string))
+      throw new SiteTaskInputError("任务操作无效");
+    const opId = input.opId.toLowerCase(),
+      requestHash = await hash({ ...input, opId }),
+      replay = await receipt(env, opId, requestHash, scope);
+    if (replay) return replay;
+    const { state, payload } = await current(env, data, scope),
+      create = input.kind === "create";
+    if (
+      !create &&
+      (!identifier(input.pageId) ||
+        typeof input.baseVersion !== "string" ||
+        !input.baseVersion ||
+        input.baseVersion.length > 200)
+    )
+      throw new SiteTaskInputError("任务标识或保存版本无效");
+    const key = create ? "site_" + opId : pageKey(input.pageId as string),
+      matches = state.tasks.filter(
+        (task) => taskKey(task) === key || task.id === key,
+      );
+    if (matches.length > 1)
+      throw new SiteTaskInputError("任务标识重复，请使用唯一的任务地址");
+    const existing = matches[0];
+    if (create && existing)
+      throw new SiteTaskConflict("此任务已创建，请刷新后重试");
+    if (!create && !existing)
+      throw new SiteTaskInputError("任务不存在或不属于此空间");
+    if (!create && existing?.version !== input.baseVersion)
+      throw new SiteTaskConflict("任务已在其他页面改变，请刷新后重新编辑");
+    let patch;
+    try {
+      patch = sitePatchValues(input.patch, data.courses, create, existing);
+    } catch (error) {
+      throw new SiteTaskInputError(
+        error instanceof Error ? error.message : "任务字段无效",
+      );
+    }
+    const time = new Date().toISOString(),
+      task = projected(
+        {
+          ...(existing || {
+            id: key,
+            pageId: key,
+            title: "",
+            type: "事务",
+            due: null,
+            start: null,
+            next: "",
+            notion: "",
+            course: null,
+            optional: false,
+            completed: false,
+            verified: true,
+            overdue: false,
+            withinWeek: false,
+            changed: false,
+          }),
+          ...patch,
+          version: "site:" + opId,
+          savedAt: time,
+          legacyPending: false,
+          syncStatus: "saved",
+          operationId: opId,
+        },
+        data,
+      ),
+      nextState: SiteState = {
+        ...state,
+        updatedAt: time,
+        tasks: create
+          ? [...state.tasks, task]
+          : state.tasks.map((old) => (old === existing ? task : old)),
+      },
+      nextPayload = JSON.stringify(nextState),
+      result: Receipt = {
+        version: 1,
+        ownerId: scope.ownerId,
+        requestHash,
+        saved: true,
+        task,
+        operationId: opId,
+      },
+      receiptId = scope.receiptPrefix + opId;
+    // Both state and receipt commit in one D1 transaction. The receipt guard
+    // prevents a concurrent reused UUID from ever applying different content.
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+      ).bind(scope.stateId, nextPayload, receiptId, payload, receiptId),
+      env.DB.prepare(
+        "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) ON CONFLICT(id) DO NOTHING",
+      ).bind(receiptId, JSON.stringify(result), scope.stateId, nextPayload),
+    ]);
+    if (
+      !Array.isArray(results) ||
+      results.length !== 2 ||
+      results.some(
+        (write) =>
+          write.success !== true || !Number.isSafeInteger(write.meta?.changes),
+      )
+    )
+      throw new SiteTaskUnavailable("网站任务未取得可靠保存回执，请重试");
+    const confirmed = await receipt(env, opId, requestHash, scope);
+    if (confirmed) return confirmed;
+    if (results[0].meta.changes === 0)
+      throw new SiteTaskConflict("任务已在其他页面改变，请刷新后重新编辑");
+    throw new SiteTaskUnavailable("网站任务未取得保存回执，请重试");
+  } catch (error) {
+    available(error);
+  }
+}
