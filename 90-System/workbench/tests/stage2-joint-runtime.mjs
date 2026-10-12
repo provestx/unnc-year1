@@ -127,11 +127,17 @@ test("actual shared readers require exact committed uploads, reuse existing veri
   ).json();
   assert.equal(initial.provenance, "existing_verified");
   assert.equal("answer" in initial.questions[0], false);
-  await f.run(
-    "INSERT INTO material_initial_questions VALUES(?,?,?)",
-    version,
-    initial.revision,
-    JSON.stringify(initial),
+  assert.deepEqual(
+    JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_initial_questions WHERE version_id=? AND revision=?",
+        )
+          .bind(version, initial.revision)
+          .first()
+      ).payload,
+    ),
+    initial,
   );
   await f.run(
     "UPDATE material_versions SET payload=json_set(payload,'$.initial',NULL) WHERE version_id=?",
