@@ -5,6 +5,7 @@ import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import { AdminTargetView } from "./admin/target-view";
+import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import {
   personalOriginalSchema,
@@ -14,6 +15,7 @@ import {
 } from "../lib/materials/display";
 import {
   uuid,
+  isLegacyOwnerPrincipal,
   type CourseIdentity,
   type TrustedPrincipal,
   type ConfirmationReceipt,
@@ -40,12 +42,35 @@ type WorkspaceProps = {
   csrfToken: string;
   mode: "disabled" | "synthetic";
   learningEnabled?: boolean;
+  materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic";
   onChanged: () => void;
   onProtectionChange: (value: boolean) => void;
 };
 export function Stage2Workspace(props: WorkspaceProps) {
   const actor = props.principal;
+  if (isLegacyOwnerPrincipal(actor))
+    return (
+      <section className="stage2-workspace" aria-label="平台主人管理">
+        <h2>平台管理 · Provest</h2>
+        <AdminTargetView principal={actor} csrfToken={props.csrfToken} />
+        <AdminBodyView
+          enabled={actor.capabilities.includes("business:body:read")}
+          accessKey={`legacy:admin:${actor.grantRevision}:${props.csrfToken}`}
+          readBody={(input) =>
+            fetch("/api/local/v2/admin/body", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": props.csrfToken,
+              },
+              body: JSON.stringify(input),
+            })
+          }
+        />
+      </section>
+    );
   return (
     <WorkspaceSession
       key={`${actor.kind}:${actor.accountId}:${actor.grantRevision}:${props.csrfToken}:${props.mode}`}
@@ -61,6 +86,7 @@ function WorkspaceSession({
   onProtectionChange,
   learningEnabled = false,
   learningMode = "disabled",
+  materialLifecycleEnabled = false,
 }: WorkspaceProps) {
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
@@ -259,6 +285,23 @@ function WorkspaceSession({
             ))}
           </ul>
         </section>
+      )}
+      {materialLifecycleEnabled && (
+        <MaterialLifecyclePanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={previewVersion}
+          onChange={({ action }) => {
+            setLibraryRevision((value) => value + 1);
+            if (action === "withdraw") {
+              setSelectedMaterial(null);
+              setReceipt(null);
+              setPersonalOriginal(null);
+              setTasks([]);
+            }
+            onChanged();
+          }}
+        />
       )}
       {learningEnabled && (
         <PrivateLearningPanel

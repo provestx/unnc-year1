@@ -1,3 +1,6 @@
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import { MaterialLifecycleService } from "./materials/lifecycle";
+import { projectContributor } from "./access/account-lifecycle";
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
 import { MaterialService } from "./materials/service";
@@ -42,6 +45,7 @@ export function createStage2Modules(
     dispatcher: ParseDispatcher;
     provider?: DraftProviderPort;
     learning?: { model?: LearningModelPort };
+    materialLifecycle?: boolean | { now?: () => Date };
     parseTimeoutMs?: number;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
     materialAdapters?: Pick<
@@ -50,7 +54,9 @@ export function createStage2Modules(
     >;
   },
 ): Stage2Package {
-  const repository = new IntakeRepository(db);
+  const repository = new IntakeRepository(db, {
+    materialLifecycle: Boolean(options.materialLifecycle),
+  });
   const provider = options.provider ?? createDeepSeekDraftProvider();
   if (provider.mode === "approved_live")
     throw new Stage2BoundaryError("MODEL_DISABLED", 503);
@@ -63,6 +69,9 @@ export function createStage2Modules(
     validator: draftValidator,
     tasks: ports.tasks,
     taskGate: (plan, prerequisite) => ports.tasks.gate(plan, prerequisite),
+    confirmationIdentityChecks: options.materialLifecycle
+      ? (principal) => ports.identity.transactionChecks(principal)
+      : undefined,
     taskChecks: (plan) => {
       const condition = ports.tasks.committedCondition(plan);
       return [
@@ -135,6 +144,33 @@ export function createStage2Modules(
   }
   return {
     provider,
+    ...(options.materialLifecycle
+      ? {
+          materialLifecycle: (() => {
+            const lifecycle = new MaterialLifecycleService({
+              db,
+              identity: ports.identity,
+              storage: options.storage,
+              ...(typeof options.materialLifecycle === "object"
+                ? options.materialLifecycle
+                : {}),
+            });
+            const port: MaterialLifecyclePort = {
+              read: (actor, id) => safe(() => lifecycle.read(actor, id)),
+              listTrash: (actor) => safe(() => lifecycle.listTrash(actor)),
+              withdraw: (actor, input) =>
+                safe(() => lifecycle.withdraw(actor, input)),
+              restore: (actor, input) =>
+                safe(() => lifecycle.restore(actor, input)),
+            };
+            return port;
+          })(),
+        }
+      : {}),
+    projectConfirmation: async (receipt) => ({
+      ...receipt,
+      contributor: await projectContributor(db, receipt.contributor),
+    }),
     learningModelMode: options.learning?.model?.enabled
       ? "synthetic"
       : "disabled",
@@ -144,7 +180,9 @@ export function createStage2Modules(
             identity: ports.identity,
             materials,
             repository: new D1LearningRepository(db),
-            commitGuard: createD1LearningCommitGuard(db, ports.identity),
+            commitGuard: createD1LearningCommitGuard(db, ports.identity, {
+              materialLifecycle: Boolean(options.materialLifecycle),
+            }),
             model: options.learning.model,
           }),
         }
@@ -183,7 +221,10 @@ export function createStage2Modules(
                 materialVersionId: row.version_id,
                 filename: row.filename,
                 committedAt: row.committed_at,
-                contributor: await repository.contributor(row.version_id),
+                contributor: await projectContributor(
+                  db,
+                  await repository.contributor(row.version_id),
+                ),
               }),
             );
         }
@@ -200,11 +241,36 @@ export function createStage2Modules(
     },
     materials: {
       eligibility: (actor, id) => safe(() => materials.eligibility(actor, id)),
-      original: (actor, id) => safe(() => materials.original(actor, id)),
+      original: (actor, id) =>
+        safe(async () => {
+          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          const response = await materials.original(actor, id);
+          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          return response;
+        }),
       cleanPage: (actor, id, page) =>
-        safe(() => materials.cleanPage(actor, id, page)),
+        safe(async () => {
+          const response = await materials.cleanPage(actor, id, page);
+          if (options.materialLifecycle) {
+            await ports.identity.revalidate(actor);
+            if (!(await materials.eligibility(actor, id)).eligible)
+              throw new IntakeError("UPLOAD_REQUIRED", 403);
+          }
+          return response;
+        }),
       initialQuestions: (actor, id) =>
-        safe(() => materials.initialQuestions(actor, id)),
+        safe(async () => {
+          const result = await materials.initialQuestions(actor, id);
+          if (options.materialLifecycle) {
+            await ports.identity.revalidate(actor);
+            if (
+              (await materials.eligibility(actor, id)).initialQuestions !==
+              "ready"
+            )
+              throw new IntakeError("UPLOAD_REQUIRED", 403);
+          }
+          return result;
+        }),
       bodyReader,
     },
     courses: () =>

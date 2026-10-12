@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
-import { requestHash } from "../../lib/intake/primitives";
 import { validateCourseIdentity } from "../../lib/materials/courses";
 import {
   LearningError,
@@ -21,7 +20,7 @@ import {
   questionEvidenceVerifier,
   type TrustedInitialQuestionEvidence,
 } from "../materials/service";
-import { resolveLearningSource } from "./source";
+import { resolveLearningSource, learningSourceFingerprint } from "./source";
 
 const revision = z.string().min(1).max(120);
 const payload = z.string().min(1);
@@ -85,6 +84,7 @@ const unavailableStorage: PrivateStorage = {
 export function createD1LearningCommitGuard(
   db: D1Database,
   identity: AccessIdentityPort,
+  options: { materialLifecycle?: boolean } = {},
 ): LearningCommitGuard {
   return {
     async checks(principal, source) {
@@ -100,6 +100,34 @@ export function createD1LearningCommitGuard(
       )
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
 
+      const lifecycle = options.materialLifecycle
+        ? await db
+            .prepare(
+              "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+            )
+            .bind(principal.accountId, source.selection.materialVersionId)
+            .first<{ revision: string; state: string }>()
+        : null;
+      if (
+        lifecycle &&
+        (lifecycle.state !== "active" ||
+          !uuid.safeParse(lifecycle.revision).success)
+      )
+        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      const lifecycleChecks: SqlCheck[] = options.materialLifecycle
+        ? [
+            {
+              sql: "SELECT CASE WHEN COALESCE((SELECT revision FROM material_lifecycle WHERE owner_id=? AND version_id=?),'-')=? AND NOT EXISTS(SELECT 1 FROM material_lifecycle WHERE owner_id=? AND version_id=? AND state!='active') THEN 1 ELSE 0 END",
+              bindings: [
+                principal.accountId,
+                source.selection.materialVersionId,
+                lifecycle?.revision ?? "-",
+                principal.accountId,
+                source.selection.materialVersionId,
+              ],
+            },
+          ]
+        : [];
       let raw: unknown;
       try {
         raw = await db
@@ -143,6 +171,9 @@ export function createD1LearningCommitGuard(
         )
           throw new LearningError("SOURCE_UNAVAILABLE", 403);
         const repository: MaterialReadRepository = {
+          async lifecycleRevision() {
+            return lifecycle?.revision ?? null;
+          },
           async courses() {
             return [structuredClone(course)];
           },
@@ -182,10 +213,11 @@ export function createD1LearningCommitGuard(
         );
         if (
           verified.fingerprint !== source.fingerprint ||
-          (await requestHash({
-            selection: source.selection,
-            questions: source.questions,
-          })) !== source.fingerprint
+          (await learningSourceFingerprint(
+            source.selection,
+            source.questions,
+            lifecycle?.revision ?? null,
+          )) !== source.fingerprint
         )
           throw new LearningError("SOURCE_UNAVAILABLE", 403);
       } catch {
@@ -230,7 +262,7 @@ export function createD1LearningCommitGuard(
       };
       // D1LearningRepository wraps false/null checks in a SQL exception, so
       // revoked rows roll back session, mastery and receipt in the same batch.
-      return [...identityChecks, materialCheck];
+      return [...identityChecks, ...lifecycleChecks, materialCheck];
     },
   };
 }

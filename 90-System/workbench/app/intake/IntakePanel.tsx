@@ -780,7 +780,10 @@ function OwnedIntakePanel({
               <p>资料与 {session.receipt.taskIds.length} 项待办已保存。</p>
               {session.receipt.contributor && (
                 <span className="intake-contributor">
-                  首位贡献者 · {session.receipt.contributor.displayName}
+                  首位贡献者 ·{" "}
+                  {"deleted" in session.receipt.contributor
+                    ? "匿名"
+                    : session.receipt.contributor.displayName}
                 </span>
               )}
             </div>

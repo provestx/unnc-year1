@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   adminTargetResponseSchema,
+  isLegacyOwnerPrincipal,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import {
@@ -19,7 +20,7 @@ export function AdminTargetView({
   return (
     <TargetPanel
       key={
-        principal.kind === "account"
+        principal.kind === "account" || isLegacyOwnerPrincipal(principal)
           ? `${principal.accountId}:${principal.grantRevision}`
           : "denied"
       }
@@ -47,7 +48,7 @@ function TargetPanel({
     [],
   );
   if (
-    principal.kind !== "account" ||
+    (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal)) ||
     principal.role !== "platform_owner" ||
     !principal.capabilities.includes("platform:admins:assign")
   )

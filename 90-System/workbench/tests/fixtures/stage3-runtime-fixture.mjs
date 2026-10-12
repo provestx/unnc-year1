@@ -12,6 +12,9 @@ export async function stage3Fixture(
     transport,
     egress,
     ownerPreview = false,
+    beforeRuntime,
+    runtimeOptions,
+    moduleOptions,
   } = {},
 ) {
   let sendCount = 0;
@@ -21,7 +24,9 @@ export async function stage3Fixture(
     runtime,
     origin,
     ownerPreview,
-    async beforeRuntime({ DB, run }) {
+    runtimeOptions,
+    async beforeRuntime(context) {
+      const { DB, run } = context;
       for (const sql of stage3SchemaPlan().statements)
         await DB.prepare(sql).run();
       await run("UPDATE auth_users SET username='provestx' WHERE id=?", ALICE);
@@ -34,6 +39,7 @@ export async function stage3Fixture(
         "UPDATE account_profiles SET display_username='Destinyrr' WHERE user_id=?",
         BOB,
       );
+      await beforeRuntime?.(context);
     },
     extendModules(ports, options, { env, DB, api }) {
       // Synthetic fixture evidence is constructed ONLY from this known static
@@ -171,6 +177,7 @@ export async function stage3Fixture(
         ...options,
         materialAdapters,
         learning: { model },
+        ...moduleOptions,
       });
     },
   });

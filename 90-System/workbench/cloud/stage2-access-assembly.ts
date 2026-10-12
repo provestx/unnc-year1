@@ -1,9 +1,16 @@
+import { accountLifecycleChecks } from "./access/account-lifecycle";
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { emptyAccountData, type AccountEnv } from "./accounts";
 import {
   createIdentityPort,
   stage2Route,
   accessErrorResponse,
 } from "./access/identity";
+import { isLegacyOwnerPrincipal } from "../lib/stage2-contracts";
+import {
+  createLegacyOwnerGrantManager,
+  LegacyOwnerError,
+} from "./access/legacy-owner";
 import { createGrantManager, AccessError } from "./access/grants";
 import { createAdminTargetLookup } from "./access/account-directory";
 import { createTaskConfirmationPort } from "./access/task-confirmation";
@@ -43,6 +50,10 @@ export function createStage2AccessAssembly(
     legacyBodyMaps?: LegacyBodyMapPort;
     materialBodyReader?: BodyReaderPort;
     intake?: IntakePort;
+    materialLifecycle?: MaterialLifecyclePort;
+    projectConfirmation?: (
+      receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+    ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
     materials?: MaterialPort;
     learning?: PrivateLearningService;
     materialLibrary?: (
@@ -60,6 +71,10 @@ export function createStage2AccessAssembly(
       tasks: ReturnType<typeof createTaskConfirmationPort>;
     }) => {
       intake?: IntakePort;
+      materialLifecycle?: MaterialLifecyclePort;
+      projectConfirmation?: (
+        receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+      ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
       materials?: MaterialPort;
       learning?: PrivateLearningService;
       materialLibrary?: (
@@ -123,7 +138,7 @@ export function createStage2AccessAssembly(
     try {
       return await callback();
     } catch (error) {
-      if (error instanceof AccessError)
+      if (error instanceof AccessError || error instanceof LegacyOwnerError)
         throw new Stage2BoundaryError(error.code, error.status);
       throw error;
     }
@@ -142,7 +157,25 @@ export function createStage2AccessAssembly(
     mutationGuard: (request, principal) =>
       remap(() => identity.authorize(principal, stage2Route(request))),
     assignAdmin: (principal, input) =>
-      remap(() => grants.assign(principal, input)),
+      remap(() =>
+        isLegacyOwnerPrincipal(principal)
+          ? createLegacyOwnerGrantManager(env.DB, identity, {
+              targetChecks: async (id) => {
+                try {
+                  return await accountLifecycleChecks(env.DB, id);
+                } catch (error) {
+                  if (error instanceof AccessError)
+                    throw new LegacyOwnerError(
+                      error.code as "FORBIDDEN" | "UNAVAILABLE",
+                      error.status,
+                      error.retryable,
+                    );
+                  throw error;
+                }
+              },
+            }).assign(principal, input)
+          : grants.assign(principal, input),
+      ),
     saveTask: (principal, input) =>
       remap(async () => {
         if (!input || typeof input !== "object" || Array.isArray(input))
@@ -150,6 +183,9 @@ export function createStage2AccessAssembly(
         return tasks.save(principal, input as Record<string, unknown>);
       }),
     intake,
+    materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,
+    projectConfirmation:
+      options.projectConfirmation ?? modules?.projectConfirmation,
     materials,
     courses,
     learning: options.learning ?? modules?.learning,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { uuid, type Eligibility } from "../stage2-contracts";
+import { uuid, contributorSchema, type Eligibility } from "../stage2-contracts";
 
 // Only MaterialService.personalOriginal supplies this per-session descriptor.
 // It is display metadata, never a grant to read the original endpoint.
@@ -16,10 +16,7 @@ export const ownedMaterialSchema = z
     materialVersionId: uuid,
     filename: z.string().min(1).max(200),
     committedAt: z.string().datetime({ offset: true }),
-    contributor: z
-      .object({ accountId: uuid, displayName: z.string().min(1).max(120) })
-      .strict()
-      .nullable(),
+    contributor: contributorSchema.nullable(),
   })
   .strict();
 export type OwnedMaterial = z.infer<typeof ownedMaterialSchema>;

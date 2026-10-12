@@ -34,6 +34,15 @@ import {
   renderResetErrorPage,
 } from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
+import {
+  accountLifecycleEnabled,
+  accountLifecycleState,
+} from "./access/account-lifecycle";
+import {
+  readLegacyOwnerBinding,
+  resolveLegacyOwnerLogin,
+  legacyOwnerBindingChecks,
+} from "./access/legacy-owner";
 import { normalizeUsername } from "../lib/access/username";
 import {
   accountDisplayNames,
@@ -418,6 +427,7 @@ async function issueSession(
     id: string | null;
     role: Identity["role"];
     verifiedHash?: string;
+    enrollLegacyOwner?: boolean;
   },
   request: Request,
   helpers: Helpers,
@@ -434,7 +444,7 @@ async function issueSession(
   const insert =
     identity.role === "user"
       ? env.DB.prepare(
-          "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) SELECT ?,id,'user',?,?,? FROM auth_users WHERE id=? AND role='user' AND password_hash=?",
+          `INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) SELECT ?,id,'user',?,?,? FROM auth_users WHERE id=? AND role='user' AND password_hash=?${accountLifecycleEnabled(env.DB) ? " AND NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=auth_users.id AND state!='active')" : ""}`,
         ).bind(digest, now, now, now + TTL, identity.id, identity.verifiedHash)
       : env.DB.prepare(
           "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)",
@@ -442,9 +452,31 @@ async function issueSession(
   // Reauthentication rotates/revokes the previous browser session atomically.
   // Put insertion first and guard cleanup: a lost CAS returns no cookie and
   // also preserves any previous valid browser session.
+  const legacyBinding =
+    identity.role === "admin" && identity.enrollLegacyOwner
+      ? await readLegacyOwnerBinding(env.DB)
+      : null;
+  const legacyChecks = legacyBinding
+    ? legacyOwnerBindingChecks(env.DB, legacyBinding)
+    : [];
   const operations = [
     ...create,
+    ...legacyChecks.map((check) =>
+      env.DB.prepare(
+        `SELECT CASE WHEN (${check.sql})=1 THEN 1 ELSE json('legacy-login-binding-conflict') END`,
+      ).bind(...check.bindings),
+    ),
     insert,
+    ...(legacyBinding
+      ? [
+          env.DB.prepare(
+            "INSERT INTO legacy_owner_sessions(token_hash,binding_revision,created_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=? AND user_id IS NULL AND role='admin')",
+          ).bind(digest, legacyBinding.bindingRevision, now, digest),
+          env.DB.prepare(
+            "SELECT CASE WHEN EXISTS(SELECT 1 FROM legacy_owner_sessions WHERE token_hash=? AND binding_revision=?) THEN 1 ELSE json('legacy-login-not-enrolled') END",
+          ).bind(digest, legacyBinding.bindingRevision),
+        ]
+      : []),
     env.DB.prepare(
       "DELETE FROM auth_sessions WHERE (expires_at<=? OR last_seen_at<=?) AND EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=?)",
     ).bind(now, now - IDLE, digest),
@@ -468,7 +500,7 @@ async function issueSession(
   const result = await env.DB.batch(operations);
   if (result.some((r) => r.success !== true))
     throw new AuthError("账号服务暂时不可用", 503);
-  if (Number(result[create.length]?.meta?.changes) !== 1)
+  if (Number(result[create.length + legacyChecks.length]?.meta?.changes) !== 1)
     throw new AuthError("用户名或密码不正确", 401);
   return token;
 }
@@ -516,7 +548,14 @@ async function identify(
       )
         .bind(now, await tokenHash(token), now)
         .run();
-    let username = row.username || row.role;
+    if (
+      row.role === "user" &&
+      (await accountLifecycleState(env.DB, row.user_id!)).state !== "active"
+    )
+      return null;
+    const legacyBinding =
+      row.role === "admin" ? await readLegacyOwnerBinding(env.DB) : null;
+    let username = legacyBinding ? "Provest" : row.username || row.role;
     if (row.role === "user" && env.STAGE2_ACCESS_ENABLED === "true") {
       const profile = await env.DB.prepare(
         "SELECT display_username FROM account_profiles WHERE user_id=?",
@@ -532,7 +571,7 @@ async function identify(
     return {
       id: row.user_id || "legacy:" + row.role,
       username,
-      usernameNormalized: row.username || row.role,
+      usernameNormalized: legacyBinding ? "provest" : row.username || row.role,
       role: row.role,
       token,
       legacy: false,
@@ -796,7 +835,12 @@ export async function accountAuth(
       const username = normalizeUsername(form.get("username") || ""),
         password = form.get("password") || "",
         register = path.endsWith("register"),
-        legacyRole = username === "admin" || username === "preview";
+        legacyAlias =
+          !register && username === "provest"
+            ? await resolveLegacyOwnerLogin(env.DB, username)
+            : null,
+        verifierName = legacyAlias ?? username,
+        legacyRole = verifierName === "admin" || verifierName === "preview";
       const loginUser =
         register || legacyRole || username.length > 32
           ? null
@@ -814,7 +858,7 @@ export async function accountAuth(
         // so others' wrong guesses can never lock out the correct password.
         const legacyOk =
           legacyRole && !register
-            ? await legacyPasswordMatches(env, username, password)
+            ? await legacyPasswordMatches(env, verifierName, password)
             : false;
         await reserve(
           env,
@@ -826,7 +870,7 @@ export async function accountAuth(
               : legacyRole
                 ? "login-admin"
                 : "login",
-          username.slice(0, 64),
+          (legacyRole ? verifierName : username).slice(0, 64),
         );
         if (
           username.length > 32 ||
@@ -838,6 +882,7 @@ export async function accountAuth(
           id: string | null;
           role: Identity["role"];
           verifiedHash?: string;
+          enrollLegacyOwner?: boolean;
         };
         const create: D1PreparedStatement[] = [];
         if (register) {
@@ -914,9 +959,14 @@ export async function accountAuth(
               ),
             );
           identity = { id, role: "user", verifiedHash: hash };
-        } else if (username === "admin" || username === "preview") {
+        } else if (verifierName === "admin" || verifierName === "preview") {
           if (!legacyOk) throw new AuthError("用户名或密码不正确", 401);
-          identity = { id: null, role: username };
+          identity = {
+            id: null,
+            role: verifierName,
+            enrollLegacyOwner:
+              legacyAlias === "admin" && username === "provest",
+          };
         } else {
           const user = loginUser;
           // Unknown identities still pay the same KDF cost; no cheap timing oracle.

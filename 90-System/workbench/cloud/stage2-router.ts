@@ -1,3 +1,4 @@
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
 import type { PrivateLearningService } from "./learning/service";
@@ -9,6 +10,7 @@ import {
 } from "../lib/materials/display";
 import {
   CONTRACT_VERSION,
+  isLegacyOwnerPrincipal,
   STAGE2_ROUTES,
   adminAssignmentSchema,
   adminTargetQuerySchema,
@@ -38,6 +40,10 @@ export type Stage2Adapters = {
     principal: TrustedPrincipal,
   ) => Promise<void>;
   intake?: IntakePort;
+  materialLifecycle?: MaterialLifecyclePort;
+  projectConfirmation?: (
+    receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+  ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
   materials?: MaterialPort;
   audit?: AdminAuditPort;
   bodyReader?: BodyReaderPort;
@@ -388,13 +394,17 @@ async function dispatch(
       );
     if (path.endsWith("/upload"))
       return json(await intake.upload(principal, await readUpload(request)));
-    if (path.endsWith("/confirm"))
-      return json(
-        await intake.confirm(
-          principal,
-          parsed(confirmationSchema, await readJson(request)),
-        ),
+    if (path.endsWith("/confirm")) {
+      const receipt = await intake.confirm(
+        principal,
+        parsed(confirmationSchema, await readJson(request)),
       );
+      return json(
+        adapters.projectConfirmation
+          ? await adapters.projectConfirmation(receipt)
+          : receipt,
+      );
+    }
     const input = parsed(intakeOperationSchema, await readJson(request));
     if (path.endsWith("/draft"))
       return json(await intake.draft(principal, input));
@@ -402,6 +412,49 @@ async function dispatch(
       return json(await intake.cancel(principal, input));
     if (path.endsWith("/resume"))
       return json(await intake.resume(principal, input));
+  }
+  if (
+    path === "/api/local/v2/materials/lifecycle" ||
+    path === "/api/local/v2/materials/trash" ||
+    path === "/api/local/v2/materials/withdraw" ||
+    path === "/api/local/v2/materials/restore"
+  ) {
+    const lifecycle = requireAdapter(adapters.materialLifecycle);
+    if (path.endsWith("/trash")) {
+      query(url, z.object({}).strict());
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        materials: await lifecycle.listTrash(principal),
+      });
+    }
+    if (path.endsWith("/lifecycle"))
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        lifecycle: await lifecycle.read(
+          principal,
+          query(url, queryVersion).materialVersionId,
+        ),
+      });
+    const raw = await readJson(request);
+    const input = parsed(
+      z
+        .object({
+          contractVersion: z.literal(CONTRACT_VERSION),
+          operationId: uuid,
+          materialVersionId: uuid,
+          expectedRevision: uuid.nullable(),
+        })
+        .strict(),
+      raw,
+    );
+    const { contractVersion, ...mutation } = input;
+    void contractVersion;
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      ...(await (path.endsWith("/withdraw")
+        ? lifecycle.withdraw(principal, mutation)
+        : lifecycle.restore(principal, mutation))),
+    });
   }
   if (path.startsWith("/api/local/v2/materials/")) {
     const materials = requireAdapter(adapters.materials);
@@ -481,11 +534,18 @@ export async function stage2Request(
       throw new Stage2BoundaryError("INVALID_INPUT");
     const principal = await adapters.identity.resolve(request);
     if (!principal) throw new Stage2BoundaryError("AUTH_REQUIRED");
-    if (principal.kind !== "account")
+    if (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal))
       throw new Stage2BoundaryError("FORBIDDEN");
     if (
-      !uuid.safeParse(principal.accountId).success ||
-      principal.dataOwner !== principal.accountId
+      isLegacyOwnerPrincipal(principal) &&
+      route.path !== "/api/local/v2/me" &&
+      !["platform", "audited-business"].includes(route.scope)
+    )
+      throw new Stage2BoundaryError("FORBIDDEN");
+    if (
+      principal.kind === "account" &&
+      (!uuid.safeParse(principal.accountId).success ||
+        principal.dataOwner !== principal.accountId)
     )
       throw new Stage2BoundaryError("UNAVAILABLE");
     if (

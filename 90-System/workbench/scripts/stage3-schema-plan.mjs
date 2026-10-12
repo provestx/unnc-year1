@@ -2,8 +2,14 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 // Read-only, unregistered proposal export. The disposable preview/test caller
 // alone applies these statements; no remote DB discovery or apply CLI exists.
-export function stage3SchemaPlan() {
-  const name = "0009-private-learning.sql";
+export function stage3SchemaPlan(name = "0009-private-learning.sql") {
+  if (
+    ![
+      "0009-private-learning.sql",
+      "0010-owner-material-lifecycle.sql",
+    ].includes(name)
+  )
+    throw new Error("Unknown unregistered proposal");
   const sql = fs.readFileSync(
     new URL("../cloud/migrations/stage3-drafts/" + name, import.meta.url),
     "utf8",
@@ -23,7 +29,11 @@ export function stage3SchemaPlan() {
       .filter(Boolean),
     ...triggers,
   ];
-  if (statements.some((s) => !/^CREATE (?:TABLE|INDEX|TRIGGER)\b/.test(s)))
+  if (
+    statements.some(
+      (s) => !/^CREATE (?:TABLE|(?:UNIQUE )?INDEX|TRIGGER)\b/.test(s),
+    )
+  )
     throw new Error("Unexpected stage3 proposal statement");
   return {
     name,

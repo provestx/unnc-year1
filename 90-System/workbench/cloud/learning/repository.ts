@@ -18,6 +18,7 @@ const sourceSchema = z
   .object({
     selection: selectionSchema,
     fingerprint: sha256,
+    qualificationRevision: uuid.optional(),
     questions: z
       .array(
         z

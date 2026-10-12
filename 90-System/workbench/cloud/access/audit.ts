@@ -1,5 +1,6 @@
 import {
   adminBodySchema,
+  isLegacyOwnerPrincipal,
   CONTRACT_VERSION,
   STAGE2_ROUTES,
   uuid,
@@ -17,11 +18,22 @@ import {
   auditRowMatches,
   type AuditEvent,
 } from "./audit-events.mjs";
+import {
+  legacyOwnerAuditInsert,
+  legacyOwnerAuditRowMatches,
+  type LegacyOwnerPrincipal,
+  type LegacyOwnerAuditEvent,
+} from "./legacy-owner";
 export { auditInsert, auditRowMatches } from "./audit-events.mjs";
 export type { AuditEvent } from "./audit-events.mjs";
 
 type AccountPrincipal = Extract<TrustedPrincipal, { kind: "account" }>;
+type BusinessPrincipal = AccountPrincipal | LegacyOwnerPrincipal;
 type AuditIdentity = IdentityPort & {
+  revalidateBusiness?(
+    principal: TrustedPrincipal,
+    capability?: Capability,
+  ): Promise<BusinessPrincipal>;
   revalidate(
     principal: TrustedPrincipal,
     capability?: Capability,
@@ -173,10 +185,43 @@ export function createAdminAuditPort({
     maxBodyBytes > 20 * 1024 * 1024
   )
     throw new Error("INVALID_BODY_LIMIT");
+  const revalidate = (principal: TrustedPrincipal, capability?: Capability) =>
+    identity.revalidateBusiness
+      ? identity.revalidateBusiness(principal, capability)
+      : identity.revalidate(principal, capability);
+  const append = async (event: AuditEvent) => {
+    if (event.actorId !== "legacy:admin") return appendAuditEvent(db, event);
+    if (!event.grantRevision?.startsWith("lo:"))
+      throw unavailable(event.requestId);
+    const { actorId, grantRevision, ...metadata } = event;
+    void actorId;
+    const legacyEvent: LegacyOwnerAuditEvent = {
+      ...metadata,
+      actorSubject: "legacy:admin",
+      bindingRevision: grantRevision.slice(3),
+    };
+    try {
+      const plan = legacyOwnerAuditInsert(legacyEvent);
+      const saved = await db
+        .prepare(plan.sql)
+        .bind(...plan.bindings)
+        .run();
+      if (saved.success !== true || saved.meta.changes !== 1)
+        throw Error("AUDIT_NOT_SAVED");
+      const row = await db
+        .prepare("SELECT * FROM legacy_owner_audit WHERE event_id=?")
+        .bind(event.eventId)
+        .first();
+      if (!legacyOwnerAuditRowMatches(legacyEvent, row))
+        throw Error("AUDIT_NOT_CONFIRMED");
+    } catch {
+      throw unavailable(event.requestId);
+    }
+  };
   const event = (
     phase: AuditEvent["phase"],
     requestId: string,
-    actor: AccountPrincipal | null,
+    actor: BusinessPrincipal | null,
     input: ReadInput | null,
     target: BodyTarget | null,
     reason: string | null,
@@ -185,7 +230,10 @@ export function createAdminAuditPort({
     requestId,
     action: "body_read",
     phase,
-    actorId: actor?.accountId ?? null,
+    actorId:
+      actor?.kind === "legacy_admin"
+        ? "legacy:admin"
+        : (actor?.accountId ?? null),
     grantRevision: actor?.grantRevision ?? null,
     targetOwner: target?.ownerId ?? null,
     targetKind: target?.kind ?? input?.kind ?? null,
@@ -199,24 +247,22 @@ export function createAdminAuditPort({
   const recordFailure = async (
     phase: "denied" | "failed",
     requestId: string,
-    actor: AccountPrincipal | null,
+    actor: BusinessPrincipal | null,
     input: ReadInput | null,
     target: BodyTarget | null,
     error: unknown,
   ): Promise<never> => {
     const code = safeCode(error);
-    await appendAuditEvent(
-      db,
-      event(phase, requestId, actor, input, target, code),
-    );
+    await append(event(phase, requestId, actor, input, target, code));
     throw failure(code, requestId);
   };
   const fresh = async (principal: TrustedPrincipal, grant?: string) => {
-    const actor = await identity.revalidate(principal, "business:body:read");
+    const actor = await revalidate(principal, "business:body:read");
     if (
-      actor.kind !== "account" ||
-      !uuid.safeParse(actor.accountId).success ||
-      actor.dataOwner !== actor.accountId ||
+      (actor.kind !== "account" && !isLegacyOwnerPrincipal(actor)) ||
+      (actor.kind === "account" &&
+        (!uuid.safeParse(actor.accountId).success ||
+          actor.dataOwner !== actor.accountId)) ||
       !actor.capabilities.includes("business:body:read") ||
       (grant !== undefined && actor.grantRevision !== grant)
     )
@@ -228,18 +274,15 @@ export function createAdminAuditPort({
       const safeRequestId = uuid.safeParse(requestId).success
         ? requestId
         : crypto.randomUUID();
-      let actor: AccountPrincipal | null = null;
+      let actor: BusinessPrincipal | null = null;
       if (principal) {
         try {
-          actor = await identity.revalidate(principal);
+          actor = await revalidate(principal);
         } catch {
           /* No untrusted identity metadata. */
         }
       }
-      await appendAuditEvent(
-        db,
-        event("denied", safeRequestId, actor, null, null, code),
-      );
+      await append(event("denied", safeRequestId, actor, null, null, code));
       if (code === "INVALID_INPUT" && [413, 415, 422].includes(status ?? 0))
         throw new AccessError("INVALID_INPUT", status, false, safeRequestId);
       throw failure(code, safeRequestId);
@@ -248,11 +291,11 @@ export function createAdminAuditPort({
       const requestId = uuid.safeParse(rawInput?.requestId).success
         ? rawInput.requestId
         : crypto.randomUUID();
-      let actor: AccountPrincipal | null = null;
+      let actor: BusinessPrincipal | null = null;
       let input: ReadInput | null = null;
       let target: BodyTarget | null = null;
       try {
-        actor = await identity.revalidate(principal);
+        actor = await revalidate(principal);
         await identity.authorize(principal, bodyRoute);
         actor = await fresh(principal);
         // The port has its own strict shape; requestId is server metadata, not an HTTP field.
@@ -299,7 +342,7 @@ export function createAdminAuditPort({
       }
       const approved = event("approved", requestId, actor, input, target, null);
       try {
-        await appendAuditEvent(db, approved); // A failed/ignored INSERT or failed readback reads no body.
+        await append(approved); // A failed/ignored INSERT or failed readback reads no body.
       } catch (error) {
         return recordFailure("denied", requestId, actor, input, target, error);
       }
@@ -330,10 +373,7 @@ export function createAdminAuditPort({
             throw new Error("UNSAFE_IMAGE_TYPE");
         }
         actor = await fresh(principal, approved.grantRevision!);
-        await appendAuditEvent(
-          db,
-          event("succeeded", requestId, actor, input, target, null),
-        );
+        await append(event("succeeded", requestId, actor, input, target, null));
         actor = await fresh(principal, approved.grantRevision!);
         return new Response(bytes.slice().buffer as ArrayBuffer, {
           headers: {

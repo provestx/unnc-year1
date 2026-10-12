@@ -429,6 +429,15 @@ export class MaterialService implements MaterialPort {
         };
   }
 
+  async learningSourceRevision(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<string | null> {
+    const owner = account(principal);
+    return this.repository.lifecycleRevision
+      ? this.repository.lifecycleRevision(owner, versionId)
+      : null;
+  }
   async original(
     principal: TrustedPrincipal,
     originalId: string,
@@ -438,7 +447,18 @@ export class MaterialService implements MaterialPort {
     const original = await this.originalMetadata(originalId);
     if (!original || original.original.ownerId !== ownerId)
       throw new IntakeError("NOT_FOUND", 404);
-    return this.readOriginal(original);
+    if (
+      this.repository.originalAvailable &&
+      !(await this.repository.originalAvailable(ownerId, originalId))
+    )
+      throw new IntakeError("NOT_FOUND", 404);
+    const response = await this.readOriginal(original);
+    if (
+      this.repository.originalAvailable &&
+      !(await this.repository.originalAvailable(ownerId, originalId))
+    )
+      throw new IntakeError("NOT_FOUND", 404);
+    return response;
   }
 
   private async readOriginal(original: StoredOriginal): Promise<Response> {

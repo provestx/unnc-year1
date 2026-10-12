@@ -195,6 +195,7 @@ function BoundPrivateLearningPanel({
   const locked = busy || pending;
   const gradeable =
     session?.state === "active" &&
+    !session.readOnly &&
     session.source.questions.some((q) => {
       const latest = session.answers
         .filter((a) => a.questionId === q.questionId)
@@ -352,12 +353,19 @@ function BoundPrivateLearningPanel({
               {currentMastery.nextPrompt}
             </p>
           )}
+          {session.readOnly && (
+            <p role="status">
+              材料资格已更新。这份历史作答只读，请从当前可靠题重新开设练习。
+            </p>
+          )}
           <label>
             我的新作答{" "}
             <textarea
               value={answer}
               maxLength={8000}
-              disabled={locked || session.state !== "active"}
+              disabled={
+                locked || session.state !== "active" || session.readOnly
+              }
               onChange={(event) => setAnswer(event.target.value)}
             />
           </label>
@@ -367,6 +375,7 @@ function BoundPrivateLearningPanel({
               disabled={
                 locked ||
                 session.state !== "active" ||
+                session.readOnly ||
                 !question ||
                 !answer.trim()
               }

@@ -78,6 +78,7 @@ export async function runtimeFixture(
     beforeRuntime,
     extendModules,
     namePolicy,
+    runtimeOptions,
   } = {},
 ) {
   api ??= await stage2Api(t);
@@ -207,6 +208,7 @@ export async function runtimeFixture(
   if (enabled)
     instance = api.createStage2Runtime(env, {
       namePolicy,
+      ...runtimeOptions,
       createModules: (ports) => {
         const modulePorts = beforeTaskPrepare
           ? {

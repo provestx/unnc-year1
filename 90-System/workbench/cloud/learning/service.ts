@@ -21,7 +21,7 @@ import {
   learningModelHash,
   LearningModelFailure,
 } from "./model";
-import { resolveLearningSource } from "./source";
+import { resolveLearningSource, learningSourceFingerprint } from "./source";
 
 const keyFor = (source: VerifiedSource, questionId: string) =>
   `${source.selection.materialVersionId}:${source.selection.setId}:${questionId}`;
@@ -179,10 +179,29 @@ export class PrivateLearningService {
   async readSession(principal: TrustedPrincipal, sessionId: string) {
     const value = await this.owned(principal, sessionId);
     const source = await this.source(principal, value.source.selection);
-    if (source.fingerprint !== value.source.fingerprint)
+    const historicalFingerprint = await learningSourceFingerprint(
+      value.source.selection,
+      value.source.questions,
+      value.source.qualificationRevision ?? null,
+    );
+    const sameVerifiedContent =
+      (await learningSourceFingerprint(source.selection, source.questions)) ===
+      (await learningSourceFingerprint(
+        value.source.selection,
+        value.source.questions,
+      ));
+    if (
+      historicalFingerprint !== value.source.fingerprint ||
+      !sameVerifiedContent
+    )
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     await this.actor(principal);
-    return structuredClone(value);
+    return {
+      ...structuredClone(value),
+      ...(source.fingerprint !== value.source.fingerprint
+        ? { readOnly: true }
+        : {}),
+    };
   }
   async readHistory(principal: TrustedPrincipal, limit = 50) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)

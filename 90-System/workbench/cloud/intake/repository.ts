@@ -1,3 +1,4 @@
+import { uuid } from "../../lib/stage2-contracts";
 import type {
   ConfirmationReceipt,
   TaskWritePlan,
@@ -38,7 +39,10 @@ const checkpoint = (
 });
 
 export class IntakeRepository implements MaterialReadRepository {
-  constructor(readonly db: D1Database) {}
+  constructor(
+    readonly db: D1Database,
+    readonly options: { materialLifecycle?: boolean } = {},
+  ) {}
   private statement(s: Statement) {
     return this.db.prepare(s.sql).bind(...s.bindings);
   }
@@ -249,6 +253,7 @@ export class IntakeRepository implements MaterialReadRepository {
     operation: IntakeOperation;
     taskPlan: TaskWritePlan;
     taskChecks: readonly Statement[];
+    identityChecks?: readonly Statement[];
     taskGate?: (
       plan: TaskWritePlan,
       prerequisite: TaskGatePredicate,
@@ -273,7 +278,40 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("UNAVAILABLE", 503);
     const s = next.status;
     const gate = op.actorId + ":" + op.operationId;
+    const lifecycle = this.options.materialLifecycle
+      ? await this.db
+          .prepare(
+            "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+          )
+          .bind(previous.ownerId, v.version.materialVersionId)
+          .first<{ revision: string; state: string }>()
+      : null;
+    if (lifecycle?.state === "withdrawn")
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    if (
+      lifecycle &&
+      (lifecycle.state !== "active" ||
+        !uuid.safeParse(lifecycle.revision).success)
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
     const operations = [
+      ...(input.identityChecks ?? []).map((check) =>
+        checkpoint(`(${check.sql})=1`, check.bindings),
+      ),
+      ...(this.options.materialLifecycle
+        ? [
+            checkpoint(
+              "COALESCE((SELECT revision FROM material_lifecycle WHERE owner_id=? AND version_id=?),'-')=? AND NOT EXISTS(SELECT 1 FROM material_lifecycle WHERE owner_id=? AND version_id=? AND state!='active')",
+              [
+                previous.ownerId,
+                v.version.materialVersionId,
+                lifecycle?.revision ?? "-",
+                previous.ownerId,
+                v.version.materialVersionId,
+              ],
+            ),
+          ]
+        : []),
       this.writeOperation({
         ...op,
         state: "pending",
@@ -552,13 +590,50 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
   }
+  async lifecycleRevision(
+    ownerId: string,
+    versionId: string,
+  ): Promise<string | null> {
+    if (!this.options.materialLifecycle) return null;
+    const row = await this.db
+      .prepare(
+        "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+      )
+      .bind(ownerId, versionId)
+      .first<{ revision: string; state: string }>();
+    if (!row) return null;
+    if (row.state !== "active" || !uuid.safeParse(row.revision).success)
+      throw new IntakeError("UPLOAD_REQUIRED", 403);
+    return row.revision;
+  }
+  async originalAvailable(
+    ownerId: string,
+    originalId: string,
+  ): Promise<boolean> {
+    if (!this.options.materialLifecycle) return true;
+    const row = await this.db
+      .prepare(
+        `SELECT CASE WHEN
+      NOT EXISTS(SELECT 1 FROM material_upload_receipts WHERE owner_id=? AND original_id=? AND committed_at IS NOT NULL)
+      OR EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.owner_id=? AND r.original_id=? AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND json_extract(r.payload,'$.revokedAt') IS NULL AND json_extract(r.payload,'$.accountId')=r.owner_id
+        AND json_extract(r.payload,'$.originalId')=r.original_id AND json_extract(r.payload,'$.materialVersionId')=r.version_id
+        AND NOT EXISTS(SELECT 1 FROM material_lifecycle l WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state!='active'))
+      THEN 1 ELSE 0 END allowed`,
+      )
+      .bind(ownerId, originalId, ownerId, originalId)
+      .first<{ allowed: number }>();
+    return row?.allowed === 1;
+  }
   async receipt(
     ownerId: string,
     versionId: string,
   ): Promise<StoredReceipt | null> {
     const row = await this.db
       .prepare(
-        "SELECT payload FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL AND revoked_at IS NULL ORDER BY committed_at,receipt_id LIMIT 1",
+        `SELECT r.payload FROM material_upload_receipts r WHERE r.owner_id=? AND r.version_id=? AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        ${this.options.materialLifecycle ? "AND NOT EXISTS(SELECT 1 FROM material_lifecycle l WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state!='active')" : ""}
+        ORDER BY r.committed_at,r.receipt_id LIMIT 1`,
       )
       .bind(ownerId, versionId)
       .first<{ payload: string }>();

@@ -7,6 +7,8 @@ import {
   type ErrorCode,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
+import { hasLegacyOwnerBridge, readLegacyOwnerBinding } from "./legacy-owner";
+import { accountLifecycleState } from "./account-lifecycle";
 import { accountDisplayNames } from "./account-names";
 import { z } from "zod";
 import {
@@ -54,6 +56,9 @@ export async function readAccountAuthority(
   accountId: string,
 ): Promise<AuthorityRecord | null> {
   if (!uuid.safeParse(accountId).success) return null;
+  if (hasLegacyOwnerBridge(db)) await readLegacyOwnerBinding(db);
+  if ((await accountLifecycleState(db, accountId)).state !== "active")
+    return null;
   try {
     const row = await db
       .prepare(

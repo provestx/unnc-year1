@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   CONTRACT_VERSION,
+  contributorSchema,
   aiDraftSchema,
   classificationSchema,
   confirmationSchema,
@@ -83,10 +84,7 @@ const confirmationReceiptSchema = z
     materialVersionId: uuid,
     uploadReceiptId: uuid,
     taskIds: z.array(taskIdSchema).max(30),
-    contributor: z
-      .object({ accountId: uuid, displayName: z.string().min(1).max(200) })
-      .strict()
-      .nullable(),
+    contributor: contributorSchema.nullable(),
     savedAt: timestamp,
   })
   .strict();

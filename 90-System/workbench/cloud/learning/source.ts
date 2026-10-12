@@ -1,3 +1,4 @@
+import { uuid } from "../../lib/stage2-contracts";
 import {
   LearningError,
   initialSetSchema,
@@ -13,7 +14,10 @@ import type {
 // MaterialPort itself verifies receipts, current exact-version permission and
 // clean-page question evidence. This adapter never accepts caller-supplied text.
 export async function resolveLearningSource(
-  materials: Pick<MaterialPort, "eligibility" | "initialQuestions">,
+  materials: Pick<
+    MaterialPort,
+    "eligibility" | "initialQuestions" | "learningSourceRevision"
+  >,
   actor: TrustedPrincipal,
   selection: Selection,
 ): Promise<VerifiedSource> {
@@ -21,6 +25,12 @@ export async function resolveLearningSource(
     actor,
     selection.materialVersionId,
   );
+  if (
+    !eligibility.eligible ||
+    eligibility.materialVersionId !== selection.materialVersionId ||
+    eligibility.initialQuestions !== "ready"
+  )
+    throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const parsed = initialSetSchema.safeParse(
     await materials.initialQuestions(actor, selection.materialVersionId),
   );
@@ -39,9 +49,36 @@ export async function resolveLearningSource(
   if (questions.some((q) => !q))
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const safeQuestions = questions as VerifiedSource["questions"];
+  const qualificationRevision =
+    (await materials.learningSourceRevision?.(
+      actor,
+      selection.materialVersionId,
+    )) ?? null;
   return {
     selection: structuredClone(selection),
     questions: structuredClone(safeQuestions),
-    fingerprint: await requestHash({ selection, questions: safeQuestions }),
+    ...(qualificationRevision ? { qualificationRevision } : {}),
+    fingerprint: await learningSourceFingerprint(
+      selection,
+      safeQuestions,
+      qualificationRevision,
+    ),
   };
+}
+
+export async function learningSourceFingerprint(
+  selection: Selection,
+  questions: VerifiedSource["questions"],
+  qualificationRevision: string | null = null,
+) {
+  if (
+    qualificationRevision !== null &&
+    !uuid.safeParse(qualificationRevision).success
+  )
+    throw new LearningError("SOURCE_UNAVAILABLE", 403);
+  return requestHash({
+    selection,
+    questions,
+    ...(qualificationRevision ? { qualificationRevision } : {}),
+  });
 }

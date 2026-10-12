@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 5 as const;
+export const CONTRACT_REVISION = 6 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -91,7 +91,30 @@ export const capabilities = [
 export type Capability = (typeof capabilities)[number];
 export type AccountId = string; // UUID, validated at every server boundary.
 export type DataOwner = AccountId | "legacy:admin";
+export type Contributor =
+  { accountId: AccountId; displayName: string } | { deleted: true };
+export const contributorSchema = z.union([
+  z
+    .object({ accountId: uuid, displayName: z.string().min(1).max(200) })
+    .strict(),
+  z.object({ deleted: z.literal(true) }).strict(),
+]);
+export type LegacyOwnerPrincipal = {
+  kind: "legacy_admin";
+  accountId: null;
+  dataOwner: "legacy:admin";
+  username: "Provest";
+  role: "platform_owner";
+  capabilities: readonly Capability[];
+  grantRevision: string;
+};
+export function isLegacyOwnerPrincipal(
+  value: TrustedPrincipal,
+): value is LegacyOwnerPrincipal {
+  return value.kind === "legacy_admin" && value.role === "platform_owner";
+}
 export type TrustedPrincipal =
+  | LegacyOwnerPrincipal
   | {
       kind: "account";
       accountId: AccountId;
@@ -129,6 +152,20 @@ export type RouteSpec = {
 };
 // Exact method+path matching. Unknown routes and other methods fail closed.
 export const STAGE2_ROUTES: readonly RouteSpec[] = [
+  ...["lifecycle", "trash"].map((name) => ({
+    method: "GET" as const,
+    path: "/api/local/v2/materials/" + name,
+    module: "B" as const,
+    capability: "authenticated" as const,
+    scope: "self" as const,
+  })),
+  ...["withdraw", "restore"].map((name) => ({
+    method: "POST" as const,
+    path: "/api/local/v2/materials/" + name,
+    module: "B" as const,
+    capability: "own:uploads:write" as const,
+    scope: "self" as const,
+  })),
   {
     method: "GET",
     path: "/api/local/v2/materials/mine",
@@ -520,7 +557,7 @@ export type ConfirmationReceipt = {
   materialVersionId: string;
   uploadReceiptId: string;
   taskIds: readonly string[];
-  contributor: { accountId: AccountId; displayName: string } | null;
+  contributor: Contributor | null;
   savedAt: string;
 };
 export type Eligibility = {
@@ -703,6 +740,11 @@ export interface IntakePort {
   ): Promise<IntakeStatus>;
 }
 export interface MaterialPort {
+  // Server-only qualification epoch; never supplied by HTTP or a shared DTO.
+  learningSourceRevision?(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<string | null>;
   eligibility(
     principal: TrustedPrincipal,
     materialVersionId: string,

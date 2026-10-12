@@ -53,6 +53,7 @@ export type VerifiedSource = {
   selection: Selection;
   questions: InitialQuestionSet["questions"];
   fingerprint: string;
+  qualificationRevision?: string;
 };
 const mutation = {
   operationId: uuid,
@@ -140,6 +141,8 @@ export type LearningSession = {
   updatedAt: string;
   archivedAt: string | null;
   retentionUntil: string | null;
+  // Response-only: historical verified content remains readable after an epoch change.
+  readOnly?: boolean;
 };
 export type Mastery = {
   ownerId: string;

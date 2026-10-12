@@ -13,6 +13,7 @@ import {
 } from "../tests/fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../tests/fixtures/stage2-dataset.mjs";
 import { readCurrentVersion } from "../build/version-plugin.mjs";
+import { stage4Fixture } from "../tests/fixtures/stage4-runtime-fixture.mjs";
 import { stage3Fixture } from "../tests/fixtures/stage3-runtime-fixture.mjs";
 
 export async function startStage2Preview({
@@ -21,7 +22,9 @@ export async function startStage2Preview({
   mode = "synthetic",
   ownerPreview = false,
   learning = false,
+  lifecycle = false,
 } = {}) {
+  if (lifecycle) learning = true;
   if (!["disabled", "synthetic"].includes(mode))
     throw new Error("Preview allows disabled/synthetic only");
   const cleanup = [];
@@ -67,7 +70,10 @@ export async function startStage2Preview({
         res.end(fs.readFileSync(path.join(temp, url.pathname.slice(1))));
         return;
       }
-      if (url.pathname.startsWith("/api/")) {
+      if (
+        url.pathname.startsWith("/api/") ||
+        (lifecycle && url.pathname.startsWith("/auth/"))
+      ) {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const response = await fixture.api.cloudRequest(
@@ -80,7 +86,10 @@ export async function startStage2Preview({
           }),
           fixture.env,
         );
-        res.writeHead(response.status, Object.fromEntries(response.headers));
+        const forwarded = Object.fromEntries(response.headers);
+        const cookies = response.headers.getSetCookie?.();
+        if (cookies?.length) forwarded["set-cookie"] = cookies;
+        res.writeHead(response.status, forwarded);
         res.end(Buffer.from(await response.arrayBuffer()));
         processing = processing
           .then(() => fixture.flush())
@@ -92,12 +101,16 @@ export async function startStage2Preview({
         return;
       }
       const token =
-        ownerPreview &&
+        (lifecycle &&
+          String(req.headers.cookie ?? "").match(
+            /(?:^|;\s*)workbench-local=(v2\.[a-f0-9]{64})/,
+          )?.[1]) ||
+        (ownerPreview &&
         String(req.headers.cookie ?? "").includes(fixture.tokens.get(OWNER))
           ? fixture.tokens.get(OWNER)
           : String(req.headers.cookie ?? "").includes(fixture.tokens.get(BOB))
             ? fixture.tokens.get(BOB)
-            : fixture.tokens.get(ALICE);
+            : fixture.tokens.get(ALICE));
       const csrf = await fixture.api.tokenHash("csrf:" + token);
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -106,7 +119,7 @@ export async function startStage2Preview({
         "Set-Cookie": `workbench-local=${token}; HttpOnly; SameSite=Strict; Path=/`,
       });
       res.end(
-        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${readCurrentVersion()} 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a>${ownerPreview ? '<a href="/demo/as?actor=owner">合成平台 owner</a>' : ""}<a href="/synthetic.pdf">下载合成样本 PDF</a></nav><p>${readCurrentVersion()} 开发候选 · 未发布</p><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
+        `<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${readCurrentVersion()} 隔离合成预览</title><link rel="stylesheet" href="/harness.css"><style>body{max-width:1100px;margin:30px auto;padding:16px;font-family:system-ui;background:#f6f7fa;color:#182235}nav{display:flex;gap:18px;margin-bottom:20px}</style><nav><a href="/demo/as?actor=alice">合成账号 Alice</a><a href="/demo/as?actor=bob">合成账号 Bob</a>${lifecycle ? '<a href="/auth/login">登录合成 Provest</a>' : ownerPreview ? '<a href="/demo/as?actor=owner">合成平台 owner</a>' : ""}<a href="/synthetic.pdf">下载合成样本 PDF</a></nav><p>${readCurrentVersion()} 开发候选 · 未发布</p><div id="root"></div><script>window.__csrf=${JSON.stringify(csrf)};window.__mode=${JSON.stringify(mode)}</script><script src="/harness.js"></script></html>`,
       );
     } catch {
       failures.push("Preview request failed");
@@ -125,26 +138,28 @@ export async function startStage2Preview({
     },
   };
   try {
-    fixture = learning
-      ? await stage3Fixture(t, {
-          runtime,
-          ownerPreview,
-          origin,
-          modelMode: mode,
-        })
-      : await runtimeFixture(t, {
-          runtime,
-          ownerPreview,
-          origin,
-          ...(mode === "disabled" ? { provider: disabled } : {}),
-        });
+    fixture = lifecycle
+      ? await stage4Fixture(t, { runtime, origin, modelMode: mode })
+      : learning
+        ? await stage3Fixture(t, {
+            runtime,
+            ownerPreview,
+            origin,
+            modelMode: mode,
+          })
+        : await runtimeFixture(t, {
+            runtime,
+            ownerPreview,
+            origin,
+            ...(mode === "disabled" ? { provider: disabled } : {}),
+          });
     fs.writeFileSync(
       path.join(temp, "harness.tsx"),
       `
 import {createRoot} from "react-dom/client";
 import {useEffect,useState} from "react";
 import {Stage2Workspace} from ${JSON.stringify(path.join(app, "app/stage2-workspace.tsx"))};
-function App(){const [principal,setPrincipal]=useState(null);const [error,setError]=useState("");useEffect(()=>{fetch("/api/local/v2/me").then(async r=>{if(!r.ok)throw Error();const {contractVersion,...p}=await r.json();setPrincipal(p);}).catch(()=>setError("身份读取未完成"));},[]);return principal?<><h1>隔离预览 · {principal.username}</h1><Stage2Workspace principal={principal} csrfToken={window.__csrf} mode=${JSON.stringify(learning ? "synthetic" : mode)} learningEnabled={${JSON.stringify(learning)}} learningMode={${JSON.stringify(mode)}} onChanged={()=>{}} onProtectionChange={()=>{}}/></>:<p>{error||"读取本人身份…"}</p>;}
+function App(){const [principal,setPrincipal]=useState(null);const [error,setError]=useState("");useEffect(()=>{fetch("/api/local/v2/me").then(async r=>{if(!r.ok)throw Error();const {contractVersion,...p}=await r.json();setPrincipal(p);}).catch(()=>setError("身份读取未完成"));},[]);return principal?<><h1>隔离预览 · {principal.username}</h1><Stage2Workspace principal={principal} csrfToken={window.__csrf} mode=${JSON.stringify(learning ? "synthetic" : mode)} learningEnabled={${JSON.stringify(learning)}} materialLifecycleEnabled={${JSON.stringify(lifecycle)}} learningMode={${JSON.stringify(mode)}} onChanged={()=>{}} onProtectionChange={()=>{}}/></>:<p>{error||"读取本人身份…"}</p>;}
 createRoot(document.getElementById("root")).render(<App/>);`,
     );
     const require = createRequire(path.join(app, "package.json"));
@@ -183,6 +198,7 @@ if (
     port: Number(process.env.STAGE2_PREVIEW_PORT ?? 0),
     mode: process.env.STAGE2_PREVIEW_MODE ?? "synthetic",
     learning: process.argv.includes("--learning"),
+    lifecycle: process.argv.includes("--lifecycle"),
     ownerPreview: process.env.STAGE2_PREVIEW_OWNER === "true",
   });
   console.log(

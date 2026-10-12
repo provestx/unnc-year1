@@ -42,6 +42,7 @@ const sessionSchema = z
         selection: selectionSchema,
         questions: initialSetSchema.innerType().shape.questions.max(20),
         fingerprint: sha256,
+        qualificationRevision: uuid.optional(),
       })
       .strict(),
     answers: z
@@ -82,6 +83,7 @@ const sessionSchema = z
     updatedAt: timestamp,
     archivedAt: timestamp.nullable(),
     retentionUntil: timestamp.nullable(),
+    readOnly: z.boolean().optional(),
   })
   .strict();
 const receiptSchema = z

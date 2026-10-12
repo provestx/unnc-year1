@@ -1,5 +1,6 @@
 import {
   STAGE2_ROUTES,
+  isLegacyOwnerPrincipal,
   CONTRACT_VERSION,
   uuid,
   type Capability,
@@ -21,10 +22,30 @@ import {
   readAccountAuthority,
   type AccountPrincipal,
 } from "./grants";
+import { accountLifecycleChecks } from "./account-lifecycle";
+import {
+  readLegacyOwnerBinding,
+  principalFromLegacyOwner,
+  legacyOwnerBindingChecks,
+  LegacyOwnerError,
+  type LegacyOwnerPrincipal,
+} from "./legacy-owner";
 export { AccessError } from "./grants";
 export type { AccountPrincipal } from "./grants";
 
 export type AccessIdentityPort = IdentityPort & {
+  revalidateLegacyOwner(
+    principal: TrustedPrincipal,
+  ): Promise<LegacyOwnerPrincipal>;
+  legacyOwnerTransactionChecks(
+    principal: TrustedPrincipal,
+  ): Promise<
+    readonly { sql: string; bindings: readonly (string | number | null)[] }[]
+  >;
+  revalidateBusiness(
+    principal: TrustedPrincipal,
+    capability?: Capability,
+  ): Promise<AccountPrincipal | LegacyOwnerPrincipal>;
   revalidate(
     principal: TrustedPrincipal,
     capability?: Capability,
@@ -119,15 +140,29 @@ export function createIdentityPort(
       if (!account) return null;
       principal = account.principal;
     } else if (identity.role === "admin") {
-      principal = Object.freeze({
-        kind: "legacy_admin",
-        accountId: null,
-        dataOwner: "legacy:admin",
-        username: "admin",
-        role: "legacy_admin",
-        capabilities: Object.freeze([] as const),
-        grantRevision: null,
-      });
+      const binding =
+        !identity.legacy && /^v2\.[a-f0-9]{64}$/.test(identity.token)
+          ? await readLegacyOwnerBinding(env.DB)
+          : null;
+      const enrolled = binding
+        ? await env.DB.prepare(
+            "SELECT binding_revision FROM legacy_owner_sessions WHERE token_hash=?",
+          )
+            .bind(await tokenHash(identity.token))
+            .first<{ binding_revision: string }>()
+        : null;
+      principal =
+        binding && enrolled?.binding_revision === binding.bindingRevision
+          ? principalFromLegacyOwner(binding)
+          : Object.freeze({
+              kind: "legacy_admin",
+              accountId: null,
+              dataOwner: "legacy:admin",
+              username: "admin",
+              role: "legacy_admin",
+              capabilities: Object.freeze([] as const),
+              grantRevision: null,
+            });
     } else {
       principal = Object.freeze({
         kind: "preview",
@@ -143,8 +178,74 @@ export function createIdentityPort(
     return principal;
   };
   const port: AccessIdentityPort = {
+    async revalidateLegacyOwner(principal) {
+      const context = contexts.get(principal);
+      if (
+        !context ||
+        !isLegacyOwnerPrincipal(principal) ||
+        context.identity.role !== "admin" ||
+        context.identity.legacy ||
+        !/^v2\.[a-f0-9]{64}$/.test(context.identity.token)
+      )
+        throw new AccessError("FORBIDDEN");
+      const fresh = await resolve(context.request, false);
+      if (!fresh) throw new AccessError("AUTH_REQUIRED", 401);
+      if (
+        !isLegacyOwnerPrincipal(fresh) ||
+        fresh.grantRevision !== principal.grantRevision
+      )
+        throw new AccessError("FORBIDDEN");
+      const binding = await readLegacyOwnerBinding(env.DB);
+      if (!binding) throw new AccessError("FORBIDDEN");
+      return principalFromLegacyOwner(binding);
+    },
+    async revalidateBusiness(principal, capability) {
+      if (!isLegacyOwnerPrincipal(principal))
+        return port.revalidate(principal, capability);
+      const fresh = await port.revalidateLegacyOwner(principal);
+      if (
+        capability &&
+        !fresh.capabilities.includes(
+          capability as (typeof fresh.capabilities)[number],
+        )
+      )
+        throw new AccessError("FORBIDDEN");
+      return fresh;
+    },
+    async legacyOwnerTransactionChecks(principal) {
+      const context = contexts.get(principal);
+      const fresh = await port.revalidateLegacyOwner(principal);
+      const binding = await readLegacyOwnerBinding(env.DB);
+      if (
+        !context ||
+        !binding ||
+        fresh.grantRevision !== `lo:${binding.bindingRevision}`
+      )
+        throw new AccessError("FORBIDDEN");
+      const now =
+        "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+      return [
+        {
+          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_sessions s JOIN legacy_owner_sessions e ON e.token_hash=s.token_hash
+        WHERE s.token_hash=? AND s.user_id IS NULL AND s.role='admin' AND e.binding_revision=? AND e.created_at=s.created_at
+        AND s.expires_at>${now} AND s.last_seen_at>${now}-86400000 AND s.created_at<=${now}
+        AND s.expires_at<=s.created_at+604800000) THEN 1 ELSE 0 END`,
+          bindings: [
+            await tokenHash(context.identity.token),
+            binding.bindingRevision,
+          ],
+        },
+        ...legacyOwnerBindingChecks(env.DB, binding),
+      ];
+    },
     async resolve(request) {
-      return resolve(request, true);
+      try {
+        return await resolve(request, true);
+      } catch (error) {
+        if (error instanceof LegacyOwnerError)
+          throw new AccessError(error.code, error.status, error.retryable);
+        throw error;
+      }
     },
     async revalidate(principal, capability) {
       const context = contexts.get(principal);
@@ -176,6 +277,7 @@ export function createIdentityPort(
       const now =
         "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
       return [
+        ...(await accountLifecycleChecks(env.DB, fresh.accountId)),
         {
           sql: `SELECT CASE WHEN EXISTS(
           SELECT 1 FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id
@@ -204,7 +306,13 @@ export function createIdentityPort(
         )
       )
         throw new AccessError("FORBIDDEN");
-      await port.revalidate(
+      if (
+        isLegacyOwnerPrincipal(principal) &&
+        actual.path !== "/api/local/v2/me" &&
+        !["platform", "audited-business"].includes(actual.scope)
+      )
+        throw new AccessError("FORBIDDEN");
+      await port.revalidateBusiness(
         principal,
         actual.capability === "authenticated" ? undefined : actual.capability,
       );

@@ -7,6 +7,7 @@ import {
   adminAssignmentSchema,
   CONTRACT_VERSION,
   uuid,
+  isLegacyOwnerPrincipal,
 } from "../../lib/stage2-contracts";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import "./assignment-view.css";
@@ -48,10 +49,12 @@ const revisionSchema = z.string().min(1).max(120);
 
 function ownerAllowed(principal: TrustedPrincipal | null) {
   return (
-    principal?.kind === "account" &&
+    principal !== null &&
+    (isLegacyOwnerPrincipal(principal) ||
+      (principal.kind === "account" &&
+        uuid.safeParse(principal.accountId).success &&
+        principal.dataOwner === principal.accountId)) &&
     principal.role === "platform_owner" &&
-    uuid.safeParse(principal.accountId).success &&
-    principal.dataOwner === principal.accountId &&
     revisionSchema.safeParse(principal.grantRevision).success &&
     Array.isArray(principal.capabilities) &&
     principal.capabilities.includes("platform:admins:assign")

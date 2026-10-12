@@ -101,6 +101,9 @@ type Options = {
   // A's SQL postconditions run inside the SAME batch, before contribution is
   // committed. verify() after the batch is an additional readback, not rollback.
   taskChecks?: (plan: TaskWritePlan) => readonly Statement[];
+  confirmationIdentityChecks?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly Statement[]>;
   taskGate?: (
     plan: TaskWritePlan,
     prerequisite: TaskGatePredicate,
@@ -997,6 +1000,8 @@ export class IntakeService implements IntakePort {
       ),
       taskPlan: plan,
       taskChecks: this.options.taskChecks?.(plan) || [],
+      identityChecks:
+        (await this.options.confirmationIdentityChecks?.(principal)) ?? [],
       taskGate: this.options.taskGate,
       displayName: principal.username,
     });

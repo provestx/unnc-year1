@@ -1,3 +1,9 @@
+import {
+  bindLegacyOwnerBridge,
+  type LegacyOwnerBridge,
+} from "./access/legacy-owner";
+import { bindAccountLifecycle } from "./access/account-lifecycle";
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { createStage2AccessAssembly } from "./stage2-access-assembly";
 import { AccessError } from "./access/grants";
@@ -25,6 +31,10 @@ import type { createIdentityNamePolicy } from "../lib/access/identity-names";
 
 export type Stage2Package = {
   intake: IntakePort;
+  materialLifecycle?: MaterialLifecyclePort;
+  projectConfirmation?: (
+    receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+  ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
   materials: MaterialPort;
   learning?: PrivateLearningService;
   learningModelMode?: "disabled" | "synthetic";
@@ -68,6 +78,8 @@ export function createStage2Runtime(
     "createModules"
   > & {
     namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
+    legacyOwnerBridge?: LegacyOwnerBridge;
+    accountLifecycle?: { syntheticAccountIds: readonly string[] };
     createModules: (
       ports: Parameters<
         NonNullable<
@@ -81,6 +93,20 @@ export function createStage2Runtime(
 ) {
   if (env.STAGE2_ACCESS_ENABLED !== "true")
     throw new AccessError("UNAVAILABLE", 503, true);
+  if (options.legacyOwnerBridge || options.accountLifecycle) {
+    const origin = new URL(
+      env.ACCOUNT_PREVIEW_HTTP_ORIGIN ?? "https://invalid.invalid",
+    );
+    if (
+      !isolatedAccountMode(env) ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)
+    )
+      throw new AccessError("UNAVAILABLE", 503);
+  }
+  if (options.legacyOwnerBridge)
+    bindLegacyOwnerBridge(env.DB, options.legacyOwnerBridge);
+  if (options.accountLifecycle)
+    bindAccountLifecycle(env.DB, options.accountLifecycle.syntheticAccountIds);
   if (options.namePolicy) bindAccountNamePolicy(env.DB, options.namePolicy);
   let modules: Stage2Package;
   const loadOwn =

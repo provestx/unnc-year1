@@ -12,7 +12,7 @@ export function createAdminTargetLookup(
   identity: AccessIdentityPort,
 ) {
   const owner = async (principal: TrustedPrincipal) => {
-    const fresh = await identity.revalidate(
+    const fresh = await identity.revalidateBusiness(
       principal,
       "platform:admins:assign",
     );
