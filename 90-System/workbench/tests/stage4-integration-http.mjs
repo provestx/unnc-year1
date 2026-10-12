@@ -1201,3 +1201,112 @@ test("material lifecycle boundary rejects CSRF, owner and receipt injection, str
     null,
   );
 });
+
+test("prepared confirmation batch rolls back when a valid native uploader withdraws the existing material immediately before commit", async (t) => {
+  const f = await stage4Fixture(t);
+  const existing = await prepared(f);
+  const versionId = existing.receipt.materialVersionId;
+  const pending = await f.upload();
+  assert.equal(pending.state, "awaiting_confirmation");
+  const input = f.confirmation(pending);
+  const snapshot = async () => {
+    const values = await Promise.all(
+      [
+        "account_task_content",
+        "material_task_links",
+        "account_access_operations",
+        "material_versions",
+        "material_initial_questions",
+        "material_contributors",
+        "workbench_snapshot",
+        "user_workbench_snapshots",
+      ].map(async (table) => [
+        table,
+        (await f.DB.prepare("SELECT * FROM " + table + " ORDER BY rowid").all())
+          .results,
+      ]),
+    );
+    return Object.fromEntries(values);
+  };
+  const beforeWithdraw = await snapshot();
+  const batch = f.DB.batch;
+  let intercepted = false;
+  let withdrawal;
+  f.DB.batch = async (statements) => {
+    assert.equal(intercepted, false);
+    intercepted = true;
+    // Execute the intervening withdrawal through its real authenticated HTTP
+    // route and D1 batch, then dispatch the already prepared confirmation batch.
+    f.DB.batch = batch;
+    withdrawal = await change(f, ALICE, "withdraw", versionId);
+    return batch(statements);
+  };
+  const failure = await json(
+    await f.call(ALICE, "/intake/confirm", { method: "POST", input }),
+    503,
+  );
+  assert.equal(failure.error.code, "UNAVAILABLE");
+  assert.equal(intercepted, true);
+  const me = await json(await f.call(ALICE, "/me"));
+  assert.equal(me.accountId, ALICE);
+  assert.equal(me.kind, "account");
+  const intake = await f.DB.prepare(
+    "SELECT state,revision,payload FROM material_intakes WHERE intake_id=? AND owner_id=?",
+  )
+    .bind(pending.intakeId, ALICE)
+    .first();
+  assert.equal(intake.state, "awaiting_confirmation");
+  assert.equal(intake.revision, pending.revision);
+  assert.equal(JSON.parse(intake.payload).status.receipt.committedAt, null);
+  const receipt = await f.DB.prepare(
+    "SELECT version_id,committed_at,payload FROM material_upload_receipts WHERE receipt_id=?",
+  )
+    .bind(pending.receipt.receiptId)
+    .first();
+  assert.equal(receipt.version_id, null);
+  assert.equal(receipt.committed_at, null);
+  assert.equal(JSON.parse(receipt.payload).committedAt, null);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) AS n FROM material_intake_artifacts WHERE intake_id=? AND state='formal'",
+      )
+        .bind(pending.intakeId)
+        .first()
+    ).n,
+    0,
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) AS n FROM material_intake_operations WHERE actor_id=? AND operation_id=?",
+      )
+        .bind(ALICE, input.operationId)
+        .first()
+    ).n,
+    0,
+  );
+  assert.deepEqual(await snapshot(), beforeWithdraw);
+  const current = await lifecycle(f, ALICE, versionId);
+  assert.equal(current.state, "withdrawn");
+  assert.equal(current.revision, withdrawal.receipt.material.revision);
+  const formal = (
+    await f.DB.prepare(
+      "SELECT revoked_at FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL",
+    )
+      .bind(ALICE, versionId)
+      .all()
+  ).results;
+  assert.equal(formal.length, 1);
+  assert.equal(formal[0].revoked_at, withdrawal.receipt.material.withdrawnAt);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) AS n FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL AND revoked_at IS NULL",
+      )
+        .bind(ALICE, versionId)
+        .first()
+    ).n,
+    0,
+  );
+});
