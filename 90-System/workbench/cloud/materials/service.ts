@@ -26,6 +26,7 @@ import {
   validateCleanManifest,
 } from "../../lib/materials/cleaning";
 import { validateCourseIdentity } from "../../lib/materials/courses";
+import type { PersonalOriginal } from "../../lib/materials/display";
 import type {
   MaterialReadRepository,
   PrivateStorage,
@@ -331,6 +332,45 @@ export class MaterialService implements MaterialPort {
     return parsed.data;
   }
 
+  private async verifiedUpload(
+    ownerId: string,
+    stored: StoredVersion,
+  ): Promise<
+    { receipt: StoredReceipt; original: StoredOriginal } | Eligibility["reason"]
+  > {
+    const version = stored.version;
+    const raw = await this.repository.receipt(
+      ownerId,
+      version.materialVersionId,
+    );
+    const parsed = receiptSchema.safeParse(raw);
+    if (!parsed.success) return "upload_required";
+    const receipt: StoredReceipt = parsed.data;
+    if (
+      receipt.accountId !== ownerId ||
+      receipt.revokedAt ||
+      !receipt.committedAt ||
+      Date.parse(receipt.verifiedAt) > Date.parse(receipt.committedAt)
+    )
+      return "upload_required";
+    if (
+      receipt.materialVersionId !== version.materialVersionId ||
+      receipt.serverSha256 !== version.serverSha256 ||
+      receipt.byteLength !== version.byteLength
+    )
+      return "version_mismatch";
+    const original = await this.originalMetadata(receipt.originalId);
+    if (!original) return "reclaimed";
+    if (
+      original.original.ownerId !== ownerId ||
+      original.intakeId !== receipt.intakeId ||
+      original.original.serverSha256 !== receipt.serverSha256 ||
+      original.mediaType !== version.mediaType
+    )
+      return "upload_required";
+    return { receipt, original };
+  }
+
   private async eligibilityFor(
     ownerId: string,
     stored: StoredVersion,
@@ -346,41 +386,14 @@ export class MaterialService implements MaterialPort {
       initialQuestions:
         stored.manifest.state === "pending" ? "pending" : "unavailable",
     };
-    const raw = await this.repository.receipt(
-      ownerId,
-      version.materialVersionId,
-    );
-    const parsed = receiptSchema.safeParse(raw);
-    if (!parsed.success) return result;
-    const receipt: StoredReceipt = parsed.data;
-    if (
-      receipt.accountId !== ownerId ||
-      receipt.revokedAt ||
-      !receipt.committedAt ||
-      Date.parse(receipt.verifiedAt) > Date.parse(receipt.committedAt)
-    )
-      return result;
-    if (
-      receipt.materialVersionId !== version.materialVersionId ||
-      receipt.serverSha256 !== version.serverSha256 ||
-      receipt.byteLength !== version.byteLength
-    )
-      return { ...result, reason: "version_mismatch" };
-    const original = await this.originalMetadata(receipt.originalId);
-    if (!original) return { ...result, reason: "reclaimed" };
-    if (
-      original.original.ownerId !== ownerId ||
-      original.intakeId !== receipt.intakeId ||
-      original.original.serverSha256 !== receipt.serverSha256 ||
-      original.mediaType !== version.mediaType
-    )
-      return result;
+    const upload = await this.verifiedUpload(ownerId, stored);
+    if (typeof upload === "string") return { ...result, reason: upload };
     const initial = await this.verifiedQuestions(stored);
     return {
       ...result,
       eligible: true,
       reason: "verified_upload",
-      receiptId: receipt.receiptId,
+      receiptId: upload.receipt.receiptId,
       availablePages: stored.manifest.pages
         .filter((page) => page.state === "verified")
         .map((page) => page.page),
@@ -394,6 +407,26 @@ export class MaterialService implements MaterialPort {
   ): Promise<Eligibility> {
     const ownerId = account(principal);
     return this.eligibilityFor(ownerId, await this.version(materialVersionId));
+  }
+
+  // Local server integration hook; no new route or public MaterialPort DTO.
+  // The caller must keep this descriptor in the authenticated user's page only.
+  async personalOriginal(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+  ): Promise<PersonalOriginal | null> {
+    const ownerId = account(principal);
+    const upload = await this.verifiedUpload(
+      ownerId,
+      await this.version(materialVersionId),
+    );
+    return typeof upload === "string"
+      ? null
+      : {
+          materialVersionId,
+          receiptId: upload.receipt.receiptId,
+          originalId: upload.original.original.originalId,
+        };
   }
 
   async original(
@@ -473,16 +506,22 @@ export class MaterialService implements MaterialPort {
   }
 
   private async verifiedQuestions(stored: StoredVersion) {
-    const candidates =
-      (await this.repository.initialCandidates?.(
-        stored.version.materialVersionId,
-      )) ?? [];
-    return selectVerifiedInitialQuestions(
-      [...candidates, ...(stored.initial ? [stored.initial] : [])],
-      stored.version,
-      stored.manifest,
-      this.options.questionEvidence ?? denyQuestionEvidence,
-    );
+    try {
+      const candidates =
+        (await this.repository.initialCandidates?.(
+          stored.version.materialVersionId,
+        )) ?? [];
+      return await selectVerifiedInitialQuestions(
+        [...candidates, ...(stored.initial ? [stored.initial] : [])],
+        stored.version,
+        stored.manifest,
+        this.options.questionEvidence ?? denyQuestionEvidence,
+      );
+    } catch {
+      // Optional question metadata cannot revoke a verified private upload.
+      // An unavailable proof/source store never makes a question set shareable.
+      return null;
+    }
   }
 
   async initialQuestions(
