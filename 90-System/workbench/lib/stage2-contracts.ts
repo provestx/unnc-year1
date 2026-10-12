@@ -2,7 +2,49 @@ import { z } from "zod";
 
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
+// Additive revision: existing v1 PDF requests remain valid.
+export const CONTRACT_REVISION = 2 as const;
+export const UPLOAD_MEDIA_TYPES = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/png",
+  "image/jpeg",
+] as const;
+export const uploadMediaSchema = z.enum(UPLOAD_MEDIA_TYPES);
+export type UploadMediaType = z.infer<typeof uploadMediaSchema>;
+export const sourceUnitSchema = z.enum(["page", "slide", "document", "image"]);
+export type SourceUnit = z.infer<typeof sourceUnitSchema>;
+export const intakeDocumentSchema = z
+  .object({
+    mediaType: uploadMediaSchema,
+    sourceUnit: sourceUnitSchema,
+    unitCount: z.number().int().min(1).max(2000).nullable(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const expected =
+      value.mediaType === "application/pdf"
+        ? "page"
+        : value.mediaType === UPLOAD_MEDIA_TYPES[1]
+          ? "slide"
+          : value.mediaType === UPLOAD_MEDIA_TYPES[2]
+            ? "document"
+            : "image";
+    if (
+      value.sourceUnit !== expected ||
+      ((expected === "document" || expected === "image") &&
+        value.unitCount !== null &&
+        value.unitCount !== 1)
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Source units must match the verified format",
+      });
+  });
+export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
+export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
@@ -168,6 +210,7 @@ export const sourceEvidence = z
   .object({
     page: z.number().int().min(1).max(2000),
     excerpt: z.string().min(1).max(500),
+    unit: sourceUnitSchema.optional(), // Legacy missing unit means PDF page only.
   })
   .strict();
 export const classificationSchema = z
@@ -318,7 +361,8 @@ export type MaterialVersion = {
   serverSha256: string; // SHA-256 of original received bytes, never client hash.
   canonicalSha256: string | null; // Only after verified cleaning; not a near-match score.
   byteLength: number;
-  mediaType: "application/pdf"; // First adapter supports PDF; reject other bytes.
+  mediaType: UploadMediaType;
+  sourceUnit?: SourceUnit; // Required by semantic validation for non-PDF.
   pageCount: number;
   revision: string;
 };
@@ -362,6 +406,7 @@ export type IntakeStatus = {
   state: IntakeState;
   attempt: number;
   receipt: UploadReceipt | null; // No verified receipt before byte/type validation.
+  document?: IntakeDocument; // Missing only for legacy PDF status; server supplied.
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   failure: { code: string; retryable: boolean } | null;
   retentionUntil: string;
@@ -397,7 +442,11 @@ export type InitialQuestionSet = {
   questions: readonly {
     questionId: string;
     prompt: string;
-    sources: readonly { page: number; excerptHash: string }[];
+    sources: readonly {
+      page: number;
+      excerptHash: string;
+      unit?: SourceUnit;
+    }[];
   }[];
 };
 export type ErrorCode =
@@ -451,6 +500,21 @@ export interface TaskConfirmationPort {
   ): Promise<TaskWritePlan>;
   verify(plan: TaskWritePlan): Promise<void>;
 }
+export type TaskGatePredicate = {
+  sql: string;
+  bindings: TaskWritePlan["statements"][number]["bindings"];
+};
+// Atomic extension already implemented by A. B must assemble the native gate
+// before version/task writes and assert committedCondition inside the same batch.
+// No HTTP endpoint and no client SQL input is added by this companion port.
+export interface TaskAtomicConfirmationPort extends TaskConfirmationPort {
+  gate(
+    plan: TaskWritePlan,
+    prerequisite: TaskGatePredicate,
+  ): TaskWritePlan["statements"][number];
+  winningGate(plan: TaskWritePlan): TaskGatePredicate;
+  committedCondition(plan: TaskWritePlan): TaskGatePredicate;
+}
 export type BodyTarget = {
   kind:
     "task_body" | "material_original" | "material_clean_page" | "practice_body";
@@ -486,8 +550,14 @@ export interface DraftProviderPort {
   readonly mode: "disabled" | "synthetic" | "approved_live";
   classify(input: {
     intakeId: string;
-    extractedPages: readonly { page: number; text: string }[];
+    extractedPages: readonly {
+      page: number;
+      text: string;
+      unit?: SourceUnit;
+    }[];
+    document?: IntakeDocument;
     courses: readonly CourseIdentity[];
+    signal?: AbortSignal; // Server work deadline/cancellation only; never wire JSON.
   }): Promise<unknown>;
 }
 export interface DraftValidationPort {
@@ -497,7 +567,12 @@ export interface DraftValidationPort {
     raw: unknown,
     input: {
       intakeId: string;
-      extractedPages: readonly { page: number; text: string }[];
+      extractedPages: readonly {
+        page: number;
+        text: string;
+        unit?: SourceUnit;
+      }[];
+      document?: IntakeDocument;
       courses: readonly CourseIdentity[];
     },
   ): Promise<AiDraft>;

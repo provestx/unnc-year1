@@ -24,6 +24,7 @@ import type {
   IntakePort,
   MaterialPort,
   TrustedPrincipal,
+  TaskAtomicConfirmationPort,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
 
@@ -64,7 +65,8 @@ export function createStage2AccessAssembly(
         throw new AccessError("UNAVAILABLE", 503, true);
       }
     });
-  const tasks = createTaskConfirmationPort(env, identity, {
+  const tasks: ReturnType<typeof createTaskConfirmationPort> &
+    TaskAtomicConfirmationPort = createTaskConfirmationPort(env, identity, {
     readOwnData: load,
   });
   const grants = createGrantManager(env.DB, identity);

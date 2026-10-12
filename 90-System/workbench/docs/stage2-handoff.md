@@ -4,6 +4,8 @@
 
 共同要求：从父对话给出的 `codex/stage2-contracts` 精确 SHA 建独立开发分支，先完整读根 `AGENTS.md`、`90-System/notes/gemini-self-review-checklist.md`、`docs/stage2-contracts.md`、`lib/stage2-contracts.ts`，确认基线、真实代码根目录 `90-System/workbench/`、自有分支、可写清单和验证计划。当前用户明确授权直接开发两路；冲突以本轮授权为准，不重问已授权事项。
 
+后续格式与 A/B task gate 修正先读 [兼容修订 2](stage2-contract-revision2.md)，按父对话发送的新精确 SHA 应用共享契约；不要继续把 PDF-only 当产品范围。
+
 仅实现分配模块、合成测试、draft PR；不生产迁移/上线，不改真实账号、权限、provest/destiny 数据，不配置凭据、不调用付费模型/新增付费资源。只用 DeepSeek 端口，默认 disabled、测试 synthetic。网站不做 Notion 模块；普通账号作答评分云端写入限制继续。
 
 **实现 A（建议分支 `codex/stage2-access`）**：负责可信 UUID/capability、平台 owner 任免、数据 owner 与旧主人映射适配、大小写显示、密码重置对新特权角色的全链保护、本人网站任务 CAS/幂等、专用管理正文审计；实现 IdentityPort、TaskConfirmationPort、AdminAuditPort。A 不替 B 写课件/上传；TaskConfirmationPort.prepare 只返回无副作用参数化计划，由 B 单事务编排，不能先 tasks/save 再 confirm。先交端口实现及反例测试供 B 集成。

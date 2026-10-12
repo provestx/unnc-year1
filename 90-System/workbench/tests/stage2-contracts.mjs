@@ -158,3 +158,69 @@ test("committed and reclaimed states cannot be resumed; failed/cancelled revalid
   assert.equal(c.INTAKE_TRANSITIONS.cancelled.includes("validating"), true);
   assert.equal(c.INTAKE_TRANSITIONS.cancelled.includes("committed"), false);
 });
+test("revision 2 keeps v1 PDF payloads and validates the five-format source units", () => {
+  assert.equal(c.CONTRACT_VERSION, "unnc-stage2-v1");
+  assert.equal(c.CONTRACT_REVISION, 2);
+  assert.deepEqual(c.aiDraftSchema.parse(f.syntheticDraft), f.syntheticDraft);
+  const formats = [
+    ["application/pdf", "page", 22],
+    [
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "slide",
+      10,
+    ],
+    [
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "document",
+      1,
+    ],
+    ["image/png", "image", 1],
+    ["image/jpeg", "image", 1],
+  ];
+  for (const [mediaType, sourceUnit, unitCount] of formats) {
+    assert.equal(c.uploadMediaSchema.parse(mediaType), mediaType);
+    assert.deepEqual(
+      c.intakeDocumentSchema.parse({ mediaType, sourceUnit, unitCount }),
+      { mediaType, sourceUnit, unitCount },
+    );
+  }
+  for (const input of [
+    { mediaType: "image/png", sourceUnit: "page", unitCount: 1 },
+    {
+      mediaType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      sourceUnit: "document",
+      unitCount: 2,
+    },
+    { mediaType: "image/jpeg", sourceUnit: "image", unitCount: 2 },
+    { mediaType: "image/webp", sourceUnit: "image", unitCount: 1 },
+    { mediaType: "application/pdf", sourceUnit: "page", unitCount: 2001 },
+  ])
+    assert.equal(c.intakeDocumentSchema.safeParse(input).success, false);
+});
+test("evidence explicitly labels slide/document/image units without loosening authority fields", () => {
+  for (const unit of ["slide", "document", "image"]) {
+    const draft = structuredClone(f.syntheticDraft);
+    draft.classification.evidence[0].unit = unit;
+    draft.tasks[0].evidence[0].unit = unit;
+    assert.deepEqual(c.aiDraftSchema.parse(draft), draft);
+    draft.tasks[0].evidence[0].ownerId = f.syntheticAccountId;
+    assert.equal(c.aiDraftSchema.safeParse(draft).success, false);
+  }
+});
+test("stable task IDs accept actual A plan IDs while draft/operation identity remains UUID", () => {
+  const id =
+    "site_44444444-4444-4444-8444-444444444444_33333333-3333-4333-8333-333333333333";
+  assert.equal(c.taskIdSchema.parse(id), id);
+  for (const invalid of [
+    "legacy:admin",
+    "x".repeat(121),
+    "<script>",
+    "用户任务",
+  ])
+    assert.equal(c.taskIdSchema.safeParse(invalid).success, false);
+  assert.equal(c.uuid.safeParse(id).success, false);
+  const draft = structuredClone(f.syntheticDraft);
+  draft.tasks[0].draftTaskId = id;
+  assert.equal(c.aiDraftSchema.safeParse(draft).success, false);
+});
