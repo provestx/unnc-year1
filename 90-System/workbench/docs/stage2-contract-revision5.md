@@ -2,6 +2,8 @@
 
 # 1.0 开发候选 · 契约兼容修订 5
 
+后续开发进度见[本批联合验收](stage4-development-integration-validation.md)及[兼容修订6](stage2-contract-revision6.md)；本页保留原SHA、计数和当时边界作为历史证据。
+
 运行时代码 `0d186668ed8589a24e370c43e1114bd0a2aa1882`，开发检查点 `2359faf586522262db3b01ebd74f10acb2aaa6e6` 只改旧测试夹具。`CONTRACT_VERSION=unnc-stage2-v1` 不变，`CONTRACT_REVISION=5`；产品 1.0，未发布。既有 PDF/多格式 intake、任务原子确认、管理目标与正文审计继续使用原接口；本修订增添本人材料和私人学习。固定测试与限制见[联合报告](stage3-development-integration-validation.md)。
 
 ## 新公共路由和能力

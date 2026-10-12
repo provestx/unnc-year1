@@ -2,6 +2,8 @@
 
 # 1.0 开发候选：账号、课件与私人学习联合验收
 
+后续开发进度见[本批联合验收](stage4-development-integration-validation.md)及[兼容修订6](stage2-contract-revision6.md)；本页保留原SHA、计数和当时边界作为历史证据。
+
 本批运行时代码固定为 `0d186668ed8589a24e370c43e1114bd0a2aa1882`；后续 `2359faf586522262db3b01ebd74f10acb2aaa6e6` 仅修正一个旧确认测试夹具，运行时代码完全相同。开发分支 `codex/stage2-contracts`、draft [PR #9](https://github.com/provestx/unnc-year1/pull/9)，**没有合并 main 或发布**。北京时间 2026-10-13 完成。
 
 PR #12 课件显示、PR #13 名称策略、PR #14 私人学习领域已分别通过开发合并 `35b3d5c`、`20bf3f1`、`8ee5dd8` 接入，来源 SHA、源码、配置、依赖及日志 hash 见[机器证据](evidence/stage3-development-integration.json)。不将三路原先 45/37/145 项模块测试相加或称为联合验收。

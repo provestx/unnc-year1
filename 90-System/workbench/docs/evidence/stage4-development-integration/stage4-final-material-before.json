@@ -1,0 +1,73 @@
+{
+  "utc": "2026-10-12T20:46:17.293417+00:00",
+  "head": "2abce3b6202369b11d6ee12d2d0148e4f796aabb",
+  "status": "",
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "trackedSourceHashes": {
+    "cloud/materials/lifecycle.ts": "96f16dcf06eed30f880a33ca9f3288cdf0e995001d014cf7c2e430e0af27515e",
+    "lib/materials/lifecycle.ts": "7ad7a666924553136aab77b0d1f59d06812c43f4bd942b5d304d2e8a9ad1d601",
+    "tests/stage3-material-lifecycle.mjs": "4ddefb1e601e8fa08ad2ea96e328103f56f4f73273a9c1f4aaa19f49dbf5c643",
+    "tests/fixtures/stage2-runtime-fixture.mjs": "944dab300e0db591b31b03b84c100d84628a03f007c9adbad643bd5a30520ab5",
+    "tests/fixtures/stage2-api.mjs": "9eb2e116a69117e9ccaacf01abbdff3adfa16919bdf015efe01001b4a9078cc4",
+    "tests/fixtures/stage2-dataset.mjs": "99dec6d31e4792c2baed580bd679966a65b73bf46f991aa342290df629fc003e",
+    "scripts/stage2-schema-plan.mjs": "b579d95ec7899d98625bb4c09fc5e53b598c0b8ffc8e56bb91d43714674ddddc",
+    "cloud/stage2-runtime.ts": "1a9410c9ec71db4727b75e18cbce84f8ec3e26537e577c426e33aa4c733e580a",
+    "cloud/stage2-modules.ts": "145cf1b3b93187839f99a3c7ae7284f5508cc9a4d73d42b2146eaf45ecdc6342",
+    "cloud/access/identity.ts": "c52a370a22e273978ddc9494a652250a2d4aa9e64f26ba0f56e458f260d383af",
+    "cloud/access/grants.ts": "52f73d2b6c606ea9cae8b2dc217b9fe091b6e5380bcfadd8e9995df2750c47c4",
+    "cloud/access/account-lifecycle.ts": "da7e78db28fbc8a90009c48f2e32d70037aa7f9f3fea4b4cd42365a1c04eaa8b",
+    "cloud/accounts.ts": "813de30b45aa621db41e30a5e4a736d414a240f4a47cd66d40dbe343ff86131f",
+    "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b"
+  },
+  "installed": {
+    "zod": {
+      "version": "3.25.76",
+      "path": "node_modules/zod/package.json",
+      "packageJsonSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "miniflare": {
+      "version": "4.20260515.0",
+      "path": "node_modules/miniflare/package.json",
+      "packageJsonSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "path": "node_modules/wrangler/package.json",
+      "packageJsonSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "pdfjs-dist": {
+      "version": "6.4.299",
+      "path": "node_modules/pdfjs-dist/package.json",
+      "packageJsonSha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+    },
+    "esbuild": {
+      "version": "0.27.3",
+      "path": "node_modules/wrangler/node_modules/esbuild/package.json",
+      "packageJsonSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+    }
+  },
+  "configuration": {
+    "testCommand": [
+      "node",
+      "--test",
+      "tests/stage3-material-lifecycle.mjs"
+    ],
+    "runtimeFixture": "tests/fixtures/stage2-runtime-fixture.mjs",
+    "runtimeVariants": [
+      "node:sqlite in-memory",
+      "Miniflare actual local D1"
+    ],
+    "miniflareCompatibilityDate": "2026-05-15",
+    "d1Persist": false,
+    "cf": false,
+    "host": "127.0.0.1",
+    "externalOutboundService": "throws",
+    "objects": "synthetic in-memory originals/independent clean bytes",
+    "schemaProposal": "docs/stage4-material-lifecycle.md",
+    "providerRequests": false,
+    "assertionsSkippedBySelection": false
+  }
+}

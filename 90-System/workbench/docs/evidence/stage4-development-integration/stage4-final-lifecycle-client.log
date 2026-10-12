@@ -1,0 +1,21 @@
+✔ lifecycle UI eligibility requires native UUID/self and upload capability (3.731722ms)
+✔ POST hash binds trusted owner/action/full domain input but sends no owner claim (51.615217ms)
+✔ lifecycle read checks exact selected version, envelope and unknown fields (5.367552ms)
+✔ invalid 30-day retention and unsafe lifecycle combinations are rejected (3.850139ms)
+✔ trash cannot contain active entries, duplicate versions or extra fields (4.307775ms)
+✔ receipt binding rejects a different operation/hash/action/material version (7.24526ms)
+✔ client rejects owner/storage/clock claims before sending a mutation (1.111058ms)
+✔ lost response keeps original operation/action/payload and blocks a fresh mutation (4.142428ms)
+✔ confirmed old receipt uses separately verified newer current lifecycle (1.874734ms)
+✔ failed or mismatched current readback retains the exact saved operation (5.70794ms)
+✔ one in-flight operation cannot issue parallel retries or a second action (2.757664ms)
+✔ aborted identity/selection scope rejects a late adapter response (0.624435ms)
+✔ malformed content type and oversize streamed responses never expose a trash list (5.884293ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 291.06414

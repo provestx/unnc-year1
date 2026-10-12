@@ -1,0 +1,30 @@
+✔ real password login enrolls only provest alias as non-UUID legacy owner and preserves ordinary account identity (4378.6418ms)
+✖ withdraw revokes all valid own receipts and restore revives only its tombstone while another uploader keeps clean source (13569.599456ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18447.362463
+
+✖ failing tests:
+
+test at tests/stage4-integration-http.mjs:263:1
+✖ withdraw revokes all valid own receipts and restore revives only its tombstone while another uploader keeps clean source (13569.599456ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+  200 !== 404
+
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage4-integration-http.mjs:361:10)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 404,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

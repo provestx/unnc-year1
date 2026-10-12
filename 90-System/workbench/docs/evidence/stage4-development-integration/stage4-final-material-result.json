@@ -1,0 +1,23 @@
+{
+  "expectedHead": "2abce3b6202369b11d6ee12d2d0148e4f796aabb",
+  "headBefore": "2abce3b6202369b11d6ee12d2d0148e4f796aabb",
+  "headAfter": "2abce3b6202369b11d6ee12d2d0148e4f796aabb",
+  "statusBefore": "",
+  "statusAfter": "",
+  "sourceHashesStable": true,
+  "installedVersionsStable": true,
+  "exitCode": 0,
+  "counts": {
+    "tests": 13,
+    "suites": 0,
+    "pass": 13,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "logPath": "/tmp/stage4-final-material.log",
+  "logSha256": "2f06f5d87fcb656240305a4d973febed4a753f2029cb3535509c295249369bf9",
+  "beforeProvenance": "/tmp/stage4-final-material-before.json",
+  "afterProvenance": "/tmp/stage4-final-material-after.json"
+}

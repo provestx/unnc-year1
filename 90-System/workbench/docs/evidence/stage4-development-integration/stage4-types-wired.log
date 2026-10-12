@@ -1,0 +1,2 @@
+cloud/access/legacy-owner.ts(360,8): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.
+cloud/access/legacy-owner.ts(559,4): error TS2366: Function lacks ending return statement and return type does not include 'undefined'.

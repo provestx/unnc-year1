@@ -1,0 +1,20 @@
+✔ durable approval precedes body SQL, result follows full read, audit never contains private body/token/key (64.457797ms)
+▶ revocation or grant revision change after approved audit returns no body and performs zero body SQL
+  ✔ revoke (11.759018ms)
+  ✔ revision (7.640946ms)
+✔ revocation or grant revision change after approved audit returns no body and performs zero body SQL (20.347364ms)
+▶ approved audit abort, ignored insert and corrupt readback all fail closed with zero body reads
+  ✔ abort (13.579479ms)
+  ✔ ignore (8.463177ms)
+  ✔ corrupt (10.298376ms)
+  ✔ missing (7.501636ms)
+✔ approved audit abort, ignored insert and corrupt readback all fail closed with zero body reads (41.17445ms)
+✔ completion audit failure discards already-read body and appends stable failure (11.198138ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 356.957016
