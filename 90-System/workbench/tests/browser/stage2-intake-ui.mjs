@@ -1,0 +1,524 @@
+// Isolated React browser harness. No Worker, live account, storage or model calls.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { webcrypto } from "node:crypto";
+
+const app = path.resolve(import.meta.dirname, "../..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-intake-ui-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const VERSION = "unnc-stage2-v1";
+const ID = {
+  account: "11111111-1111-4111-8111-111111111111",
+  course: "22222222-2222-4222-8222-222222222222",
+  task: "33333333-3333-4333-8333-333333333333",
+  intake: "55555555-5555-4555-8555-555555555555",
+  uploadReceipt: "77777777-7777-4777-8777-777777777777",
+  original: "88888888-8888-4888-8888-888888888888",
+  firstContributor: "99999999-9999-4999-8999-999999999999",
+  material: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  savedTask: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+};
+const invalidSecret = "UNVALIDATED_SYNTHETIC_DRAFT_MUST_NOT_DISPLAY";
+const contributorName = "First_<img src=x onerror=window.__injected=true>";
+const exactCourses = [
+  {
+    courseId: ID.course,
+    academicYear: "2026-2027",
+    term: "semester_1",
+    name: "Synthetic Economics",
+    code: "SYNTH101",
+    aliases: [{ source: "display", value: "Synthetic" }],
+  },
+];
+const accountPrincipal = {
+  kind: "account",
+  accountId: ID.account,
+  dataOwner: ID.account,
+  username: "Synthetic_1",
+  role: "user",
+  capabilities: ["own:uploads:write", "own:intake:confirm"],
+  grantRevision: "synthetic-grants-1",
+};
+
+function fixtureStatus() {
+  const evidence = [{ page: 1, excerpt: "SYNTHETIC_SOURCE_ONLY" }];
+  return {
+    contractVersion: VERSION,
+    intakeId: ID.intake,
+    revision: "intake-2",
+    state: "awaiting_confirmation",
+    attempt: 1,
+    receipt: {
+      receiptId: ID.uploadReceipt,
+      intakeId: ID.intake,
+      accountId: ID.account,
+      serverSha256: "d".repeat(64),
+      byteLength: 32,
+      originalId: ID.original,
+      verifiedAt: "2026-10-12T09:00:00.000Z",
+      materialVersionId: null,
+      committedAt: null,
+    },
+    draft: {
+      revision: "draft-1",
+      value: {
+        schemaVersion: VERSION,
+        classification: {
+          courseId: ID.course,
+          academicYear: "2026-2027",
+          term: "semester_1",
+          officialWeek: 3,
+          materialType: "lecture",
+          title: "Synthetic restored title",
+          confidence: "medium",
+          evidence: structuredClone(evidence),
+        },
+        tasks: [
+          {
+            draftTaskId: ID.task,
+            title: "Synthetic task",
+            kind: "preparation",
+            deadline: { value: null, basis: "none" },
+            body: "SYNTHETIC_PRIVATE_TASK_BODY",
+            evidence: structuredClone(evidence),
+          },
+        ],
+        warnings: [],
+      },
+    },
+    failure: null,
+    retentionUntil: "2026-10-19T09:00:00.000Z",
+  };
+}
+
+async function hashBody(value) {
+  const canonical = (item) => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (item !== null && typeof item === "object") {
+      return Object.fromEntries(
+        Object.keys(item)
+          .sort()
+          .map((key) => [key, canonical(item[key])]),
+      );
+    }
+    return item;
+  };
+  return Buffer.from(
+    await webcrypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify(canonical(value))),
+    ),
+  ).toString("hex");
+}
+
+async function matchingReceipt(input) {
+  return {
+    contractVersion: VERSION,
+    saved: true,
+    operationId: input.operationId,
+    requestHash: await hashBody(input),
+    intakeId: input.intakeId,
+    intakeRevision: "intake-3",
+    materialVersionId: ID.material,
+    uploadReceiptId: ID.uploadReceipt,
+    taskIds: input.tasks.map(() => ID.savedTask),
+    contributor: {
+      accountId: ID.firstContributor,
+      displayName: contributorName,
+    },
+    savedAt: "2026-10-12T09:01:00.000Z",
+  };
+}
+
+fs.writeFileSync(
+  path.join(temp, "harness.tsx"),
+  `
+import { createRoot } from "react-dom/client";
+import { IntakePanel } from ${JSON.stringify(path.join(app, "app/intake/IntakePanel.tsx"))};
+window.__receipts = [];
+createRoot(document.getElementById("root")).render(
+  <IntakePanel {...window.__fixture}
+    onCommitted={(receipt) => window.__receipts.push(receipt)}
+    onProtectionChange={(value) => { window.__protected = value; }} />
+);
+`,
+);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+
+const requests = [];
+const storedReceipts = new Map();
+let lostFirstResponse = false;
+function sendJson(response, value, status = 200) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "private, no-store",
+  });
+  response.end(JSON.stringify(value));
+}
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, "http://synthetic.invalid");
+  if (url.pathname === "/harness.js" || url.pathname === "/harness.css") {
+    response.writeHead(200, {
+      "Content-Type": url.pathname.endsWith(".css")
+        ? "text/css"
+        : "text/javascript",
+    });
+    response.end(fs.readFileSync(path.join(temp, url.pathname.slice(1))));
+    return;
+  }
+  if (url.pathname.startsWith("/api/")) {
+    const scenario = new URL(
+      request.headers.referer ?? "http://synthetic.invalid",
+    ).pathname.slice(1);
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString("utf8");
+    requests.push({
+      scenario,
+      method: request.method,
+      path: url.pathname,
+      query: url.search,
+      body,
+      headers: request.headers,
+    });
+    if (
+      request.method === "GET" &&
+      url.pathname === "/api/local/v2/intake/status"
+    ) {
+      const status = fixtureStatus();
+      if (scenario === "invalid") {
+        status.draft.value.classification.title = invalidSecret;
+        status.draft.value.ownerId = ID.firstContributor;
+      }
+      sendJson(response, status);
+      return;
+    }
+    if (
+      request.method === "POST" &&
+      url.pathname === "/api/local/v2/intake/confirm"
+    ) {
+      const input = JSON.parse(body);
+      const key = scenario + ":" + input.operationId;
+      if (!storedReceipts.has(key))
+        storedReceipts.set(key, await matchingReceipt(input));
+      if (scenario === "lost" && !lostFirstResponse) {
+        lostFirstResponse = true;
+        // The synthetic server has recorded a commit, but cannot deliver the
+        // matching receipt. A stable 503 avoids Chromium transport auto-retry.
+        sendJson(
+          response,
+          {
+            contractVersion: VERSION,
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: "synthetic-lost-receipt",
+            },
+          },
+          503,
+        );
+        return;
+      }
+      sendJson(response, storedReceipts.get(key));
+      return;
+    }
+    sendJson(
+      response,
+      {
+        contractVersion: VERSION,
+        error: {
+          code: "FORBIDDEN",
+          retryable: false,
+          requestId: "synthetic-denied",
+        },
+      },
+      403,
+    );
+    return;
+  }
+  if (
+    !["restore", "invalid", "preview", "legacy", "lost"].includes(
+      url.pathname.slice(1),
+    )
+  ) {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  const principal =
+    url.pathname === "/preview"
+      ? {
+          kind: "preview",
+          accountId: null,
+          dataOwner: null,
+          username: "preview",
+          role: "preview",
+          capabilities: [],
+          grantRevision: null,
+        }
+      : url.pathname === "/legacy"
+        ? {
+            kind: "legacy_admin",
+            accountId: null,
+            dataOwner: "legacy:admin",
+            username: "admin",
+            role: "legacy_admin",
+            capabilities: [],
+            grantRevision: null,
+          }
+        : accountPrincipal;
+  const fixture = JSON.stringify({
+    principal,
+    exactCourses,
+    intakeId: ID.intake,
+    csrfToken: "synthetic-csrf",
+  }).replaceAll("<", "\\u003c");
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  response.end(
+    `<!doctype html><html lang="zh"><head><meta charset="utf-8"><link rel="stylesheet" href="/harness.css"></head><body><div id="root"></div><script>window.__fixture=${fixture};</script><script src="/harness.js"></script></body></html>`,
+  );
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  executablePath: "/usr/bin/chromium",
+  headless: true,
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+after(async () => {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+
+async function open(scenario) {
+  const context = await browser.newContext();
+  const external = [];
+  const errors = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin !== origin) {
+      external.push(route.request().url());
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(origin + "/" + scenario);
+  await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
+  return { context, page, external, errors };
+}
+
+async function assertPrivateStorage(page) {
+  const state = await page.evaluate(async () => ({
+    local: Object.entries(localStorage),
+    session: Object.entries(sessionStorage),
+    databases: (await indexedDB.databases()).map((database) => database.name),
+  }));
+  assert.deepEqual(state, { local: [], session: [], databases: [] });
+}
+
+test(
+  "restored draft edits and zero selected tasks save with an escaped gold contributor",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, external, errors } = await open("restore");
+    try {
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      assert.equal(
+        await page.getByLabel("资料标题", { exact: true }).inputValue(),
+        "Synthetic restored title",
+      );
+      await page
+        .getByLabel("资料标题", { exact: true })
+        .fill("Edited browser title");
+      await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .click();
+      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      const posted = requests.filter(
+        (request) =>
+          request.scenario === "restore" && request.method === "POST",
+      );
+      assert.equal(posted.length, 1);
+      assert.equal(posted[0].path, "/api/local/v2/intake/confirm");
+      assert.equal(posted[0].headers["x-csrf-token"], "synthetic-csrf");
+      const body = JSON.parse(posted[0].body);
+      assert.equal(body.classification.title, "Edited browser title");
+      assert.deepEqual(body.tasks, []);
+      assert.equal(body.intakeId, ID.intake);
+      const contributor = page.locator(".intake-contributor");
+      assert.equal(
+        await contributor.textContent(),
+        "首位贡献者 · " + contributorName,
+      );
+      assert.deepEqual(
+        await contributor.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return [style.color, style.backgroundColor, style.borderTopColor];
+        }),
+        ["rgb(128, 97, 11)", "rgb(255, 246, 214)", "rgb(195, 163, 80)"],
+      );
+      assert.equal(await contributor.locator("img").count(), 0);
+      assert.equal(await page.evaluate(() => window.__injected), undefined);
+      assert.equal(await page.evaluate(() => window.__receipts.length), 1);
+      const get = requests.find(
+        (request) => request.scenario === "restore" && request.method === "GET",
+      );
+      assert.equal(get.query, "?intakeId=" + ID.intake);
+      await assertPrivateStorage(page);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  "an invalid draft is rejected before its source or controls appear",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, external, errors } = await open("invalid");
+    try {
+      await page.getByRole("alert").waitFor();
+      assert.ok(
+        (await page.getByRole("alert").textContent()).includes(
+          "INVALID_RESPONSE",
+        ),
+      );
+      assert.equal(
+        (await page.locator("body").textContent()).includes(invalidSecret),
+        false,
+      );
+      assert.equal(await page.locator(".intake-draft").count(), 0);
+      assert.equal(
+        await page
+          .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+          .count(),
+        0,
+      );
+      assert.equal(
+        requests.filter(
+          (request) =>
+            request.scenario === "invalid" && request.method === "POST",
+        ).length,
+        0,
+      );
+      await assertPrivateStorage(page);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+for (const scenario of ["preview", "legacy"]) {
+  test(
+    `${scenario} has no mutation controls or private intake network request`,
+    { timeout: 15000 },
+    async () => {
+      const { context, page, external, errors } = await open(scenario);
+      try {
+        await page
+          .getByText(
+            "当前账号不能上传或确认新资料。请使用已获得上传权限的正式账号。",
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(
+          await page
+            .locator("input[type=file], .intake-actions, .intake-draft")
+            .count(),
+          0,
+        );
+        assert.equal(
+          requests.filter((request) => request.scenario === scenario).length,
+          0,
+        );
+        await assertPrivateStorage(page);
+        assert.deepEqual(external, []);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
+
+test(
+  "a commit followed by 503 locks edits and retries the identical operation and body",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, external, errors } = await open("lost");
+    try {
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      await page
+        .getByLabel("资料标题", { exact: true })
+        .fill("Lost response private edit");
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .click();
+      await page.getByRole("alert").waitFor();
+      assert.ok(
+        (await page.getByRole("alert").textContent()).includes("UNAVAILABLE"),
+      );
+      assert.equal(await page.locator(".intake-success").count(), 0);
+      assert.equal(
+        await page.getByLabel("资料标题", { exact: true }).isDisabled(),
+        true,
+      );
+      assert.equal(
+        await page.getByRole("checkbox", { name: "保存待办 1" }).isDisabled(),
+        true,
+      );
+      await page
+        .getByRole("button", { name: "重试同一次确认", exact: true })
+        .click();
+      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      const posted = requests.filter(
+        (request) => request.scenario === "lost" && request.method === "POST",
+      );
+      assert.equal(posted.length, 2);
+      assert.equal(posted[0].body, posted[1].body);
+      const body = JSON.parse(posted[0].body);
+      assert.equal(body.classification.title, "Lost response private edit");
+      assert.equal(body.expectedRevision, "intake-2");
+      assert.match(
+        body.operationId,
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      );
+      assert.equal(storedReceipts.has("lost:" + body.operationId), true);
+      assert.equal(
+        storedReceipts.get("lost:" + body.operationId).requestHash,
+        await hashBody(body),
+      );
+      assert.equal(await page.evaluate(() => window.__receipts.length), 1);
+      await assertPrivateStorage(page);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);

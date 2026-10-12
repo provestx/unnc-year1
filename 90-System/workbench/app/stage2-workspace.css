@@ -1,0 +1,22 @@
+.stage2-workspace {
+  margin: 0 0 28px;
+}
+.stage2-preview-notice {
+  border-left: 3px solid #b48a31;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #fbf6e8;
+  color: #624819;
+  font-size: 14px;
+}
+.stage2-receipt {
+  padding: 20px;
+  margin-top: 16px;
+  border: 1px solid #d8e4db;
+  border-radius: 16px;
+  background: #f6fbf7;
+}
+.stage2-receipt h3 {
+  font-weight: 600;
+  margin-bottom: 10px;
+}

@@ -1,0 +1,169 @@
+import { z } from "zod";
+import { IntakeError } from "../../lib/intake/errors";
+import { uuid } from "../../lib/stage2-contracts";
+import type {
+  DraftAttemptLedger,
+  DraftAttemptResult,
+  DraftAttemptStart,
+} from "./deepseek";
+
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
+const usage = z
+  .object({
+    provider: z.enum(["deepseek", "custom"]),
+    model: z.string().max(100).nullable(),
+    promptTokens: count,
+    completionTokens: count,
+    totalTokens: count,
+    cacheHitTokens: count,
+    cacheMissTokens: count,
+    reasoningTokens: count,
+  })
+  .strict();
+const startSchema = z
+  .object({
+    attemptId: uuid,
+    intakeId: uuid,
+    provider: z.literal("deepseek"),
+    model: z.literal("deepseek-flash"),
+    startedAt: z.string().datetime({ offset: true }),
+    approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    reservedCostMicros: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  })
+  .strict();
+const resultSchema = startSchema
+  .extend({
+    finishedAt: z.string().datetime({ offset: true }),
+    durationMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    outcome: z.enum(["succeeded", "invalid_response", "failed", "timeout"]),
+    code: z
+      .enum([
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "INVALID_INPUT",
+        "REVISION_CONFLICT",
+        "IDEMPOTENCY_CONFLICT",
+        "UPLOAD_REQUIRED",
+        "UNSAFE_OUTPUT",
+        "MODEL_DISABLED",
+        "RECLAIMED",
+        "UNAVAILABLE",
+      ])
+      .nullable(),
+    billing: z.enum(["reported", "unknown", "not_sent"]),
+    usage: usage.nullable(),
+    providerRequestId: z
+      .string()
+      .regex(/^[a-z0-9_.:-]{1,120}$/i)
+      .nullable(),
+  })
+  .strict();
+
+// ApprovalGuard is a separate, mandatory, finite reservation port. This ledger
+// records observations and unknown billing; it does not invent prices or grant
+// approval. The new table is an integration proposal, never auto-created here.
+export class D1DraftAttemptLedger implements DraftAttemptLedger {
+  constructor(private readonly db: D1Database) {}
+  async begin(raw: DraftAttemptStart): Promise<void> {
+    const parsed = startSchema.safeParse(raw);
+    if (!parsed.success) throw new IntakeError("UNAVAILABLE", 503);
+    const input = parsed.data;
+    try {
+      const r = await this.db
+        .prepare(
+          "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.workDeadline')>?)",
+        )
+        .bind(
+          input.attemptId,
+          input.intakeId,
+          JSON.stringify(input),
+          input.intakeId,
+          new Date().toISOString(),
+        )
+        .run();
+      if (!r.success || r.meta.changes !== 1)
+        throw new IntakeError("UNAVAILABLE", 503);
+    } catch {
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+  }
+  async finish(raw: DraftAttemptResult): Promise<void> {
+    const parsed = resultSchema.safeParse(raw);
+    if (!parsed.success) throw new IntakeError("UNAVAILABLE", 503);
+    const input = parsed.data;
+    try {
+      const previous = await this.db
+        .prepare(
+          "SELECT payload,state FROM material_model_calls WHERE attempt_id=? AND intake_id=?",
+        )
+        .bind(input.attemptId, input.intakeId)
+        .first<{ payload: string; state: string }>();
+      if (!previous) throw new IntakeError("UNAVAILABLE", 503);
+      const p = JSON.parse(previous.payload) as DraftAttemptStart;
+      if (
+        p.provider !== input.provider ||
+        p.model !== input.model ||
+        p.startedAt !== input.startedAt ||
+        p.approvalId !== input.approvalId ||
+        p.reservedCostMicros !== input.reservedCostMicros ||
+        Date.parse(input.finishedAt) < Date.parse(input.startedAt)
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      if (previous.state === "complete") {
+        if (previous.payload !== JSON.stringify(input))
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+        return;
+      }
+      const r = await this.db
+        .prepare(
+          "UPDATE material_model_calls SET state='complete',payload=? WHERE attempt_id=? AND intake_id=? AND state IN ('pending','unknown') AND payload=?",
+        )
+        .bind(
+          JSON.stringify(input),
+          input.attemptId,
+          input.intakeId,
+          previous.payload,
+        )
+        .run();
+      if (!r.success || r.meta.changes !== 1)
+        throw new IntakeError("UNAVAILABLE", 503);
+    } catch (error) {
+      if (error instanceof IntakeError) throw error;
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+  }
+  // Worker loss/cancellation does not mean zero usage or a free retry. Keep the
+  // original reservation metadata; a late verified provider result may settle it.
+  async recoverPending(
+    dryRun = true,
+    now = new Date().toISOString(),
+  ): Promise<readonly string[]> {
+    const result = await this.db
+      .prepare(
+        "SELECT c.attempt_id,c.intake_id,c.payload FROM material_model_calls c JOIN material_intakes i ON i.intake_id=c.intake_id WHERE c.state='pending' AND (i.state IN ('cancelled','reclaim_pending','reclaimed','failed') OR json_extract(i.payload,'$.workDeadline') IS NULL OR json_extract(i.payload,'$.workDeadline')<=?) LIMIT 100",
+      )
+      .bind(now)
+      .all<{ attempt_id: string; intake_id: string; payload: string }>();
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    const affected: string[] = [];
+    for (const row of result.results) {
+      const parsed = startSchema.safeParse(JSON.parse(row.payload));
+      if (
+        !parsed.success ||
+        parsed.data.attemptId !== row.attempt_id ||
+        parsed.data.intakeId !== row.intake_id
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      if (!dryRun)
+        await this.db
+          .prepare(
+            "UPDATE material_model_calls SET state='unknown' WHERE attempt_id=? AND state='pending' AND payload=?",
+          )
+          .bind(row.attempt_id, row.payload)
+          .run();
+      affected.push(row.attempt_id);
+    }
+    return affected;
+  }
+}

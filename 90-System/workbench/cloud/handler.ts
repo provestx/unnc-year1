@@ -55,6 +55,7 @@ import {
   readOwnTaskDetail,
   TaskDetailInputError,
 } from "./task-details";
+import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
 export type CloudEnv = TaskEnv &
   GraderEnv & {
     DB: D1Database;
@@ -68,6 +69,8 @@ export type CloudEnv = TaskEnv &
     SESSION_SECRET?: string;
     IMPORT_ROUTINE_TOKEN?: string;
     ROUTINE_FIRE?: RoutineFireNamespace;
+    STAGE2_ACCESS_ENABLED?: string;
+    STAGE2_MAINTENANCE_ENABLED?: string;
   };
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole = "admin" | "preview";
@@ -1218,6 +1221,8 @@ export async function cloudRequest(
   env: CloudEnv,
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/local/v2/"))
+    return stage2PublicRequest(request, env);
   let identity: Identity | undefined;
   if (accountMode(env)) {
     const result = await accountAuth(request, env, {
@@ -1227,7 +1232,29 @@ export async function cloudRequest(
     if (result.response) return result.response;
     identity = result.identity;
     if (!identity) return accountJson({ error: "请先登录工作台" }, 401);
-    if (identity.role === "user") return userRequest(request, env, identity);
+    if (identity.role === "user") {
+      if (
+        request.method === "GET" &&
+        ["/api/local/data", "/api/local/tasks/data"].includes(url.pathname)
+      ) {
+        const runtime = stage2Runtime(env);
+        if (runtime) {
+          try {
+            const own = await runtime.project(request);
+            if (own) {
+              own.account = { id: identity.id, username: identity.username };
+              own.userRole = "user";
+              own.accountPreview = true; // Practice/sync remain closed.
+              own.storageMode = "cloud";
+              return accountJson(own);
+            }
+          } catch {
+            return accountJson({ error: "本人任务状态暂时不可用" }, 503);
+          }
+        }
+      }
+      return userRequest(request, env, identity);
+    }
     // Only reviewed shell assets can reach the framework/static fallback.
     if (!url.pathname.startsWith("/api/") && !safeShell(url.pathname))
       return accountJson({ error: "未找到此功能" }, 404);

@@ -1,0 +1,197 @@
+import { z } from "zod";
+import { createStage2AccessAssembly } from "./stage2-access-assembly";
+import { AccessError } from "./access/grants";
+import { accessErrorResponse } from "./access/identity";
+import {
+  isolatedAccountMode,
+  emptyAccountData,
+  type AccountEnv,
+} from "./accounts";
+import {
+  uuid,
+  type CourseIdentity,
+  type IntakePort,
+  type MaterialPort,
+  type TrustedPrincipal,
+  type DraftProviderPort,
+  stage2WorkJobSchema,
+  type Stage2WorkJob,
+} from "../lib/stage2-contracts";
+import type { ParseJob } from "./intake/ports";
+import type { Data } from "../lib/workbench-types";
+
+export type Stage2Package = {
+  intake: IntakePort;
+  materials: MaterialPort;
+  courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  provider: DraftProviderPort;
+  catalog: () => Promise<readonly CourseIdentity[]>;
+  background: {
+    process(job: Stage2WorkJob): Promise<boolean>;
+    pendingJobs(): Promise<readonly Stage2WorkJob[]>;
+    enqueue(job: Stage2WorkJob): Promise<void>;
+    recoverExpiredWork(dryRun: boolean): Promise<unknown>;
+    reclaim(dryRun: boolean): Promise<unknown>;
+  };
+};
+export type Stage2Runtime = ReturnType<typeof createStage2Runtime>;
+const runtimes = new WeakMap<AccountEnv, Stage2Runtime>();
+const jobSchema = z
+  .object({
+    intakeId: uuid,
+    revision: z.string().min(1).max(120),
+    attempt: z.number().int().min(0).max(1000000),
+  })
+  .strict();
+export function stage2Runtime(env: AccountEnv) {
+  return env.STAGE2_ACCESS_ENABLED === "true" ? runtimes.get(env) : undefined;
+}
+
+// Explicit server construction only; nothing is provisioned and no provider
+// key/live model is discovered from the environment. No default mock exists.
+export function createStage2Runtime(
+  env: AccountEnv,
+  options: Omit<
+    NonNullable<Parameters<typeof createStage2AccessAssembly>[1]>,
+    "createModules"
+  > & {
+    createModules: (
+      ports: Parameters<
+        NonNullable<
+          NonNullable<
+            Parameters<typeof createStage2AccessAssembly>[1]
+          >["createModules"]
+        >
+      >[0],
+    ) => Stage2Package;
+  },
+) {
+  if (env.STAGE2_ACCESS_ENABLED !== "true")
+    throw new AccessError("UNAVAILABLE", 503, true);
+  let modules: Stage2Package;
+  const loadOwn =
+    options.readOwnData ??
+    (async (accountId: string) => {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(accountId)
+        .first<{ payload: string }>();
+      const own = row ? (JSON.parse(row.payload) as Data) : emptyAccountData();
+      if (!Array.isArray(own.tasks) || !Array.isArray(own.courses))
+        throw new AccessError("UNAVAILABLE", 503, true);
+      const catalog = await modules.catalog();
+      for (const course of catalog) {
+        if (!uuid.safeParse(course.courseId).success)
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!own.courses.some((existing) => existing.id === course.courseId))
+          own.courses.push({
+            id: course.courseId,
+            name: course.name,
+            code: course.code,
+            semester: course.term,
+            dir: "",
+            notion: null,
+            files: [],
+            questions: 0,
+            due: 0,
+            mastery: {},
+          });
+      }
+      return own;
+    });
+  const access = createStage2AccessAssembly(env, {
+    ...options,
+    readOwnData: loadOwn,
+    createModules(ports) {
+      modules = options.createModules(ports);
+      if (modules.provider.mode === "approved_live")
+        throw new AccessError("MODEL_DISABLED", 503);
+      if (modules.provider.mode === "synthetic") {
+        const origin = env.ACCOUNT_PREVIEW_HTTP_ORIGIN
+          ? new URL(env.ACCOUNT_PREVIEW_HTTP_ORIGIN)
+          : null;
+        if (
+          !isolatedAccountMode(env) ||
+          !origin ||
+          !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)
+        )
+          throw new AccessError("UNAVAILABLE", 503, true);
+      }
+      return modules;
+    },
+  });
+  const runtime = {
+    access,
+    async request(request: Request) {
+      if (
+        modules.provider.mode === "synthetic" &&
+        new URL(request.url).origin !== env.ACCOUNT_PREVIEW_HTTP_ORIGIN
+      )
+        return accessErrorResponse(new AccessError("FORBIDDEN", 403));
+      const response = await access.request(request);
+      if (!response) return null;
+      const headers = new Headers(response.headers);
+      headers.set("X-Stage2-Model-Mode", modules.provider.mode);
+      return new Response(response.body, { status: response.status, headers });
+    },
+    async project(request: Request): Promise<Data | null> {
+      if (env.STAGE2_ACCESS_ENABLED !== "true") return null;
+      const actor = await access.identity.resolve(request);
+      if (!actor || actor.kind !== "account") return null;
+      return access.projectOwnData(actor);
+    },
+    async process(raw: unknown) {
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        throw new AccessError("UNAVAILABLE", 503, true);
+      const legacy = jobSchema.safeParse(raw);
+      const job = stage2WorkJobSchema.safeParse(legacy.success ? { kind: "parse", ...legacy.data } : raw);
+      if (!job.success) throw new AccessError("INVALID_INPUT", 422);
+      return modules.background.process(job.data);
+    },
+    async reconcile(dryRun = true) {
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        throw new AccessError("UNAVAILABLE", 503, true);
+      await modules.background.recoverExpiredWork(dryRun);
+      const jobs = await modules.background.pendingJobs();
+      if (jobs.length > 100) throw new AccessError("UNAVAILABLE", 503, true);
+      for (const job of jobs)
+        await modules.background.enqueue(stage2WorkJobSchema.parse(job));
+      return modules.background.reclaim(dryRun);
+    },
+  };
+  runtimes.set(env, runtime);
+  return runtime;
+}
+
+export async function stage2PublicRequest(
+  request: Request,
+  env: AccountEnv,
+): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith("/api/local/v2/")) return null;
+  const runtime = stage2Runtime(env);
+  if (!runtime)
+    return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+  return runtime.request(request);
+}
+export async function consumeStage2ParseBatch(
+  batch: Pick<MessageBatch<unknown>, "messages">,
+  env: AccountEnv,
+) {
+  const runtime = stage2Runtime(env);
+  for (const message of batch.messages) {
+    if (!jobSchema.safeParse(message.body).success && !stage2WorkJobSchema.safeParse(message.body).success) {
+      message.ack();
+      continue;
+    }
+    try {
+      if (!runtime) throw new AccessError("UNAVAILABLE", 503, true);
+      await runtime.process(message.body);
+      // false means stale/cancelled/already-processed; it must not be retried.
+      message.ack();
+    } catch {
+      message.retry({ delaySeconds: 60 });
+    }
+  }
+}

@@ -44,6 +44,16 @@ export function createStage2AccessAssembly(
     courses?: (
       principal: TrustedPrincipal,
     ) => Promise<readonly CourseIdentity[]>;
+    createModules?: (ports: {
+      identity: ReturnType<typeof createIdentityPort>;
+      tasks: ReturnType<typeof createTaskConfirmationPort>;
+    }) => {
+      intake?: IntakePort;
+      materials?: MaterialPort;
+      courses?: (
+        principal: TrustedPrincipal,
+      ) => Promise<readonly CourseIdentity[]>;
+    };
   } = {},
 ) {
   const identity = createIdentityPort(env, { legacyRole: options.legacyRole });
@@ -69,6 +79,10 @@ export function createStage2AccessAssembly(
     TaskAtomicConfirmationPort = createTaskConfirmationPort(env, identity, {
     readOwnData: load,
   });
+  const modules = options.createModules?.({ identity, tasks });
+  const intake = options.intake ?? modules?.intake;
+  const materials = options.materials ?? modules?.materials;
+  const courses = options.courses ?? modules?.courses;
   const grants = createGrantManager(env.DB, identity);
   const audit = createAdminAuditPort({ db: env.DB, identity });
   const registrations: Parameters<
@@ -79,8 +93,7 @@ export function createStage2AccessAssembly(
       kinds: ["task_body", "practice_body"],
       reader: createMappedLegacyBodyReader(env.DB, options.legacyBodyMaps),
     });
-  const materialReader =
-    options.materialBodyReader ?? options.materials?.bodyReader;
+  const materialReader = options.materialBodyReader ?? materials?.bodyReader;
   if (materialReader)
     registrations.push({
       kinds: ["material_original", "material_clean_page"],
@@ -113,9 +126,9 @@ export function createStage2AccessAssembly(
           throw new AccessError("INVALID_INPUT", 422);
         return tasks.save(principal, input as Record<string, unknown>);
       }),
-    intake: options.intake,
-    materials: options.materials,
-    courses: options.courses,
+    intake,
+    materials,
+    courses,
   };
   return {
     identity,

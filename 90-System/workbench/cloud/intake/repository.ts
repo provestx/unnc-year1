@@ -1,0 +1,650 @@
+import type {
+  ConfirmationReceipt,
+  TaskWritePlan,
+  CourseIdentity,
+  TaskGatePredicate,
+} from "../../lib/stage2-contracts";
+import { IntakeError } from "../../lib/intake/errors";
+import type {
+  IntakeRecord,
+  MaterialReadRepository,
+  StoredOriginal,
+  StoredReceipt,
+  StoredVersion,
+} from "./ports";
+
+export type Statement = {
+  sql: string;
+  bindings: readonly (string | number | null)[];
+};
+export type IntakeOperation = {
+  actorId: string;
+  route: string;
+  operationId: string;
+  requestHash: string;
+  state: "pending" | "complete";
+  receipt: unknown;
+  intakeId?: string | null;
+};
+const json = (value: unknown) => JSON.stringify(value);
+// An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
+// alone does not. This must also be exercised against the target D1 runtime.
+const checkpoint = (
+  condition: string,
+  bindings: Statement["bindings"],
+): Statement => ({
+  sql: `SELECT CASE WHEN (${condition}) THEN 1 ELSE json('stage2-transaction-guard-failed') END AS stage2_guard`,
+  bindings,
+});
+
+export class IntakeRepository implements MaterialReadRepository {
+  constructor(readonly db: D1Database) {}
+  private statement(s: Statement) {
+    return this.db.prepare(s.sql).bind(...s.bindings);
+  }
+  private async batch(statements: readonly Statement[]) {
+    const result = await this.db.batch(
+      statements.map((s) => this.statement(s)),
+    );
+    if (result.some((r) => !r.success))
+      throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  async load(intakeId: string): Promise<IntakeRecord | null> {
+    const row = await this.db
+      .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+      .bind(intakeId)
+      .first<{ payload: string }>();
+    return row ? JSON.parse(row.payload) : null;
+  }
+  async operation(
+    actorId: string,
+    route: string,
+    operationId: string,
+  ): Promise<IntakeOperation | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT request_hash,state,receipt FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=?",
+      )
+      .bind(actorId, route, operationId)
+      .first<{
+        request_hash: string;
+        state: IntakeOperation["state"];
+        receipt: string | null;
+      }>();
+    return row
+      ? {
+          actorId,
+          route,
+          operationId,
+          requestHash: row.request_hash,
+          state: row.state,
+          receipt: row.receipt ? JSON.parse(row.receipt) : null,
+        }
+      : null;
+  }
+  private writeOperation(op: IntakeOperation): Statement {
+    return {
+      sql: "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(actor_id,route,operation_id) DO NOTHING",
+      bindings: [
+        op.actorId,
+        op.route,
+        op.operationId,
+        op.requestHash,
+        op.state,
+        op.receipt === null ? null : json(op.receipt),
+        op.intakeId || null,
+      ],
+    };
+  }
+  async create(record: IntakeRecord, op: IntakeOperation): Promise<void> {
+    const s = record.status;
+    await this.batch([
+      {
+        sql: "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
+        bindings: [
+          s.intakeId,
+          record.ownerId,
+          s.state,
+          s.revision,
+          s.attempt,
+          s.retentionUntil,
+          json(record),
+        ],
+      },
+      checkpoint(
+        "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5 AND (SELECT COALESCE(sum(json_extract(payload,'$.byteLength')),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600",
+        [
+          record.ownerId,
+          record.ownerId,
+          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
+        ],
+      ),
+      this.writeOperation(op),
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND json_extract(receipt,'$.intakeId')=?)",
+        [op.actorId, op.route, op.operationId, op.requestHash, s.intakeId],
+      ),
+      {
+        sql: "INSERT INTO material_originals(original_id,owner_id,intake_id,revision,payload) VALUES(?,?,?,?,?)",
+        bindings: [
+          record.original.originalId,
+          record.ownerId,
+          s.intakeId,
+          s.revision,
+          json({
+            original: record.original,
+            intakeId: s.intakeId,
+            mediaType: record.status.document?.mediaType ?? "application/pdf",
+            revision: s.revision,
+          }),
+        ],
+      },
+      {
+        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND formal_ref IS NULL",
+        bindings: [s.intakeId, record.original.originalId, record.ownerId],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND state='temporary')",
+        [record.original.originalId, s.intakeId, record.ownerId],
+      ),
+    ]);
+  }
+  private cas(previous: IntakeRecord, next: IntakeRecord): Statement {
+    return {
+      sql: "UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=?",
+      bindings: [
+        next.status.state,
+        next.status.revision,
+        next.status.attempt,
+        next.status.retentionUntil,
+        json(next),
+        previous.status.intakeId,
+        previous.ownerId,
+        previous.status.revision,
+        previous.status.attempt,
+        previous.status.state,
+      ],
+    };
+  }
+  private recordCheckpoint(next: IntakeRecord): Statement {
+    return checkpoint(
+      "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=?)",
+      [
+        next.status.intakeId,
+        next.ownerId,
+        next.status.revision,
+        next.status.attempt,
+        next.status.state,
+      ],
+    );
+  }
+  async change(
+    previous: IntakeRecord,
+    next: IntakeRecord,
+    op?: IntakeOperation,
+  ): Promise<boolean> {
+    const writes = [this.cas(previous, next), this.recordCheckpoint(next)];
+    if (next.status.receipt) {
+      const r = next.status.receipt;
+      writes.push({
+        sql: "INSERT INTO material_upload_receipts(receipt_id,owner_id,intake_id,original_id,version_id,committed_at,revoked_at,payload) VALUES(?,?,?,?,NULL,NULL,NULL,?) ON CONFLICT(receipt_id) DO NOTHING",
+        bindings: [
+          r.receiptId,
+          r.accountId,
+          r.intakeId,
+          r.originalId,
+          json({ ...r, revokedAt: null }),
+        ],
+      });
+    }
+    if (op) {
+      writes.push(this.writeOperation(op));
+      writes.push(
+        checkpoint(
+          "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=?)",
+          [op.actorId, op.route, op.operationId, op.requestHash],
+        ),
+      );
+      if (op.state === "complete")
+        writes.push({
+          sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=?",
+          bindings: [
+            json(op.receipt),
+            op.actorId,
+            op.route,
+            op.operationId,
+            op.requestHash,
+          ],
+        });
+    }
+    if (previous.workDeadline && !next.workDeadline)
+      writes.push({
+        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route='/intake/draft' AND intake_id=? AND state='pending'",
+        bindings: [json(next.status), next.ownerId, next.status.intakeId],
+      });
+    try {
+      await this.batch(writes);
+      return true;
+    } catch {
+      const current = await this.load(previous.status.intakeId);
+      if (current?.status.revision !== previous.status.revision) return false;
+      if (op) {
+        const existing = await this.operation(
+          op.actorId,
+          op.route,
+          op.operationId,
+        );
+        if (existing && existing.requestHash !== op.requestHash)
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      }
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+  }
+  async confirm(input: {
+    previous: IntakeRecord;
+    next: IntakeRecord;
+    version: StoredVersion;
+    receipt: StoredReceipt;
+    confirmation: ConfirmationReceipt;
+    operation: IntakeOperation;
+    taskPlan: TaskWritePlan;
+    taskChecks: readonly Statement[];
+    taskGate?: (
+      plan: TaskWritePlan,
+      prerequisite: TaskGatePredicate,
+    ) => Statement;
+    displayName: string;
+  }): Promise<ConfirmationReceipt> {
+    const {
+      previous,
+      next,
+      version: v,
+      receipt: r,
+      confirmation: c,
+      operation: op,
+      taskPlan: plan,
+    } = input;
+    if (
+      plan.ownerId !== previous.ownerId ||
+      plan.operationId !== op.operationId ||
+      plan.requestHash !== op.requestHash ||
+      (plan.taskIds.length > 0 && input.taskChecks.length === 0)
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    const s = next.status;
+    const gate = op.actorId + ":" + op.operationId;
+    const operations = [
+      this.writeOperation({
+        ...op,
+        state: "pending",
+        receipt: null,
+        intakeId: s.intakeId,
+      }),
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='pending')",
+        [op.actorId, op.route, op.operationId, op.requestHash],
+      ),
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND retention_until>?)",
+        [s.intakeId, next.ownerId, r.committedAt],
+      ),
+      this.cas(previous, next),
+      this.recordCheckpoint(next),
+      {
+        sql: "UPDATE material_intakes SET confirm_gate=? WHERE intake_id=? AND owner_id=? AND revision=?",
+        bindings: [gate, s.intakeId, next.ownerId, s.revision],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND confirm_gate=?)",
+        [s.intakeId, next.ownerId, s.revision, gate],
+      ),
+      ...(input.taskGate
+        ? [
+            input.taskGate(plan, {
+              sql: "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND state='committed' AND confirm_gate=? AND retention_until>?)",
+              bindings: [
+                s.intakeId,
+                next.ownerId,
+                s.revision,
+                gate,
+                r.committedAt,
+              ],
+            }),
+          ]
+        : []),
+      {
+        sql: "INSERT INTO material_versions(version_id,material_id,course_id,server_hash,revision,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(course_id,server_hash) DO NOTHING",
+        bindings: [
+          v.version.materialVersionId,
+          v.version.materialId,
+          v.version.courseId,
+          v.version.serverSha256,
+          v.version.revision,
+          json(v),
+        ],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_versions WHERE version_id=? AND course_id=? AND server_hash=?)",
+        [
+          v.version.materialVersionId,
+          v.version.courseId,
+          v.version.serverSha256,
+        ],
+      ),
+      ...plan.statements,
+      ...input.taskChecks,
+      {
+        sql: "UPDATE material_upload_receipts SET version_id=?,committed_at=?,payload=? WHERE receipt_id=? AND owner_id=? AND intake_id=? AND committed_at IS NULL AND revoked_at IS NULL",
+        bindings: [
+          r.materialVersionId,
+          r.committedAt,
+          json(r),
+          r.receiptId,
+          r.accountId,
+          r.intakeId,
+        ],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_upload_receipts WHERE receipt_id=? AND owner_id=? AND intake_id=? AND version_id=? AND committed_at=? AND revoked_at IS NULL)",
+        [
+          r.receiptId,
+          r.accountId,
+          r.intakeId,
+          r.materialVersionId,
+          r.committedAt,
+        ],
+      ),
+      {
+        sql: "UPDATE material_intake_artifacts SET formal_ref=?,state='formal' WHERE artifact_id=? AND intake_id=? AND owner_id=? AND formal_ref IS NULL",
+        bindings: [
+          v.version.materialVersionId,
+          r.originalId,
+          s.intakeId,
+          next.ownerId,
+        ],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND formal_ref=? AND state='formal')",
+        [r.originalId, s.intakeId, next.ownerId, v.version.materialVersionId],
+      ),
+      {
+        sql: "UPDATE material_intake_artifacts SET formal_ref=?,state='formal' WHERE intake_id=? AND owner_id=? AND EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE v.version_id=? AND json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
+        bindings: [
+          v.version.materialVersionId,
+          s.intakeId,
+          next.ownerId,
+          v.version.materialVersionId,
+        ],
+      },
+      {
+        sql: "INSERT INTO material_contributors(version_id,account_id,receipt_id,committed_at,display_name) VALUES(?,?,?,?,?) ON CONFLICT(version_id) DO NOTHING",
+        bindings: [
+          v.version.materialVersionId,
+          next.ownerId,
+          r.receiptId,
+          r.committedAt,
+          input.displayName,
+        ],
+      },
+      ...(input.taskGate
+        ? []
+        : plan.taskIds.map((taskId) => ({
+            sql: "INSERT INTO material_task_links(owner_id,task_id,version_id) VALUES(?,?,?) ON CONFLICT(owner_id,task_id,version_id) DO NOTHING",
+            bindings: [next.ownerId, taskId, v.version.materialVersionId],
+          }))),
+      {
+        sql: "UPDATE material_intake_operations SET state='complete',receipt=json_set(?,'$.contributor',json_object('accountId',(SELECT account_id FROM material_contributors WHERE version_id=?),'displayName',(SELECT display_name FROM material_contributors WHERE version_id=?))) WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='pending'",
+        bindings: [
+          json(c),
+          v.version.materialVersionId,
+          v.version.materialVersionId,
+          op.actorId,
+          op.route,
+          op.operationId,
+          op.requestHash,
+        ],
+      },
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND json_extract(receipt,'$.intakeId')=? AND json_extract(receipt,'$.materialVersionId')=? AND json_extract(receipt,'$.uploadReceiptId')=?)",
+        [
+          op.actorId,
+          op.route,
+          op.operationId,
+          op.requestHash,
+          s.intakeId,
+          v.version.materialVersionId,
+          r.receiptId,
+        ],
+      ),
+    ];
+    try {
+      await this.batch(operations);
+    } catch {
+      const replay = await this.operation(op.actorId, op.route, op.operationId);
+      if (replay && replay.requestHash !== op.requestHash)
+        throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      if (replay?.state === "complete")
+        return this.confirmationReadback(replay, input);
+      const current = await this.load(previous.status.intakeId);
+      if (current?.status.revision !== previous.status.revision)
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+    const replay = await this.operation(op.actorId, op.route, op.operationId);
+    if (!replay) throw new IntakeError("UNAVAILABLE", 503, true);
+    return this.confirmationReadback(replay, input);
+  }
+  private async confirmationReadback(
+    op: IntakeOperation,
+    input: {
+      next: IntakeRecord;
+      version: StoredVersion;
+      receipt: StoredReceipt;
+      taskPlan: TaskWritePlan;
+    },
+  ): Promise<ConfirmationReceipt> {
+    const c = op.receipt as ConfirmationReceipt;
+    const current = await this.load(input.next.status.intakeId);
+    if (
+      op.state !== "complete" ||
+      !c ||
+      c.saved !== true ||
+      c.operationId !== op.operationId ||
+      c.requestHash !== op.requestHash ||
+      c.intakeId !== input.next.status.intakeId ||
+      c.materialVersionId !== input.version.version.materialVersionId ||
+      c.uploadReceiptId !== input.receipt.receiptId ||
+      c.intakeRevision !== current?.status.revision ||
+      current.status.state !== "committed" ||
+      json(c.taskIds) !== json(input.taskPlan.taskIds)
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return c;
+  }
+  async courses(): Promise<readonly CourseIdentity[]> {
+    const result = await this.db
+      .prepare("SELECT payload FROM course_catalog ORDER BY course_id")
+      .all<{ payload: string }>();
+    return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async version(id: string): Promise<StoredVersion | null> {
+    const row = await this.db
+      .prepare("SELECT payload FROM material_versions WHERE version_id=?")
+      .bind(id)
+      .first<{ payload: string }>();
+    return row ? JSON.parse(row.payload) : null;
+  }
+  async findVersion(
+    courseId: string,
+    hash: string,
+  ): Promise<StoredVersion | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT payload FROM material_versions WHERE course_id=? AND server_hash=?",
+      )
+      .bind(courseId, hash)
+      .first<{ payload: string }>();
+    return row ? JSON.parse(row.payload) : null;
+  }
+  async initialCandidates(versionId: string): Promise<readonly unknown[]> {
+    const result = await this.db
+      .prepare(
+        "SELECT payload FROM material_initial_questions WHERE version_id=? ORDER BY revision LIMIT 100",
+      )
+      .bind(versionId)
+      .all<{ payload: string }>();
+    return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async stageCleanArtifact(record: IntakeRecord, ref: string): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.db
+      .prepare(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,?,?,?,?,'temporary',NULL)",
+      )
+      .bind(
+        id,
+        record.status.intakeId,
+        record.ownerId,
+        ref,
+        record.status.retentionUntil,
+      )
+      .run();
+    return id;
+  }
+  async original(id: string): Promise<StoredOriginal | null> {
+    const row = await this.db
+      .prepare("SELECT payload FROM material_originals WHERE original_id=?")
+      .bind(id)
+      .first<{ payload: string }>();
+    return row ? JSON.parse(row.payload) : null;
+  }
+  async receipt(
+    ownerId: string,
+    versionId: string,
+  ): Promise<StoredReceipt | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT payload FROM material_upload_receipts WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL AND revoked_at IS NULL ORDER BY committed_at,receipt_id LIMIT 1",
+      )
+      .bind(ownerId, versionId)
+      .first<{ payload: string }>();
+    return row ? JSON.parse(row.payload) : null;
+  }
+  async contributor(
+    versionId: string,
+  ): Promise<{ accountId: string; displayName: string } | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT account_id,display_name FROM material_contributors WHERE version_id=?",
+      )
+      .bind(versionId)
+      .first<{ account_id: string; display_name: string }>();
+    return row
+      ? { accountId: row.account_id, displayName: row.display_name }
+      : null;
+  }
+  async due(now: string): Promise<readonly IntakeRecord[]> {
+    const result = await this.db
+      .prepare(
+        "SELECT payload FROM material_intakes WHERE state!='committed' AND state!='reclaimed' AND retention_until<=? LIMIT 100",
+      )
+      .bind(now)
+      .all<{ payload: string }>();
+    return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async hasFormalReference(originalId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        "SELECT 1 present FROM material_upload_receipts WHERE original_id=? AND committed_at IS NOT NULL LIMIT 1",
+      )
+      .bind(originalId)
+      .first();
+    return !!row;
+  }
+  async usage(
+    ownerId: string,
+    day: string,
+  ): Promise<{ active: number; bytes: number }> {
+    const row = await this.db
+      .prepare(
+        "SELECT count(CASE WHEN state IN ('staged','validating','parsing','awaiting_confirmation') THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN json_extract(payload,'$.byteLength') ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?",
+      )
+      .bind(day + "T00:00:00.000Z", ownerId)
+      .first<{ active: number; bytes: number }>();
+    return row || { active: 0, bytes: 0 };
+  }
+  async pendingJobs(): Promise<readonly IntakeRecord[]> {
+    const result = await this.db
+      .prepare(
+        "SELECT payload FROM material_intakes WHERE state IN ('staged','validating') ORDER BY intake_id LIMIT 100",
+      )
+      .all<{ payload: string }>();
+    return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async expiredWork(now: string): Promise<readonly IntakeRecord[]> {
+    const result = await this.db
+      .prepare(
+        "SELECT payload FROM material_intakes WHERE state IN ('validating','parsing','awaiting_confirmation') AND json_extract(payload,'$.workDeadline')<=? LIMIT 100",
+      )
+      .bind(now)
+      .all<{ payload: string }>();
+    return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async stageArtifact(record: IntakeRecord): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL)",
+      )
+      .bind(
+        record.original.originalId,
+        record.ownerId,
+        record.original.privateStorageKey,
+        record.status.retentionUntil,
+      )
+      .run();
+  }
+  async markArtifactCleanup(id: string): Promise<void> {
+    await this.db
+      .prepare(
+        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND formal_ref IS NULL AND state!='reclaimed'",
+      )
+      .bind(id)
+      .run();
+  }
+  async markArtifactReclaimed(id: string): Promise<void> {
+    await this.db
+      .prepare(
+        "UPDATE material_intake_artifacts SET state='reclaimed' WHERE artifact_id=? AND formal_ref IS NULL",
+      )
+      .bind(id)
+      .run();
+  }
+  async orphanArtifacts(
+    now: string,
+  ): Promise<readonly { artifactId: string; privateRef: string }[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR (private_ref LIKE 'clean/%' AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
+      )
+      .bind(now, now)
+      .all<{ artifact_id: string; private_ref: string }>();
+    return r.results.map((row) => ({
+      artifactId: row.artifact_id,
+      privateRef: row.private_ref,
+    }));
+  }
+  async temporaryArtifacts(
+    intakeId: string,
+  ): Promise<readonly { artifactId: string; privateRef: string }[]> {
+    const r = await this.db
+      .prepare(
+        "SELECT artifact_id,private_ref FROM material_intake_artifacts WHERE intake_id=? AND formal_ref IS NULL AND state!='reclaimed'",
+      )
+      .bind(intakeId)
+      .all<{ artifact_id: string; private_ref: string }>();
+    return r.results.map((row) => ({
+      artifactId: row.artifact_id,
+      privateRef: row.private_ref,
+    }));
+  }
+}

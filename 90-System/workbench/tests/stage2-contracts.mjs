@@ -160,7 +160,7 @@ test("committed and reclaimed states cannot be resumed; failed/cancelled revalid
 });
 test("revision 2 keeps v1 PDF payloads and validates the five-format source units", () => {
   assert.equal(c.CONTRACT_VERSION, "unnc-stage2-v1");
-  assert.equal(c.CONTRACT_REVISION, 2);
+  assert.equal(c.CONTRACT_REVISION, 3);
   assert.deepEqual(c.aiDraftSchema.parse(f.syntheticDraft), f.syntheticDraft);
   const formats = [
     ["application/pdf", "page", 22],

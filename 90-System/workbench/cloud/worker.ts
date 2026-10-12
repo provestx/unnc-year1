@@ -4,6 +4,7 @@ import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
 import { isolatedAccountMode } from "./accounts";
+import { consumeStage2ParseBatch, stage2Runtime } from "./stage2-runtime";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -16,9 +17,15 @@ function versioned(response: Response) {
   });
 }
 export default {
-  async scheduled() {
+  async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
+    const runtime = env ? stage2Runtime(env) : undefined;
+    if (runtime)
+      await runtime.reconcile(env.STAGE2_MAINTENANCE_ENABLED !== "true");
+  },
+  async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
+    await consumeStage2ParseBatch(batch, env);
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
     const url = new URL(request.url);

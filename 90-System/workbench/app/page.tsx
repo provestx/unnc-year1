@@ -53,6 +53,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CoursesView, PracticeView, SyncView } from "./workbench-views";
 import { TasksView } from "./tasks-view";
+import { AccountTasksView } from "./account/tasks-view";
+import { Stage2Workspace } from "./stage2-workspace";
+import { useStage2Access } from "../hooks/use-stage2-access";
 import { HistoryView } from "./history-view";
 import { TaskDetailView } from "./task-detail-view";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
@@ -216,7 +219,8 @@ export default function Workbench() {
     if (from.view === "practice")
       return to.view !== "practice" && !!protections.current.practice;
     if (from.view === "tasks") return !!protections.current.tasks;
-    if (from.view === "courses") return !!protections.current.course;
+    if (from.view === "courses")
+      return !!protections.current.course || !!protections.current.intake;
     return false;
   }, []);
   const onPracticeProtection = useCallback(
@@ -234,10 +238,14 @@ export default function Workbench() {
       registerProtection("course", value, contents),
     [registerProtection],
   );
+  const onIntakeProtection = useCallback(
+    (value: boolean) => registerProtection("intake", value),
+    [registerProtection],
+  );
   const confirmLeave = useCallback(
     (source: string, message: string, destructive: boolean, ids?: string[]) => {
       const allowed = leavePrompts.current.request({
-        sources: [source],
+        sources: source === "course" ? ["course", "intake"] : [source],
         ids,
         destructive,
         message,
@@ -299,6 +307,18 @@ export default function Workbench() {
     accountSession?.accountPreview === true ||
     accountSession?.account.role === "user";
   const account = data?.account || accountSession?.account;
+  const stage2 = useStage2Access(
+    account?.id,
+    accountSession?.account.role === "user" &&
+      !sessionValidationPending &&
+      !sessionUnconfirmed &&
+      !loggingOut,
+    accountSession,
+  );
+  const canWriteStage2Tasks =
+    stage2?.principal.kind === "account" &&
+    stage2.principal.capabilities.includes("own:tasks:write") &&
+    Boolean(accountSession?.csrfToken);
   const requiresLogin = data?.storageMode === "cloud" || !!account;
   const canManagePasswords =
     accountSession?.account.role === "admin" &&
@@ -485,7 +505,11 @@ export default function Workbench() {
     data?.storageMode === "cloud" && !isPreview && !isAccountPreview,
   );
   async function checkTask(t: Task, nextChecked: boolean) {
-    if (sessionEnded.current || isAccountPreview || taskWriteBusy.current)
+    if (
+      sessionEnded.current ||
+      (isAccountPreview && !canWriteStage2Tasks) ||
+      taskWriteBusy.current
+    )
       return;
     const identity = sessionIdentity.current,
       id = t.pageId || taskRouteId(t),
@@ -522,12 +546,22 @@ export default function Workbench() {
         baseVersion: t.version,
         patch: { completed: nextChecked },
       };
-      const response = await fetch("/api/local/tasks/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        canWriteStage2Tasks
+          ? "/api/local/v2/tasks/save"
+          : "/api/local/tasks/save",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(canWriteStage2Tasks
+              ? { "X-Workbench-CSRF": accountSession!.csrfToken }
+              : {}),
+          },
+          body: JSON.stringify(input),
+          signal: controller.signal,
+        },
+      );
       const result = (await response.json()) as { error?: string } | null;
       if (!current()) return;
       const saved = confirmedSiteTask(response.status, result, input);
@@ -1582,7 +1616,11 @@ export default function Workbench() {
                   />
                 )}{" "}
                 {view === "tasks" && !location.troute && (
-                  <TasksView
+                  <AccountTasksView
+                    principal={stage2?.principal ?? null}
+                    csrfToken={
+                      stage2 ? (accountSession?.csrfToken ?? null) : null
+                    }
                     data={data}
                     location={location}
                     navigate={navigate}
@@ -1592,15 +1630,27 @@ export default function Workbench() {
                   />
                 )}{" "}
                 {view === "courses" && (
-                  <CoursesView
-                    data={data}
-                    onChanged={() => void refreshTasks()}
-                    onHistory={openHistory}
-                    location={location}
-                    navigate={navigate}
-                    onProtectionChange={onCourseProtection}
-                    onConfirmLeave={confirmCourseLeave}
-                  />
+                  <>
+                    {stage2 && accountSession?.csrfToken && (
+                      <Stage2Workspace
+                        key={`${stage2.owner}:${stage2.principal.grantRevision}`}
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                        mode={stage2.mode}
+                        onChanged={() => void refreshTasks()}
+                        onProtectionChange={onIntakeProtection}
+                      />
+                    )}
+                    <CoursesView
+                      data={data}
+                      onChanged={() => void refreshTasks()}
+                      onHistory={openHistory}
+                      location={location}
+                      navigate={navigate}
+                      onProtectionChange={onCourseProtection}
+                      onConfirmLeave={confirmCourseLeave}
+                    />
+                  </>
                 )}{" "}
                 {view === "history" && (
                   <HistoryView

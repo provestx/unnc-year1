@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 2 as const;
+export const CONTRACT_REVISION = 3 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -44,6 +44,18 @@ export const intakeDocumentSchema = z
   });
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
+export const modelJobSchema = z.object({
+  operationId: uuid,
+  state: z.enum(["queued", "running", "complete", "failed", "unknown", "cancelled"]),
+  revision: z.string().min(1).max(120),
+  attempt: z.number().int().min(0).max(1000000),
+}).strict();
+const workReference = { intakeId: uuid, revision: z.string().min(1).max(120), attempt: z.number().int().min(0).max(1000000) };
+export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("parse"), ...workReference }).strict(),
+  z.object({ kind: z.literal("draft"), ...workReference, operationId: uuid }).strict(),
+]);
+export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z.string().min(1).max(120);
@@ -407,6 +419,7 @@ export type IntakeStatus = {
   attempt: number;
   receipt: UploadReceipt | null; // No verified receipt before byte/type validation.
   document?: IntakeDocument; // Missing only for legacy PDF status; server supplied.
+  modelJob?: z.infer<typeof modelJobSchema>;
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   failure: { code: string; retryable: boolean } | null;
   retentionUntil: string;
@@ -558,6 +571,7 @@ export interface DraftProviderPort {
     document?: IntakeDocument;
     courses: readonly CourseIdentity[];
     signal?: AbortSignal; // Server work deadline/cancellation only; never wire JSON.
+    operationId?: string; // Server-owned model job/ledger linkage, never authority.
   }): Promise<unknown>;
 }
 export interface DraftValidationPort {
