@@ -1,0 +1,544 @@
+import { z } from "zod";
+
+// Shared Stage 2 boundary. Not registered in production; ownership: integrator.
+export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
+export const uuid = z.string().uuid();
+export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const revision = z.string().min(1).max(120);
+const shortText = z.string().min(1).max(200);
+const timestamp = z.string().datetime({ offset: true });
+export const usernameInput = z.string().regex(/^[A-Za-z0-9_]{5,15}$/);
+export const capabilities = [
+  "own:tasks:write",
+  "own:uploads:write",
+  "own:intake:confirm",
+  "business:manage",
+  "business:body:read",
+  "platform:admins:assign",
+] as const;
+export type Capability = (typeof capabilities)[number];
+export type AccountId = string; // UUID, validated at every server boundary.
+export type DataOwner = AccountId | "legacy:admin";
+export type TrustedPrincipal =
+  | {
+      kind: "account";
+      accountId: AccountId;
+      dataOwner: AccountId;
+      username: string; // Case-preserving display from trusted profile.
+      role: "user" | "administrator" | "platform_owner";
+      capabilities: readonly Capability[];
+      grantRevision: string;
+    }
+  | {
+      kind: "legacy_admin";
+      accountId: null;
+      dataOwner: "legacy:admin";
+      username: "admin";
+      role: "legacy_admin";
+      capabilities: readonly [];
+      grantRevision: null;
+    }
+  | {
+      kind: "preview";
+      accountId: null;
+      dataOwner: null;
+      username: "preview";
+      role: "preview";
+      capabilities: readonly [];
+      grantRevision: null;
+    };
+
+export type RouteSpec = {
+  method: "GET" | "POST";
+  path: string;
+  module: "A" | "B";
+  capability: Capability | "authenticated";
+  scope: "self" | "exact-version" | "audited-business" | "platform";
+};
+// Exact method+path matching. Unknown routes and other methods fail closed.
+export const STAGE2_ROUTES: readonly RouteSpec[] = [
+  {
+    method: "GET",
+    path: "/api/local/v2/me",
+    module: "A",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/admins/assign",
+    module: "A",
+    capability: "platform:admins:assign",
+    scope: "platform",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/admin/body",
+    module: "A",
+    capability: "business:body:read",
+    scope: "audited-business",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/tasks/save",
+    module: "A",
+    capability: "own:tasks:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/courses",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/upload",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/status",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/draft",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/confirm",
+    module: "B",
+    capability: "own:intake:confirm",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/cancel",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/resume",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/eligibility",
+    module: "B",
+    capability: "authenticated",
+    scope: "exact-version",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/original",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/clean-page",
+    module: "B",
+    capability: "authenticated",
+    scope: "exact-version",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/initial-questions",
+    module: "B",
+    capability: "authenticated",
+    scope: "exact-version",
+  },
+];
+
+export const sourceEvidence = z
+  .object({
+    page: z.number().int().min(1).max(2000),
+    excerpt: z.string().min(1).max(500),
+  })
+  .strict();
+export const classificationSchema = z
+  .object({
+    courseId: uuid.nullable(),
+    academicYear: z
+      .string()
+      .regex(/^\d{4}-\d{4}$/)
+      .nullable(),
+    term: z.enum(["semester_1", "semester_2", "summer", "other"]).nullable(),
+    officialWeek: z.number().int().min(1).max(60).nullable(),
+    materialType: z.enum([
+      "course-guide",
+      "lecture",
+      "seminar",
+      "tutorial",
+      "reading",
+      "my-notes",
+      "transcript",
+      "coursework-brief",
+      "rubric",
+      "exam",
+      "formula-sheet",
+      "other",
+    ]),
+    title: shortText,
+    confidence: z.enum(["high", "medium", "low"]),
+    evidence: z.array(sourceEvidence).max(10),
+  })
+  .strict();
+export const taskDraftSchema = z
+  .object({
+    draftTaskId: uuid,
+    title: shortText,
+    kind: z.enum([
+      "assignment",
+      "quiz",
+      "exam",
+      "preparation",
+      "administrative",
+      "event",
+      "other",
+    ]),
+    deadline: z
+      .object({
+        value: timestamp.nullable(),
+        basis: z.enum(["source", "proposed", "none", "needs_confirmation"]),
+      })
+      .strict(),
+    body: z.string().max(4000),
+    evidence: z.array(sourceEvidence).min(1).max(10),
+  })
+  .strict();
+// Provider output: IDs refer only to server-supplied candidates. No owner,
+// authority, storage key, answer, or persisted task ID can come from the model.
+export const aiDraftSchema = z
+  .object({
+    schemaVersion: z.literal(CONTRACT_VERSION),
+    classification: classificationSchema,
+    tasks: z.array(taskDraftSchema).max(30),
+    warnings: z.array(z.string().min(1).max(500)).max(20),
+  })
+  .strict();
+export type AiDraft = z.infer<typeof aiDraftSchema>;
+export type Classification = z.infer<typeof classificationSchema>;
+export type TaskDraft = z.infer<typeof taskDraftSchema>;
+export const operationSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: uuid,
+    expectedRevision: revision,
+  })
+  .strict();
+export const confirmationSchema = operationSchema
+  .extend({
+    intakeId: uuid,
+    draftRevision: revision,
+    classification: classificationSchema,
+    tasks: z.array(taskDraftSchema).max(30), // Full selected/edited draft, not patches.
+  })
+  .strict();
+export type Confirmation = z.infer<typeof confirmationSchema>;
+export type Operation = z.infer<typeof operationSchema>;
+export const intakeOperationSchema = operationSchema
+  .extend({ intakeId: uuid })
+  .strict();
+export const adminAssignmentSchema = operationSchema
+  .extend({
+    targetAccountId: uuid,
+    administrator: z.boolean(),
+  })
+  .strict();
+export const adminBodySchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    kind: z.enum([
+      "task_body",
+      "material_original",
+      "material_clean_page",
+      "practice_body",
+    ]),
+    resourceId: uuid,
+    page: z.number().int().min(1).max(2000).nullable(),
+    purpose: z.enum(["support", "moderation", "integrity_review"]),
+  })
+  .strict();
+export const eligibilitySchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    materialVersionId: uuid,
+  })
+  .strict();
+export const intakeStates = [
+  "staged",
+  "validating",
+  "parsing",
+  "awaiting_confirmation",
+  "committed",
+  "failed",
+  "cancelled",
+  "reclaim_pending",
+  "reclaimed",
+] as const;
+export type IntakeState = (typeof intakeStates)[number];
+export const INTAKE_TRANSITIONS: Record<IntakeState, readonly IntakeState[]> = {
+  staged: ["validating", "cancelled", "reclaim_pending"],
+  validating: ["parsing", "failed", "cancelled"],
+  parsing: ["awaiting_confirmation", "failed", "cancelled"],
+  awaiting_confirmation: ["committed", "cancelled", "reclaim_pending"],
+  committed: [],
+  failed: ["validating", "cancelled", "reclaim_pending"],
+  cancelled: ["validating", "reclaim_pending"],
+  reclaim_pending: ["reclaimed"],
+  reclaimed: [],
+};
+export type CourseIdentity = {
+  courseId: string; // Immutable UUID, never title/abbreviation/Notion relation.
+  academicYear: string;
+  term: NonNullable<Classification["term"]>;
+  name: string;
+  code: string;
+  aliases: readonly { source: "legacy" | "display"; value: string }[];
+};
+export type MaterialVersion = {
+  materialId: string;
+  materialVersionId: string;
+  courseId: string;
+  serverSha256: string; // SHA-256 of original received bytes, never client hash.
+  canonicalSha256: string | null; // Only after verified cleaning; not a near-match score.
+  byteLength: number;
+  mediaType: "application/pdf"; // First adapter supports PDF; reject other bytes.
+  pageCount: number;
+  revision: string;
+};
+// Server-only references. Browser receives authenticated endpoints, no key/URL.
+export type OriginalRef = {
+  originalId: string;
+  ownerId: AccountId;
+  serverSha256: string;
+  privateStorageKey: string;
+};
+export type CleanPage =
+  | {
+      page: number;
+      state: "pending" | "blocked" | "failed";
+      cleanRef: null;
+      reason: string;
+    }
+  | { page: number; state: "verified"; cleanRef: string; reason: null };
+export type CleanManifest = {
+  materialVersionId: string;
+  revision: string;
+  sanitizerVersion: string;
+  state: "pending" | "partial" | "ready" | "failed";
+  pages: readonly CleanPage[];
+};
+export type UploadReceipt = {
+  receiptId: string;
+  intakeId: string;
+  accountId: AccountId;
+  serverSha256: string;
+  byteLength: number;
+  originalId: string;
+  verifiedAt: string; // Bytes/hash/type verified; not yet a formal contribution.
+  materialVersionId: string | null; // Filled by confirmation transaction.
+  committedAt: string | null;
+};
+export type IntakeStatus = {
+  contractVersion: typeof CONTRACT_VERSION;
+  intakeId: string;
+  revision: string;
+  state: IntakeState;
+  attempt: number;
+  receipt: UploadReceipt | null; // No verified receipt before byte/type validation.
+  draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
+  failure: { code: string; retryable: boolean } | null;
+  retentionUntil: string;
+};
+export type ConfirmationReceipt = {
+  contractVersion: typeof CONTRACT_VERSION;
+  saved: true;
+  operationId: string;
+  requestHash: string; // Server-calculated canonical request hash.
+  intakeId: string;
+  intakeRevision: string;
+  materialVersionId: string;
+  uploadReceiptId: string;
+  taskIds: readonly string[];
+  contributor: { accountId: AccountId; displayName: string } | null;
+  savedAt: string;
+};
+export type Eligibility = {
+  materialVersionId: string;
+  receiptId: string | null;
+  eligible: boolean;
+  reason:
+    "verified_upload" | "upload_required" | "version_mismatch" | "reclaimed";
+  cleanState: CleanManifest["state"];
+  availablePages: readonly number[];
+  initialQuestions: "ready" | "pending" | "unavailable";
+};
+export type InitialQuestionSet = {
+  setId: string;
+  materialVersionId: string;
+  revision: string;
+  provenance: "existing_verified" | "generated_verified";
+  questions: readonly {
+    questionId: string;
+    prompt: string;
+    sources: readonly { page: number; excerptHash: string }[];
+  }[];
+};
+export type ErrorCode =
+  | "AUTH_REQUIRED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "INVALID_INPUT"
+  | "REVISION_CONFLICT"
+  | "IDEMPOTENCY_CONFLICT"
+  | "UPLOAD_REQUIRED"
+  | "UNSAFE_OUTPUT"
+  | "MODEL_DISABLED"
+  | "RECLAIMED"
+  | "UNAVAILABLE";
+export type ContractError = {
+  contractVersion: typeof CONTRACT_VERSION;
+  error: { code: ErrorCode; retryable: boolean; requestId: string };
+};
+
+// A -> B trusted per-request resolution; unavailable grants are not empty grants.
+export interface IdentityPort {
+  resolve(request: Request): Promise<TrustedPrincipal | null>;
+  authorize(principal: TrustedPrincipal, route: RouteSpec): Promise<void>;
+  taskScope(
+    principal: TrustedPrincipal,
+  ): Promise<{ ownerId: DataOwner; source: "legacy-admin" | "provided" }>;
+}
+export type TaskWritePlan = {
+  ownerId: AccountId;
+  operationId: string;
+  requestHash: string;
+  expectedStateRevision: string;
+  // Opaque parameterized D1 statement plan; caller cannot choose another owner.
+  statements: readonly {
+    sql: string;
+    bindings: readonly (string | number | null)[];
+  }[];
+  taskIds: readonly string[];
+  nextStateRevision: string;
+};
+export interface TaskConfirmationPort {
+  // No commit or external calls: B combines this plan with intake/version/receipt
+  // and contributor writes in ONE D1 atomic batch; A verifies owner/CAS readback.
+  prepare(
+    principal: TrustedPrincipal,
+    operationId: string,
+    requestHash: string,
+    tasks: readonly TaskDraft[],
+    courseId: string,
+    evidenceVersionId: string,
+  ): Promise<TaskWritePlan>;
+  verify(plan: TaskWritePlan): Promise<void>;
+}
+export type BodyTarget = {
+  kind:
+    "task_body" | "material_original" | "material_clean_page" | "practice_body";
+  resourceId: string;
+  ownerId: DataOwner;
+  revision: string;
+  page: number | null;
+};
+export interface BodyReaderPort {
+  describe(
+    kind: BodyTarget["kind"],
+    resourceId: string,
+    page: number | null,
+  ): Promise<BodyTarget | null>;
+  read(target: BodyTarget): Promise<Response>; // Not callable through self download bypass.
+}
+export interface AdminAuditPort {
+  // A manages metadata lookup, authorization, durable audit then body read.
+  read(
+    principal: TrustedPrincipal,
+    reader: BodyReaderPort,
+    input: {
+      kind: BodyTarget["kind"];
+      resourceId: string;
+      page: number | null;
+      purpose: "support" | "moderation" | "integrity_review";
+      requestId: string;
+    },
+  ): Promise<Response>;
+}
+export interface DraftProviderPort {
+  readonly provider: "deepseek";
+  readonly mode: "disabled" | "synthetic" | "approved_live";
+  classify(input: {
+    intakeId: string;
+    extractedPages: readonly { page: number; text: string }[];
+    courses: readonly CourseIdentity[];
+  }): Promise<unknown>;
+}
+export interface DraftValidationPort {
+  // Schema + source/candidate validation + deterministic safety checks. No raw
+  // model token is streamed into a browser or committed into formal records.
+  validate(
+    raw: unknown,
+    input: {
+      intakeId: string;
+      extractedPages: readonly { page: number; text: string }[];
+      courses: readonly CourseIdentity[];
+    },
+  ): Promise<AiDraft>;
+}
+export interface IntakePort {
+  upload(
+    principal: TrustedPrincipal,
+    input: { operationId: string; filename: string; bytes: Uint8Array },
+  ): Promise<IntakeStatus>;
+  status(principal: TrustedPrincipal, intakeId: string): Promise<IntakeStatus>;
+  draft(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus>;
+  confirm(
+    principal: TrustedPrincipal,
+    input: Confirmation,
+  ): Promise<ConfirmationReceipt>;
+  cancel(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus>;
+  resume(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus>;
+}
+export interface MaterialPort {
+  eligibility(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+  ): Promise<Eligibility>;
+  original(principal: TrustedPrincipal, originalId: string): Promise<Response>;
+  cleanPage(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+    page: number,
+  ): Promise<Response>;
+  initialQuestions(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+  ): Promise<InitialQuestionSet | null>;
+  bodyReader: BodyReaderPort;
+}
