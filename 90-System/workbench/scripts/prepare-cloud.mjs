@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {getData} from '../build/local-workbench.mjs';
+import {assertLocalStudyWebsiteImportAllowed} from './local-study-website-policy.mjs';
+if(process.argv[1]===fileURLToPath(import.meta.url))assertLocalStudyWebsiteImportAllowed();
+const {getData}=await import('../build/local-workbench.mjs');
 const app=process.cwd(),root=path.resolve(process.env.STUDY_ROOT||path.join(app,'../..')),state=path.join(app,'.sites-runtime/cloud');
 const types={'.md':'text/plain;charset=utf-8','.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation'};
 // Reads the study directory into the cloud payload; nothing is written here.
@@ -22,6 +24,7 @@ export function patchConfig(){
  fs.writeFileSync('dist/server/wrangler.json',JSON.stringify(config,null,2));
 }
 export function prepare(){
+ assertLocalStudyWebsiteImportAllowed();
  fs.mkdirSync(state,{recursive:true});
  const {data,files,fileAssets,contents,bytes,weekRanges}=collect();
  for(const [url,content] of Object.entries(contents)){const target=path.join(app,'dist/client',url);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);}

@@ -1,14 +1,16 @@
 // 发布到 unncstudy.online。
 //   node scripts/publish-cloud.mjs                 只列出与上次发布的差异，不上传
-//   node scripts/publish-cloud.mjs --yes           重新导入学习目录（资料 + 任务／回忆题快照）并发布代码
+//   node scripts/publish-cloud.mjs --yes           已停用：不再导入本地学习目录
 //   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {collect,prepare,patchConfig} from './prepare-cloud.mjs';
+import {assertLocalStudyWebsiteImportAllowed} from './local-study-website-policy.mjs';
 import {lease} from '../../cloud-backup/lease.mjs';
 const args=process.argv.slice(2),yes=args.includes('--yes'),codeOnly=args.includes('--code-only');
+if(yes&&!codeOnly)assertLocalStudyWebsiteImportAllowed();
+const {collect,prepare,patchConfig}=await import('./prepare-cloud.mjs');
 const state='.sites-runtime/cloud',snapshotFile=path.join(state,'snapshot.json'),privateDir='dist/client/__private';
 const previous=fs.existsSync(snapshotFile)?JSON.parse(fs.readFileSync(snapshotFile,'utf8')):null;
 const wrangler=(...a)=>run(process.execPath,['node_modules/wrangler/bin/wrangler.js',...a]);
@@ -43,7 +45,7 @@ if(codeOnly){
  console.log('代码已发布；资料与快照未改变。');
 }else{
  const d=diff();console.log(report(d));
- if(!yes){console.log('\n以上为预览，未上传。确认后加 --yes 发布。');process.exit(0);}
+ if(!yes){console.log('\n以上为预览，未上传。本地资料导入网站已停用。');process.exit(0);}
  const kept=backupPrivate(false);build();restorePrivate(kept);prepare();
  await assertPublishLease();
  wrangler('deploy','--config','dist/server/wrangler.json');
