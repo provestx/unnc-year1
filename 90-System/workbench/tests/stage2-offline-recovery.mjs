@@ -266,7 +266,7 @@ test("budget defaults deny; scoped limits, policy revision and malformed persist
   });
 });
 
-test("provider binds generated attempt to real guard/ledger before fake fetch; no policy or tampered not-sent result sends nothing", async (t) => {
+test("provider binds generated attempt to persistent guard/ledger before synthetic response; no policy or tampered not-sent result sends nothing", async (t) => {
   const f = await runtimeFixture(t, { runtime: "SQLite" });
   const p = policy({ maxCalls: 1, maxTotalCostMicros: 40 });
   const store = new D1BudgetStateStore(f.DB);
@@ -295,14 +295,14 @@ test("provider binds generated attempt to real guard/ledger before fake fetch; n
     warnings: [],
   };
   const live = {
-    apiKey: "synthetic-only-no-real-key",
     approvalGuard: guard.approveRequest,
     ledger,
     maxOutputTokens: 100,
-    fetch: async () => {
+    respond: async () => {
       sent++;
       const stored = await read(store, p);
       assert.equal(stored.reservations[0].attemptId, begun.attemptId);
+      assert.ok(stored.reservations[0].dispatchedAt);
       return Response.json({
         model: "deepseek-flash",
         choices: [
@@ -322,23 +322,28 @@ test("provider binds generated attempt to real guard/ledger before fake fetch; n
     extractedPages: [{ page: 1, text: "Synthetic source text." }],
   };
   assert.deepEqual(
-    await createDeepSeekDraftProvider({ mode: "approved_live", live }).classify(
-      input,
-    ),
+    await createDeepSeekDraftProvider({
+      mode: "synthetic",
+      syntheticHttp: live,
+    }).classify(input),
     draft,
   );
   assert.equal(sent, 1);
   assert.equal((await read(store, p)).reservations[0].state, "consumed");
   await assert.rejects(
-    createDeepSeekDraftProvider({ mode: "approved_live", live }).classify(
-      input,
-    ),
+    createDeepSeekDraftProvider({
+      mode: "synthetic",
+      syntheticHttp: live,
+    }).classify(input),
     { code: "MODEL_DISABLED" },
   );
   await assert.rejects(
     createDeepSeekDraftProvider({
-      mode: "approved_live",
-      live: { ...live, approvalGuard: new FiniteBudgetGuard().approveRequest },
+      mode: "synthetic",
+      syntheticHttp: {
+        ...live,
+        approvalGuard: new FiniteBudgetGuard().approveRequest,
+      },
     }).classify(input),
     { code: "MODEL_DISABLED" },
   );
@@ -812,4 +817,177 @@ test("D1: unresolved prior-day usage still holds today's allowance and the accep
   clock = new Date("2026-10-13T16:01:00Z");
   assert.equal(await guard.approveRequest(request()), null);
   assert.equal((await read(store, p)).reservations[0].state, "unknown");
+});
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(
+    runtime +
+      ": budget dispatch delayed past Beijing midnight cannot hide six yuan from send/settlement day",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = cleanPlatformPolicy({ perCallCostMicros: 6_000_000 });
+      const store = new D1BudgetStateStore(f.DB);
+      let clock = new Date("2026-10-13T15:59:59Z");
+      const guard = new FiniteBudgetGuard({
+        policy: p,
+        store,
+        now: () => clock,
+      });
+      const r = request();
+      assert.ok(await guard.approveRequest(r));
+      const ledger = guard.wrapLedger({
+        async begin() {
+          clock = new Date("2026-10-13T16:00:01Z");
+        },
+        async finish() {},
+      });
+      await ledger.begin(start(r, p));
+      await ledger.beforeSend(start(r, p));
+      await ledger.finish(result(r, p, "reported"));
+      const row = (await read(store, p)).reservations[0];
+      assert.equal(row.reservedAt, "2026-10-13T15:59:59.000Z");
+      assert.equal(row.dispatchedAt, "2026-10-13T16:00:01.000Z");
+      assert.equal(row.settledAt, "2026-10-13T16:00:01.000Z");
+      assert.equal(row.state, "consumed");
+      assert.equal(await guard.approveRequest(request()), null);
+      await assert.rejects(ledger.beforeSend(start(r, p)), {
+        code: "MODEL_DISABLED",
+      });
+      clock = new Date("2026-10-14T16:00:01Z");
+      assert.ok(await guard.approveRequest(request()));
+      assert.equal((await read(store, p)).reservations.length, 2);
+    },
+  );
+  test(
+    runtime +
+      ": budget settlement delayed past midnight preserves both touched dates and an uncertain dispatch cannot refund",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = cleanPlatformPolicy({ perCallCostMicros: 6_000_000 });
+      const store = new D1BudgetStateStore(f.DB);
+      let clock = new Date("2026-10-13T15:59:59Z");
+      const guard = new FiniteBudgetGuard({
+        policy: p,
+        store,
+        now: () => clock,
+      });
+      const r = request();
+      assert.ok(await guard.approveRequest(r));
+      const ledger = guard.wrapLedger({
+        async begin() {},
+        async finish() {
+          clock = new Date("2026-10-13T16:00:01Z");
+        },
+      });
+      await ledger.begin(start(r, p));
+      await ledger.beforeSend(start(r, p));
+      await assert.rejects(ledger.finish(result(r, p, "not_sent")), {
+        code: "UNAVAILABLE",
+      });
+      assert.equal((await read(store, p)).reservations[0].state, "reserved");
+      assert.equal(await guard.approveRequest(request()), null);
+      await ledger.finish(result(r, p, "reported"));
+      assert.equal(await guard.approveRequest(request()), null);
+      assert.equal(
+        (await read(store, p)).reservations[0].settledAt,
+        "2026-10-13T16:00:01.000Z",
+      );
+    },
+  );
+  test(
+    runtime +
+      ": budget pre-send expiry and lost dispatch acknowledgement prevent a second send",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = policy({ expiresAt: "2026-10-13T16:00:00Z" });
+      const store = new D1BudgetStateStore(f.DB);
+      let clock = new Date("2026-10-13T15:59:59Z");
+      const guard = new FiniteBudgetGuard({
+        policy: p,
+        store,
+        now: () => clock,
+      });
+      const r = request();
+      assert.ok(await guard.approveRequest(r));
+      const ledger = guard.wrapLedger({
+        async begin() {
+          clock = new Date("2026-10-13T16:00:01Z");
+        },
+        async finish() {},
+      });
+      await ledger.begin(start(r, p));
+      await assert.rejects(ledger.beforeSend(start(r, p)), {
+        code: "MODEL_DISABLED",
+      });
+      assert.equal((await read(store, p)).reservations[0].dispatchedAt, null);
+      const p2 = policy();
+      let lost = false;
+      const wrappedStore = {
+        read: store.read.bind(store),
+        async compareAndSwap(...args) {
+          const wrote = await store.compareAndSwap(...args);
+          if (
+            wrote &&
+            JSON.parse(args[2]).reservations[0].dispatchedAt &&
+            !lost
+          ) {
+            lost = true;
+            throw Error("Synthetic lost dispatch acknowledgment");
+          }
+          return wrote;
+        },
+      };
+      const second = new FiniteBudgetGuard({ policy: p2, store: wrappedStore });
+      const next = request();
+      assert.ok(await second.approveRequest(next));
+      const nextLedger = second.wrapLedger(nullLedger());
+      await nextLedger.begin(start(next, p2));
+      await assert.rejects(nextLedger.beforeSend(start(next, p2)));
+      await assert.rejects(nextLedger.beforeSend(start(next, p2)), {
+        code: "MODEL_DISABLED",
+      });
+      await assert.rejects(nextLedger.finish(result(next, p2, "not_sent")), {
+        code: "UNAVAILABLE",
+      });
+      assert.equal((await read(store, p2)).reservations[0].state, "reserved");
+    },
+  );
+}
+
+test("synthetic XTS or caller-supplied CNY approval cannot enable the real adapter or global fetch", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "SQLite" });
+  const store = new D1BudgetStateStore(f.DB);
+  const input = {
+    intakeId,
+    courses: [],
+    extractedPages: [{ page: 1, text: "Synthetic" }],
+  };
+  const actualFetch = globalThis.fetch;
+  let sent = 0;
+  let approvals = 0;
+  globalThis.fetch = async () => {
+    sent++;
+    throw Error("NO_NETWORK_ALLOWED");
+  };
+  t.after(() => {
+    globalThis.fetch = actualFetch;
+  });
+  for (const p of [policy(), cleanPlatformPolicy()]) {
+    const guard = new FiniteBudgetGuard({ policy: p, store });
+    const provider = createDeepSeekDraftProvider({
+      mode: "approved_live",
+      live: {
+        apiKey: "synthetic-no-real-key",
+        approvalGuard: async (r) => {
+          approvals++;
+          return guard.approveRequest(r);
+        },
+        ledger: guard.wrapLedger(nullLedger()),
+      },
+    });
+    await assert.rejects(provider.classify(input), { code: "MODEL_DISABLED" });
+    assert.equal(await store.read(p.approvalId), null);
+  }
+  assert.equal(approvals, 0);
+  assert.equal(sent, 0);
 });

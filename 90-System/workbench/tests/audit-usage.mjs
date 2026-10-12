@@ -25,9 +25,25 @@ await build({
   platform: "node",
   format: "esm",
 });
-const { gradeItem, unchanged } = await import(
+const { gradeItem, unchanged, bindSyntheticModelCompletion } = await import(
   pathToFileURL(path.join(temp, "grader.mjs"))
 );
+const syntheticEndpoint = "https://synthetic-model.invalid/chat/completions";
+function syntheticEnv(overrides = {}) {
+  const env = { GRADER_API_KEY: "synthetic-key", ...overrides };
+  bindSyntheticModelCompletion(env, (body, signal) =>
+    globalThis.fetch(syntheticEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer synthetic-only",
+      },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  );
+  return env;
+}
 const actualFetch = globalThis.fetch;
 after(() => {
   globalThis.fetch = actualFetch;
@@ -161,7 +177,47 @@ test("guided feedback counts each attempt once and old graded items are not coun
     140,
   );
 });
-test("grading persists safe usage with its result and makes exactly the existing single request", async () => {
+test("configured keys and cloned environments cannot enable model execution", async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw new Error("unexpected model request");
+  };
+  const bound = syntheticEnv();
+  try {
+    for (const env of [
+      {
+        GRADER_API_KEY: "synthetic-key",
+        GRADER_BASE_URL: "https://untrusted-model.invalid",
+        GRADER_MODEL: "deepseek-flash",
+      },
+      { ...bound },
+    ]) {
+      await assert.rejects(
+        gradeItem(
+          env,
+          {
+            id: "CALC-W03-RQ01",
+            course: "CALC",
+            week: "Week03",
+            question: "synthetic question",
+            answer: "synthetic answer",
+            state: "answered",
+          },
+          undefined,
+          "synthetic course",
+          "synthetic revision",
+          "2026-10-10",
+        ),
+        /MODEL_DISABLED/,
+      );
+    }
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = actualFetch;
+  }
+});
+test("explicit synthetic execution retains safe usage and sends one fixed Flash request", async () => {
   let calls = 0;
   const result = {
     verdict: "正确",
@@ -178,8 +234,16 @@ test("grading persists safe usage with its result and makes exactly the existing
   };
   globalThis.fetch = async (url, options) => {
     calls++;
-    assert.equal(url, "https://api.deepseek.com/chat/completions");
-    assert.equal(JSON.parse(options.body).model, "deepseek-flash");
+    assert.equal(url, syntheticEndpoint);
+    assert.equal(options.headers.Authorization, "Bearer synthetic-only");
+    assert.ok(options.signal instanceof AbortSignal);
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, "deepseek-flash");
+    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.response_format, { type: "json_object" });
+    assert.equal(body.max_tokens, 8192);
+    assert.equal(body.stream, false);
+    assert.ok(!Object.hasOwn(body, "reasoning_effort"));
     return Response.json({
       ...measured,
       choices: [
@@ -196,7 +260,11 @@ test("grading persists safe usage with its result and makes exactly the existing
     state: "answered",
   };
   const review = await gradeItem(
-    { GRADER_API_KEY: "synthetic-key", GRADER_MODEL: "deepseek-flash" },
+    syntheticEnv({
+      GRADER_BASE_URL: "https://untrusted-model.invalid",
+      GRADER_MODEL: "untrusted-model",
+      GRADER_REASONING: "high",
+    }),
     item,
     undefined,
     "synthetic course",
@@ -230,10 +298,9 @@ test("compatible responses without usage still grade successfully with unknown o
       ],
     });
   const review = await gradeItem(
-    {
-      GRADER_API_KEY: "synthetic-key",
+    syntheticEnv({
       GRADER_BASE_URL: "https://model.invalid",
-    },
+    }),
     {
       id: "CALC-W03-RQ01",
       course: "CALC",
@@ -248,7 +315,7 @@ test("compatible responses without usage still grade successfully with unknown o
     "2026-10-10",
   );
   assert.equal(review.verdict, "错误");
-  assert.equal(review.usage.provider, "custom");
+  assert.equal(review.usage.provider, "deepseek");
   assert.equal(review.usage.model, null);
   assert.equal(review.usage.totalTokens, null);
   globalThis.fetch = actualFetch;
@@ -273,7 +340,7 @@ test("a partially correct answer with a core error always counts as a substantiv
       });
     try {
       return await gradeItem(
-        { GRADER_API_KEY: "synthetic-key" },
+        syntheticEnv(),
         {
           id: "CALC-W03-RQ01",
           course: "CALC",

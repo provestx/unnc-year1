@@ -10,14 +10,16 @@ import {
   validSubquestions,
 } from "../lib/recall.mjs";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
+import { assertModelCompletionEnabled, modelCompletion } from "./model-egress";
+export { bindSyntheticModelCompletion } from "./model-egress";
 export type GraderEnv = {
   GRADER_API_KEY?: string;
   GRADER_BASE_URL?: string;
   GRADER_MODEL?: string;
   GRADER_REASONING?: string;
 };
-export const graderModel = (env: GraderEnv) =>
-  env.GRADER_MODEL || "deepseek-v4-pro";
+export const graderModel: (env: GraderEnv) => "deepseek-flash" = () =>
+  "deepseek-flash";
 // 规则摘自 UNNC-Year1/AGENTS.md“Active recall 与答案检查”第 4、7、12 条；掌握度与复习日期由下方代码按第 6 条计算，不交给模型。
 const SYSTEM = `你是 UNNC 学习系统的主动回忆题批改助手。批改一道题，只输出一个 json 对象。
 
@@ -109,6 +111,7 @@ export async function gradeItem(
   drill = false,
   step = false,
 ): Promise<ReviewItem> {
+  assertModelCompletionEnabled(env);
   const dontKnow = item.answer.trim() === "不会" || !item.answer.trim();
   // 同一课程的固定资料置前，变化的题目与回答置后，扩大可复用的请求前缀。
   const scope = step
@@ -117,26 +120,20 @@ export async function gradeItem(
       ? "本轮是精细追问：只评定标为【已回答】的小问；【跳过/未答】的小问不构成已回答部分的错误或实质性错误，未完成部分由程序另行保留。全部已回答小问正确时 verdict 写正确，但不宣称完整原题重新检测通过。没有作答的要点仍可出现在 next_questions 中，已答对部分不得重复。\n\n"
       : "";
   const user = `${scope}课程：${item.course}（${courseName}）\n\n课程整理笔记（revision.md，判定依据）：\n<<<\n${revision.slice(0, 60000)}\n>>>\n\n以下是本次作答信息：\n题号：${item.id}\n本次题干：${item.question}\n上次题目掌握度：${prev?.mastery || "未知"}（连续正确 ${prev?.streak || 0} 次）\n\n学生原始回答（原样）：\n<<<\n${item.answer}\n>>>\n\n请按规则输出 json。`;
-  const r = await fetch(
-    (env.GRADER_BASE_URL || "https://api.deepseek.com").replace(/\/$/, "") +
-      "/chat/completions",
+  const r = await modelCompletion(
+    env,
     {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + env.GRADER_API_KEY,
-      },
-      body: JSON.stringify({
-        model: graderModel(env),
-        messages: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: user },
-        ],
-        response_format: { type: "json_object" },
-        reasoning_effort: env.GRADER_REASONING || "high",
-      }),
-      signal: AbortSignal.timeout(150000),
+      model: graderModel(env),
+      messages: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_object" },
+      thinking: { type: "disabled" },
+      max_tokens: 8192,
+      stream: false,
     },
+    AbortSignal.timeout(150000),
   );
   if (!r.ok)
     throw new Error(
@@ -195,7 +192,7 @@ export async function gradeItem(
     nextQuestions,
     nextQuestionsSource: nextStem,
     masteryBefore: prev?.mastery || "",
-    usage: reportedModelUsage(body, env.GRADER_BASE_URL),
+    usage: reportedModelUsage(body),
     ...schedule(prev, verdict, coreError, today),
   };
 }

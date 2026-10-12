@@ -19,7 +19,13 @@ const require = createRequire(path.join(app, "package.json")),
     "esbuild",
   );
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/handler.ts"; export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-grader-entry.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -39,9 +45,13 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest, loginDestination } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const {
+  cloudRequest,
+  sessionToken,
+  digest,
+  loginDestination,
+  bindSyntheticModelCompletion,
+} = await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
 let queries = [],
@@ -182,7 +192,7 @@ const cookies = Object.fromEntries(
 );
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (u, options) => {
-  assert.equal(new URL(u).host, "model.invalid");
+  assert.equal(new URL(u).host, "synthetic-model.invalid");
   modelInputs.push(options.body);
   return Response.json({
     choices: [
@@ -200,6 +210,17 @@ globalThis.fetch = async (u, options) => {
     ],
   });
 };
+bindSyntheticModelCompletion(env, async (body, signal) =>
+  globalThis.fetch("https://synthetic-model.invalid/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer synthetic-test-only",
+    },
+    body: JSON.stringify(body),
+    signal,
+  }),
+);
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const item = (course = "CALC", state = "answered", answer = answerMarker) => ({
   id: qid,

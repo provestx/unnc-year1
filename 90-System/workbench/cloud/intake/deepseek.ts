@@ -6,6 +6,7 @@ import {
 import { reportedModelUsage } from "../../lib/model-usage.mjs";
 import type { ModelUsage } from "../../lib/workbench-types";
 import { IntakeError } from "../../lib/intake/errors";
+import { requireVerifiedCnyUpperCost } from "../model-pricing";
 import {
   INTAKE_AI_LIMITS,
   draftValidator,
@@ -45,10 +46,14 @@ export type DraftAttemptResult = DraftAttemptStart & {
 export interface DraftAttemptLedger {
   // A failure must prevent sending. Store no prompt, source, credential or body.
   begin(attempt: DraftAttemptStart): Promise<void>;
+  // Budget wrapper rechecks/claims dispatch after begin, which may be delayed.
+  beforeSend?(attempt: DraftAttemptStart): Promise<void>;
   finish(attempt: DraftAttemptResult): Promise<void>;
 }
 export type LiveApproval = {
   approved: true;
+  // Monetary approval alone never permits network. XTS is synthetic only.
+  currency: "CNY" | "XTS";
   approvalId: string;
   // The guard must reserve this finite budget outside the adapter first.
   reservedCostMicros: number;
@@ -67,6 +72,17 @@ export type DeepSeekOptions = {
   mode?: DraftProviderPort["mode"];
   // Explicitly injected by tests; no fixtures or mock imported by production.
   synthetic?: (input: DraftInput) => Promise<unknown>;
+  syntheticHttp?: {
+    // Explicit offline response implementation; no URL, key or default fetch.
+    respond: (body: string, signal: AbortSignal) => Promise<Response>;
+    approvalGuard: (request: ApprovalRequest) => Promise<LiveApproval | null>;
+    ledger: DraftAttemptLedger;
+    timeoutMs?: number;
+    maxOutputTokens?: number;
+    budgetStage?: "acceptance" | "standard";
+  };
+  // Compatibility input only; approved_live is closed until reviewed current
+  // CNY pricing, exact token bounds and a shared live budget binding exist.
   live?: {
     apiKey: string;
     approvalGuard: (request: ApprovalRequest) => Promise<LiveApproval | null>;
@@ -185,21 +201,31 @@ export function createDeepSeekDraftProvider(
       if (input.signal?.aborted)
         throw new IntakeError("UNAVAILABLE", 503, true);
       if (mode === "disabled") throw new IntakeError("MODEL_DISABLED", 503);
+      if (mode === "approved_live") {
+        requireVerifiedCnyUpperCost({
+          model: DEEPSEEK_MODEL,
+          inputBytes: 1,
+          maxOutputTokens:
+            options.live?.maxOutputTokens ??
+            DEEPSEEK_REQUEST_LIMITS.outputTokens,
+        });
+        throw new IntakeError("MODEL_DISABLED", 503);
+      }
       validateDraftInput(input);
-      if (mode === "synthetic") {
-        if (!options.synthetic) throw new IntakeError("MODEL_DISABLED", 503);
+      if (mode === "synthetic" && options.synthetic && !options.syntheticHttp) {
         try {
           return await options.synthetic(input);
         } catch {
           throw new IntakeError("UNAVAILABLE", 503, true);
         }
       }
-      const live = options.live;
+      const live = options.syntheticHttp;
       if (
-        mode !== "approved_live" ||
+        mode !== "synthetic" ||
         !live ||
-        !live.apiKey ||
-        /[\r\n]/.test(live.apiKey) ||
+        options.synthetic ||
+        options.live ||
+        typeof live.respond !== "function" ||
         !live.approvalGuard ||
         !live.ledger?.begin ||
         !live.ledger?.finish
@@ -267,6 +293,7 @@ export function createDeepSeekDraftProvider(
       }
       if (
         !approval?.approved ||
+        !["CNY", "XTS"].includes(approval.currency) ||
         !/^[a-z0-9_.:-]{1,120}$/i.test(approval.approvalId) ||
         !Number.isSafeInteger(approval.reservedCostMicros) ||
         approval.reservedCostMicros < 1 ||
@@ -306,20 +333,11 @@ export function createDeepSeekDraftProvider(
           throw new IntakeError("UNAVAILABLE", 503, true);
         if (Date.parse(approval.expiresAt) <= Date.now())
           throw new IntakeError("MODEL_DISABLED", 503);
+        await live.ledger.beforeSend?.(start);
+        if (controller.signal.aborted)
+          throw new IntakeError("UNAVAILABLE", 503, true);
         sent = true;
-        const response = await (live.fetch ?? globalThis.fetch)(
-          DEEPSEEK_ENDPOINT,
-          {
-            method: "POST",
-            redirect: "error",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: "Bearer " + live.apiKey,
-            },
-            body,
-            signal: controller.signal,
-          },
-        );
+        const response = await live.respond(body, controller.signal);
         providerRequestId = requestId(response.headers.get("x-request-id"));
         if (!response.ok) {
           await response.body?.cancel().catch(() => undefined);

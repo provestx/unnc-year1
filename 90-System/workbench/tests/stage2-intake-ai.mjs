@@ -340,12 +340,22 @@ function fakeLive(fetch, overrides = {}) {
     finishes = [],
     approvals = [];
   const live = {
-    apiKey: "synthetic-only-key",
-    fetch,
+    respond: (body, signal) =>
+      fetch("https://synthetic-deepseek.invalid/chat/completions", {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer synthetic-only-key",
+        },
+        body,
+        signal,
+      }),
     approvalGuard: async (request) => {
       approvals.push(request);
       return {
         approved: true,
+        currency: "XTS",
         approvalId: "synthetic-approval",
         reservedCostMicros: 1000,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -363,8 +373,8 @@ function fakeLive(fetch, overrides = {}) {
   };
   return {
     provider: deepseek.createDeepSeekDraftProvider({
-      mode: "approved_live",
-      live,
+      mode: "synthetic",
+      syntheticHttp: live,
     }),
     begins,
     finishes,
@@ -447,7 +457,7 @@ test("native request is fixed Flash/disabled-thinking/json, bounded and accounte
   let f;
   f = fakeLive(async (url, request) => {
     assert.equal(f.begins.length, 1);
-    assert.equal(url, "https://api.deepseek.com/chat/completions");
+    assert.equal(url, "https://synthetic-deepseek.invalid/chat/completions");
     assert.equal(request.redirect, "error");
     const body = JSON.parse(request.body);
     assert.equal(body.model, "deepseek-flash");
@@ -600,12 +610,14 @@ test("budget/expiry and ledger failures fail closed; output cap cannot be raised
   for (const approval of [
     {
       approved: true,
+      currency: "XTS",
       approvalId: "bad",
       reservedCostMicros: 0,
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     },
     {
       approved: true,
+      currency: "XTS",
       approvalId: "bad",
       reservedCostMicros: 1,
       expiresAt: "2000-01-01T00:00:00Z",

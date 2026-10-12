@@ -14,7 +14,13 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/handler.ts"; export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-grader-entry.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -34,9 +40,8 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const { cloudRequest, sessionToken, digest, bindSyntheticModelCompletion } =
+  await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
 const db = {
@@ -175,6 +180,7 @@ let calls = 0,
   modelInputs = [];
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
+  assert.equal(url, "https://synthetic-model.invalid/chat/completions");
   calls++;
   modelInputs.push(String(options?.body || ""));
   return Response.json({
@@ -224,6 +230,17 @@ const baseEnv = {
     },
   },
 };
+bindSyntheticModelCompletion(baseEnv, async (body, signal) =>
+  globalThis.fetch("https://synthetic-model.invalid/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer synthetic-test-only",
+    },
+    body: JSON.stringify(body),
+    signal,
+  }),
+);
 const cookieFor = async (role, env = baseEnv) =>
   "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, role));
 async function call(
@@ -883,12 +900,27 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
   const d = await call("/api/local/data", { cookie: preview });
   assert.equal(d.body.questions[0].mastery, "模糊");
   assert.equal(d.body.questions[0].next, "2026-10-12");
+  // A configured key and copied env do not acquire synthetic execution trust.
+  calls = 0;
+  const denied = await call("/api/local/preview/grade", {
+    cookie: preview,
+    env: { ...baseEnv },
+    body: {
+      mode: "mastery",
+      items: [{ id: qid, answer: "unbound answer", state: "answered" }],
+    },
+  });
+  assert.equal(denied.status, 502);
+  assert.equal(denied.body.error, "MODEL_DISABLED");
+  assert.equal(calls, 0);
+  assert.deepEqual(counts(), before);
   // 未作答不调用模型；未知题目拒绝且不调用模型
   calls = 0;
   assert.equal(
     (
       await call("/api/local/preview/grade", {
         cookie: preview,
+        env: { ...baseEnv },
         body: {
           mode: "mastery",
           items: [{ id: qid, answer: "", state: "skipped" }],

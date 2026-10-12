@@ -21,7 +21,13 @@ const require = createRequire(path.join(app, "package.json"));
 const toolRequire = createRequire(require.resolve("wrangler/package.json"));
 const { build } = toolRequire("esbuild");
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/handler.ts"; export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-grader-entry.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -41,9 +47,8 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const { cloudRequest, sessionToken, digest, bindSyntheticModelCompletion } =
+  await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
 const db = {
@@ -146,7 +151,7 @@ async function request(route, body, options = {}) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     }),
-    env,
+    options.env ?? env,
   );
   return { status: r.status, body: await r.json() };
 }
@@ -170,9 +175,14 @@ let calls = 0,
   emptyPoints = false;
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
-  assert.equal(url, "https://model.invalid/chat/completions");
+  assert.equal(url, "https://synthetic-model.invalid/chat/completions");
   calls++;
   const input = JSON.parse(options.body);
+  assert.equal(input.model, "deepseek-flash");
+  assert.deepEqual(input.thinking, { type: "disabled" });
+  assert.equal(input.max_tokens, 8192);
+  assert.equal(input.stream, false);
+  assert.equal(input.reasoning_effort, undefined);
   modelInputs.push(input);
   if (modelGate) await modelGate;
   if (modelFailure) return new Response("synthetic failure", { status: 502 });
@@ -205,6 +215,17 @@ globalThis.fetch = async (url, options) => {
     ],
   });
 };
+bindSyntheticModelCompletion(env, async (body, signal) =>
+  globalThis.fetch("https://synthetic-model.invalid/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer synthetic-test-only",
+    },
+    body: JSON.stringify(body),
+    signal,
+  }),
+);
 after(() => {
   globalThis.fetch = originalFetch;
   sql.close();
@@ -408,7 +429,11 @@ test("wholly unanswered or skipped drill preserves state with zero grading calls
       finish: true,
     });
     assert.equal(s.status, 200);
-    const r = await request("/api/local/sessions/grade", { id: s.body.id });
+    const r = await request(
+      "/api/local/sessions/grade",
+      { id: s.body.id },
+      { env: { ...env } },
+    );
     assert.equal(r.status, 200);
     assert.equal(calls, 0);
     assert.equal(r.body.items.length, 1);
@@ -484,7 +509,8 @@ test("unstructured source generation is cached, concurrent requests reuse claim,
   assert.equal((await first).status, 200);
   modelGate = null;
   assert.equal(
-    (await request("/api/local/questions/split", { id })).status,
+    (await request("/api/local/questions/split", { id }, { env: { ...env } }))
+      .status,
     200,
   );
   assert.equal(calls, 1);
@@ -761,7 +787,11 @@ test("guided completion aggregates checks without regrading, promotion, extra st
       })
     ).body;
   }
-  const r = await request("/api/local/sessions/grade", { id: s.id });
+  const r = await request(
+    "/api/local/sessions/grade",
+    { id: s.id },
+    { env: { ...env } },
+  );
   assert.equal(r.status, 200);
   assert.equal(calls, 2);
   assert.equal(r.body.items.length, 1);
@@ -834,4 +864,105 @@ test("preview step feedback uses canonical prompt, writes nothing, cannot use ad
     (await request("/api/local/preview/drill-answer", payload)).status,
     404,
   );
+});
+
+test("configured legacy grading rejects an unbound env before any model call", async () => {
+  reset();
+  calls = 0;
+  const sess = await request("/api/local/sessions", {
+    mode: "drill",
+    items: items(["answered", "answered"]),
+    finish: true,
+  });
+  assert.equal(sess.status, 200);
+  const denied = await request(
+    "/api/local/sessions/grade",
+    { id: sess.body.id },
+    { env: { ...env } },
+  );
+  assert.equal(denied.status, 502);
+  assert.equal(denied.body.error, "MODEL_DISABLED");
+  assert.equal(calls, 0);
+  assert.equal(
+    sql
+      .prepare("SELECT status FROM cloud_reviews WHERE session_id=?")
+      .get(sess.body.id).status,
+    "failed",
+  );
+});
+
+test("unbound admin and preview step checks make zero model calls and preserve drafts", async () => {
+  reset();
+  calls = 0;
+  const sess = (await request("/api/local/sessions", guided())).body;
+  const before = sql
+    .prepare("SELECT payload,updated_at FROM cloud_sessions WHERE id=?")
+    .get(sess.id);
+  const denied = await request(
+    "/api/local/sessions/drill-answer",
+    { id: sess.id, updatedAt: sess.updatedAt, answer: "unbound answer" },
+    { env: { ...env } },
+  );
+  assert.equal(denied.status, 502);
+  assert.equal(denied.body.error, "MODEL_DISABLED");
+  assert.equal(calls, 0);
+  assert.deepEqual(
+    sql
+      .prepare("SELECT payload,updated_at FROM cloud_sessions WHERE id=?")
+      .get(sess.id),
+    before,
+  );
+  const payload = guided();
+  payload.items[0].answer = "unbound preview answer";
+  payload.items[0].state = "answered";
+  const preview =
+    "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview"));
+  const deniedPreview = await request(
+    "/api/local/preview/drill-answer",
+    payload,
+    { env: { ...env }, headers: { Cookie: preview } },
+  );
+  assert.equal(deniedPreview.status, 400);
+  assert.equal(deniedPreview.body.error, "MODEL_DISABLED");
+  assert.equal(calls, 0);
+  assert.equal(sql.prepare("SELECT count(*) n FROM cloud_sessions").get().n, 1);
+  assert.equal(sql.prepare("SELECT count(*) n FROM cloud_reviews").get().n, 0);
+});
+
+test("unbound split generation is denied before its claim while cached questions remain usable", async () => {
+  reset();
+  calls = 0;
+  const changed = structuredClone(data);
+  changed.questions[0].drillQuestions = [];
+  changed.questions[0].revisedQuestion = "解释遗漏的 B 和 C。";
+  sql
+    .prepare("UPDATE workbench_snapshot SET payload=?")
+    .run(JSON.stringify(changed));
+  const unbound = { ...env };
+  const denied = await request(
+    "/api/local/questions/split",
+    { id },
+    { env: unbound },
+  );
+  assert.equal(denied.status, 400);
+  assert.equal(denied.body.error, "MODEL_DISABLED");
+  assert.equal(calls, 0);
+  assert.equal(
+    sql.prepare("SELECT count(*) n FROM recall_followups").get().n,
+    0,
+  );
+  modelQuestions = ["解释 B？", "解释 C？"];
+  assert.equal(
+    (await request("/api/local/questions/split", { id })).status,
+    200,
+  );
+  assert.equal(calls, 1);
+  const cached = await request(
+    "/api/local/questions/split",
+    { id },
+    { env: unbound },
+  );
+  assert.equal(cached.status, 200);
+  assert.deepEqual(cached.body.nextQuestions, modelQuestions);
+  assert.equal(calls, 1);
 });

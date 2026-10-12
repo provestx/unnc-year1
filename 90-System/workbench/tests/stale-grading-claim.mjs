@@ -16,7 +16,13 @@ const app = path.resolve(import.meta.dirname, ".."),
     "esbuild",
   );
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/handler.ts"; export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-grader-entry.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -36,9 +42,8 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const { cloudRequest, sessionToken, bindSyntheticModelCompletion } =
+  await import(pathToFileURL(path.join(temp, "handler.mjs")));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 const origin = "https://grading.invalid",
@@ -206,6 +211,17 @@ function fixture(t) {
         },
       },
     };
+  bindSyntheticModelCompletion(env, async (body, signal) =>
+    globalThis.fetch("https://synthetic-model.invalid/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer synthetic-test-only",
+      },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  );
   sql
     .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES('personal',?)")
     .run(snapshotPayload);
