@@ -312,12 +312,18 @@ try {
     },
   );
   await check(
-    "超时保留脏答案，重试再次确认，取消后仍可保存或再试",
+    "同候选同回答延续已批准的超时读取，换候选不能复用，改答案才重新确认",
     async ({ ctx, page }) => {
-      const rounds = await seed({ ctx, page }, "dirty-retry");
+      const rounds = await seed({ ctx, page }, "dirty-retry", true);
       const value = "Synthetic retained unsaved answer after timeout";
       await dirty(page, value);
       const dialogs = dialogsFor(page, true);
+      const reads = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname === "/api/local/history/session")
+          reads.push(url.searchParams.get("id"));
+      });
       await pause(page);
       const held = await hangHeaders(page, rounds.old.id);
       try {
@@ -327,15 +333,60 @@ try {
           "Synthetic dirty history GET did not begin",
         );
         assert.equal(dialogs.events.length, 1);
+        assert.deepEqual(reads, [rounds.old.id]);
         await page.clock.runFor(15_001);
         await recovered(page, value);
         assert.equal(await protectedDocument(page), true);
         dialogs.decide(false);
+        await Promise.all([
+          page.waitForRequest((request) => {
+            const url = new URL(request.url());
+            return (
+              url.pathname === "/api/local/history/session" &&
+              url.searchParams.get("id") === rounds.old.id
+            );
+          }),
+          retry(page).click(),
+        ]);
+        await loading(page).waitFor();
+        assert.equal(dialogs.events.length, 1);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id]);
+        assert.equal(await answer(page).inputValue(), value);
+        await page.clock.runFor(15_001);
+        await recovered(page, value);
+        assert.equal(dialogs.events.length, 1);
+        // Y is the saved baseline: even a clean intermediate input must revoke
+        // the original read approval before returning to the old dirty X.
+        await answer(page).fill(rounds.current.value);
+        assert.equal(await protectedDocument(page), false);
+        await answer(page).fill(value);
+        assert.equal(await protectedDocument(page), true);
         await retry(page).click();
         assert.equal(dialogs.events.length, 2);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id]);
         assert.equal(await answer(page).inputValue(), value);
         assert.equal(await retry(page).isEnabled(), true);
+        await (await card(page, ctx, rounds.next.id)).click();
+        assert.equal(dialogs.events.length, 2);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id]);
+        assert.equal(await answer(page).inputValue(), value);
+        assert.equal(await protectedDocument(page), true);
+        const changed =
+          "Synthetic changed answer cancels previous read approval";
+        await answer(page).fill(changed);
+        await retry(page).click();
+        assert.equal(dialogs.events.length, 3);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id]);
+        assert.equal(await answer(page).inputValue(), changed);
+        assert.equal(await retry(page).isEnabled(), true);
+        await retry(page).click();
+        assert.equal(dialogs.events.length, 3);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id]);
+        assert.equal(await answer(page).inputValue(), changed);
         await held.stop();
+        await answer(page).fill(
+          "Synthetic new revision explicitly approved for replacement",
+        );
         dialogs.decide(true);
         await retry(page).click();
         await page.waitForFunction(
@@ -344,7 +395,8 @@ try {
             expected,
           rounds.old.value,
         );
-        assert.equal(dialogs.events.length, 3);
+        assert.equal(dialogs.events.length, 4);
+        assert.deepEqual(reads, [rounds.old.id, rounds.old.id, rounds.old.id]);
       } finally {
         await held.stop();
       }
@@ -440,7 +492,7 @@ try {
     },
   );
   await check(
-    "读取期间脏答案导航取消继续保护，超时后答案和确认仍有效",
+    "读取期间已提示的脏答案导航不重复确认，超时保留回答，实际修改后再次保护",
     async ({ ctx, page }) => {
       const rounds = await seed({ ctx, page }, "cancel");
       const value = "Synthetic dirty navigation must retain this answer";
@@ -451,18 +503,34 @@ try {
       try {
         await (await card(page, ctx, rounds.old.id)).click();
         await bounded(held.started, "Synthetic protected read did not begin");
+        assert.equal(dialogs.events.length, 1);
         dialogs.decide(false);
         await nav(page, "课程与资料");
-        assert.equal(dialogs.events.length, 2);
-        assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+        assert.equal(dialogs.events.length, 1);
+        assert.equal(new URL(page.url()).pathname, "/courses");
         assert.equal(await answer(page).inputValue(), value);
         assert.equal(await protectedDocument(page), true);
+        await nav(page, "掌握检测");
+        await loading(page).waitFor();
+        assert.equal(await answer(page).inputValue(), value);
         await page.clock.runFor(15_001);
         await recovered(page, value);
         await nav(page, "任务中心");
-        assert.equal(dialogs.events.length, 3);
-        assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+        assert.equal(dialogs.events.length, 1);
+        assert.equal(new URL(page.url()).pathname, "/tasks");
         assert.equal(await answer(page).inputValue(), value);
+        await nav(page, "掌握检测");
+        const changed = "Synthetic genuinely changed dirty navigation answer";
+        await answer(page).fill(changed);
+        await nav(page, "课程与资料");
+        assert.equal(dialogs.events.length, 2);
+        assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
+        assert.equal(await answer(page).inputValue(), changed);
+        assert.equal(await protectedDocument(page), true);
+        await nav(page, "课程与资料");
+        assert.equal(dialogs.events.length, 2);
+        assert.equal(new URL(page.url()).pathname, "/courses");
+        assert.equal(await answer(page).inputValue(), changed);
       } finally {
         await held.stop();
       }

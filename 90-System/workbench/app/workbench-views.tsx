@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDraftSave } from "@/hooks/use-draft-save";
 import { convergeSessionReview, syncState } from "@/lib/workbench-state.mjs";
 import {
@@ -608,6 +608,14 @@ function AvailablePracticeView({
     controllers = useRef(new Map<AbortController, string>()),
     protectionContentsRef = useRef<Array<{ id: string; content: string }>>([]),
     activeRead = useRef<AbortController | null>(null),
+    inputRevisions = useRef(
+      new Map<string, { content: string; revision: number }>(),
+    ),
+    pendingReadApproval = useRef<{
+      candidateId: string;
+      content: string;
+      replacingIds: string[];
+    } | null>(null),
     resumeSequence = useRef(0),
     activeIds = useRef({ busy: "", grading: "", importing: "", loading: "" });
   const [archiveTarget, setArchiveTarget] = useState<Session | null>(null),
@@ -728,6 +736,11 @@ function AvailablePracticeView({
     activeRead.current = null;
   }
   function clearArchived(id: string) {
+    if (
+      pendingReadApproval.current?.candidateId === id ||
+      pendingReadApproval.current?.replacingIds.includes(id)
+    )
+      pendingReadApproval.current = null;
     blockedIds.current.add(id);
     lifecycle.current.invalidate(id);
     if (activeIds.current.loading === id) cancelRead();
@@ -960,10 +973,27 @@ function AvailablePracticeView({
       })),
     );
   }
+  // Track clean intermediate values too: X -> Y -> X is a new edit, while
+  // saving, polling and focus changes keep the same revision.
+  for (const { s, answer } of protectedSlots)
+    if (s?.id) {
+      const content = contentOf(s, answer);
+      const old = inputRevisions.current.get(s.id);
+      inputRevisions.current.set(s.id, {
+        content,
+        revision: old ? old.revision + Number(old.content !== content) : 1,
+      });
+    }
+  function promptContent(s: Session, answer?: string) {
+    return JSON.stringify({
+      revision: inputRevisions.current.get(s.id || "")?.revision || 1,
+      content: contentOf(s, answer),
+    });
+  }
   if (preview)
     for (const s of previewSessions) {
       if (s.id && s.items.some((item) => item.answer))
-        protectedContents.set(s.id, { id: s.id, content: contentOf(s) });
+        protectedContents.set(s.id, { id: s.id, content: promptContent(s) });
     }
   for (const { s, answer, w } of protectedSlots) {
     if (
@@ -973,11 +1003,14 @@ function AvailablePracticeView({
         writingSlot({ session: s, writer: w }) ||
         (preview && (answer || s.items.some((item) => item.answer))))
     )
-      protectedContents.set(s.id, { id: s.id, content: contentOf(s, answer) });
+      protectedContents.set(s.id, {
+        id: s.id,
+        content: promptContent(s, answer),
+      });
   }
   const protectionContent = JSON.stringify([...protectedContents.values()]);
   protectionContentsRef.current = [...protectedContents.values()];
-  useEffect(() => {
+  useLayoutEffect(() => {
     onProtectionChange?.(
       unsaved ||
         autoSaving ||
@@ -1190,6 +1223,7 @@ function AvailablePracticeView({
       return;
     setLegacySession(null);
     setLegacyAnswer("");
+    pendingReadApproval.current = null;
     setLegacySaved("");
     setReadFailure(null);
     setError("");
@@ -1218,21 +1252,39 @@ function AvailablePracticeView({
       setError("要切换的练习正在保存或处理，请完成后再切换。");
       return;
     }
+    const replacingIds = replacing.flatMap((slot) =>
+      slot.session?.id ? [slot.session.id] : [],
+    );
+    const replacementContent = JSON.stringify(
+      protectionContentsRef.current
+        .filter((slot) => replacingIds.includes(slot.id))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    const needsDiscard = replacing.some((slot) => slot.writer.dirty);
+    const approvedRetry =
+      pendingReadApproval.current?.candidateId === candidate.id &&
+      pendingReadApproval.current.content === replacementContent;
     if (
-      replacing.some((slot) => slot.writer.dirty) &&
+      needsDiscard &&
+      !approvedRetry &&
       !confirmPracticeLeave(
         "当前要关闭或替换的练习有未保存的回答。继续切换会丢弃这些改动，是否继续？",
         true,
-        replacing.flatMap((slot) =>
-          slot.session?.id ? [slot.session.id] : [],
-        ),
+        replacingIds,
       )
     )
       return;
+    // Continue only this already approved, unfinished read. A warning alone,
+    // another candidate, or any answer edit cannot authorize replacement.
+    pendingReadApproval.current = needsDiscard
+      ? { candidateId: candidate.id, content: replacementContent, replacingIds }
+      : null;
+    const approval = pendingReadApproval.current;
     cancelRead();
     setPreviewList(null);
     setReadFailure(null);
     if (sameSession) {
+      pendingReadApproval.current = null;
       activeIds.current.loading = "";
       setLoadingSessionId("");
       if (candidate.mode) {
@@ -1298,6 +1350,24 @@ function AvailablePracticeView({
       }
     }
     if (sequence !== resumeSequence.current) return;
+    const currentReplacement = JSON.stringify(
+      protectionContentsRef.current
+        .filter((slot) => replacingIds.includes(slot.id))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    if (
+      needsDiscard &&
+      (pendingReadApproval.current !== approval ||
+        currentReplacement !== replacementContent)
+    ) {
+      setReadFailure({
+        candidate,
+        message:
+          "读取期间回答或练习状态已改变，已保留当前内容。请重新选择练习。",
+      });
+      return;
+    }
+    pendingReadApproval.current = null;
     if (!s.mode) {
       setLegacySession(s);
       setLegacyAnswer(s.items[s.index]?.answer || "");
