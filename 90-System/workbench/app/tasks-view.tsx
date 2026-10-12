@@ -260,9 +260,9 @@ export function TasksView({
   useLayoutEffect(() => {
     onProtectionChange?.(
       protectedEditor,
-      protectedEditor ? [{ id: editorId.current, content: editorContent }] : [],
+      show ? [{ id: editorId.current, content: editorContent }] : [],
     );
-  }, [protectedEditor, editorContent, onProtectionChange]);
+  }, [show, protectedEditor, editorContent, onProtectionChange]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
   const tasks = data.tasks.filter(
     (t) =>

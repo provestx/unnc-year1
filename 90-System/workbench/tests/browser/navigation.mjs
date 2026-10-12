@@ -204,7 +204,7 @@ try {
     assert.ok(await page.locator(".task-calendar").isVisible());
   });
   await check(
-    "任务同内容关闭只提示一次并保留表单，实际修改才重新确认；刷新和浏览器返回仍受保护",
+    "任务同内容关闭只提示一次并保留表单，恢复干净值后再编辑仍重新确认；刷新和浏览器返回仍受保护",
     async () => {
       await page.goto(worker.url + "/courses?course=CALC&ctab=tasks");
       await page.getByRole("button", { name: "新增任务", exact: true }).click();
@@ -247,6 +247,31 @@ try {
       assert.ok(await page.locator(".task-editor").isVisible());
       assert.deepEqual(await editorState(), dirtyForm);
       assert.equal(page.url(), dirtyUrl);
+      await page.getByLabel("任务名称", { exact: true }).fill("");
+      assert.equal(
+        await page.evaluate(() => {
+          const event = new Event("beforeunload", { cancelable: true });
+          window.dispatchEvent(event);
+          return event.defaultPrevented;
+        }),
+        false,
+        "Returning to the initial form removes dirty protection",
+      );
+      await page
+        .getByLabel("任务名称", { exact: true })
+        .fill("Unsaved synthetic task");
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(
+        prompts,
+        2,
+        "A clean intermediate edit starts a new warning",
+      );
+      assert.ok(await page.locator(".task-editor").isVisible());
+      assert.deepEqual(await editorState(), dirtyForm);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
+      assert.equal(prompts, 2, "The new revision still warns only once");
+      assert.ok(await page.locator(".task-editor").isVisible());
+      assert.deepEqual(await editorState(), dirtyForm);
       await page.goBack().catch(() => {});
       await page.waitForTimeout(120);
       assert.equal(
