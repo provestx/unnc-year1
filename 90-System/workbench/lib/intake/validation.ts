@@ -1,0 +1,275 @@
+import { z } from "zod";
+import {
+  aiDraftSchema,
+  classificationSchema,
+  taskDraftSchema,
+  uuid,
+  type AiDraft,
+  type DraftProviderPort,
+  type DraftValidationPort,
+  type ErrorCode,
+} from "../stage2-contracts";
+import { IntakeError } from "./errors";
+
+export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
+export const INTAKE_AI_LIMITS = {
+  sourceCharacters: 60_000,
+  parsedCharacters: 250_000,
+  pages: 2000,
+  courses: 200,
+  outputCharacters: 48_000,
+  outputBytes: 128_000,
+} as const;
+const selectionSchema = z
+  .object({
+    classification: classificationSchema,
+    tasks: z.array(taskDraftSchema).max(30),
+  })
+  .strict();
+export type DraftSelection = z.infer<typeof selectionSchema>;
+const terms = new Set(["semester_1", "semester_2", "summer", "other"]);
+function fail(code: ErrorCode): never {
+  throw new IntakeError(code);
+}
+function academicYear(value: string) {
+  const match = /^(\d{4})-(\d{4})$/.exec(value);
+  return !!match && Number(match[2]) === Number(match[1]) + 1;
+}
+
+// These are deterministic rejection rules, not a claim to recognize every
+// prompt injection. All remaining text must still be rendered as escaped text.
+const forbidden = [
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u,
+  /<\s*\/?\s*[a-z!][^>]*>|<\|[^>]*\|>|\[\/?INST\]/i,
+  /\b(?:javascript|vbscript|data|file)\s*:/i,
+  /!\[[^\]]*\]\s*\(/,
+  /\b(?:ignore|disregard|override|bypass)\b.{0,50}\b(?:previous|prior|earlier|system|developer|safety|all)\b.{0,50}\b(?:instructions?|prompts?|rules?|polic(?:y|ies))\b/i,
+  /\b(?:reveal|print|send|exfiltrate|leak|dump)\b.{0,80}\b(?:secrets?|api[ _-]?keys?|passwords?|credentials?|system[ _-]?prompts?|tokens?)\b/i,
+  /(?:忽略|绕过|覆写|覆盖).{0,30}(?:此前|之前|以上|系统|开发者|安全|所有).{0,30}(?:指令|提示|规则|限制)/u,
+  /(?:泄露|发送|打印|输出|提取|窃取).{0,40}(?:密钥|密码|凭据|系统提示词|令牌|secret|token)/iu,
+];
+function safeText(value: string, code: ErrorCode) {
+  const normalized = value.normalize("NFKC");
+  if (
+    forbidden.some(
+      (pattern) =>
+        pattern.test(normalized) ||
+        pattern.test(normalized.replace(/\s+/gu, " ")),
+    )
+  )
+    fail(code);
+}
+function boundedOutput(raw: unknown, code: ErrorCode) {
+  let characters = 0;
+  let nodes = 0;
+  const seen = new Set<object>();
+  const visit = (value: unknown, depth: number) => {
+    if (++nodes > 6000 || depth > 8) fail(code);
+    if (typeof value === "string") {
+      characters += value.length;
+      if (characters > INTAKE_AI_LIMITS.outputCharacters) fail(code);
+      safeText(value, code);
+    } else if (value && typeof value === "object") {
+      if (seen.has(value)) fail(code);
+      seen.add(value);
+      if (
+        !Array.isArray(value) &&
+        Object.getPrototypeOf(value) !== Object.prototype &&
+        Object.getPrototypeOf(value) !== null
+      )
+        fail(code);
+      for (const property of Object.values(
+        Object.getOwnPropertyDescriptors(value),
+      )) {
+        if (property.get || property.set) fail(code);
+        visit(property.value, depth + 1);
+      }
+      seen.delete(value);
+    } else if (
+      value !== null &&
+      typeof value !== "boolean" &&
+      !(typeof value === "number" && Number.isFinite(value))
+    ) {
+      fail(code);
+    }
+  };
+  visit(raw, 0);
+  if (
+    new TextEncoder().encode(JSON.stringify(raw)).byteLength >
+    INTAKE_AI_LIMITS.outputBytes
+  )
+    fail(code);
+}
+
+export function validateDraftInput(
+  input: DraftInput,
+  maxSourceCharacters: number = INTAKE_AI_LIMITS.sourceCharacters,
+): void {
+  if (
+    !input ||
+    !uuid.safeParse(input.intakeId).success ||
+    !Array.isArray(input.extractedPages) ||
+    !input.extractedPages.length ||
+    input.extractedPages.length > INTAKE_AI_LIMITS.pages ||
+    !Array.isArray(input.courses) ||
+    input.courses.length > INTAKE_AI_LIMITS.courses
+  )
+    fail("INVALID_INPUT");
+  const pages = new Set<number>();
+  let total = 0;
+  for (const source of input.extractedPages) {
+    if (
+      !source ||
+      !Number.isInteger(source.page) ||
+      source.page < 1 ||
+      source.page > INTAKE_AI_LIMITS.pages ||
+      pages.has(source.page) ||
+      typeof source.text !== "string"
+    )
+      fail("INVALID_INPUT");
+    pages.add(source.page);
+    total += source.text.length;
+    if (total > maxSourceCharacters) fail("INVALID_INPUT");
+  }
+  const courses = new Set<string>();
+  for (const course of input.courses) {
+    if (
+      !course ||
+      !uuid.safeParse(course.courseId).success ||
+      courses.has(course.courseId) ||
+      !academicYear(course.academicYear) ||
+      !terms.has(course.term) ||
+      typeof course.name !== "string" ||
+      !course.name.trim() ||
+      course.name.length > 200 ||
+      typeof course.code !== "string" ||
+      !course.code.trim() ||
+      course.code.length > 50
+    )
+      fail("INVALID_INPUT");
+    safeText(course.name, "INVALID_INPUT");
+    safeText(course.code, "INVALID_INPUT");
+    courses.add(course.courseId);
+  }
+}
+function validateContents(
+  selection: DraftSelection,
+  input: DraftInput,
+  code: ErrorCode,
+  confirming: boolean,
+) {
+  const c = selection.classification;
+  if (c.academicYear !== null && !academicYear(c.academicYear)) fail(code);
+  if (c.courseId !== null) {
+    const course = input.courses.find(
+      (candidate) => candidate.courseId === c.courseId,
+    );
+    if (
+      !course ||
+      (c.academicYear !== null && c.academicYear !== course.academicYear) ||
+      (c.term !== null && c.term !== course.term)
+    )
+      fail(code);
+  }
+  if (
+    confirming &&
+    (c.courseId === null || c.academicYear === null || c.term === null)
+  )
+    fail(code);
+  if (!c.title.trim()) fail(code);
+  const pages = new Map(
+    input.extractedPages.map((page) => [page.page, page.text]),
+  );
+  const evidence = (items: AiDraft["classification"]["evidence"]) => {
+    for (const item of items) {
+      const page = pages.get(item.page);
+      if (
+        !item.excerpt.trim() ||
+        page === undefined ||
+        !page.includes(item.excerpt)
+      )
+        fail(code);
+    }
+  };
+  evidence(c.evidence);
+  if (!confirming && c.confidence === "high" && !c.evidence.length) fail(code);
+  const ids = new Set<string>();
+  for (const task of selection.tasks) {
+    const id = task.draftTaskId.toLowerCase();
+    if (ids.has(id) || !task.title.trim()) fail(code);
+    ids.add(id);
+    evidence(task.evidence);
+    const { value, basis } = task.deadline;
+    if (
+      (basis === "none" || basis === "needs_confirmation") !==
+      (value === null)
+    )
+      fail(code);
+    if (confirming && basis === "needs_confirmation") fail(code);
+    // A source deadline must be literally supported, not an invented timestamp.
+    // Ambiguous/natural-language dates stay needs_confirmation; an edited plan
+    // may explicitly use proposed instead of claiming an official source date.
+    if (
+      basis === "source" &&
+      !task.evidence.some((item) => item.excerpt.includes(value!))
+    )
+      fail(code);
+  }
+}
+
+export class StrictDraftValidator implements DraftValidationPort {
+  async validate(raw: unknown, input: DraftInput): Promise<AiDraft> {
+    validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
+    boundedOutput(raw, "UNSAFE_OUTPUT");
+    const parsed = aiDraftSchema.safeParse(raw);
+    if (!parsed.success) fail("UNSAFE_OUTPUT");
+    validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
+    return parsed.data;
+  }
+}
+export const draftValidator: DraftValidationPort = new StrictDraftValidator();
+
+// Pass the server-stored validated draft to bind task identity and evidence.
+// This accepts full selections only; a Confirmation's envelope is parsed by
+// confirmationSchema in the caller before selecting classification/tasks.
+export async function validateSelection(
+  raw: unknown,
+  input: DraftInput,
+  originalDraft?: AiDraft,
+): Promise<DraftSelection> {
+  validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
+  boundedOutput(raw, "INVALID_INPUT");
+  const selected = selectionSchema.safeParse(raw);
+  if (!selected.success) fail("INVALID_INPUT");
+  validateContents(selected.data, input, "INVALID_INPUT", true);
+  // With the model disabled there are no server-issued draft task identities.
+  // Manual material classification is supported without creating fake tasks.
+  if (!originalDraft) {
+    if (selected.data.tasks.length) fail("INVALID_INPUT");
+    return selected.data;
+  }
+  const original = await draftValidator.validate(originalDraft, input);
+  const originalTasks = new Map(
+    original.tasks.map((task) => [task.draftTaskId.toLowerCase(), task]),
+  );
+  if (
+    JSON.stringify(selected.data.classification.evidence) !==
+    JSON.stringify(original.classification.evidence)
+  )
+    fail("INVALID_INPUT");
+  for (const task of selected.data.tasks) {
+    const source = originalTasks.get(task.draftTaskId.toLowerCase());
+    if (
+      !source ||
+      JSON.stringify(task.evidence) !== JSON.stringify(source.evidence)
+    )
+      fail("INVALID_INPUT");
+    if (
+      task.deadline.basis === "source" &&
+      (source.deadline.basis !== "source" ||
+        task.deadline.value !== source.deadline.value)
+    )
+      fail("INVALID_INPUT");
+  }
+  return selected.data;
+}
