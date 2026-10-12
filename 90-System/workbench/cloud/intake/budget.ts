@@ -13,15 +13,34 @@ import {
 } from "./deepseek";
 
 const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+// User-approved monetary ceilings, not a configured policy or permission to
+// send data. Every AI entry must share one platform policy/store key.
+export const APPROVED_PLATFORM_AI_LIMITS = {
+  approvalId: "platform-ai-budget",
+  currency: "CNY",
+  maxDailyCostMicros: 10_000_000,
+  maxTotalCostMicros: 100_000_000,
+  maxAcceptanceCostMicros: 20_000_000,
+  timeZone: "Asia/Shanghai",
+} as const;
+const budgetDay = (iso: string) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: APPROVED_PLATFORM_AI_LIMITS.timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(iso));
 const policySchema = z
   .object({
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
-    currency: z.string().regex(/^[A-Z]{3}$/),
+    currency: z.enum(["CNY", "XTS"]),
     model: z.literal(DEEPSEEK_MODEL),
     intakeIds: z.array(uuid).min(1).max(1000),
     expiresAt: z.string().datetime({ offset: true }),
     maxCalls: positive.max(1000),
     maxTotalCostMicros: positive,
+    maxDailyCostMicros: positive.optional(),
+    maxAcceptanceCostMicros: positive.optional(),
     perCallCostMicros: positive,
     maxInputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.inputBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
@@ -33,6 +52,7 @@ const requestSchema = z
     attemptId: uuid,
     intakeId: uuid,
     operationId: uuid.optional(),
+    budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
     model: z.literal(DEEPSEEK_MODEL),
     inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.inputBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
@@ -42,6 +62,7 @@ const reservationSchema = requestSchema
   .extend({
     requestHash: sha256,
     reservedCostMicros: positive,
+    reservedAt: z.string().datetime({ offset: true }),
     state: z.enum(["reserved", "unknown", "consumed", "not_sent"]),
     resultHash: sha256.nullable(),
   })
@@ -116,10 +137,25 @@ export class FiniteBudgetGuard {
     if (
       this.policy &&
       (this.policy.perCallCostMicros > this.policy.maxTotalCostMicros ||
-        new Set(this.policy.intakeIds).size !== this.policy.intakeIds.length)
+        new Set(this.policy.intakeIds).size !== this.policy.intakeIds.length ||
+        (this.policy.currency === "CNY" &&
+          (this.policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
+            !this.policy.maxDailyCostMicros ||
+            !this.policy.maxAcceptanceCostMicros ||
+            this.policy.maxDailyCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros ||
+            this.policy.maxTotalCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros ||
+            this.policy.maxAcceptanceCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxAcceptanceCostMicros)))
     )
       throw new IntakeError("INVALID_INPUT");
-    this.policyHash = this.policy ? requestHash(this.policy) : null;
+    // Per-request data scopes may differ by account/AI adapter, but money must
+    // use the same policy hash and singleton key. Scopes never mint new credit.
+    const monetaryPolicy = this.policy ? { ...this.policy } : null;
+    if (monetaryPolicy)
+      delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).intakeIds;
+    this.policyHash = monetaryPolicy ? requestHash(monetaryPolicy) : null;
   }
   private async read() {
     const policy = this.policy;
@@ -152,14 +188,15 @@ export class FiniteBudgetGuard {
         reservedCostMicros,
         state,
         resultHash,
+        reservedAt,
         ...r
       } = reservation;
       if (
         reservedCostMicros !== policy.perCallCostMicros ||
-        !policy.intakeIds.includes(r.intakeId) ||
         r.inputBytes > policy.maxInputBytes ||
         r.maxOutputTokens > policy.maxOutputTokens ||
         digest !== (await requestHash(r)) ||
+        !Number.isFinite(Date.parse(reservedAt)) ||
         (state === "reserved") !== (resultHash === null)
       )
         throw new IntakeError("UNAVAILABLE", 503);
@@ -170,14 +207,13 @@ export class FiniteBudgetGuard {
     input: ApprovalRequest,
   ): Promise<LiveApproval | null> => {
     const policy = this.policy;
+    const now = (this.options.now?.() ?? new Date()).toISOString();
     const parsed = requestSchema.safeParse(input);
     if (
       !policy ||
       !this.options.store ||
       !parsed.success ||
-      !Number.isFinite((this.options.now?.() ?? new Date()).getTime()) ||
-      Date.parse(policy.expiresAt) <=
-        (this.options.now?.() ?? new Date()).getTime() ||
+      Date.parse(policy.expiresAt) <= Date.parse(now) ||
       !policy.intakeIds.includes(parsed.data.intakeId) ||
       parsed.data.inputBytes > policy.maxInputBytes ||
       parsed.data.maxOutputTokens > policy.maxOutputTokens
@@ -198,17 +234,44 @@ export class FiniteBudgetGuard {
             (r.state === "not_sent" ? BigInt(0) : BigInt(r.reservedCostMicros)),
           BigInt(0),
         );
+        const day = budgetDay(now);
+        const daily = state.reservations.reduce(
+          (total, r) =>
+            total +
+            (r.state !== "not_sent" &&
+            (budgetDay(r.reservedAt) === day ||
+              ["reserved", "unknown"].includes(r.state))
+              ? BigInt(r.reservedCostMicros)
+              : BigInt(0)),
+          BigInt(0),
+        );
+        const acceptance = state.reservations.reduce(
+          (total, r) =>
+            total +
+            (r.state !== "not_sent" && r.budgetStage === "acceptance"
+              ? BigInt(r.reservedCostMicros)
+              : BigInt(0)),
+          BigInt(0),
+        );
         if (
           state.reservations.length >= policy.maxCalls ||
           state.revision === Number.MAX_SAFE_INTEGER ||
           held + BigInt(policy.perCallCostMicros) >
-            BigInt(policy.maxTotalCostMicros)
+            BigInt(policy.maxTotalCostMicros) ||
+          (policy.maxDailyCostMicros !== undefined &&
+            daily + BigInt(policy.perCallCostMicros) >
+              BigInt(policy.maxDailyCostMicros)) ||
+          (parsed.data.budgetStage === "acceptance" &&
+            policy.maxAcceptanceCostMicros !== undefined &&
+            acceptance + BigInt(policy.perCallCostMicros) >
+              BigInt(policy.maxAcceptanceCostMicros))
         )
           return null;
         state.reservations.push({
           ...parsed.data,
           requestHash: digest,
           reservedCostMicros: policy.perCallCostMicros,
+          reservedAt: now,
           state: "reserved",
           resultHash: null,
         });

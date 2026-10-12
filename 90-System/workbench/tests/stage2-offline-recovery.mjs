@@ -32,6 +32,7 @@ const {
   D1BudgetStateStore,
   IntakeRepository,
   createDeepSeekDraftProvider,
+  APPROVED_PLATFORM_AI_LIMITS,
 } = await import(pathToFileURL(path.join(temp, "modules.mjs")));
 const intakeId = "55555555-5555-4555-8555-555555555555";
 const request = (extra = {}) => ({
@@ -248,7 +249,7 @@ test("budget defaults deny; scoped limits, policy revision and malformed persist
   await guard.approveRequest(request());
   await assert.rejects(
     new FiniteBudgetGuard({
-      policy: { ...p, currency: "USD" },
+      policy: { ...p, maxInputBytes: 9999 },
       store,
     }).approveRequest(request()),
     { code: "UNAVAILABLE" },
@@ -680,3 +681,135 @@ for (const runtime of ["SQLite", "D1"]) {
     },
   );
 }
+
+// These numeric CNY scenarios mirror approved ceilings inside disposable DBs;
+// they are not real reservations, credentials or provider calls.
+const platformPolicy = (extra = {}) =>
+  policy({
+    ...APPROVED_PLATFORM_AI_LIMITS,
+    expiresAt: "2030-01-01T00:00:00Z",
+    maxCalls: 64,
+    perCallCostMicros: 4_000_000,
+    ...extra,
+    // timeZone is a fixed accounting rule, not a caller-selectable policy field.
+    timeZone: undefined,
+  });
+const cleanPlatformPolicy = (extra = {}) => {
+  const p = platformPolicy(extra);
+  delete p.timeZone;
+  return p;
+};
+for (const runtime of ["SQLite", "D1"])
+  test(
+    runtime +
+      ": one platform pool enforces Beijing day, includes acceptance within lifetime, and shares all resource reservations",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const other = crypto.randomUUID();
+      const p = cleanPlatformPolicy({ intakeIds: [intakeId, other] });
+      const store = new D1BudgetStateStore(f.DB);
+      let clock = new Date("2026-10-13T15:59:00Z");
+      const one = new FiniteBudgetGuard({
+        policy: { ...p, intakeIds: [intakeId] },
+        store,
+        now: () => clock,
+      });
+      const two = new FiniteBudgetGuard({
+        policy: { ...p, intakeIds: [other] },
+        store,
+        now: () => clock,
+      });
+      assert.equal(
+        await one.approveRequest(request({ intakeId: other })),
+        null,
+      );
+      assert.equal(await two.approveRequest(request({ intakeId })), null);
+      const ledger = one.wrapLedger(nullLedger());
+      const accept = async (guard, resource, stage = "acceptance") => {
+        const r = request({ intakeId: resource, budgetStage: stage });
+        assert.ok(await guard.approveRequest(r));
+        await ledger.finish(result(r, p, "reported"));
+      };
+      await accept(one, intakeId);
+      await accept(two, other);
+      assert.equal(
+        await two.approveRequest(
+          request({ intakeId: other, budgetStage: "standard" }),
+        ),
+        null,
+      );
+      clock = new Date("2026-10-13T16:01:00Z");
+      await accept(one, intakeId);
+      await accept(two, other);
+      clock = new Date("2026-10-14T16:01:00Z");
+      await accept(one, intakeId);
+      assert.equal(
+        await two.approveRequest(
+          request({ intakeId: other, budgetStage: "acceptance" }),
+        ),
+        null,
+      );
+      await accept(two, other, "standard");
+      const stored = await read(store, p);
+      assert.equal(
+        stored.reservations.reduce((n, r) => n + r.reservedCostMicros, 0),
+        24_000_000,
+      );
+      assert.equal(
+        stored.reservations
+          .filter((r) => r.budgetStage === "acceptance")
+          .reduce((n, r) => n + r.reservedCostMicros, 0),
+        20_000_000,
+      );
+    },
+  );
+
+test("platform lifetime does not reset on Beijing date rollover; approved ceilings cannot be raised or omitted", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "SQLite" });
+  const p = cleanPlatformPolicy();
+  const store = new D1BudgetStateStore(f.DB);
+  let clock = new Date("2026-10-14T00:00:00Z");
+  const guard = new FiniteBudgetGuard({ policy: p, store, now: () => clock });
+  const ledger = guard.wrapLedger(nullLedger());
+  for (let i = 0; i < 25; i++) {
+    clock = new Date(Date.UTC(2026, 9, 14 + Math.floor(i / 2)));
+    const r = request();
+    assert.ok(await guard.approveRequest(r));
+    await ledger.finish(result(r, p, "reported"));
+  }
+  clock = new Date("2027-01-01T00:00:00Z");
+  assert.equal(await guard.approveRequest(request()), null);
+  assert.equal(
+    (await read(store, p)).reservations.reduce(
+      (n, r) => n + r.reservedCostMicros,
+      0,
+    ),
+    100_000_000,
+  );
+  for (const extra of [
+    { approvalId: "per-user-wallet-is-forbidden" },
+    { maxDailyCostMicros: 11_000_000 },
+    { maxTotalCostMicros: 101_000_000 },
+    { maxAcceptanceCostMicros: 21_000_000 },
+    { maxDailyCostMicros: undefined },
+    { maxAcceptanceCostMicros: undefined },
+  ])
+    assert.throws(
+      () => new FiniteBudgetGuard({ policy: { ...p, ...extra }, store }),
+      { code: "INVALID_INPUT" },
+    );
+});
+
+test("D1: unresolved prior-day usage still holds today's allowance and the acceptance/lifetime pool", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "D1" });
+  const p = cleanPlatformPolicy({ perCallCostMicros: 6_000_000 });
+  const store = new D1BudgetStateStore(f.DB);
+  let clock = new Date("2026-10-13T15:59:00Z");
+  const guard = new FiniteBudgetGuard({ policy: p, store, now: () => clock });
+  const r = request({ budgetStage: "acceptance" });
+  assert.ok(await guard.approveRequest(r));
+  await guard.wrapLedger(nullLedger()).finish(result(r, p));
+  clock = new Date("2026-10-13T16:01:00Z");
+  assert.equal(await guard.approveRequest(request()), null);
+  assert.equal((await read(store, p)).reservations[0].state, "unknown");
+});
