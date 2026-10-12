@@ -59,9 +59,18 @@ export class Stage2BoundaryError extends Error {
     super(code);
   }
 }
-const JSON_LIMIT = 2 * 1024 * 1024;
+const JSON_LIMIT = 64 * 1024;
+const CONFIRMATION_LIMIT = 2 * 1024 * 1024;
 const FILE_LIMIT = 20 * 1024 * 1024;
-const MULTIPART_LIMIT = FILE_LIMIT + 64 * 1024;
+const MULTIPART_LIMIT = 21 * 1024 * 1024;
+function requestLimit(request: Request) {
+  const path = new URL(request.url).pathname;
+  return path === "/api/local/v2/intake/upload"
+    ? MULTIPART_LIMIT
+    : path === "/api/local/v2/intake/confirm"
+      ? CONFIRMATION_LIMIT
+      : JSON_LIMIT;
+}
 const queryIntake = z.object({ intakeId: uuid }).strict();
 const queryOriginal = z.object({ originalId: uuid }).strict();
 const queryVersion = z.object({ materialVersionId: uuid }).strict();
@@ -161,7 +170,7 @@ async function readJson(request: Request): Promise<unknown> {
     "application/json"
   )
     throw new Stage2BoundaryError("INVALID_INPUT", 415);
-  const bytes = await boundedBytes(request, JSON_LIMIT);
+  const bytes = await boundedBytes(request, requestLimit(request));
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
@@ -357,10 +366,7 @@ export async function stage2Request(
       if (request.headers.get("Origin") !== url.origin)
         throw new Stage2BoundaryError("FORBIDDEN");
       await adapters.mutationGuard(request, principal);
-      contentLength(
-        request,
-        route.path.endsWith("/upload") ? MULTIPART_LIMIT : JSON_LIMIT,
-      );
+      contentLength(request, requestLimit(request));
     }
     return privateResponse(
       await dispatch(request, url, principal, adapters, requestId),

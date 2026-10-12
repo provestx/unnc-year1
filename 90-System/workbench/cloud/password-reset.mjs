@@ -7,6 +7,11 @@ import {
   tokenHash,
   kdfSlot,
 } from "./account-crypto.mjs";
+import {
+  auditColumns,
+  auditInsert,
+  auditRowMatches,
+} from "./access/audit-events.mjs";
 
 export const RESET_TTL = 15 * 60 * 1000;
 // The single list of accounts that reset links and admin resets must never
@@ -22,7 +27,17 @@ export const PROTECTED_RESET_USERNAMES = Object.freeze([
   "system",
 ]);
 const protectedSql = PROTECTED_RESET_USERNAMES.map((n) => `'${n}'`).join(",");
-const allowedUser = `role='user' AND lower(username) NOT IN (${protectedSql})`;
+// auth_users.role deliberately remains 'user' for UUID-backed accounts. New
+// privilege lives in separate trusted tables, so the legacy role alone can
+// never authorize a reset. Use the same predicate at read AND final CAS.
+function allowedUser(alias = "auth_users") {
+  return `${alias}.role='user' AND lower(${alias}.username) NOT IN (${protectedSql})
+    AND NOT EXISTS(SELECT 1 FROM platform_owner WHERE user_id=${alias}.id)
+    AND NOT EXISTS(SELECT 1 FROM account_capability_grants
+      WHERE user_id=${alias}.id AND revoked_at IS NULL
+      AND capability IN ('business:manage','business:body:read','platform:admins:assign'))
+    AND NOT EXISTS(SELECT 1 FROM account_legacy_owner_map WHERE account_id=${alias}.id)`;
+}
 const protectedNames = new Set(PROTECTED_RESET_USERNAMES);
 export class PasswordResetError extends Error {
   constructor(
@@ -65,17 +80,24 @@ function passwords(password, confirmPassword) {
     );
 }
 async function ensureSchema(DB) {
-  const result = await DB.prepare(
+  for (const query of [
     "SELECT token_hash FROM auth_password_reset_tokens LIMIT 0",
-  ).all();
-  if (result.success !== true || !Array.isArray(result.results))
-    throw unavailable();
+    "SELECT user_id,capability,revision,revoked_at FROM account_capability_grants LIMIT 0",
+    "SELECT singleton,user_id,revision FROM platform_owner LIMIT 0",
+    "SELECT legacy_scope,account_id,revision FROM account_legacy_owner_map LIMIT 0",
+    `SELECT ${auditColumns.join(",")} FROM account_admin_audit LIMIT 0`,
+  ]) {
+    const result = await DB.prepare(query).all();
+    if (result.success !== true || !Array.isArray(result.results))
+      throw unavailable();
+  }
 }
-async function readTarget(DB, id, username) {
+async function readTarget(DB, id, username, operation) {
   target(id, username);
+  operation.databaseEntered = true;
   await ensureSchema(DB);
   const user = await DB.prepare(
-    `SELECT id,username,password_hash FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND ${allowedUser}`,
+    `SELECT id,username,password_hash FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND ${allowedUser()}`,
   )
     .bind(id, username)
     .first();
@@ -96,14 +118,149 @@ async function replacement(password, confirmPassword, previous, reservation) {
     throw unavailable();
   return value;
 }
-function checkedBatch(results, firstChanges = 1) {
-  if (!Array.isArray(results) || results.some((r) => r.success !== true))
+function auditOperation(context, reason) {
+  // Context is supplied only by the server caller, never a reset form field.
+  // Legacy administrator and public link redemption have no UUID actor.
+  return {
+    requestId: context?.requestId ?? crypto.randomUUID(),
+    actorId: context?.actorId ?? null,
+    grantRevision: context?.grantRevision ?? null,
+    reason,
+    user: null,
+    databaseEntered: false,
+  };
+}
+function auditEvent(operation, phase) {
+  const user = operation.user;
+  const event = {
+    eventId: crypto.randomUUID(),
+    requestId: operation.requestId,
+    action: "password_reset",
+    phase,
+    actorId: operation.actorId,
+    grantRevision: operation.grantRevision,
+    targetOwner:
+      user && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(user.id)
+        ? user.id
+        : null,
+    targetKind: "account",
+    targetId: user?.id ?? null,
+    targetRevision: null,
+    page: null,
+    purpose: null,
+    reason: operation.reason,
+    createdAt: new Date().toISOString(),
+  };
+  auditInsert(event); // Validate before any mutation or KDF commit.
+  return event;
+}
+function auditGate(event) {
+  const insert = auditInsert(event);
+  return {
+    sql: `EXISTS(SELECT 1 FROM account_admin_audit WHERE ${auditColumns.map((column) => `${column} IS ?`).join(" AND ")})`,
+    bindings: insert.bindings,
+  };
+}
+function conditionalAudit(DB, event, condition, bindings) {
+  const insert = auditInsert(event);
+  return DB.prepare(
+    `INSERT INTO account_admin_audit(${auditColumns.join(",")}) SELECT ${insert.bindings.map(() => "?").join(",")} WHERE ${condition}`,
+  ).bind(...insert.bindings, ...bindings);
+}
+async function readAudit(DB, events) {
+  for (const event of events) {
+    const row = await DB.prepare(
+      `SELECT ${auditColumns.join(",")} FROM account_admin_audit WHERE event_id=?`,
+    )
+      .bind(event.eventId)
+      .first();
+    if (!auditRowMatches(event, row)) throw unavailable();
+  }
+}
+async function failedAudit(DB, operation, error) {
+  // Keep the historical validation boundary: malformed input and fixed
+  // protected names are rejected before touching any database. Once trusted
+  // schema/target resolution starts, audit failure always fails closed.
+  if (!operation.databaseEntered) return;
+  const event = auditEvent(
+    operation,
+    error.status === 400 ? "denied" : "failed",
+  );
+  const insert = auditInsert(event);
+  const result = await DB.prepare(insert.sql)
+    .bind(...insert.bindings)
+    .run();
+  if (result.success !== true || Number(result.meta?.changes) !== 1)
     throw unavailable();
-  if (Number(results[0]?.meta?.changes) !== firstChanges)
+  await readAudit(DB, [event]);
+}
+function passwordGuard(user, hash) {
+  return {
+    sql: `EXISTS(SELECT 1 FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()})`,
+    bindings: [user.id, user.username, hash],
+  };
+}
+// D1 success=true does not mean a conditional INSERT or CAS wrote a row.
+// If a target remains eligible but its approval INSERT produced zero rows,
+// the audit store failed; a genuinely stale/protected target is denied.
+async function checkedAuditBatch(
+  DB,
+  results,
+  previous,
+  mutationIndex,
+  successIndex,
+) {
+  if (
+    !Array.isArray(results) ||
+    results.some((result) => result.success !== true)
+  )
+    throw unavailable();
+  if (Number(results[0]?.meta?.changes) !== 1) {
+    if (
+      await DB.prepare(`SELECT 1 AS eligible WHERE ${previous.sql}`)
+        .bind(...previous.bindings)
+        .first()
+    )
+      throw unavailable();
     throw new PasswordResetError();
+  }
+  if (Number(results[mutationIndex]?.meta?.changes) !== 1)
+    throw new PasswordResetError();
+  if (Number(results[successIndex]?.meta?.changes) !== 1) throw unavailable();
+}
+function completionAssertion(
+  DB,
+  user,
+  mutationCondition,
+  mutationBindings,
+  approved,
+  succeeded,
+  incompleteRevocation,
+  revocationBindings,
+) {
+  const approval = auditGate(approved),
+    completion = auditGate(succeeded);
+  // A successful mutation with a silently ignored completion audit or
+  // incomplete session/ticket revocation must abort the atomic batch.
+  // auth_users.id is an existing PRIMARY KEY: this
+  // conditional duplicate can only raise a constraint, never create a user.
+  // It is gated by THIS random approval and THIS replacement/ticket, so a
+  // failed CAS cannot disturb another reset or any older successful audit.
+  return DB.prepare(
+    `INSERT INTO auth_users(id,username,password_hash,role,created_at)
+     SELECT id,username,password_hash,role,created_at FROM auth_users
+     WHERE id=? AND ${approval.sql} AND ${mutationCondition}
+     AND (NOT ${completion.sql} OR (${incompleteRevocation}))`,
+  ).bind(
+    user.id,
+    ...approval.bindings,
+    ...mutationBindings,
+    ...completion.bindings,
+    ...revocationBindings,
+  );
 }
 function revokeStatements(DB, user, newHash) {
-  const guard = `EXISTS(SELECT 1 FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser})`;
+  const guard = `EXISTS(SELECT 1 FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()})`;
   return [
     DB.prepare(`DELETE FROM auth_sessions WHERE user_id=? AND ${guard}`).bind(
       user.id,
@@ -119,7 +276,7 @@ function revokeStatements(DB, user, newHash) {
 async function listAccounts(DB) {
   await ensureSchema(DB);
   const result = await DB.prepare(
-    `SELECT id,username,student_email AS studentEmail,created_at AS createdAt FROM auth_users WHERE ${allowedUser} ORDER BY username COLLATE NOCASE,id`,
+    `SELECT id,username,student_email AS studentEmail,created_at AS createdAt FROM auth_users WHERE ${allowedUser()} ORDER BY username COLLATE NOCASE,id`,
   ).all();
   if (result.success !== true || !Array.isArray(result.results))
     throw unavailable();
@@ -135,8 +292,14 @@ async function replacePassword(
   DB,
   { id, username, password, confirmPassword },
   reservation,
+  operation,
 ) {
-  const user = await readTarget(DB, id, username);
+  const user = await readTarget(DB, id, username, operation);
+  operation.user = user;
+  const approved = auditEvent(operation, "approved"),
+    succeeded = auditEvent(operation, "succeeded"),
+    approval = auditGate(approved),
+    previous = passwordGuard(user, user.password_hash);
   const newHash = await replacement(
     password,
     confirmPassword,
@@ -146,15 +309,39 @@ async function replacePassword(
   // D1 batch is an atomic transaction. Every subsequent delete is conditional
   // on THIS random replacement having won the compare-and-swap.
   const result = await DB.batch([
+    conditionalAudit(DB, approved, previous.sql, previous.bindings),
     DB.prepare(
-      `UPDATE auth_users SET password_hash=? WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser}`,
-    ).bind(newHash, user.id, user.username, user.password_hash),
+      `UPDATE auth_users SET password_hash=? WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()} AND ${approval.sql}`,
+    ).bind(
+      newHash,
+      user.id,
+      user.username,
+      user.password_hash,
+      ...approval.bindings,
+    ),
     ...revokeStatements(DB, user, newHash),
+    conditionalAudit(
+      DB,
+      succeeded,
+      passwordGuard(user, newHash).sql,
+      passwordGuard(user, newHash).bindings,
+    ),
+    completionAssertion(
+      DB,
+      user,
+      "password_hash=?",
+      [newHash],
+      approved,
+      succeeded,
+      "EXISTS(SELECT 1 FROM auth_sessions WHERE user_id=?) OR EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE user_id=?)",
+      [user.id, user.id],
+    ),
   ]);
-  checkedBatch(result);
+  await checkedAuditBatch(DB, result, previous, 1, 4);
+  await readAudit(DB, [approved, succeeded]);
   return { ok: true };
 }
-async function createResetLink(DB, { id, username, origin, now }) {
+async function createResetLink(DB, { id, username, origin, now }, operation) {
   const url = new URL(origin);
   if (
     url.origin !== origin ||
@@ -167,14 +354,20 @@ async function createResetLink(DB, { id, username, origin, now }) {
       ))
   )
     throw new PasswordResetError("链接来源无效");
-  const user = await readTarget(DB, id, username);
+  const user = await readTarget(DB, id, username, operation);
+  operation.user = user;
+  const approved = auditEvent(operation, "approved"),
+    succeeded = auditEvent(operation, "succeeded"),
+    approval = auditGate(approved),
+    previous = passwordGuard(user, user.password_hash);
   const token = randomToken(),
     digest = await tokenHash(token),
     createdAt = clock(now),
     expiresAt = createdAt + RESET_TTL;
   const result = await DB.batch([
+    conditionalAudit(DB, approved, previous.sql, previous.bindings),
     DB.prepare(
-      `INSERT INTO auth_password_reset_tokens(token_hash,user_id,created_at,expires_at) SELECT ?,id,?,? FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser}`,
+      `INSERT INTO auth_password_reset_tokens(token_hash,user_id,created_at,expires_at) SELECT ?,id,?,? FROM auth_users WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()} AND ${approval.sql}`,
     ).bind(
       digest,
       createdAt,
@@ -182,13 +375,31 @@ async function createResetLink(DB, { id, username, origin, now }) {
       user.id,
       user.username,
       user.password_hash,
+      ...approval.bindings,
     ),
     // Failed CAS must not invalidate an earlier valid link.
     DB.prepare(
       "DELETE FROM auth_password_reset_tokens WHERE user_id=? AND token_hash<>? AND EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE token_hash=? AND user_id=?)",
     ).bind(user.id, digest, digest, user.id),
+    conditionalAudit(
+      DB,
+      succeeded,
+      "EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE token_hash=? AND user_id=?)",
+      [digest, user.id],
+    ),
+    completionAssertion(
+      DB,
+      user,
+      "EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE token_hash=? AND user_id=?)",
+      [digest, user.id],
+      approved,
+      succeeded,
+      "EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE user_id=? AND token_hash<>?)",
+      [user.id, digest],
+    ),
   ]);
-  checkedBatch(result);
+  await checkedAuditBatch(DB, result, previous, 1, 3);
+  await readAudit(DB, [approved, succeeded]);
   return {
     url: origin + "/auth/reset#token=" + token,
     expiresAt,
@@ -199,20 +410,26 @@ async function consumeResetLink(
   DB,
   { token, password, confirmPassword, now },
   reservation,
+  operation,
 ) {
   if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token))
     throw new PasswordResetError();
   passwords(password, confirmPassword);
+  operation.databaseEntered = true;
   await ensureSchema(DB);
   const digest = await tokenHash(token),
     observedAt = clock(now);
   const user = await DB.prepare(
-    `SELECT u.id,u.username,u.password_hash FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE t.token_hash=? AND t.created_at<=? AND t.expires_at>? AND t.expires_at<=t.created_at+? AND u.role='user' AND lower(u.username) NOT IN (${protectedSql})`,
+    `SELECT u.id,u.username,u.password_hash FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE t.token_hash=? AND t.created_at<=? AND t.expires_at>? AND t.expires_at<=t.created_at+? AND ${allowedUser("u")}`,
   )
     .bind(digest, observedAt, observedAt, RESET_TTL)
     .first();
   if (!user || !passwordHashPattern.test(user.password_hash))
     throw new PasswordResetError();
+  operation.user = user;
+  const approved = auditEvent(operation, "approved"),
+    succeeded = auditEvent(operation, "succeeded"),
+    approval = auditGate(approved);
   const newHash = await replacement(
     password,
     confirmPassword,
@@ -222,9 +439,19 @@ async function consumeResetLink(
   // Recheck expiry AFTER both KDFs and atomically consume the link with the
   // replacement. A second request or a reset racing this one cannot win.
   const consumedAt = clock(now);
+  const previous = passwordGuard(user, user.password_hash);
+  const ticket = {
+    sql: "EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE token_hash=? AND user_id=? AND created_at<=? AND expires_at>? AND expires_at<=created_at+?)",
+    bindings: [digest, user.id, consumedAt, consumedAt, RESET_TTL],
+  };
+  const eligible = {
+    sql: `${previous.sql} AND ${ticket.sql}`,
+    bindings: [...previous.bindings, ...ticket.bindings],
+  };
   const result = await DB.batch([
+    conditionalAudit(DB, approved, eligible.sql, eligible.bindings),
     DB.prepare(
-      `UPDATE auth_users SET password_hash=? WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser} AND EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE token_hash=? AND user_id=? AND created_at<=? AND expires_at>? AND expires_at<=created_at+?)`,
+      `UPDATE auth_users SET password_hash=? WHERE id=? AND username=? COLLATE BINARY AND password_hash=? AND ${allowedUser()} AND ${ticket.sql} AND ${approval.sql}`,
     ).bind(
       newHash,
       user.id,
@@ -235,18 +462,43 @@ async function consumeResetLink(
       consumedAt,
       consumedAt,
       RESET_TTL,
+      ...approval.bindings,
     ),
     ...revokeStatements(DB, user, newHash),
+    conditionalAudit(
+      DB,
+      succeeded,
+      passwordGuard(user, newHash).sql,
+      passwordGuard(user, newHash).bindings,
+    ),
+    completionAssertion(
+      DB,
+      user,
+      "password_hash=?",
+      [newHash],
+      approved,
+      succeeded,
+      "EXISTS(SELECT 1 FROM auth_sessions WHERE user_id=?) OR EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE user_id=?)",
+      [user.id, user.id],
+    ),
   ]);
-  checkedBatch(result);
+  await checkedAuditBatch(DB, result, eligible, 1, 4);
+  await readAudit(DB, [approved, succeeded]);
   return { ok: true };
 }
 // SQL drivers can include statement text in exceptions. Only safe, controlled
 // messages cross this boundary; callers must never log raw credential inputs.
-async function safeOperation(operation) {
+async function safeOperation(operation, onFailure) {
   try {
     return await operation();
   } catch (error) {
+    if (onFailure) {
+      try {
+        await onFailure(error);
+      } catch {
+        throw unavailable();
+      }
+    }
     if (
       error instanceof PasswordResetError ||
       error instanceof AccountCryptoError
@@ -267,13 +519,30 @@ async function resetSlot(reservation, operation) {
     release();
   }
 }
-export const resetPassword = (DB, input, reservation) =>
-  safeOperation(() =>
-    resetSlot(reservation, (slot) => replacePassword(DB, input, slot)),
+export const resetPassword = (DB, input, reservation, context) => {
+  const operation = auditOperation(context, "RESET_DIRECT");
+  return safeOperation(
+    () =>
+      resetSlot(reservation, (slot) =>
+        replacePassword(DB, input, slot, operation),
+      ),
+    (error) => failedAudit(DB, operation, error),
   );
-export const issueResetLink = (DB, input) =>
-  safeOperation(() => createResetLink(DB, input));
-export const redeemResetLink = (DB, input, reservation) =>
-  safeOperation(() =>
-    resetSlot(reservation, (slot) => consumeResetLink(DB, input, slot)),
+};
+export const issueResetLink = (DB, input, context) => {
+  const operation = auditOperation(context, "RESET_LINK_ISSUE");
+  return safeOperation(
+    () => createResetLink(DB, input, operation),
+    (error) => failedAudit(DB, operation, error),
   );
+};
+export const redeemResetLink = (DB, input, reservation, context) => {
+  const operation = auditOperation(context, "RESET_LINK_REDEEM");
+  return safeOperation(
+    () =>
+      resetSlot(reservation, (slot) =>
+        consumeResetLink(DB, input, slot, operation),
+      ),
+    (error) => failedAudit(DB, operation, error),
+  );
+};

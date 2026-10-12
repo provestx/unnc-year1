@@ -114,7 +114,7 @@ test("draft migrations are additive/replayable and preserve every old row and co
     .all()
     .map((r) => r.name)
     .filter((n) => !oldNames.includes(n));
-  assert.equal(newNames.length, 19);
+  assert.equal(newNames.length, 20);
   for (const name of newNames)
     assert.equal(
       db.prepare(`SELECT count(*) total FROM "${name}"`).get().total,
@@ -161,25 +161,21 @@ test("owner singleton, display constraints and foreign keys reject invalid assig
     db.prepare("INSERT INTO platform_owner VALUES(2,?,'g2')").run(bob),
   );
   assert.throws(() =>
-    db.exec("INSERT INTO account_profiles VALUES('missing','Valid_1','p1')"),
+    db.exec("INSERT INTO account_profiles VALUES('missing','Valid_1')"),
   );
   assert.throws(() =>
     db
-      .prepare("INSERT INTO account_profiles VALUES(?,?,'p1')")
+      .prepare("INSERT INTO account_profiles VALUES(?,?)")
       .run(alice, "四个中文用户名"),
   );
-  db.prepare("INSERT INTO account_profiles VALUES(?,'Alice_1','p1')").run(
-    alice,
-  );
+  db.prepare("INSERT INTO account_profiles VALUES(?,'Alice_1')").run(alice);
   assert.equal(
     db.prepare("SELECT display_username FROM account_profiles").get()
       .display_username,
     "Alice_1",
   );
   assert.throws(() =>
-    db
-      .prepare("INSERT INTO account_profiles VALUES(?,'alice_1','p2')")
-      .run(bob),
+    db.prepare("INSERT INTO account_profiles VALUES(?,'alice_1')").run(bob),
   );
   assert.equal(
     db.prepare("SELECT role FROM auth_users WHERE id=?").get(alice).role,

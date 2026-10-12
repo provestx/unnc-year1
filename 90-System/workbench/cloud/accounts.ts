@@ -34,6 +34,7 @@ import {
   renderResetErrorPage,
 } from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
+import { normalizeUsername, displayUsername } from "../lib/access/username";
 import { historyApi, HistoryInputError } from "../lib/history.mjs";
 import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
 import {
@@ -52,6 +53,7 @@ export type AccountEnv = {
   LOGIN_PASSWORD_HASH?: string;
   PREVIEW_PASSWORD_HASH?: string;
   SESSION_SECRET?: string;
+  STAGE2_ACCESS_ENABLED?: string;
 };
 export type Identity = {
   id: string;
@@ -59,6 +61,7 @@ export type Identity = {
   role: "user" | "admin" | "preview";
   token: string;
   legacy: boolean;
+  usernameNormalized?: string;
 };
 type Helpers = {
   legacyRole: (r: Request, s: string) => Promise<"admin" | "preview" | null>;
@@ -207,6 +210,12 @@ function equalToken(a: string, b: string) {
 }
 export async function csrfToken(identity: Identity) {
   return tokenHash("csrf:" + identity.token);
+}
+export async function validAccountCsrf(request: Request, identity: Identity) {
+  return equalToken(
+    request.headers.get("X-Workbench-CSRF") || "",
+    await csrfToken(identity),
+  );
 }
 export async function mutationOrigin(request: Request) {
   if (!sameOrigin(request))
@@ -463,6 +472,7 @@ async function identify(
   env: AccountEnv,
   request: Request,
   helpers: Helpers,
+  options: { touchSession?: boolean } = {},
 ): Promise<Identity | null> {
   const token = cookie(request, cookiePolicy(env, request).session);
   if (!token) return null;
@@ -496,15 +506,25 @@ async function identify(
         : row.user_id !== null)
     )
       return null;
-    if (row.last_seen_at < now - 60000)
+    if (options.touchSession !== false && row.last_seen_at < now - 60000)
       await env.DB.prepare(
         "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
       )
         .bind(now, await tokenHash(token), now)
         .run();
+    let username = row.username || row.role;
+    if (row.role === "user" && env.STAGE2_ACCESS_ENABLED === "true") {
+      const profile = await env.DB.prepare(
+        "SELECT display_username FROM account_profiles WHERE user_id=?",
+      )
+        .bind(row.user_id)
+        .first<{ display_username: string }>();
+      username = displayUsername(username, profile?.display_username ?? null);
+    }
     return {
       id: row.user_id || "legacy:" + row.role,
-      username: row.username || row.role,
+      username,
+      usernameNormalized: row.username || row.role,
       role: row.role,
       token,
       legacy: false,
@@ -522,6 +542,19 @@ async function identify(
   )
     return null;
   return { id: "legacy:" + role, username: role, role, token, legacy: true };
+}
+export function resolveAccountIdentity(
+  env: AccountEnv,
+  request: Request,
+  legacyRole: Helpers["legacyRole"],
+  options: { touchSession?: boolean } = {},
+) {
+  return identify(
+    env,
+    request,
+    { legacyRole, destination: () => "/" },
+    options,
+  );
 }
 function resetJson(data: unknown, status = 200) {
   const response = accountJson(data, status);
@@ -752,7 +785,7 @@ export async function accountAuth(
       const form = await formBody(request);
       if (form.has("returnTo"))
         destination = helpers.destination(form.get("returnTo"), url.origin);
-      const username = (form.get("username") || "").trim().toLowerCase(),
+      const username = normalizeUsername(form.get("username") || ""),
         password = form.get("password") || "",
         register = path.endsWith("register"),
         legacyRole = username === "admin" || username === "preview";
@@ -855,6 +888,12 @@ export async function accountAuth(
               "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
             ).bind(id, JSON.stringify(emptyAccountData())),
           );
+          if (env.STAGE2_ACCESS_ENABLED === "true")
+            create.push(
+              env.DB.prepare(
+                "INSERT INTO account_profiles(user_id,display_username) VALUES(?,?)",
+              ).bind(id, (form.get("username") || "").trim()),
+            );
           identity = { id, role: "user", verifiedHash: hash };
         } else if (username === "admin" || username === "preview") {
           if (!legacyOk) throw new AuthError("用户名或密码不正确", 401);
@@ -939,6 +978,13 @@ export async function accountAuth(
                   id: identity.id,
                   username: identity.username,
                   role: identity.role,
+                  ...(env.STAGE2_ACCESS_ENABLED === "true"
+                    ? {
+                        usernameNormalized:
+                          identity.usernameNormalized ?? identity.username,
+                        usernameDisplay: identity.username,
+                      }
+                    : {}),
                 },
                 csrfToken: await csrfToken(identity),
                 accountPreview: identity.role === "user",

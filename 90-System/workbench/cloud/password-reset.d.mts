@@ -17,15 +17,23 @@ export type ResetPasswordInput = ResetTarget & {
   confirmPassword: string;
 };
 type ResetClock = number | (() => number);
+// Server-only metadata. Never accepted from the reset form or token holder.
+export type ResetAuditContext = {
+  requestId: string;
+  actorId: string | null;
+  grantRevision: string | null;
+};
 export function listResetAccounts(DB: D1Database): Promise<ResetAccount[]>;
 export function resetPassword(
   DB: D1Database,
   input: ResetPasswordInput,
   reservation?: KdfReservation,
+  context?: ResetAuditContext,
 ): Promise<{ ok: true }>;
 export function issueResetLink(
   DB: D1Database,
   input: ResetTarget & { origin: string; now?: ResetClock },
+  context?: ResetAuditContext,
 ): Promise<{ url: string; expiresAt: number; account: ResetTarget }>;
 export function redeemResetLink(
   DB: D1Database,
@@ -36,4 +44,5 @@ export function redeemResetLink(
     now?: ResetClock;
   },
   reservation?: KdfReservation,
+  context?: ResetAuditContext,
 ): Promise<{ ok: true }>;

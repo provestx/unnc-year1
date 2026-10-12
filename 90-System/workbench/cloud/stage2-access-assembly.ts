@@ -1,0 +1,144 @@
+import { emptyAccountData, type AccountEnv } from "./accounts";
+import {
+  createIdentityPort,
+  stage2Route,
+  accessErrorResponse,
+} from "./access/identity";
+import { createGrantManager, AccessError } from "./access/grants";
+import { createTaskConfirmationPort } from "./access/task-confirmation";
+import { createAdminAuditPort, handleAdminBodyRequest } from "./access/audit";
+import {
+  createBodyReaderRegistry,
+  createMappedLegacyBodyReader,
+  type LegacyBodyMapPort,
+} from "./access/body-readers";
+import { overlaySiteTasks } from "./site-tasks";
+import {
+  stage2Request,
+  Stage2BoundaryError,
+  type Stage2Adapters,
+} from "./stage2-router";
+import type {
+  BodyReaderPort,
+  CourseIdentity,
+  IntakePort,
+  MaterialPort,
+  TrustedPrincipal,
+} from "../lib/stage2-contracts";
+import type { Data } from "../lib/workbench-types";
+
+// Integrator-owned assembly of actual A ports. Not registered in production.
+// B ports must be injected explicitly; there is no synthetic/live fallback.
+export function createStage2AccessAssembly(
+  env: AccountEnv,
+  options: {
+    legacyRole?: NonNullable<
+      Parameters<typeof createIdentityPort>[1]
+    >["legacyRole"];
+    readOwnData?: (accountId: string) => Promise<Data>;
+    legacyBodyMaps?: LegacyBodyMapPort;
+    materialBodyReader?: BodyReaderPort;
+    intake?: IntakePort;
+    materials?: MaterialPort;
+    courses?: (
+      principal: TrustedPrincipal,
+    ) => Promise<readonly CourseIdentity[]>;
+  } = {},
+) {
+  const identity = createIdentityPort(env, { legacyRole: options.legacyRole });
+  const load =
+    options.readOwnData ??
+    (async (accountId: string) => {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(accountId)
+        .first<{ payload: string }>();
+      if (!row) return emptyAccountData();
+      try {
+        const data = JSON.parse(row.payload);
+        if (!data || !Array.isArray(data.tasks) || !Array.isArray(data.courses))
+          throw new Error("invalid own projection");
+        return data as Data;
+      } catch {
+        throw new AccessError("UNAVAILABLE", 503, true);
+      }
+    });
+  const tasks = createTaskConfirmationPort(env, identity, {
+    readOwnData: load,
+  });
+  const grants = createGrantManager(env.DB, identity);
+  const audit = createAdminAuditPort({ db: env.DB, identity });
+  const registrations: Parameters<
+    typeof createBodyReaderRegistry
+  >[0][number][] = [];
+  if (options.legacyBodyMaps)
+    registrations.push({
+      kinds: ["task_body", "practice_body"],
+      reader: createMappedLegacyBodyReader(env.DB, options.legacyBodyMaps),
+    });
+  const materialReader =
+    options.materialBodyReader ?? options.materials?.bodyReader;
+  if (materialReader)
+    registrations.push({
+      kinds: ["material_original", "material_clean_page"],
+      reader: materialReader,
+    });
+  const reader = createBodyReaderRegistry(registrations);
+  async function remap<T>(callback: () => Promise<T>): Promise<T> {
+    try {
+      return await callback();
+    } catch (error) {
+      if (error instanceof AccessError)
+        throw new Stage2BoundaryError(error.code, error.status);
+      throw error;
+    }
+  }
+  const adapters: Stage2Adapters = {
+    identity: {
+      resolve: (request) => remap(() => identity.resolve(request)),
+      authorize: (principal, route) =>
+        remap(() => identity.authorize(principal, route)),
+      taskScope: (principal) => remap(() => identity.taskScope(principal)),
+    },
+    mutationGuard: (request, principal) =>
+      remap(() => identity.authorize(principal, stage2Route(request))),
+    assignAdmin: (principal, input) =>
+      remap(() => grants.assign(principal, input)),
+    saveTask: (principal, input) =>
+      remap(async () => {
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw new AccessError("INVALID_INPUT", 422);
+        return tasks.save(principal, input as Record<string, unknown>);
+      }),
+    intake: options.intake,
+    materials: options.materials,
+    courses: options.courses,
+  };
+  return {
+    identity,
+    tasks,
+    grants,
+    audit,
+    reader,
+    async request(request: Request) {
+      const path = new URL(request.url).pathname;
+      if (!path.startsWith("/api/local/v2/")) return null;
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+      // Dedicated A handler persists pre-body denial audits, including invalid
+      // method/query/CSRF. The generic skeleton must not bypass those events.
+      if (path === "/api/local/v2/admin/body")
+        return handleAdminBodyRequest(request, identity, audit, reader);
+      return stage2Request(request, adapters);
+    },
+    async projectOwnData(principal: TrustedPrincipal): Promise<Data> {
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        throw new AccessError("UNAVAILABLE", 503, true);
+      const actor = await identity.revalidate(principal);
+      const own = await load(actor.accountId);
+      await overlaySiteTasks(env, own, await identity.taskScope(actor));
+      return own;
+    },
+  };
+}

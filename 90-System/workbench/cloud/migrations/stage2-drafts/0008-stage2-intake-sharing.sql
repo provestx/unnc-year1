@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS material_task_links (
  owner_id TEXT NOT NULL REFERENCES auth_users(id),
  task_id TEXT NOT NULL,
  material_version_id TEXT NOT NULL REFERENCES material_versions(material_version_id),
+ draft_task_id TEXT NOT NULL,
+ evidence_json TEXT NOT NULL CHECK(json_valid(evidence_json)),
  PRIMARY KEY(owner_id,task_id,material_version_id)
 );
 CREATE TABLE IF NOT EXISTS material_clean_pages (

@@ -10,7 +10,7 @@ export type SiteTaskScope = {
 };
 type StoreScope = SiteTaskScope & { stateId: string; receiptPrefix: string };
 type SiteTask = Task & { savedAt?: string; legacyPending?: boolean };
-type SiteState = {
+export type SiteState = {
   version: 1;
   ownerId: string;
   tasks: SiteTask[];
@@ -329,6 +329,19 @@ async function current(env: SiteEnv, data: Data, scope: StoreScope) {
       ? parseState(saved.payload, scope)
       : await seed(env, data, scope),
   };
+}
+// Read-only preparation for a larger caller-owned D1 transaction. This does
+// not grant permission, seed a live row, or commit a task independently.
+export async function readSiteTaskState(
+  env: SiteEnv,
+  data: Data,
+  inputScope: SiteTaskScope,
+) {
+  try {
+    return await current(env, data, storeScope(inputScope));
+  } catch (error) {
+    available(error);
+  }
 }
 export async function overlaySiteTasks(
   env: SiteEnv,
