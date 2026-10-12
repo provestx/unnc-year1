@@ -217,6 +217,10 @@ try {
       assert.equal(reads.length, beforeReads);
       decide(true);
       await close().click();
+      assert.equal(dialogs.length, 1, "A shown warning is not discard consent");
+      assert.equal(await answer().inputValue(), "Synthetic legacy unsaved");
+      await dirty("Synthetic legacy genuinely edited again");
+      await close().click();
       assert.equal(dialogs.length, 2);
       assert.equal(await close().count(), 0);
       assert.equal(await answer().count(), 0);
@@ -329,6 +333,14 @@ try {
         // Explicitly discard legacy only after checking the cancelled replacement;
         // the revealed target demonstrates that cancellation retained its dirty slot.
         decide(true);
+        await close().click();
+        assert.equal(
+          dialogs.length,
+          1,
+          "One merged prompt covers both dirty slots",
+        );
+        assert.equal(await answer().inputValue(), legacyDirty);
+        await dirty(legacyDirty + " genuinely edited again");
         await close().click();
         await value(targetDirty);
         assert.equal(reads.length, beforeReads);

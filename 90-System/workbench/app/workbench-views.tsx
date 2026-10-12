@@ -560,6 +560,7 @@ function AvailablePracticeView({
   archivedSessionIds = [],
   onArchived,
   onProtectionChange,
+  onConfirmLeave,
   onCourseChange,
   onSyncStarted,
   cloudSync = null,
@@ -575,7 +576,15 @@ function AvailablePracticeView({
   initialSession?: Session | null;
   archivedSessionIds?: string[];
   onArchived?: (id: string, archived: boolean) => void;
-  onProtectionChange?: (protectedInput: boolean) => void;
+  onProtectionChange?: (
+    protectedInput: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
+  onConfirmLeave?: (
+    message: string,
+    destructive: boolean,
+    ids?: string[],
+  ) => boolean;
   onCourseChange?: (course: string) => void;
   onSyncStarted?: (sync: CloudSync) => void;
   cloudSync?: CloudSync | null;
@@ -597,6 +606,7 @@ function AvailablePracticeView({
     blockedIds = useRef(new Set<string>()),
     previousArchives = useRef(new Set<string>()),
     controllers = useRef(new Map<AbortController, string>()),
+    protectionContentsRef = useRef<Array<{ id: string; content: string }>>([]),
     activeRead = useRef<AbortController | null>(null),
     resumeSequence = useRef(0),
     activeIds = useRef({ busy: "", grading: "", importing: "", loading: "" });
@@ -619,6 +629,7 @@ function AvailablePracticeView({
   // preview：练习只存在本组件内存，刷新或退出即清空；不读取也不显示 admin 的练习记录。
   const preview = data.userRole === "preview";
   const [previewSessions, setPreviewSessions] = useState<Session[]>([]);
+  const [previewList, setPreviewList] = useState<string | null>(null);
   const locallySaved = [masterySession, drillSession, legacySession].filter(
     (s): s is Session =>
       !!s?.id &&
@@ -759,12 +770,10 @@ function AvailablePracticeView({
     }
     if (session?.id === id) {
       setError("");
-      const otherDirty = [
-        { s: masterySession, w: masteryWriter },
-        { s: drillSession, w: drillWriter },
-        { s: legacySession, w: legacyWriter },
-      ].some(({ s, w }) => s?.id !== id && (w.dirty || w.saving));
-      onProtectionChange?.(otherDirty);
+      const remaining = protectionContentsRef.current.filter(
+        (slot) => slot.id !== id,
+      );
+      onProtectionChange?.(remaining.length > 0, remaining);
     }
     if (archiveTarget?.id === id) {
       setArchiveTarget(null);
@@ -933,6 +942,41 @@ function AvailablePracticeView({
     preview &&
     ([masteryAnswer, drillAnswer, legacyAnswer].some(Boolean) ||
       previewSessions.some((s) => s.items.some((i) => i.answer)));
+  const protectedSlots = [
+    { s: masterySession, answer: masteryAnswer, w: masteryWriter },
+    { s: drillSession, answer: drillAnswer, w: drillWriter },
+    { s: legacySession, answer: legacyAnswer, w: legacyWriter },
+  ];
+  const protectedContents = new Map<string, { id: string; content: string }>();
+  function contentOf(s: Session, answer?: string) {
+    return JSON.stringify(
+      s.items.map((item, index) => ({
+        id: item.id,
+        subIndex: item.subIndex,
+        answer:
+          answer !== undefined && index === s.index
+            ? answer
+            : (item.drillAttempts?.at(-1)?.answer ?? item.answer),
+      })),
+    );
+  }
+  if (preview)
+    for (const s of previewSessions) {
+      if (s.id && s.items.some((item) => item.answer))
+        protectedContents.set(s.id, { id: s.id, content: contentOf(s) });
+    }
+  for (const { s, answer, w } of protectedSlots) {
+    if (
+      s?.id &&
+      (w.dirty ||
+        w.saving ||
+        writingSlot({ session: s, writer: w }) ||
+        (preview && (answer || s.items.some((item) => item.answer))))
+    )
+      protectedContents.set(s.id, { id: s.id, content: contentOf(s, answer) });
+  }
+  const protectionContent = JSON.stringify([...protectedContents.values()]);
+  protectionContentsRef.current = [...protectedContents.values()];
   useEffect(() => {
     onProtectionChange?.(
       unsaved ||
@@ -941,6 +985,7 @@ function AvailablePracticeView({
         importing ||
         archiveBusy ||
         !!previewContent,
+      JSON.parse(protectionContent),
     );
     return () => onProtectionChange?.(false);
   }, [
@@ -950,8 +995,23 @@ function AvailablePracticeView({
     importing,
     archiveBusy,
     previewContent,
+    protectionContent,
     onProtectionChange,
   ]);
+  function confirmPracticeLeave(
+    message: string,
+    destructive: boolean,
+    ids?: string[],
+  ) {
+    const allowed = onConfirmLeave
+      ? onConfirmLeave(message, destructive, ids)
+      : window.confirm(message);
+    if (!allowed)
+      setError(
+        "已保留当前回答。同一份内容不再重复弹窗；请先保存或导出，再关闭或替换练习。",
+      );
+    return allowed;
+  }
   // 掌握检测候选：到期且使用中的原题
   const masteryCandidates = data.questions
     .filter(
@@ -1036,6 +1096,7 @@ function AvailablePracticeView({
 
   function begin() {
     if (loadingSessionId) return;
+    setPreviewList(null);
     setReadFailure(null);
     if (isDrill) {
       const selected = drillCandidates.slice(0, roundSize);
@@ -1120,8 +1181,10 @@ function AvailablePracticeView({
     }
     if (
       legacyWriter.dirty &&
-      !window.confirm(
+      !confirmPracticeLeave(
         "旧版练习有未保存的回答。返回当前模式会丢弃这些改动，是否继续？",
+        true,
+        legacySession?.id ? [legacySession.id] : undefined,
       )
     )
       return;
@@ -1157,12 +1220,17 @@ function AvailablePracticeView({
     }
     if (
       replacing.some((slot) => slot.writer.dirty) &&
-      !window.confirm(
+      !confirmPracticeLeave(
         "当前要关闭或替换的练习有未保存的回答。继续切换会丢弃这些改动，是否继续？",
+        true,
+        replacing.flatMap((slot) =>
+          slot.session?.id ? [slot.session.id] : [],
+        ),
       )
     )
       return;
     cancelRead();
+    setPreviewList(null);
     setReadFailure(null);
     if (sameSession) {
       activeIds.current.loading = "";
@@ -1593,7 +1661,7 @@ function AvailablePracticeView({
             </Button>
           </div>
         )}
-        {!session ? (
+        {!session || (preview && previewList === session.id) ? (
           isDrill ? (
             <>
               <div className="practice-intro">
@@ -1785,9 +1853,21 @@ function AvailablePracticeView({
             error={error}
             onGrade={() => void grade(session)}
             onBack={() => {
-              if (!preview && onBackToList && !onBackToList()) return;
-              setSession(null);
-              setAnswer("");
+              if (!preview && onBackToList) {
+                onBackToList();
+                return;
+              }
+              if (preview) {
+                if (
+                  previewContent &&
+                  !confirmPracticeLeave(
+                    "当前有未保存的内容或正在处理的操作。继续离开吗？",
+                    false,
+                  )
+                )
+                  return;
+                setPreviewList(session.id || null);
+              }
               setReadFailure(null);
               setError("");
             }}

@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -106,6 +106,7 @@ export function TasksView({
   course = "",
   compact = false,
   onProtectionChange,
+  onConfirmLeave,
   location,
   navigate,
 }: {
@@ -113,7 +114,15 @@ export function TasksView({
   onChanged: () => void;
   course?: string;
   compact?: boolean;
-  onProtectionChange?: (v: boolean) => void;
+  onProtectionChange?: (
+    v: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
+  onConfirmLeave?: (
+    message: string,
+    destructive: boolean,
+    ids?: string[],
+  ) => boolean;
   location: WorkbenchLocation;
   navigate: (
     patch: Partial<WorkbenchLocation>,
@@ -138,28 +147,49 @@ export function TasksView({
     [error, setError] = useState(""),
     [attempted, setAttempted] = useState(false);
   const autoInFlight = useRef(false),
+    editorId = useRef(""),
     [initialForm, setInitialForm] = useState<Form>(blank);
   const dirty = show && !equal(form, initialForm),
-    protectedEditor = show && (dirty || busy || attempted);
+    protectedEditor = show && (dirty || busy || attempted),
+    editorContent = JSON.stringify(form);
   const canReadDetails = data.userRole !== "preview";
   const detail = preview
     ? null
     : data.tasks.find((t) => t.pageId === location.tdetail) || null;
-  const setDetail = (t: Task | null) => navigate({ tdetail: t?.pageId || "" });
+  const setDetail = (t: Task | null) =>
+    navigate({ tdetail: t?.pageId || "" }, false, !protectedEditor);
   function openDetail(t: Task) {
     const id = taskRouteId(t);
-    if (canReadDetails && id)
-      navigate({ view: "tasks", troute: id, tdetail: "" });
+    if (canReadDetails && id && mayDiscardEditor())
+      navigate(
+        { view: "tasks", troute: id, tdetail: "" },
+        false,
+        !protectedEditor,
+      );
   }
   const change = (patch: Partial<WorkbenchLocation>, replace = false) =>
-    navigate({ ...patch, tpage: 1 }, replace);
-  function closeEditor() {
-    if (busy) return;
+    navigate({ ...patch, tpage: 1 }, replace, !protectedEditor);
+  function mayDiscardEditor() {
+    if (!show) return true;
+    if (busy) {
+      setError("任务正在保存或处理，已保留当前表单，请完成后再关闭或切换。");
+      return false;
+    }
     if (
       (dirty || attempted) &&
-      !window.confirm("任务修改尚未保存。确认关闭并丢弃吗？")
-    )
-      return;
+      !(onConfirmLeave
+        ? onConfirmLeave("任务修改尚未保存。确认关闭并丢弃吗？", true, [
+            editorId.current,
+          ])
+        : window.confirm("任务修改尚未保存。确认关闭并丢弃吗？"))
+    ) {
+      setError("已保留当前任务表单。请先保存，再关闭或切换任务。");
+      return false;
+    }
+    return true;
+  }
+  function closeEditor() {
+    if (!mayDiscardEditor()) return;
     setShow(false);
     setEditing(null);
     setForm(blank);
@@ -227,10 +257,13 @@ export function TasksView({
     opId = useRef(""),
     [conflictTask, setConflictTask] = useState<Task | null>(null),
     [choices, setChoices] = useState<Record<string, string>>({});
-  useEffect(() => {
-    onProtectionChange?.(protectedEditor);
-    return () => onProtectionChange?.(false);
-  }, [protectedEditor, onProtectionChange]);
+  useLayoutEffect(() => {
+    onProtectionChange?.(
+      protectedEditor,
+      protectedEditor ? [{ id: editorId.current, content: editorContent }] : [],
+    );
+  }, [protectedEditor, editorContent, onProtectionChange]);
+  useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
   const tasks = data.tasks.filter(
     (t) =>
       (!(course || filter) ||
@@ -250,6 +283,8 @@ export function TasksView({
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
   function open(t: Task | null) {
+    if (!mayDiscardEditor()) return;
+    editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
     setEditing(t);
     opId.current = crypto.randomUUID();
     const next = t
@@ -755,7 +790,7 @@ export function TasksView({
             <ListPagination
               page={page}
               total={monthTasks.length}
-              onPage={(tpage) => navigate({ tpage })}
+              onPage={(tpage) => navigate({ tpage }, false, !protectedEditor)}
               label="任务议程分页"
             />
           </div>
@@ -768,7 +803,7 @@ export function TasksView({
         <ListPagination
           page={page}
           total={tasks.length}
-          onPage={(tpage) => navigate({ tpage })}
+          onPage={(tpage) => navigate({ tpage }, false, !protectedEditor)}
           label="任务分页"
         />
       )}
@@ -789,7 +824,7 @@ export function TasksView({
             : preview
               ? "私人任务详情仅对 admin 开放。"
               : "此任务详情暂不可用，请重新读取任务。"}
-          <Button variant="ghost" onClick={() => navigate({ tdetail: "" })}>
+          <Button variant="ghost" onClick={() => setDetail(null)}>
             关闭详情
           </Button>
         </p>

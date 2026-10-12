@@ -545,6 +545,21 @@ try {
       );
       decide(true);
       await target.click();
+      assert.equal(events.length, 1);
+      assert.deepEqual(reads, []);
+      assert.equal(
+        await page.getByLabel("我的回答").inputValue(),
+        "Synthetic round B unsaved",
+      );
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "已保留当前回答" })
+        .waitFor();
+      await page
+        .getByLabel("我的回答")
+        .fill("Synthetic round B new unsaved revision");
+      await page.getByText("保存失败：Synthetic round B failed").waitFor();
+      await target.click();
       assert.equal(events.length, 2);
       await page.getByLabel("我的回答").waitFor();
       await page.waitForFunction(

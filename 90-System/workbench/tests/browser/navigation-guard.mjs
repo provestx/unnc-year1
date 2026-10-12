@@ -29,29 +29,71 @@ await build({
       import {createRoot} from "react-dom/client";
       import {useWorkbenchLocation} from "./hooks/use-workbench-location.ts";
       import {locationHref} from "./lib/workbench-state.mjs";
+      import {LeavePromptCoordinator} from "./lib/leave-prompt.mjs";
       function App() {
         const [answer, setAnswer] = useState(""), [scoped, setScoped] = useState(false),
-          input = useRef({answer, scoped}), calls = useRef([]);
-        input.current = {answer, scoped};
+          input = useRef({answer, scoped, protectedInput:false}), calls = useRef([]), events = useRef([]),
+          prompts = useRef(new LeavePromptCoordinator());
+        input.current.answer = answer;
+        input.current.scoped = scoped;
+        const protect = useCallback((protectedInput) => {
+          input.current.protectedInput = protectedInput;
+          prompts.current.set("synthetic", protectedInput, [
+            {id:"retained-answer", content:input.current.answer},
+          ]);
+        }, []);
         const guard = useCallback((transition) => {
           calls.current.push(transition || null);
-          if (!input.current.answer) return false;
+          events.current.push({kind:"guard", transition:transition || null, index:history.state?.workbenchIndex});
+          if (!input.current.protectedInput) return false;
           if (!transition || !input.current.scoped) return true;
           return transition.from.view === "tasks";
-        }, []), nav = useWorkbenchLocation(guard);
+        }, []), confirmNavigation = useCallback(() => prompts.current.request({
+          sources:["synthetic"],
+          message:"当前有未保存的内容或正在处理的操作。继续离开吗？",
+          confirm:message => window.confirm(message),
+        }), []), nav = useWorkbenchLocation(guard, confirmNavigation);
+        const go = patch => { window.lastNavigation = nav.navigate(patch); };
         useEffect(() => {
-          window.nav = {...nav, calls: calls.current, href: locationHref(nav.location)};
+          const recheck = () => protect(input.current.protectedInput);
+          const traversed = event => events.current.push({kind:"pop", index:event.state?.workbenchIndex, renderedIndex:history.state?.workbenchIndex});
+          window.addEventListener("focus", recheck);
+          window.addEventListener("popstate", traversed);
+          return () => {
+            window.removeEventListener("focus", recheck);
+            window.removeEventListener("popstate", traversed);
+          };
+        }, [protect]);
+        useEffect(() => {
+          window.nav = {...nav, calls: calls.current, events:events.current, href: locationHref(nav.location)};
         }, [nav.location]);
         return <main>
-          <label>Synthetic retained answer<input id="answer" value={answer} onChange={e => setAnswer(e.target.value)}/></label>
+          <label>Synthetic retained answer<input id="answer" value={answer} onChange={e => {
+            input.current.answer = e.target.value;
+            setAnswer(e.target.value);
+            protect(Boolean(e.target.value));
+          }}/></label>
           <label>Scoped editor policy<input id="scoped" type="checkbox" checked={scoped} onChange={e => setScoped(e.target.checked)}/></label>
           <pre id="state">{JSON.stringify(nav.location)}</pre>
-          <button id="practice" onClick={() => nav.navigate({view:"practice"})}>Practice</button>
-          <button id="courses" onClick={() => nav.navigate({view:"courses"})}>Courses</button>
-          <button id="history" onClick={() => nav.navigate({view:"history", hroute:""})}>History</button>
-          <button id="tasks" onClick={() => nav.navigate({view:"tasks", troute:""})}>Tasks</button>
-          <button id="same" onClick={() => nav.navigate({view:nav.location.view})}>Same page</button>
-          <button id="inactive" onClick={() => nav.navigate({hq:"synthetic retained filter", tshow:"all"})}>Inactive filters</button>
+          <button id="practice" onClick={() => go({view:"practice"})}>Practice</button>
+          <button id="courses" onClick={() => go({view:"courses"})}>Courses</button>
+          <button id="history" onClick={() => go({view:"history", hroute:""})}>History</button>
+          <button id="tasks" onClick={() => go({view:"tasks", troute:""})}>Tasks</button>
+          <button id="same" onClick={() => go({view:nav.location.view})}>Same page</button>
+          <button id="inactive" onClick={() => go({hq:"synthetic retained filter", tshow:"all"})}>Inactive filters</button>
+          <button id="save-cycle" onClick={() => {
+            protect(false);
+            queueMicrotask(() => protect(true));
+          }}>Synthetic save state cycle</button>
+          <button id="request-cycle" onClick={() => {
+            window.syntheticRequestComplete = false;
+            protect(true);
+            void fetch("/synthetic-status").then(response => response.json()).then(() => {
+              protect(false);
+              protect(true);
+              window.syntheticRequestComplete = true;
+            });
+          }}>Synthetic request state cycle</button>
         </main>;
       }
       createRoot(document.getElementById("root")).render(<App/>);`,
@@ -72,6 +114,9 @@ const script = fs.readFileSync(bundle),
     if (request.url === "/app.js") {
       response.setHeader("Content-Type", "text/javascript");
       response.end(script);
+    } else if (request.url === "/synthetic-status") {
+      response.setHeader("Content-Type", "application/json");
+      response.end('{"synthetic":true}');
     } else {
       response.setHeader("Content-Type", "text/html");
       response.end(
@@ -83,7 +128,11 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = "http://127.0.0.1:" + server.address().port,
   browser = await chromium.launch({
     headless: true,
-    executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+    executablePath:
+      process.env.CHROMIUM_EXECUTABLE ||
+      (process.platform === "darwin"
+        ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        : "/usr/bin/chromium"),
     args: ["--no-sandbox"],
   });
 
@@ -112,6 +161,7 @@ async function scenario(name, run) {
       state: history.state,
       length: history.length,
       answer: document.querySelector("#answer").value,
+      inputMounted: document.querySelector("#answer") === window.retainedInput,
     }));
   const settle = async () => {
     await page.waitForFunction(
@@ -135,6 +185,9 @@ async function scenario(name, run) {
   try {
     await page.goto(origin);
     await page.waitForFunction(() => window.nav);
+    await page.evaluate(() => {
+      window.retainedInput = document.querySelector("#answer");
+    });
     await run({
       page,
       click,
@@ -226,7 +279,7 @@ try {
     },
   );
   await scenario(
-    "点击取消保留输入，随后确认只执行一次导航",
+    "首次点击取消保留输入，同内容再次安全导航直接通过且只提示一次",
     async ({ page, click, snapshot, dialogs, accept }) => {
       await click("practice");
       await page.locator("#answer").fill("synthetic retained answer");
@@ -234,18 +287,82 @@ try {
       accept(false);
       await click("courses");
       assert.deepEqual(await snapshot(), before);
+      assert.equal(await page.evaluate(() => window.lastNavigation), false);
       assert.equal(dialogs.length, 1);
-      accept(true);
       const after = await click("courses");
-      assert.equal(dialogs.length, 2);
+      assert.equal(await page.evaluate(() => window.lastNavigation), true);
+      assert.equal(dialogs.length, 1);
+      assert.equal(dialogs[0].type, "confirm");
+      assert.equal(
+        dialogs[0].message,
+        "当前有未保存的内容或正在处理的操作。继续离开吗？",
+      );
       assert.equal(after.location.view, "courses");
       assert.equal(after.state.workbenchIndex, before.state.workbenchIndex + 1);
       assert.equal(after.length, before.length + 1);
       assert.equal(after.answer, before.answer);
+      assert.equal(after.inputMounted, true);
     },
   );
   await scenario(
-    "浏览器返回取消恢复 URL/UI/索引，再次确认只发生一次",
+    "保存状态、请求和焦点重查不重置提示，只有答案变更重新提示且刷新仍受保护",
+    async ({ page, click, snapshot, dialogs, accept }) => {
+      await click("practice");
+      const original = "synthetic retained answer";
+      await page.locator("#answer").fill(original);
+      const before = await snapshot();
+      accept(false);
+      await click("courses");
+      assert.equal(await page.evaluate(() => window.lastNavigation), false);
+      assert.deepEqual(await snapshot(), before);
+      assert.equal(dialogs.length, 1);
+      await click("save-cycle");
+      await click("request-cycle");
+      await page.waitForFunction(
+        () => window.syntheticRequestComplete === true,
+      );
+      await page.locator("#answer").focus();
+      await page.locator("#same").focus();
+      await page.evaluate(() => dispatchEvent(new Event("focus")));
+      await click("same");
+      assert.deepEqual(await snapshot(), before);
+      const after = await click("courses");
+      assert.equal(await page.evaluate(() => window.lastNavigation), true);
+      assert.equal(after.location.view, "courses");
+      assert.equal(after.answer, original);
+      assert.equal(after.inputMounted, true);
+      assert.equal(dialogs.length, 1);
+      const documentProtected = () =>
+        page.evaluate(() => {
+          const event = new Event("beforeunload", { cancelable: true });
+          dispatchEvent(event);
+          return event.defaultPrevented;
+        });
+      assert.equal(await documentProtected(), true);
+      await page.locator("#answer").fill("synthetic changed answer");
+      const changed = await snapshot();
+      await click("tasks");
+      assert.equal(await page.evaluate(() => window.lastNavigation), false);
+      assert.deepEqual(await snapshot(), changed);
+      assert.equal(dialogs.length, 2);
+      const continued = await click("tasks");
+      assert.equal(await page.evaluate(() => window.lastNavigation), true);
+      assert.equal(continued.location.view, "tasks");
+      assert.equal(continued.answer, changed.answer);
+      assert.equal(continued.inputMounted, true);
+      assert.equal(dialogs.length, 2);
+      assert.equal(await documentProtected(), true);
+      // Returning to an older string is still a new edit revision.
+      await page.locator("#answer").fill(original);
+      const reverted = await snapshot();
+      await click("history");
+      assert.equal(await page.evaluate(() => window.lastNavigation), false);
+      assert.deepEqual(await snapshot(), reverted);
+      assert.equal(dialogs.length, 3);
+    },
+  );
+  await scenario(
+    "浏览器首次返回取消恢复 URL/UI/索引，同内容再次返回直接通过",
     async ({ page, click, snapshot, settle, dialogs, accept }) => {
       await click("practice");
       await page.locator("#answer").fill("synthetic retained answer");
@@ -254,30 +371,33 @@ try {
       await page.evaluate(() => history.back());
       assert.deepEqual(await settle(), before);
       assert.equal(dialogs.length, 1);
-      accept(true);
       await page.evaluate(() => history.back());
       const after = await settle();
       assert.equal(after.location.view, "today");
       assert.equal(after.state.workbenchIndex, 0);
       assert.equal(after.length, before.length);
       assert.equal(after.answer, before.answer);
-      assert.equal(dialogs.length, 2);
+      assert.equal(after.inputMounted, true);
+      assert.equal(dialogs.length, 1);
     },
   );
   await scenario(
-    "连续两次返回取消后最终 URL/UI/索引一致且不插入历史",
+    "每次答案变更后的连续两次返回取消均恢复 URL/UI/索引且不插入历史",
     async ({ page, click, snapshot, settle, dialogs, accept }) => {
       await click("courses");
       await click("practice");
-      await page.locator("#answer").fill("synthetic retained answer");
-      const before = await snapshot();
       accept(false);
       for (let attempt = 0; attempt < 4; attempt++) {
+        await page
+          .locator("#answer")
+          .fill("synthetic retained answer revision " + attempt);
+        const before = await snapshot();
         await page.evaluate(() => {
           history.back();
           history.back();
         });
         assert.deepEqual(await settle(), before);
+        assert.equal(dialogs.length, attempt + 1);
       }
       assert.equal(dialogs.length, 4);
     },
@@ -333,7 +453,7 @@ try {
   );
   for (const direction of ["back", "forward"]) {
     await scenario(
-      `复位请求已发出时再次 ${direction} 最终恢复一致`,
+      `复位请求已发出时再次 ${direction} 恢复完成后安全续走且只提示一次`,
       async ({ page, click, snapshot, settle, dialogs, accept }) => {
         await click("courses");
         await click("history");
@@ -349,21 +469,84 @@ try {
             extra = history[direction].bind(history);
           let injected = false;
           window.recoveryTraversals = 0;
+          window.nav.calls.length = 0;
+          window.nav.events.length = 0;
           history.go = (delta) => {
+            const queuedIndex = history.state.workbenchIndex + delta;
             window.recoveryTraversals++;
+            window.nav.events.push({
+              kind: "recovery-request",
+              delta,
+              index: history.state.workbenchIndex,
+            });
             nativeGo(delta);
             if (!injected) {
               injected = true;
-              queueMicrotask(extra);
+              queueMicrotask(() => {
+                window.nav.events.push({
+                  kind: "extra-request",
+                  direction,
+                  index: history.state.workbenchIndex,
+                  queuedIndex,
+                });
+                extra();
+              });
             }
           };
           history.back();
         }, direction);
-        assert.deepEqual(await settle(), before);
+        const after = await settle(),
+          events = await page.evaluate(() => window.nav.events),
+          corrections = events.filter(
+            (event) => event.kind === "recovery-request",
+          ),
+          guards = events.filter((event) => event.kind === "guard");
         assert.ok(await page.evaluate(() => window.recoveryTraversals > 0));
-        // Forward can reach an existing later entry after the first restoration
-        // finishes, which is a new departure and may require a second decision.
-        assert.ok(dialogs.length >= 1 && dialogs.length <= 2);
+        assert.equal(dialogs.length, 1);
+        assert.equal(after.answer, before.answer);
+        assert.equal(after.inputMounted, true);
+        assert.equal(after.length, before.length);
+        for (const correction of corrections)
+          assert.equal(
+            correction.delta,
+            before.state.workbenchIndex - correction.index,
+          );
+        const restoredAt = events.findIndex(
+          (event) =>
+            event.kind === "pop" && event.index === before.state.workbenchIndex,
+        );
+        assert.ok(
+          restoredAt >= 0,
+          "Recovery must reach the cancelled source entry",
+        );
+        assert.deepEqual(guards[0].transition.from, before.location);
+        if (after.state.workbenchIndex === before.state.workbenchIndex) {
+          assert.deepEqual(after, before);
+          assert.equal(guards.length, 1);
+        } else {
+          // An extra traversal after recovery is a new safe departure. Its
+          // guard must run only after the original entry has been restored.
+          assert.equal(guards.length, 2);
+          const extra = events.find((event) => event.kind === "extra-request");
+          const step = direction === "back" ? -1 : 1;
+          // Chromium can resolve the extra traversal from the already queued
+          // correction target before history.state reflects that native cursor.
+          assert.ok(
+            [extra.index + step, extra.queuedIndex + step].includes(
+              after.state.workbenchIndex,
+            ),
+          );
+          const departedAt = events.indexOf(guards[1]);
+          assert.ok(departedAt > restoredAt);
+          assert.deepEqual(guards[1].transition.from, before.location);
+          assert.deepEqual(guards[1].transition.to, after.location);
+          assert.equal(guards[1].index, after.state.workbenchIndex);
+          assert.equal(events[departedAt + 1].kind, "pop");
+          assert.equal(
+            events[departedAt + 1].index,
+            after.state.workbenchIndex,
+          );
+        }
       },
     );
   }
@@ -468,6 +651,7 @@ try {
       outbound: outbound.length,
       isolated: true,
       sourceHook: true,
+      sourceCoordinator: true,
     }),
   );
 } finally {

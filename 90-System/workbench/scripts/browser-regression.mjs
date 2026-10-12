@@ -9,6 +9,7 @@ const tests = [
   "practice-refresh",
   "practice-read-timeout",
   "practice-close-confirmation",
+  "practice-prompt-once",
   "tasks-and-archives",
   "navigation",
   "navigation-guard",

@@ -841,7 +841,11 @@ try {
       );
       accept = true;
       await nav(protectedPage, "课程与资料");
-      assert.equal(dialogs.length, 2);
+      assert.equal(
+        dialogs.length,
+        1,
+        "Unchanged retained answers warn only once",
+      );
       assert.equal(
         await protectedPage.evaluate(() => history.state.workbenchIndex),
         practiceIndex + 1,
@@ -874,7 +878,7 @@ try {
       });
       assert.equal(
         dialogs.length,
-        2,
+        1,
         "Hidden practice does not block course or file navigation",
       );
       accept = false;

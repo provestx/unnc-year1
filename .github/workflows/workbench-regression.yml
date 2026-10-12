@@ -3,7 +3,7 @@ name: Workbench regression
 # Branch pushes run the full suite before this workflow reaches main.
 on:
   push:
-    branches: [codex/practice-leave-confirmation]
+    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once]
     paths:
       - "90-System/workbench/**"
       - ".github/workflows/workbench-regression.yml"
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   regression:
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:

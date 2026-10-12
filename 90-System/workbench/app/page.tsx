@@ -11,6 +11,7 @@ import {
   type NavigationTransition,
 } from "@/hooks/use-workbench-location";
 import { useCloudSync } from "@/hooks/use-cloud-sync";
+import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
 import {
   deadlineFocus,
   locationHref,
@@ -125,6 +126,7 @@ export default function Workbench() {
     [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
     [sessionValidationPending, setSessionValidationPending] = useState(false);
   const protection = useRef(false),
+    leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
     readSequence = useRef(0),
     sessionIdentity = useRef(""),
@@ -202,14 +204,23 @@ export default function Workbench() {
       document.removeEventListener("keydown", guardEscape, true);
     };
   }, []);
-  const registerProtection = useCallback((source: string, value: boolean) => {
-    if (sessionEnded.current) {
-      protection.current = false;
-      return;
-    }
-    protections.current[source] = value;
-    protection.current = Object.values(protections.current).some(Boolean);
-  }, []);
+  const [leaveNotice, setLeaveNotice] = useState("");
+  const registerProtection = useCallback(
+    (
+      source: string,
+      value: boolean,
+      contents?: Array<{ id: string; content: string }>,
+    ) => {
+      if (sessionEnded.current) {
+        protection.current = false;
+        return;
+      }
+      protections.current[source] = value;
+      leavePrompts.current.set(source, value, contents);
+      protection.current = Object.values(protections.current).some(Boolean);
+    },
+    [],
+  );
   const protectedInput = useCallback((transition?: NavigationTransition) => {
     if (!transition) return protection.current;
     // Practice remains mounted across internal pages. Its hidden drafts still
@@ -222,19 +233,74 @@ export default function Workbench() {
     return false;
   }, []);
   const onPracticeProtection = useCallback(
-    (value: boolean) => registerProtection("practice", value),
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("practice", value, contents),
     [registerProtection],
   );
   const onTaskProtection = useCallback(
-    (value: boolean) => registerProtection("tasks", value),
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("tasks", value, contents),
     [registerProtection],
   );
   const onCourseProtection = useCallback(
-    (value: boolean) => registerProtection("course", value),
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("course", value, contents),
     [registerProtection],
   );
+  const confirmLeave = useCallback(
+    (source: string, message: string, destructive: boolean, ids?: string[]) => {
+      const allowed = leavePrompts.current.request({
+        sources: [source],
+        ids,
+        destructive,
+        message,
+        confirm: (message: string) => window.confirm(message),
+      });
+      setLeaveNotice(
+        allowed && !destructive
+          ? "当前回答仍在本页保留。未保存的内容请先保存或导出；刷新、关闭或退出账号可能丢失。"
+          : allowed
+            ? ""
+            : "已保留当前内容。同一份内容不再重复弹窗；请先保存或导出，再关闭或替换练习。",
+      );
+      return allowed;
+    },
+    [],
+  );
+  const confirmPracticeLeave = useCallback(
+    (message: string, destructive: boolean, ids?: string[]) =>
+      confirmLeave("practice", message, destructive, ids),
+    [confirmLeave],
+  );
+  const confirmTaskLeave = useCallback(
+    (message: string, destructive: boolean, ids?: string[]) =>
+      confirmLeave("tasks", message, destructive, ids),
+    [confirmLeave],
+  );
+  const confirmCourseLeave = useCallback(
+    (message: string, destructive: boolean, ids?: string[]) =>
+      confirmLeave("course", message, destructive, ids),
+    [confirmLeave],
+  );
+  const confirmNavigation = useCallback(
+    ({ from, to }: NavigationTransition) => {
+      const retainsEditor =
+        from.view === "practice" ||
+        (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
+        (from.view === "courses" &&
+          to.view === "courses" &&
+          from.course === to.course &&
+          to.ctab === "tasks");
+      return confirmLeave(
+        from.view === "courses" ? "course" : from.view,
+        "当前有未保存的内容或正在处理的操作。继续离开吗？",
+        !retainsEditor,
+      );
+    },
+    [confirmLeave],
+  );
   const { location, navigate, backToHistory, backToTaskSource } =
-    useWorkbenchLocation(protectedInput);
+    useWorkbenchLocation(protectedInput, confirmNavigation);
   const view = location.view,
     practiceMode = location.mode as RecallMode;
   const setView = (view: string) => navigate({ view });
@@ -263,6 +329,7 @@ export default function Workbench() {
     validationFocus.current = null;
     protection.current = false;
     protections.current = {};
+    leavePrompts.current = new LeavePromptCoordinator();
     readSequence.current++;
     setData(null);
     setAccountSession(null);
@@ -549,12 +616,20 @@ export default function Workbench() {
     if (ok) void refresh();
   }
   async function logout() {
+    if (loggingOut) return;
     if (
-      loggingOut ||
-      (protection.current &&
-        !window.confirm("当前有未保存或仅本页保留的回答。确认退出并丢弃吗？"))
-    )
+      protection.current &&
+      !leavePrompts.current.request({
+        destructive: true,
+        message: "当前有未保存或仅本页保留的回答。确认退出并丢弃吗？",
+        confirm: (message: string) => window.confirm(message),
+      })
+    ) {
+      setLeaveNotice(
+        "当前回答已保留。请先保存或导出，再退出账号；同一份内容不再重复弹窗。",
+      );
       return;
+    }
     setLoggingOut(true);
     setError("");
     const controller = new AbortController(),
@@ -1197,6 +1272,11 @@ export default function Workbench() {
                 admin 当前状态。{notice && <strong>{notice}</strong>}
               </div>
             )}
+            {leaveNotice && (
+              <p role="status" className="preview-banner">
+                {leaveNotice}
+              </p>
+            )}
             {isAccountPreview && (
               <div className="account-preview-banner" role="status">
                 <strong>账号系统 · 内测</strong>
@@ -1613,6 +1693,7 @@ export default function Workbench() {
                     navigate={navigate}
                     onChanged={() => void refreshTasks()}
                     onProtectionChange={onTaskProtection}
+                    onConfirmLeave={confirmTaskLeave}
                   />
                 )}{" "}
                 {view === "courses" && (
@@ -1623,6 +1704,7 @@ export default function Workbench() {
                     location={location}
                     navigate={navigate}
                     onProtectionChange={onCourseProtection}
+                    onConfirmLeave={confirmCourseLeave}
                   />
                 )}{" "}
                 {view === "history" && (
@@ -1645,6 +1727,7 @@ export default function Workbench() {
                       onCourseChange={(pcourse) => navigate({ pcourse })}
                       onModeChange={(mode) => navigate({ mode }, false, false)}
                       onProtectionChange={onPracticeProtection}
+                      onConfirmLeave={confirmPracticeLeave}
                       cloudSync={syncStatus.sync}
                       syncNow={new Date(syncStatus.now).toISOString()}
                       onSyncStarted={setFired}

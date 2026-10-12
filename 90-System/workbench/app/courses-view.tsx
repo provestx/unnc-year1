@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -83,12 +83,21 @@ export function CoursesView({
   data,
   onHistory,
   location,
-  navigate,
+  navigate: navigateLocation,
   onChanged,
   onProtectionChange,
+  onConfirmLeave,
 }: {
   data: Data;
-  onProtectionChange?: (value: boolean) => void;
+  onProtectionChange?: (
+    value: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
+  onConfirmLeave?: (
+    message: string,
+    destructive: boolean,
+    ids?: string[],
+  ) => boolean;
   onChanged?: () => void;
   onHistory?: (course: string) => void;
   location: WorkbenchLocation;
@@ -106,6 +115,51 @@ export function CoursesView({
   const selected =
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
+  const taskProtection = useRef<{
+      value: boolean;
+      contents: Array<{ id: string; content: string }>;
+    }>({ value: false, contents: [] }),
+    [leaveError, setLeaveError] = useState("");
+  const registerTaskProtection = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
+      taskProtection.current = { value, contents };
+      onProtectionChange?.(value, contents);
+    },
+    [onProtectionChange],
+  );
+  const navigate = useCallback(
+    (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
+      if (!check || !taskProtection.current.value)
+        return navigateLocation(patch, replace, check);
+      const next = { ...location, ...patch },
+        nextCourse =
+          data.courses.find((c) => c.id === next.course) ||
+          data.courses.find((c) => c.files.some((f) => f.path === next.file)),
+        retainsEditor =
+          next.view === "courses" &&
+          next.ctab === "tasks" &&
+          nextCourse?.id === selected?.id;
+      if (!retainsEditor) {
+        const message = "课程任务修改尚未保存。继续切换会丢弃表单，是否继续？";
+        const allowed = onConfirmLeave
+          ? onConfirmLeave(
+              message,
+              true,
+              taskProtection.current.contents.map(({ id }) => id),
+            )
+          : window.confirm(message);
+        if (!allowed) {
+          setLeaveError("已保留当前课程任务表单。请先保存，再切换课程或分区。");
+          return false;
+        }
+      }
+      setLeaveError("");
+      // Retained filters do not destroy the form. A destructive transition has
+      // already received its one approval and must not ask the router again.
+      return navigateLocation(patch, replace, false);
+    },
+    [data.courses, location, selected?.id, navigateLocation, onConfirmLeave],
+  );
   const preview = selected?.files.find((f) => f.path === location.file);
   const readerTrigger = useRef<HTMLElement | null>(null),
     readerPath = useRef("");
@@ -237,6 +291,11 @@ export function CoursesView({
   const markdown = !!preview?.name.toLowerCase().endsWith(".md");
   return (
     <>
+      {leaveError && (
+        <p className="error-box" role="alert">
+          {leaveError}
+        </p>
+      )}
       <div className="course-layout">
         <div className="course-grid">
           {data.courses.map((c) => (
@@ -487,7 +546,8 @@ export function CoursesView({
                 compact
                 location={location}
                 navigate={navigate}
-                onProtectionChange={onProtectionChange}
+                onProtectionChange={registerTaskProtection}
+                onConfirmLeave={onConfirmLeave}
                 onChanged={() => onChanged?.()}
               />
             </div>

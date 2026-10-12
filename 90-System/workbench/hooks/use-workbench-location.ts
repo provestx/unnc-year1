@@ -20,16 +20,25 @@ type HistorySource = {
 type TaskSource = HistorySource & { focusId: string };
 export function useWorkbenchLocation(
   protectedInput: (transition?: NavigationTransition) => boolean,
+  confirmNavigation?: (transition: NavigationTransition) => boolean,
 ) {
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
   const current = useRef(locationDefaults),
     index = useRef(0),
     restoring = useRef<number | null>(null),
     restoreFrame = useRef(0),
-    guard = useRef(protectedInput);
+    guard = useRef(protectedInput),
+    confirmation = useRef(confirmNavigation);
   useEffect(() => {
     guard.current = protectedInput;
-  }, [protectedInput]);
+    confirmation.current = confirmNavigation;
+  }, [protectedInput, confirmNavigation]);
+  function mayNavigate(transition: NavigationTransition) {
+    if (!guard.current(transition)) return true;
+    return confirmation.current
+      ? confirmation.current(transition)
+      : window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？");
+  }
   useEffect(() => {
     const initial = restoreLocation(
       window.location.search,
@@ -97,8 +106,7 @@ export function useWorkbenchLocation(
       );
       if (
         locationHref(next) !== locationHref(current.current) &&
-        guard.current({ from: current.current, to: next }) &&
-        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
+        !mayNavigate({ from: current.current, to: next })
       ) {
         if (index.current !== nextIndex) {
           restoring.current = index.current;
@@ -136,8 +144,7 @@ export function useWorkbenchLocation(
       if (
         check &&
         locationHref(next) !== locationHref(current.current) &&
-        guard.current({ from: current.current, to: next }) &&
-        !window.confirm("当前有未保存的内容或正在处理的操作。继续离开吗？")
+        !mayNavigate({ from: current.current, to: next })
       )
         return false;
       const previous = current.current,
