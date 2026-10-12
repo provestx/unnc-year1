@@ -210,6 +210,24 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       throw unavailable();
     return value;
   }
+  private async withdrawalTime(): Promise<string> {
+    const applicationTime = this.now().getTime();
+    let clock: { databaseNow: string } | null;
+    try {
+      clock = await this.options.db
+        .prepare("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now') AS databaseNow")
+        .first<{ databaseNow: string }>();
+    } catch {
+      throw unavailable();
+    }
+    const databaseTime = instant.safeParse(clock?.databaseNow);
+    if (!databaseTime.success) throw unavailable();
+    // A slow application clock may shorten retention; a fast one must never
+    // move the withdrawal/expiry beyond the actual database clock.
+    return new Date(
+      Math.min(applicationTime, Date.parse(databaseTime.data)),
+    ).toISOString();
+  }
   private async actor(principal: TrustedPrincipal, write = false) {
     const actor = await this.options.identity.revalidate(
       principal,
@@ -554,7 +572,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     if (action === "restore" && current?.record.state !== "withdrawn")
       throw new IntakeError("NOT_FOUND", 404);
     const snapshot = await this.snapshot(input.materialVersionId);
-    const now = this.now().toISOString();
+    const now =
+      action === "withdraw"
+        ? await this.withdrawalTime()
+        : this.now().toISOString();
     const captured: StoredLifecycle["receipts"] = [];
     if (action === "withdraw") {
       for (const row of snapshot.rows) {
@@ -752,6 +773,27 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
           [current!.record.withdrawnAt, current!.record.retentionUntil],
         ),
       );
+    else
+      statements.push(
+        checkpoint("julianday(?)<=julianday('now')", [record.withdrawnAt]),
+      );
+    // A trigger may ignore the operation INSERT without failing the statement.
+    // Fence its exact durable evidence before committing any related changes.
+    statements.push(
+      checkpoint(
+        "EXISTS(SELECT 1 FROM material_lifecycle_operations WHERE owner_id=? AND operation_id=? AND route=? AND request_hash=? AND version_id=? AND revision=? AND receipt=? AND evidence=?)",
+        [
+          actor.accountId,
+          input.operationId,
+          action,
+          hash,
+          input.materialVersionId,
+          record.revision,
+          canonical(receipt),
+          canonical(record),
+        ],
+      ),
+    );
     try {
       await this.batch(statements);
     } catch {

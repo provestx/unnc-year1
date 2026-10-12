@@ -7,6 +7,7 @@ export function stage3SchemaPlan(name = "0009-private-learning.sql") {
     ![
       "0009-private-learning.sql",
       "0010-owner-material-lifecycle.sql",
+      "0011-release-maintenance.sql",
     ].includes(name)
   )
     throw new Error("Unknown unregistered proposal");

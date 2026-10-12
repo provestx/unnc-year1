@@ -3,6 +3,11 @@ import {
   type LegacyOwnerBridge,
 } from "./access/legacy-owner";
 import { bindAccountLifecycle } from "./access/account-lifecycle";
+import {
+  assertMaintenanceOpen,
+  bindReleaseMaintenance,
+  withMaintenanceEpoch,
+} from "./access/release-maintenance";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { createStage2AccessAssembly } from "./stage2-access-assembly";
@@ -80,6 +85,7 @@ export function createStage2Runtime(
     namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
     legacyOwnerBridge?: LegacyOwnerBridge;
     accountLifecycle?: { syntheticAccountIds: readonly string[] };
+    releaseMaintenance?: Parameters<typeof bindReleaseMaintenance>[1];
     createModules: (
       ports: Parameters<
         NonNullable<
@@ -93,7 +99,11 @@ export function createStage2Runtime(
 ) {
   if (env.STAGE2_ACCESS_ENABLED !== "true")
     throw new AccessError("UNAVAILABLE", 503, true);
-  if (options.legacyOwnerBridge || options.accountLifecycle) {
+  if (
+    options.legacyOwnerBridge ||
+    options.accountLifecycle ||
+    options.releaseMaintenance
+  ) {
     const origin = new URL(
       env.ACCOUNT_PREVIEW_HTTP_ORIGIN ?? "https://invalid.invalid",
     );
@@ -107,6 +117,8 @@ export function createStage2Runtime(
     bindLegacyOwnerBridge(env.DB, options.legacyOwnerBridge);
   if (options.accountLifecycle)
     bindAccountLifecycle(env.DB, options.accountLifecycle.syntheticAccountIds);
+  if (options.releaseMaintenance)
+    bindReleaseMaintenance(env.DB, options.releaseMaintenance);
   if (options.namePolicy) bindAccountNamePolicy(env.DB, options.namePolicy);
   let modules: Stage2Package;
   const loadOwn =
@@ -173,7 +185,9 @@ export function createStage2Runtime(
         new URL(request.url).origin !== env.ACCOUNT_PREVIEW_HTTP_ORIGIN
       )
         return accessErrorResponse(new AccessError("FORBIDDEN", 403));
-      const response = await access.request(request);
+      const response = await withMaintenanceEpoch(env.DB, () =>
+        access.request(request),
+      );
       if (!response) return null;
       const headers = new Headers(response.headers);
       headers.set("X-Stage2-Model-Mode", modules.provider.mode);
@@ -186,23 +200,32 @@ export function createStage2Runtime(
       return access.projectOwnData(actor);
     },
     async process(raw: unknown) {
-      if (env.STAGE2_ACCESS_ENABLED !== "true")
-        throw new AccessError("UNAVAILABLE", 503, true);
-      const legacy = jobSchema.safeParse(raw);
-      const job = stage2WorkJobSchema.safeParse(
-        legacy.success ? { kind: "parse", ...legacy.data } : raw,
-      );
-      if (!job.success) throw new AccessError("INVALID_INPUT", 422);
-      return modules.background.process(job.data);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        await assertMaintenanceOpen(env.DB);
+        const legacy = jobSchema.safeParse(raw);
+        const job = stage2WorkJobSchema.safeParse(
+          legacy.success ? { kind: "parse", ...legacy.data } : raw,
+        );
+        if (!job.success) throw new AccessError("INVALID_INPUT", 422);
+        return modules.background.process(job.data);
+      });
     },
     async reconcile(dryRun = true) {
-      if (env.STAGE2_ACCESS_ENABLED !== "true")
-        throw new AccessError("UNAVAILABLE", 503, true);
-      await modules.background.recoverExpiredWork(dryRun);
-      const jobs = await modules.background.pendingJobs();
-      for (const job of jobs.slice(0, 100))
-        await modules.background.enqueue(stage2WorkJobSchema.parse(job));
-      return modules.background.reclaim(dryRun);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        await modules.background.recoverExpiredWork(dryRun);
+        const jobs = await modules.background.pendingJobs();
+        if (!dryRun)
+          for (const job of jobs.slice(0, 100)) {
+            await assertMaintenanceOpen(env.DB);
+            await modules.background.enqueue(stage2WorkJobSchema.parse(job));
+          }
+        return modules.background.reclaim(dryRun);
+      });
     },
   };
   runtimes.set(env, runtime);

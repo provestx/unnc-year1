@@ -16,6 +16,10 @@ import { draftValidator } from "../lib/intake/validation";
 import { IntakeError } from "../lib/intake/errors";
 import { readAccountAuthority } from "./access/grants";
 import { AccessError } from "./access/grants";
+import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+} from "./access/release-maintenance";
 import { validateCourseIdentity } from "../lib/materials/courses";
 import { Stage2BoundaryError } from "./stage2-router";
 import type { Stage2Package } from "./stage2-runtime";
@@ -57,21 +61,63 @@ export function createStage2Modules(
   const repository = new IntakeRepository(db, {
     materialLifecycle: Boolean(options.materialLifecycle),
   });
-  const provider = options.provider ?? createDeepSeekDraftProvider();
-  if (provider.mode === "approved_live")
+  const sourceProvider = options.provider ?? createDeepSeekDraftProvider();
+  if (sourceProvider.mode === "approved_live")
     throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+  const provider: DraftProviderPort = {
+    provider: sourceProvider.provider,
+    mode: sourceProvider.mode,
+    async classify(input) {
+      await assertMaintenanceOpen(db);
+      const value = await sourceProvider.classify(input);
+      await assertMaintenanceOpen(db);
+      return value;
+    },
+  };
+  const storage: PrivateStorage = {
+    get: (key) => options.storage.get(key),
+    async put(key, bytes) {
+      await assertMaintenanceOpen(db);
+      return options.storage.put(key, bytes);
+    },
+    async remove(key) {
+      await assertMaintenanceOpen(db);
+      return options.storage.remove(key);
+    },
+  };
+  const dispatcher: ParseDispatcher = {
+    async enqueue(job) {
+      await assertMaintenanceOpen(db);
+      return options.dispatcher.enqueue(job);
+    },
+  };
+  const sourceModel = options.learning?.model;
+  const learningModel: LearningModelPort | undefined = sourceModel && {
+    enabled: sourceModel.enabled,
+    async grade(request, signal, authorizeExecution) {
+      await assertMaintenanceOpen(db);
+      const result = await sourceModel.grade(request, signal, async () => {
+        await assertMaintenanceOpen(db);
+        await authorizeExecution?.();
+        await assertMaintenanceOpen(db);
+      });
+      await assertMaintenanceOpen(db);
+      return result;
+    },
+  };
   const ledger = new D1DraftAttemptLedger(db);
   const intake = new IntakeService({
     repository,
-    storage: options.storage,
+    storage,
     parser: options.parser,
     provider,
     validator: draftValidator,
     tasks: ports.tasks,
     taskGate: (plan, prerequisite) => ports.tasks.gate(plan, prerequisite),
-    confirmationIdentityChecks: options.materialLifecycle
-      ? (principal) => ports.identity.transactionChecks(principal)
-      : undefined,
+    confirmationIdentityChecks:
+      options.materialLifecycle || hasReleaseMaintenance(db)
+        ? (principal) => ports.identity.transactionChecks(principal)
+        : undefined,
     taskChecks: (plan) => {
       const condition = ports.tasks.committedCondition(plan);
       return [
@@ -81,31 +127,35 @@ export function createStage2Modules(
         },
       ] satisfies readonly Statement[];
     },
-    dispatcher: options.dispatcher,
+    dispatcher,
     autoDraft: provider.mode !== "disabled",
     parseTimeoutMs: options.parseTimeoutMs,
     prepareClean: options.materialAdapters?.prepareClean,
     initialCandidates: options.materialAdapters?.initialCandidates,
     initialEvidence: options.materialAdapters?.initialEvidence,
   });
-  const materials = new MaterialService(repository, options.storage, {
+  const materials = new MaterialService(repository, storage, {
     questionEvidence: options.learning
       ? createD1QuestionEvidenceVerifier(db)
       : options.materialAdapters?.initialEvidence,
     auditOwner: async (id) =>
       (await repository.contributor(id))?.accountId ?? null,
   });
-  const enqueueWork =
+  const sourceEnqueueWork =
     options.enqueueWork ??
     (async (job: Stage2WorkJob) => {
       if (job.kind !== "parse")
         throw new Stage2BoundaryError("UNAVAILABLE", 503);
-      await options.dispatcher.enqueue({
+      await dispatcher.enqueue({
         intakeId: job.intakeId,
         revision: job.revision,
         attempt: job.attempt,
       });
     });
+  const enqueueWork = async (job: Stage2WorkJob) => {
+    await assertMaintenanceOpen(db);
+    return sourceEnqueueWork(job);
+  };
   const bodyReader = {
     describe: materials.bodyReader.describe.bind(materials.bodyReader),
     async read(target: Parameters<typeof materials.bodyReader.read>[0]) {
@@ -135,7 +185,10 @@ export function createStage2Modules(
   };
   async function safe<T>(work: () => Promise<T>) {
     try {
-      return await work();
+      await assertMaintenanceOpen(db);
+      const result = await work();
+      await assertMaintenanceOpen(db);
+      return result;
     } catch (error) {
       if (error instanceof IntakeError || error instanceof AccessError)
         throw new Stage2BoundaryError(error.code, error.status);
@@ -150,7 +203,7 @@ export function createStage2Modules(
             const lifecycle = new MaterialLifecycleService({
               db,
               identity: ports.identity,
-              storage: options.storage,
+              storage,
               ...(typeof options.materialLifecycle === "object"
                 ? options.materialLifecycle
                 : {}),
@@ -183,7 +236,7 @@ export function createStage2Modules(
             commitGuard: createD1LearningCommitGuard(db, ports.identity, {
               materialLifecycle: Boolean(options.materialLifecycle),
             }),
-            model: options.learning.model,
+            model: learningModel,
           }),
         }
       : {}),
@@ -283,6 +336,7 @@ export function createStage2Modules(
       ),
     background: {
       async process(job) {
+        await assertMaintenanceOpen(db);
         if (job.kind === "draft") {
           const record = await repository.load(job.intakeId);
           if (

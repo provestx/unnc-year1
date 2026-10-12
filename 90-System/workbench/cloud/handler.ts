@@ -56,6 +56,14 @@ import {
   TaskDetailInputError,
 } from "./task-details";
 import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
+import { accessErrorResponse } from "./access/identity";
+import { AccessError } from "./access/grants";
+import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+  maintenanceSnapshot,
+  withMaintenanceEpoch,
+} from "./access/release-maintenance";
 export type CloudEnv = TaskEnv &
   GraderEnv & {
     DB: D1Database;
@@ -1217,6 +1225,51 @@ async function splitQuestion(request: Request, env: CloudEnv) {
 }
 
 export async function cloudRequest(
+  request: Request,
+  env: CloudEnv,
+): Promise<Response | null> {
+  if (!hasReleaseMaintenance(env.DB))
+    return cloudRequestInMaintenanceEpoch(request, env);
+  try {
+    return await withMaintenanceEpoch(env.DB, async () => {
+      if (hasReleaseMaintenance(env.DB)) {
+        const path = new URL(request.url).pathname;
+        const readOnlyStatus =
+          request.method === "GET" &&
+          ["/auth/me", "/api/local/v2/me"].includes(path);
+        const shell =
+          ["GET", "HEAD"].includes(request.method) && safeShell(path);
+        if (!readOnlyStatus && !shell) await assertMaintenanceOpen(env.DB);
+        // A closed maintenance shell does not mint a login form, renew a
+        // session or enter the legacy handler's body/model/write routes.
+        if (shell && (await maintenanceSnapshot(env.DB)).state === "closed") {
+          if (/\.(js|css|woff2?|ttf|ico|png|svg)$/.test(path)) return null;
+          return new Response(
+            request.method === "HEAD"
+              ? null
+              : '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>系统维护中</title><main><h1>系统维护中</h1><p>请稍后重试。你的资料仍保留。</p></main></html>',
+            {
+              status: 503,
+              headers: {
+                "Content-Type": "text/html;charset=utf-8",
+                "Cache-Control": "private, no-store",
+                Vary: "Cookie",
+                "X-Content-Type-Options": "nosniff",
+              },
+            },
+          );
+        }
+      }
+      return cloudRequestInMaintenanceEpoch(request, env);
+    });
+  } catch {
+    if (new URL(request.url).pathname.startsWith("/api/local/v2/"))
+      return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+    return accountJson({ error: "系统维护中，请稍后重试" }, 503);
+  }
+}
+
+async function cloudRequestInMaintenanceEpoch(
   request: Request,
   env: CloudEnv,
 ): Promise<Response | null> {

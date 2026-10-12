@@ -25,6 +25,7 @@ export async function stage4Fixture(t, options = {}) {
     runtimeOptions: {
       legacyOwnerBridge: ownerBridge,
       accountLifecycle: { syntheticAccountIds: [ALICE, BOB] },
+      ...options.runtimeOptions,
     },
     moduleOptions: {
       materialLifecycle: { now: () => (clock ? new Date(clock) : new Date()) },
@@ -49,11 +50,22 @@ export async function stage4Fixture(t, options = {}) {
         BOB,
       );
       api.bindLegacyOwnerBridge(DB, ownerBridge);
+      const beforeActivation = await options.beforeActivation?.({
+        DB,
+        run,
+        api,
+      });
       activation = await api.activateLegacyOwnerBridge(DB, {
         operationId: crypto.randomUUID(),
         expectedFormerLogin: "provest",
-        expectedFormerDisplay: "Provest",
-        expectedDestinyDisplay: "Destinyrr",
+        expectedFormerDisplay:
+          beforeActivation?.expectedFormerDisplay === undefined
+            ? "Provest"
+            : beforeActivation.expectedFormerDisplay,
+        expectedDestinyDisplay:
+          beforeActivation?.expectedDestinyDisplay === undefined
+            ? "Destinyrr"
+            : beforeActivation.expectedDestinyDisplay,
       });
       await options.beforeRuntime?.({ env, DB, run, api });
     },

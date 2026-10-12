@@ -35,6 +35,11 @@ import {
 } from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
 import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+  maintenanceSnapshot,
+} from "./access/release-maintenance";
+import {
   accountLifecycleEnabled,
   accountLifecycleState,
 } from "./access/account-lifecycle";
@@ -542,7 +547,12 @@ async function identify(
         : row.user_id !== null)
     )
       return null;
-    if (options.touchSession !== false && row.last_seen_at < now - 60000)
+    if (
+      options.touchSession !== false &&
+      (!hasReleaseMaintenance(env.DB) ||
+        (await maintenanceSnapshot(env.DB)).state === "open") &&
+      row.last_seen_at < now - 60000
+    )
       await env.DB.prepare(
         "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
       )
@@ -760,6 +770,8 @@ export async function accountAuth(
       }),
     };
   try {
+    if (path !== "/auth/me" && !safeShell(path))
+      await assertMaintenanceOpen(env.DB);
     if (path === "/auth/reset" || path === "/auth/reset/success") {
       // Tokens belong only in the URL fragment and POST body. Never echo query
       // strings into errors, redirects, assets or retry links.

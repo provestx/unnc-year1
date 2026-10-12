@@ -655,3 +655,130 @@ test("forged principal, foreign tombstone and unexpected client identity/time fi
     1,
   );
 });
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: stage5 lifecycle hardening bounds fast app time and rolls back ignored operation before same-ID retry`, async (t) => {
+    const f = await fixture(t, runtime, { other: false });
+    const originalRows = await rows(f);
+    const databaseTime = async () => {
+      const clock = await f.DB.prepare(
+        "SELECT CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER) AS nowMs",
+      ).first();
+      assert.equal(Number.isSafeInteger(clock.nowMs), true);
+      return clock.nowMs;
+    };
+    const beforeDatabaseTime = await databaseTime();
+    f.clock(beforeDatabaseTime + 30 * 86400000);
+    const withdrawInput = f.mutation();
+    await f.run(
+      "CREATE TRIGGER stage5_ignore_material_operation BEFORE INSERT ON material_lifecycle_operations BEGIN SELECT RAISE(IGNORE); END",
+    );
+    await expectCode(
+      f.service.withdraw(f.principal, withdrawInput),
+      "UNAVAILABLE",
+    );
+    assert.deepEqual(await rows(f), originalRows);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_lifecycle").first())
+        .n,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_lifecycle_operations",
+        ).first()
+      ).n,
+      0,
+    );
+    await f.run("DROP TRIGGER stage5_ignore_material_operation");
+    const withdrawn = await f.service.withdraw(f.principal, withdrawInput);
+    const afterDatabaseTime = await databaseTime();
+    assert.equal(withdrawn.operationId, withdrawInput.operationId);
+    assert.equal(
+      withdrawn.requestHash,
+      await f.materialLifecycleRequestHash(ALICE, "withdraw", withdrawInput),
+    );
+    const withdrawnAt = Date.parse(withdrawn.material.withdrawnAt);
+    const retentionUntil = Date.parse(withdrawn.material.retentionUntil);
+    assert.ok(withdrawnAt >= beforeDatabaseTime);
+    assert.ok(withdrawnAt <= afterDatabaseTime);
+    assert.equal(retentionUntil - withdrawnAt, 30 * 86400000);
+    assert.ok(retentionUntil <= afterDatabaseTime + 30 * 86400000);
+
+    // Resume the normal application clock; no simulated 31-day wait or
+    // provider/database clock override is used to claim restoration success.
+    f.clock(await databaseTime());
+    assert.equal(
+      (await f.service.read(f.principal, f.materialVersionId)).canRestore,
+      true,
+    );
+    const restoreInput = f.mutation(withdrawn.material.revision);
+    const beforeReceipts = await rows(f);
+    const beforeLifecycle = await f.DB.prepare(
+      "SELECT * FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+    )
+      .bind(ALICE, f.materialVersionId)
+      .first();
+    const beforeOperations = (
+      await f.DB.prepare(
+        "SELECT * FROM material_lifecycle_operations ORDER BY owner_id,operation_id",
+      ).all()
+    ).results;
+    await f.run(
+      "CREATE TRIGGER stage5_ignore_material_operation BEFORE INSERT ON material_lifecycle_operations BEGIN SELECT RAISE(IGNORE); END",
+    );
+    await expectCode(
+      f.service.restore(f.principal, restoreInput),
+      "UNAVAILABLE",
+    );
+    assert.deepEqual(await rows(f), beforeReceipts);
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT * FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+      )
+        .bind(ALICE, f.materialVersionId)
+        .first(),
+      beforeLifecycle,
+    );
+    assert.deepEqual(
+      (
+        await f.DB.prepare(
+          "SELECT * FROM material_lifecycle_operations ORDER BY owner_id,operation_id",
+        ).all()
+      ).results,
+      beforeOperations,
+    );
+    assert.equal(
+      await f.DB.prepare(
+        "SELECT operation_id FROM material_lifecycle_operations WHERE owner_id=? AND operation_id=?",
+      )
+        .bind(ALICE, restoreInput.operationId)
+        .first(),
+      null,
+    );
+
+    await f.run("DROP TRIGGER stage5_ignore_material_operation");
+    const restored = await f.service.restore(f.principal, restoreInput);
+    assert.equal(restored.material.state, "active");
+    assert.equal(restored.operationId, restoreInput.operationId);
+    assert.equal(
+      restored.requestHash,
+      await f.materialLifecycleRequestHash(ALICE, "restore", restoreInput),
+    );
+    assert.deepEqual(await rows(f), originalRows);
+    assert.deepEqual(
+      await f.service.restore(f.principal, restoreInput),
+      restored,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_lifecycle_operations",
+        ).first()
+      ).n,
+      2,
+    );
+    assert.equal(f.objects.size, 3);
+  });
+}

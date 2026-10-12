@@ -37,28 +37,42 @@ export function sqliteDriver(sql) {
         meta: { changes: Number(sql.prepare(query).run(...values).changes) },
       };
     },
+    async raw(options) {
+      const statement = sql.prepare(query);
+      const rows = statement.all(...values);
+      const columns = statement.columns().map((column) => column.name);
+      const valuesOnly = rows.map((row) => columns.map((name) => row[name]));
+      return options?.columnNames ? [columns, ...valuesOnly] : valuesOnly;
+    },
   });
   return {
     prepare,
     async batch(statements) {
       sql.exec("BEGIN IMMEDIATE");
       try {
-        const result = statements.map(({ query, values }) =>
-          /^\s*SELECT\b/i.test(query)
-            ? { success: true, results: sql.prepare(query).all(...values) }
-            : {
-                success: true,
-                meta: {
-                  changes: Number(sql.prepare(query).run(...values).changes),
-                },
-              },
-        );
+        const result = statements.map(({ query, values }) => {
+          // D1 returns rows for DML RETURNING as well as SELECT. Execute each
+          // statement once so maintenance-wrapped all/first preserve that API.
+          const results = sql.prepare(query).all(...values);
+          return {
+            success: true,
+            results,
+            meta: {
+              changes: Number(sql.prepare("SELECT changes() n").get().n),
+            },
+          };
+        });
         sql.exec("COMMIT");
         return result;
       } catch (error) {
         sql.exec("ROLLBACK");
         throw error;
       }
+    },
+    async exec(query) {
+      const start = performance.now();
+      sql.exec(query);
+      return { count: 1, duration: performance.now() - start };
     },
   };
 }
@@ -110,7 +124,11 @@ export async function runtimeFixture(
   }
   // Keep real D1 statements/batches; the mutable forwarding wrapper permits
   // deterministic response-loss injection instead of patching Miniflare proxy.
-  DB = { prepare: DB.prepare.bind(DB), batch: DB.batch.bind(DB) };
+  DB = {
+    prepare: DB.prepare.bind(DB),
+    batch: DB.batch.bind(DB),
+    exec: DB.exec.bind(DB),
+  };
   const run = (sql, ...values) =>
     DB.prepare(sql)
       .bind(...values)

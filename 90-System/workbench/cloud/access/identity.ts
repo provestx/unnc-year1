@@ -24,6 +24,12 @@ import {
 } from "./grants";
 import { accountLifecycleChecks } from "./account-lifecycle";
 import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+  maintenanceOpenChecks,
+  maintenanceSnapshot,
+} from "./release-maintenance";
+import {
   readLegacyOwnerBinding,
   principalFromLegacyOwner,
   legacyOwnerBindingChecks,
@@ -225,6 +231,7 @@ export function createIdentityPort(
       const now =
         "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
       return [
+        ...(await maintenanceOpenChecks(env.DB)),
         {
           sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_sessions s JOIN legacy_owner_sessions e ON e.token_hash=s.token_hash
         WHERE s.token_hash=? AND s.user_id IS NULL AND s.role='admin' AND e.binding_revision=? AND e.created_at=s.created_at
@@ -240,7 +247,11 @@ export function createIdentityPort(
     },
     async resolve(request) {
       try {
-        return await resolve(request, true);
+        return await resolve(
+          request,
+          !hasReleaseMaintenance(env.DB) ||
+            (await maintenanceSnapshot(env.DB)).state === "open",
+        );
       } catch (error) {
         if (error instanceof LegacyOwnerError)
           throw new AccessError(error.code, error.status, error.retryable);
@@ -277,6 +288,7 @@ export function createIdentityPort(
       const now =
         "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
       return [
+        ...(await maintenanceOpenChecks(env.DB)),
         ...(await accountLifecycleChecks(env.DB, fresh.accountId)),
         {
           sql: `SELECT CASE WHEN EXISTS(
@@ -306,6 +318,8 @@ export function createIdentityPort(
         )
       )
         throw new AccessError("FORBIDDEN");
+      if (actual.path !== "/api/local/v2/me")
+        await assertMaintenanceOpen(env.DB);
       if (
         isLegacyOwnerPrincipal(principal) &&
         actual.path !== "/api/local/v2/me" &&
