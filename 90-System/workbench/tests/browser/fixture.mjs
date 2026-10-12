@@ -199,10 +199,14 @@ export async function testWorker() {
   // This never modifies the production bundle or logs cookies/answers.
   const localServer = path.join(temp, "worker");
   fs.cpSync(path.join(app, "dist/server"), localServer, { recursive: true });
+  const builtMain = path.basename(config.main || "index.js");
+  if (builtMain !== config.main)
+    throw new Error("Browser fixture requires a relative built entry");
+  const builtImport = JSON.stringify("./" + builtMain);
   const entry = path.join(localServer, "fixture-worker.mjs");
   fs.writeFileSync(
     entry,
-    `import worker from './index.js';\nexport {RoutineFire} from './index.js';\nexport default {...worker,async fetch(request,env,ctx){const path=new URL(request.url).pathname,method=request.method;console.log('ISOLATED_REQUEST_ENTER '+JSON.stringify({at:new Date().toISOString(),method,path}));try{const response=await worker.fetch(request,env,ctx);console.log('ISOLATED_REQUEST_HEADERS '+JSON.stringify({at:new Date().toISOString(),method,path,status:response.status,contentType:response.headers.get('content-type'),contentLength:response.headers.get('content-length')}));return response;}catch(error){console.error('ISOLATED_REQUEST_ERROR '+JSON.stringify({method,path,error:error.message}));throw error;}}};\n`,
+    `import worker from ${builtImport};\nexport * from ${builtImport};\nexport default {...worker,async fetch(request,env,ctx){const path=new URL(request.url).pathname,method=request.method;console.log('ISOLATED_REQUEST_ENTER '+JSON.stringify({at:new Date().toISOString(),method,path}));try{const response=await worker.fetch(request,env,ctx);console.log('ISOLATED_REQUEST_HEADERS '+JSON.stringify({at:new Date().toISOString(),method,path,status:response.status,contentType:response.headers.get('content-type'),contentLength:response.headers.get('content-length')}));return response;}catch(error){console.error('ISOLATED_REQUEST_ERROR '+JSON.stringify({method,path,error:error.message}));throw error;}}};\n`,
   );
   Object.assign(config, {
     name: "unnc-browser-local-only",

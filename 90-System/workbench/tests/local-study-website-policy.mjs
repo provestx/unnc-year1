@@ -109,11 +109,39 @@ test("study pushes cannot trigger a website publish while independent study sche
   assert.match(publish, /^  workflow_dispatch:/m);
   assert.match(
     publish,
-    /run: node scripts\/publish-cloud\.mjs --code-only --yes/,
+    /run: node scripts\/publish-cloud\.mjs --code-only --retain-production-assets --yes/,
   );
   assert.match(backup, /cron: '45 23 \* \* \*'/);
   assert.match(backup, /cron: '45 14 \* \* \*'/);
   assert.doesNotMatch(prompt, /运行`gh workflow run publish-site\.yml/);
   assert.match(prompt, /Notion/);
   assert.match(prompt, /日历/);
+});
+
+test("retained deployment without a staged version and baseline cannot build, upload or read study files", () => {
+  const temp = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-no-staged-release-"),
+  );
+  try {
+    const env = { ...process.env, STUDY_ROOT: path.join(temp, "absent-study") };
+    delete env.UNNC_RETAINED_VERSION_ID;
+    delete env.UNNC_RETAINED_BASELINE;
+    const result = spawnSync(
+      process.execPath,
+      [
+        path.join(app, "scripts/publish-cloud.mjs"),
+        "--code-only",
+        "--retain-production-assets",
+        "--deploy-retained-version",
+        "--yes",
+      ],
+      { cwd: temp, encoding: "utf8", env },
+    );
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /缺少已核验候选版本及保留基线/);
+    assert.equal(fs.existsSync(path.join(temp, "dist")), false);
+    assert.equal(fs.existsSync(path.join(temp, ".sites-runtime")), false);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
 });

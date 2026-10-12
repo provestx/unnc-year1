@@ -19,16 +19,21 @@ import {
 } from '../build/version-plugin.mjs';
 const args = process.argv.slice(2),
   yes = args.includes('--yes'),
-  codeOnly = args.includes('--code-only');
+  codeOnly = args.includes('--code-only'),
+  retainProductionAssets = args.includes('--retain-production-assets');
 // Reject old automated commands before reading sources, building or contacting services.
 if (yes && !codeOnly) assertLocalStudyWebsiteImportAllowed();
-const { collect, prepare, patchConfig } = await import('./prepare-cloud.mjs');
+const { patchConfig } = await import('./patch-production-config.mjs');
+const { collect, prepare } = retainProductionAssets
+  ? { collect: null, prepare: null }
+  : await import('./prepare-cloud.mjs');
 const state = '.sites-runtime/cloud',
   snapshotFile = path.join(state, 'snapshot.json'),
   privateDir = 'dist/client/__private';
-const previous = fs.existsSync(snapshotFile)
-  ? JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
-  : null;
+const previous =
+  !retainProductionAssets && fs.existsSync(snapshotFile)
+    ? JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
+    : null;
 const wrangler = (...a) =>
   run(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...a]);
 function run(cmd, a, env = {}) {
@@ -406,7 +411,38 @@ async function verifyPublicRelease() {
   );
 }
 
-if (codeOnly) {
+if (retainProductionAssets) {
+  if (!codeOnly || !yes)
+    throw new Error('远端资料保留发布必须明确使用 --code-only --yes');
+  if (
+    args.includes('--deploy-retained-version') &&
+    (!process.env.UNNC_RETAINED_VERSION_ID ||
+      !process.env.UNNC_RETAINED_BASELINE)
+  )
+    throw new Error('缺少已核验候选版本及保留基线，停止切流；不得重新上传');
+  if (
+    args.includes('--deploy-retained-version') &&
+    args.includes('--stage-retained-version')
+  )
+    throw new Error('候选上传与切流模式必须分开，停止');
+  const { publishRetainedProduction } =
+    await import('./remote-code-release.mjs');
+  await publishRetainedProduction({
+    build,
+    patchConfig,
+    verifyPublicRelease,
+    expectedVersion: readCurrentVersion(),
+    expectedCommit: readBuildCommit({ required: true }),
+    waitForMainMerge: args.includes('--wait-for-main'),
+    stageOnly: args.includes('--stage-retained-version'),
+    stagedVersionId: args.includes('--deploy-retained-version')
+      ? process.env.UNNC_RETAINED_VERSION_ID
+      : null,
+    stagedBaseline: args.includes('--deploy-retained-version')
+      ? JSON.parse(process.env.UNNC_RETAINED_BASELINE || 'null')
+      : null,
+  });
+} else if (codeOnly) {
   if (!previous) throw new Error('还没有完整发布过，不能只发布代码。');
   console.log(
     '只发布代码：沿用上次导入（' +

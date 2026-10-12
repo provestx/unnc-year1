@@ -62,6 +62,7 @@ jobs:
         run: |
           npm exec playwright -- install --with-deps chromium
           npm run build
+          node scripts/prepare-retained-test-build.mjs
           node scripts/browser-regression.mjs
 
       - name: 保存隔离浏览器失败日志
@@ -101,14 +102,14 @@ jobs:
             exit 75
           fi
 
-      # --code-only 在没有上次发布的资料缓存时会停止；不得退回完整导入。
+      # 保留生产 ASSETS；新前端随 Worker 打包，绝不导入本地学习资料。
       - name: 仅发布代码、保留已有资料并回读版本
         if: steps.token.outputs.ready == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
           TZ: Asia/Shanghai
-        run: node scripts/publish-cloud.mjs --code-only --yes
+        run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes
 
       - name: 释放本轮 D1 租约
         if: always() && steps.token.outputs.ready == 'true'

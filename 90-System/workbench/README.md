@@ -79,7 +79,7 @@ node --test tests/*.mjs
 
 2026-10-08 用户已批准官方 Wrangler 工具授权、57 份课程资料（35.5 MB）及任务／回忆题状态上传到自己的 Cloudflare 账户。D1 数据库为 `unncstudy-personal`；发布 Worker 为 `unncstudy-workbench`，仅绑定个人域名，预览域名关闭。个人密码保存在 `.sites-runtime/cloud/access-password.txt`（仅当前 macOS 用户可读），云端仅保存密码摘要和会话签名密钥。
 
-构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`。本地资料打包与完整导入已停用。经授权的正式代码发布走 `.github/workflows/publish-site.yml` 人工入口：验证后取得共享 D1 writer lease，检查源版本、恢复书签及受保护记录数量，再只发布代码，最后释放本人租约。必须恢复完整的既有 `fileAssets` 和 `previewAssets` 缓存；缺失时停止，不生成新资料包或执行种子导入。手动获准运行发布脚本时也须传入已取得的 `UNNC_LEASE_OWNER`。
+构建云端版本使用 `CLOUDFLARE_DEPLOY=1 npm run build`。本地资料打包与完整导入已停用。经授权的正式代码发布走 `.github/workflows/publish-site.yml` 人工入口：验证后取得共享 D1 writer lease，核对生产活动版本、绑定及快照摘要。使用 `--code-only --retain-production-assets --yes` 保留生产 ASSETS，新前端公共资源作为 Worker 模块打包，显式保持所有请求先经过 Worker 鉴权；不上传资料 manifest、不生成资料包、不写快照或执行种子导入。先上传不接流量的候选版本，绑定与快照核验一致且远端 main 是精确获准提交后才切流，回读版本及保留摘要，最后释放本人租约。缺少可靠生产基线或核验不一致时停止。旧缓存模式 `--code-only --yes` 仍要求完整既有 `fileAssets` 和 `previewAssets` 缓存。手动获准运行发布脚本时也须传入已取得的 `UNNC_LEASE_OWNER`。
 
 `npm run publish-cloud` 不带参数只列出本地差异；旧 `-- --yes` 命令拒绝执行。经授权使用 `-- --code-only --yes` 只发布代码，沿用已有资料与快照。页面顶部显示“资料更新于”，超过 24 小时标黄。发布授权范围见学习目录 `AGENTS.md`。
 
@@ -87,7 +87,7 @@ node --test tests/*.mjs
 
 预览账号（S-030）：用户名 `preview`，密码摘要只存 Cloudflare Secret `PREVIEW_PASSWORD_HASH`（未配置时 preview 无法登录）。服务端按签名会话识别 admin／preview：非 admin 的持久写入请求在读取请求体前 403，仅开放 `POST /api/local/preview/grade` 和 `POST /api/local/preview/drill-answer` 两个本页批改入口（2026-10-10 用户开放，不限次数），只返回结果，不写 D1、不入账。`/api/local/data` 给 preview 返回 admin 当前的掌握度、复习日期、题干和任务勾选，不含私人练习、原答、批改依据、反馈摘要或同步链接。v0.4.0 按明确可见性契约提供获准知识正文，个人诊断、原答和报告不开放；文件列表、直链、下载与预览模型上下文使用同一角色限制，新文件不因文件名自动开放。前端勾选和答题只放在页面内存，刷新即恢复 admin 状态。这条“仅 admin 答题结果可上云”的限制只有用户明确解除时才能改（`AGENTS.md` 工具与资料分工第 10 条）；测试见 `npm run test:preview`。
 
-云端同步：顶部“云端同步”按钮和网页报告的“立即入账”按钮都调用云端定时任务“云端同步”（routine `trig_01Wu7eFS64Wx1tkN6jWKMLj9`，另每天北京时间 22:30 自动运行）的 API 触发：学习助手入账网页批改，并在没有进行中时段时做启动检查同步（Notion 作业表、日历、新录音、任务快照、首页），推送后由 GitHub Actions 发布，约 1 分钟后刷新可见。结束时运行 `npm run pull-reviews -- --sync-done`，顶部显示“上次云端同步”时间；唤起后未完成时显示进度链接。触发令牌由用户本人在 claude.ai/code/routines 生成，存为 Cloudflare Secret `IMPORT_ROUTINE_TOKEN`。上一次同步未完成时 10 分钟内只唤起一次（D1 表 `cloud_sync`），唤起失败会撤销记录、可立即重试。顶部旁边的小图标按钮只重新读取网站资料。
+云端同步：网站主动触发入口已移除，只读同步状态保留。既有云端定时任务“云端同步”（routine `trig_01Wu7eFS64Wx1tkN6jWKMLj9`）仍每天北京时间 22:30 处理网页来源的获准后台入账及 Notion、日历对齐；成功后运行 `npm run pull-reviews -- --sync-done` 收敛既有同步状态。本地文件接收和整理保留 Notion、日历及独立学业提醒，不自动上传网站、不生成网站任务快照，也不调用此网页完成标记。普通 Git 备份不触发网站发布。
 
 同步期间每 15 秒查询一次最新网站状态，最多 80 次；同一轮服务器的完成状态和更新轮次优先于本页刚唤起的状态。完成或超过 20 分钟即停止轮询；连续三次读取失败暂停查询并提示点击刷新重试。唤起失败、状态读取失败与超时分别显示；顶部刷新重读状态，云端同步按钮重新唤起任务。
 

@@ -1,0 +1,201 @@
+// Upload an undeployed code version while retaining the existing production
+// asset collection. No local study import, asset manifest upload or D1 writes.
+import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { lease } from "../../cloud-backup/lease.mjs";
+import { prepareRetainedAssets } from "./retain-production-assets.mjs";
+import {
+  readProductionReleaseState,
+  assertStagedRetainedState,
+  assertSameRetainedState,
+} from "./production-release-state.mjs";
+
+function command(args, { capture = false } = {}) {
+  const result = spawnSync(process.execPath, args, {
+    env: process.env,
+    ...(capture ? { encoding: "utf8" } : { stdio: "inherit" }),
+  });
+  if (capture) {
+    process.stdout.write(result.stdout || "");
+    process.stderr.write(result.stderr || "");
+  }
+  if (result.error || result.status !== 0)
+    throw new Error(
+      "Code release command failed: " + args.slice(0, 3).join(" "),
+    );
+  return result.stdout || "";
+}
+
+async function assertLease() {
+  const owner = process.env.UNNC_LEASE_OWNER;
+  if (!owner)
+    throw new Error("Production code release requires the shared lease");
+  await lease("renew", owner);
+  await lease("assert", owner);
+}
+
+async function waitForMain(commit) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const fetch = spawnSync("git", ["fetch", "origin", "main"], {
+      stdio: "inherit",
+    });
+    const head = spawnSync("git", ["rev-parse", "origin/main"], {
+      encoding: "utf8",
+    });
+    if (fetch.status !== 0 || head.status !== 0)
+      throw new Error("Cannot read the approved main head");
+    if (head.stdout.trim() === commit) return;
+    if (attempt % 8 === 0) await assertLease();
+    console.log(
+      "Candidate remains undeployed; waiting for the validated main merge",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15000));
+  }
+  throw new Error("Candidate was not merged; no traffic was changed");
+}
+
+export async function publishRetainedProduction({
+  build,
+  patchConfig,
+  verifyPublicRelease,
+  expectedVersion,
+  expectedCommit,
+  waitForMainMerge = false,
+  stageOnly = false,
+  stagedBaseline = null,
+  stagedVersionId = null,
+}) {
+  if (
+    (stagedBaseline === null) !== (stagedVersionId === null) ||
+    (stagedVersionId !== null &&
+      (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+        stagedVersionId,
+      ) ||
+        stageOnly))
+  )
+    throw new Error(
+      "Staged deployment requires a valid paired baseline and version ID; no upload allowed",
+    );
+  await assertLease();
+  const before = stagedBaseline || (await readProductionReleaseState());
+  console.log("Production retention baseline: " + JSON.stringify(before));
+  let configPath = "dist/server/wrangler.json";
+  let candidateVersionId = stagedVersionId;
+  if (!candidateVersionId) {
+    build();
+    patchConfig();
+    const frontend = prepareRetainedAssets(configPath);
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    if (
+      config.assets ||
+      config.unsafe?.metadata?.keep_assets !== true ||
+      config.unsafe?.metadata?.assets?.config?.run_worker_first !== true ||
+      Object.hasOwn(config.unsafe.metadata.assets, "jwt")
+    )
+      throw new Error("Retained asset upload/routing protection is incomplete");
+    console.log(
+      "Frontend modules: " +
+        JSON.stringify({
+          count: frontend.publicAssetCount,
+          bytes: frontend.publicBytes,
+          sha256: frontend.publicManifestSha256,
+          keepAssets: true,
+          assetManifestUpload: false,
+          runWorkerFirst: true,
+        }),
+    );
+    await assertLease();
+    const output = command(
+      [
+        "node_modules/wrangler/bin/wrangler.js",
+        "versions",
+        "upload",
+        "--config",
+        configPath,
+        "--message",
+        "Approved code-only " + expectedVersion + " " + expectedCommit,
+        "--tag",
+        expectedVersion,
+      ],
+      { capture: true },
+    );
+    candidateVersionId = output
+      .replace(/\x1b\[[0-9;]*m/g, "")
+      .match(/(?:Worker )?Version ID:\s*([a-f0-9-]{36})/i)?.[1];
+  } else {
+    // versions deploy only selects an already-uploaded version. It must not
+    // build/upload assets, update script settings, routes, crons or bindings.
+    fs.mkdirSync(".sites-runtime/cloud", { recursive: true });
+    configPath = ".sites-runtime/cloud/retained-version-config.json";
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify({
+        name: "unncstudy-workbench",
+        account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
+        compatibility_date: "2026-05-15",
+        workers_dev: false,
+        preview_urls: false,
+      }),
+    );
+  }
+  if (!candidateVersionId)
+    throw new Error(
+      "Upload did not return a candidate version ID; no deployment requested",
+    );
+  const staged = await readProductionReleaseState({ candidateVersionId });
+  assertStagedRetainedState(before, staged, { candidateVersionId });
+  console.log(
+    "UNDEPLOYED_CANDIDATE=" +
+      JSON.stringify({
+        versionId: candidateVersionId,
+        commit: expectedCommit,
+        staged,
+      }),
+  );
+  if (stageOnly) {
+    if (process.env.GITHUB_OUTPUT)
+      fs.appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        "candidate_version_id=" +
+          candidateVersionId +
+          "\nbaseline=" +
+          JSON.stringify(before) +
+          "\n",
+      );
+    console.log(
+      "Candidate upload verified; production traffic remains unchanged",
+    );
+    return;
+  }
+  // This gate deliberately requires a human/agent review of the staged result.
+  // The authorized publisher moves main only after the full candidate CI passes.
+  if (waitForMainMerge) await waitForMain(expectedCommit);
+  const main = spawnSync("git", ["ls-remote", "origin", "refs/heads/main"], {
+    encoding: "utf8",
+  });
+  if (main.status !== 0 || main.stdout.split(/\s+/)[0] !== expectedCommit)
+    throw new Error(
+      "The approved candidate is not the exact remote main head; no traffic changed",
+    );
+  await assertLease();
+  const fresh = await readProductionReleaseState({ candidateVersionId });
+  assertStagedRetainedState(before, fresh, { candidateVersionId });
+  command([
+    "node_modules/wrangler/bin/wrangler.js",
+    "versions",
+    "deploy",
+    candidateVersionId + "@100%",
+    "--config",
+    configPath,
+    "--yes",
+  ]);
+  await verifyPublicRelease();
+  const after = await readProductionReleaseState();
+  if (after.activeVersionId !== candidateVersionId)
+    throw new Error("Active deployment is not the exact staged Worker version");
+  assertSameRetainedState(before, after, {
+    candidateCommit: expectedCommit,
+    candidateVersion: expectedVersion,
+  });
+  console.log("Production retained state verified: " + JSON.stringify(after));
+}

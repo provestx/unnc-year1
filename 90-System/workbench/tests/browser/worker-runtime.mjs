@@ -19,6 +19,8 @@ function collect(dir) {
     if (entry.isDirectory()) collect(file);
     else if (file !== main && /\.(js|mjs)$/.test(file))
       modules.push({ type: "ESModule", path: file });
+    else if (file.endsWith(".frontend-data"))
+      modules.push({ type: "Data", path: file });
   }
 }
 collect(root);

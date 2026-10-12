@@ -1,0 +1,384 @@
+// Read-only production metadata guard. ASSETS binding metadata does not prove
+// retained asset bytes or routing: that requires the separate keep_assets path.
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
+const workerName = "unncstudy-workbench";
+const databaseId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
+const apiRoot = `https://api.cloudflare.com/client/v4/accounts/${accountId}`;
+const workerPath = `/workers/scripts/${workerName}`;
+const publicUrl = "https://unncstudy.online/api/public/app-version";
+const snapshotSql =
+  "SELECT payload FROM workbench_snapshot WHERE id='personal'";
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+const requiredSecrets = [
+  "REGISTRATION_PASSWORD_HASH",
+  "LOGIN_PASSWORD_HASH",
+  "SESSION_SECRET",
+];
+const resourceFields = [
+  "id",
+  "database_id",
+  "namespace_id",
+  "bucket_name",
+  "queue_name",
+  "service",
+  "environment",
+  "entrypoint",
+  "class_name",
+  "script_name",
+  "dataset",
+  "index_name",
+  "pipeline",
+];
+
+function stop(reason) {
+  // Only fixed local messages reach callers; never attach a response or cause.
+  throw new Error("Production state check stopped: " + reason);
+}
+
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!record(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, canonical(value[key])]),
+  );
+}
+
+function hash(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function bindingDescriptors(raw) {
+  if (!Array.isArray(raw) || !raw.length) stop("missing Worker bindings");
+  const names = new Set();
+  const descriptors = raw.map((binding) => {
+    if (
+      !record(binding) ||
+      !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(binding.name || "") ||
+      !/^[a-z][a-z0-9_]{0,63}$/.test(binding.type || "") ||
+      names.has(binding.name)
+    )
+      stop("invalid or duplicate Worker binding descriptor");
+    names.add(binding.name);
+    if (
+      requiredSecrets.includes(binding.name) &&
+      binding.type !== "secret_text"
+    )
+      stop("required authentication secret binding is missing");
+    const safe = { name: binding.name, type: binding.type };
+    if (binding.type === "secret_text") return safe;
+    const fingerprintInput = { ...binding };
+    // The API has used both id and database_id for D1 bindings.
+    if (binding.type === "d1") {
+      const id = binding.database_id ?? binding.id;
+      if (
+        !uuid.test(id || "") ||
+        (binding.id &&
+          binding.database_id &&
+          binding.id !== binding.database_id)
+      )
+        stop("invalid D1 resource descriptor");
+      delete fingerprintInput.id;
+      fingerprintInput.database_id = id;
+    }
+    for (const key of resourceFields) {
+      if (binding.type === "d1" && key === "id") continue;
+      const value = fingerprintInput[key];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !/^[A-Za-z0-9_:.@-]{1,160}$/.test(value))
+        stop("invalid binding resource identifier");
+      safe[key] = value;
+    }
+    if (binding.name === "ACCOUNTS_ENABLED") {
+      if (binding.type !== "plain_text" || binding.text !== "true")
+        stop("production account authentication is not enabled");
+      safe.text = "true";
+    }
+    // Unknown values, including private URLs in plain_text bindings, are hashed
+    // only. Secret values are never read, included in a hash, or returned.
+    safe.fingerprint = hash(JSON.stringify(canonical(fingerprintInput)));
+    return safe;
+  });
+  if (
+    !descriptors.some(
+      (binding) =>
+        binding.name === "DB" &&
+        binding.type === "d1" &&
+        binding.database_id === databaseId,
+    )
+  )
+    stop("production DB binding is missing or changed");
+  if (
+    !descriptors.some(
+      (binding) => binding.name === "ASSETS" && binding.type === "assets",
+    )
+  )
+    stop("production ASSETS binding is missing");
+  if (
+    !descriptors.some(
+      (binding) =>
+        binding.name === "ACCOUNTS_ENABLED" && binding.text === "true",
+    )
+  )
+    stop("production account authentication is not enabled");
+  if (
+    requiredSecrets.some(
+      (name) =>
+        !descriptors.some(
+          (binding) => binding.name === name && binding.type === "secret_text",
+        ),
+    )
+  )
+    stop("required authentication secret binding is missing");
+  return descriptors.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function readJson(fetcher, url, init, label) {
+  let response;
+  try {
+    response = await fetcher(url, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch {
+    stop(label + " request failed");
+  }
+  if (!response?.ok) stop(label + " returned a non-success HTTP status");
+  try {
+    return await response.json();
+  } catch {
+    stop(label + " returned invalid JSON");
+  }
+}
+
+export async function readProductionReleaseState({
+  env = process.env,
+  fetcher = fetch,
+  candidateVersionId,
+} = {}) {
+  if (candidateVersionId !== undefined && !uuid.test(candidateVersionId))
+    stop("invalid candidate Worker version ID");
+  const token = env.CLOUDFLARE_API_TOKEN;
+  if (typeof token !== "string" || !token.trim())
+    stop("existing Cloudflare token is unavailable");
+  const api = async (pathname, label, query) => {
+    const data = await readJson(
+      fetcher,
+      apiRoot + pathname,
+      {
+        method: query ? "POST" : "GET",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        ...(query ? { body: JSON.stringify(query) } : {}),
+      },
+      label,
+    );
+    if (!record(data) || data.success !== true || data.result === undefined)
+      stop(label + " API did not confirm success");
+    return data.result;
+  };
+  const [deployments, versions, settings] = await Promise.all([
+    api(workerPath + "/deployments", "Worker deployments"),
+    api(workerPath + "/versions", "Worker versions"),
+    api(workerPath + "/settings", "Worker settings"),
+  ]);
+  const active = deployments?.deployments?.[0]?.versions;
+  if (
+    !Array.isArray(active) ||
+    active.length !== 1 ||
+    active[0]?.percentage !== 100 ||
+    !uuid.test(active[0]?.version_id || "")
+  )
+    stop("production deployment is not a single 100 percent version");
+  const activeVersionId = active[0].version_id;
+  const latestVersionId = versions?.items?.[0]?.id;
+  if (!uuid.test(latestVersionId || ""))
+    stop("latest Worker version is missing");
+  if (latestVersionId !== (candidateVersionId ?? activeVersionId))
+    stop("latest Worker version does not match the expected version");
+  const readBindings = async (id) => {
+    const version = await api(
+      workerPath + "/versions/" + id,
+      "Worker version details",
+    );
+    if (version?.id !== id)
+      stop("Worker version details do not match the requested ID");
+    return bindingDescriptors(version?.resources?.bindings);
+  };
+  const bindings = await readBindings(activeVersionId);
+  const settingsBindings = bindingDescriptors(settings?.bindings);
+  if (!isDeepStrictEqual(bindings, settingsBindings))
+    stop("Worker settings bindings do not match the active version");
+  const candidateBindings = candidateVersionId
+    ? candidateVersionId === activeVersionId
+      ? bindings
+      : await readBindings(candidateVersionId)
+    : undefined;
+  const snapshot = await api(
+    `/d1/database/${databaseId}/query`,
+    "Production snapshot SELECT",
+    { sql: snapshotSql, params: [] },
+  );
+  if (
+    !Array.isArray(snapshot) ||
+    snapshot.length !== 1 ||
+    snapshot[0]?.success !== true ||
+    !Array.isArray(snapshot[0]?.results) ||
+    snapshot[0].results.length !== 1 ||
+    typeof snapshot[0].results[0]?.payload !== "string"
+  )
+    stop("production snapshot SELECT did not return exactly one payload");
+  const payload = snapshot[0].results[0].payload;
+  let data;
+  try {
+    data = JSON.parse(payload);
+  } catch {
+    stop("production snapshot payload is invalid JSON");
+  }
+  if (!record(data?.fileAssets) || !record(data?.previewAssets))
+    stop("production snapshot asset manifests are missing");
+  const publicData = await readJson(
+    fetcher,
+    publicUrl,
+    { method: "GET", headers: { "Cache-Control": "no-cache" } },
+    "Public app version",
+  );
+  if (
+    !/^v\d+\.\d+\.\d+$/.test(publicData?.version || "") ||
+    !/^[a-f0-9]{40}$/.test(publicData?.commit || "")
+  )
+    stop("public app version metadata is invalid");
+  return {
+    accountId,
+    workerName,
+    databaseId,
+    activeVersionId,
+    latestVersionId,
+    bindings,
+    settingsBindings,
+    ...(candidateBindings ? { candidateBindings } : {}),
+    snapshotSha256: hash(payload),
+    fileAssetsCount: Object.keys(data.fileAssets).length,
+    previewAssetsCount: Object.keys(data.previewAssets).length,
+    publicVersion: publicData.version,
+    publicCommit: publicData.commit,
+    assetsRoutingMetadataAvailable: false,
+  };
+}
+
+function validateState(state, allowStaged = false) {
+  if (
+    !record(state) ||
+    state.accountId !== accountId ||
+    state.workerName !== workerName ||
+    state.databaseId !== databaseId ||
+    !uuid.test(state.activeVersionId || "") ||
+    !uuid.test(state.latestVersionId || "") ||
+    (!allowStaged && state.activeVersionId !== state.latestVersionId) ||
+    !Array.isArray(state.bindings) ||
+    !Array.isArray(state.settingsBindings) ||
+    !/^[a-f0-9]{64}$/.test(state.snapshotSha256 || "") ||
+    !Number.isSafeInteger(state.fileAssetsCount) ||
+    state.fileAssetsCount < 0 ||
+    !Number.isSafeInteger(state.previewAssetsCount) ||
+    state.previewAssetsCount < 0 ||
+    !/^v\d+\.\d+\.\d+$/.test(state.publicVersion || "") ||
+    !/^[a-f0-9]{40}$/.test(state.publicCommit || "")
+  )
+    stop("saved production metadata is incomplete or inconsistent");
+  for (const descriptors of [state.bindings, state.settingsBindings]) {
+    if (
+      descriptors.some(
+        (b) =>
+          !record(b) ||
+          (b.type !== "secret_text" &&
+            !/^[a-f0-9]{64}$/.test(b.fingerprint || "")),
+      ) ||
+      !descriptors.some(
+        (b) =>
+          b.name === "DB" && b.type === "d1" && b.database_id === databaseId,
+      ) ||
+      !descriptors.some((b) => b.name === "ASSETS" && b.type === "assets") ||
+      !descriptors.some(
+        (b) =>
+          b.name === "ACCOUNTS_ENABLED" &&
+          b.type === "plain_text" &&
+          b.text === "true",
+      ) ||
+      requiredSecrets.some(
+        (name) =>
+          !descriptors.some((b) => b.name === name && b.type === "secret_text"),
+      )
+    )
+      stop("saved production binding descriptors are incomplete");
+  }
+}
+
+function retainedSnapshot(before, after) {
+  for (const key of ["snapshotSha256", "fileAssetsCount", "previewAssetsCount"])
+    if (before[key] !== after[key])
+      stop("production snapshot or asset counts changed");
+  if (
+    !isDeepStrictEqual(before.bindings, after.bindings) ||
+    !isDeepStrictEqual(before.settingsBindings, after.settingsBindings)
+  )
+    stop("production binding descriptors changed");
+}
+
+export function assertStagedRetainedState(
+  before,
+  staged,
+  { candidateVersionId } = {},
+) {
+  validateState(before);
+  validateState(staged, true);
+  if (
+    !uuid.test(candidateVersionId || "") ||
+    candidateVersionId === before.activeVersionId ||
+    staged.activeVersionId !== before.activeVersionId ||
+    staged.latestVersionId !== candidateVersionId
+  )
+    stop(
+      "staged upload changed production or has an unexpected candidate version",
+    );
+  retainedSnapshot(before, staged);
+  if (!isDeepStrictEqual(before.bindings, staged.candidateBindings))
+    stop("staged candidate binding descriptors changed");
+  if (
+    before.publicVersion !== staged.publicVersion ||
+    before.publicCommit !== staged.publicCommit
+  )
+    stop("staged upload changed the public production build");
+  return true;
+}
+
+export function assertSameRetainedState(
+  before,
+  after,
+  { candidateCommit, candidateVersion } = {},
+) {
+  validateState(before);
+  validateState(after);
+  retainedSnapshot(before, after);
+  if (
+    !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
+    !/^v\d+\.\d+\.\d+$/.test(candidateVersion || "") ||
+    after.publicCommit !== candidateCommit ||
+    after.publicVersion !== candidateVersion
+  )
+    stop(
+      "production build does not match the exact approved commit and version",
+    );
+  return true;
+}

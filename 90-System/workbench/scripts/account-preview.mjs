@@ -131,7 +131,7 @@ for (const key of ["account_id", "routes", "triggers", "keep_vars", "services"])
   delete config[key];
 Object.assign(config, {
   name: "unnc-accounts-isolated-local",
-  main: path.join(serverRoot, "index.js"),
+  main: path.join(serverRoot, path.basename(config.main || "index.js")),
   workers_dev: false,
   preview_urls: false,
   assets: { binding: "ASSETS", run_worker_first: true, directory: assets },
