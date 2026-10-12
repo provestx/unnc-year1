@@ -117,6 +117,78 @@ test("R2 object size cap fails before buffering; null write is not reported as p
     { code: "UNAVAILABLE" },
   );
 });
+test("R2 rejects actual length mismatches, invalid metadata and hidden oversized buffers", async () => {
+  for (const [size, length] of [
+    [1, 2],
+    [3, 2],
+    [0, 20 * 1024 * 1024 + 1],
+  ]) {
+    const storage = new R2PrivateStorage({
+      async get() {
+        return {
+          size,
+          async arrayBuffer() {
+            return new ArrayBuffer(length);
+          },
+        };
+      },
+    });
+    await assert.rejects(storage.get("original/fixture/key"), {
+      code: "UNAVAILABLE",
+    });
+  }
+  let buffered = 0;
+  for (const size of [-1, NaN, 0.5, undefined]) {
+    const storage = new R2PrivateStorage({
+      async get() {
+        return {
+          size,
+          async arrayBuffer() {
+            buffered++;
+            return new ArrayBuffer(0);
+          },
+        };
+      },
+    });
+    await assert.rejects(storage.get("original/fixture/key"), {
+      code: "UNAVAILABLE",
+    });
+  }
+  assert.equal(buffered, 0);
+});
+test("R2 returns an independent snapshot after validating declared and actual lengths", async () => {
+  const buffer = new Uint8Array([1, 2]);
+  const storage = new R2PrivateStorage({
+    async get() {
+      return {
+        size: 2,
+        async arrayBuffer() {
+          return buffer.buffer;
+        },
+      };
+    },
+  });
+  const checked = await storage.get("original/fixture/key");
+  buffer.fill(99);
+  assert.deepEqual(checked, new Uint8Array([1, 2]));
+});
+test("R2 pins advertised length before an asynchronous body can replace its metadata", async () => {
+  const object = {
+    size: 1,
+    async arrayBuffer() {
+      object.size = 2;
+      return new Uint8Array([1, 2]).buffer;
+    },
+  };
+  const storage = new R2PrivateStorage({
+    async get() {
+      return object;
+    },
+  });
+  await assert.rejects(storage.get("original/fixture/key"), {
+    code: "UNAVAILABLE",
+  });
+});
 test("Queue adapter sends only fenced references and never arbitrary file text", async () => {
   const sent = [];
   const dispatcher = new QueueParseDispatcher({

@@ -1,0 +1,682 @@
+// Explicit synthetic policies and isolated SQLite/D1 only. No real spending.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import { textPdf } from "./fixtures/stage2-dataset.mjs";
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-offline-recovery-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents:
+      'export * from "./cloud/intake/budget.ts"; export * from "./cloud/intake/deepseek.ts"; export {IntakeRepository} from "./cloud/intake/repository.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "modules.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  FiniteBudgetGuard,
+  D1BudgetStateStore,
+  IntakeRepository,
+  createDeepSeekDraftProvider,
+} = await import(pathToFileURL(path.join(temp, "modules.mjs")));
+const intakeId = "55555555-5555-4555-8555-555555555555";
+const request = (extra = {}) => ({
+  attemptId: crypto.randomUUID(),
+  intakeId,
+  model: "deepseek-flash",
+  inputBytes: 500,
+  maxOutputTokens: 100,
+  ...extra,
+});
+const policy = (extra = {}) => ({
+  approvalId: "synthetic-only-" + crypto.randomUUID(),
+  currency: "XTS",
+  model: "deepseek-flash",
+  intakeIds: [intakeId],
+  expiresAt: new Date(Date.now() + 600000).toISOString(),
+  maxCalls: 4,
+  maxTotalCostMicros: 80,
+  perCallCostMicros: 40,
+  maxInputBytes: 10000,
+  maxOutputTokens: 100,
+  ...extra,
+});
+const start = (r, p) => ({
+  attemptId: r.attemptId,
+  intakeId: r.intakeId,
+  provider: "deepseek",
+  model: r.model,
+  startedAt: new Date().toISOString(),
+  approvalId: p.approvalId,
+  reservedCostMicros: p.perCallCostMicros,
+  ...(r.operationId ? { operationId: r.operationId } : {}),
+});
+const result = (r, p, billing = "unknown") => ({
+  ...start(r, p),
+  finishedAt: new Date().toISOString(),
+  durationMs: 0,
+  outcome: "timeout",
+  code: "UNAVAILABLE",
+  billing,
+  usage: null,
+  providerRequestId: null,
+});
+const nullLedger = () => ({ async begin() {}, async finish() {} });
+const read = (store, p) =>
+  store.read(p.approvalId).then((raw) => JSON.parse(raw));
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(
+    runtime +
+      ": two budget guards compete atomically for a finite total; legacy snapshot remains exact",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = policy();
+      const store = new D1BudgetStateStore(f.DB);
+      const before = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='personal'",
+      ).first();
+      const one = new FiniteBudgetGuard({ policy: p, store });
+      const two = new FiniteBudgetGuard({ policy: p, store });
+      const approvals = await Promise.all([
+        one.approveRequest(request()),
+        two.approveRequest(request()),
+        one.approveRequest(request()),
+      ]);
+      assert.equal(approvals.filter(Boolean).length, 2);
+      const state = await read(store, p);
+      assert.equal(state.reservations.length, 2);
+      assert.equal(
+        state.reservations.reduce((n, r) => n + r.reservedCostMicros, 0),
+        80,
+      );
+      assert.deepEqual(
+        await f.DB.prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id='personal'",
+        ).first(),
+        before,
+      );
+    },
+  );
+  test(
+    runtime +
+      ": lost reservation acknowledgement persists the cap; identical retry cannot double reserve",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = policy({ maxCalls: 1, maxTotalCostMicros: 40 });
+      const store = new D1BudgetStateStore(f.DB);
+      let lost = false;
+      const wrapped = {
+        read: store.read.bind(store),
+        async compareAndSwap(...args) {
+          const committed = await store.compareAndSwap(...args);
+          if (committed && !lost) {
+            lost = true;
+            throw Error("Synthetic lost CAS response");
+          }
+          return committed;
+        },
+      };
+      const guard = new FiniteBudgetGuard({ policy: p, store: wrapped });
+      const r = request();
+      await assert.rejects(guard.approveRequest(r));
+      assert.equal(lost, true);
+      assert.equal((await guard.approveRequest(r)).reservedCostMicros, 40);
+      assert.equal(await guard.approveRequest(request()), null);
+      assert.equal((await read(store, p)).reservations.length, 1);
+      await assert.rejects(guard.approveRequest({ ...r, inputBytes: 501 }), {
+        code: "IDEMPOTENCY_CONFLICT",
+      });
+    },
+  );
+  test(
+    runtime +
+      ": unknown and ledger failure keep reservation; settlement is exact and cannot manufacture a refund",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = policy({ maxTotalCostMicros: 40 });
+      const store = new D1BudgetStateStore(f.DB);
+      const guard = new FiniteBudgetGuard({ policy: p, store });
+      const r = request({ operationId: crypto.randomUUID() });
+      await guard.approveRequest(r);
+      let unavailable = true;
+      const ledger = guard.wrapLedger({
+        async begin() {},
+        async finish() {
+          if (unavailable) throw Error("Synthetic ledger unavailable");
+        },
+      });
+      await ledger.begin(start(r, p));
+      const finished = result(r, p);
+      await assert.rejects(ledger.finish(finished));
+      assert.equal((await read(store, p)).reservations[0].state, "reserved");
+      unavailable = false;
+      await ledger.finish(finished);
+      await ledger.finish(finished);
+      assert.equal((await read(store, p)).reservations[0].state, "unknown");
+      assert.equal(await guard.approveRequest(request()), null);
+      await assert.rejects(
+        ledger.finish({ ...finished, billing: "not_sent" }),
+        { code: "IDEMPOTENCY_CONFLICT" },
+      );
+      assert.equal((await read(store, p)).reservations[0].state, "unknown");
+      await assert.rejects(
+        ledger.begin({ ...start(r, p), intakeId: crypto.randomUUID() }),
+        { code: "UNAVAILABLE" },
+      );
+    },
+  );
+  test(
+    runtime +
+      ": known not-sent releases only cost, retains attempt bound; reported usage consumes conservative upper cost",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const p = policy({ maxTotalCostMicros: 40, maxCalls: 2 });
+      const store = new D1BudgetStateStore(f.DB);
+      const guard = new FiniteBudgetGuard({ policy: p, store });
+      const ledger = guard.wrapLedger(nullLedger());
+      const r = request();
+      await guard.approveRequest(r);
+      await ledger.finish(result(r, p, "not_sent"));
+      const next = request();
+      assert.ok(await guard.approveRequest(next));
+      await ledger.finish(result(next, p, "reported"));
+      const state = await read(store, p);
+      assert.deepEqual(
+        state.reservations.map((r) => r.state),
+        ["not_sent", "consumed"],
+      );
+      assert.equal(await guard.approveRequest(request()), null);
+    },
+  );
+}
+
+test("budget defaults deny; scoped limits, policy revision and malformed persisted state cannot grant permission", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "SQLite" });
+  const store = new D1BudgetStateStore(f.DB);
+  const p = policy();
+  assert.equal(await new FiniteBudgetGuard().approveRequest(request()), null);
+  assert.equal(
+    await new FiniteBudgetGuard({ policy: p }).approveRequest(request()),
+    null,
+  );
+  for (const r of [
+    request({ intakeId: crypto.randomUUID() }),
+    request({ inputBytes: 10001 }),
+    request({ maxOutputTokens: 101 }),
+    request({ attemptId: undefined }),
+    request({ ownerId: ALICE }),
+  ])
+    assert.equal(
+      await new FiniteBudgetGuard({ policy: p, store }).approveRequest(r),
+      null,
+    );
+  assert.equal(await store.read(p.approvalId), null);
+  assert.equal(
+    await new FiniteBudgetGuard({
+      policy: { ...p, expiresAt: "2000-01-01T00:00:00Z" },
+      store,
+    }).approveRequest(request()),
+    null,
+  );
+  assert.throws(
+    () =>
+      new FiniteBudgetGuard({ policy: { ...p, maxTotalCostMicros: 0 }, store }),
+  );
+  assert.throws(
+    () =>
+      new FiniteBudgetGuard({
+        policy: { ...p, intakeIds: [intakeId, intakeId] },
+        store,
+      }),
+  );
+  const guard = new FiniteBudgetGuard({ policy: p, store });
+  await guard.approveRequest(request());
+  await assert.rejects(
+    new FiniteBudgetGuard({
+      policy: { ...p, currency: "USD" },
+      store,
+    }).approveRequest(request()),
+    { code: "UNAVAILABLE" },
+  );
+  const state = await read(store, p);
+  state.reservations[0].reservedCostMicros = 1;
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(state),
+    "stage2-budget:" + p.approvalId,
+  );
+  await assert.rejects(guard.approveRequest(request()), {
+    code: "UNAVAILABLE",
+  });
+});
+
+test("provider binds generated attempt to real guard/ledger before fake fetch; no policy or tampered not-sent result sends nothing", async (t) => {
+  const f = await runtimeFixture(t, { runtime: "SQLite" });
+  const p = policy({ maxCalls: 1, maxTotalCostMicros: 40 });
+  const store = new D1BudgetStateStore(f.DB);
+  const guard = new FiniteBudgetGuard({ policy: p, store });
+  let sent = 0;
+  let begun;
+  const ledger = guard.wrapLedger({
+    async begin(s) {
+      begun = s;
+    },
+    async finish() {},
+  });
+  const draft = {
+    schemaVersion: "unnc-stage2-v1",
+    classification: {
+      courseId: null,
+      academicYear: null,
+      term: null,
+      officialWeek: null,
+      materialType: "other",
+      title: "Synthetic",
+      confidence: "low",
+      evidence: [],
+    },
+    tasks: [],
+    warnings: [],
+  };
+  const live = {
+    apiKey: "synthetic-only-no-real-key",
+    approvalGuard: guard.approveRequest,
+    ledger,
+    maxOutputTokens: 100,
+    fetch: async () => {
+      sent++;
+      const stored = await read(store, p);
+      assert.equal(stored.reservations[0].attemptId, begun.attemptId);
+      return Response.json({
+        model: "deepseek-flash",
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: JSON.stringify(draft) },
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
+      });
+    },
+  };
+  const input = {
+    intakeId,
+    operationId: crypto.randomUUID(),
+    courses: [],
+    extractedPages: [{ page: 1, text: "Synthetic source text." }],
+  };
+  assert.deepEqual(
+    await createDeepSeekDraftProvider({ mode: "approved_live", live }).classify(
+      input,
+    ),
+    draft,
+  );
+  assert.equal(sent, 1);
+  assert.equal((await read(store, p)).reservations[0].state, "consumed");
+  await assert.rejects(
+    createDeepSeekDraftProvider({ mode: "approved_live", live }).classify(
+      input,
+    ),
+    { code: "MODEL_DISABLED" },
+  );
+  await assert.rejects(
+    createDeepSeekDraftProvider({
+      mode: "approved_live",
+      live: { ...live, approvalGuard: new FiniteBudgetGuard().approveRequest },
+    }).classify(input),
+    { code: "MODEL_DISABLED" },
+  );
+  assert.equal(sent, 1);
+  await assert.rejects(
+    ledger.finish({
+      ...result(
+        {
+          attemptId: begun.attemptId,
+          intakeId,
+          operationId: input.operationId,
+        },
+        p,
+        "not_sent",
+      ),
+      outcome: "succeeded",
+    }),
+    { code: "UNAVAILABLE" },
+  );
+});
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(
+    runtime +
+      ": maintenance rechecks a scanned orphan after a delayed create wins, preserving referenced original",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const batch = f.DB.batch.bind(f.DB);
+      let released;
+      let entered;
+      const waiting = new Promise((r) => (entered = r));
+      const gate = new Promise((r) => (released = r));
+      t.after(() => released());
+      f.DB.batch = async (statements) => {
+        entered();
+        await gate;
+        return batch(statements);
+      };
+      const upload = f.upload(ALICE, textPdf(), "synthetic.pdf");
+      await waiting;
+      await f.run(
+        "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z'",
+      );
+      const prepare = f.DB.prepare.bind(f.DB);
+      let raced = false;
+      f.DB.prepare = (query) => {
+        const statement = prepare(query);
+        if (
+          !query.startsWith(
+            "SELECT artifact_id,private_ref FROM material_intake_artifacts a",
+          )
+        )
+          return statement;
+        return {
+          bind(...values) {
+            const bound = statement.bind(...values);
+            return {
+              async all() {
+                const rows = await bound.all();
+                raced = true;
+                released();
+                await upload;
+                return rows;
+              },
+            };
+          },
+        };
+      };
+      await f.instance.reconcile(false);
+      assert.equal(raced, true);
+      assert.equal(f.objects.size, 1);
+      assert.equal(
+        (await prepare("SELECT state FROM material_intake_artifacts").first())
+          .state,
+        "temporary",
+      );
+      f.DB.prepare = prepare;
+      f.DB.batch = batch;
+      await f.flush();
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT count(*) n FROM material_originals",
+          ).first()
+        ).n,
+        1,
+      );
+    },
+  );
+  test(
+    runtime +
+      ": maintenance claim wins before late create, deletion failure remains retryable and late references roll back",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const batch = f.DB.batch.bind(f.DB);
+      let released;
+      let entered;
+      const waiting = new Promise((r) => (entered = r));
+      const gate = new Promise((r) => (released = r));
+      t.after(() => released());
+      f.DB.batch = async (statements) => {
+        entered();
+        await gate;
+        return batch(statements);
+      };
+      // Capture the public response rather than the success-only upload helper.
+      const form = new FormData();
+      form.set("contractVersion", "unnc-stage2-v1");
+      form.set("operationId", crypto.randomUUID());
+      form.set("filename", "synthetic.pdf");
+      form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+      const upload = f.call(ALICE, "/intake/upload", { method: "POST", form });
+      await waiting;
+      await f.run(
+        "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z'",
+      );
+      const remove = f.storage.remove;
+      f.storage.remove = async () => {
+        throw Error("Synthetic delete failure");
+      };
+      await f.instance.reconcile(false);
+      assert.equal(f.objects.size, 1);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts",
+          ).first()
+        ).state,
+        "cleanup_pending",
+      );
+      f.storage.remove = remove;
+      await f.instance.reconcile(false);
+      assert.equal(f.objects.size, 0);
+      released();
+      assert.equal((await upload).status, 503);
+      f.DB.batch = batch;
+      for (const table of [
+        "material_intakes",
+        "material_originals",
+        "material_intake_operations",
+      ])
+        assert.equal(
+          (await f.DB.prepare("SELECT count(*) n FROM " + table).first()).n,
+          0,
+        );
+    },
+  );
+  test(
+    runtime +
+      ": publication after orphan SELECT prevents clean deletion; a claim write failure never touches storage",
+    async (t) => {
+      const f = await runtimeFixture(t, { runtime });
+      const status = await f.upload();
+      const confirmed = await f.call(ALICE, "/intake/confirm", {
+        method: "POST",
+        input: f.confirmation(status),
+      });
+      assert.equal(confirmed.status, 200);
+      const receipt = await confirmed.json();
+      const stored = JSON.parse(
+        (await f.DB.prepare("SELECT payload FROM material_versions").first())
+          .payload,
+      );
+      const bytes = textPdf();
+      const hash = await f.api.bytesHash(bytes);
+      const ref =
+        "clean/" +
+        receipt.materialVersionId +
+        "/" +
+        encodeURIComponent(stored.version.revision) +
+        "/1/" +
+        hash;
+      const repo = new IntakeRepository(f.DB);
+      const record = await repo.load(status.intakeId);
+      const id = await repo.stageCleanArtifact(record, ref);
+      await f.storage.put(ref, bytes);
+      await f.run(
+        "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z' WHERE artifact_id=?",
+        id,
+      );
+      const prepare = f.DB.prepare.bind(f.DB);
+      let raced = false;
+      f.DB.prepare = (query) => {
+        const statement = prepare(query);
+        if (
+          !query.startsWith(
+            "SELECT artifact_id,private_ref FROM material_intake_artifacts a",
+          )
+        )
+          return statement;
+        return {
+          bind(...values) {
+            const bound = statement.bind(...values);
+            return {
+              async all() {
+                const rows = await bound.all();
+                raced = true;
+                stored.manifest.state = "ready";
+                stored.manifest.pages[0] = {
+                  page: 1,
+                  state: "verified",
+                  cleanRef: ref,
+                  reason: null,
+                };
+                await prepare(
+                  "UPDATE material_versions SET payload=? WHERE version_id=?",
+                )
+                  .bind(JSON.stringify(stored), receipt.materialVersionId)
+                  .run();
+                return rows;
+              },
+            };
+          },
+        };
+      };
+      await f.instance.reconcile(false);
+      assert.equal(raced, true);
+      assert.ok(f.objects.has(ref));
+      f.DB.prepare = prepare;
+      const orphan = crypto.randomUUID();
+      const privateRef = "original/" + ALICE + "/" + orphan;
+      await f.run(
+        "INSERT INTO material_intake_artifacts VALUES(?,NULL,?,?,'2000-01-01T00:00:00Z','pending',NULL)",
+        orphan,
+        ALICE,
+        privateRef,
+      );
+      await f.storage.put(privateRef, bytes);
+      f.DB.prepare = (query) =>
+        query.startsWith(
+          "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=?",
+        )
+          ? {
+              bind() {
+                return {
+                  async run() {
+                    return { success: false, meta: { changes: 0 } };
+                  },
+                };
+              },
+            }
+          : prepare(query);
+      await f.instance.reconcile(false);
+      assert.ok(f.objects.has(privateRef));
+      f.DB.prepare = prepare;
+    },
+  );
+  test(
+    runtime +
+      ": claimed clean artifact cannot be published by late confirmation; whole transaction rolls back",
+    async (t) => {
+      const bytes = textPdf();
+      let hash;
+      const adapters = {
+        async prepareClean(version) {
+          hash = hash || (await api.bytesHash(bytes));
+          const ref =
+            "clean/" +
+            version.materialVersionId +
+            "/" +
+            encodeURIComponent(version.revision) +
+            "/1/" +
+            hash;
+          return {
+            manifest: {
+              materialVersionId: version.materialVersionId,
+              revision: version.revision,
+              sanitizerVersion: "synthetic-only",
+              state: "ready",
+              pages: [
+                { page: 1, state: "verified", cleanRef: ref, reason: null },
+              ],
+            },
+            artifacts: [{ page: 1, cleanRef: ref, bytes, sha256: hash }],
+          };
+        },
+      };
+      let api;
+      const f = await runtimeFixture(t, {
+        runtime,
+        materialAdapters: adapters,
+      });
+      api = f.api;
+      const status = await f.upload();
+      const batch = f.DB.batch.bind(f.DB);
+      let claimed = false;
+      f.DB.batch = async (statements) => {
+        const artifact = await f.DB.prepare(
+          "SELECT artifact_id,private_ref FROM material_intake_artifacts WHERE private_ref LIKE 'clean/%'",
+        ).first();
+        assert.ok(artifact);
+        await f.run(
+          "UPDATE material_intake_artifacts SET retention_until='2000-01-01T00:00:00Z' WHERE artifact_id=?",
+          artifact.artifact_id,
+        );
+        claimed = await new IntakeRepository(f.DB).claimOrphanArtifact(
+          artifact.artifact_id,
+          artifact.private_ref,
+          new Date().toISOString(),
+        );
+        return batch(statements);
+      };
+      const failed = await f.call(ALICE, "/intake/confirm", {
+        method: "POST",
+        input: f.confirmation(status),
+      });
+      assert.ok([409, 503].includes(failed.status));
+      assert.equal(claimed, true);
+      for (const table of [
+        "material_versions",
+        "material_contributors",
+        "material_task_links",
+      ])
+        assert.equal(
+          (await f.DB.prepare("SELECT count(*) n FROM " + table).first()).n,
+          0,
+        );
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
+          ).first()
+        ).n,
+        0,
+      );
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT count(*) n FROM workbench_snapshot WHERE id LIKE 'site-tasks:%'",
+          ).first()
+        ).n,
+        0,
+      );
+      f.DB.batch = batch;
+      const retry = await f.call(ALICE, "/intake/confirm", {
+        method: "POST",
+        input: f.confirmation(status),
+      });
+      assert.equal(retry.status, 200, await retry.clone().text());
+    },
+  );
+}

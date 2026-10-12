@@ -55,6 +55,8 @@ export type LiveApproval = {
   expiresAt: string;
 };
 export type ApprovalRequest = {
+  attemptId?: string;
+  operationId?: string;
   intakeId: string;
   model: typeof DEEPSEEK_MODEL;
   inputBytes: number;
@@ -246,9 +248,12 @@ export function createDeepSeekDraftProvider(
       const inputBytes = new TextEncoder().encode(body).byteLength;
       if (inputBytes > DEEPSEEK_REQUEST_LIMITS.inputBytes)
         throw new IntakeError("INVALID_INPUT");
+      const attemptId = crypto.randomUUID();
       let approval: LiveApproval | null;
       try {
         approval = await live.approvalGuard({
+          attemptId,
+          ...(input.operationId ? { operationId: input.operationId } : {}),
           intakeId: input.intakeId,
           model: DEEPSEEK_MODEL,
           inputBytes,
@@ -267,7 +272,7 @@ export function createDeepSeekDraftProvider(
       )
         throw new IntakeError("MODEL_DISABLED", 503);
       const start: DraftAttemptStart = {
-        attemptId: crypto.randomUUID(),
+        attemptId,
         intakeId: input.intakeId,
         provider: "deepseek",
         model: DEEPSEEK_MODEL,

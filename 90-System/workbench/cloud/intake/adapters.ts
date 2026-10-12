@@ -32,9 +32,13 @@ export class R2PrivateStorage implements PrivateStorage {
   async get(ref: string): Promise<Uint8Array | null> {
     const object = await this.bucket.get(key(ref));
     if (!object) return null;
-    if (object.size > 20 * 1024 * 1024)
+    const size = object.size;
+    if (!Number.isSafeInteger(size) || size < 0 || size > 20 * 1024 * 1024)
       throw new IntakeError("UNAVAILABLE", 503);
-    return new Uint8Array(await object.arrayBuffer());
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    if (bytes.byteLength !== size || bytes.byteLength > 20 * 1024 * 1024)
+      throw new IntakeError("UNAVAILABLE", 503);
+    return bytes.slice();
   }
   async remove(ref: string): Promise<void> {
     await this.bucket.delete(key(ref));

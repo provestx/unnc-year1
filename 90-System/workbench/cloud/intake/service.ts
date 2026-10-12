@@ -1173,6 +1173,14 @@ export class IntakeService implements IntakePort {
       affected.push(orphan.artifactId);
       if (dryRun) continue;
       try {
+        if (
+          !(await this.options.repository.claimOrphanArtifact(
+            orphan.artifactId,
+            orphan.privateRef,
+            this.timestamp(),
+          ))
+        )
+          continue;
         await this.options.storage.remove(orphan.privateRef);
         await this.options.repository.markArtifactReclaimed(orphan.artifactId);
       } catch {

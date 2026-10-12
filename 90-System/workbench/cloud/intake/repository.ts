@@ -312,6 +312,20 @@ export class IntakeRepository implements MaterialReadRepository {
             }),
           ]
         : []),
+      ...v.manifest.pages
+        .filter((page) => page.state === "verified")
+        .map((page) =>
+          checkpoint(
+            "EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE v.version_id=? AND json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=?) OR EXISTS(SELECT 1 FROM material_intake_artifacts WHERE intake_id=? AND owner_id=? AND private_ref=? AND state='temporary' AND formal_ref IS NULL)",
+            [
+              v.version.materialVersionId,
+              page.cleanRef,
+              s.intakeId,
+              next.ownerId,
+              page.cleanRef,
+            ],
+          ),
+        ),
       {
         sql: "INSERT INTO material_versions(version_id,material_id,course_id,server_hash,revision,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(course_id,server_hash) DO NOTHING",
         bindings: [
@@ -667,5 +681,22 @@ export class IntakeRepository implements MaterialReadRepository {
       artifactId: row.artifact_id,
       privateRef: row.private_ref,
     }));
+  }
+  // A candidate SELECT is not permission to delete. Fence a late original
+  // create and recheck clean-page publication/work before touching storage.
+  async claimOrphanArtifact(
+    artifactId: string,
+    privateRef: string,
+    now: string,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR (private_ref LIKE 'clean/%' AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
+      )
+      .bind(artifactId, privateRef, now, now, now)
+      .run();
+    if (!result.success || ![0, 1].includes(result.meta.changes))
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.meta.changes === 1;
   }
 }
