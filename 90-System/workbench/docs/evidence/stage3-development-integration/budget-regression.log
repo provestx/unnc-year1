@@ -1,0 +1,136 @@
+TAP version 13
+# Subtest: SQLite: two budget guards compete atomically for a finite total; legacy snapshot remains exact
+ok 1 - SQLite: two budget guards compete atomically for a finite total; legacy snapshot remains exact
+  ---
+  duration_ms: 289.270855
+  type: 'test'
+  ...
+# Subtest: SQLite: lost reservation acknowledgement persists the cap; identical retry cannot double reserve
+ok 2 - SQLite: lost reservation acknowledgement persists the cap; identical retry cannot double reserve
+  ---
+  duration_ms: 203.772772
+  type: 'test'
+  ...
+# Subtest: SQLite: unknown and ledger failure keep reservation; settlement is exact and cannot manufacture a refund
+ok 3 - SQLite: unknown and ledger failure keep reservation; settlement is exact and cannot manufacture a refund
+  ---
+  duration_ms: 183.863663
+  type: 'test'
+  ...
+# Subtest: SQLite: known not-sent releases only cost, retains attempt bound; reported usage consumes conservative upper cost
+ok 4 - SQLite: known not-sent releases only cost, retains attempt bound; reported usage consumes conservative upper cost
+  ---
+  duration_ms: 201.425462
+  type: 'test'
+  ...
+# Subtest: D1: two budget guards compete atomically for a finite total; legacy snapshot remains exact
+ok 5 - D1: two budget guards compete atomically for a finite total; legacy snapshot remains exact
+  ---
+  duration_ms: 2937.531673
+  type: 'test'
+  ...
+# Subtest: D1: lost reservation acknowledgement persists the cap; identical retry cannot double reserve
+ok 6 - D1: lost reservation acknowledgement persists the cap; identical retry cannot double reserve
+  ---
+  duration_ms: 2413.75793
+  type: 'test'
+  ...
+# Subtest: D1: unknown and ledger failure keep reservation; settlement is exact and cannot manufacture a refund
+ok 7 - D1: unknown and ledger failure keep reservation; settlement is exact and cannot manufacture a refund
+  ---
+  duration_ms: 2651.246525
+  type: 'test'
+  ...
+# Subtest: D1: known not-sent releases only cost, retains attempt bound; reported usage consumes conservative upper cost
+ok 8 - D1: known not-sent releases only cost, retains attempt bound; reported usage consumes conservative upper cost
+  ---
+  duration_ms: 2964.862052
+  type: 'test'
+  ...
+# Subtest: budget defaults deny; scoped limits, policy revision and malformed persisted state cannot grant permission
+ok 9 - budget defaults deny; scoped limits, policy revision and malformed persisted state cannot grant permission
+  ---
+  duration_ms: 236.729302
+  type: 'test'
+  ...
+# Subtest: provider binds generated attempt to persistent guard/ledger before synthetic response; no policy or tampered not-sent result sends nothing
+ok 10 - provider binds generated attempt to persistent guard/ledger before synthetic response; no policy or tampered not-sent result sends nothing
+  ---
+  duration_ms: 201.20625
+  type: 'test'
+  ...
+# Subtest: SQLite: one platform pool enforces Beijing day, includes acceptance within lifetime, and shares all resource reservations
+ok 11 - SQLite: one platform pool enforces Beijing day, includes acceptance within lifetime, and shares all resource reservations
+  ---
+  duration_ms: 440.93439
+  type: 'test'
+  ...
+# Subtest: D1: one platform pool enforces Beijing day, includes acceptance within lifetime, and shares all resource reservations
+ok 12 - D1: one platform pool enforces Beijing day, includes acceptance within lifetime, and shares all resource reservations
+  ---
+  duration_ms: 3857.712647
+  type: 'test'
+  ...
+# Subtest: platform lifetime does not reset on Beijing date rollover; approved ceilings cannot be raised or omitted
+ok 13 - platform lifetime does not reset on Beijing date rollover; approved ceilings cannot be raised or omitted
+  ---
+  duration_ms: 873.239565
+  type: 'test'
+  ...
+# Subtest: D1: unresolved prior-day usage still holds today's allowance and the acceptance/lifetime pool
+ok 14 - D1: unresolved prior-day usage still holds today's allowance and the acceptance/lifetime pool
+  ---
+  duration_ms: 2566.080814
+  type: 'test'
+  ...
+# Subtest: SQLite: budget dispatch delayed past Beijing midnight cannot hide six yuan from send/settlement day
+ok 15 - SQLite: budget dispatch delayed past Beijing midnight cannot hide six yuan from send/settlement day
+  ---
+  duration_ms: 253.300627
+  type: 'test'
+  ...
+# Subtest: SQLite: budget settlement delayed past midnight preserves both touched dates and an uncertain dispatch cannot refund
+ok 16 - SQLite: budget settlement delayed past midnight preserves both touched dates and an uncertain dispatch cannot refund
+  ---
+  duration_ms: 215.412271
+  type: 'test'
+  ...
+# Subtest: SQLite: budget pre-send expiry and lost dispatch acknowledgement prevent a second send
+ok 17 - SQLite: budget pre-send expiry and lost dispatch acknowledgement prevent a second send
+  ---
+  duration_ms: 178.005882
+  type: 'test'
+  ...
+# Subtest: D1: budget dispatch delayed past Beijing midnight cannot hide six yuan from send/settlement day
+ok 18 - D1: budget dispatch delayed past Beijing midnight cannot hide six yuan from send/settlement day
+  ---
+  duration_ms: 1804.275902
+  type: 'test'
+  ...
+# Subtest: D1: budget settlement delayed past midnight preserves both touched dates and an uncertain dispatch cannot refund
+ok 19 - D1: budget settlement delayed past midnight preserves both touched dates and an uncertain dispatch cannot refund
+  ---
+  duration_ms: 1804.047124
+  type: 'test'
+  ...
+# Subtest: D1: budget pre-send expiry and lost dispatch acknowledgement prevent a second send
+ok 20 - D1: budget pre-send expiry and lost dispatch acknowledgement prevent a second send
+  ---
+  duration_ms: 1917.814784
+  type: 'test'
+  ...
+# Subtest: synthetic XTS or caller-supplied CNY approval cannot enable the real adapter or global fetch
+ok 21 - synthetic XTS or caller-supplied CNY approval cannot enable the real adapter or global fetch
+  ---
+  duration_ms: 127.813333
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 26890.238808

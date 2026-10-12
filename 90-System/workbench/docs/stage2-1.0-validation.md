@@ -1,5 +1,7 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+后续当前开发整合见[账号/课件/私人学习联合报告](stage3-development-integration-validation.md)与[契约修订 5](stage2-contract-revision5.md)：PR #12/#13/#14 已合入开发分支，固定运行 SHA `0d186668ed8589a24e370c43e1114bd0a2aa1882`。本页保留原批次证据；以下原预算/资源建议不是当前授权状态，已批准金额与仍关闭的真实调用见[预算四门禁](stage2-budget-gates-validation.md)。
+
 # 1.0 开发候选：验证、复现与暂停边界
 
 最新运行时代码为 `1b28ea5a43ad9a1177f30b24239c778a1854350d`；跨午夜记账、所有旧模型入口默认拒绝、模拟隔离和未核验 CNY 价格关闭的分 SHA 证据见[预算门禁验证](stage2-budget-gates-validation.md)。原持久预算、回收 claim、对象长度及三层金额来源仍见[基础修补记录](stage2-offline-foundation-validation.md)。后续普通用户私人学习及已分配两路的边界见[集成交接](stage3-private-learning-handoff.md)。下文保留 4d/f9 先前候选证据和当时待批准状态；预算金额、账号登录/显示、上传告知、30 天回收站等原则以最新交接为准，不把旧建议当新批准。

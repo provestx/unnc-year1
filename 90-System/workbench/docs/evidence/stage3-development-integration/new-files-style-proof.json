@@ -1,0 +1,46 @@
+{
+  "head": "2359faf586522262db3b01ebd74f10acb2aaa6e6",
+  "dirty": "?? 90-System/workbench/docs/evidence/stage3-development-integration.json\n?? 90-System/workbench/docs/evidence/stage3-development-integration/",
+  "files": [
+    "app/learning/PrivateLearningPanel.tsx",
+    "cloud/access/account-names.ts",
+    "cloud/learning/budget-bridge.ts",
+    "cloud/learning/commit-guard.ts",
+    "cloud/materials/question-evidence.ts",
+    "lib/learning/client.ts",
+    "scripts/stage3-schema-plan.mjs",
+    "tests/browser/stage3-learning.mjs",
+    "tests/fixtures/stage3-runtime-fixture.mjs",
+    "tests/stage3-account-names.mjs",
+    "tests/stage3-integration-http.mjs",
+    "tests/stage3-learning-client.mjs"
+  ],
+  "before": {
+    "app/learning/PrivateLearningPanel.tsx": "107457f2dafd2231ab7be9d556675b8866b527d92704efd913dc9a9b6013ea13",
+    "cloud/access/account-names.ts": "8998155906d93d16da43bfda601206e219c10e091fbc5727ad2d7c6b17773a07",
+    "cloud/learning/budget-bridge.ts": "3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5",
+    "cloud/learning/commit-guard.ts": "73590585c52d1a5772058d8bcf823d0704308295256b6886ed4386f70679ae97",
+    "cloud/materials/question-evidence.ts": "f9116a3096f994fcb9acc0ff2140dc36098f04fbe9f7f86712026b67d7ebf9ba",
+    "lib/learning/client.ts": "8e51a3b4dc46cd85cfeaa22a1b76815b171dcebb77890b76123417a72bfacced",
+    "scripts/stage3-schema-plan.mjs": "3e97ecb19fd94edde6ad9ccf7180bd884f1e826b276e60bd047a5640d04424ab",
+    "tests/browser/stage3-learning.mjs": "04509d32332422aab02c63affb61db65e26d178827da1790960f5802a2ac8402",
+    "tests/fixtures/stage3-runtime-fixture.mjs": "c44e9b3f37ae60ee4efc3790f67e0fe6b6ac9becb4cfd07315acdffd134f62e7",
+    "tests/stage3-account-names.mjs": "17708566c7814d4fc29b85a5da3a6e83dbb683b75cde59c5800628daeaab9d7e",
+    "tests/stage3-integration-http.mjs": "11bc8e66d1f1ee8e679a9fa59ebd2f1317a4579274aa1d537228afafe3e43112",
+    "tests/stage3-learning-client.mjs": "cdad41eafa695909b2fbbdf351291c8055757cf517a6e15427e443d07538f7fc"
+  },
+  "after": {
+    "app/learning/PrivateLearningPanel.tsx": "107457f2dafd2231ab7be9d556675b8866b527d92704efd913dc9a9b6013ea13",
+    "cloud/access/account-names.ts": "8998155906d93d16da43bfda601206e219c10e091fbc5727ad2d7c6b17773a07",
+    "cloud/learning/budget-bridge.ts": "3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5",
+    "cloud/learning/commit-guard.ts": "73590585c52d1a5772058d8bcf823d0704308295256b6886ed4386f70679ae97",
+    "cloud/materials/question-evidence.ts": "f9116a3096f994fcb9acc0ff2140dc36098f04fbe9f7f86712026b67d7ebf9ba",
+    "lib/learning/client.ts": "8e51a3b4dc46cd85cfeaa22a1b76815b171dcebb77890b76123417a72bfacced",
+    "scripts/stage3-schema-plan.mjs": "3e97ecb19fd94edde6ad9ccf7180bd884f1e826b276e60bd047a5640d04424ab",
+    "tests/browser/stage3-learning.mjs": "04509d32332422aab02c63affb61db65e26d178827da1790960f5802a2ac8402",
+    "tests/fixtures/stage3-runtime-fixture.mjs": "c44e9b3f37ae60ee4efc3790f67e0fe6b6ac9becb4cfd07315acdffd134f62e7",
+    "tests/stage3-account-names.mjs": "17708566c7814d4fc29b85a5da3a6e83dbb683b75cde59c5800628daeaab9d7e",
+    "tests/stage3-integration-http.mjs": "11bc8e66d1f1ee8e679a9fa59ebd2f1317a4579274aa1d537228afafe3e43112",
+    "tests/stage3-learning-client.mjs": "cdad41eafa695909b2fbbdf351291c8055757cf517a6e15427e443d07538f7fc"
+  }
+}
