@@ -52,7 +52,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CoursesView, PracticeView, SyncView } from "./workbench-views";
-import { TasksView } from "./tasks-view";
 import { AccountTasksView } from "./account/tasks-view";
 import { Stage2Workspace } from "./stage2-workspace";
 import { useStage2Access } from "../hooks/use-stage2-access";

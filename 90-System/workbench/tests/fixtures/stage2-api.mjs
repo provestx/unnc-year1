@@ -1,0 +1,46 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
+export async function stage2Api(t) {
+  const app = path.resolve(import.meta.dirname, "../..");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage2-api-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const require = createRequire(path.join(app, "package.json"));
+  const { build } = createRequire(require.resolve("wrangler/package.json"))(
+    "esbuild",
+  );
+  await build({
+    stdin: {
+      contents:
+        'export {cloudRequest} from "./cloud/handler.ts"; export * from "./cloud/stage2-runtime.ts"; export * from "./cloud/stage2-modules.ts"; export * from "./lib/intake/parsing.ts"; export {D1DraftAttemptLedger} from "./cloud/intake/ledger.ts"; export {validateCleanManifest} from "./lib/materials/cleaning.ts"; export {emptyAccountData,tokenHash} from "./cloud/accounts.ts";',
+      resolveDir: app,
+      loader: "ts",
+    },
+    outfile: path.join(temp, "api.mjs"),
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "unregistered-routine",
+        setup(b) {
+          b.onResolve({ filter: /^pdfjs-dist\// }, (args) => ({
+            path: require.resolve(args.path),
+            external: true,
+          }));
+          b.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
+            path: "worker-base",
+            namespace: "synthetic",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "synthetic" }, () => ({
+            contents: "export class DurableObject {}",
+          }));
+        },
+      },
+    ],
+  });
+  return import(pathToFileURL(path.join(temp, "api.mjs")));
+}

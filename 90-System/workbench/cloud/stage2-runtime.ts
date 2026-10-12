@@ -17,7 +17,6 @@ import {
   stage2WorkJobSchema,
   type Stage2WorkJob,
 } from "../lib/stage2-contracts";
-import type { ParseJob } from "./intake/ports";
 import type { Data } from "../lib/workbench-types";
 
 export type Stage2Package = {
@@ -145,7 +144,9 @@ export function createStage2Runtime(
       if (env.STAGE2_ACCESS_ENABLED !== "true")
         throw new AccessError("UNAVAILABLE", 503, true);
       const legacy = jobSchema.safeParse(raw);
-      const job = stage2WorkJobSchema.safeParse(legacy.success ? { kind: "parse", ...legacy.data } : raw);
+      const job = stage2WorkJobSchema.safeParse(
+        legacy.success ? { kind: "parse", ...legacy.data } : raw,
+      );
       if (!job.success) throw new AccessError("INVALID_INPUT", 422);
       return modules.background.process(job.data);
     },
@@ -154,8 +155,7 @@ export function createStage2Runtime(
         throw new AccessError("UNAVAILABLE", 503, true);
       await modules.background.recoverExpiredWork(dryRun);
       const jobs = await modules.background.pendingJobs();
-      if (jobs.length > 100) throw new AccessError("UNAVAILABLE", 503, true);
-      for (const job of jobs)
+      for (const job of jobs.slice(0, 100))
         await modules.background.enqueue(stage2WorkJobSchema.parse(job));
       return modules.background.reclaim(dryRun);
     },
@@ -181,7 +181,10 @@ export async function consumeStage2ParseBatch(
 ) {
   const runtime = stage2Runtime(env);
   for (const message of batch.messages) {
-    if (!jobSchema.safeParse(message.body).success && !stage2WorkJobSchema.safeParse(message.body).success) {
+    if (
+      !jobSchema.safeParse(message.body).success &&
+      !stage2WorkJobSchema.safeParse(message.body).success
+    ) {
       message.ack();
       continue;
     }

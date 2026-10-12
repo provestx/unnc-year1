@@ -361,7 +361,7 @@ test(
       );
       assert.equal(posted.length, 1);
       assert.equal(posted[0].path, "/api/local/v2/intake/confirm");
-      assert.equal(posted[0].headers["x-csrf-token"], "synthetic-csrf");
+      assert.equal(posted[0].headers["x-workbench-csrf"], "synthetic-csrf");
       const body = JSON.parse(posted[0].body);
       assert.equal(body.classification.title, "Edited browser title");
       assert.deepEqual(body.tasks, []);

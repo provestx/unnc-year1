@@ -276,7 +276,7 @@ export function createIntakeClient(
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
     if (body && options.csrfToken)
-      headers.set("X-CSRF-Token", options.csrfToken);
+      headers.set("X-Workbench-CSRF", options.csrfToken);
     if (body && !(body instanceof FormData))
       headers.set("Content-Type", "application/json");
     let response: Response;
@@ -467,7 +467,11 @@ export class IntakeSession {
       this.options.accountId,
     );
     this.current = status;
-    if (!this.editedDraft && status.state === "awaiting_confirmation" && !["queued", "running", "unknown"].includes(status.modelJob?.state ?? "")) {
+    if (
+      !this.editedDraft &&
+      status.state === "awaiting_confirmation" &&
+      !["queued", "running", "unknown"].includes(status.modelJob?.state ?? "")
+    ) {
       this.editedDraft = copy(status.draft?.value ?? blankDraft());
       this.evidenceBaseline = copy(this.editedDraft);
       this.draftRevision = status.draft?.revision ?? status.revision;

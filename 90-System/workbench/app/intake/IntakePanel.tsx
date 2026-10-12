@@ -192,7 +192,8 @@ function OwnedIntakePanel({
     if (
       !status ||
       busy ||
-      (! ["staged", "validating", "parsing"].includes(status.state) && !["queued", "running"].includes(status.modelJob?.state ?? ""))
+      (!["staged", "validating", "parsing"].includes(status.state) &&
+        !["queued", "running"].includes(status.modelJob?.state ?? ""))
     )
       return;
     let active = true;
@@ -279,7 +280,11 @@ function OwnedIntakePanel({
         </div>
         {status && (
           <span className="intake-state" role="status">
-            {status.modelJob?.state === "queued" ? "草稿等待处理" : status.modelJob?.state === "running" ? "正在整理草稿" : stateLabels[status.state]}
+            {status.modelJob?.state === "queued"
+              ? "草稿等待处理"
+              : status.modelJob?.state === "running"
+                ? "正在整理草稿"
+                : stateLabels[status.state]}
           </span>
         )}
       </header>
@@ -716,7 +721,14 @@ function OwnedIntakePanel({
               {status.state === "awaiting_confirmation" && !status.draft && (
                 <button
                   type="button"
-                  disabled={busy || !canUpload || Boolean(pending) || ["queued", "running", "unknown"].includes(status.modelJob?.state ?? "")}
+                  disabled={
+                    busy ||
+                    !canUpload ||
+                    Boolean(pending) ||
+                    ["queued", "running", "unknown"].includes(
+                      status.modelJob?.state ?? "",
+                    )
+                  }
                   onClick={() => void performOperation("draft")}
                 >
                   尝试自动整理

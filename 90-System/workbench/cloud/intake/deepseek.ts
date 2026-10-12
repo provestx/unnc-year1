@@ -31,6 +31,7 @@ export type DraftAttemptStart = {
   startedAt: string;
   approvalId: string;
   reservedCostMicros: number;
+  operationId?: string;
 };
 export type DraftAttemptResult = DraftAttemptStart & {
   finishedAt: string;
@@ -273,6 +274,7 @@ export function createDeepSeekDraftProvider(
         startedAt: new Date().toISOString(),
         approvalId: approval.approvalId,
         reservedCostMicros: approval.reservedCostMicros,
+        ...(input.operationId ? { operationId: input.operationId } : {}),
       };
       try {
         await live.ledger.begin(start);

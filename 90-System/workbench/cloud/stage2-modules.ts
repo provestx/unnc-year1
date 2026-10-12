@@ -68,10 +68,17 @@ export function createStage2Modules(
     auditOwner: async (id) =>
       (await repository.contributor(id))?.accountId ?? null,
   });
-  const enqueueWork = options.enqueueWork ?? (async (job: Stage2WorkJob) => {
-    if (job.kind !== "parse") throw new Stage2BoundaryError("UNAVAILABLE", 503);
-    await options.dispatcher.enqueue({ intakeId: job.intakeId, revision: job.revision, attempt: job.attempt });
-  });
+  const enqueueWork =
+    options.enqueueWork ??
+    (async (job: Stage2WorkJob) => {
+      if (job.kind !== "parse")
+        throw new Stage2BoundaryError("UNAVAILABLE", 503);
+      await options.dispatcher.enqueue({
+        intakeId: job.intakeId,
+        revision: job.revision,
+        attempt: job.attempt,
+      });
+    });
   const bodyReader = {
     describe: materials.bodyReader.describe.bind(materials.bodyReader),
     async read(target: Parameters<typeof materials.bodyReader.read>[0]) {
@@ -139,23 +146,60 @@ export function createStage2Modules(
       async process(job) {
         if (job.kind === "draft") {
           const record = await repository.load(job.intakeId);
-          if (!record || record.status.state !== "awaiting_confirmation" || record.status.revision !== job.revision || record.status.attempt !== job.attempt || record.status.modelJob?.state !== "queued" || record.status.modelJob.operationId !== job.operationId) return false;
+          if (
+            !record ||
+            record.status.state !== "awaiting_confirmation" ||
+            record.status.revision !== job.revision ||
+            record.status.attempt !== job.attempt ||
+            record.status.modelJob?.state !== "queued" ||
+            record.status.modelJob.operationId !== job.operationId
+          )
+            return false;
           const actor = await readAccountAuthority(db, record.ownerId);
           if (!actor) return false;
-          await intake.draft(actor.principal, { contractVersion: "unnc-stage2-v1", operationId: job.operationId, intakeId: job.intakeId, expectedRevision: job.revision });
+          await intake.draft(actor.principal, {
+            contractVersion: "unnc-stage2-v1",
+            operationId: job.operationId,
+            intakeId: job.intakeId,
+            expectedRevision: job.revision,
+          });
           return true;
         }
         const result = await intake.process(job);
         const record = await repository.load(job.intakeId);
-        if (record?.status.modelJob?.state === "queued") await enqueueWork({ kind: "draft", intakeId: record.status.intakeId, revision: record.status.revision, attempt: record.status.attempt, operationId: record.status.modelJob.operationId });
+        if (record?.status.modelJob?.state === "queued")
+          await enqueueWork({
+            kind: "draft",
+            intakeId: record.status.intakeId,
+            revision: record.status.revision,
+            attempt: record.status.attempt,
+            operationId: record.status.modelJob.operationId,
+          });
         return result;
       },
       async pendingJobs() {
-        const parse = (await repository.pendingJobs()).map(record => ({ kind: "parse" as const, intakeId: record.status.intakeId, revision: record.status.revision, attempt: record.status.attempt }));
-        const rows = await db.prepare("SELECT payload FROM material_intakes WHERE state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='queued' LIMIT 100").all<{ payload: string }>();
-        const drafts = rows.results.map(row => {
-          const record = JSON.parse(row.payload) as import("./intake/ports").IntakeRecord;
-          return { kind: "draft" as const, intakeId: record.status.intakeId, revision: record.status.revision, attempt: record.status.attempt, operationId: record.status.modelJob!.operationId };
+        const parse = (await repository.pendingJobs()).map((record) => ({
+          kind: "parse" as const,
+          intakeId: record.status.intakeId,
+          revision: record.status.revision,
+          attempt: record.status.attempt,
+        }));
+        const rows = await db
+          .prepare(
+            "SELECT payload FROM material_intakes WHERE state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='queued' LIMIT 100",
+          )
+          .all<{ payload: string }>();
+        const drafts = rows.results.map((row) => {
+          const record = JSON.parse(
+            row.payload,
+          ) as import("./intake/ports").IntakeRecord;
+          return {
+            kind: "draft" as const,
+            intakeId: record.status.intakeId,
+            revision: record.status.revision,
+            attempt: record.status.attempt,
+            operationId: record.status.modelJob!.operationId,
+          };
         });
         return [...parse, ...drafts];
       },

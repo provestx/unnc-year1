@@ -389,28 +389,55 @@ async function syntheticConfirmation(f, { fault } = {}) {
   );
   const stamp = now();
   await f.run(
-    "INSERT INTO course_catalog VALUES(?,'2026-2027','semester_1','Synthetic','SYN','c1')",
+    "INSERT INTO course_catalog VALUES(?,?)",
     course,
+    JSON.stringify({ courseId: course, academicYear: "2026-2027" }),
   );
   await f.run(
-    "INSERT INTO material_originals VALUES(?,?,?,'synthetic-private-key')",
+    "INSERT INTO material_originals VALUES(?,?,?,?,?)",
     original,
     alice,
-    hash,
+    intake,
+    "o1",
+    JSON.stringify({
+      intakeId: intake,
+      revision: "o1",
+      original: { originalId: original, ownerId: alice },
+    }),
   );
+  const staged = {
+    ownerId: alice,
+    status: {
+      intakeId: intake,
+      state: "awaiting_confirmation",
+      revision: "i1",
+      attempt: 1,
+      retentionUntil: stamp,
+      draft: { revision: "d1" },
+    },
+  };
+  const receipt = {
+    receiptId: "synthetic-receipt",
+    intakeId: intake,
+    accountId: alice,
+    originalId: original,
+    materialVersionId: null,
+    committedAt: null,
+    revokedAt: null,
+  };
   await f.run(
-    "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,draft_revision) VALUES(?,?,'awaiting_confirmation','i1',1,?,'d1')",
+    "INSERT INTO material_intakes VALUES(?,?,'awaiting_confirmation','i1',1,?,?,NULL)",
     intake,
     alice,
     stamp,
+    JSON.stringify(staged),
   );
   await f.run(
-    "INSERT INTO material_upload_receipts VALUES('synthetic-receipt',?,?,?, ?,100,?,NULL,NULL,NULL)",
-    intake,
+    "INSERT INTO material_upload_receipts VALUES('synthetic-receipt',?,?,?,NULL,NULL,NULL,?)",
     alice,
+    intake,
     original,
-    hash,
-    stamp,
+    JSON.stringify(receipt),
   );
   const plan = await f.assembly.tasks.prepare(
     actor,
@@ -430,7 +457,7 @@ async function syntheticConfirmation(f, { fault } = {}) {
     version,
   );
   const gate = f.assembly.tasks.gate(plan, {
-    sql: "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND state='awaiting_confirmation' AND revision='i1' AND draft_revision='d1' AND attempt=1)",
+    sql: "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND state='awaiting_confirmation' AND revision='i1' AND json_extract(payload,'$.status.draft.revision')='d1' AND attempt=1)",
     bindings: [intake, alice],
   });
   const won = f.assembly.tasks.winningGate(plan);
@@ -446,21 +473,54 @@ async function syntheticConfirmation(f, { fault } = {}) {
   const statements = [
     gate,
     {
-      sql: `INSERT INTO material_versions SELECT ?,?,?,?,NULL,100,'application/pdf',1,'v1' WHERE ${won.sql}`,
-      bindings: [version, version, course, hash, ...won.bindings],
+      sql: `INSERT INTO material_versions SELECT ?,?,?,?,'v1',? WHERE ${won.sql}`,
+      bindings: [
+        version,
+        version,
+        course,
+        hash,
+        JSON.stringify({
+          version: {
+            materialVersionId: version,
+            materialId: version,
+            courseId: course,
+            serverSha256: hash,
+            revision: "v1",
+          },
+        }),
+        ...won.bindings,
+      ],
     },
     ...plan.statements,
     {
-      sql: `UPDATE material_upload_receipts SET material_version_id=?,committed_at=? WHERE receipt_id='synthetic-receipt' AND owner_id=? AND ${applied.sql}`,
-      bindings: [version, stamp, alice, ...applied.bindings],
+      sql: `UPDATE material_upload_receipts SET version_id=?,committed_at=?,payload=? WHERE receipt_id='synthetic-receipt' AND owner_id=? AND ${applied.sql}`,
+      bindings: [
+        version,
+        stamp,
+        JSON.stringify({
+          ...receipt,
+          materialVersionId: version,
+          committedAt: stamp,
+        }),
+        alice,
+        ...applied.bindings,
+      ],
     },
     {
-      sql: `INSERT INTO material_contributors SELECT ?,?,'synthetic-receipt',? WHERE ${applied.sql}`,
+      sql: `INSERT INTO material_contributors SELECT ?,?,'synthetic-receipt',?,'Synthetic' WHERE ${applied.sql}`,
       bindings: [version, alice, stamp, ...applied.bindings],
     },
     {
-      sql: `UPDATE material_intakes SET state='committed',revision='i2' WHERE intake_id=? AND owner_id=? AND revision='i1' AND ${applied.sql}`,
-      bindings: [intake, alice, ...applied.bindings],
+      sql: `UPDATE material_intakes SET state='committed',revision='i2',payload=? WHERE intake_id=? AND owner_id=? AND revision='i1' AND ${applied.sql}`,
+      bindings: [
+        JSON.stringify({
+          ...staged,
+          status: { ...staged.status, state: "committed", revision: "i2" },
+        }),
+        intake,
+        alice,
+        ...applied.bindings,
+      ],
     },
   ];
   await f.DB.batch(
@@ -513,9 +573,9 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(
       (
         await f.DB.prepare(
-          "SELECT material_version_id FROM material_upload_receipts",
+          "SELECT version_id FROM material_upload_receipts",
         ).first()
-      ).material_version_id,
+      ).version_id,
       null,
     );
     assert.equal(

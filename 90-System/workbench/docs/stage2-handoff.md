@@ -4,7 +4,7 @@
 
 共同要求：从父对话给出的 `codex/stage2-contracts` 精确 SHA 建独立开发分支，先完整读根 `AGENTS.md`、`90-System/notes/gemini-self-review-checklist.md`、`docs/stage2-contracts.md`、`lib/stage2-contracts.ts`，确认基线、真实代码根目录 `90-System/workbench/`、自有分支、可写清单和验证计划。当前用户明确授权直接开发两路；冲突以本轮授权为准，不重问已授权事项。
 
-后续格式与 A/B task gate 修正先读 [兼容修订 2](stage2-contract-revision2.md)，按父对话发送的新精确 SHA 应用共享契约；不要继续把 PDF-only 当产品范围。
+后续先读 [兼容修订 3](stage2-contract-revision3.md)，按父对话发送的新精确 SHA 应用共享契约；不要继续把 PDF-only 或旧规范化表夹具当实现依据。A/B 源任务已结束，B 后续文件由用户明确授权转给唯一集成负责人；新并行任务须重新分配自有分支及可写路径。
 
 仅实现分配模块、合成测试、draft PR；不生产迁移/上线，不改真实账号、权限、provest/destiny 数据，不配置凭据、不调用付费模型/新增付费资源。只用 DeepSeek 端口，默认 disabled、测试 synthetic。网站不做 Notion 模块；普通账号作答评分云端写入限制继续。
 

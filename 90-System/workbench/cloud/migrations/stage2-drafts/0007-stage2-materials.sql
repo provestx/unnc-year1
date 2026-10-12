@@ -3,7 +3,8 @@
 CREATE TABLE IF NOT EXISTS course_catalog (
  course_id TEXT PRIMARY KEY,
  payload TEXT NOT NULL CHECK(json_valid(payload)),
- CHECK(COALESCE(json_extract(payload,'$.courseId')=course_id,0))
+ CHECK(COALESCE(json_extract(payload,'$.courseId')=course_id,0)),
+ CHECK(COALESCE(length(json_extract(payload,'$.academicYear'))=9 AND json_extract(payload,'$.academicYear') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]' AND CAST(substr(json_extract(payload,'$.academicYear'),6,4) AS INTEGER)=CAST(substr(json_extract(payload,'$.academicYear'),1,4) AS INTEGER)+1,0))
 );
 CREATE TABLE IF NOT EXISTS course_aliases (
  source TEXT NOT NULL CHECK(source IN ('legacy','display')),

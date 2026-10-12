@@ -27,6 +27,15 @@ test("URL round-trip restores only whitelisted navigation state", () => {
   assert.equal(readLocation(clean).view, "today");
   assert.equal(readLocation(clean).page, 1);
 });
+test("stable course UUID survives course/task URL round-trip without weakening legacy slug validation", () => {
+  const id = "44444444-4444-4444-8444-444444444444";
+  const state = readLocation(`?view=courses&course=${id}&tcourse=${id}`);
+  assert.equal(state.course, id);
+  assert.equal(state.tcourse, id);
+  assert.deepEqual(readLocation(locationSearch(state)), state);
+  assert.equal(readLocation("?course=admin").course, "");
+  assert.equal(readLocation("?course=44444444-invalid").course, "");
+});
 test("finished review/import state advances independently of the immutable session timestamp", () => {
   const review = {
     status: "graded",

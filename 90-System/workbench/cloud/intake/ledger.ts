@@ -29,6 +29,7 @@ const startSchema = z
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
     reservedCostMicros: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    operationId: uuid.optional(),
   })
   .strict();
 const resultSchema = startSchema
@@ -72,7 +73,7 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
     try {
       const r = await this.db
         .prepare(
-          "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.workDeadline')>?)",
+          "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.workDeadline')>? AND (? IS NULL OR json_extract(payload,'$.status.modelJob.operationId')=?))",
         )
         .bind(
           input.attemptId,
@@ -80,6 +81,8 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
           JSON.stringify(input),
           input.intakeId,
           new Date().toISOString(),
+          input.operationId ?? null,
+          input.operationId ?? null,
         )
         .run();
       if (!r.success || r.meta.changes !== 1)
@@ -107,6 +110,7 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
         p.startedAt !== input.startedAt ||
         p.approvalId !== input.approvalId ||
         p.reservedCostMicros !== input.reservedCostMicros ||
+        p.operationId !== input.operationId ||
         Date.parse(input.finishedAt) < Date.parse(input.startedAt)
       )
         throw new IntakeError("UNAVAILABLE", 503);

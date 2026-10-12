@@ -223,7 +223,7 @@ test("multipart uploads use same-origin credentials, no-store and CSRF without a
   assert.equal(init.cache, "no-store");
   assert.equal(init.redirect, "error");
   const headers = new Headers(init.headers);
-  assert.equal(headers.get("X-CSRF-Token"), "synthetic-csrf");
+  assert.equal(headers.get("X-Workbench-CSRF"), "synthetic-csrf");
   assert.equal(headers.get("Accept"), "application/json");
   assert.equal(headers.has("Content-Type"), false);
   assert.ok(init.body instanceof FormData);
@@ -270,7 +270,7 @@ test("status and JSON mutations use the fixed routes and private fetch options",
       "application/json",
     );
     assert.equal(
-      new Headers(init.headers).get("X-CSRF-Token"),
+      new Headers(init.headers).get("X-Workbench-CSRF"),
       "synthetic-csrf",
     );
   }

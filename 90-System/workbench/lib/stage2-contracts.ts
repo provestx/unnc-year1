@@ -44,16 +44,31 @@ export const intakeDocumentSchema = z
   });
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
-export const modelJobSchema = z.object({
-  operationId: uuid,
-  state: z.enum(["queued", "running", "complete", "failed", "unknown", "cancelled"]),
+export const modelJobSchema = z
+  .object({
+    operationId: uuid,
+    state: z.enum([
+      "queued",
+      "running",
+      "complete",
+      "failed",
+      "unknown",
+      "cancelled",
+    ]),
+    revision: z.string().min(1).max(120),
+    attempt: z.number().int().min(0).max(1000000),
+  })
+  .strict();
+const workReference = {
+  intakeId: uuid,
   revision: z.string().min(1).max(120),
   attempt: z.number().int().min(0).max(1000000),
-}).strict();
-const workReference = { intakeId: uuid, revision: z.string().min(1).max(120), attempt: z.number().int().min(0).max(1000000) };
+};
 export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("parse"), ...workReference }).strict(),
-  z.object({ kind: z.literal("draft"), ...workReference, operationId: uuid }).strict(),
+  z
+    .object({ kind: z.literal("draft"), ...workReference, operationId: uuid })
+    .strict(),
 ]);
 export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);

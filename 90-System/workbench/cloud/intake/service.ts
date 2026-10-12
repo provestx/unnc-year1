@@ -512,7 +512,13 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft) ready.status.modelJob = { operationId: crypto.randomUUID(), state: "queued", revision: ready.status.revision, attempt: ready.status.attempt };
+      if (this.options.autoDraft)
+        ready.status.modelJob = {
+          operationId: crypto.randomUUID(),
+          state: "queued",
+          revision: ready.status.revision,
+          attempt: ready.status.attempt,
+        };
       return this.options.repository.change(previous, ready);
     } catch (error) {
       return this.fail(previous, error);
@@ -554,6 +560,13 @@ export class IntakeService implements IntakePort {
         ? error
         : new IntakeError("UNAVAILABLE", 503, true);
     next.status.failure = { code: safe.code, retryable: safe.retryable };
+    if (next.status.modelJob?.state === "running")
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state:
+          this.options.provider.mode === "approved_live" ? "unknown" : "failed",
+        revision: next.status.revision,
+      };
     next.status.draft = null;
     next.draft = null;
     return this.options.repository.change(previous, next);
@@ -596,7 +609,12 @@ export class IntakeService implements IntakePort {
       this.now().getTime() + this.timeoutMs,
     ).toISOString();
     working.status.failure = null;
-    working.status.modelJob = { operationId: input.operationId, state: "running", revision: working.status.revision, attempt: working.status.attempt };
+    working.status.modelJob = {
+      operationId: input.operationId,
+      state: "running",
+      revision: working.status.revision,
+      attempt: working.status.attempt,
+    };
     if (
       !(await this.options.repository.change(previous, working, {
         ...this.op(
@@ -636,7 +654,11 @@ export class IntakeService implements IntakePort {
       next.draft = { revision: crypto.randomUUID(), value: draft };
       next.status.draft = clone(next.draft);
       next.workDeadline = null;
-      next.status.modelJob = { ...working.status.modelJob, state: "complete", revision: next.status.revision };
+      next.status.modelJob = {
+        ...working.status.modelJob,
+        state: "complete",
+        revision: next.status.revision,
+      };
     } catch (error) {
       const safe =
         error instanceof IntakeError
@@ -646,7 +668,15 @@ export class IntakeService implements IntakePort {
       next.status.draft = null;
       next.draft = null;
       next.workDeadline = null;
-      next.status.modelJob = { ...working.status.modelJob, state: this.options.provider.mode === "approved_live" && safe.code === "UNAVAILABLE" ? "unknown" : "failed", revision: next.status.revision };
+      next.status.modelJob = {
+        ...working.status.modelJob,
+        state:
+          this.options.provider.mode === "approved_live" &&
+          safe.code === "UNAVAILABLE"
+            ? "unknown"
+            : "failed",
+        revision: next.status.revision,
+      };
     } finally {
       controller.abort();
       if (this.controllers.get(input.intakeId) === controller)
@@ -959,14 +989,25 @@ export class IntakeService implements IntakePort {
     next.status.failure = null;
     next.status.draft = null;
     next.draft = null;
-    if (target === "cancelled" && next.status.modelJob) next.status.modelJob = { ...next.status.modelJob, state: next.status.modelJob.state === "unknown" ? "unknown" : "cancelled", revision: next.status.revision };
+    if (target === "cancelled" && next.status.modelJob)
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state:
+          next.status.modelJob.state === "unknown" ||
+          (this.options.provider.mode === "approved_live" &&
+            next.status.modelJob.state === "running")
+            ? "unknown"
+            : "cancelled",
+        revision: next.status.revision,
+      };
     next.workDeadline =
       target === "validating"
         ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
         : null;
     if (target === "validating") {
       if (next.status.document) next.status.document.unitCount = null;
-      if (next.status.modelJob?.state === "unknown") throw new IntakeError("REVISION_CONFLICT", 409);
+      if (next.status.modelJob?.state === "unknown")
+        throw new IntakeError("REVISION_CONFLICT", 409);
       delete next.status.modelJob;
       next.pages = [];
       next.parsedRevision = null;

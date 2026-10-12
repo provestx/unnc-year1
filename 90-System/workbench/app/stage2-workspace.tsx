@@ -129,7 +129,8 @@ export function Stage2Workspace({
       {principal.kind === "account" &&
         principal.capabilities.includes("business:body:read") && (
           <AdminBodyView
-            principal={principal}
+            enabled={principal.capabilities.includes("business:body:read")}
+            accessKey={`${principal.accountId}:${principal.grantRevision}`}
             readBody={(input) =>
               fetch("/api/local/v2/admin/body", {
                 method: "POST",
