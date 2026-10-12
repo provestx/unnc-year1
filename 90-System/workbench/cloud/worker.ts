@@ -3,7 +3,6 @@ import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
-import { nightlyTasks, taskConnected } from "./tasks";
 import { isolatedAccountMode } from "./accounts";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
@@ -17,21 +16,9 @@ function versioned(response: Response) {
   });
 }
 export default {
-  async scheduled(
-    _event: ScheduledController,
-    env: CloudEnv,
-    ctx: ExecutionContext,
-  ) {
-    if (isolatedAccountMode(env) || !taskConnected(env)) return;
-    ctx.waitUntil(
-      (async () => {
-        const row = await env.DB.prepare(
-          "SELECT payload FROM workbench_snapshot WHERE id='personal'",
-        ).first<{ payload: string }>();
-        if (!row) return;
-        await nightlyTasks(env, JSON.parse(row.payload), _event.scheduledTime);
-      })(),
-    );
+  async scheduled() {
+    // Website tasks are saved directly in D1. Existing cron configuration
+    // must not reintroduce external task reads or writes.
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
     const url = new URL(request.url);

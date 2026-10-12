@@ -4,7 +4,6 @@ import { useDraftSave } from "@/hooks/use-draft-save";
 import { convergeSessionReview, syncState } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
-  ExternalLink,
   Brain,
   Save,
   Download,
@@ -2223,24 +2222,20 @@ function AvailableSyncView({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const state = data.taskSync,
-    preview = data.userRole === "preview",
-    metrics = state?.metrics?.cumulative;
+    preview = data.userRole === "preview";
   async function refresh() {
     if (preview) return;
     setBusy(true);
     setError("");
     try {
-      const r = await fetch("/api/local/notion-refresh", { method: "POST" });
-      const d = (await r.json()) as {
-        error?: string;
-        busy?: boolean;
-        backoff?: boolean;
-      };
-      if (!r.ok) throw new Error(d.error || "读取失败");
-      if (d.busy) setError("其他学习助手持有租约，稍后重试读取。");
+      const response = await fetch("/api/local/tasks/data", {
+        cache: "no-store",
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "任务读取失败，请重试");
       onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "读取失败");
+      setError(e instanceof Error ? e.message : "任务读取失败，请重试");
     } finally {
       setBusy(false);
     }
@@ -2249,113 +2244,49 @@ function AvailableSyncView({
     <div className="sync-layout">
       <section className="sync-panel">
         <div className="section-heading">
-          <h2>Notion 任务</h2>
+          <h2>网站任务</h2>
           <span className="status-badge">
-            {data.sync.liveConfigured ? "持续连接已配置" : "快照模式"}
+            {preview ? "只读预览" : "网站保存"}
           </span>
         </div>
         <div className="sync-facts">
           <div>
-            <span>最后成功读取</span>
-            <strong>
-              {formatTime(state?.readAt || data.sync.notionReadAt)}
-            </strong>
+            <span>本次读取</span>
+            <strong>{formatTime(data.readAt)}</strong>
           </div>
           <div>
             <span>任务记录</span>
             <strong>
-              {data.sync.notionTotal} 条 ·{" "}
-              {data.tasks.filter((t) => !t.completed).length} 条未完成
+              {data.tasks.length} 条 ·{" "}
+              {data.tasks.filter((task) => !task.completed).length} 条未完成
             </strong>
           </div>
           <div>
-            <span>本地任务对齐</span>
-            <strong>{data.sync.localAlignedAt || "尚未记录"}</strong>
+            <span>已保存任务</span>
+            <strong>
+              {data.tasks.filter((task) => !!task.savedAt).length} 条
+            </strong>
           </div>
-          <div>
-            <span>待对齐差异</span>
-            <strong>{data.sync.differences} 条</strong>
-          </div>
-          {!preview && state && (
-            <>
-              <div>
-                <span>最后全量对账</span>
-                <strong>{formatTime(state.lastReconciledAt)}</strong>
-              </div>
-              <div>
-                <span>待处理队列</span>
-                <strong>
-                  {state.queueRemaining ?? state.pending} 项 · 失败{" "}
-                  {state.failed} 项
-                </strong>
-              </div>
-              <div>
-                <span>最旧等待</span>
-                <strong>{formatTime(state.oldestPendingAt)}</strong>
-              </div>
-              <div>
-                <span>下次重试</span>
-                <strong>
-                  {formatTime(state.nextAttemptAt || state.retryAt)}
-                </strong>
-              </div>
-              <div>
-                <span>最后队列排空</span>
-                <strong>{formatTime(state.lastQueueDrainedAt)}</strong>
-              </div>
-              {!!state.legacyPending && (
-                <div>
-                  <span>旧版完成勾选</span>
-                  <strong>{state.legacyPending} 项待学习助手回读</strong>
-                </div>
-              )}
-            </>
-          )}
         </div>
-        {!preview && state?.lastError && (
-          <p role="status" className="sync-warning">
-            最近失败：{state.lastError}。排队内容保留。
-          </p>
-        )}
-        {!preview && metrics && (
-          <p className="muted">
-            确定性任务模块累计：API 请求 {metrics.httpRequests} 次 · 重试{" "}
-            {metrics.retries} 次 · 缓存命中 {metrics.cacheHits} 次 · 模型调用{" "}
-            {metrics.modelCalls} 次。此计量不含学习助手与批改模型。
-          </p>
-        )}
         <p>
-          手机端继续在 Notion
-          查看和勾选任务。读取按钮仅获取状态；修改任务后在任务中心同步并回读确认。
-          {data.storageMode === "cloud"
-            ? "课程资料随 Git 发布更新。"
-            : "本地刷新重新读取学习目录。"}
+          任务新增、编辑、完成和重新打开以网站保存结果为准。保存失败会保留输入并提示重试。
         </p>
+        {!preview && !!state?.legacyPending && (
+          <p className="sync-warning">
+            保留了 {state.legacyPending}{" "}
+            项历史未确认操作，请在任务中心核对。历史勾选不自动计为完成。
+          </p>
+        )}
         <div className="session-actions">
-          <a
-            href="https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58"
-            target="_blank"
-            rel="noreferrer"
-            className="notion-link"
-          >
-            打开 Notion 今天
-            <ExternalLink size={15} />
-          </a>
           <Button
             variant="outline"
-            disabled={preview || !data.sync.liveConfigured || busy}
+            disabled={preview || busy}
             onClick={refresh}
           >
             <RefreshCw size={15} />
-            读取最新 Notion 任务
+            {busy ? "读取中…" : "刷新网站任务"}
           </Button>
         </div>
-        {!data.sync.liveConfigured && (
-          <p className="muted">
-            持续 Notion
-            连接尚未配置。当前快照由学习助手读取；网站排队内容尚未写入 Notion。
-          </p>
-        )}
         {error && (
           <p role="alert" className="danger">
             {error}
@@ -2392,15 +2323,13 @@ function AvailableSyncView({
           </div>
           <div>
             <Link2 />
-            <h3>Notion</h3>
-            <p>正式任务状态、课程关联、移动端入口和学习摘要。</p>
+            <h3>来源与学习摘要</h3>
+            <p>保留已有来源链接和学习摘要，方便追溯。</p>
           </div>
           <div>
             <Brain />
             <h3>学习工作台与 D1</h3>
-            <p>
-              练习草稿、批改、任务缓存与待同步队列；正式学习记录由学习助手入账。
-            </p>
+            <p>网站任务、练习草稿和批改；正式学习记录由学习助手入账。</p>
           </div>
         </div>
       </section>

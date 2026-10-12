@@ -698,7 +698,7 @@ test("page numbers clamp after removals for rounds, questions and per-question t
 test("database read failures return explicit unavailable state, never fake empty arrays or private errors", async () => {
   insert(1);
   review(1);
-  for (const marker of ["SELECT r.*", "SELECT page_id,checked_at"]) {
+  for (const marker of ["SELECT r.*", "SELECT page_id FROM task_checks"]) {
     failure = marker;
     const r = await call("/api/local/data");
     assert.equal(r.status, 503, r.text);

@@ -518,7 +518,7 @@ try {
       await a.goto(url + "/tasks/" + ids[2]);
       await detail(a);
       await a
-        .getByRole("heading", { name: "任务正文尚未同步", exact: true })
+        .getByRole("heading", { name: "暂无已保存的任务正文", exact: true })
         .waitFor();
       assert.equal(await a.locator(".task-rich-body").count(), 0);
       assert.match(

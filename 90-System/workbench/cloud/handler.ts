@@ -23,19 +23,14 @@ import {
 import { guidedReviewItems } from "../lib/drill.mjs";
 import { loadFollowups, generateFollowups } from "./followups";
 import { routineFetch, type RoutineFireNamespace } from "./routine-fire";
+import type { TaskEnv } from "./tasks";
 import {
-  overlayTasks,
-  queueTask,
-  retryTask,
-  syncTasks,
-  taskConnected,
-  taskBody,
-  pullTasks,
-  taskStatus,
-  ensureAdminTaskContent,
-  TaskQueueConflict,
-  type TaskEnv,
-} from "./tasks";
+  overlaySiteTasks,
+  saveSiteTask,
+  SiteTaskConflict,
+  SiteTaskUnavailable,
+  type SiteTaskScope,
+} from "./site-tasks";
 import {
   archivePractice,
   isArchived,
@@ -53,7 +48,6 @@ import {
   safeShell,
   accountJson,
   csrfToken,
-  isolatedAccountMode,
   type Identity,
 } from "./accounts";
 import {
@@ -77,6 +71,12 @@ export type CloudEnv = TaskEnv &
   };
 // 账号身份只来自服务端签名会话：admin 可上云保存、批改、入账；preview 只读 admin 当前状态，所有操作留在浏览器内存（AGENTS.md 工具与资料分工第 10 条）。
 export type SessionRole = "admin" | "preview";
+// Current admin/preview access retains its historical workspace. The storage
+// service receives an explicit server scope rather than a client identity.
+const adminTaskScope: SiteTaskScope = {
+  ownerId: "legacy:admin",
+  source: "legacy-admin",
+};
 // preview 不能读取的个人作答与报告类资料：原始回答、回忆状态表、错题、报告、Notion 同步摘要、作业反馈和草稿。
 const PREVIEW_HIDDEN =
   /recall-answers|recall-tracker|mistakes|report|notion-inbox|(^|\/)feedback\/|(^|\/)(week\d+-)?draft-/i;
@@ -208,7 +208,7 @@ const escapeAttribute = (value: string) =>
     .replaceAll(">", "&gt;");
 function loginPage(returnTo = "/") {
   return new Response(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · UNNC 学习工作台</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui;background:#f4f6f5;color:#203b35}main{background:white;padding:40px;max-width:360px;width:calc(100% - 100px);border:1px solid #e1e7e4;border-radius:20px}small{letter-spacing:2px;color:#70837c}h1{font-size:28px}p{line-height:1.7;color:#66766f}label{display:block;margin:24px 0 8px}input,button{width:100%;box-sizing:border-box;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cfd9d3}button{margin-top:18px;border:0;background:#203b35;color:white;cursor:pointer}a{color:#203b35}</style><main><small>UNNC · PERSONAL WORKSPACE</small><h1>登录学习工作台</h1><p>你的课程资料和练习记录，登录后查看。</p><form method="post" action="/auth/login"><input type="hidden" name="returnTo" value="${escapeAttribute(returnTo)}"><label for="username">用户名</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"><button>进入工作台</button></form><p><a href="https://app.notion.com/p/3efd47655ea381209e2df7c45395aa58">打开 Notion 手机入口</a></p></main></html>`,
+    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 · UNNC 学习工作台</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui;background:#f4f6f5;color:#203b35}main{background:white;padding:40px;max-width:360px;width:calc(100% - 100px);border:1px solid #e1e7e4;border-radius:20px}small{letter-spacing:2px;color:#70837c}h1{font-size:28px}p{line-height:1.7;color:#66766f}label{display:block;margin:24px 0 8px}input,button{width:100%;box-sizing:border-box;padding:13px;border-radius:8px;font:inherit}input{border:1px solid #cfd9d3}button{margin-top:18px;border:0;background:#203b35;color:white;cursor:pointer}a{color:#203b35}</style><main><small>UNNC · PERSONAL WORKSPACE</small><h1>登录学习工作台</h1><p>你的课程资料和练习记录，登录后查看。</p><form method="post" action="/auth/login"><input type="hidden" name="returnTo" value="${escapeAttribute(returnTo)}"><label for="username">用户名</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="64"><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"><button>进入工作台</button></form></main></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
@@ -248,29 +248,6 @@ const reviewFromRow = (r: ReviewRow): Review => {
       : undefined,
   };
 };
-const pageId = (url = "") =>
-  url
-    .toLowerCase()
-    .replace(/-/g, "")
-    .match(/[a-f0-9]{32}/)?.[0] || "";
-type TaskCheckRow = {
-  page_id: string;
-  checked_at: string;
-  synced_at: string | null;
-};
-async function taskCheckRows(env: CloudEnv) {
-  try {
-    const result = await env.DB.prepare(
-      "SELECT page_id,checked_at,synced_at FROM task_checks",
-    ).all<TaskCheckRow>();
-    if (result.success !== true || !Array.isArray(result.results)) throw 0;
-    return result.results;
-  } catch {
-    throw new ReadUnavailable(
-      "任务勾选状态暂时无法读取，请稍后重试；已显示的状态保留",
-    );
-  }
-}
 async function reviewRows(env: CloudEnv, data?: Snapshot) {
   try {
     // Exclude results whose every scored question is already present in this
@@ -344,13 +321,17 @@ function applyReviews(data: Snapshot, rows: ReviewRow[]) {
   );
 }
 async function snapshot(env: CloudEnv): Promise<Snapshot> {
-  const row = await env.DB.prepare(
-    "SELECT payload FROM workbench_snapshot WHERE id=?",
-  )
-    .bind("personal")
-    .first<{ payload: string }>();
-  if (!row) throw new Error("云端资料尚未导入");
-  return JSON.parse(row.payload);
+  try {
+    const row = await env.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id=?",
+    )
+      .bind("personal")
+      .first<{ payload: string }>();
+    if (!row) throw new Error("missing");
+    return JSON.parse(row.payload);
+  } catch {
+    throw new ReadUnavailable("云端资料暂时无法读取，请稍后重试");
+  }
 }
 async function recentSessions(env: CloudEnv, course = "", limit = 100) {
   const capability = await archiveCapability(env.DB),
@@ -419,19 +400,10 @@ async function cloudData(
     (c) =>
       (c.due = data.questions.filter((q) => q.course === c.id && q.due).length),
   );
-  const checks = await taskCheckRows(env),
-    checkMap = new Map(checks.map((c) => [c.page_id, c]));
-  data.tasks.forEach((t) => {
-    const pid = pageId(t.notion);
-    const c = checkMap.get(pid);
-    if (!t.completed && c) {
-      t.webChecked = true;
-      t.webCheckedAt = c.checked_at;
-      t.webSyncedAt = c.synced_at;
-    }
-    Object.assign(t, taskTiming(t, { today, end }, now));
-  });
-  await overlayTasks(env, data);
+  await overlaySiteTasks(env, data, adminTaskScope);
+  data.tasks.forEach((t) =>
+    Object.assign(t, taskTiming(t, { today, end }, now)),
+  );
   const recent =
     role === "admin"
       ? await recentSessions(env)
@@ -442,7 +414,7 @@ async function cloudData(
         };
   data.sessions = recent.sessions;
   data.readWarnings = recent.readWarnings;
-  data.sync.liveConfigured = taskConnected(env);
+  data.sync.liveConfigured = false;
   data.cloudSync = await cloudSync(env);
   data.userRole = role;
   if (identity) data.account = { id: identity.id, username: identity.username };
@@ -495,19 +467,10 @@ async function taskData(env: CloudEnv, role: SessionRole) {
   data.today = today;
   data.end = end;
   data.readAt = now.toISOString();
-  const checks = await taskCheckRows(env),
-    byId = new Map(checks.map((c) => [c.page_id, c]));
-  for (const task of data.tasks) {
-    const check = byId.get(pageId(task.notion));
-    if (!task.completed && check) {
-      task.webChecked = true;
-      task.webCheckedAt = check.checked_at;
-      task.webSyncedAt = check.synced_at;
-    }
+  await overlaySiteTasks(env, data, adminTaskScope);
+  for (const task of data.tasks)
     Object.assign(task, taskTiming(task, { today, end }, now));
-  }
-  await overlayTasks(env, data);
-  data.sync.liveConfigured = taskConnected(env);
+  data.sync.liveConfigured = false;
   if (role !== "admin") {
     delete data.taskSync;
     data.sync.liveConfigured = false;
@@ -1224,74 +1187,6 @@ async function importSessions(request: Request, env: CloudEnv) {
     return json({ error: "本轮无有效作答，未计入学习状态；无需入账" }, 409);
   return fireSync(env, "网页按钮：立即入账（练习 " + id + "）");
 }
-async function checkTask(request: Request, env: CloudEnv) {
-  const { notion, checked } = (await requestBody(request)) || {};
-  if (typeof notion !== "string" || typeof checked !== "boolean")
-    return json({ error: "请求格式无效" }, 400);
-  const pid = pageId(notion);
-  if (!pid) return json({ error: "任务不存在或已完成" }, 400);
-  const snap = await snapshot(env);
-  await overlayTasks(env, snap);
-  const target = snap.tasks.find((t) => pageId(t.notion) === pid);
-  if (target?.version && snap.taskSync?.schemaReady) {
-    const hash = await digest(
-      "task-check:" + pid + ":" + target.version + ":" + checked,
-    );
-    const opId =
-      hash.slice(0, 8) +
-      "-" +
-      hash.slice(8, 12) +
-      "-4" +
-      hash.slice(13, 16) +
-      "-8" +
-      hash.slice(17, 20) +
-      "-" +
-      hash.slice(20, 32);
-    return json(
-      {
-        operation: await queueTask(env, snap, {
-          opId,
-          kind: "update",
-          pageId: pid,
-          baseVersion: target.version,
-          patch: { completed: checked },
-        }),
-      },
-      202,
-    );
-  }
-  if (!target || target.completed)
-    return json({ error: "任务不存在或已完成" }, 400);
-  if (checked) {
-    await env.DB.prepare(
-      "INSERT INTO task_checks(page_id,task_id,title,notion,checked_at) VALUES(?,?,?,?,?) ON CONFLICT(page_id) DO NOTHING",
-    )
-      .bind(
-        pid,
-        target.id || null,
-        target.title,
-        target.notion,
-        new Date().toISOString(),
-      )
-      .run();
-    return json({ ok: true });
-  }
-  const row = await env.DB.prepare(
-    "SELECT synced_at FROM task_checks WHERE page_id=?",
-  )
-    .bind(pid)
-    .first<{ synced_at: string | null }>();
-  if (row?.synced_at)
-    return json({ error: "已写入 Notion，请在 Notion 取消勾选" }, 409);
-  if (row)
-    await env.DB.prepare(
-      "DELETE FROM task_checks WHERE page_id=? AND synced_at IS NULL",
-    )
-      .bind(pid)
-      .run();
-  return json({ ok: true });
-}
-
 async function splitQuestion(request: Request, env: CloudEnv) {
   const { id } = (await requestBody(request)) || {};
   if (typeof id !== "string" || !/^[A-Z0-9]+-W\d+-RQ\d+$/.test(id))
@@ -1527,8 +1422,6 @@ export async function cloudRequest(
           task = findOwnTask(data.tasks, url.searchParams.get("id") || "");
         if (!task)
           return accountJson({ error: "任务不存在或不属于此账号" }, 404);
-        if (accountMode(env) && !isolatedAccountMode(env))
-          await ensureAdminTaskContent(env, task);
         return accountJson(
           await readOwnTaskDetail(
             env.DB,
@@ -1613,39 +1506,29 @@ export async function cloudRequest(
     if (url.pathname === "/api/local/tasks/data" && request.method === "GET")
       return json(await taskData(env, role));
     if (url.pathname === "/api/local/tasks/status" && request.method === "GET")
-      return json(await taskStatus(env));
-    if (url.pathname === "/api/local/tasks/pull" && request.method === "POST") {
+      return json((await taskData(env, role)).taskSync);
+    if (url.pathname === "/api/local/tasks/save" && request.method === "POST") {
       const data = await snapshot(env);
-      const input = await requestBody(request);
-      return json(await pullTasks(env, data, false, input.background === true));
+      return json(
+        await saveSiteTask(
+          env,
+          data,
+          await requestBody(request),
+          adminTaskScope,
+        ),
+      );
     }
-    if (url.pathname === "/api/local/tasks/body" && request.method === "GET")
-      return json(await taskBody(env, url.searchParams.get("id") || ""));
+    // Retired webpage clients must refresh, rather than enqueue or issue
+    // external Notion calls. The local assistant's separate Notion flow stays intact.
     if (
-      url.pathname === "/api/local/tasks/operations" &&
-      request.method === "POST"
-    ) {
-      const data = await snapshot(env);
-      await overlayTasks(env, data);
-      const operation = await queueTask(env, data, await requestBody(request));
-      return json({ operation }, 202);
-    }
-    if (
-      url.pathname === "/api/local/tasks/retry" &&
-      request.method === "POST"
-    ) {
-      await retryTask(env, await requestBody(request));
-      return json({ ok: true }, 202);
-    }
-    if (url.pathname === "/api/local/tasks/sync" && request.method === "POST") {
-      const data = await snapshot(env);
-      const input = await requestBody(request);
-      return json(await syncTasks(env, data, false, input.background === true));
-    }
+      ["pull", "body", "operations", "retry", "sync", "check"].some(
+        (route) => url.pathname === "/api/local/tasks/" + route,
+      ) ||
+      url.pathname === "/api/local/notion-refresh"
+    )
+      return json({ error: "任务保存方式已更新，请刷新页面后重试" }, 410);
     if (url.pathname === "/api/local/data" && request.method === "GET")
       return json(await cloudData(env, role, identity));
-    if (url.pathname === "/api/local/tasks/check" && request.method === "POST")
-      return await checkTask(request, env);
     if (url.pathname === "/api/local/sessions" && request.method === "POST")
       return await saveSession(request, env);
     if (
@@ -1670,14 +1553,6 @@ export async function cloudRequest(
       return await splitQuestion(request, env);
     if (url.pathname === "/api/local/sync" && request.method === "POST")
       return await fireSync(env, "网页按钮：云端同步");
-    if (
-      url.pathname === "/api/local/notion-refresh" &&
-      request.method === "POST"
-    ) {
-      const data = await snapshot(env);
-      await pullTasks(env, data);
-      return json(await cloudData(env, "admin", identity));
-    }
     if (url.pathname === "/api/local/file" && request.method === "GET") {
       const filePath = url.searchParams.get("path") || "";
       const data = await snapshot(env),
@@ -1707,9 +1582,9 @@ export async function cloudRequest(
   } catch (e) {
     return json(
       { error: e instanceof Error ? e.message : "请求失败，请重试" },
-      e instanceof TaskQueueConflict
+      e instanceof SiteTaskConflict
         ? 409
-        : e instanceof ReadUnavailable
+        : e instanceof ReadUnavailable || e instanceof SiteTaskUnavailable
           ? 503
           : 400,
     );

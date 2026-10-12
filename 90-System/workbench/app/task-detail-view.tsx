@@ -424,8 +424,8 @@ export function TaskDetailView({
               </div>
               {detail.body.state === "unavailable" ? (
                 <div className="task-detail-body-notice" role="status">
-                  <h3>任务正文尚未同步</h3>
-                  <p>当前只有任务属性和摘要。正文完成同步后，会显示在这里。</p>
+                  <h3>暂无已保存的任务正文</h3>
+                  <p>当前可查看任务属性和摘要；已有来源链接保留在下方。</p>
                 </div>
               ) : (
                 <>
@@ -471,7 +471,7 @@ export function TaskDetailView({
                       </ReactMarkdown>
                     </div>
                   ) : (
-                    <p className="task-detail-empty">已同步的任务正文为空。</p>
+                    <p className="task-detail-empty">已保存的任务正文为空。</p>
                   )}
                 </>
               )}

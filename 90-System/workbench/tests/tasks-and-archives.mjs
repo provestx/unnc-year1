@@ -1,4 +1,6 @@
 // Synthetic SQLite / Notion REST only; never accesses the real account or D1.
+// Legacy Notion queue regressions invoke the retained helpers directly. Public
+// webpage API tests independently verify retirement; no HTTP queue stub is used.
 import { test, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -58,9 +60,14 @@ await build({
 const { archiveCapability } = await import(
   pathToFileURL(path.join(temp, "archives.mjs"))
 );
-const { syncTasks, queueTask } = await import(
-  pathToFileURL(path.join(temp, "tasks.mjs"))
-);
+const {
+  syncTasks,
+  pullTasks,
+  queueTask,
+  retryTask,
+  overlayTasks,
+  TaskQueueConflict,
+} = await import(pathToFileURL(path.join(temp, "tasks.mjs")));
 const { cloudRequest, sessionToken, digest } = await import(
   pathToFileURL(path.join(temp, "handler.mjs"))
 );
@@ -262,10 +269,47 @@ async function call(route, body, role = "admin", override = {}) {
   );
   return { status: r.status, body: await r.json() };
 }
-const sync = () => call("/api/local/tasks/sync", {});
+const sync = (override = {}) =>
+  syncTasks({ ...env, ...override }, structuredClone(data));
 const view = async () => (await call("/api/local/data")).body;
+// This fixture reproduces the historical helper's input, not the website's
+// current persisted view. Old task_checks stay available to its compatibility flow.
+const legacyView = async (override = {}) => {
+  const legacy = structuredClone(data),
+    checks = sql.prepare("SELECT * FROM task_checks").all();
+  for (const task of legacy.tasks) {
+    const check = checks.find((row) => row.page_id === notionId(task.notion));
+    if (!task.completed && check) {
+      task.webChecked = true;
+      task.webCheckedAt = check.checked_at;
+      task.webSyncedAt = check.synced_at;
+    }
+  }
+  await overlayTasks({ ...env, ...override }, legacy);
+  return legacy;
+};
+// Explicit helper outcomes keep legacy validation/queue conflict assertions
+// separate from real HTTP retirement and authorization behavior below.
+const legacyQueue = async (input, override = {}) => {
+  try {
+    return {
+      outcome: "queued",
+      operation: await queueTask(
+        { ...env, ...override },
+        await legacyView(override),
+        input,
+      ),
+    };
+  } catch (error) {
+    return {
+      outcome: error instanceof TaskQueueConflict ? "conflict" : "invalid",
+      error: error.message,
+    };
+  }
+};
+const retry = (input) => retryTask(env, input);
 const operation = async (patch) => {
-  const t = (await view()).tasks.find((t) => t.pageId === pid),
+  const t = (await legacyView()).tasks.find((t) => t.pageId === pid),
     body = {
       opId: crypto.randomUUID(),
       kind: "update",
@@ -273,8 +317,8 @@ const operation = async (patch) => {
       baseVersion: t.version,
       patch,
     };
-  const r = await call("/api/local/tasks/operations", body);
-  assert.equal(r.status, 202, JSON.stringify(r));
+  const r = await legacyQueue(body);
+  assert.equal(r.outcome, "queued", JSON.stringify(r));
   return body;
 };
 function queueRow(id) {
@@ -376,27 +420,28 @@ test("create replay is idempotent and confirmation requires Notion reread", asyn
     kind: "create",
     patch: { title: "Synthetic new", due: "2026-10-12", courseIds: [cid] },
   };
-  assert.equal((await call("/api/local/tasks/operations", body)).status, 202);
-  assert.equal((await call("/api/local/tasks/operations", body)).status, 202);
+  assert.equal((await legacyQueue(body)).outcome, "queued");
+  assert.equal((await legacyQueue(body)).outcome, "queued");
   assert.equal(
-    (await view()).tasks.find((t) => t.operationId === body.opId).syncStatus,
+    (await legacyView()).tasks.find((t) => t.operationId === body.opId)
+      .syncStatus,
     "pending",
   );
   await sync();
   assert.equal(createCalls, 1);
   assert.equal(queueRow(body.opId).status, "confirmed");
   assert.equal(requests.length, 5, "cold read2 + create3 Notion HTTP calls");
-  await call("/api/local/tasks/operations", body);
+  await legacyQueue(body);
   await sync();
   assert.equal(createCalls, 1);
   assert.equal(
     (
-      await call("/api/local/tasks/operations", {
+      await legacyQueue({
         ...body,
         patch: { title: "changed", due: null },
       })
-    ).status,
-    400,
+    ).outcome,
+    "invalid",
   );
 });
 test("create timeout recovers by UUID block marker without creating twice", async () => {
@@ -406,11 +451,11 @@ test("create timeout recovers by UUID block marker without creating twice", asyn
     kind: "create",
     patch: { title: "Synthetic retry", due: null },
   };
-  await call("/api/local/tasks/operations", body);
+  await legacyQueue(body);
   failCreate = true;
   await sync();
   assert.equal(queueRow(body.opId).status, "uncertain");
-  await call("/api/local/tasks/retry", { opId: body.opId });
+  await retry({ opId: body.opId });
   sql
     .prepare("UPDATE task_operations SET next_attempt_at=NULL WHERE op_id=?")
     .run(body.opId);
@@ -421,7 +466,7 @@ test("create timeout recovers by UUID block marker without creating twice", asyn
 test("create readback conflict resolves against the existing page without a second create", async () => {
   await sync();
   const opId = crypto.randomUUID();
-  await call("/api/local/tasks/operations", {
+  await legacyQueue({
     opId,
     kind: "create",
     patch: { title: "Synthetic initial", due: null },
@@ -429,7 +474,7 @@ test("create readback conflict resolves against the existing page without a seco
   changeAfterCreate = true;
   await sync();
   assert.equal(queueRow(opId).status, "conflict");
-  await call("/api/local/tasks/retry", {
+  await retry({
     opId,
     conflictVersion: JSON.parse(queueRow(opId).conflict).version,
     choices: { title: "local" },
@@ -447,7 +492,7 @@ test("different fields merge; PATCH response loss rereads instead of rewriting",
   failPatch = true;
   await sync();
   assert.equal(queueRow(body.opId).status, "uncertain");
-  await call("/api/local/tasks/retry", { opId: body.opId });
+  await retry({ opId: body.opId });
   sql
     .prepare("UPDATE task_operations SET next_attempt_at=NULL WHERE op_id=?")
     .run(body.opId);
@@ -468,11 +513,8 @@ test("same field conflict preserves both versions and applies explicit per-field
     JSON.parse(queueRow(body.opId).conflict).fields.due.remote,
     "2026-10-14",
   );
-  assert.equal(
-    (await call("/api/local/tasks/retry", { opId: body.opId })).status,
-    400,
-  );
-  await call("/api/local/tasks/retry", {
+  await assert.rejects(retry({ opId: body.opId }), /冲突/);
+  await retry({
     opId: body.opId,
     conflictVersion: JSON.parse(queueRow(body.opId).conflict).version,
     choices: { due: "remote" },
@@ -488,9 +530,9 @@ test("same field conflict preserves both versions and applies explicit per-field
 test("completion and reopening are Notion-confirmed; old positive task check retires", async () => {
   await sync();
   await operation({ completed: true });
-  assert.equal((await view()).tasks[0].completed, false);
+  assert.equal((await legacyView()).tasks[0].completed, false);
   await sync();
-  assert.equal((await view()).tasks[0].completed, true);
+  assert.equal((await legacyView()).tasks[0].completed, true);
   sql
     .prepare("INSERT INTO task_checks VALUES(?,?,?,?,?,?)")
     .run(
@@ -503,7 +545,7 @@ test("completion and reopening are Notion-confirmed; old positive task check ret
     );
   const open = await operation({ completed: false });
   await sync();
-  const t = (await view()).tasks[0];
+  const t = (await legacyView()).tasks[0];
   assert.equal(t.completed, false);
   assert.equal(t.webChecked, false);
   assert.equal(queueRow(open.opId).status, "confirmed");
@@ -520,33 +562,49 @@ test("unconfirmed legacy task checks survive unrelated newer Notion edits", asyn
       "2026-10-09T00:00:00Z",
     );
   await sync();
-  const t = (await view()).tasks[0];
+  const t = (await legacyView()).tasks[0];
   assert.equal(t.completed, false);
   assert.equal(t.webChecked, true);
   assert.equal(t.syncStatus, "pending");
   assert.equal(sql.prepare("SELECT count(*) n FROM task_checks").get().n, 1);
 });
-test("writer lease blocks all Notion calls; missing auth stays explicit and preview rejects writes/details", async () => {
+test("legacy writer lease blocks all Notion calls; missing auth stays explicit", async () => {
   sql
     .prepare("INSERT INTO study_writer_lease VALUES('study','other',?)")
     .run(Date.now() + 10000);
-  assert.equal((await sync()).body.busy, true);
+  assert.equal((await sync()).busy, true);
   assert.equal(requests.length, 0);
-  assert.equal(
-    (
-      await call("/api/local/tasks/sync", {}, "admin", {
-        NOTION_TOKEN: undefined,
-      })
-    ).status,
-    400,
+  await assert.rejects(
+    sync({ NOTION_TOKEN: undefined }),
+    /持续Notion连接尚未授权配置/,
   );
+});
+test("public Notion task routes are retired without queue mutations or external calls; preview stays forbidden", async () => {
+  await sync();
+  const body = await operation({ completed: true }),
+    before = queueRow(body.opId);
+  requests = [];
   for (const route of [
+    "/api/local/tasks/pull",
+    "/api/local/tasks/body",
     "/api/local/tasks/operations",
     "/api/local/tasks/retry",
     "/api/local/tasks/sync",
-    "/api/local/history/archive",
-  ])
+    "/api/local/tasks/check",
+    "/api/local/notion-refresh",
+  ]) {
+    const retired = await call(route, {});
+    assert.equal(retired.status, 410, route);
+    assert.match(retired.body.error, /刷新页面/);
     assert.equal((await call(route, {}, "preview")).status, 403);
+  }
+  assert.equal((await call("/api/local/tasks/body?id=" + pid)).status, 410);
+  assert.deepEqual(queueRow(body.opId), before);
+  assert.equal(requests.length, 0);
+  assert.equal(
+    (await call("/api/local/history/archive", {}, "preview")).status,
+    403,
+  );
   assert.equal(
     (await call("/api/local/tasks/body?id=" + pid, undefined, "preview"))
       .status,
@@ -557,20 +615,17 @@ test("writer lease blocks all Notion calls; missing auth stays explicit and prev
     undefined,
   );
 });
-test("first-connection read APIs do not write queued changes and lightweight status stays admin-only", async () => {
+test("legacy first-connection pull does not write queued changes; website status uses its own authority", async () => {
   await sync();
   const body = await operation({ completed: true });
   requests = [];
-  assert.equal((await call("/api/local/notion-refresh", {})).status, 200);
-  assert.equal(
-    (await call("/api/local/tasks/pull", { background: true })).status,
-    200,
-  );
+  await pullTasks(env, structuredClone(data), false, true);
   assert.equal(patchCalls, 0);
   assert.equal(queueRow(body.opId).status, "pending");
   const status = await call("/api/local/tasks/status");
   assert.equal(status.status, 200);
-  assert.equal(status.body.pending, 1);
+  assert.equal(status.body.authority, "website");
+  assert.equal(status.body.pending, 0);
   assert.equal(status.body.tasks, undefined);
   assert.equal(
     (await call("/api/local/tasks/status", undefined, "preview")).status,
@@ -587,28 +642,28 @@ test("first-connection read APIs do not write queued changes and lightweight sta
 });
 test("active operation precheck and stale version rejection protect subsequent edits", async () => {
   await sync();
-  const t = (await view()).tasks[0];
+  const t = (await legacyView()).tasks[0];
   await operation({ completed: true });
-  const blocked = await call("/api/local/tasks/operations", {
+  const blocked = await legacyQueue({
     opId: crypto.randomUUID(),
     kind: "update",
     pageId: pid,
     baseVersion: t.version,
     patch: { title: "another" },
   });
-  assert.equal(blocked.status, 409);
-  assert.equal(blocked.body.error, "该任务还有待同步操作，请先重试或处理冲突");
+  assert.equal(blocked.outcome, "conflict");
+  assert.equal(blocked.error, "该任务还有待同步操作，请先重试或处理冲突");
   assert.equal(
     (
-      await call("/api/local/tasks/operations", {
+      await legacyQueue({
         opId: crypto.randomUUID(),
         kind: "update",
         pageId: pid,
         baseVersion: "stale",
         patch: { title: "another" },
       })
-    ).status,
-    400,
+    ).outcome,
+    "invalid",
   );
   assert.deepEqual(
     mergeFields(
@@ -634,13 +689,13 @@ for (const [label, wrapError] of [
   ],
 ])
   test(
-    "concurrent task enqueue returns one pending operation and a friendly 409 (" +
+    "concurrent legacy task enqueue returns one pending operation and a typed conflict (" +
       label +
       ")",
     { timeout: 6000 },
     async () => {
       await sync();
-      const task = (await view()).tasks[0],
+      const task = (await legacyView()).tasks[0],
         race = queueRaceDb(wrapError),
         inputs = ["first", "second"].map((title) => ({
           opId: crypto.randomUUID(),
@@ -649,11 +704,9 @@ for (const [label, wrapError] of [
           baseVersion: task.version,
           patch: { title },
         }));
-      // Both real requests read an empty queue before either INSERT can run.
+      // Both actual helper invocations read an empty queue before either INSERT.
       const results = await Promise.all(
-        inputs.map((input) =>
-          call("/api/local/tasks/operations", input, "admin", { DB: race.DB }),
-        ),
+        inputs.map((input) => legacyQueue(input, { DB: race.DB })),
       );
       assert.deepEqual(race.reads, [null, null]);
       assert.equal(race.inserts, 2);
@@ -662,13 +715,14 @@ for (const [label, wrapError] of [
         race.errors[0].message,
         /^UNIQUE constraint failed: task_operations\.entity_id$/,
       );
-      assert.deepEqual(
-        results.map((result) => result.status).sort(),
-        [202, 409],
+      assert.deepEqual(results.map((result) => result.outcome).sort(), [
+        "conflict",
+        "queued",
+      ]);
+      assert.equal(
+        results.find((result) => result.outcome === "conflict").error,
+        "该任务还有待同步操作，请先重试或处理冲突",
       );
-      assert.deepEqual(results.find((result) => result.status === 409).body, {
-        error: "该任务还有待同步操作，请先重试或处理冲突",
-      });
       const rows = sql
         .prepare(
           "SELECT * FROM task_operations WHERE entity_id=? AND status!='confirmed'",
@@ -678,7 +732,7 @@ for (const [label, wrapError] of [
       assert.equal(rows[0].status, "pending");
       assert.equal(
         rows[0].op_id,
-        results.find((result) => result.status === 202).body.operation.op_id,
+        results.find((result) => result.outcome === "queued").operation.op_id,
       );
       assert.equal(patchCalls, 0);
     },
@@ -688,7 +742,7 @@ test(
   { timeout: 6000 },
   async () => {
     await sync();
-    const task = (await view()).tasks[0],
+    const task = (await legacyView()).tasks[0],
       race = queueRaceDb(),
       input = {
         opId: crypto.randomUUID(),
@@ -698,16 +752,16 @@ test(
         patch: { title: "same replay" },
       };
     const results = await Promise.all([
-      call("/api/local/tasks/operations", input, "admin", { DB: race.DB }),
-      call("/api/local/tasks/operations", input, "admin", { DB: race.DB }),
+      legacyQueue(input, { DB: race.DB }),
+      legacyQueue(input, { DB: race.DB }),
     ]);
     assert.deepEqual(race.reads, [null, null]);
     assert.equal(race.inserts, 2);
     assert.deepEqual(
-      results.map((result) => result.status),
-      [202, 202],
+      results.map((result) => result.outcome),
+      ["queued", "queued"],
     );
-    assert.deepEqual(results[0].body.operation, results[1].body.operation);
+    assert.deepEqual(results[0].operation, results[1].operation);
     assert.equal(
       sql.prepare("SELECT count(*) n FROM task_operations").get().n,
       1,
@@ -719,7 +773,7 @@ test(
   { timeout: 6000 },
   async () => {
     await sync();
-    const task = (await view()).tasks[0],
+    const task = (await legacyView()).tasks[0],
       race = queueRaceDb(),
       opId = crypto.randomUUID(),
       inputs = ["first", "changed"].map((title) => ({
@@ -730,15 +784,16 @@ test(
         patch: { title },
       }));
     const results = await Promise.all(
-      inputs.map((input) =>
-        call("/api/local/tasks/operations", input, "admin", { DB: race.DB }),
-      ),
+      inputs.map((input) => legacyQueue(input, { DB: race.DB })),
     );
     assert.deepEqual(race.reads, [null, null]);
     assert.equal(race.inserts, 2);
-    assert.deepEqual(results.map((result) => result.status).sort(), [202, 400]);
+    assert.deepEqual(results.map((result) => result.outcome).sort(), [
+      "invalid",
+      "queued",
+    ]);
     assert.equal(
-      results.find((result) => result.status === 400).body.error,
+      results.find((result) => result.outcome === "invalid").error,
       "同一操作 ID 的内容不能改变",
     );
     assert.equal(
@@ -755,7 +810,7 @@ for (const changed of [false, true])
     { timeout: 6000 },
     async () => {
       await sync();
-      const task = (await view()).tasks[0],
+      const task = (await legacyView()).tasks[0],
         input = {
           opId: crypto.randomUUID(),
           kind: "update",
@@ -785,21 +840,18 @@ for (const changed of [false, true])
             return statement;
           },
         };
-      const delayed = call(
-        "/api/local/tasks/operations",
+      const delayed = legacyQueue(
         changed ? { ...input, patch: { title: "changed" } } : input,
-        "admin",
         { DB: delayedDb },
       );
       assert.equal(await arrived, null);
-      const winner = await call("/api/local/tasks/operations", input);
+      const winner = await legacyQueue(input);
       resume();
       const replay = await delayed;
-      assert.equal(winner.status, 202);
-      assert.equal(replay.status, changed ? 400 : 202);
-      if (changed)
-        assert.equal(replay.body.error, "同一操作 ID 的内容不能改变");
-      else assert.deepEqual(replay.body.operation, winner.body.operation);
+      assert.equal(winner.outcome, "queued");
+      assert.equal(replay.outcome, changed ? "invalid" : "queued");
+      if (changed) assert.equal(replay.error, "同一操作 ID 的内容不能改变");
+      else assert.deepEqual(replay.operation, winner.operation);
       assert.equal(
         sql.prepare("SELECT count(*) n FROM task_operations").get().n,
         1,
@@ -808,7 +860,7 @@ for (const changed of [false, true])
   );
 test("queue insert preserves unrelated database errors for diagnosis", async () => {
   await sync();
-  const current = await view(),
+  const current = await legacyView(),
     input = {
       opId: crypto.randomUUID(),
       kind: "update",
@@ -867,7 +919,7 @@ test("Notion rate limiting defers retries and does not confirm or repeat a write
   assert.equal(failed.status, "failed");
   assert.ok(Date.parse(failed.next_attempt_at) > Date.now());
   assert.equal(patchCalls, 0);
-  await call("/api/local/tasks/retry", { opId: body.opId });
+  await retry({ opId: body.opId });
   await sync();
   assert.equal(patchCalls, 0);
   sql
@@ -884,34 +936,34 @@ test("Notion rate limiting defers retries and does not confirm or repeat a write
 });
 test("same timestamp edits are detected by content hash", async () => {
   await sync();
-  const t = (await view()).tasks[0];
+  const t = (await legacyView()).tasks[0];
   pages.get(pid).properties["作业名称"].title = [
     { plain_text: "Phone edit in same minute" },
   ];
   sql.exec("DELETE FROM task_sync_state");
   await sync();
-  const fresh = (await view()).tasks[0];
+  const fresh = (await legacyView()).tasks[0];
   assert.equal(fresh.editedAt, t.editedAt);
   assert.notEqual(fresh.version, t.version);
   const opId = crypto.randomUUID();
   assert.equal(
     (
-      await call("/api/local/tasks/operations", {
+      await legacyQueue({
         opId,
         kind: "update",
         pageId: pid,
         baseVersion: t.version,
         patch: { title: "Web stale" },
       })
-    ).status,
-    202,
+    ).outcome,
+    "queued",
   );
   await sync();
   assert.equal(queueRow(opId).status, "conflict");
 });
 test("known older website version merges a different phone field after cache refresh", async () => {
   await sync();
-  const t = (await view()).tasks[0];
+  const t = (await legacyView()).tasks[0];
   pages.get(pid).properties["类型"].select.name = "考试";
   pages.get(pid).last_edited_time = tick();
   sql.exec("DELETE FROM task_sync_state");
@@ -919,15 +971,15 @@ test("known older website version merges a different phone field after cache ref
   const opId = crypto.randomUUID();
   assert.equal(
     (
-      await call("/api/local/tasks/operations", {
+      await legacyQueue({
         opId,
         kind: "update",
         pageId: pid,
         baseVersion: t.version,
         patch: { title: "Web new title" },
       })
-    ).status,
-    202,
+    ).outcome,
+    "queued",
   );
   await sync();
   assert.equal(queueRow(opId).status, "confirmed");
@@ -943,7 +995,7 @@ test("old publishing snapshot cannot replace newer task cache; incremental curso
   sql
     .prepare("UPDATE workbench_snapshot SET payload=? WHERE id='personal'")
     .run(JSON.stringify(data));
-  assert.equal((await view()).tasks[0].title, "Fresh phone title");
+  assert.equal((await legacyView()).tasks[0].title, "Fresh phone title");
   assert.ok(
     requests.some((r) => r.input?.filter?.timestamp === "last_edited_time"),
   );
@@ -1037,15 +1089,15 @@ test("nightly full reconciliation checks archived/missing query rows and release
     requests.some((r) => r.route.endsWith("/query") && !r.input.filter),
   );
   assert.ok(requests.some((r) => r.route === "pages/" + pid));
-  assert.equal((await view()).tasks.length, 0);
+  assert.equal((await legacyView()).tasks.length, 0);
   assert.equal(
     sql.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
     0,
   );
 });
-test("unmigrated cache and archive tables fall back to old read paths", async () => {
+test("legacy unmigrated cache and archive tables retain their own read fallbacks", async () => {
   sql.exec("DROP TABLE task_cache;DROP TABLE practice_archives;");
-  const d = await view();
+  const d = await legacyView();
   assert.equal(d.taskSync.schemaReady, false);
   assert.equal(d.tasks[0].title, data.tasks[0].title);
   assert.equal((await call("/api/local/history")).status, 200);

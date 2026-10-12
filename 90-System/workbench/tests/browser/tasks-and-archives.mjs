@@ -97,8 +97,8 @@ function saveConcurrencyEvidence() {
           runtime: "built Worker + workerd + actual isolated local D1",
           transport:
             "authenticated same-origin HTTP POST; per-case concurrency recorded",
-          fixtureOrigins: { queue: concurrencyWorker.url, ui: worker.url },
-          mockedQueueOrDatabase: false,
+          fixtureOrigins: { saves: concurrencyWorker.url, ui: worker.url },
+          mockedTaskStorageOrDatabase: false,
           notionConfigured: false,
           limitations: [
             "Concurrent HTTP requests do not force the precise pre-INSERT interleaving exercised by unit barriers.",
@@ -115,22 +115,24 @@ try {
   assert.notEqual(
     concurrencyWorker.url,
     worker.url,
-    "Queue concurrency must use a separate local Worker and D1 fixture",
+    "Save concurrency must use a separate local Worker and D1 fixture",
   );
   const parallel = await context("admin", 1280, concurrencyWorker),
-    queueUrl = concurrencyWorker.url + "/api/local/tasks/operations",
+    saveUrl = concurrencyWorker.url + "/api/local/tasks/save",
     headers = { Origin: concurrencyWorker.url },
     initialResponse = await parallel.ctx.request.get(
       concurrencyWorker.url + "/api/local/tasks/data",
     );
   assert.equal(initialResponse.status(), 200);
   const initial = await initialResponse.json();
-  assert.equal(initial.taskSync.configured, false);
+  assert.equal(initial.taskSync.authority, "website");
+  assert.equal(initial.taskSync.configured, true);
   const quote = (value) => "'" + value.replaceAll("'", "''") + "'",
     editedAt = "2026-10-11T12:00:00.000Z",
     entities = ["a".repeat(32), "b".repeat(32)];
-  // Seed trusted cache/version fixtures, not queued results. Both HTTP cases
-  // execute the production queue against SQLite, without barriers or DB mocks.
+  // Seed historical cache/version fixtures before the first website save. The
+  // authenticated HTTP cases execute production saves against local D1, without
+  // response or database mocks; subsequent saves use only the frozen website state.
   const seededTasks = entities.map((pageId, index) => {
     const task = {
         ...initial.tasks[0],
@@ -177,47 +179,61 @@ try {
   const taskData = await trusted.json();
   for (const { task } of seededTasks)
     assert.equal(
-      taskData.tasks.find((item) => item.pageId === task.pageId)?.version,
+      taskData.tasks.find((item) => item.pageId === task.pageId)?.sourceVersion,
       task.version,
     );
   const rowsFor = (pageId) =>
     fixtureD1(
       concurrencyWorker,
-      "SELECT * FROM task_operations WHERE entity_id=" +
+      "SELECT * FROM workbench_snapshot WHERE id LIKE 'site-task-op:legacy:admin:%' AND json_extract(payload,'$.task.pageId')=" +
         quote(pageId) +
-        " ORDER BY op_id",
+        " ORDER BY id",
+    );
+  const siteState = () =>
+    fixtureD1(
+      concurrencyWorker,
+      "SELECT * FROM workbench_snapshot WHERE id='site-tasks:legacy:admin'",
     );
   await check(
-    "真实 Worker/D1 并发不同操作UUID只接受一项，同任务冲突返回202/409",
+    "真实 Worker/D1 并发不同操作UUID只保存一项，同任务版本冲突返回200/409",
     async () => {
       const inputs = ["first", "second"].map((title) => ({
         opId: crypto.randomUUID(),
         kind: "update",
         pageId: entities[0],
-        baseVersion: seededTasks[0].task.version,
+        baseVersion: taskData.tasks.find((task) => task.pageId === entities[0])
+          .version,
         patch: { title: "Synthetic concurrent " + title },
       }));
       const responses = await Promise.all(
         inputs.map((data) =>
-          parallel.ctx.request.post(queueUrl, { data, headers }),
+          parallel.ctx.request.post(saveUrl, { data, headers }),
         ),
       );
       const statuses = responses.map((response) => response.status()),
         bodies = await Promise.all(
           responses.map((response) => response.json()),
         );
-      assert.deepEqual([...statuses].sort(), [202, 409]);
+      assert.deepEqual([...statuses].sort(), [200, 409]);
       assert.equal(
         bodies[statuses.indexOf(409)].error,
-        "该任务还有待同步操作，请先重试或处理冲突",
+        "任务已在其他页面改变，请刷新后重新编辑",
       );
       const rows = rowsFor(entities[0]);
       assert.equal(rows.length, 1);
-      assert.equal(rows[0].status, "pending");
+      assert.equal(JSON.parse(rows[0].payload).saved, true);
       assert.equal(
-        rows[0].op_id,
-        bodies[statuses.indexOf(202)].operation.op_id,
+        rows[0].id,
+        "site-task-op:legacy:admin:" +
+          bodies[statuses.indexOf(200)].operationId,
       );
+      const state = siteState(),
+        task = JSON.parse(state[0].payload).tasks.find(
+          (task) => task.pageId === entities[0],
+        );
+      assert.equal(task.title, bodies[statuses.indexOf(200)].task.title);
+      assert.equal(task.version, bodies[statuses.indexOf(200)].task.version);
+      assert.equal(task.syncStatus, "saved");
       concurrency.push({
         case: "different operation IDs",
         concurrent: true,
@@ -225,6 +241,7 @@ try {
         statuses,
         bodies,
         rows,
+        state,
       });
       saveConcurrencyEvidence();
     },
@@ -233,27 +250,34 @@ try {
     opId: crypto.randomUUID(),
     kind: "update",
     pageId: entities[1],
-    baseVersion: seededTasks[1].task.version,
+    baseVersion: taskData.tasks.find((task) => task.pageId === entities[1])
+      .version,
     patch: { title: "Synthetic identical replay" },
   };
   await check(
-    "真实 Worker/D1 同操作UUID并发重放均返回202且只保留一项pending",
+    "真实 Worker/D1 同操作UUID并发重放均返回200且只保留一项保存回执",
     async () => {
       const responses = await Promise.all(
         [0, 1].map(() =>
-          parallel.ctx.request.post(queueUrl, { data: replayInput, headers }),
+          parallel.ctx.request.post(saveUrl, { data: replayInput, headers }),
         ),
       );
       const statuses = responses.map((response) => response.status()),
         bodies = await Promise.all(
           responses.map((response) => response.json()),
         );
-      assert.deepEqual(statuses, [202, 202]);
-      assert.deepEqual(bodies[0].operation, bodies[1].operation);
+      assert.deepEqual(statuses, [200, 200]);
+      assert.deepEqual(bodies[0], bodies[1]);
       const rows = rowsFor(entities[1]);
       assert.equal(rows.length, 1);
-      assert.equal(rows[0].status, "pending");
-      assert.equal(rows[0].op_id, replayInput.opId);
+      assert.equal(JSON.parse(rows[0].payload).saved, true);
+      assert.equal(rows[0].id, "site-task-op:legacy:admin:" + replayInput.opId);
+      const state = siteState(),
+        task = JSON.parse(state[0].payload).tasks.find(
+          (task) => task.pageId === entities[1],
+        );
+      assert.equal(task.title, replayInput.patch.title);
+      assert.equal(task.version, bodies[0].task.version);
       concurrency.push({
         case: "identical operation ID replay",
         concurrent: true,
@@ -261,15 +285,17 @@ try {
         statuses,
         bodies,
         rows,
+        state,
       });
       saveConcurrencyEvidence();
     },
   );
   await check(
-    "真实 Worker/D1 拒绝改变同操作UUID内容，返回400且原始操作整行不变",
+    "真实 Worker/D1 拒绝改变同操作UUID内容，返回409且保存回执和任务状态不变",
     async () => {
       const before = rowsFor(entities[1]),
-        response = await parallel.ctx.request.post(queueUrl, {
+        stateBefore = siteState(),
+        response = await parallel.ctx.request.post(saveUrl, {
           data: {
             ...replayInput,
             patch: { title: "Synthetic changed replay" },
@@ -277,15 +303,17 @@ try {
           headers,
         }),
         body = await response.json(),
-        after = rowsFor(entities[1]);
-      assert.equal(response.status(), 400);
+        after = rowsFor(entities[1]),
+        stateAfter = siteState();
+      assert.equal(response.status(), 409);
       assert.equal(body.error, "同一操作 ID 的内容不能改变");
       assert.deepEqual(after, before);
+      assert.deepEqual(stateAfter, stateBefore);
       const totals = fixtureD1(
         concurrencyWorker,
-        "SELECT status,count(*) count FROM task_operations GROUP BY status",
+        "SELECT count(*) count FROM workbench_snapshot WHERE id LIKE 'site-task-op:legacy:admin:%'",
       );
-      assert.deepEqual(totals, [{ status: "pending", count: 2 }]);
+      assert.deepEqual(totals, [{ count: 2 }]);
       const cacheAfter = fixtureD1(
           concurrencyWorker,
           "SELECT * FROM task_cache ORDER BY page_id",
@@ -301,8 +329,9 @@ try {
         ),
         sync = await syncResponse.json();
       assert.equal(syncResponse.status(), 200);
-      assert.equal(sync.configured, false);
-      assert.equal(sync.pending, 2);
+      assert.equal(sync.authority, "website");
+      assert.equal(sync.configured, true);
+      assert.equal(sync.pending, 0);
       concurrency.push({
         case: "changed replay",
         concurrent: false,
@@ -310,6 +339,8 @@ try {
         body,
         before,
         after,
+        stateBefore,
+        stateAfter,
         totals,
         sync,
         cacheBefore,
@@ -325,11 +356,14 @@ try {
   concurrencyWorker = undefined;
   const { ctx, page } = await context("admin");
   await check(
-    "任务中心展示未连接事实，新建响应丢失用相同UUID重试只产生一项待同步任务",
+    "任务中心以网站保存确认，新建响应丢失用相同UUID重试只产生一项已保存任务",
     async () => {
       await nav(page, "任务中心");
       await page
-        .getByText("持续 Notion 连接尚未配置。", { exact: false })
+        .getByText(
+          "新增、编辑、完成和重新打开均保存在网站；保存成功后才确认。",
+          { exact: true },
+        )
         .waitFor();
       await page.getByRole("button", { name: "新增任务", exact: true }).click();
       await page
@@ -338,7 +372,7 @@ try {
       await page.getByLabel("任务截止", { exact: true }).fill("2026-10-15");
       let first = true;
       const ids = [];
-      await page.route("**/api/local/tasks/operations", async (route) => {
+      await page.route("**/api/local/tasks/save", async (route) => {
         ids.push(route.request().postDataJSON().opId);
         const response = await route.fetch();
         if (first) {
@@ -346,7 +380,7 @@ try {
           await route.abort();
         } else await route.fulfill({ response });
       });
-      await page.getByRole("button", { name: "保存并排队" }).click();
+      await page.getByRole("button", { name: "保存任务" }).click();
       await page.getByRole("button", { name: "重试保存" }).waitFor();
       await page.getByRole("button", { name: "重试保存" }).click();
       await page
@@ -367,9 +401,9 @@ try {
           .locator(".task-center-card")
           .filter({ hasText: "Synthetic new task" })
           .innerText(),
-        /待同步/,
+        /已保存到网站/,
       );
-      await page.unroute("**/api/local/tasks/operations");
+      await page.unroute("**/api/local/tasks/save");
     },
   );
   await check("列表、两栏看板、北京时间日历与课程聚合均可访问", async () => {
@@ -653,7 +687,7 @@ try {
   await mobile.ctx.close();
   const preview = await context("preview", 375);
   await check(
-    "preview不能新增、同步、读取正文或归档，并且不会发出写请求",
+    "preview不能新增、读取私人正文或归档，无Notion同步入口且不发写请求",
     async () => {
       let writes = 0;
       preview.page.on("request", (r) => {
@@ -666,10 +700,11 @@ try {
           .getByRole("button", { name: "新增任务" })
           .isDisabled(),
       );
-      assert.ok(
+      assert.equal(
         await preview.page
           .getByRole("button", { name: "同步待办到 Notion" })
-          .isDisabled(),
+          .count(),
+        0,
       );
       assert.equal(
         await preview.page
@@ -684,6 +719,18 @@ try {
       );
       assert.equal(r, 403);
       assert.equal(writes, 0);
+      const denied = await preview.ctx.request.post(
+        worker.url + "/api/local/tasks/save",
+        {
+          headers: { Origin: worker.url },
+          data: {
+            opId: crypto.randomUUID(),
+            kind: "create",
+            patch: { title: "Forbidden preview task", due: null },
+          },
+        },
+      );
+      assert.equal(denied.status(), 403);
       await noOverflow(preview.page);
     },
   );
