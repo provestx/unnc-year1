@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage8-ledger-"));
@@ -87,9 +88,8 @@ async function fixture(t, runtime = "SQLite") {
   for (const ddl of [
     "CREATE TABLE auth_users(id TEXT PRIMARY KEY,role TEXT NOT NULL)",
     "CREATE TABLE account_grant_state(user_id TEXT PRIMARY KEY,revision TEXT NOT NULL)",
-    "CREATE TABLE private_learning_sessions(owner_id TEXT NOT NULL,session_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(owner_id,session_id))",
-    "CREATE TABLE private_learning_model_calls(attempt_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,session_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
     "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    ...stage3SchemaPlan("0009-private-learning.sql").statements,
   ])
     await db.prepare(ddl).run();
   const start = {
@@ -114,6 +114,12 @@ async function fixture(t, runtime = "SQLite") {
     .bind(start.ownerId)
     .run();
   const session = {
+    ownerId: start.ownerId,
+    sessionId: start.resource.id,
+    revision: id(),
+    state: "active",
+    createdAt: start.startedAt,
+    updatedAt: start.startedAt,
     job: {
       state: "running",
       attemptId: start.attemptId,
@@ -123,8 +129,17 @@ async function fixture(t, runtime = "SQLite") {
     source: { fingerprint: start.sourceFingerprint },
   };
   await db
-    .prepare("INSERT INTO private_learning_sessions VALUES(?,?,'active',?)")
-    .bind(start.ownerId, start.resource.id, JSON.stringify(session))
+    .prepare(
+      "INSERT INTO private_learning_sessions(owner_id,session_id,revision,state,created_at,updated_at,payload) VALUES(?,?,?,'active',?,?,?)",
+    )
+    .bind(
+      start.ownerId,
+      start.resource.id,
+      session.revision,
+      session.createdAt,
+      session.updatedAt,
+      JSON.stringify(session),
+    )
     .run();
   const checks = async () => [
     {
@@ -216,7 +231,7 @@ function lose(db, phase) {
 }
 
 for (const runtime of ["SQLite", "D1"])
-  test(`${runtime}: real current-job/identity checks, arbitrary reserve and v2 canonical exact result`, async (t) => {
+  test(`${runtime}: real current-job/identity checks, arbitrary reserve and frozen v1 canonical exact result`, async (t) => {
     const f = await fixture(t, runtime),
       ledger = f.ledger();
     await ledger.begin(f.start);
@@ -230,11 +245,30 @@ for (const runtime of ["SQLite", "D1"])
     await ledger.finish(result);
     const saved = await f.read();
     assert.equal(saved.state, "complete");
-    assert.equal(JSON.parse(saved.payload).version, 2);
+    assert.equal(JSON.parse(saved.payload).version, 1);
     await ledger.finish(result);
     assert.equal((await f.read()).payload, saved.payload);
     await assert.rejects(ledger.begin(f.start), code("MODEL_DISABLED"));
     await assert.rejects(ledger.beforeSend(f.start), code("MODEL_DISABLED"));
+  });
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: frozen migration rejects incompatible payload version before any record exists`, async (t) => {
+    const f = await fixture(t, runtime);
+    await assert.rejects(
+      f.db
+        .prepare(
+          "INSERT INTO private_learning_model_calls VALUES(?,?,?,'pending',?)",
+        )
+        .bind(
+          f.start.attemptId,
+          f.start.ownerId,
+          f.start.resource.id,
+          JSON.stringify({ version: 2, start: f.start }),
+        )
+        .run(),
+      /CHECK constraint failed/,
+    );
+    assert.equal(await f.read(), null);
   });
 for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: lost begin/finish writes are recovered by exact readback with one row`, async (t) => {
@@ -283,8 +317,12 @@ for (const runtime of ["SQLite", "D1"])
       .run();
     await assert.rejects(f.ledger().beforeSend(f.start));
     assert.equal((await f.read()).payload, before);
+    session.state = "archived";
     await f.db
-      .prepare("UPDATE private_learning_sessions SET state='archived'")
+      .prepare(
+        "UPDATE private_learning_sessions SET state='archived',payload=?",
+      )
+      .bind(JSON.stringify(session))
       .run();
     await assert.rejects(f.ledger().beforeSend(f.start));
   });
@@ -368,7 +406,7 @@ test("two CAS finish writers preserve winner, unknown is terminal, strict usage/
   await assert.rejects(g.ledger().beforeSend(g.start), code("MODEL_DISABLED"));
   assert.equal((await g.read()).state, "unknown");
 });
-test("old v1 record and other-owner result cannot be overwritten; zero/fraction reserve rejected", async (t) => {
+test("unsupported legacy shape and other-owner result cannot be overwritten; zero/fraction reserve rejected", async (t) => {
   const f = await fixture(t);
   for (const reservedCostMicros of [0, 1.5])
     await assert.rejects(
@@ -449,6 +487,7 @@ for (const runtime of ["SQLite", "D1"])
     };
     request.requestHash = await api.learningModelHash(request);
     const session = {
+      ...f.session,
       job: {
         state: "running",
         attemptId: request.attemptId,
@@ -590,7 +629,7 @@ for (const runtime of ["SQLite", "D1"])
     );
     assert.equal(sends, 1);
     const saved = JSON.parse((await f.read()).payload);
-    assert.equal(saved.version, 2);
+    assert.equal(saved.version, 1);
     assert.equal(saved.start.payloadHash, request.requestHash);
     assert.equal(saved.start.sourceFingerprint, source.fingerprint);
     assert.equal(saved.start.reservedCostMicros, 2468135);

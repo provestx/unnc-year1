@@ -103,7 +103,9 @@ const resultSchema = startSchema
   );
 const recordSchema = z
   .object({
-    version: z.literal(2),
+    // Frozen 0009 constrains the storage envelope to version 1. The complete
+    // start/result schemas below still reject unsupported legacy payloads.
+    version: z.literal(1),
     start: startSchema,
     result: resultSchema.optional(),
     resultHash: sha256.optional(),
@@ -318,7 +320,7 @@ export function createReviewedLearningModelLedger(
         await pendingChecks(start, previous.row.payload);
         return;
       }
-      const payload = canonical({ version: 2, start });
+      const payload = canonical({ version: 1, start });
       const statements = await checks(start);
       statements.push(
         db
@@ -369,7 +371,7 @@ export function createReviewedLearningModelLedger(
         return;
       }
       const payload = canonical({
-        version: 2,
+        version: 1,
         start: previous.record.start,
         result,
         resultHash,
