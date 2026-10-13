@@ -1,0 +1,50 @@
+from pathlib import Path
+import json,hashlib,subprocess,shutil
+root=Path('/workspace/unnc-year1');app=root/'90-System/workbench';tmp=Path('/tmp');source='d952a954801c46b45cab2767c2f8f8d7dad83fca';prior='7ef94808f9cf266deeff35c3f40228ff4d2c3641'
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()==source
+assert not subprocess.check_output(['git','status','--porcelain'],cwd=root,text=True).strip()
+changes=subprocess.check_output(['git','diff','--name-only',prior,source],cwd=root,text=True).splitlines();assert set(changes)=={'90-System/workbench/docs/ci-lessons.md','90-System/workbench/tests/browser/stage2-review-recovery.mjs'}
+ci=json.loads((tmp/'stage7-ci-fourth-summary.json').read_text());coverage=json.loads((tmp/'stage7-ci-fourth-browser-coverage.json').read_text())
+assert ci['actualCheckout']['actualCheckout']==prior
+files=['stage7-approved-browser-repair-push.json','stage7-ci-fourth-run-metadata.json','stage7-ci-fourth-summary.json','stage7-ci-fourth-browser-executed.json','stage7-ci-fourth-counts-and-selection.log','stage7-ci-fourth-last-error.log','stage7-ci-fourth-browser-failure-excerpt.log','stage7-ci-fourth-job-115240688153.log','stage7-ci-fourth-browser-coverage.json','stage7-ci-fourth-review-browser-findings.json','stage7-ci-fourth-repair-proof-runner.mjs','stage7-ci-fourth-repair-maintenance-summary.json','stage7-ci-fourth-artifact-contents.json','stage7-ci-fourth-repair-archive.py']
+locals=[]
+for lane in ['review','maintenance','lint','format']:
+ prefix='stage7-ci-fourth-repair-'+lane
+ r=json.loads((tmp/(prefix+'-result.json')).read_text())
+ assert r['checkpoint']==source and r['child']['status']==0 and r['child']['signal'] is None and r['child']['spawnError'] is None
+ assert r['cleanBefore'] and r['cleanAfter'] and r['changedSources']==[] and r['dependenciesStable'] and r['buildsStable']
+ for k in ['before','after','log']:assert hashlib.sha256(Path(r[k]['path']).read_bytes()).hexdigest()==r[k]['sha256']
+ if lane=='review':assert [r['tests'],r['pass'],r['fail'],r['skipped'],r['cancelled']]==[2,2,0,0,0]
+ if lane=='maintenance':assert [r['tests'],r['pass'],r['fail'],r['skipped'],r['cancelled']]==[1,1,0,0,0]
+ locals.append({k:r.get(k) for k in ['checkpoint','command','laneEnvironment','timeoutMs','child','tests','pass','fail','skipped','cancelled','cleanBefore','cleanAfter','changedSources','dependenciesStable','startedAt','finishedAt','log']})
+ files += [prefix+s for s in ['.log','-before.json','-after.json','-result.json']]
+dir=app/'docs/evidence/stage7-ci-fourth-repair';dir.mkdir(exist_ok=False,parents=True);artifacts=[]
+for name in files:
+ p=tmp/name;raw=p.read_bytes();assert not ('artifact-fetch' in name);out=dir/(name+'.txt' if name.endswith(('.mjs','.py')) else name);out.write_bytes(raw);artifacts.append({'path':str(out.relative_to(app)),'originalPath':str(p),'bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()})
+index={'schema':'unnc-stage7-fourth-ci-recovery-repair-evidence-v1','sourceFreeze':source,'priorPushedCandidate':prior,'delivery':'documentation/evidence only follows this tested source; final candidate SHA in coordinator reply/run metadata','failedCi':{'run':ci['runUrl'],'candidateEventActualCheckout':prior,'startUtc':'2026-10-13T10:04:43Z','endUtc':'2026-10-13T10:30:37Z','conclusion':'failure','docs':ci['releaseDocs'],'runtime':ci['releaseRuntime'],'nodeFiles':105,'nodeTests':1749,'nodePass':1749,'browserSelected':29,'browserExecuted':22,'browserPassedFiles':21,'browserFailedFiles':1,'browserUnexecutedFiles':ci['browserRegression']['unexecutedFiles'],'failedFile':ci['browserRegression']['lastFailedFile'],'failedCase':ci['browserRegression']['lastFailureName'],'error':ci['browserRegression']['lastError'],'actualFailedChild':ci['browserRegression']['lastFailedChild'],'productionJobs':'both skipped'},'confirmedCause':'old exact accessible name for private original no longer matches current toolbar; prior recovery assertions pass. New exact name plus actual private original retrieval verified at testedSource. No product/timeout/assertion weakening.','localFullFiles':locals,'reuse':{'currentFourthCi':'first21 full files plus docs/runtime/all Node/type/lint/format/build remain evidence of prior source/config/deps; no product/fixture/dependency/workflow code changed by current repair','localFourteen':'frozen913 code and retained85 cadab build plus current-source mapping verified by coverage artifact; config/deps/Chromium151 distinct from CI156; adds6 of7 unexecuted files','remainingTwo':'review complete2 plusmaintenance complete1 nowpassed at d952','successfulFileCoverageUnion':29,'doesNotClaimFullNewCandidateCi':True,'productBuildContext':'retained85 cadab is unchanged historical context; both new tests build actual esbuild React harness from exact clean d952 via startStage2Preview; no product rebuild required for test-only update','changedPaths':changes},'artifactsPublishedByGitHub':{'provenanceName':'regression-provenance-7ef94808f9cf266deeff35c3f40228ff4d2c3641-1','provenanceId':11803979423,'provenanceDigest':'sha256:974e236dc3e20e6af060d5a3a18c87c885245775a9f0e46d6e986fe404bd7ebb','failureName':'isolated-regression-browser-logs','failureId':11804970048,'failureDigest':'sha256:556dd3ff21c7c8acf183a4c3b78625ed2467d4465b03fb72dff1f81eea21316a','destination':'GitHub Actions private repository run artifact storage; retention7days','configuredContents':'outputs/regression metadata/hash/test-result JSON; isolated synthetic Worker logs/network metadata only in two specified failure directories. Screenshots and entireWorker/dist directory not in upload paths.','archiveContentsReadLocally':False,'zipReadBoundary':'authorized connector returned reusable ZIP references; execution-environment network could not fetch bytes, even with explicit read-only network permission. No further retry, credential setup, or inferred binary contents.'},'authorization':'User subsequently cancelled per-new-SHA push/CI approvals; coordinator proceeds after finite repair evidence. Production/audit/credentials/fees gates unchanged.','productionDeployed':False,'realModelCalls':0,'artifactCount':len(artifacts),'artifactBytes':sum(x['bytes'] for x in artifacts),'artifacts':artifacts}
+(app/'docs/evidence/stage7-ci-fourth-repair.json').write_text(json.dumps(index,ensure_ascii=False,indent=2)+'\n')
+doc='''<!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
+
+# 第四轮 CI：原件恢复入口与覆盖补齐
+
+[38380879063](https://github.com/provestx/unnc-year1/actions/runs/38380879063) 是用户批准后的唯一 push，候选/event/实际 checkout 均为 `7ef94808f9cf266deeff35c3f40228ff4d2c3641`，北京时间 18:04:43–18:30:37。文档3/3、runtime207/207、105文件Node1749/1749、类型/lint/格式/构建通过；浏览器29选，实际22执行，前21通过，第22 `stage2-review-recovery` 两项中1pass/1fail，最后7未启动。生产两job skipped。
+
+首个恢复场景108行精确等待“本人原件（可能含笔记，仅本人）”，而当前UI链接文案是“我的私人原件”。实际child status1、signal/spawn error为空，原30秒locator等待失败，不是job或整文件超时。此前丢响应保留对象、resume新UUID、旧编辑副本、一次确认且task/revision匹配、正式任务count1等断言都已通过。定向追踪该UI/调用/断言后，旧文案仅此一处；defaultpreview已包含metadata adapter，没有缺失runtime模式的证据。
+
+上轮14文件前置围绕可信root会话及其恢复消费者，没有追到此独立Stage2恢复文件的最后原件文案断言；这是前置覆盖不足。当前[29行矩阵](evidence/stage7-ci-fourth-repair/stage7-ci-fourth-browser-coverage.json)逐文件列出CI实际结果、本地SHA/配置/依赖与构建证据。第四CI前21文件通过；未执行7文件为maintenance、focus、draft-leave、workspace、material-recovery、private-recovery、material-integration，其中后6有绑定当前业务源码的本地完整证据。此前真实缺口是review失败及maintenance未覆盖，跨环境成功证据并集只有27/29，不把选中29或局部14写作全CI通过。
+
+冻结源码 `d952a954801c46b45cab2767c2f8f8d7dad83fca` 仅修改该恢复测试：使用当前exact链接名称，保留原30s和所有恢复/确认断言；新增originalId与恢复收据一致、同源protected endpoint、preferred=true，以及真正读取200、private/no-store和原PDF字节相同的断言。两preview显式验证本次clean源码SHA。完整review2/2、maintenance1/1、变更测试lint/格式退出0，无skip/cancel、无timeout调整；前后source/config/deps/真实ChromiumELF稳定。两个文件确实分别编译本次源码的React harness，既有85文件cadab产品构建仅为未变上下文；产品、fixture、工作流和锁均未修改，因此无需重建未变产品或重复21已通过消费者。
+
+如今29文件各有明确来源的当前业务源码成功证据，配置和环境分别保留：本地Node24.19/npm11.9/Chromium151，CI Node24.21/npm11.19/下载Chrome156。实际CI安装/构建ZIP contents未取回，不能把本地替代CI环境。上述复用只是防止再次漏项，新的完整CI仍需执行。命令、实际child状态、前后快照、原始CI日志及矩阵hash在[证据索引](evidence/stage7-ci-fourth-repair.json)。
+
+本次run已保存两个GitHub artifact：`regression-provenance-7ef94808f9cf266deeff35c3f40228ff4d2c3641-1`及`isolated-regression-browser-logs`，私有仓库run中保留7天。上传配置包含SHA/依赖/源码和构建hash、选择/退出JSON及隔离合成日志/网络metadata；没有截图目录、整个Worker部署包或真实学习数据库路径。连接器能返回ZIP引用，但执行环境网络不能取回字节，未声称读取内部全部文件，未再配置凭据或继续重试。
+
+用户随后授权修复验证后直接推送和完整CI，不再逐轮确认。生产资源认证/绑定、备份及独立恢复/回滚、原件准备间歇超时未确认根因和平台阻断权限核查仍保留；无生产发布、真实账号修改、Mac控制、新凭据或收费模型调用。
+'''
+(app/'docs/stage7-ci-fourth-repair.md').write_text(doc)
+lessons=app/'docs/ci-lessons.md';s=lessons.read_text();s=s.replace('实际新链接可见及原件内容读取待本地核对，不把静态不一致直接写作完整恢复路径已验收。','本地完整修复验收已读取新链接并验证与恢复收据绑定的私有原件200、private/no-store及原字节一致，见下文。')
+s=s.replace('当前修复、未覆盖检查及证明待完成，不催下一轮。','当前修复、未覆盖检查及证明已补齐，见下文。')
+s+='''- 修复及验证：冻结 `d952a954801c46b45cab2767c2f8f8d7dad83fca` 的完整review2/2、维护恢复1/1、变更测试lint/格式全exit0，clean source/config/deps/真实ELF前后稳定。仅更新当前exact链接名称并新增同源originalId/收据、preferred、200/private-no-store/原PDF字节断言，所有旧恢复断言与原timeout保留。产品/fixture/锁/工作流不变；不重复已经在当前CI执行通过的21消费者。29矩阵先确认并集27，补这两完整文件后才有当前源码来源齐全的29文件证据，但仍不等于新CI全通过。完整[本轮复盘](stage7-ci-fourth-repair.md)及[来源索引](evidence/stage7-ci-fourth-repair.json)已记录。\n- 下次最小检查：UI入口名称/位置改变时，沿实际组件→调用→mock→断言追踪精确定位器，并保留其原业务保证；恢复入口断言需验证收据及真实原件内容，不能只等成功文案。提交前覆盖矩阵对照完整selector区分实际执行、旧SHA、当前绑定本地结果和真正缺口，缺口完整文件补验。配置/依赖或业务代码变更会使相应复用失效，不能用并集结果替代下一次完整CI。\n''';lessons.write_text(s)
+for a in artifacts:
+ raw=(app/a['path']).read_bytes();assert hashlib.sha256(raw).hexdigest()==a['sha256'] and len(raw)==a['bytes']
+print(json.dumps({'source':source,'artifacts':len(artifacts),'bytes':index['artifactBytes'],'browserFileCoverageWithExplicitSources':29}))

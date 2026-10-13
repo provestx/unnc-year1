@@ -1,0 +1,112 @@
+{
+  "scope": "one complete targeted maintenance browser file; not full GitHub CI",
+  "checkpoint": "d952a954801c46b45cab2767c2f8f8d7dad83fca",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage6-maintenance.mjs"
+  ],
+  "laneEnvironment": {
+    "CLOUDFLARE_DEPLOY": "1",
+    "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+    "WRANGLER_SEND_METRICS": "false",
+    "WRANGLER_WRITE_LOGS": "false",
+    "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+    "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+    "NODE_TEST_CONTEXT": "removed",
+    "SESSION_REVALIDATION_CASE": "removed; full file",
+    "BROWSER_CHECK_MATCH": "removed; full file"
+  },
+  "timeoutMs": 180000,
+  "child": {
+    "pid": 120737,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "childStillAlive": false,
+  "tests": 1,
+  "pass": 1,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "testNames": [
+    "maintenance-bound D1: public native login, closed UI save is unwritten, reopened same operation commits once and grades once"
+  ],
+  "provenance": {
+    "version": "1.0",
+    "sourceRevision": "d952a954801c46b45cab2767c2f8f8d7dad83fca",
+    "sourceDirty": false,
+    "previewScriptSha256": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+    "host": "127.0.0.1",
+    "runtime": "D1",
+    "mode": "synthetic",
+    "learning": true,
+    "lifecycle": true,
+    "maintenance": true,
+    "maintenanceBoundBeforeRuntime": true,
+    "credentialsOrPaidCalls": false,
+    "node": "v24.19.0",
+    "chromium": "151.0.7922.173",
+    "viewport": {
+      "width": 1280,
+      "height": 900
+    },
+    "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-maintenance.mjs"
+  },
+  "startedAt": "2026-10-13T10:45:42.515Z",
+  "finishedAt": "2026-10-13T10:46:13.040Z",
+  "headBefore": "d952a954801c46b45cab2767c2f8f8d7dad83fca",
+  "headAfter": "d952a954801c46b45cab2767c2f8f8d7dad83fca",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "buildsStable": true,
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "preparedBuildSource": "913334a939239810ce1965b25fc554fc398065d3",
+  "preparedBuildFiles": 85,
+  "preparedBuildHash": "cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502",
+  "buildReuseBoundary": "Existing prepared Worker source 913334a939239810ce1965b25fc554fc398065d3 retained; no rebuild. Root owns the product-code unchanged comparison for current test-only candidate.",
+  "chromiumElfBefore": {
+    "path": "/usr/lib/chromium/chromium",
+    "size": 321686360,
+    "sha256": "d387400aaf740ccb75e5e996a34aa0940e6e97683a4eabd6ae34c1eed6804723",
+    "version": "Chromium 151.0.7922.173"
+  },
+  "chromiumElfAfter": {
+    "path": "/usr/lib/chromium/chromium",
+    "size": 321686360,
+    "sha256": "d387400aaf740ccb75e5e996a34aa0940e6e97683a4eabd6ae34c1eed6804723",
+    "version": "Chromium 151.0.7922.173"
+  },
+  "rawLog": {
+    "path": "/tmp/stage7-ci-fourth-repair-maintenance.log",
+    "sha256": "92995151ffd48e04133c2929f10dffd688bbf60f2d8c7e4761afdff0e54c737f",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "result": {
+    "path": "/tmp/stage7-ci-fourth-repair-maintenance-result.json",
+    "sha256": "eaf38d13fe3835a018c5566588eac7cd6c96827601302cab834476c927481562"
+  },
+  "before": {
+    "path": "/tmp/stage7-ci-fourth-repair-maintenance-before.json",
+    "sha256": "37ba39272ba2f3d413b9eefa7cc2fbfb06d809d5c9a1ca150861783f0a91efa9"
+  },
+  "after": {
+    "path": "/tmp/stage7-ci-fourth-repair-maintenance-after.json",
+    "sha256": "95f0c5210ca8d97c4751512179c0781a549f0880f992e6128fd0605837be8286"
+  },
+  "helper": {
+    "path": "/tmp/stage7-ci-fourth-repair-proof-runner.mjs",
+    "sha256": "70013d51d1dfa34afb878cd83a9d456bf6a65e4c28081dfd7f38667f16b31346"
+  },
+  "sourceEdits": 0,
+  "rebuilds": 0,
+  "ciTriggered": false,
+  "productionConnected": false,
+  "realModelCalls": 0
+}

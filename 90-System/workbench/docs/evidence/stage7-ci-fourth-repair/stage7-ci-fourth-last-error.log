@@ -1,0 +1,10 @@
+2026-10-13T10:30:30.4426417Z test at tests/browser/stage2-review-recovery.mjs:14:1
+2026-10-13T10:30:30.4428561Z ✖ P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds (38617.313752ms)
+2026-10-13T10:30:30.4431150Z   locator.waitFor: Timeout 30000ms exceeded.
+2026-10-13T10:30:30.4431975Z   Call log:
+2026-10-13T10:30:30.4433172Z     - waiting for getByRole('link', { name: '本人原件（可能含笔记，仅本人）', exact: true }) to be visible
+2026-10-13T10:30:30.4434057Z   
+2026-10-13T10:30:30.4435155Z       at TestContext.<anonymous> (/home/runner/work/unnc-year1/unnc-year1/90-System/workbench/tests/browser/stage2-review-recovery.mjs:108:6) {
+2026-10-13T10:30:30.4436864Z     log: [ "  - waiting for getByRole('link', { name: '本人原件（可能含笔记，仅本人）', exact: true }) to be visible" ],
+2026-10-13T10:30:30.4437806Z     name: 'TimeoutError'
+2026-10-13T10:30:30.4438334Z   }

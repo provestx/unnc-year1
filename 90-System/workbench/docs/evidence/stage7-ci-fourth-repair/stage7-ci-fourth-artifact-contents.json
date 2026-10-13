@@ -1,0 +1,14 @@
+[
+  {
+    "artifactId": 11803979423,
+    "errorType": "URLError",
+    "httpCode": null,
+    "reasonType": "OSError"
+  },
+  {
+    "artifactId": 11804970048,
+    "errorType": "URLError",
+    "httpCode": null,
+    "reasonType": "OSError"
+  }
+]
