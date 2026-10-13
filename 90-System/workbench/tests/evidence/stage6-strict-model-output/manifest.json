@@ -1,0 +1,273 @@
+{
+  "schemaVersion": "unnc-strict-model-output-evidence-v1",
+  "base": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "sourceCheckpoint": "ffffd281fc347d7a4302ab685201034ade0bc727",
+  "targetObserved": "b599459999100a10846cb9f1a6a943946f7406d1",
+  "branch": "codex/stage6-strict-model-output",
+  "sourceHashes": {
+    "cloud/intake/deepseek.ts": "98572faf4c14f6472de688a34dc009c7ecfa13fcfd05405dd5989ccce129a80e",
+    "cloud/grader.ts": "965a87116c15664eedf0e6bc8d638844d24cdbc8201ad389aa84e85aed2e58b9",
+    "cloud/followups.ts": "81355e133f4a85c1992e464906431bc1ce02ad77b9bc347ba0cb255664f07bc3",
+    "cloud/model-response.ts": "99d422c9104f7f1adf9c6a8358f9da076ede2d9c1fa655b73a29ba23bdd9feda",
+    "tests/stage6-strict-model-output.mjs": "0d1cd1cc29753d3585399cfcf90b2d116dd8d3c83822cc9d005e1dc85a48cbba",
+    "tests/stage6-strict-model-output-d1.mjs": "69937a112f414ad459b03b62a3568914c3a07b704cafddcc01c1b930683cb16b",
+    "tests/stage6-model-response-bounds.mjs": "4b7c0d2ad410d1230266ed77c1be786ab61af16e3d0b0d4702a60e7429515b9a",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "invariantFiles": {
+    "cloud/intake/budget.ts": {
+      "sha256": "7746a0da37dcbe6de5b60bbbd90b7f14189f0937242af8ccbccf4bb338f89149",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    },
+    "cloud/intake/ledger.ts": {
+      "sha256": "79bc88d8aa5efeec88b2f4d1c84376c91c0ec18f8d7f1e961fcd33a4e9b43eb7",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    },
+    "cloud/model-egress.ts": {
+      "sha256": "df63e25ef315cf36db3309ac021bad5292576ec3eb826fca97e340bb9afadf23",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    },
+    "cloud/model-pricing.ts": {
+      "sha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    },
+    "cloud/learning/model.ts": {
+      "sha256": "457821a1238de54c7b95b5be07e10b3c4c5a426bdc79253971fb569ba582b21e",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    },
+    "cloud/learning/budget-bridge.ts": {
+      "sha256": "3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5",
+      "matchesBase": true,
+      "matchesPr22Audit": true
+    }
+  },
+  "artifacts": {
+    "baseline-regression.json": {
+      "sha256": "0281dfdf8565de883fb6a46b975d1f8aa483fd9baa9a6a691afd8899d429ab14",
+      "bytes": 1992
+    },
+    "baseline-regression.stdout.log.gz": {
+      "sha256": "d38fcfac2cb98e706c0df6ac9c6dfdd8830f237f6013291dd93fa0e88c5452e8",
+      "bytes": 7222,
+      "encoding": "gzip",
+      "rawSha256": "9fc2b2e1972748893360e4678b040a11a5e3bd22269145b0489bbde2a0ad907e",
+      "rawBytes": 126357
+    },
+    "baseline-regression.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "working-strict.json": {
+      "sha256": "75f1423a746c6bb43b6fbf2297901c3a761592d0acaa48828edbbe226f2d7298",
+      "bytes": 2018
+    },
+    "working-strict.stdout.log.gz": {
+      "sha256": "5a4192bae850c921e14676e701b87482ee61803a44db4bf156ca54bba255beab",
+      "bytes": 6144,
+      "encoding": "gzip",
+      "rawSha256": "c6378af14e47d8345a8fbae687aa5722d1135d0c01e9e6321d26efa1deb0067f",
+      "rawBytes": 45090
+    },
+    "working-strict.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "working-types.json": {
+      "sha256": "87c2823e6d2a8a4ec27495262935f4a46aa0c23c4e19714fa2d968f9e718b48e",
+      "bytes": 1683
+    },
+    "working-types.stdout.log.gz": {
+      "sha256": "bbd339cb085df5ad384b1facc04991e51f895dff29d79c83985495e0865c6c99",
+      "bytes": 128,
+      "encoding": "gzip",
+      "rawSha256": "9a0f2966b92ff370e078b8578fd9e857a0182b8eb954e01ece0faad7b70b6ee0",
+      "rawBytes": 123
+    },
+    "working-types.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-targeted.json": {
+      "sha256": "9af11146896568b518cdd9fa2cb2d5c1f5469b199da91307c84d1e04c138c334",
+      "bytes": 2336
+    },
+    "formal-targeted.stdout.log.gz": {
+      "sha256": "95b3c753f85c339ca7e4c3ba78d0bbc6baa95d4dd8616515a1f3190820c1f245",
+      "bytes": 7769,
+      "encoding": "gzip",
+      "rawSha256": "634995b3bc517bc011561971deed5a26fc2dbf813940dd534182f783ca06b0cc",
+      "rawBytes": 52589
+    },
+    "formal-targeted.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-types.json": {
+      "sha256": "0531d3b5737ef2b6de6f048eca18b21e498adfbea63e55e60e4b5d639d966d1f",
+      "bytes": 2182
+    },
+    "formal-types.stdout.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-types.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-lint.json": {
+      "sha256": "8a8c5af370c242082c0b027fc98c15fb15759ca89b57f001b33846442d01e9b8",
+      "bytes": 2382
+    },
+    "formal-lint.stdout.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-lint.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "formal-format.json": {
+      "sha256": "f46e2108374b5baf6b42f7c1f84250c9d20eb2c7cc09f10df8bd3f0af2a0c25e",
+      "bytes": 2404
+    },
+    "formal-format.stdout.log.gz": {
+      "sha256": "5ac4b545a309e59e90110805fb245ebb763259e98e8f336aa90afcb6e7955f06",
+      "bytes": 84,
+      "encoding": "gzip",
+      "rawSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "rawBytes": 66
+    },
+    "formal-format.stderr.log.gz": {
+      "sha256": "59869db34853933b239f1e2219cf7d431da006aa919635478511fabbfc8849d2",
+      "bytes": 20,
+      "encoding": "gzip",
+      "rawSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawBytes": 0
+    },
+    "dependencies.json": {
+      "sha256": "fb80e1a47cddb484c7554c73a080eb5df755c49a17d56e13a9eda22bc7bd5e59",
+      "bytes": 1002
+    },
+    "baseline-result.json": {
+      "sha256": "83d4618e1fc72b6158fd10655bfec47212657d6f342056a7062a80eb659da020",
+      "bytes": 1052
+    },
+    "baseline-repro.mjs.txt": {
+      "sha256": "fed8328020f3dbc2cfaaf2b76431d504ad39118604b509e3e23f4e127c8982cf",
+      "bytes": 4560,
+      "role": "historical execution source snapshot; absolute paths retained; not a CI entry point"
+    },
+    "run-check.mjs.txt": {
+      "sha256": "c5cc7f6cb338ea6855023122c2068089eded6b185b5510f0d70a8d5fc82217f1",
+      "bytes": 1962,
+      "role": "historical execution source snapshot; absolute paths retained; not a CI entry point"
+    }
+  },
+  "results": {
+    "baseline": {
+      "tests": 276,
+      "pass": 129,
+      "fail": 147,
+      "status": 1,
+      "scope": "expected regression failure on e601 adapters; new untracked test files copied exactly from source checkpoint"
+    },
+    "originalProbe": {
+      "acceptedDefects": 11,
+      "realOutbound": 0,
+      "scope": "defect observations; not repaired acceptance"
+    },
+    "firstWorkingRun": {
+      "tests": 275,
+      "pass": 273,
+      "fail": 2,
+      "status": 1,
+      "cause": "all-network tripwire blocked local Miniflare proxy, then hook asserted two attempts; test infrastructure was split into a literal-loopback-only D1 file"
+    },
+    "firstTypeCheck": {
+      "status": 2,
+      "cause": "missing locked @noble/hashes/utils.js; isolated restored package verified against lock SHA512"
+    },
+    "formal": {
+      "tests": 318,
+      "pass": 318,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "groups": {
+        "adapterSQLite": 275,
+        "helperBounds": 20,
+        "localD1": 1,
+        "existingIntake": 22
+      },
+      "types": 0,
+      "lint": 0,
+      "format": 0,
+      "cleanBeforeAndAfter": true,
+      "stableSourceHashes": true
+    }
+  },
+  "interfaces": {
+    "serverInternal": [
+      "parseStrictModelJson(raw,maxBytes)",
+      "readModelResponse(response,signal,maxBytes)",
+      "modelResponseContent(body,expectedModel,maxCharacters)"
+    ],
+    "preserved": [
+      "DraftProviderPort and DraftAttemptLedger",
+      "GraderEnv / gradeItem ReviewItem",
+      "generateFollowups nextQuestions/pending return shapes",
+      "unknown billing and retained reservations",
+      "budget/egress/pricing and all public contracts/SQL/entry points"
+    ]
+  },
+  "notRun": [
+    "full repository regression",
+    "full Worker build",
+    "browser/UI and real tab/OS/mobile checks",
+    "remote complete CI",
+    "real model/OCR/CNY settlement",
+    "production/credential/permission/billing operations",
+    "blocked identity isolation audit"
+  ],
+  "limitations": [
+    "Model, exact stop and all 11 grader fields are now required. Old synthetic fixtures including recall-modes/preview-account/stale-grading-claim omit model or next_questions and need coordinator updates before full integration CI. This lane does not modify those existing tests.",
+    "All new output verification is structural. No real semantic grading or all prompt-injection detection claim.",
+    "D1 guard is a test tripwire, not a hostile-code sandbox; Miniflare internal sync proxy thread uses its generated loopback URL; workerd outboundService denies network.",
+    "Installed dependencies use an isolated overlay, with only missing Prettier/Noble downloaded and integrity verified; no full npm ci."
+  ],
+  "sourceReferences": {
+    "handoff": "b599459999100a10846cb9f1a6a943946f7406d1:90-System/workbench/docs/stage6-p1-release-repair.md",
+    "flowAudit": "ab71d13d2c0ef546de2de3b352e3cc1b2b2b2839:90-System/workbench/docs/stage6-flow-audit.md",
+    "aiAudit": "7f31dd6614305c83f1a3eaa032f7e01f82e0b27f:90-System/workbench/docs/stage7-ai-cost-audit.md",
+    "providerMetadata": "https://api-docs.deepseek.com/api/create-chat-completion/"
+  }
+}

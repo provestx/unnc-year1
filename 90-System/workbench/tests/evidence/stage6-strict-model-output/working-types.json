@@ -1,0 +1,37 @@
+{
+  "label": "working-types",
+  "command": [
+    "node",
+    "node_modules/typescript/bin/tsc",
+    "--noEmit",
+    "--incremental",
+    "false"
+  ],
+  "startedAt": "2026-10-13T04:58:38.781Z",
+  "finishedAt": "2026-10-13T04:58:47.649Z",
+  "status": 2,
+  "signal": null,
+  "error": null,
+  "before": {
+    "head": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+    "status": "M cloud/followups.ts\n M cloud/grader.ts\n M cloud/intake/deepseek.ts\n?? cloud/model-response.ts",
+    "source": {
+      "cloud/intake/deepseek.ts": "a2e0d1c5e64205d414adccd307466dc544377a9b270755f7101dd8a7706f4021",
+      "cloud/grader.ts": "b3d0e01e68273baa83a2847df7b136e28a0717a110be3ff4c9c8ff630a6c8597",
+      "cloud/followups.ts": "7364fc0611f53ab7c22105c81befbf1308d343a7b42b0645c9bc9bd1e49b4c03",
+      "cloud/model-response.ts": "37d34fcfd2ffb2a7dbfa14e5491b43575f365f7b5d827acda8f90d7cb2b7eac5",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  },
+  "after": {
+    "head": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+    "status": "M cloud/followups.ts\n M cloud/grader.ts\n M cloud/intake/deepseek.ts\n?? cloud/model-response.ts",
+    "source": {
+      "cloud/intake/deepseek.ts": "a2e0d1c5e64205d414adccd307466dc544377a9b270755f7101dd8a7706f4021",
+      "cloud/grader.ts": "b3d0e01e68273baa83a2847df7b136e28a0717a110be3ff4c9c8ff630a6c8597",
+      "cloud/followups.ts": "7364fc0611f53ab7c22105c81befbf1308d343a7b42b0645c9bc9bd1e49b4c03",
+      "cloud/model-response.ts": "37d34fcfd2ffb2a7dbfa14e5491b43575f365f7b5d827acda8f90d7cb2b7eac5",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  }
+}
