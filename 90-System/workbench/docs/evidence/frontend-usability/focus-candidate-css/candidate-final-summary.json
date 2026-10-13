@@ -1,0 +1,39 @@
+{
+  "kind": "provisional isolated candidate verification; official page ownership remains parent responsibility",
+  "endedAt": "2026-10-13T02:59:23.804987+00:00",
+  "sha": "cb52db02856444de4c8d6185f16336305198d3a0",
+  "status": "M 90-System/workbench/app/globals.css\n M 90-System/workbench/app/page.tsx",
+  "sourceHashes": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "app/globals.css": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+    "dist/server/index.js": "d1964fb025eb58e4393a8ea3391c09e6743529c0a3e15d82a8187cdce2c405d0",
+    "dist/server/BUILD_ID": "b4dfa7c5d0e29d8eba80b903a69f0af2a09215afcbedcb685fd2d5a5f5ed6434"
+  },
+  "builtAssets": {
+    "dist/client/_next/static/chunks/page-CnNhAFts.js": "518e718fbc76246837499fb43aaaee4f6cbc8ba32a5b4308a530705a385ccaeb",
+    "dist/client/_next/static/css/index.CB-uccQ9.css": "5d0cd8c01efb4c1ada132c6797009cc2062d5e7fdd7ed03e29e8e654ddbcb63c",
+    "dist/client/_next/static/css/page.DVJWKHxc.css": "defc91932ef34b2072b65683f39a5b1a91f334af0ef542b34431f77ff66e953c"
+  },
+  "childExitCodes": {
+    "build": 0,
+    "mobile-session-error-run": 0
+  },
+  "mobileChecksPassed": 2,
+  "mobileChecksTotal": 2,
+  "coreProof": "../final-candidate-20261013/candidate-result-summary.json",
+  "coreRawFocusExitCode": 1,
+  "coreDeterministicChecks": "7/7 passed on identical page candidate and previous CSS",
+  "coreCaretChecks": "3/3 passed on identical page candidate and previous CSS",
+  "realBrowserTab": "unverified; eventStarted=false and pass=false, not overridden",
+  "unchangedOriginalTestHash": "87999e3368f67f8b7c43f7b15620bff2592efcd38a77a630e2af07c487f326fc",
+  "activeOwnWorkerProcesses": [],
+  "noCommitPushDeployMerge": true,
+  "external": [],
+  "errors": [],
+  "retainedFailureEvidence": [
+    "../final-css-20261013",
+    "../final-css-overflow-diagnostic-20261013",
+    "../final-css-timing-diagnostic-20261013"
+  ],
+  "scope": "synthetic loopback browser data; no production resources; original tests unchanged; no full HTTP/budget/auth suites repeated"
+}

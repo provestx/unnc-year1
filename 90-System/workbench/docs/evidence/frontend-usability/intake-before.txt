@@ -1,0 +1,16 @@
+✔ saved receipt offers keyboard continuation and preserves the host result (873.376512ms)
+✔ cancelled permits a fresh local upload without a mutation (597.423571ms)
+✔ failed permits a fresh local upload without a mutation (573.169252ms)
+✔ cancel/resume keeps the prior edit readable at 360px and builds a fresh editor (863.391438ms)
+✔ lost confirmation remains protected after committed status and retries its exact request (816.374289ms)
+✔ lost cancel response cannot discard the operation after a terminal status read (690.678881ms)
+✔ lost resume response cannot discard the operation after a terminal status read (615.944365ms)
+✔ a restored committed status alone does not offer a receipt-clearing reset (648.871667ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7281.873227

@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
@@ -98,6 +99,23 @@ function WorkspaceSession({
     useState<OwnedMaterial | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [error, setError] = useState("");
+  const protection = useRef({ intake: false, learning: false });
+  const leavePrompts = useRef(new LeavePromptCoordinator());
+  const protectIntake = useCallback(
+    (value: boolean) => {
+      protection.current.intake = value;
+      onProtectionChange(value || protection.current.learning);
+    },
+    [onProtectionChange],
+  );
+  const protectLearning = useCallback(
+    (value: boolean, content = "") => {
+      protection.current.learning = value;
+      onProtectionChange(value || protection.current.intake);
+      leavePrompts.current.set("learning", value, [{ id: "draft", content }]);
+    },
+    [onProtectionChange],
+  );
   useEffect(() => {
     const controller = new AbortController();
     let alive = true;
@@ -232,7 +250,7 @@ function WorkspaceSession({
         csrfToken={csrfToken}
         exactCourses={courses}
         onCommitted={committed}
-        onProtectionChange={onProtectionChange}
+        onProtectionChange={protectIntake}
       />
       {library.length > 0 && (
         <section aria-label="本人已上传课件">
@@ -243,6 +261,17 @@ function WorkspaceSession({
                 <button
                   type="button"
                   onClick={() => {
+                    if (item.materialVersionId === previewVersion) return;
+                    if (
+                      !leavePrompts.current.request({
+                        sources: ["learning"],
+                        destructive: true,
+                        message:
+                          "当前练习有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
+                        confirm: (message: string) => window.confirm(message),
+                      })
+                    )
+                      return;
                     setSelectedMaterial(item);
                     setReceipt(null);
                     setTasks([]);
@@ -309,6 +338,7 @@ function WorkspaceSession({
           csrfToken={csrfToken}
           materialVersionId={previewVersion}
           mode={learningMode}
+          onProtectionChange={protectLearning}
         />
       )}
       {principal.kind === "account" &&

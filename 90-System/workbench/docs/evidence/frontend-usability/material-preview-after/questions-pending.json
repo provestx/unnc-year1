@@ -1,0 +1,27 @@
+{
+  "text": "我的私人原件净副本 · 第 1 单位净副本 · 第 2 单位查看可靠初始题\n\n本人课件优先查看私人原件。仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。\n\n正在读取可靠初始题。",
+  "requests": [
+    {
+      "pathname": "/api/local/v2/materials/eligibility",
+      "cache": "no-store",
+      "credentials": "same-origin",
+      "method": "POST"
+    },
+    {
+      "pathname": "/api/local/v2/materials/initial-questions",
+      "cache": "no-store",
+      "credentials": "same-origin",
+      "method": "GET"
+    }
+  ],
+  "received": {
+    "/api/local/v2/materials/eligibility": 1
+  },
+  "aborted": {},
+  "buttons": [
+    {
+      "text": "查看可靠初始题",
+      "disabled": true
+    }
+  ]
+}

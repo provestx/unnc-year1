@@ -6,6 +6,7 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { LearningSession, Mastery } from "../../lib/learning/domain";
+import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import {
   canUsePrivateLearning,
   createLearningClient,
@@ -20,6 +21,7 @@ type Props = {
   csrfToken: string;
   materialVersionId?: string;
   mode: "disabled" | "synthetic";
+  onProtectionChange?: (value: boolean, content?: string) => void;
 };
 type LearningScope = {
   controller: AbortController;
@@ -51,8 +53,12 @@ function BoundPrivateLearningPanel({
   csrfToken,
   materialVersionId,
   mode,
+  onProtectionChange,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<LearningScope | null>(null);
+  const inProgress = useRef(false);
+  const preserveOperationDraft = useRef(false);
+  const leavePrompts = useRef(new LeavePromptCoordinator());
   const [history, setHistory] = useState<LearningHistory>([]);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -61,9 +67,32 @@ function BoundPrivateLearningPanel({
   const [answer, setAnswer] = useState("");
   const [mastery, setMastery] = useState<(Mastery | null)[]>([]);
   const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useEffect(() => {
+    onProtectionChange?.(
+      Boolean(answer || writing || pending),
+      answer || (pending ? "pending" : writing ? "writing" : ""),
+    );
+  }, [answer, writing, pending, onProtectionChange]);
+  useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
+  const allowReplacement = () => {
+    if (!answer) return true;
+    leavePrompts.current.set("answer", true, [
+      { id: `${session?.sessionId}:${questionId}`, content: answer },
+    ]);
+    const allowed = leavePrompts.current.request({
+      sources: ["answer"],
+      destructive: true,
+      message: "当前作答尚未保存，继续会丢弃这份输入。是否继续？",
+      confirm: (message: string) => window.confirm(message),
+    });
+    if (!allowed)
+      setNotice("已保留当前作答。请先保存，或修改内容后再决定是否切换。");
+    return allowed;
+  };
   useEffect(() => {
     // A fresh scope for each effect setup also supports React StrictMode's
     // setup/cleanup/setup cycle; every old callback retains its aborted signal.
@@ -109,7 +138,11 @@ function BoundPrivateLearningPanel({
     const value = await scope.client.history();
     if (!scope.controller.signal.aborted) setHistory(value);
   };
-  const showSession = async (value: LearningSession, scope: LearningScope) => {
+  const showSession = async (
+    value: LearningSession,
+    scope: LearningScope,
+    preserveDraft = false,
+  ) => {
     if (scope.controller.signal.aborted) return;
     setSession(value);
     setQuestionId((previous) =>
@@ -117,7 +150,7 @@ function BoundPrivateLearningPanel({
         ? previous
         : (value.source.questions[0]?.questionId ?? ""),
     );
-    setAnswer("");
+    if (!preserveDraft) setAnswer("");
     setMastery([]);
     try {
       const items = await scope.client.mastery(value.source.selection);
@@ -132,8 +165,14 @@ function BoundPrivateLearningPanel({
     input?: LearningMutationInput,
   ) => {
     const scope = scopeRef.current;
-    if (!scope || busy) return;
+    if (!scope || inProgress.current) return;
+    if ((route === "open" || route === "archive") && !allowReplacement())
+      return;
+    if (route)
+      preserveOperationDraft.current = route === "grade" || route === "cancel";
+    inProgress.current = true;
     setBusy(true);
+    setWriting(true);
     setError("");
     setNotice("");
     try {
@@ -143,7 +182,7 @@ function BoundPrivateLearningPanel({
           : await scope.queue.retry();
       if (scope.controller.signal.aborted) return;
       setPending(false);
-      await showSession(result.session, scope);
+      await showSession(result.session, scope, preserveOperationDraft.current);
       if (scope.controller.signal.aborted) return;
       setNotice("本人的练习记录已保存并核对。");
       await refreshHistory();
@@ -157,12 +196,17 @@ function BoundPrivateLearningPanel({
         );
       }
     } finally {
-      if (!scope.controller.signal.aborted) setBusy(false);
+      inProgress.current = false;
+      if (!scope.controller.signal.aborted) {
+        setBusy(false);
+        setWriting(false);
+      }
     }
   };
   const restoreHistory = async (sessionId: string) => {
     const scope = scopeRef.current;
-    if (!scope || busy || pending) return;
+    if (!scope || inProgress.current || pending || !allowReplacement()) return;
+    inProgress.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -170,12 +214,29 @@ function BoundPrivateLearningPanel({
       await showSession(await scope.client.session(sessionId), scope);
     } catch {
       if (!scope.controller.signal.aborted) {
-        setSession(null);
-        setMastery([]);
-        setAnswer("");
+        // A failed read did not replace the draft. The next retry needs fresh
+        // consent rather than remaining blocked by the failed attempt.
+        leavePrompts.current.shown.clear();
         setError("此练习记录尚不能读取，请核对课件资格后重试。");
       }
     } finally {
+      inProgress.current = false;
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const reloadHistory = async () => {
+    const scope = scopeRef.current;
+    if (!scope || inProgress.current || pending) return;
+    inProgress.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await refreshHistory();
+    } catch {
+      if (!scope.controller.signal.aborted)
+        setError("练习记录读取未完成，请重试。");
+    } finally {
+      inProgress.current = false;
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
@@ -270,15 +331,7 @@ function BoundPrivateLearningPanel({
         <button
           type="button"
           disabled={locked}
-          onClick={() =>
-            void refreshHistory().catch(() => {
-              if (
-                scopeRef.current &&
-                !scopeRef.current.controller.signal.aborted
-              )
-                setError("练习记录读取未完成，请重试。");
-            })
-          }
+          onClick={() => void reloadHistory()}
         >
           刷新练习列表
         </button>
@@ -315,6 +368,8 @@ function BoundPrivateLearningPanel({
               value={questionId}
               disabled={locked}
               onChange={(event) => {
+                if (event.target.value === questionId || !allowReplacement())
+                  return;
                 setQuestionId(event.target.value);
                 setAnswer("");
                 setNotice("");
@@ -369,7 +424,7 @@ function BoundPrivateLearningPanel({
               onChange={(event) => setAnswer(event.target.value)}
             />
           </label>
-          <div>
+          <div className="private-learning-actions">
             <button
               type="button"
               disabled={

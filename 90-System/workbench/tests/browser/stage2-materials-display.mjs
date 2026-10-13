@@ -67,16 +67,23 @@ const root = createRoot(document.getElementById("root"));
 const nativeFetch = window.fetch.bind(window);
 window.__fetchCalls = [];
 window.__received = {};
+window.__aborted = {};
 window.fetch = async (input, options = {}) => {
   const pathname = new URL(String(input), location.href).pathname;
   window.__fetchCalls.push({
     pathname, cache: options.cache, credentials: options.credentials,
     method: options.method ?? "GET"
   });
-  const response = await nativeFetch(input, options);
-  await response.clone().json();
-  window.__received[pathname] = (window.__received[pathname] ?? 0) + 1;
-  return response;
+  try {
+    const response = await nativeFetch(input, options);
+    await response.clone().json();
+    window.__received[pathname] = (window.__received[pathname] ?? 0) + 1;
+    return response;
+  } catch (error) {
+    if (options.signal?.aborted)
+      window.__aborted[pathname] = (window.__aborted[pathname] ?? 0) + 1;
+    throw error;
+  }
 };
 window.__render = (patch) => {
   window.__fixture = { ...window.__fixture, ...patch };
@@ -134,6 +141,11 @@ const server = http.createServer(async (request, response) => {
       request.method === "POST" &&
       url.pathname === eligibilityPath
     ) {
+      if (fixture.eligibilityFailures > 0) {
+        fixture.eligibilityFailures--;
+        sendJson(response, { error: "SYNTHETIC_UNAVAILABLE" }, 503);
+        return;
+      }
       sendJson(response, fixture.access);
       return;
     }
@@ -195,9 +207,10 @@ async function open(name, options = {}) {
     },
     access: options.access ?? access(),
     questions: options.questions ?? questionSet(),
+    eligibilityFailures: options.eligibilityFailures ?? 0,
   };
   scenarios.set(name, fixture);
-  const context = await browser.newContext();
+  const context = await browser.newContext({ viewport: options.viewport });
   const external = [];
   const errors = [];
   await context.route("**/*", (route) => {
@@ -275,6 +288,134 @@ const originalLink = (page) =>
 const cleanLinks = (page) => page.getByRole("link", { name: /^净副本/ });
 const initialButton = (page) =>
   page.getByRole("button", { name: "查看可靠初始题", exact: true });
+
+async function saveUsabilityEvidence(view, name) {
+  const directory = process.env.MATERIAL_PREVIEW_EVIDENCE_DIR;
+  if (!directory) return;
+  fs.mkdirSync(directory, { recursive: true });
+  const state = await view.page.evaluate(() => ({
+    text: document.body.innerText,
+    requests: window.__fetchCalls,
+    received: window.__received,
+    aborted: window.__aborted,
+    buttons: [...document.querySelectorAll("button")].map((button) => ({
+      text: button.textContent,
+      disabled: button.disabled,
+    })),
+  }));
+  fs.writeFileSync(
+    path.join(directory, name + ".json"),
+    JSON.stringify(state, null, 2) + "\n",
+  );
+  await view.page.screenshot({
+    path: path.join(directory, name + ".png"),
+    fullPage: true,
+  });
+}
+
+test(
+  "usability: a temporary eligibility failure can be retried with the keyboard without reloading",
+  { timeout: 15000 },
+  async () => {
+    const view = await open("usability-eligibility-retry", {
+      eligibilityFailures: 1,
+      props: { personalOriginal },
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      await view.page.getByRole("alert").waitFor();
+      await saveUsabilityEvidence(view, "eligibility-error");
+      const retry = view.page.getByRole("button", {
+        name: "重新读取课件资格",
+        exact: true,
+      });
+      assert.equal(await retry.count(), 1);
+      assert.equal(await originalLink(view.page).count(), 0);
+      await retry.focus();
+      await view.page.keyboard.press("Enter");
+      await settle(view.page, eligibilityPath, 2);
+      assert.equal(await view.page.getByRole("alert").count(), 0);
+      assert.equal(await originalLink(view.page).count(), 1);
+      assert.equal(await initialButton(view.page).isEnabled(), true);
+      await saveUsabilityEvidence(view, "eligibility-recovered");
+      await assertIsolation(view, 2, 0);
+    } finally {
+      await view.context.close();
+    }
+  },
+);
+
+test(
+  "usability: repeated initial question clicks share one request and a pending read is cancelled when the preview changes",
+  { timeout: 15000 },
+  async () => {
+    const view = await open("usability-question-pending", {
+      props: { personalOriginal },
+      viewport: { width: 390, height: 844 },
+    });
+    let release;
+    view.fixture.questionGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise((resolve) => {
+      view.fixture.questionStarted = resolve;
+    });
+    try {
+      await initialButton(view.page).evaluate((button) => {
+        button.click();
+        button.click();
+      });
+      await started;
+      await view.page.waitForFunction(
+        (endpoint) =>
+          window.__fetchCalls.filter((call) => call.pathname === endpoint)
+            .length > 0,
+        questionPath,
+      );
+      await saveUsabilityEvidence(view, "questions-pending");
+      assert.equal(
+        await view.page.evaluate(
+          (endpoint) =>
+            window.__fetchCalls.filter((call) => call.pathname === endpoint)
+              .length,
+          questionPath,
+        ),
+        1,
+      );
+      assert.equal(await initialButton(view.page).isDisabled(), true);
+      await view.page.evaluate(() =>
+        window.__render({ personalOriginal: null }),
+      );
+      await settle(view.page, eligibilityPath, 2);
+      await view.page.waitForFunction(
+        (endpoint) => window.__aborted[endpoint] === 1,
+        questionPath,
+      );
+      release();
+      assert.equal(await view.page.locator(".material-preview ol").count(), 0);
+      assert.equal(await initialButton(view.page).isEnabled(), true);
+      await saveUsabilityEvidence(view, "questions-cancelled");
+      view.fixture.questions = questionSet("SYNTHETIC_VERIFIED_RETRY_QUESTION");
+      await initialButton(view.page).focus();
+      await view.page.keyboard.press("Enter");
+      await view.page
+        .getByText("SYNTHETIC_VERIFIED_RETRY_QUESTION", { exact: true })
+        .waitFor();
+      assert.equal(await initialButton(view.page).isEnabled(), true);
+      assert.equal(
+        await view.page
+          .getByText("SYNTHETIC_VERIFIED_QUESTION", { exact: true })
+          .count(),
+        0,
+      );
+      await saveUsabilityEvidence(view, "questions-recovered");
+      await assertIsolation(view, 2, 2);
+    } finally {
+      release();
+      await view.context.close();
+    }
+  },
+);
 
 test(
   "the owner's noted original stays preferred before and after verified clean pages",
@@ -616,7 +757,10 @@ test(
         );
         await settle(view.page, eligibilityPath, 2);
         release();
-        await settle(view.page, questionPath);
+        await view.page.waitForFunction(
+          (endpoint) => window.__aborted[endpoint] === 1,
+          questionPath,
+        );
         assert.equal(
           (await view.page.locator("body").textContent()).includes(stale),
           false,

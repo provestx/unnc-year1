@@ -1,0 +1,66 @@
+FRONTEND_LEARNING_PROVENANCE {"label":"before","sha":"6b55bfe7ed7a3a352ebebf31a478291d53f6da45","status":"M 90-System/workbench/tests/browser/stage2-materials-display.mjs\n?? 90-System/workbench/docs/evidence/frontend-usability/\n?? 90-System/workbench/tests/browser/frontend-learning-usability.mjs","node":"v24.19.0","browser":"151.0.7922.173","viewport":{"width":390,"height":844},"sources":{"app/learning/PrivateLearningPanel.tsx":"c778ff00394bea0606e733276a1a5473ad29d045f0a0e2e0411e67fd9f3bb366","app/stage2-workspace.tsx":"a936ad15ac604a115328b1b737cb54312e2a3f4c2be9d651a62250ab5688b033","app/stage2-workspace.css":"b18181b6fbd21fb0ccea5c857b9a7d38e1b1924383cff6e2c5291018a9f96226","lib/learning/client.ts":"1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03","tests/browser/frontend-learning-usability.mjs":"5b877b9227efcc9f854dfed1c26ee8893bfc388a8bc04bf91ecd4be844dd5357","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+HISTORY_REPLACEMENT {"dialogs":0,"reads":1,"answer":"SYNTHETIC_UNSAVED_KEEP_ME"}
+✖ private learning: cancelling a history replacement preserves unsaved text and sends no read (10607.108832ms)
+FRONTEND_LEARNING_PROVENANCE {"label":"before","sha":"6b55bfe7ed7a3a352ebebf31a478291d53f6da45","status":"M 90-System/workbench/tests/browser/stage2-materials-display.mjs\n?? 90-System/workbench/docs/evidence/frontend-usability/\n?? 90-System/workbench/tests/browser/frontend-learning-usability.mjs","node":"v24.19.0","browser":"151.0.7922.173","viewport":{"width":390,"height":844},"sources":{"app/learning/PrivateLearningPanel.tsx":"c778ff00394bea0606e733276a1a5473ad29d045f0a0e2e0411e67fd9f3bb366","app/stage2-workspace.tsx":"a936ad15ac604a115328b1b737cb54312e2a3f4c2be9d651a62250ab5688b033","app/stage2-workspace.css":"b18181b6fbd21fb0ccea5c857b9a7d38e1b1924383cff6e2c5291018a9f96226","lib/learning/client.ts":"1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03","tests/browser/frontend-learning-usability.mjs":"5b877b9227efcc9f854dfed1c26ee8893bfc388a8bc04bf91ecd4be844dd5357","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+GRADE_DRAFT {"answer":"","overflow":{"width":390,"scrollWidth":5009,"panelWidth":358}}
+✖ private learning: grading saved text preserves a new draft and mobile content stays inside viewport (14879.146021ms)
+FRONTEND_LEARNING_PROVENANCE {"label":"before","sha":"6b55bfe7ed7a3a352ebebf31a478291d53f6da45","status":"M 90-System/workbench/tests/browser/stage2-materials-display.mjs\n?? 90-System/workbench/docs/evidence/frontend-usability/\n?? 90-System/workbench/tests/browser/frontend-learning-usability.mjs","node":"v24.19.0","browser":"151.0.7922.173","viewport":{"width":390,"height":844},"sources":{"app/learning/PrivateLearningPanel.tsx":"c778ff00394bea0606e733276a1a5473ad29d045f0a0e2e0411e67fd9f3bb366","app/stage2-workspace.tsx":"a936ad15ac604a115328b1b737cb54312e2a3f4c2be9d651a62250ab5688b033","app/stage2-workspace.css":"b18181b6fbd21fb0ccea5c857b9a7d38e1b1924383cff6e2c5291018a9f96226","lib/learning/client.ts":"1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03","tests/browser/frontend-learning-usability.mjs":"5b877b9227efcc9f854dfed1c26ee8893bfc388a8bc04bf91ecd4be844dd5357","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+✖ private learning: same-turn clicks send one operation and failed history refresh has a working retry (19419.941247ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 0
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 46103.760368
+
+✖ failing tests:
+
+test at tests/browser/frontend-learning-usability.mjs:72:1
+✖ private learning: cancelling a history replacement preserves unsaved text and sends no read (10607.108832ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-frontend/90-System/workbench/tests/browser/frontend-learning-usability.mjs:83:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/browser/frontend-learning-usability.mjs:94:1
+✖ private learning: grading saved text preserves a new draft and mobile content stays inside viewport (14879.146021ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + ''
+  - 'SYNTHETIC_NEW_DRAFT_AFTER_SAVE'
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-frontend/90-System/workbench/tests/browser/frontend-learning-usability.mjs:106:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: 'SYNTHETIC_NEW_DRAFT_AFTER_SAVE',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/browser/frontend-learning-usability.mjs:116:1
+✖ private learning: same-turn clicks send one operation and failed history refresh has a working retry (19419.941247ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+  [2m  - waiting for getByRole('region', { name: '我的私人练习', exact: true }).getByRole('alert') to be hidden[22m
+  [2m    24 × locator resolved to visible <p role="alert">练习记录读取未完成，请重试。</p>[22m
+  
+      at TestContext.<anonymous> (/workspace/unnc-frontend/90-System/workbench/tests/browser/frontend-learning-usability.mjs:132:34) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('region', { name: '我的私人练习', exact: true }).getByRole('alert') to be hidden", '    24 × locator resolved to visible <p role="alert">练习记录读取未完成，请重试。</p>' ]
+  }

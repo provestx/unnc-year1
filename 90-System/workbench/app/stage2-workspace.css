@@ -1,5 +1,7 @@
 .stage2-workspace {
   margin: 0 0 28px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .stage2-preview-notice {
   border-left: 3px solid #b48a31;
@@ -35,4 +37,42 @@
   flex-wrap: wrap;
   gap: 10px;
   margin: 12px 0;
+}
+.private-learning-panel fieldset {
+  min-width: 0;
+}
+.private-learning-panel button,
+.private-learning-panel select,
+.material-preview button {
+  font: inherit;
+  min-height: 40px;
+}
+.private-learning-panel button,
+.material-preview button {
+  padding: 8px 10px;
+}
+.material-preview-toolbar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  max-width: 100%;
+}
+.private-learning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.private-learning-panel textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8rem;
+  font: inherit;
+}
+.private-learning-panel button,
+.stage2-workspace > section button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
