@@ -1,0 +1,44 @@
+{
+  "name": "type",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/typescript/bin/tsc",
+    "--noEmit",
+    "--incremental",
+    "false"
+  ],
+  "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+  "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+  "startedAtUtc": "2026-10-13T16:35:15.796Z",
+  "finishedAtUtc": "2026-10-13T16:35:37.995Z",
+  "elapsedSeconds": 22.750877138,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage9-projection-initial-type.log",
+    "realPath": "/tmp/stage9-projection-initial-type.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "before": {
+    "path": "/tmp/stage9-projection-initial-type-before.json",
+    "realPath": "/tmp/stage9-projection-initial-type-before.json",
+    "bytes": 14413,
+    "sha256": "9e2fb56745f0c5bc8f79e20ec70afaf53bdca68e139f47d98f1c20c8e42ebd04"
+  },
+  "after": {
+    "path": "/tmp/stage9-projection-initial-type-after.json",
+    "realPath": "/tmp/stage9-projection-initial-type-after.json",
+    "bytes": 14413,
+    "sha256": "7f5afc8e3699ce1c845969c0c8551d747a29069b00fe4e0372d5571f513571ae"
+  }
+}

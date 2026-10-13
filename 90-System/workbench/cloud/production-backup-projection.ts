@@ -1417,7 +1417,7 @@ export function createApplicationBackupProjection(
       const normalized = (
         entries: readonly { key: string; sha256: string; bytes: number }[],
       ) => canonical([...entries].sort((a, b) => a.key.localeCompare(b.key)));
-      for (const port of [assets.source, assets.target]) {
+      const verifyList = async (port: LegacyAssetBytesPort) => {
         const listed = await checked(() => port.list());
         const prefix =
           port === assets.target ? (port.identity.namespace?.prefix ?? "") : "";
@@ -1431,6 +1431,11 @@ export function createApplicationBackupProjection(
           normalized(listed) !== normalized(expectedEntries)
         )
           fail();
+      };
+      for (const port of [assets.source, assets.target]) {
+        await verifyList(port);
+        const prefix =
+          port === assets.target ? (port.identity.namespace?.prefix ?? "") : "";
         for (const entry of manifest.entries) {
           const stored = restored.get(entry.key);
           if (
@@ -1466,6 +1471,10 @@ export function createApplicationBackupProjection(
       )
         fail();
       match(again.metadata, metadata);
+      // A version label is not necessarily a bucket generation. Recheck the
+      // complete physical inventories after all byte/artifact readbacks.
+      await verifyList(assets.source);
+      await verifyList(assets.target);
       match(await checked(() => assets.source.version()), sourceVersion);
       match(await checked(() => assets.target.version()), targetVersion);
       const manifestSha256 = await digest(bytes(manifest));

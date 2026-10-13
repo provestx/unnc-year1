@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: real frozen SQLite schema is inspectable but absent ASSETS cannot authorize the reference projector
+ok 1 - real frozen SQLite schema is inspectable but absent ASSETS cannot authorize the reference projector
+  ---
+  duration_ms: 400.896513
+  type: 'test'
+  ...
+# Subtest: original and verified clean references are exact and source-row hashes bind the complete durable intake row
+ok 2 - original and verified clean references are exact and source-row hashes bind the complete durable intake row
+  ---
+  duration_ms: 569.555978
+  type: 'test'
+  ...
+# Subtest: unknown object reference shapes fail closed instead of dropping a nested private object
+ok 3 - unknown object reference shapes fail closed instead of dropping a nested private object
+  ---
+  duration_ms: 189.088474
+  type: 'test'
+  ...
+# Subtest: unknown application schema and changed trigger string literals are not treated as equivalent coverage
+ok 4 - unknown application schema and changed trigger string literals are not treated as equivalent coverage
+  ---
+  duration_ms: 227.865818
+  type: 'test'
+  ...
+# Subtest: operation identity includes its route while unknown states, billing and incomplete execution receipts reject
+ok 5 - operation identity includes its route while unknown states, billing and incomplete execution receipts reject
+  ---
+  duration_ms: 423.923239
+  type: 'test'
+  ...
+# Subtest: complete material calls with flat unknown billing and real v1 private work remain in-flight
+ok 6 - complete material calls with flat unknown billing and real v1 private work remain in-flight
+  ---
+  duration_ms: 57.748841
+  type: 'test'
+  ...
+# Subtest: budget reservations and account or legacy execution snapshots preserve uncertain work without resending
+ok 7 - budget reservations and account or legacy execution snapshots preserve uncertain work without resending
+  ---
+  duration_ms: 108.416515
+  type: 'test'
+  ...
+# Subtest: pending original artifacts require a captured-object hash resolver bound to the complete source row
+ok 8 - pending original artifacts require a captured-object hash resolver bound to the complete source row
+  ---
+  duration_ms: 122.143506
+  type: 'test'
+  ...
+# Subtest: ASSETS coverage includes unreferenced deployed bytes and only opaque independent readback completes coverage
+ok 9 - ASSETS coverage includes unreferenced deployed bytes and only opaque independent readback completes coverage
+  ---
+  duration_ms: 162.117625
+  type: 'test'
+  ...
+# Subtest: omitted file or preview asset URLs and remote URLs cannot be hidden by a manifest proof
+ok 10 - omitted file or preview asset URLs and remote URLs cannot be hidden by a manifest proof
+  ---
+  duration_ms: 63.537826
+  type: 'test'
+  ...
+# Subtest: manifest, ciphertext, protected scope and actual target changes fail ASSETS coverage and cloned proofs reject
+ok 11 - manifest, ciphertext, protected scope and actual target changes fail ASSETS coverage and cloned proofs reject
+  ---
+  duration_ms: 464.327195
+  type: 'test'
+  ...
+# Subtest: aggregate row, byte, traversal, job and deployed-asset limits reject oversized coverage
+ok 12 - aggregate row, byte, traversal, job and deployed-asset limits reject oversized coverage
+  ---
+  duration_ms: 134.842611
+  type: 'test'
+  ...
+# Subtest: explicit pre-migration legacy profile captures real old jobs and assets while stage 8 rejects that schema
+ok 13 - explicit pre-migration legacy profile captures real old jobs and assets while stage 8 rejects that schema
+  ---
+  duration_ms: 104.031093
+  type: 'test'
+  ...
+# Subtest: actual source R2 and a single independent target bucket restore the frozen SQLite graph through a protected artifact
+ok 14 - actual source R2 and a single independent target bucket restore the frozen SQLite graph through a protected artifact
+  ---
+  duration_ms: 7092.026023
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 13170.142162

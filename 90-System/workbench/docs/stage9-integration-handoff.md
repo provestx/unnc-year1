@@ -23,7 +23,7 @@ Stage 8 的完整 CI 证据继续只属于 `6264621e1251afbd532e2ec3f25b58fb18b9
 
 ## 独立实现者与集成边界
 
-主对话独占上述 named bindings、旧学习账本接缝、共享 Worker 入口、任何 migration proposal 和最终证据/发布包。备份实现者仅拥有新增 `cloud/production-backup-projection.ts`、`tests/stage9-production-backup-projection.mjs` 及其说明，不改旧权限、迁移或入口；其提交与局部证据待集成后补充。
+主对话独占上述 named bindings、旧学习账本接缝、共享 Worker 入口、任何 migration proposal 和最终证据/发布包。备份实现者仅拥有新增 `cloud/production-backup-projection.ts`、`tests/stage9-production-backup-projection.mjs` 及其说明，不改旧权限、迁移或入口；其冻结交付为 67fc44cac1dbf52fff2a86002a062d3aba604419 → 9b1f3667685f8653420d00dfc4cd5562780251ea，已按顺序 cherry-pick；后续由 root 修正最终列表缺口并补实际账本写入的交叉验证。
 
 投影必须根据明确 legacy-0005 或完整 Stage 8 profile 识别真实表/列，保留原始行和 canonical SHA。原件/净副本 refs、暂存对象缺 payload hash、未完成的旧任务/批改/同步与两个模型 JSON 账本均要覆盖；captured/unknown 不擅自认定完成。缺独立 ASSETS 版本/字节 manifest 与恢复证明只能诊断 incomplete，不能接入 coordinator 签 complete backup。未知表/状态、混合部分迁移、缺匹配 tombstone 的历史对象引用均拒绝，不省略数据。
 
@@ -31,6 +31,6 @@ Stage 8 的完整 CI 证据继续只属于 `6264621e1251afbd532e2ec3f25b58fb18b9
 
 ## 下一步顺序与仍缺的证据
 
-父对话可立即转发 A 包的具体空资源批准项。随后在授权动作时确认具体最小权限；创建后记录实际 UUID、私有状态及费用观察，再形成确切绑定候选，不预先配置凭据。
+A 包已批准，用户把操作上限改为 US$3，实际创建交给既有 Mac Safari 任务；本 root 不重复创建。必须先按最新操作清单核实免费额度及认证范围。随后在授权动作时确认具体最小权限；创建后记录实际 UUID、私有状态及费用观察，再形成确切绑定候选，不预先配置凭据。
 
 真实完整备份/独立恢复还需旧 ASSETS 原始字节与版本、真实数据库 catalog/大小、对象清单及安全加密 key 供给；真实装配需独立 production/admission/model 审查根及原生身份/权限证据；受保护上传发布需实际版本字节读回。当前发布命令仍关闭，不存在可由名字或环境开关自启的生产路径。平台已经阻止的独立权限任务不得另开任务、换环境或换名称复做。外部阻塞解除后才按具体范围编排真实操作，不将本轮合成结果替代它们。

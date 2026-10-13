@@ -25,6 +25,7 @@ await build({
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-backup-projection.ts";',
+      'export * from "./cloud/learning/model-ledger.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -910,6 +911,55 @@ test("complete material calls with flat unknown billing and real v1 private work
   assert.equal(JSON.parse(materialRow.payload).billing, "unknown");
 });
 
+test("actual reviewed learning ledger v1 writes project to exact pending and uncertain durable rows", async (t) => {
+  const f = fixture(t, { work: true });
+  const original = f.sql
+    .prepare("SELECT * FROM private_learning_model_calls")
+    .get();
+  const { start, result } = JSON.parse(original.payload);
+  f.sql
+    .prepare("DELETE FROM private_learning_model_calls WHERE attempt_id=?")
+    .run(start.attemptId);
+  f.sql
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=json_set(payload,'$.job.state','running') WHERE session_id=?",
+    )
+    .run(start.resource.id);
+  const ledger = api.createReviewedLearningModelLedger({
+    database: f.db,
+    transactionChecks: async () => [
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users WHERE id=? AND role='user') THEN 1 ELSE 0 END",
+        bindings: [start.ownerId],
+      },
+    ],
+  });
+  const p = projection();
+  const check = async (state) => {
+    const image = f.snapshot();
+    const row = table(image, "private_learning_model_calls").rows[0];
+    assert.equal(row.state, state);
+    assert.equal(JSON.parse(row.payload).version, 1);
+    const jobs = await projectTable(p, image, "private_learning_model_calls");
+    assert.equal(jobs.length, 1);
+    assert.equal(jobs[0].state, "in-flight");
+    assert.deepEqual(jobs[0].rowReferences, [
+      { table: "private_learning_model_calls", sha256: hash(bytes(row)) },
+    ]);
+    assert.deepEqual(decode(jobs[0].payloadBytes).row, row);
+    return row.payload;
+  };
+  await ledger.begin(start);
+  const pending = await check("pending");
+  await ledger.begin(start);
+  await ledger.beforeSend(start);
+  assert.equal(await check("pending"), pending);
+  await ledger.finish(result);
+  const uncertain = await check("unknown");
+  await ledger.finish(result);
+  assert.equal(await check("unknown"), uncertain);
+});
+
 test("budget reservations and account or legacy execution snapshots preserve uncertain work without resending", async (t) => {
   const f = fixture(t, { work: true }),
     image = f.snapshot(),
@@ -989,7 +1039,7 @@ test("ASSETS coverage includes unreferenced deployed bytes and only opaque indep
     hash(assetSource.get(spareAssetKey)),
   );
   assert.equal(assets.calls.capture, 1);
-  assert.equal(assets.calls.verify, 1);
+  assert.equal(assets.calls.verify, 2);
   assert.equal(coverage.grantsProductionAdmission, false);
   assert.deepEqual(await p.referenceProjector(f.snapshot()), {
     objectReferences: [],
@@ -1081,6 +1131,36 @@ test("manifest, ciphertext, protected scope and actual target changes fail ASSET
   );
   assets.target.set(assetKey, new Uint8Array([7, 7, 7]));
   await reject(p.verifyCoverageProof(proof, image));
+});
+
+test("final ASSETS inventories reject late additions and deletions with unchanged version labels", async (t) => {
+  const f = fixture(t, { assets: true });
+  for (const side of ["source", "target"])
+    for (const mutation of ["add", "delete"]) {
+      const assets = assetCoverage();
+      const read = assets.port[side].read.bind(assets.port[side]);
+      let changed = false;
+      assets.port[side].read = async (key) => {
+        const value = await read(key);
+        if (!changed) {
+          changed = true;
+          if (mutation === "add")
+            assets[side].set("late.bin", new Uint8Array([9]));
+          else assets[side].delete(key);
+        }
+        return value;
+      };
+      const beforeVersion = await assets.port[side].version();
+      const beforeEpoch = await assets.port.epoch();
+      await reject(
+        projection({ legacyAssets: assets.port }).captureCoverageProof(
+          f.snapshot(),
+        ),
+      );
+      assert.equal(changed, true);
+      assert.equal(await assets.port[side].version(), beforeVersion);
+      assert.deepEqual(await assets.port.epoch(), beforeEpoch);
+    }
 });
 
 test("aggregate row, byte, traversal, job and deployed-asset limits reject oversized coverage", async (t) => {
