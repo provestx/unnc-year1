@@ -1210,13 +1210,9 @@ export async function createReleaseBackupPreflight(
     if (!parsed.success)
       throw new ReleaseMaintenanceError("INVALID_INPUT", 403);
     const required = Object.freeze(parsed.data),
-      provider = await validateProvider(db, authority, token, true),
-      summary = provider.summary;
-    if (
-      summary.backupDigest !== required.backupDigest ||
-      summary.schemaHash !== required.schemaHash
-    )
-      throw new ReleaseMaintenanceError("BACKUP_INCOMPLETE");
+      provider = providerFor(db, authority, token);
+    // Freeze the closed revision before source freshness reads. A close after
+    // those reads, or close/open/close while they run, cannot certify old bytes.
     const snapshot = await currentSnapshot(db);
     if (
       snapshot.state !== "closed" ||
@@ -1224,6 +1220,13 @@ export async function createReleaseBackupPreflight(
       snapshot.deploymentRevision !== provider.bound.config.deploymentRevision
     )
       throw closed();
+    await validateProvider(db, authority, token, true);
+    const summary = provider.summary;
+    if (
+      summary.backupDigest !== required.backupDigest ||
+      summary.schemaHash !== required.schemaHash
+    )
+      throw new ReleaseMaintenanceError("BACKUP_INCOMPLETE");
     const closedChecks = await maintenanceClosedChecks(db, {
       revision: snapshot.revision,
       manifestHash: required.manifestHash,

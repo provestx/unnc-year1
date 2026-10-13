@@ -132,7 +132,12 @@ async function fixture(t, runtime = "SQLite", options = {}) {
     )
     .bind(F, D)
     .run();
-  const hooks = { before: null, loseResponse: false, batchCalls: 0 };
+  const hooks = {
+    before: null,
+    after: null,
+    loseResponse: false,
+    batchCalls: 0,
+  };
   const db = {
     prepare: base.prepare.bind(base),
     async batch(statements) {
@@ -141,6 +146,9 @@ async function fixture(t, runtime = "SQLite", options = {}) {
       hooks.before = null;
       if (before) await before();
       const result = await base.batch(statements);
+      const after = hooks.after;
+      hooks.after = null;
+      if (after) await after();
       if (hooks.loseResponse) {
         hooks.loseResponse = false;
         throw Error("synthetic response lost");
@@ -267,6 +275,86 @@ async function provider(t, f, runtime = "SQLite", options = {}) {
   });
   return { proof, holder, summary: a.releaseBackupProviderSummary(proof) };
 }
+
+test("SQLite: backup registration requires a closed epoch before reading source freshness", async (t) => {
+  const f = await fixture(t, "SQLite");
+  const p = await provider(t, f);
+  f.hooks.after = async () => {
+    await insert(f, "synthetic-after-backup-read");
+    await close(f);
+  };
+  await assert.rejects(
+    a.createReleaseBackupPreflight(f.db, f.authority, p.proof, {
+      manifestHash,
+      schemaHash: p.summary.schemaHash,
+      backupDigest: p.summary.backupDigest,
+    }),
+    safeCode("MAINTENANCE_CLOSED"),
+  );
+  assert.equal(await count(f.db, "release_backup_evidence"), 0);
+  assert.equal(await count(f.db), 0);
+  assert.equal((await a.maintenanceSnapshot(f.db)).state, "open");
+});
+
+test("SQLite: backup registration rejects close/open/close during source freshness validation", async (t) => {
+  const f = await fixture(t, "SQLite");
+  const p = await provider(t, f);
+  await close(f);
+  const original = await a.maintenanceSnapshot(f.db);
+  f.hooks.after = async () => {
+    await open(f);
+    await insert(f, "synthetic-after-backup-read");
+    await close(f);
+  };
+  await assert.rejects(
+    a.createReleaseBackupPreflight(f.db, f.authority, p.proof, {
+      manifestHash,
+      schemaHash: p.summary.schemaHash,
+      backupDigest: p.summary.backupDigest,
+    }),
+    safeCode("MAINTENANCE_CLOSED"),
+  );
+  assert.equal(await count(f.db, "release_backup_evidence"), 0);
+  assert.equal(await count(f.db), 1);
+  const current = await a.maintenanceSnapshot(f.db);
+  assert.equal(current.state, "closed");
+  assert.equal(current.manifestHash, original.manifestHash);
+  assert.notEqual(current.revision, original.revision);
+  const artifact = JSON.parse(new TextDecoder().decode(p.holder.bytes));
+  assert.equal(
+    artifact.tables.find((table) => table.name === "auth_rate_limits").rows
+      .length,
+    0,
+  );
+});
+
+test("SQLite: backup registration keeps the original closed revision at the final SQL batch", async (t) => {
+  const f = await fixture(t, "SQLite");
+  const p = await provider(t, f);
+  await close(f);
+  const original = await a.maintenanceSnapshot(f.db);
+  f.hooks.after = async () => {
+    f.hooks.before = async () => {
+      await open(f);
+      await insert(f, "synthetic-before-registration-batch");
+      await close(f);
+    };
+  };
+  await assert.rejects(
+    a.createReleaseBackupPreflight(f.db, f.authority, p.proof, {
+      manifestHash,
+      schemaHash: p.summary.schemaHash,
+      backupDigest: p.summary.backupDigest,
+    }),
+    safeCode("UNAVAILABLE"),
+  );
+  assert.equal(await count(f.db, "release_backup_evidence"), 0);
+  assert.equal(await count(f.db), 1);
+  const current = await a.maintenanceSnapshot(f.db);
+  assert.equal(current.state, "closed");
+  assert.equal(current.manifestHash, original.manifestHash);
+  assert.notEqual(current.revision, original.revision);
+});
 
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: persisted close/open CAS, immutable receipts and opaque exact-DB authority`, async (t) => {
