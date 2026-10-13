@@ -1,0 +1,273 @@
+{
+  "checkpoint": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+  "preparedBuildSource": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+  "preparedBuildFiles": 85,
+  "preparedBuildHash": "f22a6047c625d25a6d507ed5e4e448e003b1465d2dfa882b83f7c1a5f22e35ea",
+  "helper": {
+    "path": "/tmp/stage7-ci-preview-final-proof-runner.mjs",
+    "sha256": "473365b42e714d2fbb360af85c2707ab6fd179fe172d88524c864c734ffa57bb"
+  },
+  "lanes": [
+    {
+      "lane": "details",
+      "checkpoint": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "tests/browser/task-details.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 104294,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "pass": 15,
+      "total": 15,
+      "filePassed": true,
+      "startedAt": "2026-10-13T09:25:19.678Z",
+      "finishedAt": "2026-10-13T09:26:16.163Z",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "f22a6047c625d25a6d507ed5e4e448e003b1465d2dfa882b83f7c1a5f22e35ea",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-preview-final-details.log",
+        "sha256": "10ab602315b900ca180ae39639b31ca85031947ccf6049029095ecf2e8d3c0df",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-preview-final-details-result.json",
+        "sha256": "7947b595f2070ee93549349aca43bb0ddc9e781be84ec980567de13cba1e63a3"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-preview-final-details-before.json",
+        "sha256": "5aad570c259ea5be8e6268b2f9cc8a7d9d6991339b929f6c24a0214cbcd50ba2"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-preview-final-details-after.json",
+        "sha256": "cab27b9a2c6ed7c5b0f9a79e02a3790efb37d47682c4c98cf6ac4ea76b6552e7"
+      },
+      "retainedLogs": []
+    },
+    {
+      "lane": "history",
+      "checkpoint": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "tests/browser/course-history.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 105840,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "pass": 14,
+      "total": 14,
+      "filePassed": true,
+      "startedAt": "2026-10-13T09:26:44.773Z",
+      "finishedAt": "2026-10-13T09:27:20.660Z",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "f22a6047c625d25a6d507ed5e4e448e003b1465d2dfa882b83f7c1a5f22e35ea",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-preview-final-history.log",
+        "sha256": "9b07e203716ae42e863688210979fa1c468e00da2a834fbbf62f3a54f3d868dd",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-preview-final-history-result.json",
+        "sha256": "94a8f9aeb9198cdd4780f5259529553978f8a994d3f024f7b1c4bd9f2232d161"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-preview-final-history-before.json",
+        "sha256": "f4d22bebbaad581d9d82a99e432de09c95a9b726d8e891e7c61dae4573a3b162"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-preview-final-history-after.json",
+        "sha256": "b1520696aa86ca0d237c3c09beb58cefaee5f0dfccb96adbd92d5a29667eb6da"
+      },
+      "retainedLogs": []
+    },
+    {
+      "lane": "session",
+      "checkpoint": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "tests/browser/session-revalidation.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 106976,
+        "status": 1,
+        "signal": null,
+        "spawnError": null
+      },
+      "pass": 5,
+      "total": 7,
+      "filePassed": false,
+      "startedAt": "2026-10-13T09:27:38.914Z",
+      "finishedAt": "2026-10-13T09:28:36.956Z",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "f22a6047c625d25a6d507ed5e4e448e003b1465d2dfa882b83f7c1a5f22e35ea",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-preview-final-session.log",
+        "sha256": "54c30013f59b5ef207eef4ec6e43eee505b476cbc122ea706b8da96937c4295c",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-preview-final-session-result.json",
+        "sha256": "2621c364e6bb083917f9ddc87b1155773689bbb0c4ee3256ec738c5d94c8c18f"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-preview-final-session-before.json",
+        "sha256": "dedb6c91c7f8b4b4da8aabb297c0f0125045cda7214ddfc875c9d65b389e132e"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-preview-final-session-after.json",
+        "sha256": "2b0bca8cfc7b7be819a8b4ad1f560f54b2ca88a712cf688ad1771a6fb9a0a6ec"
+      },
+      "retainedLogs": [
+        {
+          "path": "/tmp/stage7-ci-preview-final-session-retained-worker.log",
+          "sha256": "f732704a6f1be50ebcb2046247e1d541fc36ff17f6f1d5496d4bcc93fdcc0ef0",
+          "originalPath": "/tmp/unnc-account-preview-revalidation-ovowvx/worker.log",
+          "capture": "unmodified isolated synthetic log"
+        },
+        {
+          "path": "/tmp/stage7-ci-preview-final-session-retained-launcher.log",
+          "sha256": "58b2641b6be939006dafba53cda3983cbf5619be52ce7bc49dc3fb8cefa4333b",
+          "originalPath": "/tmp/unnc-account-preview-revalidation-ovowvx/launcher.log",
+          "capture": "unmodified isolated synthetic log"
+        },
+        {
+          "path": "/tmp/stage7-ci-preview-final-session-retained-direct-worker.log",
+          "sha256": "ddccd2113a651341acf438f8829871d2b4c61d370b0f6be1e8d53e06777bea0d",
+          "originalPath": "/tmp/unnc-browser-failures/unnc-browser-esMnK6-worker.log",
+          "capture": "unmodified isolated synthetic direct Worker log"
+        }
+      ],
+      "failure": {
+        "path": "/tmp/stage7-ci-preview-final-session-evidence/session-revalidation-failure.json",
+        "sha256": "4de23c601769bedd027efe15bd02ee5a23c424f05cf26314c39fb3a6831a236a",
+        "error": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#workbench-session-validation[role=status]').getByText('正在加载', { exact: true }) to be visible\u001b[22m\n",
+        "stack": "locator.waitFor: Timeout 20000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#workbench-session-validation[role=status]').getByText('正在加载', { exact: true }) to be visible\u001b[22m\n\n    at pending (/workspace/unnc-year1/90-System/workbench/tests/browser/session-revalidation.mjs:492:6)\n    at /workspace/unnc-year1/90-System/workbench/tests/browser/session-revalidation.mjs:1357:15\n    at async check (/workspace/unnc-year1/90-System/workbench/tests/browser/session-revalidation.mjs:400:3)\n    at async file:///workspace/unnc-year1/90-System/workbench/tests/browser/session-revalidation.mjs:1241:3",
+        "completedChecks": [
+          "375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏",
+          "BroadcastChannel unavailable: focus 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob",
+          "BroadcastChannel unavailable: visibilitychange 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob",
+          "BroadcastChannel unavailable: 网络失败遮盖私有树，同账号重试保留原 PDF 输入、canvas 与焦点",
+          "可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖"
+        ],
+        "pageErrors": []
+      }
+    },
+    {
+      "lane": "site",
+      "checkpoint": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "tests/browser/site-tasks.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 107699,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "pass": 8,
+      "total": 8,
+      "filePassed": true,
+      "startedAt": "2026-10-13T09:29:06.846Z",
+      "finishedAt": "2026-10-13T09:29:37.091Z",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "f22a6047c625d25a6d507ed5e4e448e003b1465d2dfa882b83f7c1a5f22e35ea",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-preview-final-site.log",
+        "sha256": "a51331bde26038bbefd52d3abb4f3c1b46d033c8f1b6d543a162f7afa434e247",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-preview-final-site-result.json",
+        "sha256": "cc30b3c9dc80e7398cbed729008064f98d51207e9d6f0bcf5ed97c9786f2de1a"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-preview-final-site-before.json",
+        "sha256": "f7a8a6b7ba7df75e16571b31f9cbe342c15862ea8a177d57999afeaef933c8ce"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-preview-final-site-after.json",
+        "sha256": "f9e187c760690aabd28d5c1919ecb2c1425ef6f3c91abc5969c457e119716da6"
+      },
+      "retainedLogs": []
+    }
+  ],
+  "sourceEdits": 0,
+  "rebuilds": 0,
+  "productionConnected": false,
+  "realModelCalls": 0
+}

@@ -1,0 +1,43 @@
+from pathlib import Path
+import json,hashlib,shutil,subprocess,re
+root=Path('/workspace/unnc-year1');app=root/'90-System/workbench';stage=Path('/tmp/stage7-browser-archive-pending');source='913334a939239810ce1965b25fc554fc398065d3';build='cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502'
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()==source
+assert subprocess.check_output(['git','status','--porcelain'],cwd=root,text=True).strip()==''
+rows=[];artifacts=[]
+for name,lane,file,count in [('stage7-ci-root-recovery-ready','workspace','stage6-workspace-recovery',4),('stage7-ci-root-recovery-ready','focus','stage6-focus-scope',2),('stage7-ci-recovery-ready','draft','stage7-draft-leave',3),('stage7-ci-recovery-ready','private','stage6-private-recovery',4)]:
+ prefix=name+'-'+lane;result=json.loads((Path('/tmp')/(prefix+'-result.json')).read_text());d=result
+ assert d['checkpoint']==source and d['child']['status']==0 and d['child']['signal'] is None and d['child']['spawnError'] is None
+ assert d['tests']==d['pass']==count and d['fail']==d['skipped']==d['cancelled']==0
+ assert d['buildsStable'] and d['build']['manifestSha256']==build and d['cleanBefore'] and d['cleanAfter'] and d['changedSources']==[] and d['dependenciesStable']
+ for k in ['before','after','log']:assert hashlib.sha256(Path(d[k]['path']).read_bytes()).hexdigest()==d[k]['sha256']
+ for suffix in ['.log','-before.json','-after.json','-result.json']:artifacts.append((prefix+suffix,'clean-final-root-recovery-verification'))
+ rows.append({'file':'tests/browser/'+file+'.mjs','unit':'TAP-test','pass':count,'total':count,'result':'docs/evidence/stage7-final-ci-browser-repair/'+prefix+'-result.json','source':source})
+for name in ['stage7-ci-root-recovery-ready-proof-runner.mjs','stage7-ci-recovery-ready-proof-runner.mjs','stage7-finish-browser-evidence.py']:artifacts.append((name,'clean-final-root-recovery-verification'))
+# Only our pending docs and immutable evidence return to the repository after all test children finished.
+for rel in ['docs/stage7-final-ci-browser-repair.md','docs/evidence/stage7-final-ci-browser-repair.json','docs/evidence/stage7-final-ci-browser-repair']:
+ shutil.move(stage/rel,app/rel)
+(app/'docs/ci-lessons.md').write_bytes((stage/'docs/ci-lessons.md').read_bytes())
+indexPath=app/'docs/evidence/stage7-final-ci-browser-repair.json';idx=json.loads(indexPath.read_text());destDir=app/'docs/evidence/stage7-final-ci-browser-repair'
+for name,group in artifacts:
+ p=Path('/tmp')/name;raw=p.read_bytes();dest=destDir/(name+'.txt' if name.endswith(('.mjs','.py')) else name);dest.write_bytes(raw)
+ idx['artifacts'].append({'group':group,'path':str(dest.relative_to(app)),'originalPath':str(p),'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw)})
+idx['finalLocal']['browserFiles']+=rows
+idx['finalLocal']['additionalRootRecoveryTapTests']=13
+idx['finalLocal']['allAdditionalTapTests']=19
+idx['finalLocal']['completeBrowserFileCount']=14
+idx['finalLocal']['binaryBoundary']='All lane workerd/esbuild actual binary and Chromium launcher hashes captured before/after; final draft/private lanes additionally bind actual Chromium ELF before/after. Other lane actual Chromium ELF is post-verification-only independent supplement.'
+idx['diagnosticBoundaries'].append('Four extra complete root recovery files intersect changed pending/focus behavior and passed at clean913/prepared85; this does not prove remaining15 selected browser files or fullnew CI.')
+idx['artifactCount']=len(idx['artifacts']);idx['artifactBytes']=sum(a['bytes'] for a in idx['artifacts'])
+indexPath.write_text(json.dumps(idx,ensure_ascii=False,indent=2)+'\n')
+doc=app/'docs/stage7-final-ci-browser-repair.md';s=doc.read_text()
+s=s.replace('| stage7-material-integration | 1/1 TAP，内部三个场景通过 |','| stage7-material-integration | 1/1 TAP，内部三个场景通过 |\n| stage6-workspace-recovery | 4/4 TAP |\n| stage6-focus-scope | 2/2 TAP |\n| stage7-draft-leave | 3/3 TAP |\n| stage6-private-recovery | 4/4 TAP |')
+s=s.replace('前八文件共 99/99 场景；两课件文件为 6/6 TAP，分开计数。','十四个完整文件：前八文件共 99/99 场景；六个恢复/集成文件共 19/19 TAP，分开计数。最后四个文件因本次根页面 pending/focus 行为变化而补验，覆盖工作区、焦点范围、草稿退出和私有恢复。')
+s=s.replace('各 lane 的 Chromium 快照 hash 是 `/usr/bin/chromium` 启动器，实际 ELF 另有验证后的独立补读，未声称它已逐次前后捕获。','多数 lane 的 Chromium hash 是 `/usr/bin/chromium` 启动器，实际 ELF 另有验证后的独立补读；最后 draft/private 两 lane 额外捕获 ELF 前后 hash，未声称所有 lane 已捕获 ELF 前后。')
+s=s.replace('以此次准确新构建运行十个相关完整文件','以此次准确新构建运行十四个相关完整文件')
+doc.write_text(s)
+lessons=app/'docs/ci-lessons.md';s=lessons.read_text();s=s.replace('材料恢复5/5 TAP及集成1/1 TAP（内部三场景）通过。','材料恢复5/5 TAP及集成1/1 TAP（内部三场景）通过；补验同一根页面pending/focus相交的工作区4、焦点范围2、草稿退出3、私有恢复4，共13/13 TAP，最终十四个完整文件全部终态。')
+s=s.replace('Chromium前后hash为启动器，ELF仅独立事后补读；不会虚报binary覆盖。','多数Chromium前后hash为启动器，ELF有独立事后补读；最后draft/private两lane额外捕获ELF前后hash，覆盖边界保留。')
+s=s.replace('本次十个定向文件','本次十四个定向文件');lessons.write_text(s)
+for a in idx['artifacts']:
+ b=(app/a['path']).read_bytes();assert hashlib.sha256(b).hexdigest()==a['sha256'] and len(b)==a['bytes']
+print(json.dumps({'archivedArtifacts':idx['artifactCount'],'bytes':idx['artifactBytes'],'completeBrowserFiles':14,'browserChecks':99,'additionalTapTests':19,'source':source,'indexSha256':hashlib.sha256(indexPath.read_bytes()).hexdigest()}))

@@ -1,0 +1,32 @@
+[
+  {
+    "lane": "details",
+    "sourceFile": "/workspace/unnc-year1/90-System/workbench/tests/browser/task-details.mjs",
+    "sourceSha256": "a2514849029a855699ec5b42433fe0ad74c6e9d19aba4b0c9f6711fb91a6bfbe",
+    "clone": "/tmp/stage7-focus-diagnostic-details.mjs",
+    "cloneSha256": "6cfae71a58da73020dfe383e13f8970b04deb20f5933f523a01a58e976c45a3a",
+    "assertionsAndCases": "unchanged",
+    "pageTimeoutMs": 20000,
+    "diagnosticOnly": true
+  },
+  {
+    "lane": "history",
+    "sourceFile": "/workspace/unnc-year1/90-System/workbench/tests/browser/course-history.mjs",
+    "sourceSha256": "8cb60f90515612580d04d65c1bee1aa991b14e8c054e8fe773ee1a0651c9cc6f",
+    "clone": "/tmp/stage7-focus-diagnostic-history.mjs",
+    "cloneSha256": "4847e88399f5535b05b2bb31274b565c42d87557ee1f84177b61faa7a7ec320f",
+    "assertionsAndCases": "unchanged",
+    "pageTimeoutMs": 20000,
+    "diagnosticOnly": true
+  },
+  {
+    "lane": "session",
+    "sourceFile": "/workspace/unnc-year1/90-System/workbench/tests/browser/session-revalidation.mjs",
+    "sourceSha256": "e0d26cc762ec53eda21ff8c4e2397931ce60bb7610c36c4caa98c943c662a968",
+    "clone": "/tmp/stage7-focus-diagnostic-session.mjs",
+    "cloneSha256": "a2c4a6e3629d4c78134146335d7d774b3e2033b4dd479d4f653a535170a79b5f",
+    "assertionsAndCases": "unchanged; complete 7 cases; case filter removed by runner",
+    "pageTimeoutMs": 20000,
+    "diagnosticOnly": true
+  }
+]

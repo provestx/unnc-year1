@@ -1,0 +1,88 @@
+PASS 登录验证显示 loading 与可访问状态，重复 requestSubmit 只发一次 POST
+PASS 登录人数较多时页面自动排队重试；重试用完后保留输入，可再次提交成功
+PASS 桌面 Alice 仅有自己的数学课程，账号信息与未发布提示清晰，密码重置入口隐藏
+PASS 普通账号禁用练习分区资料深链关闭恢复可用资料分区与键盘操作
+PASS Alice 所属 Markdown 与 PDF 可阅读，Bob 文件及练习直接请求被拒绝
+FAIL Expected values to be strictly deep-equal:
++ actual - expected
+
++ [
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/materials/mine'
++   },
++   {
++     context: 1280,
++     method: 'GET',
++     path: '/api/local/v2/courses'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/materials/mine'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/courses'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/materials/mine'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/courses'
++   },
++   {
++     context: 1440,
++     method: 'GET',
++     path: '/api/local/v2/me'
++   }
++ ]
+- []
+
+Retained isolated failure state: /tmp/unnc-account-preview-browser-IKgA75

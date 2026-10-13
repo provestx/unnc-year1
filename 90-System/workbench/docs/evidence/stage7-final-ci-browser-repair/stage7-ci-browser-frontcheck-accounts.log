@@ -1,0 +1,6 @@
+FAIL locator.waitFor: Timeout 20000ms exceeded.
+Call log:
+[2m  - waiting for locator('.account-today') to be visible[22m
+[2m    36 × locator resolved to hidden <section class="account-today">…</section>[22m
+
+Retained isolated failure state: /tmp/unnc-account-preview-browser-cPHsNM

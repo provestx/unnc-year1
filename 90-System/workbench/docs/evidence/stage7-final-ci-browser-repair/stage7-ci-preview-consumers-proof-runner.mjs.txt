@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { execFileSync, spawnSync } from 'node:child_process';
+const app='/workspace/unnc-year1/90-System/workbench';
+function buildHashes(){
+ const entries=[];
+ const walk=relative=>{for(const entry of fs.readdirSync(path.join(app,relative),{withFileTypes:true})){const file=relative+'/'+entry.name;if(entry.isDirectory())walk(file);else if(entry.isFile())entries.push([file,sha(fs.readFileSync(path.join(app,file)))]);else throw new Error('Unexpected build entry '+file);}};
+ walk('dist/server');walk('dist/client');return Object.fromEntries(entries.sort(([a],[b])=>a.localeCompare(b)));
+}
+const [lane, expected]=process.argv.slice(2);
+const tap=['--test','--test-reporter=tap','--test-concurrency=1'];
+const commands={site:['tests/browser/site-tasks.mjs'],details:['tests/browser/task-details.mjs'],history:['tests/browser/course-history.mjs'],session:['tests/browser/session-revalidation.mjs']};
+if (!commands[lane] || !/^[a-f0-9]{40}$/.test(expected || '')) throw new Error('Exact lane and clean source required');
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+const git=(...args)=>execFileSync('git',args,{cwd:app,encoding:'utf8'}).trim();
+const require=createRequire(path.join(app,'package.json'));
+function snapshot(){
+  const paths=git('ls-files','app','components','cloud','lib','hooks','scripts','tests','build','package.json','package-lock.json','tsconfig.json','vite.config.ts','wrangler.jsonc','docs/templates/stage6-production-config.review.json').split('\n').filter(Boolean);
+  const sources=Object.fromEntries(paths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
+  const deps=Object.fromEntries(['miniflare','workerd','wrangler','esbuild','zod','pdfjs-dist','playwright','typescript','prettier','eslint','react','vite','vinext'].map(name=>{const manifestPath=path.join(app,'node_modules',name,'package.json');const bytes=fs.readFileSync(manifestPath);return[name,{manifestPath,version:JSON.parse(bytes).version,manifestSha256:sha(bytes)}];}));
+  const scoped=createRequire(require.resolve('wrangler/package.json'));
+  const esbuildManifest=scoped.resolve('esbuild/package.json');
+  const esbuildModule=scoped.resolve('esbuild');
+  const esbuildNative=scoped.resolve('@esbuild/linux-x64/bin/esbuild');
+  const nativeWorkerd=require.resolve('@cloudflare/workerd-linux-64/bin/workerd');
+  return {
+    workflowSha256:sha(fs.readFileSync(path.join(app,'../../.github/workflows/workbench-regression.yml'))),head:git('rev-parse','HEAD'),status:git('status','--porcelain'),time:new Date().toISOString(),
+    node:process.version,npm:execFileSync('npm',['--version'],{cwd:app,encoding:'utf8'}).trim(),
+    sources,sourceSha256:sha(JSON.stringify(sources)),deps,
+    scopedEsbuild:{manifestPath:esbuildManifest,version:JSON.parse(fs.readFileSync(esbuildManifest)).version,manifestSha256:sha(fs.readFileSync(esbuildManifest)),modulePath:esbuildModule,moduleSha256:sha(fs.readFileSync(esbuildModule)),binaryPath:esbuildNative,binarySha256:sha(fs.readFileSync(esbuildNative)),binaryVersion:execFileSync(esbuildNative,['--version'],{encoding:'utf8'}).trim()},
+    workerd:{path:nativeWorkerd,sha256:sha(fs.readFileSync(nativeWorkerd)),version:execFileSync(nativeWorkerd,['--version'],{encoding:'utf8'}).trim()},
+    chromium:fs.existsSync('/usr/bin/chromium')?{path:'/usr/bin/chromium',sha256:sha(fs.readFileSync('/usr/bin/chromium')),version:execFileSync('/usr/bin/chromium',['--version'],{encoding:'utf8'}).trim()}:null,
+    lockSha256:sha(fs.readFileSync(path.join(app,'package-lock.json'))),installedLockSha256:sha(fs.readFileSync(path.join(app,'node_modules/.package-lock.json'))),
+  };
+}
+const prefix='/tmp/stage7-ci-preview-consumer-'+lane;
+const expectedBuild='25979a58937e70288837244fda039e53c9363efdc6269f9c32ae06b734b11a05';
+const renderedBuildBefore=buildHashes();
+if(sha(JSON.stringify(renderedBuildBefore))!==expectedBuild)throw new Error('Prepared build changed before consumer test');
+const before=snapshot();
+before.build={hashes:renderedBuildBefore,manifestSha256:sha(JSON.stringify(renderedBuildBefore)),preparedSource:'7027c688'};
+fs.writeFileSync(prefix+'-before.json',JSON.stringify(before,null,2)+'\n');
+if(before.head!==expected || before.status!=='') throw new Error('Source is not the exact clean checkpoint');
+const startedAt=new Date().toISOString();
+fs.mkdirSync('/tmp/unnc-stage7-ci-browser-repair-empty-study',{recursive:true});
+const cleanEnv={...process.env}; delete cleanEnv.NODE_TEST_CONTEXT; delete cleanEnv.SESSION_REVALIDATION_CASE;
+const laneEnv={...cleanEnv,STAGE6_EXPECTED_SOURCE_SHA:expected,STAGE7_EXPECTED_SOURCE_SHA:expected,FRONTEND_EVIDENCE_DIR:prefix+'-evidence',FRONTEND_RUN_LABEL:'integrated',BROWSER_EVIDENCE_DIR:prefix+'-evidence',CLOUDFLARE_DEPLOY:'1',STUDY_ROOT:'/tmp/unnc-stage7-ci-browser-repair-empty-study',CLOUDFLARE_CF_FETCH_ENABLED:'false',WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false',CHROMIUM_EXECUTABLE:'/usr/bin/chromium'};
+const child=spawnSync(process.execPath,commands[lane],{cwd:app,encoding:null,timeout:180000,maxBuffer:64*1024*1024,env:laneEnv});
+const log=Buffer.concat([child.stdout||Buffer.alloc(0),child.stderr||Buffer.alloc(0)]);
+fs.writeFileSync(prefix+'.log',log);
+const direct={pid:child.pid,status:child.status,signal:child.signal,spawnError:child.error?{code:child.error.code||null,message:child.error.message}:null};
+const after=snapshot();
+const renderedBuild=buildHashes();
+after.build={hashes:renderedBuild,manifestSha256:sha(JSON.stringify(renderedBuild))};
+fs.writeFileSync(prefix+'-after.json',JSON.stringify(after,null,2)+'\n');
+const changedSources=[...new Set([...Object.keys(before.sources),...Object.keys(after.sources)])].filter(p=>before.sources[p]!==after.sources[p]);
+const dependenciesStable=['deps','scopedEsbuild','workerd','chromium','node','npm','lockSha256','installedLockSha256','workflowSha256'].every(p=>JSON.stringify(before[p])===JSON.stringify(after[p]));
+const raw=log.toString('utf8');
+const metric=name=>{const matches=[...raw.matchAll(new RegExp('^# '+name+' (\\d+)\\r?$','gm'))];return matches.length?Number(matches.at(-1)[1]):null;};
+const passLines=[...raw.matchAll(/^PASS (.+)$/gm)].map(match=>match[1]);
+let browserReport=null;
+const reportNames={details:'task-details-results.json',history:'course-history-results.json',session:'session-revalidation-results.json'};
+if(reportNames[lane] && fs.existsSync(path.join(prefix+'-evidence',reportNames[lane])))browserReport=JSON.parse(fs.readFileSync(path.join(prefix+'-evidence',reportNames[lane]),'utf8'));
+const buildsStable=JSON.stringify(renderedBuildBefore)===JSON.stringify(renderedBuild)&&sha(JSON.stringify(renderedBuild))===expectedBuild;
+const result={laneEnvironment:{CLOUDFLARE_DEPLOY:laneEnv.CLOUDFLARE_DEPLOY,CLOUDFLARE_CF_FETCH_ENABLED:laneEnv.CLOUDFLARE_CF_FETCH_ENABLED,WRANGLER_SEND_METRICS:laneEnv.WRANGLER_SEND_METRICS,WRANGLER_WRITE_LOGS:laneEnv.WRANGLER_WRITE_LOGS,STUDY_ROOT:laneEnv.STUDY_ROOT,CHROMIUM_EXECUTABLE:laneEnv.CHROMIUM_EXECUTABLE,NODE_TEST_CONTEXT:'removed',SESSION_REVALIDATION_CASE:'removed; full file'},timeoutMs:180000,passLines,browserReport,buildsStable,preparedBuildSource:'7027c688',build:renderedBuild?{hashes:renderedBuild,manifestSha256:sha(JSON.stringify(renderedBuild))}:null,browserChecks:lane==='browser'?Number(raw.match(/"checks": (\d+)/)?.[1]||0):null,browserPassed:lane==='browser'?Number(raw.match(/"passed": (\d+)/)?.[1]||0):null,checkpoint:expected,startedAt,finishedAt:new Date().toISOString(),command:[process.execPath,...commands[lane]],child:direct,tests:metric('tests'),pass:metric('pass'),fail:metric('fail'),skipped:metric('skipped'),cancelled:metric('cancelled'),headBefore:before.head,headAfter:after.head,cleanBefore:before.status==='',cleanAfter:after.status==='',changedSources,dependenciesStable,log:{path:prefix+'.log',sha256:sha(log),capture:'raw stdout then raw stderr; stream order not interleaved'},before:{path:prefix+'-before.json',sha256:sha(fs.readFileSync(prefix+'-before.json'))},after:{path:prefix+'-after.json',sha256:sha(fs.readFileSync(prefix+'-after.json'))},productionConnected:false,realModelCalls:0};
+fs.writeFileSync(prefix+'-result.json',JSON.stringify(result,null,2)+'\n');
+process.stdout.write(JSON.stringify(result,null,2)+'\n');
+process.exitCode=child.status===0 && !child.signal && !child.error && before.head===after.head && after.status==='' && changedSources.length===0 && dependenciesStable && buildsStable?0:1;
