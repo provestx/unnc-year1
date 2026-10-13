@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "stage6-release-regression-v1",
+  "testedSourceRevision": "002039027ed5ea9716639e12c70c20359422c59e",
+  "node": "v24.19.0",
+  "checks": [
+    {
+      "name": "race-and-stable-closed",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern=^SQLite: (backup registration|complete backup bytes and actual independent restore)",
+        "tests/stage5-release-maintenance.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "88a681bed1f6296aae8d70ed43abda484212b93fb730a256438c95407cda3f8a",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "types",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "lint",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/access/release-maintenance.ts",
+        "tests/stage5-release-maintenance.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "format",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/access/release-maintenance.ts",
+        "tests/stage5-release-maintenance.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "beforeHashes": {
+    "cloud/access/release-maintenance.ts": "622facb011b7a5a6cf0b9c260ec66cf8080f20f94f465b8015856af9f1d234ea",
+    "lib/access/release-maintenance.ts": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+    "tests/stage5-release-maintenance.mjs": "39ce16a9270ec632a4e6609f4729a3f9b48d01cd10a05bf97507eba8738616f1",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "afterHashes": {
+    "cloud/access/release-maintenance.ts": "622facb011b7a5a6cf0b9c260ec66cf8080f20f94f465b8015856af9f1d234ea",
+    "lib/access/release-maintenance.ts": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+    "tests/stage5-release-maintenance.mjs": "39ce16a9270ec632a4e6609f4729a3f9b48d01cd10a05bf97507eba8738616f1",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "sourcesUnchanged": true,
+  "cleanAfter": true,
+  "productionReadOrWrite": false,
+  "realModelCalls": 0,
+  "scope": "synthetic isolated SQLite and static validation only"
+}

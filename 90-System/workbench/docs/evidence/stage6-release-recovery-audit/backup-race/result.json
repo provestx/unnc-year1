@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "stage6-backup-consistency-audit-v1",
+  "sourceRevision": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "scope": "isolated-synthetic-SQLite-only",
+  "realModelCalls": 0,
+  "productionReadOrWrite": false,
+  "beforeHashes": {
+    "cloud/access/release-maintenance.ts": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea",
+    "lib/access/release-maintenance.ts": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+    "tests/stage5-release-maintenance.mjs": "aca782c751ea6539b008d87616b3108cc5b587a1486eb0860128918d59b725fc",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "afterHashes": {
+    "cloud/access/release-maintenance.ts": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea",
+    "lib/access/release-maintenance.ts": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+    "tests/stage5-release-maintenance.mjs": "aca782c751ea6539b008d87616b3108cc5b587a1486eb0860128918d59b725fc",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "sourcesUnchanged": true,
+  "runnerSha256": "a0af79a7b7f14470a793fb1721354ea45f00e3749402fa0111c114c0f12e4d4c",
+  "node": "v24.19.0",
+  "results": [
+    {
+      "scenario": "open-start",
+      "argv": [
+        "node",
+        "/tmp/unnc-backup-consistency-audit/preflight-race.mjs",
+        "open-start"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "stdoutSha256": "07b95ba24d1285718958ce8d1f056ffa45fed01190499f31b2b2ef6530a815c6",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "observation": {
+        "scenario": "open-start",
+        "initialRevision": "a67c3cf6-b144-4dea-995f-7d71217413bc",
+        "finalRevision": "14b596de-efd5-4642-b076-34d52fb57d9d",
+        "sourceCount": 1,
+        "artifactCount": 0,
+        "evidenceCount": 1,
+        "proofCheckCount": 2,
+        "maintenanceState": "closed",
+        "observed": "stale-backup-preflight-accepted"
+      }
+    },
+    {
+      "scenario": "closed-aba",
+      "argv": [
+        "node",
+        "/tmp/unnc-backup-consistency-audit/preflight-race.mjs",
+        "closed-aba"
+      ],
+      "exitCode": 0,
+      "signal": null,
+      "stdoutSha256": "117109869559ef3650fdd5cc0d5690858a2c4a9be31a4576418b19084eaf7fa4",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "observation": {
+        "scenario": "closed-aba",
+        "initialRevision": "88def893-a8b3-4970-8727-7b051d02e2e1",
+        "finalRevision": "1a051fe2-9ac2-4078-8b1f-7d961f2c089e",
+        "sourceCount": 1,
+        "artifactCount": 0,
+        "evidenceCount": 1,
+        "proofCheckCount": 2,
+        "maintenanceState": "closed",
+        "observed": "stale-backup-preflight-accepted"
+      }
+    }
+  ]
+}

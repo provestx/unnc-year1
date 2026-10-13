@@ -1,0 +1,235 @@
+{
+  "commands": [
+    {
+      "command": "git",
+      "args": [
+        "ls-remote",
+        "origin",
+        "refs/heads/main"
+      ]
+    },
+    {
+      "command": "synthetic-node",
+      "args": [
+        "node_modules/wrangler/bin/wrangler.js",
+        "versions",
+        "deploy",
+        "bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb@100%",
+        "--config",
+        ".sites-runtime/cloud/retained-version-config.json",
+        "--yes"
+      ]
+    },
+    {
+      "command": "synthetic-node",
+      "args": [
+        "node_modules/wrangler/bin/wrangler.js",
+        "versions",
+        "deploy",
+        "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa@100%",
+        "--config",
+        ".sites-runtime/cloud/retained-version-config.json",
+        "--yes"
+      ]
+    }
+  ],
+  "writes": [
+    {
+      "directory": ".sites-runtime/cloud"
+    },
+    {
+      "file": ".sites-runtime/cloud/retained-version-config.json",
+      "config": {
+        "name": "unncstudy-workbench",
+        "account_id": "b47e61f0f5f8d4c78c85f941a07ffa50",
+        "compatibility_date": "2026-05-15",
+        "workers_dev": false,
+        "preview_urls": false
+      }
+    },
+    {
+      "directory": ".sites-runtime/cloud"
+    },
+    {
+      "file": ".sites-runtime/cloud/retained-version-config.json",
+      "config": {
+        "name": "unncstudy-workbench",
+        "account_id": "b47e61f0f5f8d4c78c85f941a07ffa50",
+        "compatibility_date": "2026-05-15",
+        "workers_dev": false,
+        "preview_urls": false
+      }
+    }
+  ],
+  "logs": [
+    "Production retention baseline: {\"accountId\":\"b47e61f0f5f8d4c78c85f941a07ffa50\",\"workerName\":\"unncstudy-workbench\",\"databaseId\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"activeVersionId\":\"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa\",\"latestVersionId\":\"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa\",\"bindings\":[{\"name\":\"ACCOUNTS_ENABLED\",\"type\":\"plain_text\",\"text\":\"true\",\"fingerprint\":\"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9\"},{\"name\":\"ASSETS\",\"type\":\"assets\",\"fingerprint\":\"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6\"},{\"name\":\"DB\",\"type\":\"d1\",\"database_id\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"fingerprint\":\"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4\"},{\"name\":\"LOGIN_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"REGISTRATION_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"SESSION_SECRET\",\"type\":\"secret_text\"}],\"settingsBindings\":[{\"name\":\"ACCOUNTS_ENABLED\",\"type\":\"plain_text\",\"text\":\"true\",\"fingerprint\":\"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9\"},{\"name\":\"ASSETS\",\"type\":\"assets\",\"fingerprint\":\"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6\"},{\"name\":\"DB\",\"type\":\"d1\",\"database_id\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"fingerprint\":\"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4\"},{\"name\":\"LOGIN_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"REGISTRATION_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"SESSION_SECRET\",\"type\":\"secret_text\"}],\"snapshotSha256\":\"6e7c6cc34a94de8a5e86c6f3a1d272718223ff02c945e4f67daffff3f0189475\",\"fileAssetsCount\":0,\"previewAssetsCount\":0,\"publicVersion\":\"v0.5.12\",\"publicCommit\":\"efefefefefefefefefefefefefefefefefefefef\",\"assetsRoutingMetadataAvailable\":false,\"protectedTaskState\":{\"version\":1,\"tables\":{\"personal\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"task_cache\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"task_operations\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"task_checks\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"account_task_content\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"task_sync_state\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"task_versions\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"site_tasks\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"site_task_receipts\":{\"present\":true,\"count\":0,\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}},\"view\":{\"tasks\":0,\"completed\":0,\"saved\":0,\"legacyPending\":0,\"mapped\":0,\"unmapped\":0}}}",
+    "UNDEPLOYED_CANDIDATE={\"versionId\":\"bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb\",\"commit\":\"abababababababababababababababababababab\",\"staged\":{\"accountId\":\"b47e61f0f5f8d4c78c85f941a07ffa50\",\"workerName\":\"unncstudy-workbench\",\"databaseId\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"activeVersionId\":\"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa\",\"latestVersionId\":\"bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb\",\"bindings\":[{\"name\":\"ACCOUNTS_ENABLED\",\"type\":\"plain_text\",\"text\":\"true\",\"fingerprint\":\"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9\"},{\"name\":\"ASSETS\",\"type\":\"assets\",\"fingerprint\":\"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6\"},{\"name\":\"DB\",\"type\":\"d1\",\"database_id\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"fingerprint\":\"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4\"},{\"name\":\"LOGIN_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"REGISTRATION_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"SESSION_SECRET\",\"type\":\"secret_text\"}],\"settingsBindings\":[{\"name\":\"ACCOUNTS_ENABLED\",\"type\":\"plain_text\",\"text\":\"true\",\"fingerprint\":\"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9\"},{\"name\":\"ASSETS\",\"type\":\"assets\",\"fingerprint\":\"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6\"},{\"name\":\"DB\",\"type\":\"d1\",\"database_id\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"fingerprint\":\"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4\"},{\"name\":\"LOGIN_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"REGISTRATION_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"SESSION_SECRET\",\"type\":\"secret_text\"}],\"candidateBindings\":[{\"name\":\"ACCOUNTS_ENABLED\",\"type\":\"plain_text\",\"text\":\"true\",\"fingerprint\":\"5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9\"},{\"name\":\"ASSETS\",\"type\":\"assets\",\"fingerprint\":\"8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6\"},{\"name\":\"DB\",\"type\":\"d1\",\"database_id\":\"9ff1205b-a4b4-4462-8b10-1c04bdb70fe6\",\"fingerprint\":\"fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4\"},{\"name\":\"LOGIN_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"REGISTRATION_PASSWORD_HASH\",\"type\":\"secret_text\"},{\"name\":\"SESSION_SECRET\",\"type\":\"secret_text\"}],\"snapshotSha256\":\"6e7c6cc34a94de8a5e86c6f3a1d272718223ff02c945e4f67daffff3f0189475\",\"fileAssetsCount\":0,\"previewAssetsCount\":0,\"publicVersion\":\"v0.5.12\",\"publicCommit\":\"efefefefefefefefefefefefefefefefefefefef\",\"assetsRoutingMetadataAvailable\":false}}",
+    "RETAINED_RELEASE_STATUS={\"status\":\"verification-failed\",\"candidateVersionId\":\"bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb\"}",
+    "Production public build read: {\"endpoint\":\"/api/public/app-version\",\"status\":200,\"version\":\"v0.5.12\",\"commit\":\"efefefefefefefefefefefefefefefefefefefef\",\"metadataVersion\":\"v0.5.12\",\"metadataCommit\":\"efefefefefefefefefefefefefefefefefefefef\"}",
+    "RETAINED_RELEASE_STATUS={\"status\":\"rollback-verified\",\"activeVersionId\":\"aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa\",\"version\":\"v0.5.12\",\"commit\":\"efefefefefefefefefefefefefefefefefefefef\"}"
+  ],
+  "leaseCalls": [
+    {
+      "action": "renew",
+      "owner": "synthetic-offline-audit"
+    },
+    {
+      "action": "assert",
+      "owner": "synthetic-offline-audit"
+    },
+    {
+      "action": "renew",
+      "owner": "synthetic-offline-audit"
+    },
+    {
+      "action": "assert",
+      "owner": "synthetic-offline-audit"
+    },
+    {
+      "action": "renew",
+      "owner": "synthetic-offline-audit"
+    },
+    {
+      "action": "assert",
+      "owner": "synthetic-offline-audit"
+    }
+  ],
+  "syntheticRequests": [
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/deployments",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/settings",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "method": "POST"
+    },
+    {
+      "endpoint": "/api/public/app-version",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/deployments",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/settings",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "method": "POST"
+    },
+    {
+      "endpoint": "/api/public/app-version",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/deployments",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/settings",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "method": "POST"
+    },
+    {
+      "endpoint": "/api/public/app-version",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/deployments",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/settings",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "method": "POST"
+    },
+    {
+      "endpoint": "/api/public/app-version",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/deployments",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/settings",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions/bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb",
+      "method": "GET"
+    },
+    {
+      "endpoint": "/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query",
+      "method": "POST"
+    },
+    {
+      "endpoint": "/api/public/app-version",
+      "method": "GET"
+    }
+  ]
+}
