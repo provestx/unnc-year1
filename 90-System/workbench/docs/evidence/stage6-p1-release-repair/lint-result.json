@@ -1,0 +1,53 @@
+{
+  "checkpoint": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "startedAt": "2026-10-13T04:35:03.003Z",
+  "finishedAt": "2026-10-13T04:35:05.806Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "scripts/browser-regression.mjs",
+    "scripts/node-regression.mjs",
+    "scripts/production-release-state.mjs",
+    "scripts/publish-cloud.mjs",
+    "scripts/remote-code-release.mjs",
+    "scripts/staged-build-provenance.mjs",
+    "tests/fixtures/staged-build-provenance.mjs",
+    "tests/preflight/stage5-release-preflight-readonly.mjs",
+    "tests/production-release-state.mjs",
+    "tests/regression-selectors.mjs",
+    "tests/remote-code-release.mjs",
+    "tests/staged-build-provenance.mjs"
+  ],
+  "child": {
+    "pid": 72192,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "headAfter": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-p1-final-lint.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-p1-final-lint-before.json",
+    "sha256": "1f99abbcfe131b4dd9d90d47d0ec05f7585d23dc15ad74b84c1877a84116a301"
+  },
+  "after": {
+    "path": "/tmp/stage6-p1-final-lint-after.json",
+    "sha256": "fdb73f8254b32bd52e6419fe36c82e58abff19ff66d0aef9ebbf2e4b59c07323"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

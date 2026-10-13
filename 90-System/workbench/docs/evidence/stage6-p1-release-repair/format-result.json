@@ -1,0 +1,44 @@
+{
+  "checkpoint": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "startedAt": "2026-10-13T04:33:16.443Z",
+  "finishedAt": "2026-10-13T04:33:33.902Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "{app,build,cloud,components,db,hooks,lib,scripts,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css}",
+    "*.{js,mjs,cjs,ts,json}"
+  ],
+  "child": {
+    "pid": 71777,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "headAfter": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-p1-final-format.log",
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-p1-final-format-before.json",
+    "sha256": "db135d2b4ca5471728e13155cc742eea31bc142a08bc7a8f88ed050c3d481cf9"
+  },
+  "after": {
+    "path": "/tmp/stage6-p1-final-format-after.json",
+    "sha256": "0215a72af210a99f29f558bc5990093422da13caf4ac0fdcadb9cbebe2ba0aa9"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

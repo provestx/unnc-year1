@@ -1,0 +1,708 @@
+TAP version 13
+# Subtest: CLI verifies pinned metadata while retaining blockers and making no review-file changes
+ok 1 - CLI verifies pinned metadata while retaining blockers and making no review-file changes
+  ---
+  duration_ms: 370.619044
+  type: 'test'
+  ...
+# Subtest: current CLI rejects development source drift without changing review files
+ok 2 - current CLI rejects development source drift without changing review files
+  ---
+  duration_ms: 63.533917
+  type: 'test'
+  ...
+# Subtest: unknown SHA cannot substitute another review
+ok 3 - unknown SHA cannot substitute another review
+  ---
+  duration_ms: 164.342449
+  type: 'test'
+  ...
+# Subtest: execution flags have no CLI path
+ok 4 - execution flags have no CLI path
+  ---
+  duration_ms: 57.996347
+  type: 'test'
+  ...
+# Subtest: review snapshot cannot promote itself to a production release
+ok 5 - review snapshot cannot promote itself to a production release
+  ---
+  duration_ms: 158.533563
+  type: 'test'
+  ...
+# Subtest: omitting a known blocker fails closed
+ok 6 - omitting a known blocker fails closed
+  ---
+  duration_ms: 340.254434
+  type: 'test'
+  ...
+# Subtest: fabricated source digest cannot replace pinned Git bytes
+ok 7 - fabricated source digest cannot replace pinned Git bytes
+  ---
+  duration_ms: 203.560818
+  type: 'test'
+  ...
+# Subtest: non-allowlisted credential paths are rejected before source reads
+ok 8 - non-allowlisted credential paths are rejected before source reads
+  ---
+  duration_ms: 181.705496
+  type: 'test'
+  ...
+# Subtest: missing source coverage fails closed
+ok 9 - missing source coverage fails closed
+  ---
+  duration_ms: 244.881499
+  type: 'test'
+  ...
+# Subtest: candidate detail projection returns only validated source annotations, never arbitrary fields
+ok 10 - candidate detail projection returns only validated source annotations, never arbitrary fields
+  ---
+  duration_ms: 17.319656
+  type: 'test'
+  ...
+# Subtest: production read uses fixed endpoints and only GET or the exact snapshot SELECT
+ok 11 - production read uses fixed endpoints and only GET or the exact snapshot SELECT
+  ---
+  duration_ms: 1.219519
+  type: 'test'
+  ...
+# Subtest: secret descriptors never access secret value or text fields
+ok 12 - secret descriptors never access secret value or text fields
+  ---
+  duration_ms: 0.767535
+  type: 'test'
+  ...
+# Subtest: D1 old id and new database_id descriptors normalize consistently
+ok 13 - D1 old id and new database_id descriptors normalize consistently
+  ---
+  duration_ms: 0.662541
+  type: 'test'
+  ...
+# Subtest: only a valid explicit candidate allows latest to differ from the active version
+ok 14 - only a valid explicit candidate allows latest to differ from the active version
+  ---
+  duration_ms: 2.314549
+  type: 'test'
+  ...
+# Subtest: exact released commit and version may change while retained state stays equal
+ok 15 - exact released commit and version may change while retained state stays equal
+  ---
+  duration_ms: 1.730812
+  type: 'test'
+  ...
+# Subtest: refuses gradual deployment without exposing private data
+ok 16 - refuses gradual deployment without exposing private data
+  ---
+  duration_ms: 0.755567
+  type: 'test'
+  ...
+# Subtest: refuses partial deployment without exposing private data
+ok 17 - refuses partial deployment without exposing private data
+  ---
+  duration_ms: 0.433772
+  type: 'test'
+  ...
+# Subtest: refuses missing deployment without exposing private data
+ok 18 - refuses missing deployment without exposing private data
+  ---
+  duration_ms: 1.707141
+  type: 'test'
+  ...
+# Subtest: refuses stale latest without exposing private data
+ok 19 - refuses stale latest without exposing private data
+  ---
+  duration_ms: 0.510377
+  type: 'test'
+  ...
+# Subtest: refuses missing latest without exposing private data
+ok 20 - refuses missing latest without exposing private data
+  ---
+  duration_ms: 0.295244
+  type: 'test'
+  ...
+# Subtest: refuses wrong version details without exposing private data
+ok 21 - refuses wrong version details without exposing private data
+  ---
+  duration_ms: 0.28078
+  type: 'test'
+  ...
+# Subtest: refuses missing ASSETS without exposing private data
+ok 22 - refuses missing ASSETS without exposing private data
+  ---
+  duration_ms: 0.349766
+  type: 'test'
+  ...
+# Subtest: refuses changed DB without exposing private data
+ok 23 - refuses changed DB without exposing private data
+  ---
+  duration_ms: 0.326554
+  type: 'test'
+  ...
+# Subtest: refuses conflicting D1 aliases without exposing private data
+ok 24 - refuses conflicting D1 aliases without exposing private data
+  ---
+  duration_ms: 0.289652
+  type: 'test'
+  ...
+# Subtest: refuses missing auth secret without exposing private data
+ok 25 - refuses missing auth secret without exposing private data
+  ---
+  duration_ms: 0.514865
+  type: 'test'
+  ...
+# Subtest: refuses disabled account authentication without exposing private data
+ok 26 - refuses disabled account authentication without exposing private data
+  ---
+  duration_ms: 0.27228
+  type: 'test'
+  ...
+# Subtest: refuses wrong secret type without exposing private data
+ok 27 - refuses wrong secret type without exposing private data
+  ---
+  duration_ms: 1.698763
+  type: 'test'
+  ...
+# Subtest: refuses duplicate binding without exposing private data
+ok 28 - refuses duplicate binding without exposing private data
+  ---
+  duration_ms: 0.490716
+  type: 'test'
+  ...
+# Subtest: refuses settings missing assets without exposing private data
+ok 29 - refuses settings missing assets without exposing private data
+  ---
+  duration_ms: 0.429421
+  type: 'test'
+  ...
+# Subtest: refuses different settings without exposing private data
+ok 30 - refuses different settings without exposing private data
+  ---
+  duration_ms: 0.428991
+  type: 'test'
+  ...
+# Subtest: refuses unsafe resource URL without exposing private data
+ok 31 - refuses unsafe resource URL without exposing private data
+  ---
+  duration_ms: 0.345016
+  type: 'test'
+  ...
+# Subtest: refuses snapshot failure without exposing private data
+ok 32 - refuses snapshot failure without exposing private data
+  ---
+  duration_ms: 0.529148
+  type: 'test'
+  ...
+# Subtest: refuses missing snapshot without exposing private data
+ok 33 - refuses missing snapshot without exposing private data
+  ---
+  duration_ms: 0.736484
+  type: 'test'
+  ...
+# Subtest: refuses multiple snapshots without exposing private data
+ok 34 - refuses multiple snapshots without exposing private data
+  ---
+  duration_ms: 0.476329
+  type: 'test'
+  ...
+# Subtest: refuses invalid payload JSON without exposing private data
+ok 35 - refuses invalid payload JSON without exposing private data
+  ---
+  duration_ms: 0.606655
+  type: 'test'
+  ...
+# Subtest: refuses missing asset manifest without exposing private data
+ok 36 - refuses missing asset manifest without exposing private data
+  ---
+  duration_ms: 0.458749
+  type: 'test'
+  ...
+# Subtest: refuses invalid public version without exposing private data
+ok 37 - refuses invalid public version without exposing private data
+  ---
+  duration_ms: 0.375905
+  type: 'test'
+  ...
+# Subtest: refuses short public commit without exposing private data
+ok 38 - refuses short public commit without exposing private data
+  ---
+  duration_ms: 0.853991
+  type: 'test'
+  ...
+# Subtest: missing token and injected candidate URL stop before any network request
+ok 39 - missing token and injected candidate URL stop before any network request
+  ---
+  duration_ms: 0.694571
+  type: 'test'
+  ...
+# Subtest: sanitizes network failure
+ok 40 - sanitizes network failure
+  ---
+  duration_ms: 0.296614
+  type: 'test'
+  ...
+# Subtest: sanitizes HTTP failure
+ok 41 - sanitizes HTTP failure
+  ---
+  duration_ms: 0.173109
+  type: 'test'
+  ...
+# Subtest: sanitizes invalid JSON
+ok 42 - sanitizes invalid JSON
+  ---
+  duration_ms: 0.241559
+  type: 'test'
+  ...
+# Subtest: sanitizes API error body
+ok 43 - sanitizes API error body
+  ---
+  duration_ms: 0.253451
+  type: 'test'
+  ...
+# Subtest: staged validation refuses changed production, candidate bindings, snapshot and public build
+ok 44 - staged validation refuses changed production, candidate bindings, snapshot and public build
+  ---
+  duration_ms: 2.674299
+  type: 'test'
+  ...
+# Subtest: final validation refuses incomplete metadata, changed state, stale build and inexact candidate
+ok 45 - final validation refuses incomplete metadata, changed state, stale build and inexact candidate
+  ---
+  duration_ms: 2.623191
+  type: 'test'
+  ...
+# Subtest: post-cut state retries only public old builds and transient network errors; CF and D1 are read once
+ok 46 - post-cut state retries only public old builds and transient network errors; CF and D1 are read once
+  ---
+  duration_ms: 28.683558
+  type: 'test'
+  ...
+# Subtest: rollback public read converges to the fixed baseline while latest remains the failed candidate
+ok 47 - rollback public read converges to the fixed baseline while latest remains the failed candidate
+  ---
+  duration_ms: 1.584181
+  type: 'test'
+  ...
+# Subtest: persistent mixed public metadata and headers exhaust a finite deadline without CF or D1 rereads
+ok 48 - persistent mixed public metadata and headers exhaust a finite deadline without CF or D1 rereads
+  ---
+  duration_ms: 1.925381
+  type: 'test'
+  ...
+# Subtest: expected public build HTTP failure stops immediately without retries
+ok 49 - expected public build HTTP failure stops immediately without retries
+  ---
+  duration_ms: 1.844368
+  type: 'test'
+  ...
+# Subtest: expected public build invalid metadata stops immediately without retries
+ok 50 - expected public build invalid metadata stops immediately without retries
+  ---
+  duration_ms: 0.966221
+  type: 'test'
+  ...
+# Subtest: expected public build null metadata stops immediately without retries
+ok 51 - expected public build null metadata stops immediately without retries
+  ---
+  duration_ms: 0.76981
+  type: 'test'
+  ...
+# Subtest: expected public build invalid headers stops immediately without retries
+ok 52 - expected public build invalid headers stops immediately without retries
+  ---
+  duration_ms: 0.820577
+  type: 'test'
+  ...
+# Subtest: expected public build unclassified network error stops immediately without retries
+ok 53 - expected public build unclassified network error stops immediately without retries
+  ---
+  duration_ms: 0.560427
+  type: 'test'
+  ...
+# Subtest: expected build cannot retry or postpone D1 failure
+ok 54 - expected build cannot retry or postpone D1 failure
+  ---
+  duration_ms: 0.488125
+  type: 'test'
+  ...
+# Subtest: expected build cannot retry or postpone binding failure
+ok 55 - expected build cannot retry or postpone binding failure
+  ---
+  duration_ms: 0.378939
+  type: 'test'
+  ...
+# Subtest: expected build cannot retry or postpone CF deployment failure
+ok 56 - expected build cannot retry or postpone CF deployment failure
+  ---
+  duration_ms: 0.218696
+  type: 'test'
+  ...
+# Subtest: a transient CF API failure is never retried even when a public build is expected
+ok 57 - a transient CF API failure is never retried even when a public build is expected
+  ---
+  duration_ms: 0.362214
+  type: 'test'
+  ...
+# Subtest: expected public build is captured before asynchronous reads and cannot change during retry
+ok 58 - expected public build is captured before asynchronous reads and cannot change during retry
+  ---
+  duration_ms: 1.309086
+  type: 'test'
+  ...
+# Subtest: native abort bounds a stalled public body and allows one later successful read
+ok 59 - native abort bounds a stalled public body and allows one later successful read
+  ---
+  duration_ms: 20.031479
+  type: 'test'
+  ...
+# Subtest: native public total deadline aborts a stalled fetch even if the transport ignores its signal
+ok 60 - native public total deadline aborts a stalled fetch even if the transport ignores its signal
+  ---
+  duration_ms: 16.67909
+  type: 'test'
+  ...
+# Subtest: invalid expected public builds or deadlines stop before credentials and requests
+ok 61 - invalid expected public builds or deadlines stop before credentials and requests
+  ---
+  duration_ms: 0.922814
+  type: 'test'
+  ...
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# Subtest: Node selection includes existing root tests and both nested preflight files
+ok 62 - Node selection includes existing root tests and both nested preflight files
+  ---
+  duration_ms: 3.874088
+  type: 'test'
+  ...
+# Subtest: actual Node CLI executes the previously omitted production-package failure sentinel and fails
+ok 63 - actual Node CLI executes the previously omitted production-package failure sentinel and fails
+  ---
+  duration_ms: 216.866277
+  type: 'test'
+  ...
+# Subtest: browser selection preserves all previous files and adds both Stage6 seams
+ok 64 - browser selection preserves all previous files and adds both Stage6 seams
+  ---
+  duration_ms: 6.704623
+  type: 'test'
+  ...
+# Subtest: regression provenance rejects an event SHA that differs from actual checkout
+ok 65 - regression provenance rejects an event SHA that differs from actual checkout
+  ---
+  duration_ms: 5.564022
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+ok 66 - actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+  ---
+  duration_ms: 1193.342289
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+ok 67 - actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+  ---
+  duration_ms: 1130.233869
+  type: 'test'
+  ...
+# Subtest: missing browser seam cannot disappear silently
+ok 68 - missing browser seam cannot disappear silently
+  ---
+  duration_ms: 59.886437
+  type: 'test'
+  ...
+# Subtest: both runners turn a child signal or spawn error into failure
+ok 69 - both runners turn a child signal or spawn error into failure
+  ---
+  duration_ms: 6.833695
+  type: 'test'
+  ...
+# Subtest: candidate regression push and dispatch can validate without changing old release authorization
+ok 70 - candidate regression push and dispatch can validate without changing old release authorization
+  ---
+  duration_ms: 1.703837
+  type: 'test'
+  ...
+# Subtest: publish-site diff is solely the authorized Node selector call
+ok 71 - publish-site diff is solely the authorized Node selector call
+  ---
+  duration_ms: 4.741692
+  type: 'test'
+  ...
+# Subtest: a staged release deploys exactly once while real public verification retries mixed endpoint versions
+ok 72 - a staged release deploys exactly once while real public verification retries mixed endpoint versions
+  ---
+  duration_ms: 66.205802
+  type: 'test'
+  ...
+# Subtest: missing reviewed verifier rejects before lease, baseline state, files or traffic reads
+ok 73 - missing reviewed verifier rejects before lease, baseline state, files or traffic reads
+  ---
+  duration_ms: 1.701839
+  type: 'test'
+  ...
+# Subtest: actual uploaded byte mismatch at stage preflight never selects traffic or rolls back
+ok 74 - actual uploaded byte mismatch at stage preflight never selects traffic or rolls back
+  ---
+  duration_ms: 4.056663
+  type: 'test'
+  ...
+# Subtest: actual uploaded byte mismatch at cut preflight never selects traffic or rolls back
+ok 75 - actual uploaded byte mismatch at cut preflight never selects traffic or rolls back
+  ---
+  duration_ms: 3.603614
+  type: 'test'
+  ...
+# Subtest: approval expiring during final async task read closes the synchronous pre-deploy gate
+ok 76 - approval expiring during final async task read closes the synchronous pre-deploy gate
+  ---
+  duration_ms: 5.454407
+  type: 'test'
+  ...
+# Subtest: persistent mixed public versions exhaust the deadline without reuploading or redeploying the staged release
+ok 77 - persistent mixed public versions exhaust the deadline without reuploading or redeploying the staged release
+  ---
+  duration_ms: 8.886646
+  type: 'test'
+  ...
+# Subtest: a stale registration version stops on registration failure and rolls back only to the known baseline
+ok 78 - a stale registration version stops on registration failure and rolls back only to the known baseline
+  ---
+  duration_ms: 4.543707
+  type: 'test'
+  ...
+# Subtest: a stale registration version stops on history failure and rolls back only to the known baseline
+ok 79 - a stale registration version stops on history failure and rolls back only to the known baseline
+  ---
+  duration_ms: 4.948024
+  type: 'test'
+  ...
+# Subtest: post-cut read failure triggers one verified rollback and still fails the release
+ok 80 - post-cut read failure triggers one verified rollback and still fails the release
+  ---
+  duration_ms: 6.633327
+  type: 'test'
+  ...
+# Subtest: post-cut guard failure triggers one verified rollback and still fails the release
+ok 81 - post-cut guard failure triggers one verified rollback and still fails the release
+  ---
+  duration_ms: 7.153607
+  type: 'test'
+  ...
+# Subtest: rollback lease failure reports unverified production without masking it as success
+ok 82 - rollback lease failure reports unverified production without masking it as success
+  ---
+  duration_ms: 4.966904
+  type: 'test'
+  ...
+# Subtest: rollback command failure reports unverified production without masking it as success
+ok 83 - rollback command failure reports unverified production without masking it as success
+  ---
+  duration_ms: 7.839595
+  type: 'test'
+  ...
+# Subtest: rollback state failure reports unverified production without masking it as success
+ok 84 - rollback state failure reports unverified production without masking it as success
+  ---
+  duration_ms: 4.752996
+  type: 'test'
+  ...
+# Subtest: rollback guard failure reports unverified production without masking it as success
+ok 85 - rollback guard failure reports unverified production without masking it as success
+  ---
+  duration_ms: 10.49916
+  type: 'test'
+  ...
+# Subtest: an unsafe staged state never deploys or rolls back
+ok 86 - an unsafe staged state never deploys or rolls back
+  ---
+  duration_ms: 1.732605
+  type: 'test'
+  ...
+# Subtest: an unacknowledged candidate deployment never starts rollback
+ok 87 - an unacknowledged candidate deployment never starts rollback
+  ---
+  duration_ms: 4.79616
+  type: 'test'
+  ...
+# Subtest: a staged release without its original task proof stops before state reads or traffic changes
+ok 88 - a staged release without its original task proof stops before state reads or traffic changes
+  ---
+  duration_ms: 0.743951
+  type: 'test'
+  ...
+# Subtest: protected task stage read failure stops before traffic change without retry or rollback
+ok 89 - protected task stage read failure stops before traffic change without retry or rollback
+  ---
+  duration_ms: 2.408877
+  type: 'test'
+  ...
+# Subtest: protected task cut read failure stops before traffic change without retry or rollback
+ok 90 - protected task cut read failure stops before traffic change without retry or rollback
+  ---
+  duration_ms: 3.583603
+  type: 'test'
+  ...
+# Subtest: post-cut protected task failure rolls back once and preserves the original failed release result
+ok 91 - post-cut protected task failure rolls back once and preserves the original failed release result
+  ---
+  duration_ms: 6.339661
+  type: 'test'
+  ...
+# Subtest: unproved task integrity after rollback is reported as unverified
+ok 92 - unproved task integrity after rollback is reported as unverified
+  ---
+  duration_ms: 6.397165
+  type: 'test'
+  ...
+# Subtest: the current product version 1.0 is accepted with its exact approved identity
+ok 93 - the current product version 1.0 is accepted with its exact approved identity
+  ---
+  duration_ms: 47.909083
+  type: 'test'
+  ...
+# Subtest: independently approved tuple verifies complete uploaded module bytes twice
+ok 94 - independently approved tuple verifies complete uploaded module bytes twice
+  ---
+  duration_ms: 4.985476
+  type: 'test'
+  ...
+# Subtest: JSON and cloned ports cannot authorize a release
+ok 95 - JSON and cloned ports cannot authorize a release
+  ---
+  duration_ms: 1.124217
+  type: 'test'
+  ...
+# Subtest: approval and evidence inputs are frozen snapshots rather than mutable caller claims
+ok 96 - approval and evidence inputs are frozen snapshots rather than mutable caller claims
+  ---
+  duration_ms: 2.227198
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 97 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.713942
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 98 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.453948
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 99 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.501608
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 100 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.341059
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 101 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.414649
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 102 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.46633
+  type: 'test'
+  ...
+# Subtest: unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+ok 103 - unreviewed, unsuccessful or mismatched source/upload evidence closes the constructor
+  ---
+  duration_ms: 0.299778
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 104 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 5.084258
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 105 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 1.508947
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 106 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 1.581611
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 107 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 2.152987
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 108 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 0.74881
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 109 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 1.40709
+  type: 'test'
+  ...
+# Subtest: matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+ok 110 - matching annotations cannot authorize missing, extra, changed, duplicated or mistyped bytes
+  ---
+  duration_ms: 0.838471
+  type: 'test'
+  ...
+# Subtest: missing or wrong annotations reject before uploaded byte transport
+ok 111 - missing or wrong annotations reject before uploaded byte transport
+  ---
+  duration_ms: 0.551652
+  type: 'test'
+  ...
+# Subtest: proof expiry and cross-binding reuse fail the synchronous final traffic gate
+ok 112 - proof expiry and cross-binding reuse fail the synchronous final traffic gate
+  ---
+  duration_ms: 1.504957
+  type: 'test'
+  ...
+# Subtest: bounded multipart reads stop oversized streams without printing bytes
+ok 113 - bounded multipart reads stop oversized streams without printing bytes
+  ---
+  duration_ms: 0.9508
+  type: 'test'
+  ...
+# Subtest: nonresponding proof transport expires with a bounded sanitized failure
+ok 114 - nonresponding proof transport expires with a bounded sanitized failure
+  ---
+  duration_ms: 5.480492
+  type: 'test'
+  ...
+# Subtest: unassembled retained publisher CLI closes before baseline or production configuration reads
+ok 115 - unassembled retained publisher CLI closes before baseline or production configuration reads
+  ---
+  duration_ms: 62.692432
+  type: 'test'
+  ...
+1..115
+# tests 115
+# suites 0
+# pass 115
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5416.550777
