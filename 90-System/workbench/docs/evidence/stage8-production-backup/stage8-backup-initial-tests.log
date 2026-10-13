@@ -1,0 +1,94 @@
+TAP version 13
+# Subtest: independent actual D1/R2 restore preserves full schema, BLOB rows, all objects, references and uncertain durable outbox
+ok 1 - independent actual D1/R2 restore preserves full schema, BLOB rows, all objects, references and uncertain durable outbox
+  ---
+  duration_ms: 5647.075048
+  type: 'test'
+  ...
+# Subtest: explicit absent R2 and durable outbox require no bucket or Queue subscription
+ok 2 - explicit absent R2 and durable outbox require no bucket or Queue subscription
+  ---
+  duration_ms: 2630.555827
+  type: 'test'
+  ...
+# Subtest: physical resource IDs, cross-role handles and non-string identities fail before IO
+ok 3 - physical resource IDs, cross-role handles and non-string identities fail before IO
+  ---
+  duration_ms: 801.819352
+  type: 'test'
+  ...
+# Subtest: missing controlled ports and non-string source revision fail without capture
+ok 4 - missing controlled ports and non-string source revision fail without capture
+  ---
+  duration_ms: 913.955509
+  type: 'test'
+  ...
+# Subtest: open start and source-read closed revision drift issue no proof or restore
+ok 5 - open start and source-read closed revision drift issue no proof or restore
+  ---
+  duration_ms: 1110.884718
+  type: 'test'
+  ...
+# Subtest: epoch drift at an actual restore mutation boundary stops the next write and preserves partial failure
+ok 6 - epoch drift at an actual restore mutation boundary stops the next write and preserves partial failure
+  ---
+  duration_ms: 1634.726049
+  type: 'test'
+  ...
+# Subtest: a failed adapter revokes retained gate even if the source stays at the same closed epoch
+ok 7 - a failed adapter revokes retained gate even if the source stays at the same closed epoch
+  ---
+  duration_ms: 2136.584975
+  type: 'test'
+  ...
+# Subtest: target object-byte corruption invalidates actual independent readback
+ok 8 - target object-byte corruption invalidates actual independent readback
+  ---
+  duration_ms: 3114.017223
+  type: 'test'
+  ...
+# Subtest: source drift after restoration but before proof is rejected
+ok 9 - source drift after restoration but before proof is rejected
+  ---
+  duration_ms: 2282.332885
+  type: 'test'
+  ...
+# Subtest: row drift and invalid outbox row references cannot produce complete proof
+ok 10 - row drift and invalid outbox row references cannot produce complete proof
+  ---
+  duration_ms: 3311.805763
+  type: 'test'
+  ...
+# Subtest: a missing actual source object rejects database references before target writes
+ok 11 - a missing actual source object rejects database references before target writes
+  ---
+  duration_ms: 1098.112121
+  type: 'test'
+  ...
+# Subtest: a database capture omitting a schema table is incomplete before any restoration
+ok 12 - a database capture omitting a schema table is incomplete before any restoration
+  ---
+  duration_ms: 792.130811
+  type: 'test'
+  ...
+# Subtest: verification checks current independent rows, objects and epoch instead of a saved boolean
+ok 13 - verification checks current independent rows, objects and epoch instead of a saved boolean
+  ---
+  duration_ms: 3245.772107
+  type: 'test'
+  ...
+# Subtest: target already containing any schema is refused without overwriting it
+ok 14 - target already containing any schema is refused without overwriting it
+  ---
+  duration_ms: 1191.236431
+  type: 'test'
+  ...
+1..14
+# tests 14
+# suites 0
+# pass 14
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 31083.452396

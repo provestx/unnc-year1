@@ -1,0 +1,43 @@
+{
+  "name": "lint",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "cloud/production-backup.ts",
+    "tests/stage8-production-backup.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+  "sourceRevision": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "startedAtUtc": "2026-10-13T11:59:13.978Z",
+  "finishedAtUtc": "2026-10-13T11:59:17.175Z",
+  "elapsedSeconds": 3.706745853,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage8-backup-initial-lint.log",
+    "realPath": "/tmp/stage8-backup-initial-lint.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "before": {
+    "path": "/tmp/stage8-backup-initial-lint-before.json",
+    "realPath": "/tmp/stage8-backup-initial-lint-before.json",
+    "bytes": 7624,
+    "sha256": "d1908b0122575fb5fa9dd2e760010eb77cfd3af469f5dc3217b9f56c71aa5859"
+  },
+  "after": {
+    "path": "/tmp/stage8-backup-initial-lint-after.json",
+    "realPath": "/tmp/stage8-backup-initial-lint-after.json",
+    "bytes": 7624,
+    "sha256": "b093415c45164ebffb4bfcb06b1bd9c9d2fc79a78026587c1d37da623d712721"
+  }
+}

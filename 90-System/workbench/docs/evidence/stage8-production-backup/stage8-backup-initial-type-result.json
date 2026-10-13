@@ -1,0 +1,44 @@
+{
+  "name": "type",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/typescript/bin/tsc",
+    "--noEmit",
+    "--incremental",
+    "false"
+  ],
+  "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+  "sourceRevision": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "startedAtUtc": "2026-10-13T11:59:13.931Z",
+  "finishedAtUtc": "2026-10-13T11:59:29.376Z",
+  "elapsedSeconds": 15.90626454,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage8-backup-initial-type.log",
+    "realPath": "/tmp/stage8-backup-initial-type.log",
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "before": {
+    "path": "/tmp/stage8-backup-initial-type-before.json",
+    "realPath": "/tmp/stage8-backup-initial-type-before.json",
+    "bytes": 7624,
+    "sha256": "070860dda4e4da8b054ecb8fa1d3a2a14ac1cf207d283b768f4d50850938ab8e"
+  },
+  "after": {
+    "path": "/tmp/stage8-backup-initial-type-after.json",
+    "realPath": "/tmp/stage8-backup-initial-type-after.json",
+    "bytes": 7624,
+    "sha256": "112d95200bc15bcaa50f1b4d438dac489a745b0a44d00463f9e6db2d8d0cbb23"
+  }
+}

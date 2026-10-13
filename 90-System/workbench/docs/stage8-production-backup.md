@@ -17,3 +17,7 @@
 当前编排只持有私有内存 capture image 并恢复隔离目标，摘要固定 `protectedArtifactPersisted:false`、`grantsProductionAdmission:false`。完整生产备份还缺受控全量 collector、受保护的持久备份 artifact 与读取端口、已核实资源身份/私有策略、生产 closed 围栏及独立恢复环境。不能把本地 Miniflare 成功算作这些生产证据。真实配置/资源/数据动作另由协调器按用户授权和具体审阅方案执行；被平台阻断的权限审计没有重试或换入口。
 
 定向测试为 `tests/stage8-production-backup.mjs`：两套一次性 Miniflare D1/R2 实际 capture、恢复和回读，合成 schema、BLOB、原件、净副本、未引用对象与 pending/in-flight durable rows；反例覆盖 alias、缺端口、open/epoch 漂移、部分失败和撤销、目标字节/行漂移、缺对象/表/row 引用及已有目标。出站服务拒绝所有外部调用，测试 teardown 仅销毁本轮隔离实例。验收记录必须绑定实际干净 SHA、共享依赖/锁 hash、各实际 child status/signal 与原始日志，不重复已通过的 ea4 完整 CI。
+
+本路最终定向验收固定干净源码 **`661f1ca67e32d28e6b6e15c8edb973be3d223108`**，Node **24.19.0**；完整新增文件 **15/15**，fail/skip/cancel=0，实际独立 child status0/signal=null/spawnError=null。非增量 TypeScript、两文件 ESLint 和 Prettier 各独立 child0。检查前后 HEAD、源码/config、根/安装锁、实际已安装依赖、Wrangler scope esbuild module/native 和 workerd native hash 不变。用例实际执行 51.62 秒，原始日志 SHA256 **`c57a0e78eeedc5a98348388caa7cf8134ddd42c83a1c6e98adaec895a4146089`**。
+
+[完整证据索引](evidence/stage8-production-backup/index.json) 归档最终四项及初始 `9c8fb8f19e80bb08bca1c9523f42670cc460d0df` 的四项真实记录、before/after 证明、原始 stdout/stderr/组合日志与最终 recorder。初始完整新增文件14/14；随后按协调器要求收紧同侧 R2/Queue alias，同时保留同侧 D1/logical durable outbox 的正向接缝，最终15/15。不加总两轮数字，不把初始版算作最终身份约束的验收。测试中 `sourceRevision=ea4…` 是合成拟发布 tuple，执行源码绑定以上实际661提交；不是生产部署来源证明。后续证据/本段为文档提交，运行模块和测试字节必须继续与661保持一致。
