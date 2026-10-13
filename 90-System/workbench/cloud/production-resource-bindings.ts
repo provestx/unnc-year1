@@ -1,5 +1,5 @@
-// Server-only names and binding composition. These labels are a proposal;
-// independent native resource evidence and review roots still grant authority.
+// Server-only resource names from the A receipt and proposed binding composition.
+// Native handle evidence and independent review roots still grant authority.
 import type { AccountEnv } from "./accounts";
 import {
   registerReviewedProductionAssembly,
@@ -16,6 +16,7 @@ export const productionResourceNames = Object.freeze({
   originalsBinding: "MATERIAL_ORIGINALS",
   cleanBinding: "MATERIAL_CLEAN",
   restore: "unncstudy-restore-verification-20261013",
+  restoreDatabaseId: "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
 });
 export const productionResourceIds = Object.freeze({
   database: productionResourceNames.databaseId,
