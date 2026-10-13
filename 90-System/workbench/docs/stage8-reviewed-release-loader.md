@@ -71,3 +71,11 @@ loader、verifier 均以私有 WeakMap 保存能力，JSON/克隆对象不能替
 4. 全部装配、维护备份/独立恢复、运行安全门槛及获准的发布条件齐备后，才接入 retained CLI。被平台阻断的权限审计不得改写、换环境或借本 loader 重试。
 
 定向验收使用新 loader 测试与原 `staged-build-provenance`、`remote-code-release` 合成测试，另运行变更文件 ESLint/Prettier。实际 child、干净源码 SHA、相关源码/配置/锁/工具链 hash 和原日志记录在本增量自有 evidence 目录；不重复已通过的完整候选 CI。
+
+## 固定源码验收与交付
+
+正式源码为干净 `ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9`。2026-10-13 11:59:28–11:59:34 UTC 三个独立 child 均 exit0、signal=null、spawnError=null、未超时；前后 HEAD、相关源码/配置/锁、已安装依赖标识及实际 Node 二进制 hash 稳定。新 loader **51/51**，连同原证明及发布编排两个完整文件共 **95/95**，fail/cancel/skip/todo 均0；变更文件 ESLint 与 Prettier 检查通过。没有运行 build、浏览器、重复完整 CI 或生产验证。
+
+[完整 evidence 索引](evidence/stage8-reviewed-release-loader/index.json)及其中 [原始测试日志](evidence/stage8-reviewed-release-loader/tests.log)绑定正式源码。测试日志 SHA256 为 `3f409a633fcd1e096e231d7fadcb8747b9cf172714af27371657edf3aa9f64bd`。证据后续提交只追加说明与原始文件，运行源码与上述输入未改变。预提交的合成 100ms 初始化失败和 late stream 错误单独记录于 [pre-submit-observation.json](evidence/stage8-reviewed-release-loader/pre-submit-observation.json)，不是 CI；原控制台未保存为完整 raw 文件，不能冒充完整失败日志。修复使用明确 multipart wire fixture及 guarded pull/cancel 状态，合成与生产读取上界均保留，不删除断言或 skip。
+
+根协调器可合入运行源码及 evidence 后接下一层 stage-only 装配。**真实独立审批来源、受控实际输入读取器、确切上传 readback 和资源/资产装配仍未安装；这是真实工程与审阅缺项，不能仅配 key 就开放生产入口。**

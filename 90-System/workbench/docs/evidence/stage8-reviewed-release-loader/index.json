@@ -1,0 +1,172 @@
+{
+  "schemaVersion": "unnc-stage8-reviewed-loader-evidence-v1",
+  "baseCommit": "ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a",
+  "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+  "environment": "synthetic local server read ports; no real approval/upload/account or blocked audit",
+  "newLoaderTests": 51,
+  "totalTargetedTests": 95,
+  "checks": [
+    {
+      "label": "tests",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage8-reviewed-release-loader.mjs",
+        "tests/staged-build-provenance.mjs",
+        "tests/remote-code-release.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:28.434739+00:00",
+      "finishedAt": "2026-10-13T11:59:30.167092+00:00",
+      "durationMs": 2179.136,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "3f409a633fcd1e096e231d7fadcb8747b9cf172714af27371657edf3aa9f64bd",
+      "rawLogBytes": 21491,
+      "counts": {
+        "tests": 95,
+        "pass": 95,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "label": "lint",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "scripts/reviewed-release-loader.mjs",
+        "tests/stage8-reviewed-release-loader.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:31.155175+00:00",
+      "finishedAt": "2026-10-13T11:59:33.973858+00:00",
+      "durationMs": 3084.699,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawLogBytes": 0,
+      "counts": {}
+    },
+    {
+      "label": "format",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "scripts/reviewed-release-loader.mjs",
+        "tests/stage8-reviewed-release-loader.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:34.476577+00:00",
+      "finishedAt": "2026-10-13T11:59:34.949002+00:00",
+      "durationMs": 755.834,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "rawLogBytes": 66,
+      "counts": {}
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "development-readonly-review.json",
+      "bytes": 1476,
+      "sha256": "8c129fbd7df2578fc2f4f72ea305a0c1ec75fcf27bb0374802f63a70cb844f0e"
+    },
+    {
+      "path": "format-after.json",
+      "bytes": 4186,
+      "sha256": "6a87c2b87d7a17f5817518b1911c77a7cca752789b4f66285cd5724fc4931ba8"
+    },
+    {
+      "path": "format-before.json",
+      "bytes": 4186,
+      "sha256": "9395fb3de08b8787278dcb1addff849c468d156d1fb6b08c1872b325620eb6e5"
+    },
+    {
+      "path": "format-result.json",
+      "bytes": 764,
+      "sha256": "f47f930321c537dfb01c941e1fd73306da0c7a88a1fa7688fcfae1e8172b5b90"
+    },
+    {
+      "path": "format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "lint-after.json",
+      "bytes": 4186,
+      "sha256": "7b2602e459f819d9875a462ee14841acc242a85feaadeb13bd25603f822ae557"
+    },
+    {
+      "path": "lint-before.json",
+      "bytes": 4186,
+      "sha256": "79ad25263de76383bf1052f415f0e942bae701c2ca664c2ed1489611e71b0604"
+    },
+    {
+      "path": "lint-result.json",
+      "bytes": 742,
+      "sha256": "6b0c749704c92545d91b0920f6d4894dffdc09f86a50c9af58f2518547a0381d"
+    },
+    {
+      "path": "lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "pre-submit-observation.json",
+      "bytes": 1163,
+      "sha256": "a7418862299f4ad1033f06e95d60d9f32e345dafeb789cc62f11f8186891a974"
+    },
+    {
+      "path": "proof-runner.py.txt",
+      "bytes": 4780,
+      "sha256": "82d94cdfee821f68341e99b184a2cc3ade09c2a4a9decce4062a1390ce5ef4cf"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 2815,
+      "sha256": "d7caf58817f4ca990ca5cbb077be0b28d96fca2c3db1e33a56690a9c959284d6"
+    },
+    {
+      "path": "tests-after.json",
+      "bytes": 4186,
+      "sha256": "bab3922e95f336a9c4a57d8b78cfefcf93ecc69e8d735c7c0917e2eb76e3b704"
+    },
+    {
+      "path": "tests-before.json",
+      "bytes": 4186,
+      "sha256": "4e8e1de6cc9d5be13518b389a54a4bab3c236c3bb4548267d6a875d02bb1ee3a"
+    },
+    {
+      "path": "tests-result.json",
+      "bytes": 913,
+      "sha256": "fdf0e328911b2cc188031c8cc95b986ba8e3d698143343e7bc39318088d8a20c"
+    },
+    {
+      "path": "tests.log",
+      "bytes": 21491,
+      "sha256": "3f409a633fcd1e096e231d7fadcb8747b9cf172714af27371657edf3aa9f64bd"
+    }
+  ]
+}
