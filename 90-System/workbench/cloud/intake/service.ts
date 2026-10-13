@@ -215,6 +215,61 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
     return found;
   }
+  private async replayStatus(
+    principal: TrustedPrincipal,
+    owner: string,
+    route: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    allowPending = false,
+  ): Promise<IntakeStatus | null> {
+    let op = await this.replay(owner, route, input.operationId, hash);
+    if (!op) return null;
+    if (op.intakeId !== input.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    const current = await this.own(principal, input.intakeId);
+    if (allowPending && op.state === "pending") {
+      const job = current.status.modelJob;
+      if (
+        current.workDeadline &&
+        current.status.state === "awaiting_confirmation" &&
+        job?.operationId === input.operationId &&
+        job.state === "running" &&
+        job.revision === current.status.revision &&
+        job.attempt === current.status.attempt
+      )
+        return clone(current.status);
+      // Completion/cancellation may have won between the operation and row
+      // reads. Only its completed, exact operation receipt can be replayed.
+      op = await this.replay(owner, route, input.operationId, hash);
+      if (!op) return null;
+      if (op.intakeId !== input.intakeId)
+        throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+    if (op.state !== "complete") return null;
+    const status = validatedStatus(op.receipt, owner, input.intakeId);
+    this.validateOriginalLink({ ...current, status });
+    return clone(status);
+  }
+  private async replayConflict(
+    principal: TrustedPrincipal,
+    owner: string,
+    route: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    allowPending = false,
+  ): Promise<IntakeStatus> {
+    const status = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+      allowPending,
+    );
+    if (status) return status;
+    throw new IntakeError("REVISION_CONFLICT", 409);
+  }
   private next(
     previous: IntakeRecord,
     state = previous.status.state,
@@ -623,16 +678,16 @@ export class IntakeService implements IntakePort {
     const owner = account(principal, "own:uploads:write"),
       input = this.parseOperation(raw),
       hash = await requestHash(input);
-    const replay = await this.replay(
+    const replay = await this.replayStatus(
+      principal,
       owner,
       routes.draft,
-      input.operationId,
+      input,
       hash,
+      true,
     );
-    if (replay?.state === "complete")
-      return validatedStatus(replay.receipt, owner, input.intakeId);
+    if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
-    if (replay?.state === "pending") return clone(previous.status);
     this.unexpired(previous);
     if (
       previous.workDeadline ||
@@ -642,7 +697,14 @@ export class IntakeService implements IntakePort {
       !previous.parsedRevision ||
       !previous.status.receipt
     )
-      throw new IntakeError("REVISION_CONFLICT", 409);
+      return this.replayConflict(
+        principal,
+        owner,
+        routes.draft,
+        input,
+        hash,
+        true,
+      );
     const working = this.next(previous);
     working.status.attempt += 1;
     working.workDeadline = new Date(
@@ -668,7 +730,14 @@ export class IntakeService implements IntakePort {
         intakeId: input.intakeId,
       }))
     )
-      throw new IntakeError("REVISION_CONFLICT", 409);
+      return this.replayConflict(
+        principal,
+        owner,
+        routes.draft,
+        input,
+        hash,
+        true,
+      );
     const next = this.next(working);
     const controller = new AbortController();
     this.controllers.set(input.intakeId, controller);
@@ -1041,12 +1110,17 @@ export class IntakeService implements IntakePort {
     const owner = account(principal, "own:uploads:write"),
       input = this.parseOperation(raw),
       hash = await requestHash(input);
-    const replay = await this.replay(owner, route, input.operationId, hash);
-    if (replay?.state === "complete")
-      return validatedStatus(replay.receipt, owner, input.intakeId);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+    );
+    if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
     if (previous.status.revision !== input.expectedRevision)
-      throw new IntakeError("REVISION_CONFLICT", 409);
+      return this.replayConflict(principal, owner, route, input, hash);
     if (target === "validating") {
       if (!["failed", "cancelled"].includes(previous.status.state))
         throw new IntakeError("REVISION_CONFLICT", 409);
@@ -1092,7 +1166,7 @@ export class IntakeService implements IntakePort {
         this.op(owner, route, input.operationId, hash, next.status),
       ))
     )
-      throw new IntakeError("REVISION_CONFLICT", 409);
+      return this.replayConflict(principal, owner, route, input, hash);
     if (target === "cancelled") {
       this.controllers.get(input.intakeId)?.abort();
     }

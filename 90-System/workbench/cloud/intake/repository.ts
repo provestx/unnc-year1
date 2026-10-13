@@ -28,6 +28,12 @@ export type IntakeOperation = {
   intakeId?: string | null;
 };
 const json = (value: unknown) => JSON.stringify(value);
+const activeStates = [
+  "staged",
+  "validating",
+  "parsing",
+  "awaiting_confirmation",
+];
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
 const checkpoint = (
@@ -67,13 +73,14 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<IntakeOperation | null> {
     const row = await this.db
       .prepare(
-        "SELECT request_hash,state,receipt FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=?",
+        "SELECT request_hash,state,receipt,intake_id FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=?",
       )
       .bind(actorId, route, operationId)
       .first<{
         request_hash: string;
         state: IntakeOperation["state"];
         receipt: string | null;
+        intake_id: string | null;
       }>();
     return row
       ? {
@@ -83,6 +90,7 @@ export class IntakeRepository implements MaterialReadRepository {
           requestHash: row.request_hash,
           state: row.state,
           receipt: row.receipt ? JSON.parse(row.receipt) : null,
+          intakeId: row.intake_id,
         }
       : null;
   }
@@ -188,6 +196,16 @@ export class IntakeRepository implements MaterialReadRepository {
     op?: IntakeOperation,
   ): Promise<boolean> {
     const writes = [this.cas(previous, next), this.recordCheckpoint(next)];
+    const activates =
+      !activeStates.includes(previous.status.state) &&
+      activeStates.includes(next.status.state);
+    if (activates)
+      writes.push(
+        checkpoint(
+          "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5",
+          [next.ownerId],
+        ),
+      );
     if (next.status.receipt) {
       const r = next.status.receipt;
       writes.push({
@@ -230,8 +248,6 @@ export class IntakeRepository implements MaterialReadRepository {
       await this.batch(writes);
       return true;
     } catch {
-      const current = await this.load(previous.status.intakeId);
-      if (current?.status.revision !== previous.status.revision) return false;
       if (op) {
         const existing = await this.operation(
           op.actorId,
@@ -241,6 +257,14 @@ export class IntakeRepository implements MaterialReadRepository {
         if (existing && existing.requestHash !== op.requestHash)
           throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       }
+      const current = await this.load(previous.status.intakeId);
+      if (current?.status.revision !== previous.status.revision) return false;
+      if (
+        activates &&
+        (await this.usage(next.ownerId, next.uploadedAt.slice(0, 10))).active >=
+          5
+      )
+        throw new IntakeError("INVALID_INPUT", 413);
       throw new IntakeError("UNAVAILABLE", 503, true);
     }
   }
