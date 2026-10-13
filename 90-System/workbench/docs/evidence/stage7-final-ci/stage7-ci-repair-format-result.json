@@ -1,0 +1,45 @@
+{
+  "checkpoint": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "startedAt": "2026-10-13T07:42:22.966Z",
+  "finishedAt": "2026-10-13T07:42:23.968Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "scripts/production-release-state.mjs",
+    "tests/local-study-website-policy.mjs",
+    "tests/production-release-state.mjs"
+  ],
+  "child": {
+    "pid": 90703,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "headAfter": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-ci-repair-format.log",
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-ci-repair-format-before.json",
+    "sha256": "c68bc041462c20f2cc81e00649135736c2f83c760fb8e337b2e4a40fbce6623c"
+  },
+  "after": {
+    "path": "/tmp/stage7-ci-repair-format-after.json",
+    "sha256": "c864c3b90276d0e1a0abfd7140901f8636503c2ff100903ae2a77d6853ce138d"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

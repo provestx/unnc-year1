@@ -28,5 +28,5 @@
 - 已确认：两条 `local-study-website-policy` 断言仍期待旧的候选基线校验消息，而 P1 修复后的默认发布入口先报 `Reviewed staged build verifier unavailable; release closed`。更新这两条关闭期望和测试名称，保留非零退出、禁止网络及无构建/文件副作用断言；不开放 loader。
 - 已确认：公共版本轮询把剩余时间取整后供应给请求 signal，signal 因整个剩余预算中止后，原逻辑仍可按瞬时 `now() < deadline` 进入重试。CI 的 stalled fetch 计数为 2，原断言为 1；固定边界时钟的本地探针在旧源码上确定性复现 16 次请求。CI 未记录精确浮点时钟值，不把调度细节写成已实测事实。
 - 最小修复：区分耗用整个剩余预算的 signal 和较短的单次请求 signal；前者 abort 后立即耗尽失败，fetch 和 body 两条路径均处理，后者仍按既有规则重试。原 `calls === 1` 断言保留，通过边界时钟使其确定，不增加超时、不删断言、不 skip。生产绑定、资源、凭据、模型和迁移范围不变。
-- 验证：确定性旧源码探针失败及初步定向修复 4/4 日志已保留；完整受影响 runtime preflight 和变更文件 lint/格式的精确新源码 SHA、结果由本次交付证据登记。新候选尚未获准远端重跑。
+- 验证：确定性旧源码探针失败及初步定向修复 4/4 日志已保留；冻结源码 `ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407` 的完整受影响 runtime preflight 207/207、0 skipped/cancelled，变更文件 lint/格式均退出 0。精确命令、配置、依赖和退出证据见[本次复盘](stage7-final-ci-repair.md)及[来源索引](evidence/stage7-final-ci.json)。新候选尚未获准远端重跑。
 - 下次最小检查：发布入口的关闭阶段变化时，定向追踪相关 CLI 期望及副作用断言；超时策略变化时，检查总预算中止、短请求重试和 body 停滞三个边界，再执行既有 `test:release-runtime`。禁止以旧源码的 pass 跳过本次受影响验证，也不为新期望恢复危险的发布入口。

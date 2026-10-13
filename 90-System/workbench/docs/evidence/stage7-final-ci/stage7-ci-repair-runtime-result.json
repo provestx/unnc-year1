@@ -1,0 +1,52 @@
+{
+  "checkpoint": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "startedAt": "2026-10-13T07:41:49.322Z",
+  "finishedAt": "2026-10-13T07:41:54.174Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "tests/local-study-website-policy.mjs",
+    "tests/publish-private-assets.mjs",
+    "tests/production-runtime.mjs",
+    "tests/production-release-state.mjs",
+    "tests/retain-production-assets.mjs",
+    "tests/public-release-verification.mjs",
+    "tests/remote-code-release.mjs",
+    "tests/production-task-preflight.mjs",
+    "tests/production-entry-verification.mjs",
+    "tests/site-tasks.mjs"
+  ],
+  "child": {
+    "pid": 90366,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 207,
+  "pass": 207,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "headAfter": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-ci-repair-runtime.log",
+    "sha256": "040359cb9857202ce544b9f7610bc628cd49ed08d6968b5356a5bb23d1e298f1",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-ci-repair-runtime-before.json",
+    "sha256": "090abdb573cbaa0e93d12d625d0771b80fd75872cc205a3d269b982826da8800"
+  },
+  "after": {
+    "path": "/tmp/stage7-ci-repair-runtime-after.json",
+    "sha256": "b3c97eab8e4b692732aa30fb8629640b294ac0420425f60cd6bbb0c9534930ac"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}
