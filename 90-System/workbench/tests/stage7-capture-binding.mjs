@@ -74,7 +74,10 @@ after(() => {
 const verify = (upstream) =>
   verifyCapture(draftText(upstream.bytes), loaded.modules, upstream);
 const rejected = (upstream, code) =>
-  assert.rejects(() => verify(upstream), (error) => error.code === code);
+  assert.rejects(
+    () => verify(upstream),
+    (error) => error.code === code,
+  );
 
 test("bytes-only OCR capture stays unverified and binds its actual text", async () => {
   const verdict = await verify({ bytes: Buffer.from(goodText) });
@@ -85,7 +88,10 @@ test("bytes-only OCR capture stays unverified and binds its actual text", async 
 });
 
 test("matching legacy text and bytes remain accepted", async () => {
-  const verdict = await verify({ bytes: Buffer.from(goodText), text: goodText });
+  const verdict = await verify({
+    bytes: Buffer.from(goodText),
+    text: goodText,
+  });
   assert.equal(verdict.status, "passed");
 });
 
@@ -104,10 +110,7 @@ test("optional text cannot contradict correctly hashed OCR bytes", async () => {
 });
 
 test("OCR checking uses byte-derived text when optional text is absent", async () => {
-  await rejected(
-    { bytes: Buffer.from(badText) },
-    "OCR_GROUND_TRUTH_MISMATCH",
-  );
+  await rejected({ bytes: Buffer.from(badText) }, "OCR_GROUND_TRUTH_MISMATCH");
 });
 
 test("malformed UTF-8 cannot be paired with a valid OCR text", async () => {
