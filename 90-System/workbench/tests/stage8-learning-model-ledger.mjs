@@ -347,12 +347,10 @@ test("two CAS finish writers preserve winner, unknown is terminal, strict usage/
     code("UNAVAILABLE"),
   );
   await assert.rejects(
-    f
-      .ledger()
-      .finish({
-        ...a,
-        usage: { ...a.usage, cacheHitTokens: 7, cacheMissTokens: 7 },
-      }),
+    f.ledger().finish({
+      ...a,
+      usage: { ...a.usage, cacheHitTokens: 7, cacheMissTokens: 7 },
+    }),
     code("UNAVAILABLE"),
   );
   assert.equal((await f.read()).payload, winner);
