@@ -1,0 +1,482 @@
+{
+  "sourceBase": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "verifiedSourceRevision": "d669366eadb42876ac3f9f9e1d6ccd9da80265fb",
+  "reference": "b599459999100a10846cb9f1a6a943946f7406d1:90-System/workbench/docs/stage6-p1-release-repair.md",
+  "auditReferences": {
+    "flow": "ab71d13d2c0ef546de2de3b352e3cc1b2b2b2839:90-System/workbench/docs/stage6-flow-audit.md",
+    "aiCost": "7f31dd6614305c83f1a3eaa032f7e01f82e0b27f:90-System/workbench/docs/stage7-ai-cost-audit.md"
+  },
+  "scope": "FLOW-MATERIAL-409; two owned runtime files and new local regression tests/supporting evidence only",
+  "runtimeChanged": [
+    "lib/materials/lifecycle-client.ts",
+    "app/materials/MaterialLifecyclePanel.tsx"
+  ],
+  "formalResult": "formal/result.json",
+  "formalEvidenceMeaning": "Exact clean fixed source SHA before and after all seven direct children; source/dependency snapshots stable. Test totals are separate coverage sets, not an aggregate independent finding count.",
+  "formalCommands": [
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "tests/stage6-material-lifecycle-recovery.mjs"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-name-pattern=lost response|confirmed old receipt|failed or mismatched|one in-flight",
+      "tests/stage4-material-lifecycle-client.mjs"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-name-pattern=lost committed withdraw reply",
+      "tests/browser/stage4-lifecycle.mjs"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit",
+      "--incremental",
+      "false"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "node_modules/eslint/bin/eslint.js",
+      "lib/materials/lifecycle-client.ts",
+      "app/materials/MaterialLifecyclePanel.tsx",
+      "tests/stage6-material-lifecycle-recovery.mjs",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs"
+    ],
+    [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "node_modules/prettier/bin/prettier.cjs",
+      "--check",
+      "lib/materials/lifecycle-client.ts",
+      "app/materials/MaterialLifecyclePanel.tsx",
+      "tests/stage6-material-lifecycle-recovery.mjs",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs"
+    ]
+  ],
+  "baseline": [
+    {
+      "files": [
+        "audit-baseline.stdout.log",
+        "audit-baseline.stderr.log",
+        "audit-repro-original.mjs.txt",
+        "audit-repro-adapted.mjs.txt"
+      ],
+      "sourceRevision": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+      "status": 0,
+      "pass": 1,
+      "fail": 0,
+      "meaning": "Original audit diagnostic reproduced defect: three identical409, rejected operation absent, no lifecycle GET, unrelated targets blocked; successful diagnosis is not repaired behavior acceptance. Executed script changes only absolute fixture import/app root paths; original bytes preserved."
+    },
+    {
+      "files": [
+        "baseline-recovery-stdout.log",
+        "baseline-recovery-stderr.log"
+      ],
+      "status": 1,
+      "pass": 0,
+      "fail": 14,
+      "meaning": "Exploratory new-test baseline. Absence of new APIs caused failures including no-rejection safety assertions. Exact initial test snapshot was not saved; source later changed. Not formal acceptance."
+    },
+    {
+      "files": [
+        "baseline-recovery-clarified-stdout.log",
+        "baseline-recovery-clarified-stderr.log",
+        "baseline-recovery-clarified-test.mjs.txt",
+        "baseline-client.ts.txt"
+      ],
+      "status": 1,
+      "pass": 4,
+      "fail": 11,
+      "meaning": "New15-test baseline against exact e601 client snapshot. Four unknown-result controls passed; eleven new recovery/API tests failed. Test snapshot before SQLite plain-row normalization retained."
+    },
+    {
+      "files": [
+        "browser-trash-hidden-repro.stdout.log",
+        "browser-trash-hidden-repro.stderr.log",
+        "browser-trash-hidden-repro.test.mjs.txt",
+        "hidden-row-panel.tsx.txt",
+        "hidden-row-client.ts.txt"
+      ],
+      "status": 1,
+      "pass": 0,
+      "fail": 1,
+      "meaning": "Actual initial patch edge failure:409 then strictGET200 and verified-current-state notice, but restore row remained hidden after full trash read failure. Runtime/test snapshots preserved; fixed by showing individually verified rows while full list stays unconfirmed."
+    }
+  ],
+  "preservedHarnessFailures": [
+    {
+      "files": [
+        "recovery-fixed-stdout.log",
+        "recovery-fixed-stderr.log",
+        "baseline-recovery-clarified-test.mjs.txt"
+      ],
+      "status": 1,
+      "pass": 14,
+      "fail": 1,
+      "reason": "SQLite DatabaseSync null-prototype row compared to object literal; corrected test-only row normalization. Raw run preserved."
+    },
+    {
+      "files": [
+        "browser-trash-failure.stdout.log",
+        "browser-trash-failure.stderr.log"
+      ],
+      "status": 1,
+      "pass": 0,
+      "fail": 1,
+      "reason": "CDP discarded streamed Response body before test response.json. Corrected harness captures forwarded public response; initial exact test snapshot unavailable, hash recorded in raw log. This did not reach hidden-row assertion."
+    }
+  ],
+  "supportingRuns": [
+    {
+      "files": [
+        "recovery-fixed-verified-stdout.log",
+        "recovery-fixed-verified-stderr.log",
+        "recovery-final-test.mjs.txt"
+      ],
+      "status": 0,
+      "pass": 15,
+      "meaning": "Dirty-tree supporting run, separate from clean fixed source formal result."
+    },
+    {
+      "files": [
+        "browser-first-four.stdout.log",
+        "browser-first-four.stderr.log"
+      ],
+      "status": 0,
+      "pass": 4,
+      "meaning": "Supporting browser run while local panel render patch was being finalized. Source tree dirty; possible per-preview build variation; not fixed SHA formal acceptance."
+    },
+    {
+      "files": [
+        "browser-trash-recovery-fixed.stdout.log",
+        "browser-trash-recovery-fixed.stderr.log"
+      ],
+      "status": 0,
+      "pass": 1,
+      "meaning": "Supporting final render-fix browser test before clean commit; asserts verified subset visible and completeness warnings retained."
+    },
+    {
+      "files": [
+        "existing-client-support.stdout.log",
+        "existing-client-support.stderr.log"
+      ],
+      "status": 0,
+      "pass": 4,
+      "meaning": "Dirty-tree selected compatibility check, not additional formal coverage."
+    }
+  ],
+  "dependencyInstall": {
+    "files": [
+      "dependency-install.stdout.log",
+      "dependency-install.stderr.log"
+    ],
+    "command": [
+      "npm",
+      "ci",
+      "--cache",
+      "/tmp/unnc-material-recovery-npm-cache",
+      "--no-audit",
+      "--no-fund"
+    ],
+    "status": 0,
+    "packages": 792,
+    "lockUnchanged": true,
+    "meaning": "Initial dependency probe lacked prettier; exact base lock restored using npm ci. No lock edit."
+  },
+  "integrationInterfaces": {
+    "clientError": "Strict error envelope preserves HTTP status/retryable metadata; only nonretryable actual mutation409 REVISION_CONFLICT/IDEMPOTENCY_CONFLICT/RECLAIMED unlock unconfirmed op.",
+    "queue": "rejectedOperations getter gives detached target entries; refreshRejected(materialVersionId) is explicit strictGET only. Target cannot perform until current read succeeds. Another target remains usable. Once any valid receipt observed, all failure paths preserve original op.",
+    "panel": "Recovery read updates only matching selected view/trash row and does not invoke mutation-success onChange; user selects action separately with returned revision/new op.",
+    "coordinatorBoundary": "Existing key/remount discards in-memory scope on selection/principal/CSRF change. Parent material library/preview refresh and selection/leave protection remain coordinator-owned. No public callback/contract/router/SQL changes. Browser file requires explicit CI/manual selection."
+  },
+  "limits": {
+    "fullAppBuild": "not rerun; browser harness freshly bundles actual React component/Stage2Workspace against verified source",
+    "fullCI": "not claimed; repository PR workflow may separately check format only",
+    "production": "not accessed/deployed",
+    "realModels": "outbound disabled; real sends0; fixture sendCount0 and browser external request list empty",
+    "identityIsolationAudit": "not retried or bypassed",
+    "credentialsPermissionsBillingMac": "not operated",
+    "completeTrash": "single-target recovery never proves full trash list ready; explicit warning retained"
+  },
+  "artifacts": {
+    "audit-baseline.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "audit-baseline.stdout.log": {
+      "sha256": "9fd96fc7fbbf6ff817b1c08c4b4729e07a20ea5d17e29cc54106851553cc3655",
+      "bytes": 1692
+    },
+    "audit-repro-adapted.mjs.txt": {
+      "sha256": "ade97d71cf513fb898e09c34aee15f04e405bb3c4877e2b195551ede7f3ac931",
+      "bytes": 6550
+    },
+    "audit-repro-original.mjs.txt": {
+      "sha256": "7ab014d654c5ec19f7a1569909b9ac54812facf9ae014f1507f06097021b8bbe",
+      "bytes": 6519
+    },
+    "baseline-client.ts.txt": {
+      "sha256": "fc33b167668a93d8d573bf3ddb0f5c2884d76621fc29b52b5046d7a37a5b698f",
+      "bytes": 8019
+    },
+    "baseline-panel.tsx.txt": {
+      "sha256": "fc812fc717d43ba0a1249151934e56c46afcdde9613ec588fb5d0b6bd64bdd8a",
+      "bytes": 9759
+    },
+    "baseline-recovery-clarified-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "baseline-recovery-clarified-stdout.log": {
+      "sha256": "d77be1a8b5ca569f144605fb5e6ab8b7e176c67c1d2e2173f550ba60117302a9",
+      "bytes": 10797
+    },
+    "baseline-recovery-clarified-test.mjs.txt": {
+      "sha256": "d5f0bb7670c834f73eec88b5e2d001adff4b845cf09894611b61cc12ef42310d",
+      "bytes": 23701
+    },
+    "baseline-recovery-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "baseline-recovery-stdout.log": {
+      "sha256": "b6ed3d4e3239a8ffeec1a7c40111ec21f753c014803d2ee6dc192c09d480a184",
+      "bytes": 13232
+    },
+    "browser-first-four.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "browser-first-four.stdout.log": {
+      "sha256": "6866293c951ebf44af5a13369ad2a1c7a350469871f81bb5d9a3745231d49779",
+      "bytes": 1960
+    },
+    "browser-trash-failure.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "browser-trash-failure.stdout.log": {
+      "sha256": "f9020133fccdf69c4dc25cfe7dc2189f2c17961e982f7a705af2f9066f4a9033",
+      "bytes": 2347
+    },
+    "browser-trash-hidden-repro.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "browser-trash-hidden-repro.stdout.log": {
+      "sha256": "37e736e16b066fbe3f4d965439b4a25746230a7c952f9ec132dabe48e682e7da",
+      "bytes": 2404
+    },
+    "browser-trash-hidden-repro.test.mjs.txt": {
+      "sha256": "7389f91673b3ddb8d81f35c837e4fd57eb93f362ee2216714b977bd25b8be1ee",
+      "bytes": 21391
+    },
+    "browser-trash-recovery-fixed.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "browser-trash-recovery-fixed.stdout.log": {
+      "sha256": "fb0ea902792154c518695f9fba0d7313d64f11f9076302da65325be4ee39bda2",
+      "bytes": 1590
+    },
+    "dependency-install.stderr.log": {
+      "sha256": "49b7f4b5c04d0a1a4eea7ddfb3498179b5db0f308c87ab96252f3b259c4b6734",
+      "bytes": 166
+    },
+    "dependency-install.stdout.log": {
+      "sha256": "c2a9fc0260f014ab0a636dfb64cca8e7bf380c03f8b2cb67d10daa04e82d08ae",
+      "bytes": 27
+    },
+    "existing-client-support.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "existing-client-support.stdout.log": {
+      "sha256": "0ea7930d6e3e732ae6480bb3a51ee434d52d0cf6315669331b0cf44255ed32b7",
+      "bytes": 991
+    },
+    "formal/existing-browser.json": {
+      "sha256": "e42c1163a595a348ec34e7d553c803e8e41083bccd2b7ebb4fe4836d1d5d8f47",
+      "bytes": 855
+    },
+    "formal/existing-browser.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/existing-browser.stdout.log": {
+      "sha256": "76ebb5e6657cb1902f156f0b7c655b61f959cc098039124f1679abcae00ab56e",
+      "bytes": 3244
+    },
+    "formal/existing-client.json": {
+      "sha256": "19c1f9b7b15e1c068c11935bd21b7731ed46efc682e1d4a4bf3af5644bc07e1b",
+      "bytes": 901
+    },
+    "formal/existing-client.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/existing-client.stdout.log": {
+      "sha256": "058b61edfb9798ac00b2d873627b3ae33ece8fefa2d362fccad645967ffad446",
+      "bytes": 996
+    },
+    "formal/format.json": {
+      "sha256": "d4b90a7b13f9d2fa44b4fb6575a5c4fa02fc99e02f8e270a9055efffd50b8d39",
+      "bytes": 846
+    },
+    "formal/format.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/format.stdout.log": {
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "bytes": 66
+    },
+    "formal/lint.json": {
+      "sha256": "0bb80cac395b7cc68b886bf51ea350183b3b51fb72121182c206bc30b2d090ed",
+      "bytes": 820
+    },
+    "formal/lint.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/lint.stdout.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/recovery-browser.json": {
+      "sha256": "15f3a0e4a2d61fa69ddbf04c0fa881da97c79db2ae7fa22dae00753e673b4900",
+      "bytes": 844
+    },
+    "formal/recovery-browser.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/recovery-browser.stdout.log": {
+      "sha256": "3541244dd258006540b9d1be93ec5cd212c5aac55eac6038ada03790e07669bf",
+      "bytes": 2589
+    },
+    "formal/recovery-node.json": {
+      "sha256": "6a893970c88bf6d5ee1c2f31f1ae3d6ae2e29bbf1e039dd0571d184c7402be22",
+      "bytes": 829
+    },
+    "formal/recovery-node.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/recovery-node.stdout.log": {
+      "sha256": "48087d01c29d4c48f1d53296dff56712268fb0852e2d9464748376a961f7fa5c",
+      "bytes": 3855
+    },
+    "formal/result.json": {
+      "sha256": "ee93d9cda61e1b1e23f6439f8f0427fb6e0fff79ba19cac55663c36df75db7da",
+      "bytes": 10694
+    },
+    "formal/types.json": {
+      "sha256": "6c41869f8bf787c2cf2e2d0f2dc5d1260a8f32aeed3bcf2e71a6569337edbc10",
+      "bytes": 670
+    },
+    "formal/types.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal/types.stdout.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "formal-runner.mjs.txt": {
+      "sha256": "19c257eb21052a63b510f703cb438f0f092594dd04d139a389f9248a65d97f8f",
+      "bytes": 4708
+    },
+    "hidden-row-client.ts.txt": {
+      "sha256": "ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6",
+      "bytes": 10356
+    },
+    "hidden-row-panel.tsx.txt": {
+      "sha256": "831bd10c38b6bccecd42649e3dff6f09c6ccde8ebef48351d95f0993d9af3f19",
+      "bytes": 12492
+    },
+    "recovery-final-test.mjs.txt": {
+      "sha256": "4520bc7903d87e95ac06424b442e3d4135cea177e92f13c98443881ebaff4cf9",
+      "bytes": 23755
+    },
+    "recovery-fixed-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-fixed-stdout.log": {
+      "sha256": "ba011091bdc8044923dc5d0d048867eb741a6fe4322e7dcb54bb70899881dff8",
+      "bytes": 4811
+    },
+    "recovery-fixed-verified-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "recovery-fixed-verified-stdout.log": {
+      "sha256": "a0a3c44712a05d2e0f2d1b43ee8de5223a1046b69a4d178e6440f1a9919c6b82",
+      "bytes": 3854
+    },
+    "test-eslint-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "test-eslint-stdout.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "test-prettier-stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "test-prettier-stdout.log": {
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "bytes": 66
+    },
+    "type-support.stderr.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "type-support.stdout.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "archive-whitespace-check.log": {
+      "sha256": "4ac7e3d8edfdb1f17fa9f13d7aa05fd0f87217d62931cceb1c35f7124f4bd9b4",
+      "bytes": 4929
+    }
+  },
+  "archiveValidation": {
+    "allArtifactHashesVerified": true,
+    "allJsonParsed": true,
+    "fullStagedWhitespaceCheck": {
+      "status": 2,
+      "file": "archive-whitespace-check.log",
+      "reason": "Original failing TAP/Playwright logs contain tool-generated blank-line whitespace; raw bytes preserved."
+    },
+    "nonLogStagedWhitespaceCheck": {
+      "status": 0,
+      "command": [
+        "git",
+        "diff",
+        "--cached",
+        "--check",
+        "--",
+        ".",
+        ":(glob,exclude)**/*.log"
+      ]
+    }
+  }
+}

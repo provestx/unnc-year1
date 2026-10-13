@@ -1,0 +1,250 @@
+✖ only a strictly validated error envelope supplies status and retryable metadata (16.50411ms)
+✖ REVISION_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action (4.084376ms)
+✖ IDEMPOTENCY_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action (1.985425ms)
+✖ RECLAIMED: explicit rejected mutation requires GET reconciliation and a new user action (2.337283ms)
+✖ malformed, retryable, wrong-status and unclassified failures preserve the exact pending mutation (2.660939ms)
+✖ a lost reply preserves its original operation ID until exact replay and strict readback (11.801039ms)
+✖ rejection of one target permits unrelated actions and refreshing clears only that target (1.898347ms)
+✖ unavailable, revoked, mismatched and malformed recovery reads retain the rejected target (1.350208ms)
+✖ a late recovery read after scope abort cannot clear the target rejection (1.74107ms)
+✖ readback 409 and a later replay 409 cannot discard an already verified receipt (3.942507ms)
+✖ mismatched readback keeps a verified mutation pending without creating a target rejection (1.555871ms)
+✖ expired recovery returns canRestore=false and retained receipt evidence without another POST (1.075184ms)
+✖ SQLite: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation (1669.745209ms)
+✖ D1: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation (5188.250991ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 0
+ℹ fail 14
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7502.339088
+
+✖ failing tests:
+
+test at tests/stage6-material-lifecycle-recovery.mjs:138:1
+✖ only a strictly validated error envelope supplies status and retryable metadata (16.50411ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  MaterialLifecycleClientError: REVISION_CONFLICT
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:139:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: MaterialLifecycleClientError: REVISION_CONFLICT
+        at request (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4540:30)
+        at async Object.mutate (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4570:39)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:139:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3),
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:169:3
+✖ REVISION_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action (4.084376ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:185:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:169:3
+✖ IDEMPOTENCY_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action (1.985425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:185:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:169:3
+✖ RECLAIMED: explicit rejected mutation requires GET reconciliation and a new user action (2.337283ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:185:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:213:1
+✖ malformed, retryable, wrong-status and unclassified failures preserve the exact pending mutation (2.660939ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  
+  undefined !== []
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:236:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:248:1
+✖ a lost reply preserves its original operation ID until exact replay and strict readback (11.801039ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  
+  undefined !== []
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:261:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:267:1
+✖ rejection of one target permits unrelated actions and refreshing clears only that target (1.898347ms)
+  Error [MaterialLifecycleClientError]: PENDING_OPERATION
+      at MaterialLifecycleMutationQueue.perform (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4588:13)
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:290:15)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'PENDING_OPERATION'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:309:1
+✖ unavailable, revoked, mismatched and malformed recovery reads retain the rejected target (1.350208ms)
+  TypeError: queue.refreshRejected is not a function
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:337:25)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/stage6-material-lifecycle-recovery.mjs:351:1
+✖ a late recovery read after scope abort cannot clear the target rejection (1.74107ms)
+  TypeError: queue.refreshRejected is not a function
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:369:28)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/stage6-material-lifecycle-recovery.mjs:377:1
+✖ readback 409 and a later replay 409 cannot discard an already verified receipt (3.942507ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  
+  undefined !== []
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:395:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:406:1
+✖ mismatched readback keeps a verified mutation pending without creating a target rejection (1.555871ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  
+  undefined !== []
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:426:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:431:1
+✖ expired recovery returns canRestore=false and retained receipt evidence without another POST (1.075184ms)
+  TypeError: queue.refreshRejected is not a function
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:446:31)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/stage6-material-lifecycle-recovery.mjs:463:3
+✖ SQLite: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation (1669.745209ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  MaterialLifecycleClientError: REVISION_CONFLICT
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:534:7)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: MaterialLifecycleClientError: REVISION_CONFLICT
+        at request (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4540:30)
+        at async Object.mutate (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4570:39)
+        at async MaterialLifecycleMutationQueue.retry (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4604:23)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:534:7)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests/stage6-material-lifecycle-recovery.mjs:463:3
+✖ D1: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation (5188.250991ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  MaterialLifecycleClientError: REVISION_CONFLICT
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:534:7)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: MaterialLifecycleClientError: REVISION_CONFLICT
+        at request (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4540:30)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async Object.mutate (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4570:39)
+        at async MaterialLifecycleMutationQueue.retry (file:///tmp/unnc-material-recovery-SjDw7R/client.mjs:4604:23)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-material-lifecycle-recovery.mjs:534:7)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    operator: 'rejects',
+    diff: 'simple'
+  }

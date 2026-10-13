@@ -1,0 +1,257 @@
+import { z } from "zod";
+import {
+  CONTRACT_VERSION,
+  uuid,
+  type TrustedPrincipal,
+} from "../stage2-contracts";
+import {
+  materialLifecycleMutationSchema,
+  materialLifecycleReceiptSchema,
+  materialLifecycleRequestHash,
+  materialLifecycleViewSchema,
+  type MaterialLifecycleAction,
+  type MaterialLifecycleMutation,
+  type MaterialLifecycleReceipt,
+  type MaterialLifecycleView,
+} from "./lifecycle";
+
+const lifecycleEnvelope = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    lifecycle: materialLifecycleViewSchema,
+  })
+  .strict();
+const trashEnvelope = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    materials: z.array(materialLifecycleViewSchema).max(1000),
+  })
+  .strict();
+const errorEnvelope = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    error: z
+      .object({
+        code: z.enum([
+          "AUTH_REQUIRED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "INVALID_INPUT",
+          "REVISION_CONFLICT",
+          "IDEMPOTENCY_CONFLICT",
+          "RECLAIMED",
+          "UNAVAILABLE",
+        ]),
+        retryable: z.boolean(),
+        requestId: uuid,
+      })
+      .strict(),
+  })
+  .strict();
+export class MaterialLifecycleClientError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "MaterialLifecycleClientError";
+  }
+}
+const invalid = () => new MaterialLifecycleClientError("INVALID_RESPONSE");
+export function canUseMaterialLifecycle(principal: TrustedPrincipal): boolean {
+  return (
+    principal.kind === "account" &&
+    uuid.safeParse(principal.accountId).success &&
+    principal.dataOwner === principal.accountId &&
+    principal.capabilities.includes("own:uploads:write")
+  );
+}
+
+async function boundedJson(response: Response): Promise<unknown> {
+  const limit = 1024 * 1024;
+  if (
+    !response.headers.get("content-type")?.includes("application/json") ||
+    Number(response.headers.get("content-length") || 0) > limit ||
+    !response.body
+  )
+    throw invalid();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) throw invalid();
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    await reader.cancel().catch(() => {});
+    throw invalid();
+  } finally {
+    reader.releaseLock();
+  }
+}
+function receiptEnvelope(value: unknown): MaterialLifecycleReceipt {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw invalid();
+  const { contractVersion, ...receipt } = value as Record<string, unknown>;
+  if (contractVersion !== CONTRACT_VERSION) throw invalid();
+  const parsed = materialLifecycleReceiptSchema.safeParse(receipt);
+  if (!parsed.success) throw invalid();
+  return parsed.data;
+}
+export function createMaterialLifecycleClient(options: {
+  accountId: string;
+  csrfToken: string;
+  signal: AbortSignal;
+  fetch?: typeof fetch;
+}) {
+  if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
+    throw new MaterialLifecycleClientError("FORBIDDEN");
+  const send = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const request = async (
+    path: string,
+    body?: MaterialLifecycleMutation,
+  ): Promise<unknown> => {
+    if (options.signal.aborted)
+      throw new MaterialLifecycleClientError("ABORTED");
+    const response = await send("/api/local/v2/materials/" + path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: options.signal,
+      ...(body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Workbench-CSRF": options.csrfToken,
+            },
+            body: JSON.stringify({
+              contractVersion: CONTRACT_VERSION,
+              ...body,
+            }),
+          }),
+    });
+    const value = await boundedJson(response);
+    if (options.signal.aborted)
+      throw new MaterialLifecycleClientError("ABORTED");
+    if (!response.ok) {
+      const parsed = errorEnvelope.safeParse(value);
+      throw parsed.success
+        ? new MaterialLifecycleClientError(parsed.data.error.code)
+        : invalid();
+    }
+    return value;
+  };
+  return {
+    async lifecycle(materialVersionId: string): Promise<MaterialLifecycleView> {
+      uuid.parse(materialVersionId);
+      const parsed = lifecycleEnvelope.safeParse(
+        await request(
+          "lifecycle?materialVersionId=" +
+            encodeURIComponent(materialVersionId),
+        ),
+      );
+      if (
+        !parsed.success ||
+        parsed.data.lifecycle.materialVersionId !== materialVersionId
+      )
+        throw invalid();
+      return parsed.data.lifecycle;
+    },
+    async trash(): Promise<MaterialLifecycleView[]> {
+      const parsed = trashEnvelope.safeParse(await request("trash"));
+      if (
+        !parsed.success ||
+        new Set(parsed.data.materials.map((m) => m.materialVersionId)).size !==
+          parsed.data.materials.length ||
+        parsed.data.materials.some((m) => m.state !== "withdrawn")
+      )
+        throw invalid();
+      return parsed.data.materials;
+    },
+    async mutate(
+      action: MaterialLifecycleAction,
+      payload: MaterialLifecycleMutation,
+    ): Promise<MaterialLifecycleReceipt> {
+      const route = z.enum(["withdraw", "restore"]).parse(action);
+      const input = materialLifecycleMutationSchema.parse(payload);
+      const hash = await materialLifecycleRequestHash(
+        options.accountId,
+        route,
+        input,
+      );
+      const receipt = receiptEnvelope(await request(route, input));
+      if (
+        receipt.operationId !== input.operationId ||
+        receipt.requestHash !== hash ||
+        receipt.action !== route ||
+        receipt.material.materialVersionId !== input.materialVersionId ||
+        receipt.material.revision === null
+      )
+        throw invalid();
+      return receipt;
+    },
+  };
+}
+type Client = ReturnType<typeof createMaterialLifecycleClient>;
+
+// Kept in memory for this trusted scope only. A failed/unknown reply never
+// authorizes a fresh operation; exact replay and current readback resolve it.
+export class MaterialLifecycleMutationQueue {
+  private pending: {
+    action: MaterialLifecycleAction;
+    input: MaterialLifecycleMutation;
+  } | null = null;
+  private inFlight = false;
+  constructor(private readonly client: Client) {}
+  get hasPending() {
+    return this.pending !== null;
+  }
+  perform(
+    action: MaterialLifecycleAction,
+    input: Omit<MaterialLifecycleMutation, "operationId">,
+  ) {
+    if (this.pending)
+      throw new MaterialLifecycleClientError("PENDING_OPERATION");
+    this.pending = {
+      action: z.enum(["withdraw", "restore"]).parse(action),
+      input: materialLifecycleMutationSchema.parse({
+        ...structuredClone(input),
+        operationId: crypto.randomUUID(),
+      }),
+    };
+    return this.retry();
+  }
+  async retry(): Promise<{
+    receipt: MaterialLifecycleReceipt;
+    lifecycle: MaterialLifecycleView;
+  }> {
+    if (!this.pending || this.inFlight)
+      throw new MaterialLifecycleClientError("PENDING_OPERATION");
+    this.inFlight = true;
+    const pending = this.pending;
+    try {
+      const receipt = await this.client.mutate(
+        pending.action,
+        structuredClone(pending.input),
+      );
+      // A replayed receipt proves its original commit. The current lifecycle
+      // can have a later revision/state and is always read separately.
+      const lifecycle = await this.client.lifecycle(
+        pending.input.materialVersionId,
+      );
+      this.pending = null;
+      return { receipt, lifecycle };
+    } finally {
+      this.inFlight = false;
+    }
+  }
+}

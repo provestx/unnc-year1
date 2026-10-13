@@ -1,0 +1,27 @@
+{
+  "name": "format",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "lib/materials/lifecycle-client.ts",
+    "app/materials/MaterialLifecyclePanel.tsx",
+    "tests/stage6-material-lifecycle-recovery.mjs",
+    "tests/browser/stage6-material-lifecycle-recovery.mjs"
+  ],
+  "cwd": "/workspace/unnc-year1/90-System/workbench",
+  "started": "2026-10-13T05:04:14.798Z",
+  "ended": "2026-10-13T05:04:16.368Z",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "counts": {},
+  "stdout": {
+    "file": "format.stdout.log",
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+  },
+  "stderr": {
+    "file": "format.stderr.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

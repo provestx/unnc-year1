@@ -1,0 +1,32 @@
+{
+  "name": "existing-client",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-name-pattern=lost response|confirmed old receipt|failed or mismatched|one in-flight",
+    "tests/stage4-material-lifecycle-client.mjs"
+  ],
+  "cwd": "/workspace/unnc-year1/90-System/workbench",
+  "started": "2026-10-13T05:04:14.788Z",
+  "ended": "2026-10-13T05:04:15.905Z",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "counts": {
+    "tests": 4,
+    "pass": 4,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "stdout": {
+    "file": "existing-client.stdout.log",
+    "sha256": "058b61edfb9798ac00b2d873627b3ae33ece8fefa2d362fccad645967ffad446"
+  },
+  "stderr": {
+    "file": "existing-client.stderr.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
