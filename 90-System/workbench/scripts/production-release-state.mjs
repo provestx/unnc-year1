@@ -342,23 +342,38 @@ export async function readProductionReleaseState({
     stop("latest Worker version is missing");
   if (latestVersionId !== (candidateVersionId ?? activeVersionId))
     stop("latest Worker version does not match the expected version");
-  const readBindings = async (id) => {
+  const readVersion = async (id) => {
     const version = await api(
       workerPath + "/versions/" + id,
       "Worker version details",
     );
     if (version?.id !== id)
       stop("Worker version details do not match the requested ID");
-    return bindingDescriptors(version?.resources?.bindings);
+    const tag = version?.annotations?.["workers/tag"];
+    const message = version?.annotations?.["workers/message"];
+    const match =
+      typeof message === "string" &&
+      message.match(
+        /^Approved code-only (1\.0|v[0-9]+\.[0-9]+\.[0-9]+) ([a-f0-9]{40})$/,
+      );
+    // Whitelist only the recognized tag/message tuple. Arbitrary annotation
+    // text (or other metadata/private fields) never reaches release logs.
+    const build =
+      match && tag === match[1] ? { versionId: id, tag, message } : null;
+    return {
+      bindings: bindingDescriptors(version?.resources?.bindings),
+      build,
+    };
   };
-  const bindings = await readBindings(activeVersionId);
+  const activeVersion = await readVersion(activeVersionId);
+  const bindings = activeVersion.bindings;
   const settingsBindings = bindingDescriptors(settings?.bindings);
   if (!isDeepStrictEqual(bindings, settingsBindings))
     stop("Worker settings bindings do not match the active version");
-  const candidateBindings = candidateVersionId
+  const candidateVersion = candidateVersionId
     ? candidateVersionId === activeVersionId
-      ? bindings
-      : await readBindings(candidateVersionId)
+      ? activeVersion
+      : await readVersion(candidateVersionId)
     : undefined;
   const snapshot = await api(
     `/d1/database/${databaseId}/query`,
@@ -413,7 +428,12 @@ export async function readProductionReleaseState({
     latestVersionId,
     bindings,
     settingsBindings,
-    ...(candidateBindings ? { candidateBindings } : {}),
+    ...(candidateVersion
+      ? {
+          candidateBindings: candidateVersion.bindings,
+          candidateBuild: candidateVersion.build,
+        }
+      : {}),
     snapshotSha256: hash(payload),
     fileAssetsCount: Object.keys(data.fileAssets).length,
     previewAssetsCount: Object.keys(data.previewAssets).length,

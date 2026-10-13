@@ -111,7 +111,29 @@ function stage(f) {
   f.remote.versions.items[0].id = candidateId;
   f.remote.details[candidateId] = structuredClone(f.remote.details[oldId]);
   f.remote.details[candidateId].id = candidateId;
+  f.remote.details[candidateId].annotations = {
+    "workers/tag": newBuild.version,
+    "workers/message":
+      "Approved code-only " + newBuild.version + " " + candidateCommit,
+  };
 }
+
+test("candidate detail projection returns only validated source annotations, never arbitrary fields", async () => {
+  const f = fixture();
+  stage(f);
+  f.remote.details[candidateId].annotations.private = sensitive;
+  const staged = await read(f, { candidateVersionId: candidateId });
+  assert.deepEqual(staged.candidateBuild, {
+    versionId: candidateId,
+    tag: newBuild.version,
+    message: "Approved code-only " + newBuild.version + " " + candidateCommit,
+  });
+  assert.ok(!JSON.stringify(staged).includes(sensitive));
+  f.remote.details[candidateId].annotations["workers/message"] = sensitive;
+  const invalid = await read(f, { candidateVersionId: candidateId });
+  assert.equal(invalid.candidateBuild, null);
+  assert.ok(!JSON.stringify(invalid).includes(sensitive));
+});
 
 function deploy(f) {
   stage(f);

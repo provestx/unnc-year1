@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-const { chromium } = await import(
-  process.env.PLAYWRIGHT_MODULE || "playwright"
-);
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { childOutcome, regressionEvidence } from "./node-regression.mjs";
 // Tests use disposable local Workers/D1 or loopback mocks with synthetic data.
 // Keep the list explicit so missing critical flows fail CI instead of disappearing.
-const tests = [
+export const browserRegressionNames = Object.freeze([
   "workbench",
   "practice-refresh",
   "practice-read-timeout",
@@ -27,18 +28,69 @@ const tests = [
   "stage2-intake-ui",
   "stage2-joint-preview",
   "stage2-review-recovery",
-];
-const env = {
-  ...process.env,
-  CHROMIUM_EXECUTABLE:
-    process.env.CHROMIUM_EXECUTABLE || chromium.executablePath(),
-};
-for (const name of tests) {
-  const result = spawnSync(process.execPath, [`tests/browser/${name}.mjs`], {
-    env,
-    stdio: "inherit",
-    timeout: 180000,
+  "stage6-maintenance",
+  "stage6-focus-scope",
+]);
+export function selectBrowserRegression(cwd = process.cwd()) {
+  const files = browserRegressionNames.map(
+    (name) => `tests/browser/${name}.mjs`,
+  );
+  for (const file of files)
+    if (!fs.statSync(path.join(cwd, file)).isFile())
+      throw new Error("Missing browser regression: " + file);
+  return files;
+}
+export async function runBrowserRegression({
+  cwd = process.cwd(),
+  env = process.env,
+  spawn = spawnSync,
+} = {}) {
+  const files = selectBrowserRegression(cwd);
+  console.log("BROWSER_REGRESSION_SELECTED " + JSON.stringify(files));
+  const { chromium } = await import(env.PLAYWRIGHT_MODULE || "playwright");
+  const childEnv = {
+    ...env,
+    CHROMIUM_EXECUTABLE: env.CHROMIUM_EXECUTABLE || chromium.executablePath(),
+  };
+  delete childEnv.NODE_TEST_CONTEXT;
+  const evidence = regressionEvidence("browser", files, {
+    cwd,
+    env: childEnv,
+    includeBuild: true,
   });
-  if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status || 1);
+  for (const file of files) {
+    const args = [file];
+    const outcome = childOutcome(
+      spawn(process.execPath, args, {
+        cwd,
+        env: childEnv,
+        stdio: "inherit",
+        timeout: 180000,
+      }),
+    );
+    evidence.report.commands.push({
+      executable: process.execPath,
+      args,
+      ...outcome,
+    });
+    evidence.save();
+    console.log(
+      "BROWSER_REGRESSION_RESULT " + JSON.stringify({ file, ...outcome }),
+    );
+    if (outcome.exitCode !== 0) return evidence.finish(outcome.exitCode);
+  }
+  return evidence.finish(0);
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  try {
+    if (process.argv.length !== 2)
+      throw new Error("Usage: node scripts/browser-regression.mjs");
+    process.exitCode = await runBrowserRegression();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

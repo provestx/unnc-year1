@@ -57,7 +57,7 @@ jobs:
       - name: 验证工作台代码与增量迁移
         if: steps.token.outputs.ready == 'true'
         run: |
-          node --test tests/*.mjs
+          node scripts/node-regression.mjs
           npm exec tsc -- --noEmit
 
       - name: 浏览器回归（隔离合成数据库）

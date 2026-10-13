@@ -7,6 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { verifyPublicRelease } from "../scripts/public-release-verification.mjs";
+import { stagedBuildFixture } from "./fixtures/staged-build-provenance.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-release-orchestration-")),
@@ -24,7 +25,7 @@ const app = path.resolve(import.meta.dirname, ".."),
 
 await bundle({
   stdin: {
-    contents: `export {publishRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
+    contents: `export {publishRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {createReviewedStagedBuildVerifier,stagedEvidenceDigest} from ${JSON.stringify(path.join(app, "scripts/staged-build-provenance.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
     resolveDir: app,
     sourcefile: "synthetic-release-entry.mjs",
   },
@@ -69,9 +70,12 @@ await bundle({
   ],
 });
 
-const { publishRetainedProduction, setRuntime } = await import(
-  pathToFileURL(path.join(temp, "release.mjs"))
-);
+const {
+  publishRetainedProduction,
+  setRuntime,
+  createReviewedStagedBuildVerifier,
+  stagedEvidenceDigest,
+} = await import(pathToFileURL(path.join(temp, "release.mjs")));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
 function fixture(
@@ -85,6 +89,9 @@ function fixture(
     deployFailure = false,
     taskFailure = null,
     missingTaskProof = false,
+    missingVerifier = false,
+    proofFailure = null,
+    expireDuringCut = false,
   } = {},
 ) {
   const taskProof = {
@@ -124,7 +131,17 @@ function fixture(
       publicCommit: oldCommit,
       ...(missingTaskProof ? {} : { protectedTaskState: taskProof }),
     },
-    staged = { ...baseline, latestVersionId: candidateId },
+    staged = {
+      ...baseline,
+      latestVersionId: candidateId,
+      accountId: "b47e61f0f5f8d4c78c85f941a07ffa50",
+      workerName: "unncstudy-workbench",
+      candidateBuild: {
+        versionId: candidateId,
+        tag: version,
+        message: "Approved code-only " + version + " " + commit,
+      },
+    },
     released = {
       ...staged,
       activeVersionId: candidateId,
@@ -148,6 +165,22 @@ function fixture(
   let clock = 0,
     round = 0,
     verifications = 0;
+  let proofClock = 1000,
+    uploadedReads = 0;
+  const buildProof = stagedBuildFixture({
+    createVerifier: createReviewedStagedBuildVerifier,
+    digest: stagedEvidenceDigest,
+    now: () => proofClock,
+    readUploadedVersion: async () => {
+      uploadedReads++;
+      return buildProof.response(
+        (proofFailure === "stage" && uploadedReads === 1) ||
+          (proofFailure === "cut" && uploadedReads === 2)
+          ? { payload: Buffer.from("wrong worker bytes") }
+          : {},
+      );
+    },
+  });
   const forbidden = (name) => {
     forbiddenCalls.push(name);
     assert.fail(
@@ -282,6 +315,7 @@ function fixture(
             : "final";
       if (taskFailure === phase)
         throw new Error("synthetic protected task state failure");
+      if (phase === "cut" && expireDuringCut) proofClock = 100000;
       return taskProof;
     },
     assertTaskState(before, after) {
@@ -410,6 +444,7 @@ function fixture(
       expectedCommit: commit,
       stagedBaseline: baseline,
       stagedVersionId: candidateId,
+      reviewedBuildVerifier: missingVerifier ? null : buildProof.verifier,
       verifyPublicRelease: () => {
         verifications++;
         return verifyPublicRelease({
@@ -483,6 +518,7 @@ function fixture(
     logs,
     taskReads,
     taskChecks,
+    uploadedReads: () => uploadedReads,
     clock: () => clock,
   };
 }
@@ -499,6 +535,40 @@ test("a staged release deploys exactly once while real public verification retri
   assert.equal(f.finalChecks.length, 1);
   assert.equal(f.taskReads.length, 3);
   assert.equal(f.taskChecks.length, 4);
+});
+
+test("missing reviewed verifier rejects before lease, baseline state, files or traffic reads", async (t) => {
+  const f = fixture(t, { missingVerifier: true });
+  await assert.rejects(f.publish(), /release closed/);
+  assert.deepEqual(f.leaseCalls, []);
+  assert.deepEqual(f.stateReads, []);
+  assert.deepEqual(f.taskReads, []);
+  assert.deepEqual(f.commands, []);
+  assert.deepEqual(f.logs, []);
+  assert.equal(f.uploadedReads(), 0);
+});
+for (const phase of ["stage", "cut"])
+  test(`actual uploaded byte mismatch at ${phase} preflight never selects traffic or rolls back`, async (t) => {
+    const f = fixture(t, { proofFailure: phase });
+    await assert.rejects(f.publish(), /release closed/);
+    assert.equal(f.uploadedReads(), phase === "stage" ? 1 : 2);
+    assert.equal(
+      f.commands.some(({ args }) => args[2] === "deploy"),
+      false,
+    );
+    assert.deepEqual(f.requests, []);
+    assert.ok(f.logs.every((message) => !message.includes("rollback")));
+  });
+test("approval expiring during final async task read closes the synchronous pre-deploy gate", async (t) => {
+  const f = fixture(t, { expireDuringCut: true });
+  await assert.rejects(f.publish(), /release closed/);
+  assert.equal(f.uploadedReads(), 2);
+  assert.equal(f.taskReads.length, 2);
+  assert.equal(
+    f.commands.some(({ args }) => args[2] === "deploy"),
+    false,
+  );
+  assert.ok(f.logs.every((message) => !message.includes("rollback")));
 });
 
 test("persistent mixed public versions exhaust the deadline without reuploading or redeploying the staged release", async (t) => {

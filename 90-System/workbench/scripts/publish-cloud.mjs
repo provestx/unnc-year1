@@ -26,6 +26,11 @@ const args = process.argv.slice(2),
   yes = args.includes('--yes'),
   codeOnly = args.includes('--code-only'),
   retainProductionAssets = args.includes('--retain-production-assets');
+if (retainProductionAssets) {
+  // No reviewed production build/upload/approval loader is installed. Stop
+  // before configuration, baseline JSON, private bodies, lease or credentials.
+  throw new Error('Reviewed staged build verifier unavailable; release closed');
+}
 // Reject old automated commands before reading sources, building or contacting services.
 if (yes && !codeOnly) assertLocalStudyWebsiteImportAllowed();
 const { patchConfig } = await import('./patch-production-config.mjs');
