@@ -289,7 +289,7 @@ async function fixture(t, { absent = false } = {}) {
   function jobsPort(db, side) {
     return {
       mode: "durable-outbox",
-      identity: { resourceId: `d1:${side}:${id}`, handle: db },
+      identity: { resourceId: `d1:${side}:${id}:outbox`, handle: db },
       async capture() {
         const present = await db
           .prepare("SELECT name FROM sqlite_master WHERE name='durable_outbox'")
@@ -526,6 +526,46 @@ test("missing controlled ports and non-string source revision fail without captu
     "INVALID_PORT",
   );
   assert.equal(f.counts.sourceCaptures, 0);
+});
+
+test("same-side D1 outbox is allowed, but unnamespaced shared R2 and aliased Queue handles are refused", async (t) => {
+  const f = await fixture(t);
+  assert.equal(
+    f.options.source.database.identity.handle,
+    f.options.source.jobs.identity.handle,
+  );
+  assert.notEqual(
+    f.options.source.database.identity.resourceId,
+    f.options.source.jobs.identity.resourceId,
+  );
+  const originalIdentity = f.options.source.originals.identity;
+  f.options.source.originals.identity = {
+    ...originalIdentity,
+    handle: f.options.source.clean.identity.handle,
+  };
+  assert.throws(
+    () => api.createProductionBackupCoordinator(f.options),
+    (e) => e.code === "RESOURCE_ALIAS",
+  );
+  f.options.source.originals.identity = originalIdentity;
+  f.options.source.jobs.mode = "queue";
+  f.options.target.jobs.mode = "queue";
+  assert.throws(
+    () => api.createProductionBackupCoordinator(f.options),
+    (e) => e.code === "RESOURCE_ALIAS",
+  );
+  f.options.source.jobs.mode = "durable-outbox";
+  f.options.target.jobs.mode = "durable-outbox";
+  f.options.target.jobs.identity = {
+    ...f.options.target.jobs.identity,
+    handle: {},
+  };
+  assert.throws(
+    () => api.createProductionBackupCoordinator(f.options),
+    (e) => e.code === "INVALID_PORT",
+  );
+  assert.equal(f.counts.sourceCaptures, 0);
+  assert.equal(f.counts.targetRestores, 0);
 });
 
 test("open start and source-read closed revision drift issue no proof or restore", async (t) => {

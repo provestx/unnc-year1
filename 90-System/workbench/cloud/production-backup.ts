@@ -372,6 +372,37 @@ function identities(set: BoundSet): BackupResourceIdentity[] {
     ),
   ];
 }
+function assertSameSideResources(set: BoundSet): void {
+  if (
+    set.jobs.mode === "durable-outbox" &&
+    set.jobs.identity.handle !== set.database.identity.handle
+  )
+    return failure("INVALID_PORT");
+  const roles = [
+    { role: "database", identity: set.database.identity },
+    { role: "jobs", identity: set.jobs.identity },
+    ...(["originals", "clean"] as const).flatMap((role) => {
+      const port = set[role];
+      return port.state === "present"
+        ? [{ role, identity: port.identity }]
+        : [];
+    }),
+  ];
+  for (let i = 0; i < roles.length; i++)
+    for (let j = i + 1; j < roles.length; j++) {
+      const a = roles[i],
+        b = roles[j];
+      const aliases =
+        a.identity.resourceId === b.identity.resourceId ||
+        a.identity.handle === b.identity.handle;
+      const sharedOutbox =
+        a.role === "database" &&
+        b.role === "jobs" &&
+        set.jobs.mode === "durable-outbox" &&
+        a.identity.handle === b.identity.handle;
+      if (aliases && !sharedOutbox) return failure("RESOURCE_ALIAS");
+    }
+}
 type CapturedStorage = {
   state: "present" | "absent";
   objects: readonly (BackupObjectMetadata & { content: Uint8Array })[];
@@ -482,6 +513,8 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
       )
     )
       return failure("RESOURCE_ALIAS");
+    assertSameSideResources(source);
+    assertSameSideResources(target);
     if (
       source.jobs.mode !== target.jobs.mode ||
       source.originals.state !== target.originals.state ||

@@ -4,7 +4,7 @@
 
 `cloud/production-backup.ts` 新增服务端编排，不扩展旧 `synthetic_full`、8MiB 备份能力。它没有生产 collector、凭据读取、资源创建、真实账号授权、迁移、模型或发布入口。来源基线为 `ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a`；本路新增源码和验收 SHA 由交接证据另列，不预写通过结果。
 
-调用方通过 `createProductionBackupCoordinator({epoch, source, target})` 显式供应受审阅端口。每组资源包含完整 D1 capture/restore、原件与净副本 list/read/put、durable outbox 或 queue capture/restore。每个实际资源声明准确物理 `resourceId` 和服务端 handle；所有来源与所有目标之间的相同 ID 或相同 handle 均拒绝。ID 只接受原始字符串。不同 wrapper 不能证明物理独立，真实 ID 和 collector 完整性必须由可信装配审阅，不能来自 HTTP JSON 或环境开关。
+调用方通过 `createProductionBackupCoordinator({epoch, source, target})` 显式供应受审阅端口。每组资源包含完整 D1 capture/restore、原件与净副本 list/read/put、durable outbox 或 queue capture/restore。每个实际资源声明准确 `resourceId` 和服务端 handle；所有来源与所有目标之间的相同 ID 或相同 handle 均拒绝。同侧只有 D1 与其 durable-outbox 可以共享 handle，且 outbox 必须绑定该准确 DB；outbox 可使用受审阅逻辑 ID，例如 `d1:DB:outbox`。同侧其他别名拒绝，当前 API 没有受审阅 R2 namespace，因此原件与净副本同 bucket 也拒绝。ID 只接受原始字符串。不同 wrapper 不能证明物理独立，真实 ID 和 collector 完整性必须由可信装配审阅，不能来自 HTTP JSON 或环境开关。
 
 `epoch.read()` 使用现有维护快照类型，仅接受 `closed` 和非空 manifest hash。编排固定原 revision、manifest、deployment；每次端口读取、恢复操作和对象写入前后核对这一 tuple，恢复端口还必须在每个实际 mutation 边界使用 `gate.run`。DB adapter 的实际事务仍需独立装配准确 closed SQL guard；本模块的异步前后核对无法撤销已派发的远端 IO，也不能替未使用 gate 的不可信 adapter 提供安全性。会话结束、失败或验证结束均撤销 gate；epoch 未变也不能用保存下来的 gate 延迟写入。
 
