@@ -188,12 +188,22 @@ async function upload(page) {
   await page
     .getByLabel("待办标题", { exact: true })
     .fill("SYNTHETIC_CONFLICT_RECOVERY");
+  const originalMetadataReady = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/materials/preview" &&
+      response.request().method() === "GET",
+  );
   await page
     .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
     .click();
   await page
     .getByRole("heading", { name: "入库已确认", exact: true })
     .waitFor();
+  const originalMetadata = await originalMetadataReady;
+  assert.equal(originalMetadata.status(), 200);
+  assert.equal(await originalMetadata.finished(), null);
+  const descriptor = await originalMetadata.json();
+  assert.ok(descriptor.personalOriginal, JSON.stringify(descriptor));
   await originals(page).waitFor();
   await withdraw(page).waitFor();
   assert.equal(await withdraw(page).isEnabled(), true);
