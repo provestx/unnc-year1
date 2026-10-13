@@ -10,11 +10,12 @@ import {
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { textPdf } from "./fixtures/stage2-dataset.mjs";
+import { modelReviewFixture } from "./fixtures/stage8-model-review-fixture.mjs";
 
 async function setup(t, runtime = "SQLite", bootstrap = false) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-authority.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-admission.ts";',
+      'export * from "./cloud/production-authority.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-admission.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/learning/model-ledger.ts";',
   });
   const f = await runtimeFixture(t, { api, runtime, enabled: false });
   for (const name of [
@@ -128,6 +129,12 @@ async function setup(t, runtime = "SQLite", bootstrap = false) {
             approvalId: review.approvalId,
             sourceRevision: review.sourceRevision,
             manifestHash: review.manifestHash,
+            ...(kind === "modelExecution" && review.modelDispatch !== "disabled"
+              ? {
+                  bindingDigest: review.modelDispatch.bindingDigest,
+                  budgetDigest: review.modelDispatch.budgetDigest,
+                }
+              : {}),
           };
     },
   };
@@ -217,12 +224,21 @@ for (const runtime of ["SQLite", "D1"]) {
       await f.DB.prepare("SELECT count(*) n FROM material_intakes").first()
     ).n;
     f.api.registerReviewedProductionAssembly(f.env, f.options());
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(f.env, "e".repeat(40)),
+      /admission closed/,
+    );
+    assert.equal(f.api.stage2Runtime(f.env), undefined);
     const [first, second] = await Promise.all([
-      f.api.ensureReviewedProductionRuntime(f.env),
-      f.api.ensureReviewedProductionRuntime(f.env),
+      f.api.ensureReviewedProductionRuntime(f.env, f.review().sourceRevision),
+      f.api.ensureReviewedProductionRuntime(f.env, f.review().sourceRevision),
     ]);
     assert.equal(first, second);
     assert.equal(f.api.stage2Runtime(f.env), first);
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(f.env, ""),
+      /admission closed/,
+    );
     assert.equal(
       await f.api.ensureReviewedProductionRuntime({ ...f.env }),
       undefined,
@@ -275,6 +291,114 @@ test("absent independent evidence, altered review or schema drift leaves runtime
     /admission closed/,
   );
   assert.equal(f.api.stage2Runtime(f.env), undefined);
+});
+
+test("only an authentic reviewed pair with the same D1 pool and ledgers can enter an independently approved model blueprint; construction sends nothing", async (t) => {
+  const f = await setup(t);
+  const mr = await modelReviewFixture(f.api, f.review().sourceRevision);
+  const modelRoot = await f.api.loadReviewedModelEvidenceRoot(mr.options());
+  const modelAuthority = f.api.createReviewedModelProofAuthority(modelRoot);
+  const store = new f.api.D1BudgetStateStore(f.DB);
+  const { timeZone, ...limits } = f.api.APPROVED_PLATFORM_AI_LIMITS;
+  assert.equal(timeZone, "Asia/Shanghai");
+  const intakeId = crypto.randomUUID();
+  const sessionId = crypto.randomUUID();
+  const guard = new f.api.FiniteBudgetGuard({
+    policy: {
+      ...limits,
+      model: "deepseek-flash",
+      intakeIds: [intakeId],
+      resourceScopes: [{ kind: "learning_session", id: sessionId }],
+      expiresAt: new Date(999).toISOString(),
+      maxCalls: 4,
+      perCallCostMicros: 1000000,
+      maxInputBytes: 256000,
+      maxOutputTokens: 128,
+    },
+    store,
+    now: () => new Date(mr.now()),
+  });
+  let sends = 0;
+  const pair = f.api.createModelDomainBridges({
+    authority: modelAuthority,
+    execution: {
+      store,
+      guard,
+      intakeLedger: new f.api.D1DraftAttemptLedger(f.DB),
+      learningLedger: f.api.createReviewedLearningModelLedger({
+        database: f.DB,
+        transactionChecks: (start) => [
+          {
+            sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users WHERE id=?) THEN 1 ELSE 0 END",
+            bindings: [start.ownerId],
+          },
+        ],
+      }),
+      async transport() {
+        sends++;
+        throw Error("This construction test cannot dispatch");
+      },
+      async verifySettlement() {
+        throw Error("This construction test cannot settle");
+      },
+      now: mr.now,
+    },
+    async revalidatePrepared() {
+      throw Error("No execution is authorized by this wiring fixture");
+    },
+    async resolveIntake() {
+      throw Error("No intake job is authorized by this wiring fixture");
+    },
+    async authorizeIntake() {
+      throw Error("No intake egress is authorized by this wiring fixture");
+    },
+    learningEgress: {
+      async authorize() {
+        throw Error("No answer egress is authorized by this wiring fixture");
+      },
+    },
+    learningValidator: f.api.strictGradeValidator,
+    templates: { intake: mr.templates[0].id, learning: mr.templates[1].id },
+    outputTokens: { intake: 128, learning: 128 },
+    maxDomainBytes: 256000,
+    permitTtlMs: 100,
+  });
+  const modelBinding = await f.api.modelDomainPortsBinding(pair);
+  const resources = await f.api.reviewedModelExecutorResourcesBinding(
+    pair.executor,
+    f.DB,
+  );
+  f.changeReview({
+    ...f.review(),
+    modelDispatch: {
+      kind: "reviewed",
+      bindingDigest: modelBinding.digest,
+      budgetDigest: await f.api.releaseDigest(
+        f.api.releaseCanonicalJson(resources),
+      ),
+      evidenceDigest: "8".repeat(64),
+    },
+  });
+  const options = { ...f.options(), modelDomainPorts: pair };
+  const forged = { ...f.env };
+  f.api.registerReviewedProductionAssembly(forged, {
+    ...options,
+    modelDomainPorts: { ...pair },
+  });
+  await assert.rejects(
+    f.api.ensureReviewedProductionRuntime(forged),
+    /MODEL_DISABLED/,
+  );
+  assert.equal(f.api.stage2Runtime(forged), undefined);
+  await assert.rejects(
+    f.api.reviewedModelExecutorResourcesBinding(pair.executor, { ...f.DB }),
+    /MODEL_DISABLED/,
+  );
+  f.api.registerReviewedProductionAssembly(f.env, options);
+  const runtime = await f.api.ensureReviewedProductionRuntime(f.env);
+  assert.equal(f.api.stage2Runtime(f.env), runtime);
+  assert.equal((await f.api.maintenanceSnapshot(f.DB)).state, "closed");
+  assert.equal(sends, 0);
 });
 test("JSON authority clones, wrong DB handles and a production authority without its maintenance fence cannot construct a runtime", async (t) => {
   const f = await setup(t);

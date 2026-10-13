@@ -30,6 +30,32 @@ import type {
 } from "./intake/ports";
 import type { DraftProviderPort, Stage2WorkJob } from "../lib/stage2-contracts";
 import type { createStage2AccessAssembly } from "./stage2-access-assembly";
+import {
+  assertModelDomainPorts,
+  type ModelDomainPorts,
+} from "./model-domain-bridges";
+
+const reviewedModules = new WeakMap<
+  object,
+  {
+    pair: ModelDomainPorts;
+    provider: DraftProviderPort;
+    learning: PrivateLearningService;
+  }
+>();
+export function assertReviewedStage2Modules(
+  modules: Stage2Package,
+  pair: ModelDomainPorts,
+): void {
+  const witness = reviewedModules.get(modules);
+  assertModelDomainPorts(pair, "reviewed");
+  if (
+    witness?.pair !== pair ||
+    witness.provider !== modules.provider ||
+    witness.learning !== modules.learning
+  )
+    throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+}
 
 type Ports = Parameters<
   NonNullable<
@@ -48,6 +74,7 @@ export function createStage2Modules(
     parser: DocumentParser;
     dispatcher: ParseDispatcher;
     provider?: DraftProviderPort;
+    modelDomainPorts?: ModelDomainPorts;
     learning?: { model?: LearningModelPort };
     materialLifecycle?: boolean | { now?: () => Date };
     parseTimeoutMs?: number;
@@ -62,7 +89,14 @@ export function createStage2Modules(
     materialLifecycle: Boolean(options.materialLifecycle),
   });
   const sourceProvider = options.provider ?? createDeepSeekDraftProvider();
-  if (sourceProvider.mode === "approved_live")
+  if (options.modelDomainPorts) {
+    assertModelDomainPorts(options.modelDomainPorts, "reviewed");
+    if (
+      sourceProvider !== options.modelDomainPorts.draftProvider ||
+      options.learning?.model !== options.modelDomainPorts.learningModel
+    )
+      throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+  } else if (sourceProvider.mode === "approved_live")
     throw new Stage2BoundaryError("MODEL_DISABLED", 503);
   const provider: DraftProviderPort = {
     provider: sourceProvider.provider,
@@ -195,7 +229,7 @@ export function createStage2Modules(
       throw error;
     }
   }
-  return {
+  const modules: Stage2Package = {
     provider,
     ...(options.materialLifecycle
       ? {
@@ -224,9 +258,11 @@ export function createStage2Modules(
       ...receipt,
       contributor: await projectContributor(db, receipt.contributor),
     }),
-    learningModelMode: options.learning?.model?.enabled
-      ? "synthetic"
-      : "disabled",
+    learningModelMode: options.modelDomainPorts
+      ? "reviewed"
+      : options.learning?.model?.enabled
+        ? "synthetic"
+        : "disabled",
     ...(options.learning
       ? {
           learning: new PrivateLearningService({
@@ -404,4 +440,16 @@ export function createStage2Modules(
       reclaim: (dryRun) => intake.reclaim(dryRun),
     },
   };
+  if (options.modelDomainPorts) {
+    if (!modules.learning) throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+    Object.freeze(provider);
+    Object.freeze(learningModel);
+    reviewedModules.set(modules, {
+      pair: options.modelDomainPorts,
+      provider,
+      learning: modules.learning,
+    });
+    Object.freeze(modules);
+  }
+  return modules;
 }

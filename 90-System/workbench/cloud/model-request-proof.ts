@@ -68,9 +68,15 @@ type Realm = "synthetic" | "reviewed";
 type AuthorityFacts = {
   readonly realm: Realm;
   readonly evidence: ModelRequestEvidence;
+  readonly revalidate?: () => Promise<void>;
 };
 type AuthorityState = AuthorityFacts & {
   templates: Map<string, ModelTemplate>;
+  reviewBinding?: Readonly<{
+    approvalId: string;
+    sourceRevision: string;
+    approvalDigest: string;
+  }>;
 };
 export type RequestState = {
   readonly authority: AuthorityFacts;
@@ -94,8 +100,8 @@ const permits = new WeakMap<
   object,
   { request: RequestState; expiresAt: number; used: boolean }
 >();
-// Deliberately empty. A future independent production review loader must own
-// registration; no enum, JSON, env, price snapshot or key populates this root.
+// Empty by default. Only the independent server loader below registers roots;
+// no enum, request JSON, environment value, price snapshot or key grants one.
 const reviewedRoots = new WeakMap<object, AuthorityState>();
 export function assertModelProofAuthority(
   authority: ModelProofAuthority,
@@ -112,6 +118,7 @@ export async function modelProofAuthorityBinding(
   const evidence = state.evidence;
   return Object.freeze({
     realm: state.realm,
+    ...(state.reviewBinding ? { reviewBinding: state.reviewBinding } : {}),
     evidenceRef: evidence.evidenceRef,
     evidenceDigest: await requestHash({
       ...evidence,
@@ -273,6 +280,175 @@ export function createReviewedModelProofAuthority(
   const token = Object.freeze({}) as ModelProofAuthority;
   authorities.set(token, state);
   return token;
+}
+
+export type ModelEvidenceReadRoot = {
+  read(approvalId: string): Promise<unknown>;
+  readEvidence(
+    kind: "input_bound" | "settlement",
+    digest: string,
+  ): Promise<{
+    kind: "input_bound" | "settlement";
+    digest: string;
+    approvalId: string;
+    sourceRevision: string;
+    evidenceDigest: string;
+  } | null>;
+};
+const reviewedEvidenceSchema = evidenceSchema.omit({ bound: true }).extend({
+  bound: z.discriminatedUnion("kind", [
+    z
+      .object({
+        kind: z.literal("hosted_complete_input"),
+        inputTokens: positive,
+        completeAcceptedBillableInput: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal("complete_encoder"),
+        completeAcceptedBillableInput: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+  ]),
+});
+const modelApprovalSchema = z
+  .object({
+    schemaVersion: z.literal("unnc-reviewed-model-evidence-v1"),
+    approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
+    evidenceDigest: hash,
+    evidence: reviewedEvidenceSchema,
+    templates: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-z0-9_.:-]{1,80}$/i),
+            purpose,
+            sha256: hash,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(30),
+  })
+  .strict();
+// The root and optional complete encoder are explicit trusted server read/code
+// ports. This API never discovers an account, transport, secret or approval.
+export async function loadReviewedModelEvidenceRoot({
+  approvalId,
+  sourceRevision,
+  root,
+  templates,
+  encoder,
+  now = Date.now,
+}: {
+  approvalId: string;
+  sourceRevision: string;
+  root: ModelEvidenceReadRoot;
+  templates: readonly ModelTemplate[];
+  encoder?: {
+    evidenceSha256: string;
+    countUpperTokens(body: Uint8Array, purpose: ModelPurpose): number;
+  };
+  now?: () => number;
+}): Promise<ReviewedModelEvidenceRoot> {
+  if (
+    typeof root?.read !== "function" ||
+    typeof root?.readEvidence !== "function" ||
+    typeof now !== "function"
+  )
+    return fail();
+  const parsed = modelApprovalSchema.safeParse(await root.read(approvalId));
+  if (!parsed.success) return fail();
+  const approved = structuredClone(parsed.data);
+  const approvalDigest = await requestHash(approved);
+  const supplied = structuredClone(templates);
+  const actualTemplates = await Promise.all(
+    supplied.map(async ({ id, purpose, text }) => ({
+      id,
+      purpose,
+      sha256: await bytesHash(encoderBytes(text)),
+    })),
+  );
+  if (
+    approved.approvalId !== approvalId ||
+    approved.sourceRevision !== sourceRevision ||
+    approved.evidenceDigest !== (await requestHash(approved.evidence)) ||
+    (await requestHash(actualTemplates)) !==
+      (await requestHash(approved.templates)) ||
+    (approved.evidence.bound.kind === "complete_encoder"
+      ? !encoder ||
+        encoder.evidenceSha256 !== approved.evidence.bound.evidenceSha256 ||
+        typeof encoder.countUpperTokens !== "function"
+      : !!encoder)
+  )
+    return fail();
+  const savedEncoder = encoder && Object.freeze({ ...encoder });
+  const evidence: ModelRequestEvidence = {
+    ...approved.evidence,
+    bound:
+      approved.evidence.bound.kind === "complete_encoder"
+        ? {
+            ...approved.evidence.bound,
+            countUpperTokens: savedEncoder!.countUpperTokens,
+          }
+        : approved.evidence.bound,
+  };
+  const synthetic = createSyntheticModelProofAuthority(evidence, supplied);
+  const state = authorities.get(synthetic)!;
+  authorities.delete(synthetic);
+  const revalidate = async () => {
+    fresh(state, now());
+    const current = modelApprovalSchema.safeParse(await root.read(approvalId));
+    if (
+      !current.success ||
+      (await requestHash(current.data)) !== approvalDigest
+    )
+      return fail();
+    for (const [kind, digest] of [
+      ["input_bound", evidence.bound.evidenceSha256],
+      ["settlement", evidence.settlement.evidenceSha256],
+    ] as const) {
+      const record = await root.readEvidence(kind, digest);
+      if (
+        !record ||
+        record.kind !== kind ||
+        record.digest !== digest ||
+        record.approvalId !== approvalId ||
+        record.sourceRevision !== sourceRevision ||
+        record.evidenceDigest !== approved.evidenceDigest
+      )
+        return fail();
+    }
+    const last = modelApprovalSchema.safeParse(await root.read(approvalId));
+    if (!last.success || (await requestHash(last.data)) !== approvalDigest)
+      return fail();
+    fresh(state, now());
+  };
+  await revalidate();
+  const token = Object.freeze({}) as ReviewedModelEvidenceRoot;
+  reviewedRoots.set(token, {
+    ...state,
+    realm: "reviewed",
+    revalidate,
+    reviewBinding: Object.freeze({
+      approvalId,
+      sourceRevision,
+      approvalDigest,
+    }),
+  });
+  return token;
+}
+const encoderBytes = (text: string) => new TextEncoder().encode(text);
+
+export async function revalidatePreparedModelAuthority(
+  request: PreparedModelRequest,
+): Promise<void> {
+  const state = requirePreparedModelRequest(request);
+  await state.authority.revalidate?.();
 }
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
@@ -451,6 +627,7 @@ export async function prepareModelRequest(
       authority: Object.freeze({
         realm: state.realm,
         evidence: state.evidence,
+        ...(state.revalidate ? { revalidate: state.revalidate } : {}),
       }),
       ...(domainBinding
         ? { domainBinding: Object.freeze({ ...domainBinding }) }

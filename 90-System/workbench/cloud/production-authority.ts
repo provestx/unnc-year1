@@ -6,6 +6,12 @@ import {
   releaseSymbol,
   releaseSourceRef,
 } from "../lib/access/release-maintenance";
+import {
+  assertModelDomainPorts,
+  modelDomainPortsBinding,
+  type ModelDomainPorts,
+} from "./model-domain-bridges";
+import { reviewedModelExecutorResourcesBinding } from "./model-execution";
 
 const evidenceNames = [
   "schema",
@@ -34,7 +40,17 @@ const reviewSchema = z
     initialClosedRevision: uuid,
     manifestHash: sha256,
     schemaHash: sha256,
-    modelDispatch: z.literal("disabled"),
+    modelDispatch: z.union([
+      z.literal("disabled"),
+      z
+        .object({
+          kind: z.literal("reviewed"),
+          bindingDigest: sha256,
+          budgetDigest: sha256,
+          evidenceDigest: sha256,
+        })
+        .strict(),
+    ]),
     evidence: z
       .object({
         schema: sha256,
@@ -55,14 +71,16 @@ export type ProductionReviewRoot = {
   // Each record must be independently loaded and bound to the exact review.
   // This is not an HTTP validator of caller-submitted evidence.
   readEvidence(
-    kind: (typeof evidenceNames)[number],
+    kind: (typeof evidenceNames)[number] | "modelExecution",
     digest: string,
   ): Promise<{
-    kind: (typeof evidenceNames)[number];
+    kind: (typeof evidenceNames)[number] | "modelExecution";
     digest: string;
     approvalId: string;
     sourceRevision: string;
     manifestHash: string;
+    bindingDigest?: string;
+    budgetDigest?: string;
   } | null>;
 };
 declare const authorityBrand: unique symbol;
@@ -74,6 +92,7 @@ type Saved = {
   now: () => number;
 };
 const authorities = new WeakMap<object, Saved>();
+const modelPairs = new WeakMap<object, ModelDomainPorts>();
 const closed = () =>
   new Error("Reviewed production assembly unavailable; admission closed");
 function canonical(value: unknown): unknown {
@@ -150,6 +169,23 @@ export async function loadProductionAssemblyAuthority({
     )
       throw closed();
   }
+  if (saved.modelDispatch !== "disabled") {
+    const record = await root.readEvidence(
+      "modelExecution",
+      saved.modelDispatch.evidenceDigest,
+    );
+    if (
+      !record ||
+      record.kind !== "modelExecution" ||
+      record.digest !== saved.modelDispatch.evidenceDigest ||
+      record.approvalId !== approvalId ||
+      record.sourceRevision !== sourceRevision ||
+      record.manifestHash !== saved.manifestHash ||
+      record.bindingDigest !== saved.modelDispatch.bindingDigest ||
+      record.budgetDigest !== saved.modelDispatch.budgetDigest
+    )
+      throw closed();
+  }
   const last = reviewSchema.safeParse(await root.read(approvalId));
   if (
     !last.success ||
@@ -183,4 +219,44 @@ export function productionAssemblyDigest(
 ): string {
   productionAssemblyReview(authority, database);
   return authorities.get(authority)!.hash;
+}
+
+export async function bindReviewedProductionModelPorts(
+  authority: ProductionAssemblyAuthority,
+  database: D1Database,
+  pair: ModelDomainPorts,
+): Promise<void> {
+  const review = productionAssemblyReview(authority, database);
+  if (review.modelDispatch === "disabled" || modelPairs.has(authority))
+    throw closed();
+  assertModelDomainPorts(pair, "reviewed");
+  const binding = await modelDomainPortsBinding(pair);
+  const resources = await reviewedModelExecutorResourcesBinding(
+    pair.executor,
+    database,
+  );
+  if (
+    binding.digest !== review.modelDispatch.bindingDigest ||
+    (await releaseDigest(releaseCanonicalJson(resources))) !==
+      review.modelDispatch.budgetDigest ||
+    binding.facts.authority.reviewBinding?.sourceRevision !==
+      review.sourceRevision
+  )
+    throw closed();
+  productionAssemblyReview(authority, database);
+  modelPairs.set(authority, pair);
+}
+export function assertReviewedProductionModelPorts(
+  authority: ProductionAssemblyAuthority,
+  database: D1Database,
+  pair?: ModelDomainPorts,
+): void {
+  const review = productionAssemblyReview(authority, database);
+  if (
+    review.modelDispatch === "disabled" ||
+    !pair ||
+    modelPairs.get(authority) !== pair
+  )
+    throw closed();
+  assertModelDomainPorts(pair, "reviewed");
 }

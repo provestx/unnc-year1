@@ -5,6 +5,8 @@ import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { parseStrictModelJson, modelResponseContent } from "./model-response";
 import {
   APPROVED_PLATFORM_AI_LIMITS,
+  assertBudgetStoreDatabase,
+  platformBudgetGuardBinding,
   type BudgetStateStore,
   type FiniteBudgetGuard,
   type PlatformBudgetLedger,
@@ -16,10 +18,13 @@ import type {
   DraftAttemptStart,
   DraftAttemptResult,
 } from "./intake/deepseek";
+import { assertDraftLedgerDatabase } from "./intake/ledger";
+import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
   recheckConsumedModelPermit,
   requirePreparedModelRequest,
+  revalidatePreparedModelAuthority,
   modelActorHash,
   type PreparedModelRequest,
   type ModelRequestQuote,
@@ -116,6 +121,23 @@ const executors = new WeakMap<
     settlementVerifierPresent: boolean;
   }>
 >();
+const executorResources = new WeakMap<
+  object,
+  Readonly<ModelExecutionOptions>
+>();
+export async function reviewedModelExecutorResourcesBinding(
+  executor: ModelExecutor,
+  database: D1Database,
+) {
+  assertModelExecutor(executor, "reviewed", true);
+  const resources = executorResources.get(executor);
+  if (!resources?.intakeLedger || !resources.learningLedger)
+    throw new IntakeError("MODEL_DISABLED", 503);
+  assertBudgetStoreDatabase(resources.store, database);
+  assertDraftLedgerDatabase(resources.intakeLedger, database);
+  assertLearningModelLedgerDatabase(resources.learningLedger, database);
+  return platformBudgetGuardBinding(resources.guard, database);
+}
 export function assertModelExecutor(
   executor: ModelExecutor,
   realm: "synthetic" | "reviewed",
@@ -245,6 +267,7 @@ function executor(
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
       const checkIdentity = async () => {
+        await revalidatePreparedModelAuthority(request);
         if (control?.signal?.aborted) return uncertain();
         if ((await modelActorHash(state.actor)) !== state.actorHash)
           throw new IntakeError("FORBIDDEN", 403);
@@ -552,6 +575,7 @@ function executor(
       settlementVerifierPresent: typeof options.verifySettlement === "function",
     }),
   );
+  executorResources.set(port, options);
   return port;
 }
 // Production remains closed without reviewed opaque proof and an explicit server

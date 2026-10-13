@@ -64,8 +64,18 @@ const resultSchema = startSchema
 // ApprovalGuard is a separate, mandatory, finite reservation port. This ledger
 // records observations and unknown billing; it does not invent prices or grant
 // approval. The new table is an integration proposal, never auto-created here.
+const ledgerDatabases = new WeakMap<object, D1Database>();
+export function assertDraftLedgerDatabase(
+  ledger: DraftAttemptLedger,
+  database: D1Database,
+): void {
+  if (ledgerDatabases.get(ledger) !== database)
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
 export class D1DraftAttemptLedger implements DraftAttemptLedger {
-  constructor(private readonly db: D1Database) {}
+  constructor(private readonly db: D1Database) {
+    ledgerDatabases.set(this, db);
+  }
   async begin(raw: DraftAttemptStart): Promise<void> {
     const parsed = startSchema.safeParse(raw);
     if (!parsed.success) throw new IntakeError("UNAVAILABLE", 503);

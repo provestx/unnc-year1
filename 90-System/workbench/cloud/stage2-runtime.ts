@@ -37,12 +37,15 @@ import { bindAccountNamePolicy } from "./access/account-names";
 import type { createIdentityNamePolicy } from "../lib/access/identity-names";
 import {
   productionAssemblyReview,
+  assertReviewedProductionModelPorts,
   type ProductionAssemblyAuthority,
 } from "./production-authority";
 import {
   assertReviewedProductionAdmissionState,
   type ReviewedProductionAdmissionState,
 } from "./production-admission";
+import { assertReviewedStage2Modules } from "./stage2-modules";
+import type { ModelDomainPorts } from "./model-domain-bridges";
 
 export type Stage2Package = {
   intake: IntakePort;
@@ -52,7 +55,7 @@ export type Stage2Package = {
   ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
   materials: MaterialPort;
   learning?: PrivateLearningService;
-  learningModelMode?: "disabled" | "synthetic";
+  learningModelMode?: "disabled" | "synthetic" | "reviewed";
   materialLibrary?: (
     principal: TrustedPrincipal,
   ) => Promise<readonly OwnedMaterial[]>;
@@ -115,6 +118,7 @@ export function createStage2Runtime(
     "createModules"
   > & {
     productionAuthority?: ProductionAssemblyAuthority;
+    productionModelPorts?: ModelDomainPorts;
     productionBackground?: "queue" | "durable_outbox";
     namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
     legacyOwnerBridge?: LegacyOwnerBridge;
@@ -138,7 +142,21 @@ export function createStage2Runtime(
     throw new AccessError("UNAVAILABLE", 503, true);
   if (options.productionAuthority) {
     assertProductionBinding(env, options.productionAuthority);
+    const review = productionAssemblyReview(
+      options.productionAuthority,
+      env.DB,
+    );
+    if (review.modelDispatch !== "disabled")
+      assertReviewedProductionModelPorts(
+        options.productionAuthority,
+        env.DB,
+        options.productionModelPorts,
+      );
+    else if (options.productionModelPorts)
+      throw new AccessError("MODEL_DISABLED", 503);
   }
+  if (options.productionModelPorts && !options.productionAuthority)
+    throw new AccessError("MODEL_DISABLED", 503);
   if (
     options.productionAuthority &&
     (options.releaseMaintenance ||
@@ -212,7 +230,17 @@ export function createStage2Runtime(
     readOwnData: loadOwn,
     createModules(ports) {
       modules = options.createModules(ports);
-      if (modules.provider.mode === "approved_live")
+      if (options.productionAuthority && options.productionModelPorts) {
+        assertReviewedProductionModelPorts(
+          options.productionAuthority,
+          env.DB,
+          options.productionModelPorts,
+        );
+        assertReviewedStage2Modules(modules, options.productionModelPorts);
+      } else if (
+        modules.provider.mode === "approved_live" ||
+        modules.learningModelMode === "reviewed"
+      )
         throw new AccessError("MODEL_DISABLED", 503);
       if (
         modules.provider.mode === "synthetic" ||

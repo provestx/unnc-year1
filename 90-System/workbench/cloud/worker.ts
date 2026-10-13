@@ -24,12 +24,12 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
-    if (env) await ensureReviewedProductionRuntime(env);
+    if (env) await ensureReviewedProductionRuntime(env, appCommit ?? "");
     if (env) await reconcileScheduledStage2(env);
   },
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {
-      await ensureReviewedProductionRuntime(env);
+      await ensureReviewedProductionRuntime(env, appCommit ?? "");
     } catch {
       // A failed assembly leaves no published runtime. The consumer retries
       // valid references and acknowledges only malformed messages.
@@ -72,7 +72,7 @@ export default {
       );
     }
     try {
-      await ensureReviewedProductionRuntime(env);
+      await ensureReviewedProductionRuntime(env, appCommit ?? "");
     } catch {
       return versioned(
         new Response(JSON.stringify({ error: "服务暂不可用" }), {

@@ -26,6 +26,7 @@ import {
   loadProductionAssemblyAuthority,
   productionAssemblyReview,
   productionAssemblyDigest,
+  bindReviewedProductionModelPorts,
   type ProductionReviewRoot,
 } from "./production-authority";
 import {
@@ -34,6 +35,7 @@ import {
   verifyReviewedProductionAdmissionState,
 } from "./production-admission";
 import type { ReleaseInitializeInput } from "../lib/access/release-maintenance";
+import type { ModelDomainPorts } from "./model-domain-bridges";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -50,6 +52,7 @@ export type ReviewedProductionAssembly = {
     queue?: Queue<Stage2WorkJob>;
   };
   now?: () => number;
+  modelDomainPorts?: ModelDomainPorts;
 };
 const registrations = new WeakMap<
   AccountEnv,
@@ -152,6 +155,14 @@ async function construct(
     now: options.now,
   });
   const review = productionAssemblyReview(authority, env.DB);
+  if (review.modelDispatch !== "disabled") {
+    if (!options.modelDomainPorts) throw closed();
+    await bindReviewedProductionModelPorts(
+      authority,
+      env.DB,
+      options.modelDomainPorts,
+    );
+  } else if (options.modelDomainPorts) throw closed();
   if (
     review.backgroundKind !== options.background.kind ||
     (await productionSchemaHash(env.DB)) !== review.schemaHash
@@ -214,6 +225,7 @@ async function construct(
   const runtime = createStage2Runtime(env, {
     productionAuthority: authority,
     productionBackground: review.backgroundKind,
+    productionModelPorts: options.modelDomainPorts,
     createModules(ports) {
       return createStage2Modules(env.DB, ports, {
         storage: {
@@ -240,7 +252,13 @@ async function construct(
         parser: createIntakeDocumentParser(),
         dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
         enqueueWork: enqueue,
-        learning: {},
+        ...(options.modelDomainPorts
+          ? {
+              provider: options.modelDomainPorts.draftProvider,
+              modelDomainPorts: options.modelDomainPorts,
+              learning: { model: options.modelDomainPorts.learningModel },
+            }
+          : { learning: {} }),
         materialLifecycle: true,
       });
     },
@@ -269,9 +287,16 @@ export function reviewedProductionAssemblyScope(env: AccountEnv) {
 }
 export async function ensureReviewedProductionRuntime(
   env: AccountEnv,
+  expectedSourceRevision?: string,
 ): Promise<Stage2Runtime | undefined> {
   const options = registrations.get(env);
   if (!options) return undefined;
+  if (
+    expectedSourceRevision !== undefined &&
+    (!/^[a-f0-9]{40}$/.test(expectedSourceRevision) ||
+      expectedSourceRevision !== options.sourceRevision)
+  )
+    throw closed();
   const existing = stage2Runtime(env);
   if (existing) return existing;
   let pending = installing.get(env);

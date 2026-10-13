@@ -130,8 +130,48 @@ export interface BudgetStateStore {
 }
 
 // Existing supplied D1 only, separate private keys, no schema/resource creation.
+const d1Stores = new WeakMap<object, D1Database>();
+const guardBindings = new WeakMap<
+  object,
+  {
+    policy: FiniteBudgetPolicy | null;
+    policyHash: Promise<string> | null;
+    store?: BudgetStateStore;
+  }
+>();
+export function assertBudgetStoreDatabase(
+  store: BudgetStateStore,
+  database: D1Database,
+): void {
+  if (d1Stores.get(store) !== database)
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
+export async function platformBudgetGuardBinding(
+  guard: FiniteBudgetGuard,
+  database: D1Database,
+) {
+  const binding = guardBindings.get(guard);
+  if (
+    !binding?.policy ||
+    binding.policy.currency !== "CNY" ||
+    binding.policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
+    !binding.store ||
+    !binding.policyHash
+  )
+    throw new IntakeError("MODEL_DISABLED", 503);
+  assertBudgetStoreDatabase(binding.store, database);
+  return Object.freeze({
+    approvalId: binding.policy.approvalId,
+    currency: binding.policy.currency,
+    poolKey: `stage2-budget:${binding.policy.approvalId}`,
+    policyHash: await binding.policyHash,
+    scopeDigest: await requestHash(binding.policy),
+  });
+}
 export class D1BudgetStateStore implements BudgetStateStore {
-  constructor(private readonly db: D1Database) {}
+  constructor(private readonly db: D1Database) {
+    d1Stores.set(this, db);
+  }
   private key(id: string) {
     if (!/^[a-z0-9_.:-]{1,120}$/i.test(id))
       throw new IntakeError("INVALID_INPUT");
@@ -176,7 +216,21 @@ export class FiniteBudgetGuard {
       now?: () => Date;
     } = {},
   ) {
+    options = Object.freeze({ ...options });
+    this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
+    if (this.policy) {
+      this.policy.intakeIds = Object.freeze([
+        ...this.policy.intakeIds,
+      ]) as string[];
+      if (this.policy.resourceScopes)
+        this.policy.resourceScopes = Object.freeze(
+          this.policy.resourceScopes.map((scope) =>
+            Object.freeze({ ...scope }),
+          ),
+        ) as ResourceScope[];
+      Object.freeze(this.policy);
+    }
     if (
       this.policy &&
       (this.policy.perCallCostMicros > this.policy.maxTotalCostMicros ||
@@ -206,6 +260,11 @@ export class FiniteBudgetGuard {
     if (monetaryPolicy)
       delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).resourceScopes;
     this.policyHash = monetaryPolicy ? requestHash(monetaryPolicy) : null;
+    guardBindings.set(this, {
+      policy: this.policy,
+      policyHash: this.policyHash,
+      store: options.store,
+    });
   }
   private validResource(r: z.infer<typeof requestSchema>) {
     return r.resource

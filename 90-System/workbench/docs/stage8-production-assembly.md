@@ -6,11 +6,11 @@
 
 ## 单一入口与职责
 
-- `cloud/production-authority.ts` 从服务端独立审查根读取绑定来源 SHA、部署版本、真实资源 ID、关闭 epoch、表结构和七组证据的审批。JSON 副本、请求参数、环境开关及资源名不能替代 WeakMap 中登记的 authority。当前缺失或过期的审批拒绝装配。
+- `cloud/production-authority.ts` 从服务端独立审查根读取绑定来源 SHA、部署版本、真实资源 ID、关闭 epoch、表结构和七组证据的审批。启用模型时另需独立 `modelExecution` 记录及准确的端口与预算配置 digest。JSON 副本、请求参数、环境开关及资源名不能替代 WeakMap 中登记的 authority。当前缺失或过期的审批拒绝装配。
 - `cloud/production-assembly.ts` 只接受明确提供的 D1、分离的私人原件/净副本 R2 和受审后台路径，构造真实 Intake、Material、PrivateLearning 模块。安装同一原始 D1 handle 的维护围栏，完成读回后才登记 runtime；并发首次请求共享同一装配 Promise，失败不发布半成品。
 - `cloud/production-admission.ts` 将初始化、关闭、开放分为单独受审的服务端操作，绑定完整输入 hash、assembly digest、时限及原子 SQL 条件。没有 HTTP 管理入口。初始化只能关闭；重试必须使用原 operationId 和输入。
 - `cloud/stage2-runtime.ts` 的非隔离构造必须持有上述 authority 和对应维护绑定。重新绑定使旧 runtime 失效。生产定时处理读取确认的 D1 维护状态；开放时有界处理最多 100 个持久 outbox 引用，关闭时只做 dry run。队列路径保留实际发送和重试语义。
-- `cloud/worker.ts` 在请求、定时和队列处理前尝试受审装配。失败的请求返回无内部信息的私有 503；有效队列引用重试。公共版本响应仍独立于数据库与认证。
+- `cloud/worker.ts` 在请求、定时和队列处理前以构建时实际 `appCommit` 核对装配来源并尝试受审装配。错来源不能复用已缓存 runtime。失败的请求返回无内部信息的私有 503；有效队列引用重试。公共版本响应仍独立于数据库与认证。
 
 Worker 冷启动可以恢复已接受的开放或后续关闭状态，但必须找到准确 operationId 的独立审批记录，并核验持久不可变收据、原输入 hash、assembly digest 和接受时间。原操作窗口结束不撤销已接受状态；当前装配审批仍必须有效。缺少根记录或状态漂移时不登记 runtime。
 
@@ -34,6 +34,6 @@ Worker 冷启动可以恢复已接受的开放或后续关闭状态，但必须�
 
 代码不能凭空确认真实 D1/R2 绑定、原生用户 UUID/可信权限版本、完整私人对象备份与独立恢复、生产 schema 状态或独立权限审计。本轮未重试被阻止的权限任务，也未重试失败的凭据发现。只有真实证据由授权的审查根提供后，才能形成绑定确切来源和资源的初始化/迁移/开放操作包。
 
-模型默认关闭。模型接入还需要完整序列化请求的硬成本上界、实际账户 CNY/最低计费/舍入及结算事实、显式私有内容发送授权和受审 transport；既有预算上限不等于一次真实调用的授权。完整恢复证据和上传 Worker 的真实字节验证分别由独立适配模块提供，内存快照或自报 hash 均不能代替。
+模型默认关闭。`model-request-proof.ts` 已提供独立服务器证据加载接口；实际审查根仍未安装。模型接入还需要完整序列化请求的硬成本上界、实际账户 CNY/最低计费/舍入及结算事实、显式私有内容发送授权和受审 transport；既有预算上限不等于一次真实调用的授权。具体接缝见 `stage8-production-model-wiring.md`。完整恢复证据和上传 Worker 的真实字节验证分别由独立适配模块提供，内存快照或自报 hash 均不能代替。
 
 CI 将全部 Node 检查与全部 29 个浏览器文件分为两个并行 job，分别保留原 30 分钟时限及独立 SHA/依赖/构建证据 artifact，再由 `regression` 要求两者成功。此前受保护发布尾部字节保持原 hash `6a7e9706e3e2f85ad834ecd9c588c71de68196f38ef847628feed5ef646fce80`，开发分支推送不会触发该生产发布。
