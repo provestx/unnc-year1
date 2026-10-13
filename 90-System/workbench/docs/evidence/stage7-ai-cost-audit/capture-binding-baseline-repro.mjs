@@ -1,0 +1,33 @@
+import fs from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { denyNetwork } from '/workspace/ai-cost-audit/90-System/workbench/harness/ai-acceptance/deny-network.mjs';
+import { loadProduction, app } from '/workspace/ai-cost-audit/90-System/workbench/harness/ai-acceptance/load-production.mjs';
+import { verifyCapture } from '/workspace/ai-cost-audit/90-System/workbench/harness/ai-acceptance/captures.mjs';
+import { manifest, hash, inputFor, oracleDraft } from '/workspace/ai-cost-audit/90-System/workbench/harness/ai-acceptance/suite-data.mjs';
+const dir = '/tmp/pricing-harness-audit';
+const asset = manifest.assets.find((a) => a.id === 'png-printed');
+const input = inputFor(asset);
+const transport = { model: 'deepseek-flash', responseModel: 'deepseek-flash', finishReason: 'stop', choiceCount: 1, modelVersion: 'SYNTHETIC_NOT_A_RECEIPT', requestId: 'SYNTHETIC_NOT_SENT', priceVersion: 'SYNTHETIC_UNVERIFIED', boundProofRef: 'SYNTHETIC_NO_BOUND', permitRef: 'SYNTHETIC_NO_PERMIT', budgetReservationRef: 'SYNTHETIC_NO_RESERVATION', dispatchRef: 'SYNTHETIC_NOT_DISPATCHED', settlementRef: 'SYNTHETIC_NO_SETTLEMENT', requestBodySha256: '0'.repeat(64), inputSourceSha256: asset.sha256, upstreamOcrCaptureSha256: null, usage: { inputTokens: 0, outputTokens: 0 }, chargedCostMicros: 0, currency: 'CNY' };
+const ocr = { schemaVersion: 'unnc-ai-capture-v1', fixtureId: asset.id, fixtureSha256: asset.sha256, operation: 'ocr', rawOutput: JSON.stringify({ text: asset.pages[0].text }), transport };
+const goodText = JSON.stringify(ocr);
+const badOcr = structuredClone(ocr);
+badOcr.rawOutput = JSON.stringify({ text: asset.pages[0].text.replace('2030-10-18', '2030-10-19') });
+const badText = JSON.stringify(badOcr);
+const badBytes = Buffer.from(badText);
+const draftFor = (upstreamBytes) => ({ schemaVersion: 'unnc-ai-capture-v1', fixtureId: asset.id, fixtureSha256: asset.sha256, operation: 'draft', rawOutput: JSON.stringify(oracleDraft(asset)), transport: { ...transport, inputSourceSha256: hash(JSON.stringify(input.extractedPages)), upstreamOcrCaptureSha256: hash(upstreamBytes) } });
+const outbound = denyNetwork();
+const loaded = await loadProduction();
+const checks = [];
+const check = async (id, fn) => { try { checks.push({ id, verdict: await fn() }); } catch (error) { checks.push({ id, errorCode: error.code ?? error.message }); } };
+try {
+  await check('valid-direct-chain', () => verifyCapture(JSON.stringify(draftFor(Buffer.from(goodText))), loaded.modules, { text: goodText, bytes: Buffer.from(goodText) }));
+  await check('consistent-bad-upstream-rejected', () => verifyCapture(JSON.stringify(draftFor(badBytes)), loaded.modules, { text: badText, bytes: badBytes }));
+  await check('inconsistent-upstream-text-bytes-accepted', () => verifyCapture(JSON.stringify(draftFor(badBytes)), loaded.modules, { text: goodText, bytes: badBytes }));
+  fs.writeFileSync(dir + '/bad-ocr-capture.json', badBytes);
+  fs.writeFileSync(dir + '/draft-bound-to-bad-ocr.json', JSON.stringify(draftFor(badBytes)));
+  const cli = spawnSync(process.execPath, ['harness/ai-acceptance/validate-capture.mjs', dir + '/draft-bound-to-bad-ocr.json', dir + '/bad-ocr-capture.json'], { cwd: app, encoding: 'utf8' });
+  checks.push({ id: 'cli-consistent-file-rejected', exitCode: cli.status, stdout: cli.stdout.trim(), stderr: cli.stderr.trim() });
+} finally { loaded.cleanup(); }
+const report = { candidateSha: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: app, encoding: 'utf8' }).trim(), auditedSourceSha: '4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05', dataScope: 'manifest-synthetic-fixtures-only', outbound, providerCalls: 0, realModelAcceptance: 'not_run', checks };
+fs.writeFileSync(dir + '/capture-binding-repro.json', JSON.stringify(report, null, 2) + '\n');
+console.log(JSON.stringify(report, null, 2));

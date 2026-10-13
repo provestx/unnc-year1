@@ -1,0 +1,29 @@
+{
+  "candidateSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "fixedCatalogueTime": 1791858117000,
+  "countedCost": {
+    "priceVersion": "deepseek-cny-public-docs-2026-10-13-v1",
+    "modelVersion": "DeepSeek-V4.1-Flash",
+    "currency": "CNY",
+    "costMicros": 2105344,
+    "basis": "counted-tokens-only",
+    "requestUpperBound": false,
+    "liveEnabled": false
+  },
+  "offlineRequestCode": "UNPROVEN_REQUEST_BOUND",
+  "integratedAdmissionCode": "MODEL_DISABLED",
+  "callbacks": {
+    "approvalGuard": 0,
+    "ledgerBegin": 0,
+    "ledgerFinish": 0,
+    "injectedFetch": 0
+  },
+  "outbound": {
+    "policy": "disabled",
+    "attempted": 0,
+    "completed": 0
+  },
+  "providerCalls": 0,
+  "realModelAcceptance": "not_run",
+  "tokenCountsUsedOnlyToExerciseRefusal": true
+}
