@@ -1,0 +1,9 @@
+- main:
+  - text: UNNC · PERSONAL WORKSPACE
+  - heading "登录学习工作台" [level=1]
+  - paragraph: 你的课程资料和练习记录，登录后查看。
+  - text: 用户名
+  - textbox "用户名"
+  - text: 密码
+  - textbox "密码"
+  - button "进入工作台"

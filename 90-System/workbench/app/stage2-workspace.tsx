@@ -8,6 +8,7 @@ import {
 } from "react";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
+import { Button } from "../components/ui/button";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
@@ -107,6 +108,19 @@ function WorkspaceSession({
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [libraryRetry, setLibraryRetry] = useState(0);
+  const [coursesRetry, setCoursesRetry] = useState(0);
+  const [originalRetry, setOriginalRetry] = useState(0);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [coursesBusy, setCoursesBusy] = useState(false);
+  const [originalBusy, setOriginalBusy] = useState(false);
+  const [libraryError, setLibraryError] = useState("");
+  const [coursesError, setCoursesError] = useState("");
+  const [originalError, setOriginalError] = useState<{
+    materialVersionId: string;
+    message: string;
+  } | null>(null);
+  const readLocks = useRef({ library: false, courses: false, original: false });
   const [error, setError] = useState("");
   const protection = useRef({
     intake: {
@@ -167,13 +181,18 @@ function WorkspaceSession({
   );
   useEffect(() => {
     const controller = new AbortController();
+    const locks = readLocks.current;
     let alive = true;
-    void fetch("/api/local/v2/materials/mine", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
+    locks.library = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setLibraryBusy(true);
+        const response = await fetch("/api/local/v2/materials/mine", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (!response.ok) throw Error();
         const data = z
           .object({
@@ -182,16 +201,26 @@ function WorkspaceSession({
           })
           .strict()
           .parse(await response.json());
-        if (alive) setLibrary(data.materials);
+        if (alive) {
+          setLibrary(data.materials);
+          setLibraryError("");
+        }
       })
       .catch(() => {
-        if (alive) setError("本人课件列表读取未完成，请稍后重试。");
+        if (alive) setLibraryError("本人课件列表读取未完成，请稍后重试。");
+      })
+      .finally(() => {
+        if (alive) {
+          locks.library = false;
+          setLibraryBusy(false);
+        }
       });
     return () => {
       alive = false;
       controller.abort();
+      locks.library = false;
     };
-  }, [libraryRevision]);
+  }, [libraryRevision, libraryRetry]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
   const currentOriginal =
@@ -202,15 +231,20 @@ function WorkspaceSession({
     if (!previewVersion) return;
     let alive = true;
     const controller = new AbortController();
-    void fetch(
-      "/api/local/v2/materials/preview?materialVersionId=" + previewVersion,
-      {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: controller.signal,
-      },
-    )
-      .then(async (response) => {
+    const locks = readLocks.current;
+    locks.original = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setOriginalBusy(true);
+        const response = await fetch(
+          "/api/local/v2/materials/preview?materialVersionId=" + previewVersion,
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
         if (!response.ok) throw Error();
         const metadata = z
           .object({
@@ -221,25 +255,44 @@ function WorkspaceSession({
           .strict()
           .parse(await response.json());
         if (metadata.materialVersionId !== previewVersion) throw Error();
-        if (alive) setPersonalOriginal(metadata.personalOriginal);
+        if (alive) {
+          setPersonalOriginal(metadata.personalOriginal);
+          setOriginalError(null);
+        }
       })
       .catch(() => {
-        if (alive) setError("本人原件引用读取未完成，请稍后核对。");
+        if (alive)
+          setOriginalError({
+            materialVersionId: previewVersion,
+            message: "本人原件引用读取未完成，请稍后核对。",
+          });
+      })
+      .finally(() => {
+        if (alive) {
+          locks.original = false;
+          setOriginalBusy(false);
+        }
       });
     return () => {
       alive = false;
       controller.abort();
+      locks.original = false;
     };
-  }, [previewVersion, libraryRevision]);
+  }, [previewVersion, libraryRevision, originalRetry]);
   useEffect(() => {
     let alive = true;
     const controller = new AbortController();
-    void fetch("/api/local/v2/courses", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
+    const locks = readLocks.current;
+    locks.courses = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setCoursesBusy(true);
+        const response = await fetch("/api/local/v2/courses", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (!response.ok) throw new Error("课程目录读取未完成");
         const parsed = z
           .object({
@@ -248,16 +301,26 @@ function WorkspaceSession({
           })
           .strict()
           .parse(await response.json());
-        if (alive) setCourses(parsed.courses);
+        if (alive) {
+          setCourses(parsed.courses);
+          setCoursesError("");
+        }
       })
       .catch(() => {
-        if (alive) setError("课程目录读取未完成，请稍后重试。");
+        if (alive) setCoursesError("课程目录读取未完成，请稍后重试。");
+      })
+      .finally(() => {
+        if (alive) {
+          locks.courses = false;
+          setCoursesBusy(false);
+        }
       });
     return () => {
       alive = false;
       controller.abort();
+      locks.courses = false;
     };
-  }, [principal]);
+  }, [principal, coursesRetry]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
     setSelectedMaterial(null);
@@ -294,6 +357,63 @@ function WorkspaceSession({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {coursesError && (
+        <div>
+          <p role="alert">{coursesError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={coursesBusy}
+            aria-busy={coursesBusy}
+            onClick={() => {
+              if (readLocks.current.courses) return;
+              readLocks.current.courses = true;
+              setCoursesBusy(true);
+              setCoursesRetry((value) => value + 1);
+            }}
+          >
+            {coursesBusy ? "正在重新读取课程目录…" : "重新读取课程目录"}
+          </Button>
+        </div>
+      )}
+      {libraryError && (
+        <div>
+          <p role="alert">{libraryError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={libraryBusy}
+            aria-busy={libraryBusy}
+            onClick={() => {
+              if (readLocks.current.library) return;
+              readLocks.current.library = true;
+              setLibraryBusy(true);
+              setLibraryRetry((value) => value + 1);
+            }}
+          >
+            {libraryBusy ? "正在重新读取本人课件…" : "重新读取本人课件"}
+          </Button>
+        </div>
+      )}
+      {originalError && originalError.materialVersionId === previewVersion && (
+        <div>
+          <p role="alert">{originalError.message}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={originalBusy}
+            aria-busy={originalBusy}
+            onClick={() => {
+              if (readLocks.current.original) return;
+              readLocks.current.original = true;
+              setOriginalBusy(true);
+              setOriginalRetry((value) => value + 1);
+            }}
+          >
+            {originalBusy ? "正在重新读取原件引用…" : "重新读取原件引用"}
+          </Button>
+        </div>
+      )}
       <IntakePanel
         principal={principal}
         csrfToken={csrfToken}

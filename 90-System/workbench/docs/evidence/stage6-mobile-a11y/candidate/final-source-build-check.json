@@ -1,0 +1,61 @@
+{
+  "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05": {
+    "status": "",
+    "hashes": {
+      "app/page.tsx": "6612d6756a359fd25ca7c9886c2ed2a3bb33a591c62db3bfeb64a543cb7d6a6c",
+      "app/stage2-workspace.tsx": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "app/intake/IntakePanel.tsx": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+      "components/workbench-loading-screen.tsx": "d3b5e9d9880fdeb65feb007b33c1d95b63fbb261582f59e7f4aa665493172aba",
+      "hooks/use-stage2-access.ts": "03b17d0c58418c5e410eb2487a79d25614e540d1e4b5511d8e78794e3985656e",
+      "app/globals.css": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "dist/server/index.js": "9f0b216083bc8dd1e8f634ac8d9682d3407ecbf39563498310e58acef26cbead",
+      "dist/server/BUILD_ID": "5c998036d86a0e46d66fc579e0a1929ba6298d85672cd70464a33fbc220febd7",
+      "dist/server/wrangler.json": "5630697ccceab22c7c62fb613f9befb3bdb6c60eb32ffc861f0fd01abb18c2b8",
+      "dist/client/_next/static/chunks/page-C2xtAZND.js": "d8abde80ceb0733f2f69be335cb7f51a2ffb5091b66b273806fc7c347c5c3e5a"
+    },
+    "pageChunks": [
+      {
+        "path": "dist/client/_next/static/chunks/page-C2xtAZND.js",
+        "bytes": 641462,
+        "gzipBytes": 185723
+      }
+    ]
+  },
+  "1385ca6f2ec99d1919257108b47cf23e0216a416": {
+    "status": "",
+    "hashes": {
+      "app/page.tsx": "6612d6756a359fd25ca7c9886c2ed2a3bb33a591c62db3bfeb64a543cb7d6a6c",
+      "app/stage2-workspace.tsx": "dd2d284a75f030b95e943cf4358c40a7e93b03ac1a945c7b40a211b40f54d5a1",
+      "app/intake/IntakePanel.tsx": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+      "components/workbench-loading-screen.tsx": "d3b5e9d9880fdeb65feb007b33c1d95b63fbb261582f59e7f4aa665493172aba",
+      "hooks/use-stage2-access.ts": "03b17d0c58418c5e410eb2487a79d25614e540d1e4b5511d8e78794e3985656e",
+      "app/globals.css": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "dist/server/index.js": "3375323f0196e135341dfe844afa9c2af465a55f0537df86847c0843a8599595",
+      "dist/server/BUILD_ID": "787b9ca62c6f29012e4ce87bab7807c711424ff512eb7f6f3c2727f0d42a3d0d",
+      "dist/server/wrangler.json": "5630697ccceab22c7c62fb613f9befb3bdb6c60eb32ffc861f0fd01abb18c2b8",
+      "dist/client/_next/static/chunks/page-B4KugSEB.js": "635acf2ceccd1c6360e52ffecef0d86d0e9385ecec24128bde2893599c63b6dd"
+    },
+    "pageChunks": [
+      {
+        "path": "dist/client/_next/static/chunks/page-B4KugSEB.js",
+        "bytes": 643135,
+        "gzipBytes": 186081
+      }
+    ]
+  },
+  "browserExecutable": {
+    "path": "/usr/bin/chromium",
+    "sha256": "2c8d32d29dc6781c35ae196ea83299d507ac88fc339301abe74672feda299779",
+    "version": "Chromium 151.0.7922.173 built on Debian GNU/Linux 13 (trixie)"
+  },
+  "fixedApplicationSha": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+  "testOnlyChangesAt1385": [
+    "90-System/workbench/tests/browser/stage6-workspace-recovery.mjs"
+  ],
+  "browserNativeBinary": {
+    "path": "/usr/lib/chromium/chromium",
+    "sha256": "d387400aaf740ccb75e5e996a34aa0940e6e97683a4eabd6ae34c1eed6804723"
+  }
+}

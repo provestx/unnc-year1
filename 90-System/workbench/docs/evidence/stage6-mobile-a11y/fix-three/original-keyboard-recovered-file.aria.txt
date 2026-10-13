@@ -1,0 +1,44 @@
+- main:
+  - button "Toggle Sidebar"
+  - strong: 课程与资料
+  - button "刷新我的资料"
+  - button "退出"
+  - main:
+    - status:
+      - strong: 账号系统 · 内测
+      - paragraph: 当前账号：provestx。这里显示属于此账号的课程、任务、资料与练习历史；回收站也可只读查看。任务修改、练习提交、批改、归档恢复、云端同步暂未开放。
+    - text: 未登记 · 2026-10-13 · 北京时间
+    - heading "课程与资料" [level=1]
+    - paragraph: 隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
+    - region "上传资料":
+      - heading "上传资料" [level=2]
+      - paragraph: 先读取和整理，核对分类与待办后再入库。
+      - text: 选择课件或截图
+      - button "选择课件或截图"
+      - paragraph: 支持文字 PDF、PPTX、DOCX 和 PNG/JPEG 截图，单份最多 20 MiB。 原件保持私有；截图需可靠文字识别，净化未验证的内容不会共享。
+      - button "上传并读取"
+    - region "本人已上传课件":
+      - heading "已上传的课件" [level=3]
+      - list:
+        - listitem:
+          - button "SYNTHETIC_PREVIEW_RETRY.pdf"
+    - region "当前本人课件":
+      - heading "SYNTHETIC_PREVIEW_RETRY.pdf" [level=3]
+      - region "此版本课件预览":
+        - toolbar "课件预览按钮栏":
+          - text: 贡献者：Provestx
+          - link "我的私人原件":
+            - /url: /api/local/v2/materials/original?originalId=255d89cd-4135-44bd-98bf-1fedcaa96ea8
+          - link "净副本 · 第 1 单位":
+            - /url: /api/local/v2/materials/clean-page?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3&page=1
+          - button "查看可靠初始题"
+        - paragraph: 本人课件优先查看私人原件。仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。
+    - button "CALC Synthetic calculus TEST 3 份资料 6 题待复习 CALC 题目状态":
+      - text: CALC
+      - heading "Synthetic calculus" [level=2]
+      - paragraph: TEST
+      - text: 3 份资料 6 题待复习
+    - text: 未作答 未掌握 模糊 掌握
+    - heading "选择一门课程，打开资料" [level=3]
+    - paragraph: 课件、整理笔记和原始转录均可按文件名、周次和类型查找。
+    - text: 我的资料读取于 10/13 12:08 账号系统预览 · 1.0
