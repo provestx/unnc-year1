@@ -1,0 +1,209 @@
+import { IntakeError } from "../lib/intake/errors";
+
+const unsafe = (): never => {
+  throw new IntakeError("UNSAFE_OUTPUT");
+};
+const insist: (condition: unknown) => asserts condition = (condition) => {
+  if (!condition) unsafe();
+};
+
+// Adapted from the reviewed acceptance scanner. Decode keys before comparing
+// them, so escaped spellings cannot hide duplicates from the business schema.
+// This server module has no harness, transport, budget or credential dependency.
+export function parseStrictModelJson(
+  raw: string,
+  maxBytes = 128_000,
+): Record<string, unknown> {
+  insist(typeof raw === "string");
+  insist(new TextEncoder().encode(raw).byteLength <= maxBytes);
+  let i = 0,
+    nodes = 0;
+  const ws = () => {
+    while (i < raw.length && /[\x20\t\r\n]/.test(raw[i])) i++;
+  };
+  const string = (): string => {
+    insist(raw[i] === '"');
+    const start = i++;
+    while (i < raw.length) {
+      const c = raw[i++];
+      if (c === "\\") {
+        i++;
+        continue;
+      }
+      if (c === '"') {
+        try {
+          return JSON.parse(raw.slice(start, i));
+        } catch {
+          unsafe();
+        }
+      }
+    }
+    return unsafe();
+  };
+  const value = (depth: number): void => {
+    insist(++nodes <= 6000 && depth <= 8);
+    ws();
+    if (raw[i] === '"') {
+      string();
+      return;
+    }
+    if (raw[i] === "{") {
+      i++;
+      ws();
+      const keys = new Set<string>();
+      if (raw[i] === "}") {
+        i++;
+        return;
+      }
+      for (;;) {
+        ws();
+        const key = string();
+        insist(!keys.has(key));
+        keys.add(key);
+        ws();
+        insist(raw[i++] === ":");
+        value(depth + 1);
+        ws();
+        const end = raw[i++];
+        if (end === "}") return;
+        insist(end === ",");
+      }
+    }
+    if (raw[i] === "[") {
+      i++;
+      ws();
+      if (raw[i] === "]") {
+        i++;
+        return;
+      }
+      for (;;) {
+        value(depth + 1);
+        ws();
+        const end = raw[i++];
+        if (end === "]") return;
+        insist(end === ",");
+      }
+    }
+    const token =
+      /^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(
+        raw.slice(i),
+      );
+    insist(token !== null);
+    i += token[0].length;
+    if (/^-?\d/.test(token[0])) insist(Number.isFinite(Number(token[0])));
+  };
+  value(0);
+  ws();
+  insist(i === raw.length);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    unsafe();
+  }
+  insist(
+    parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+  );
+  return parsed as Record<string, unknown>;
+}
+
+// Read raw bytes before JSON.parse can erase duplicate keys. The caller's same
+// deadline covers both the transport and the streamed body, including cancel.
+export async function readModelResponse(
+  response: Response,
+  signal: AbortSignal,
+  maxBytes = 256_000,
+): Promise<Record<string, unknown>> {
+  const length = response.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) {
+    void response.body?.cancel().catch(() => undefined);
+    return unsafe();
+  }
+  const reader = response.body?.getReader();
+  insist(reader);
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let bytes = 0,
+    raw = "";
+  let abort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(new IntakeError("UNAVAILABLE", 503, true));
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    for (;;) {
+      const chunk = await Promise.race([reader.read(), aborted]);
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      insist(bytes <= maxBytes);
+      raw += decoder.decode(chunk.value, { stream: true });
+    }
+    raw += decoder.decode();
+    return parseStrictModelJson(raw, maxBytes);
+  } catch (error) {
+    if (error instanceof IntakeError) throw error;
+    return unsafe();
+  } finally {
+    signal.removeEventListener("abort", abort);
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function only(value: Record<string, unknown>, keys: readonly string[]) {
+  insist(Object.keys(value).every((key) => keys.includes(key)));
+}
+
+export function modelResponseContent(
+  body: Record<string, unknown>,
+  expectedModel: string,
+  maxCharacters = 48_000,
+): string {
+  // Auxiliary non-streaming DeepSeek metadata (id/object/created/fingerprint)
+  // is optional in synthetic fixtures; model is always required and exact.
+  // Usage remains observational: missing/unsupported usage is unknown.
+  // https://api-docs.deepseek.com/api/create-chat-completion/
+  only(body, [
+    "id",
+    "object",
+    "created",
+    "model",
+    "choices",
+    "usage",
+    "system_fingerprint",
+  ]);
+  insist(body.model === expectedModel);
+  if ("id" in body) insist(typeof body.id === "string");
+  if ("object" in body) insist(body.object === "chat.completion");
+  if ("created" in body)
+    insist(Number.isSafeInteger(body.created) && (body.created as number) >= 0);
+  if ("system_fingerprint" in body)
+    insist(typeof body.system_fingerprint === "string");
+  insist(Array.isArray(body.choices) && body.choices.length === 1);
+  const choice: unknown = body.choices[0];
+  insist(record(choice));
+  only(choice, ["index", "finish_reason", "message", "logprobs"]);
+  insist(choice.finish_reason === "stop");
+  if ("index" in choice) insist(choice.index === 0);
+  if ("logprobs" in choice) insist(choice.logprobs === null);
+  const message = choice.message;
+  insist(record(message));
+  only(message, ["role", "content", "reasoning_content", "tool_calls"]);
+  if ("role" in message) insist(message.role === "assistant");
+  if ("reasoning_content" in message)
+    insist(
+      message.reasoning_content === null || message.reasoning_content === "",
+    );
+  if ("tool_calls" in message)
+    insist(
+      Array.isArray(message.tool_calls) && message.tool_calls.length === 0,
+    );
+  insist(
+    typeof message.content === "string" &&
+      message.content.length <= maxCharacters,
+  );
+  return message.content;
+}
