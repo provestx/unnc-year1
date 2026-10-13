@@ -1,0 +1,72 @@
+{
+  "candidate": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "application": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "handoffCommit": "0f5c662545e45b969a6b8dc49576714299077af0",
+  "checks": {
+    "app/page.tsx": {
+      "candidateSha256": "6612d6756a359fd25ca7c9886c2ed2a3bb33a591c62db3bfeb64a543cb7d6a6c",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": false
+    },
+    "hooks/use-stage2-access.ts": {
+      "candidateSha256": "03b17d0c58418c5e410eb2487a79d25614e540d1e4b5511d8e78794e3985656e",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": false
+    },
+    "app/globals.css": {
+      "candidateSha256": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": true
+    },
+    "app/intake/IntakePanel.tsx": {
+      "candidateSha256": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": true
+    },
+    "app/learning/PrivateLearningPanel.tsx": {
+      "candidateSha256": "58a4366d85bcfc47769843e1febb101ab2ad3560a4afb0b252b210fd075fc198",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": true
+    },
+    "app/materials/material-preview.tsx": {
+      "candidateSha256": "2003c1cb0b7788bf7e2933b7f960821548a9a14685ff40273e556cb17627f5f3",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": true
+    },
+    "app/stage2-workspace.tsx": {
+      "candidateSha256": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "matchesHandoff": true,
+      "sameApplicationBytesAt8f": true,
+      "sameAsPr17": true
+    }
+  },
+  "reusedArtifacts": [
+    {
+      "path": "docs/evidence/stage6-integrated-candidate/stage6-focus-scope-report.json",
+      "sourceCommit": "0f5c662545e45b969a6b8dc49576714299077af0",
+      "sha256": "119f919b49b0483c8740f7aa628a4c02af6423216a1b3aaebd4c3d3f24a4f5ea",
+      "newAcceptance": false,
+      "matchesManifest": true
+    },
+    {
+      "path": "docs/evidence/stage6-integrated-candidate/stage6-8f-focus-scope-report.json",
+      "sourceCommit": "0f5c662545e45b969a6b8dc49576714299077af0",
+      "sha256": "6485a51d1b3c070c773198fa3ecaa99df8647d8a9fabc199083cf5b325e50de1",
+      "newAcceptance": false,
+      "matchesManifest": true
+    },
+    {
+      "path": "docs/evidence/frontend-usability/focus-candidate-css/candidate-mobile-session-error-report.json",
+      "sourceCommit": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "sha256": "ea3dd11a7f1a250f414377a235a450c1dcf4fdfdaa7b0a146867d7b439f90932",
+      "newAcceptance": false
+    }
+  ],
+  "scope": "Only seven relevant files and three existing reports; no whole-repository scan or old-suite rerun"
+}

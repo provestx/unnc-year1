@@ -1,0 +1,20 @@
+{
+  "sourceRevision": "1385ca6f2ec99d1919257108b47cf23e0216a416",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-name-pattern=^401 during",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage6-workspace-recovery.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage6-mobile-fix/90-System/workbench",
+  "child": {
+    "pid": 3497,
+    "status": 0,
+    "signal": null,
+    "error": null
+  },
+  "stdoutThenStderr": true,
+  "recordedAt": "2026-10-13T04:10:11.803Z"
+}

@@ -1,0 +1,50 @@
+{
+  "checks": [
+    {
+      "case": "pending-retry-401",
+      "clear": {
+        "proof": {
+          "nonce": "70b58dec-9055-40e1-8e30-4ea3081c3e19",
+          "connected": false,
+          "sameDocument": true,
+          "privateTreeCount": 0,
+          "retryCount": 0,
+          "hidden": true,
+          "gated": true,
+          "url": "http://localhost:41521/courses"
+        },
+        "mainFrame": true
+      },
+      "reads": [
+        {
+          "path": "/api/local/v2/me",
+          "method": "GET"
+        },
+        {
+          "path": "/api/local/v2/materials/mine",
+          "method": "GET"
+        },
+        {
+          "path": "/api/local/v2/courses",
+          "method": "GET"
+        },
+        {
+          "path": "/api/local/v2/courses",
+          "method": "GET"
+        },
+        {
+          "path": "/api/local/v2/me",
+          "method": "GET"
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "routeErrors": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-workspace-recovery.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}

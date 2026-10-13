@@ -1,0 +1,828 @@
+{
+  "checks": [
+    {
+      "case": "description-name",
+      "state": {
+        "aria": "- textbox \"说明\": Synthetic task body",
+        "labels": [
+          "说明Synthetic task body"
+        ],
+        "value": "Synthetic task body"
+      },
+      "expected": "exact accessible name 说明"
+    },
+    {
+      "case": "edited-after-cancel",
+      "state": {
+        "dialogs": [
+          {
+            "type": "confirm",
+            "message": "当前有未保存的内容或正在处理的操作。继续离开吗？"
+          }
+        ],
+        "url": "http://localhost:45985/courses",
+        "value": "SYNTHETIC_DRAFT_B_NEW_CONTENT",
+        "notice": []
+      },
+      "expected": "changed draft opens a fresh confirmation; cancellation preserves B"
+    },
+    {
+      "case": "integrated-320",
+      "initial": {
+        "viewport": 320,
+        "documentWidth": 320,
+        "active": "<body class=\"antialiased\"><style>html[data-workbench-revalidating] body > :not(#workbench-session-validation), html[data-workbench-revalidating] body > :not(#workbench-session-validation) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-valida",
+        "controls": [
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "labels": [
+              "选择课件或截图"
+            ],
+            "rect": {
+              "x": 33,
+              "right": 287,
+              "width": 254
+            }
+          }
+        ]
+      },
+      "afterDraft": {
+        "viewport": 320,
+        "documentWidth": 320,
+        "active": "<textarea maxlength=\"4000\" rows=\"3\">SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX</textarea>",
+        "controls": [
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "学年"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "学期请选择学期第一学期第二学期暑期其他学期"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "number",
+            "labels": [
+              "官方教学周（跨周可留空）"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "资料标题"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "checkbox",
+            "labels": [
+              "保存待办 1"
+            ],
+            "rect": {
+              "x": 56,
+              "right": 72,
+              "width": 16
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "待办标题"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "类型作业测验考试准备行政事务活动其他"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "截止性质我的计划无截止尚待确认"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "textarea",
+            "labels": [
+              "说明SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 270,
+              "width": 220
+            }
+          }
+        ]
+      },
+      "before": {
+        "same": true,
+        "connected": true,
+        "sameUrl": true,
+        "value": "SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "files": [],
+        "scrollY": 320,
+        "start": 4,
+        "end": 17,
+        "direction": "backward",
+        "focused": true,
+        "hidden": false,
+        "inert": false,
+        "pending": false,
+        "sessionHidden": false
+      },
+      "error": {
+        "input": {
+          "same": true,
+          "connected": true,
+          "sameUrl": true,
+          "value": "SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+          "files": [],
+          "scrollY": 320,
+          "start": 4,
+          "end": 17,
+          "direction": "backward",
+          "focused": false,
+          "hidden": true,
+          "inert": true,
+          "pending": true,
+          "sessionHidden": true
+        },
+        "layout": {
+          "viewport": 320,
+          "documentWidth": 320,
+          "active": "<section id=\"workbench-session-validation\" data-workbench-loading-screen=\"\" class=\"fixed inset-0 z-[100] flex items-center justify-center bg-background p-6\" role=\"status\" aria-live=\"polite\" aria-busy=\"false\" tabindex=\"-1\" style=\"pointer-events: auto;\"><div class=\"error-box session-unconfirmed\" role=",
+          "controls": [
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "学年"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "学期请选择学期第一学期第二学期暑期其他学期"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "labels": [
+                "官方教学周（跨周可留空）"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "资料标题"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "checkbox",
+              "labels": [
+                "保存待办 1"
+              ],
+              "rect": {
+                "x": 56,
+                "right": 72,
+                "width": 16
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "待办标题"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "类型作业测验考试准备行政事务活动其他"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "截止性质我的计划无截止尚待确认"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "labels": [
+                "说明SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 270,
+                "width": 220
+              }
+            }
+          ]
+        },
+        "screen": "- status:\n  - alert:\n    - heading \"无法确认当前账号\" [level=1]\n    - paragraph: 会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。\n    - button \"重新检查会话\"\n    - link \"重新登录\":\n      - /url: /auth/login?returnTo=%2Fcourses"
+      },
+      "restored": {
+        "same": true,
+        "connected": true,
+        "sameUrl": true,
+        "value": "SYNTHETIC_320_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "files": [],
+        "scrollY": 320,
+        "start": 4,
+        "end": 17,
+        "direction": "backward",
+        "focused": true,
+        "hidden": false,
+        "inert": false,
+        "pending": false,
+        "sessionHidden": false
+      }
+    },
+    {
+      "case": "integrated-390",
+      "initial": {
+        "viewport": 390,
+        "documentWidth": 390,
+        "active": "<body class=\"antialiased\"><style>html[data-workbench-revalidating] body > :not(#workbench-session-validation), html[data-workbench-revalidating] body > :not(#workbench-session-validation) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-valida",
+        "controls": [
+          {
+            "tag": "INPUT",
+            "type": "file",
+            "labels": [
+              "选择课件或截图"
+            ],
+            "rect": {
+              "x": 33,
+              "right": 357,
+              "width": 324
+            }
+          }
+        ]
+      },
+      "afterDraft": {
+        "viewport": 390,
+        "documentWidth": 390,
+        "active": "<textarea maxlength=\"4000\" rows=\"3\">SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX</textarea>",
+        "controls": [
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "学年"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "学期请选择学期第一学期第二学期暑期其他学期"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "number",
+            "labels": [
+              "官方教学周（跨周可留空）"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "资料标题"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "checkbox",
+            "labels": [
+              "保存待办 1"
+            ],
+            "rect": {
+              "x": 56,
+              "right": 72,
+              "width": 16
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "待办标题"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "类型作业测验考试准备行政事务活动其他"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "SELECT",
+            "type": "select-one",
+            "labels": [
+              "截止性质我的计划无截止尚待确认"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "INPUT",
+            "type": "text",
+            "labels": [
+              "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          },
+          {
+            "tag": "TEXTAREA",
+            "type": "textarea",
+            "labels": [
+              "说明SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+            ],
+            "rect": {
+              "x": 50,
+              "right": 340,
+              "width": 290
+            }
+          }
+        ]
+      },
+      "before": {
+        "same": true,
+        "connected": true,
+        "sameUrl": true,
+        "value": "SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "files": [],
+        "scrollY": 320,
+        "start": 4,
+        "end": 17,
+        "direction": "backward",
+        "focused": true,
+        "hidden": false,
+        "inert": false,
+        "pending": false,
+        "sessionHidden": false
+      },
+      "error": {
+        "input": {
+          "same": true,
+          "connected": true,
+          "sameUrl": true,
+          "value": "SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+          "files": [],
+          "scrollY": 320,
+          "start": 4,
+          "end": 17,
+          "direction": "backward",
+          "focused": false,
+          "hidden": true,
+          "inert": true,
+          "pending": true,
+          "sessionHidden": true
+        },
+        "layout": {
+          "viewport": 390,
+          "documentWidth": 390,
+          "active": "<section id=\"workbench-session-validation\" data-workbench-loading-screen=\"\" class=\"fixed inset-0 z-[100] flex items-center justify-center bg-background p-6\" role=\"status\" aria-live=\"polite\" aria-busy=\"false\" tabindex=\"-1\" style=\"pointer-events: auto;\"><div class=\"error-box session-unconfirmed\" role=",
+          "controls": [
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "学年"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "学期请选择学期第一学期第二学期暑期其他学期"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "number",
+              "labels": [
+                "官方教学周（跨周可留空）"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "资料标题"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "checkbox",
+              "labels": [
+                "保存待办 1"
+              ],
+              "rect": {
+                "x": 56,
+                "right": 72,
+                "width": 16
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "待办标题"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "类型作业测验考试准备行政事务活动其他"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "SELECT",
+              "type": "select-one",
+              "labels": [
+                "截止性质我的计划无截止尚待确认"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "INPUT",
+              "type": "text",
+              "labels": [
+                "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            },
+            {
+              "tag": "TEXTAREA",
+              "type": "textarea",
+              "labels": [
+                "说明SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+              ],
+              "rect": {
+                "x": 50,
+                "right": 340,
+                "width": 290
+              }
+            }
+          ]
+        },
+        "screen": "- status:\n  - alert:\n    - heading \"无法确认当前账号\" [level=1]\n    - paragraph: 会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。\n    - button \"重新检查会话\"\n    - link \"重新登录\":\n      - /url: /auth/login?returnTo=%2Fcourses"
+      },
+      "restored": {
+        "same": true,
+        "connected": true,
+        "sameUrl": true,
+        "value": "SYNTHETIC_390_LONG_DRAFT_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+        "files": [],
+        "scrollY": 320,
+        "start": 4,
+        "end": 17,
+        "direction": "backward",
+        "focused": true,
+        "hidden": false,
+        "inert": false,
+        "pending": false,
+        "sessionHidden": false
+      }
+    },
+    {
+      "case": "actual-sidebar-503",
+      "initial": {
+        "aria": "- dialog \"Sidebar\":\n  - heading \"Sidebar\" [level=2]\n  - paragraph: Displays the mobile sidebar.\n  - strong: 学习工作台\n  - text: UNNC · YEAR 1\n  - list:\n    - listitem:\n      - link \"今天\":\n        - /url: /\n    - listitem:\n      - link \"任务中心\":\n        - /url: /tasks\n    - listitem:\n      - link \"课程与资料\":\n        - /url: /courses\n    - listitem:\n      - button \"回忆练习 未开放\" [disabled]\n    - listitem:\n      - link \"练习记录\":\n        - /url: /history\n    - listitem:\n      - button \"同步与状态 未开放\" [disabled]\n  - text: PERSONAL WORKSPACE\n  - paragraph: 每个账号拥有独立的课程空间。\n  - button \"退出登录\"\n  - text: P provestx 独立账号 · 内测",
+        "focus": "<button data-slot=\"button\" data-variant=\"ghost\" data-size=\"default\" class=\"inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg"
+      },
+      "final": {
+        "publicAriaHidden": null,
+        "publicAria": "- status:\n  - alert:\n    - heading \"无法确认当前账号\" [level=1]\n    - paragraph: 会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。\n    - button \"重新检查会话\"\n    - link \"重新登录\":\n      - /url: /auth/login?returnTo=%2Fcourses",
+        "domRetryCount": 1,
+        "accessibleRetry": 1,
+        "focusSequence": [
+          {
+            "tag": "SECTION",
+            "text": "无法确认当前账号会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。重新检查会话重新登录",
+            "inPublic": true,
+            "hidden": "visible"
+          },
+          {
+            "tag": "BUTTON",
+            "text": "重新检查会话",
+            "inPublic": true,
+            "hidden": "visible"
+          },
+          {
+            "tag": "A",
+            "text": "重新登录",
+            "inPublic": true,
+            "hidden": "visible"
+          },
+          {
+            "tag": "BODY",
+            "text": "html[data-workbench-revalidating] body > :not(#workbench-session-validation), html[data-workbench-re",
+            "inPublic": false,
+            "hidden": "visible"
+          }
+        ]
+      },
+      "expected": "public retry remains accessible and keyboard focus enters it"
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "routeErrors": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 /tmp/unnc-stage6-mobile-audit.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}
