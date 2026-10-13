@@ -1,0 +1,100 @@
+TAP version 13
+# Subtest: preview lists/downloads/models share an explicitly approved knowledge version with no private marker
+ok 1 - preview lists/downloads/models share an explicitly approved knowledge version with no private marker
+  ---
+  duration_ms: 227.262245
+  type: 'test'
+  ...
+# Subtest: explicit synthetic execution retains safe usage and sends one fixed Flash request
+ok 2 - explicit synthetic execution retains safe usage and sends one fixed Flash request
+  ---
+  duration_ms: 209.842245
+  type: 'test'
+  ...
+# Subtest: compatible responses without usage still grade successfully with unknown observations
+ok 3 - compatible responses without usage still grade successfully with unknown observations
+  ---
+  duration_ms: 10.464463
+  type: 'test'
+  ...
+# Subtest: a partially correct answer with a core error always counts as a substantive error
+ok 4 - a partially correct answer with a core error always counts as a substantive error
+  ---
+  duration_ms: 14.14462
+  type: 'test'
+  ...
+# Subtest: preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准
+ok 5 - preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准
+  ---
+  duration_ms: 171.785849
+  type: 'test'
+  ...
+# Subtest: partial drill cannot become mastered; skipped question stays in next questions; grading idempotent
+ok 6 - partial drill cannot become mastered; skipped question stays in next questions; grading idempotent
+  ---
+  duration_ms: 200.437795
+  type: 'test'
+  ...
+# Subtest: all correct drill counts one parent result and one streak; all dont-know forced wrong
+ok 7 - all correct drill counts one parent result and one streak; all dont-know forced wrong
+  ---
+  duration_ms: 48.548408
+  type: 'test'
+  ...
+# Subtest: unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable
+ok 8 - unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable
+  ---
+  duration_ms: 87.208551
+  type: 'test'
+  ...
+# Subtest: guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step
+ok 9 - guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step
+  ---
+  duration_ms: 107.354455
+  type: 'test'
+  ...
+# Subtest: dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks
+ok 10 - dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks
+  ---
+  duration_ms: 58.263725
+  type: 'test'
+  ...
+# Subtest: guided completion aggregates checks without regrading, promotion, extra streak or substantive errors
+ok 11 - guided completion aggregates checks without regrading, promotion, extra streak or substantive errors
+  ---
+  duration_ms: 130.281684
+  type: 'test'
+  ...
+# Subtest: guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule
+ok 12 - guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule
+  ---
+  duration_ms: 35.86072
+  type: 'test'
+  ...
+# Subtest: 迟到的成功批改保留新 claim 的完整结果并返回最新 Review
+ok 13 - 迟到的成功批改保留新 claim 的完整结果并返回最新 Review
+  ---
+  duration_ms: 320.198608
+  type: 'test'
+  ...
+# Subtest: 迟到的失败批改保留新 claim 的完整结果并返回最新 Review
+ok 14 - 迟到的失败批改保留新 claim 的完整结果并返回最新 Review
+  ---
+  duration_ms: 33.030882
+  type: 'test'
+  ...
+# Subtest: 同毫秒失败重试领取不同 claim，重复请求返回当前 grading 且不启动第二次模型
+ok 15 - 同毫秒失败重试领取不同 claim，重复请求返回当前 grading 且不启动第二次模型
+  ---
+  duration_ms: 55.856433
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 15
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5316.283991

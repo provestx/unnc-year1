@@ -1,0 +1,48 @@
+{
+  "head": "2c4d6471cebd2eb2d61cca688692c4bf187cd4aa",
+  "scope": "dirty-worktree diagnostic and fixture-only static checks; no post-fix runtime run yet",
+  "files": [
+    {
+      "file": "tests/audit-usage.mjs",
+      "sha256": "e49721a4931233a2c77d4ed741d652191d015c0ee78634413e35fbfdbb726767",
+      "assertions_before": 53,
+      "assertions_after": 53,
+      "new_skip": false
+    },
+    {
+      "file": "tests/preview-account.mjs",
+      "sha256": "5125678c3252806cf60adb7c5b5d402215d7ef7f90fee51f6ee3f4635e6a7a9a",
+      "assertions_before": 102,
+      "assertions_after": 102,
+      "new_skip": false
+    },
+    {
+      "file": "tests/recall-modes.mjs",
+      "sha256": "e5246418439e84f524c5d4a76afe5b1c64e12e318117c8aa96fdf91e0f529790",
+      "assertions_before": 164,
+      "assertions_after": 164,
+      "new_skip": false
+    },
+    {
+      "file": "tests/stale-grading-claim.mjs",
+      "sha256": "0120f992baf0468e80fcfb120d88456273408f6caf7b50d6faa595e398ee073a",
+      "assertions_before": 35,
+      "assertions_after": 35,
+      "new_skip": false
+    },
+    {
+      "file": "tests/audit-backend.mjs",
+      "sha256": "6eb916d1de15714e60b25274f561cba04b8f52d87ec6e0c55c770d2322aba4e6",
+      "assertions_before": 91,
+      "assertions_after": 91,
+      "new_skip": false
+    }
+  ],
+  "before_log": "/tmp/stage7-legacy-model-fixtures-before.log",
+  "before_exit": 1,
+  "before_selected_failures": 11,
+  "before_actual_passing_test": 1,
+  "before_no_selected_tests_module_entry": 1,
+  "lint_exit": 0,
+  "format_exit": 0
+}

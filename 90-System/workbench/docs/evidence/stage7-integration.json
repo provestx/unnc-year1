@@ -1,0 +1,1492 @@
+{
+  "schemaVersion": "unnc-stage7-integration-evidence-v1",
+  "candidateSource": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+  "runtimeSource": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+  "branch": "codex/stage2-contracts",
+  "localOnly": true,
+  "finalCiApproved": false,
+  "finalCiExecutedAfterGate": false,
+  "observations": [
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-build-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "scripts/run-framework.mjs",
+        "build"
+      ],
+      "child": {
+        "pid": 80426,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-format-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "app/materials/MaterialLifecyclePanel.tsx",
+        "app/stage2-workspace.tsx",
+        "lib/learning/client.ts",
+        "scripts/browser-regression.mjs",
+        "tests/audit-backend.mjs",
+        "tests/audit-usage.mjs",
+        "tests/browser/stage7-material-integration.mjs",
+        "tests/preview-account.mjs",
+        "tests/recall-modes.mjs",
+        "tests/regression-selectors.mjs",
+        "tests/stage3-learning-client.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-learning-capacity-http.mjs",
+        "tests/stage7-r2-binding.mjs",
+        "tests/stale-grading-claim.mjs"
+      ],
+      "child": {
+        "pid": 81110,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-leave-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage7-draft-leave.mjs"
+      ],
+      "child": {
+        "pid": 81750,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-legacy-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=explicit synthetic execution|compatible responses without usage|a partially correct|preview 本页模型批改|partial drill|all correct drill|unstructured source generation|guided drill checks|dont-know, failed model|guided completion|guided early finish|同毫秒失败重试领取|迟到的(成功|失败)批改保留新 claim|preview lists/downloads/models share",
+        "tests/audit-usage.mjs",
+        "tests/preview-account.mjs",
+        "tests/recall-modes.mjs",
+        "tests/stale-grading-claim.mjs",
+        "tests/audit-backend.mjs"
+      ],
+      "child": {
+        "pid": 80420,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 15,
+      "pass": 15,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-lint-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "app/materials/MaterialLifecyclePanel.tsx",
+        "app/stage2-workspace.tsx",
+        "lib/learning/client.ts",
+        "scripts/browser-regression.mjs",
+        "tests/audit-backend.mjs",
+        "tests/audit-usage.mjs",
+        "tests/browser/stage7-material-integration.mjs",
+        "tests/preview-account.mjs",
+        "tests/recall-modes.mjs",
+        "tests/regression-selectors.mjs",
+        "tests/stage3-learning-client.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-learning-capacity-http.mjs",
+        "tests/stage7-r2-binding.mjs",
+        "tests/stale-grading-claim.mjs"
+      ],
+      "child": {
+        "pid": 81151,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-materials-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage7-material-integration.mjs"
+      ],
+      "child": {
+        "pid": 81730,
+        "status": 1,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 6,
+      "pass": 2,
+      "fail": 4,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-private-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-private-recovery.mjs"
+      ],
+      "child": {
+        "pid": 81830,
+        "status": 1,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 4,
+      "pass": 3,
+      "fail": 1,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-seams-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage3-learning-client.mjs",
+        "tests/stage6-private-recovery.mjs",
+        "tests/stage6-material-lifecycle-recovery.mjs",
+        "tests/stage6-flow-confirmation-rejection.mjs",
+        "tests/stage7-learning-capacity.mjs",
+        "tests/stage7-learning-capacity-http.mjs",
+        "tests/stage7-r2-binding.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-learning-usage-observation.mjs",
+        "tests/regression-selectors.mjs"
+      ],
+      "child": {
+        "pid": 80309,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 57,
+      "pass": 57,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-types-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "child": {
+        "pid": 80341,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workspace-result.json",
+      "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-workspace-recovery.mjs"
+      ],
+      "child": {
+        "pid": 81799,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-build-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "scripts/run-framework.mjs",
+        "build"
+      ],
+      "child": {
+        "pid": 84471,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-format-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "app/stage2-workspace.tsx",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage6-private-recovery.mjs"
+      ],
+      "child": {
+        "pid": 84345,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-lint-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "app/stage2-workspace.tsx",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage6-private-recovery.mjs"
+      ],
+      "child": {
+        "pid": 84440,
+        "status": 1,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-materials-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage7-material-integration.mjs"
+      ],
+      "child": {
+        "pid": 84439,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 6,
+      "pass": 6,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-private-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=recovery explains archived state",
+        "tests/browser/stage6-private-recovery.mjs"
+      ],
+      "child": {
+        "pid": 84455,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-types-result.json",
+      "source": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "child": {
+        "pid": 84489,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-build-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "scripts/run-framework.mjs",
+        "build"
+      ],
+      "child": {
+        "pid": 86063,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-format-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "app/stage2-workspace.tsx"
+      ],
+      "child": {
+        "pid": 86103,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-leave-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage7-draft-leave.mjs"
+      ],
+      "child": {
+        "pid": 86987,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-lint-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "app/stage2-workspace.tsx"
+      ],
+      "child": {
+        "pid": 86117,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-materials-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=stale withdraw 409|confirmed trash row|material scope keeps",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage7-material-integration.mjs"
+      ],
+      "child": {
+        "pid": 86071,
+        "status": 1,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 3,
+      "pass": 2,
+      "fail": 1,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-types-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "child": {
+        "pid": 86006,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-workspace-result.json",
+      "source": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-workspace-recovery.mjs"
+      ],
+      "child": {
+        "pid": 86993,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 4,
+      "pass": 4,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated4-materials-result.json",
+      "source": "c15e2f749f3572216122165df22323a9072bc0a0",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=stale withdraw 409",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "child": {
+        "pid": 88210,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-format-result.json",
+      "source": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "child": {
+        "pid": 88833,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-lint-result.json",
+      "source": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "child": {
+        "pid": 88855,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-materials-result.json",
+      "source": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "child": {
+        "pid": 88816,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "clean": true,
+      "dependenciesStable": true,
+      "changedSources": []
+    }
+  ],
+  "reuse": {
+    "nodeSource": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+    "nodeTargetedPass": 72,
+    "changedSinceNodeSource": [
+      "90-System/workbench/app/stage2-workspace.tsx",
+      "90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs",
+      "90-System/workbench/tests/browser/stage6-private-recovery.mjs"
+    ],
+    "nodeCompiledCloudLibFixturesAndConfigurationUnchanged": true,
+    "runtimeBuildSource": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+    "changedSinceBuiltSource": [
+      "tests/browser/stage6-material-lifecycle-recovery.mjs"
+    ],
+    "note": "Only a browser test changed since the last successful runtime build. Per-command source/dependency/configuration evidence is retained; this is targeted validation, not a full final suite."
+  },
+  "remaining": [
+    "Cloudflare authorized access absent; production R2 binding and cloud synthetic roundtrip unverified",
+    "Earlier original-preview preparation timeouts have no confirmed root cause; current five cases passed with the original ten-second preparation budget"
+  ],
+  "artifacts": [
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-actual-build.json",
+      "originalPath": "/tmp/stage7-integrated-actual-build.json",
+      "bytes": 92637,
+      "sha256": "2dd0d7960e5088e341c34c47998ae79915fdcfe37ca003886cd548ce08138a1a"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-build-after.json",
+      "originalPath": "/tmp/stage7-integrated-build-after.json",
+      "bytes": 77730,
+      "sha256": "4fe3e4e7138e50cf0ccba0797f51d01db1ab5ac7600a1e680fda96151b87a771"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-build-before.json",
+      "originalPath": "/tmp/stage7-integrated-build-before.json",
+      "bytes": 77730,
+      "sha256": "794ed8a720879ab1c15e5285246387b117f5f727352895e10db4b7bcaa551f9f"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-build-result.json",
+      "originalPath": "/tmp/stage7-integrated-build-result.json",
+      "bytes": 1279,
+      "sha256": "54cd46756c930351bc40f3ee491aed1334959df9bd430a17ac9f798c0fc93021"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-build.log",
+      "originalPath": "/tmp/stage7-integrated-build.log",
+      "bytes": 2835,
+      "sha256": "5db60913ff5b572bd25802da6b95734497a063f981581c2786b126d1677638e2"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-format-after.json",
+      "originalPath": "/tmp/stage7-integrated-format-after.json",
+      "bytes": 77730,
+      "sha256": "4f13af26b13bd2825b5caa9052a0622b32260abdd469ae2eb082bfc4ea5abacb"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-format-before.json",
+      "originalPath": "/tmp/stage7-integrated-format-before.json",
+      "bytes": 77730,
+      "sha256": "570a8864dbf8540539e4a78ca200cda548505285576a91293e209671c1c38702"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-format-result.json",
+      "originalPath": "/tmp/stage7-integrated-format-result.json",
+      "bytes": 1856,
+      "sha256": "68f4a1fb6fc7aa9dc937d86852df43697a82a84eccdfdfe95ea6745ed5c63c3d"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-format.log",
+      "originalPath": "/tmp/stage7-integrated-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-leave-after.json",
+      "originalPath": "/tmp/stage7-integrated-leave-after.json",
+      "bytes": 77730,
+      "sha256": "6828fe4877f3552200c447d30f217fea89f5e82735b1f890cb0de02bbfe15b17"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-leave-before.json",
+      "originalPath": "/tmp/stage7-integrated-leave-before.json",
+      "bytes": 77730,
+      "sha256": "7607fc06df5dbd9325de584557c3542eea858f52b526c5ff73c39c01ad8001a4"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-leave-result.json",
+      "originalPath": "/tmp/stage7-integrated-leave-result.json",
+      "bytes": 1331,
+      "sha256": "54b15f7f72ebc7fc29734cccf29f7cfac2b50f5a703a8b88627d923e2ea9d18e"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-leave.log",
+      "originalPath": "/tmp/stage7-integrated-leave.log",
+      "bytes": 3433,
+      "sha256": "b2a8b2838ba71cc0cb603b6665762a1d4b91ad74ae1314c1fdccd8c21a5a3229"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-legacy-after.json",
+      "originalPath": "/tmp/stage7-integrated-legacy-after.json",
+      "bytes": 77730,
+      "sha256": "32ef6dbc38397f9900b26caa6e06ea2f49f7699a06a514112dfb8a0390c59363"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-legacy-before.json",
+      "originalPath": "/tmp/stage7-integrated-legacy-before.json",
+      "bytes": 77730,
+      "sha256": "519c72d239bae7aeb458949a7bf81d654cbba1aebc84952988e329ad6ded02e4"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-legacy-result.json",
+      "originalPath": "/tmp/stage7-integrated-legacy-result.json",
+      "bytes": 1846,
+      "sha256": "e58e9a28681960690a1db0cfcb0bf3964746108f4bbf0db0321fd79a27c4437b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-legacy.log",
+      "originalPath": "/tmp/stage7-integrated-legacy.log",
+      "bytes": 3978,
+      "sha256": "1a77c64c6d219502f7d7409b7aa6236160ddaba8a0d6b16eaa7d7a9bc9b67dbb"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-lint-after.json",
+      "originalPath": "/tmp/stage7-integrated-lint-after.json",
+      "bytes": 77730,
+      "sha256": "165827b2e0e354dda33807713774e7e14babde934195e6b1daf6f9fac711fb2c"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-lint-before.json",
+      "originalPath": "/tmp/stage7-integrated-lint-before.json",
+      "bytes": 77730,
+      "sha256": "496790c93c832132357d930ddd00f9e85b8e165d8f4ae04ea59d2ed16486a010"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-lint-result.json",
+      "originalPath": "/tmp/stage7-integrated-lint-result.json",
+      "bytes": 1830,
+      "sha256": "7a2c74267c388de62fa7c52a385203506b8034c9c35f11f40982dee2f708cbd3"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-lint.log",
+      "originalPath": "/tmp/stage7-integrated-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-materials-after.json",
+      "originalPath": "/tmp/stage7-integrated-materials-after.json",
+      "bytes": 77730,
+      "sha256": "3044ba51bd8e22f79c3985e673750bec59ebd863240c4462a2cfe09a7f8cc17e"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-materials-before.json",
+      "originalPath": "/tmp/stage7-integrated-materials-before.json",
+      "bytes": 77730,
+      "sha256": "4a0b06ea0ba472b5028a93ff3994f3d001df60fc3bcd7dfe2f0bc9c0676ac9f9"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-materials-result.json",
+      "originalPath": "/tmp/stage7-integrated-materials-result.json",
+      "bytes": 1412,
+      "sha256": "ebeacfd3ebcbc12162c13252d8883ad56f8e923a7cc33bace47382f387ad59b5"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-materials.log",
+      "originalPath": "/tmp/stage7-integrated-materials.log",
+      "bytes": 8975,
+      "sha256": "c9f527070f6147ca143652a994bce1427ab64df7bf13fc4472845b667efa1036"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-prepared-build.json",
+      "originalPath": "/tmp/stage7-integrated-prepared-build.json",
+      "bytes": 94827,
+      "sha256": "15bbd4c43ace304c566f3deab8e6fd745dc5313b0e393b8654f1040035034b77"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-private-after.json",
+      "originalPath": "/tmp/stage7-integrated-private-after.json",
+      "bytes": 77730,
+      "sha256": "7d002127eae0b5d10f4224162e4b1fa2c73f1a5f08d604ae3429a184ce4e06f7"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-private-before.json",
+      "originalPath": "/tmp/stage7-integrated-private-before.json",
+      "bytes": 77730,
+      "sha256": "0f9d89de76effd335085556a3a174d4a3dd0e9070d5d2666b8a097934024cc9b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-private-result.json",
+      "originalPath": "/tmp/stage7-integrated-private-result.json",
+      "bytes": 1342,
+      "sha256": "fe6929dd0e2fa994c19cf60abba978de1b90daaea5eddb3b19ea182fbf66c77f"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-private.log",
+      "originalPath": "/tmp/stage7-integrated-private.log",
+      "bytes": 2599,
+      "sha256": "f839e8e2f38391c8e98c623e6409964ea2b8f35cc6eb54b26ecbd2deda2f544a"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-seams-after.json",
+      "originalPath": "/tmp/stage7-integrated-seams-after.json",
+      "bytes": 77730,
+      "sha256": "cea6ad95eab53c5153c9abb5939ae3f6f453628d6e4534c9e659d2f37725686c"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-seams-before.json",
+      "originalPath": "/tmp/stage7-integrated-seams-before.json",
+      "bytes": 77730,
+      "sha256": "ad1ff66fab76f948ad03e7b985db3528e731fc5b1c50cdd68601a25a8f109ff4"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-seams-result.json",
+      "originalPath": "/tmp/stage7-integrated-seams-result.json",
+      "bytes": 1725,
+      "sha256": "196375837d3bc5c74f8ac7ca06af600cb7777591e719aa22c723b2a3c153670b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-seams.log",
+      "originalPath": "/tmp/stage7-integrated-seams.log",
+      "bytes": 17706,
+      "sha256": "8b16da357c09a8e51df1237085a8bf49ed4fde8b4fbd8dcc4892d160c0024f46"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-types-after.json",
+      "originalPath": "/tmp/stage7-integrated-types-after.json",
+      "bytes": 77730,
+      "sha256": "295ced49e8c02b5e811082f544098139e0a7d3f17835e6a46456fc39cbcc80d1"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-types-before.json",
+      "originalPath": "/tmp/stage7-integrated-types-before.json",
+      "bytes": 77730,
+      "sha256": "1dcd398355fff319a4284f86a428a2a479c27b1d3fc263c9b4b6a12b3f5fc8cc"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-types-result.json",
+      "originalPath": "/tmp/stage7-integrated-types-result.json",
+      "bytes": 1322,
+      "sha256": "56a6660b03822f8c5f25d7f830514ba6d2282a806b544906a0beae57c460dc05"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-types.log",
+      "originalPath": "/tmp/stage7-integrated-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workflow-static.json",
+      "originalPath": "/tmp/stage7-integrated-workflow-static.json",
+      "bytes": 594,
+      "sha256": "cac2540a85c1c3e1ae20fc430a72ca9121c452463445bf39c9aaa4ccf1594b82"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workspace-after.json",
+      "originalPath": "/tmp/stage7-integrated-workspace-after.json",
+      "bytes": 77730,
+      "sha256": "3978ee437eecb67d3d503ca93685ae533d3d8e5f13016b9d47ec00b626faae79"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workspace-before.json",
+      "originalPath": "/tmp/stage7-integrated-workspace-before.json",
+      "bytes": 77730,
+      "sha256": "8d8f11b0eb3ed534f36a37861354c5f5f284774ad4de9b7785f998de757470a9"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workspace-result.json",
+      "originalPath": "/tmp/stage7-integrated-workspace-result.json",
+      "bytes": 1350,
+      "sha256": "7ef8cf8360de5f22d9ef1b6e77cf846045fa5228f92c896d02d92f83e23f8398"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated-workspace.log",
+      "originalPath": "/tmp/stage7-integrated-workspace.log",
+      "bytes": 6417,
+      "sha256": "2397b114f8f60f61e7530e4754cfdf40905776c8dc0421d7e98b7b7f8db22fd3"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-actual-build.json",
+      "originalPath": "/tmp/stage7-integrated2-actual-build.json",
+      "bytes": 92662,
+      "sha256": "48190ea92a6be74735ea2c4eef075940f03716f7400aca46590b56254c4b6d83"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-build-after.json",
+      "originalPath": "/tmp/stage7-integrated2-build-after.json",
+      "bytes": 77730,
+      "sha256": "5b2d77277d8f9ce2e54577519ab7dca3fca1ea9544568333c2f84a7636bc22aa"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-build-before.json",
+      "originalPath": "/tmp/stage7-integrated2-build-before.json",
+      "bytes": 77730,
+      "sha256": "3d2369467ad9b73437299cf00cdbdac5f8fd79013e07c856c67370a32b4ef2bb"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-build-result.json",
+      "originalPath": "/tmp/stage7-integrated2-build-result.json",
+      "bytes": 1282,
+      "sha256": "e1dd907f29b72f0bff62bd47f02d2fe68bc5bff1bb9bb7f60b4c5c12fd5f9bdc"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-build.log",
+      "originalPath": "/tmp/stage7-integrated2-build.log",
+      "bytes": 2183,
+      "sha256": "33d9d12b1e1600f9bc69cdeacd8efe7061533c67b9c5b248884817959475d31b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-format-after.json",
+      "originalPath": "/tmp/stage7-integrated2-format-after.json",
+      "bytes": 77730,
+      "sha256": "0c4157e6c68096496d59245b95c8cae50be58f2bb09e84795b28f54198542d49"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-format-before.json",
+      "originalPath": "/tmp/stage7-integrated2-format-before.json",
+      "bytes": 77730,
+      "sha256": "2095e9a0598db4a82806f0d81d70cc401978291206c40965a3b47a9ecdb00fb9"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-format-result.json",
+      "originalPath": "/tmp/stage7-integrated2-format-result.json",
+      "bytes": 1441,
+      "sha256": "be3bf5b7535a5c95945358edf521469eaf5606e45e678b1317a77efe7e818003"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-format.log",
+      "originalPath": "/tmp/stage7-integrated2-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-lint-after.json",
+      "originalPath": "/tmp/stage7-integrated2-lint-after.json",
+      "bytes": 77730,
+      "sha256": "67d9e68fc5d03e43084689e0609cb0a5798a18c077e6d799f976e7446878a4f8"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-lint-before.json",
+      "originalPath": "/tmp/stage7-integrated2-lint-before.json",
+      "bytes": 77730,
+      "sha256": "d31341c4260d8020a6a0526c01ce0d448bf863e2fc89ce1591466984899a84a5"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-lint-result.json",
+      "originalPath": "/tmp/stage7-integrated2-lint-result.json",
+      "bytes": 1415,
+      "sha256": "2e731b765c126049a26dc555912fb8b0c8871a9ed5c79961a475c6bd5e8f3af0"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-lint.log",
+      "originalPath": "/tmp/stage7-integrated2-lint.log",
+      "bytes": 1239,
+      "sha256": "6ee5f929d2126f709c8df40c94d1bdfdd27d688da35381d4d6b7903f2027c963"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-materials-after.json",
+      "originalPath": "/tmp/stage7-integrated2-materials-after.json",
+      "bytes": 77730,
+      "sha256": "39ae0c9b512ac7da85cd7d96ce4de33f49dc05631238673bc3415548b63e01c4"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-materials-before.json",
+      "originalPath": "/tmp/stage7-integrated2-materials-before.json",
+      "bytes": 77730,
+      "sha256": "77863607d029f14d3ec8ca5a90a3bc180bdf566d8a03d35e39425c248dd4e82f"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-materials-result.json",
+      "originalPath": "/tmp/stage7-integrated2-materials-result.json",
+      "bytes": 1415,
+      "sha256": "d0a9c4577ccbb778812db7235bb7c1cc24e9dfaef6446b7d19b6509ff7b01ab0"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-materials.log",
+      "originalPath": "/tmp/stage7-integrated2-materials.log",
+      "bytes": 4438,
+      "sha256": "62c28e7022829122d68d98915df9be8d7f86618dcade19709ebd3ee78275da08"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-prepared-build.json",
+      "originalPath": "/tmp/stage7-integrated2-prepared-build.json",
+      "bytes": 94852,
+      "sha256": "4ea1f2fccbb4981b33d0152767816fecdd7cd8e07b1ed3e844e8514db4fb4853"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-private-after.json",
+      "originalPath": "/tmp/stage7-integrated2-private-after.json",
+      "bytes": 77730,
+      "sha256": "d76265dca035df9f3b7ae42cc7eba797cbabf56490a56d3ca0b0a15dd972fd21"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-private-before.json",
+      "originalPath": "/tmp/stage7-integrated2-private-before.json",
+      "bytes": 77730,
+      "sha256": "2bc6189fe050b473120842db1e1f979f9339e2b4f03c81b9289913e2e9876492"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-private-result.json",
+      "originalPath": "/tmp/stage7-integrated2-private-result.json",
+      "bytes": 1405,
+      "sha256": "ef0083ca792d02aed5635fce68c9df708609d59c1d158faaf613697c4e71576e"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-private.log",
+      "originalPath": "/tmp/stage7-integrated2-private.log",
+      "bytes": 1219,
+      "sha256": "f324b2157b4dbe04f022b20ac87d88a365ab422028345ab8b8897e6f7bc4cfeb"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-types-after.json",
+      "originalPath": "/tmp/stage7-integrated2-types-after.json",
+      "bytes": 77730,
+      "sha256": "4372bc9754d7de84bca0105f98afd0c67940a27678d0b2c07708722c0000aa7a"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-types-before.json",
+      "originalPath": "/tmp/stage7-integrated2-types-before.json",
+      "bytes": 77730,
+      "sha256": "c55863ef040cb4cf5cad54880b9670ed7261092a8b15cd4914a9b5595f3b047c"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-types-result.json",
+      "originalPath": "/tmp/stage7-integrated2-types-result.json",
+      "bytes": 1325,
+      "sha256": "5fcc55ad707870ee0eef7abcd17f7df196dcf28e0b8195872e439527a5c50f1b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated2-types.log",
+      "originalPath": "/tmp/stage7-integrated2-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-actual-build.json",
+      "originalPath": "/tmp/stage7-integrated3-actual-build.json",
+      "bytes": 92662,
+      "sha256": "2ee1f315fb606500a2cf4f36cb75035eacb0779934161892263dbca372a093ae"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-build-after.json",
+      "originalPath": "/tmp/stage7-integrated3-build-after.json",
+      "bytes": 77730,
+      "sha256": "bb7b9b6c2afda53cba7169299c4e9bb9efe8945d57191361d63606b4f9e2e026"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-build-before.json",
+      "originalPath": "/tmp/stage7-integrated3-build-before.json",
+      "bytes": 77730,
+      "sha256": "a239edbb773857f32e3040ccf713ac11df3056269990337c717563768f2f31d5"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-build-result.json",
+      "originalPath": "/tmp/stage7-integrated3-build-result.json",
+      "bytes": 1282,
+      "sha256": "2cbeefd497017f6ad221ebf3efa65066470c9a03cc0ea2c005afac830f983779"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-build.log",
+      "originalPath": "/tmp/stage7-integrated3-build.log",
+      "bytes": 2821,
+      "sha256": "215575140957d6dd4971d923d970afb97b1f8829c08b674b8130f3c648ba8afa"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-format-after.json",
+      "originalPath": "/tmp/stage7-integrated3-format-after.json",
+      "bytes": 77730,
+      "sha256": "1bf4bd2ace1c8527537d77dcb22fcd7439eef5135ae24efc0c84bd9bc7a632c4"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-format-before.json",
+      "originalPath": "/tmp/stage7-integrated3-format-before.json",
+      "bytes": 77730,
+      "sha256": "a6ec04a5eabb07e5e4d0a9b5a59393b93a2bc558081893e0d2957cb35d58f047"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-format-result.json",
+      "originalPath": "/tmp/stage7-integrated3-format-result.json",
+      "bytes": 1332,
+      "sha256": "6f228bdca7195fe8e835da8a41f9209721e2d50bfe0fac43c33fb3199dc2b9cc"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-format.log",
+      "originalPath": "/tmp/stage7-integrated3-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-leave-after.json",
+      "originalPath": "/tmp/stage7-integrated3-leave-after.json",
+      "bytes": 77730,
+      "sha256": "03e19423a4d03e297c5d8b558dcc99febd6678f88ec5967c27513a68571b52db"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-leave-before.json",
+      "originalPath": "/tmp/stage7-integrated3-leave-before.json",
+      "bytes": 77730,
+      "sha256": "b42645945257c9a803a98e256248f7bc46045e2719fe2143f9585031dfb61689"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-leave-result.json",
+      "originalPath": "/tmp/stage7-integrated3-leave-result.json",
+      "bytes": 1334,
+      "sha256": "ecb14c06b69eced2e57bb30031632234b1a0f5eafd6c61b139551e5fc391bca0"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-leave.log",
+      "originalPath": "/tmp/stage7-integrated3-leave.log",
+      "bytes": 3432,
+      "sha256": "2d3793e5a1f84e3a30ecc79ad6619f313cc928d541fddbe3678895660d69016b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-lint-after.json",
+      "originalPath": "/tmp/stage7-integrated3-lint-after.json",
+      "bytes": 77730,
+      "sha256": "161f99e01f458d34a84b1bb67d149cec38be28f84a229df22be4ee326dd2f3e7"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-lint-before.json",
+      "originalPath": "/tmp/stage7-integrated3-lint-before.json",
+      "bytes": 77730,
+      "sha256": "bc25de82d0a3d21959ce3d00909e3d8e046033740d0a32bf09bf61e4ada2ded1"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-lint-result.json",
+      "originalPath": "/tmp/stage7-integrated3-lint-result.json",
+      "bytes": 1306,
+      "sha256": "3803d27e488073ab3dd5923b4f473758ba0b806fc70758f65ea23271b3d50d5c"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-lint.log",
+      "originalPath": "/tmp/stage7-integrated3-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-materials-after.json",
+      "originalPath": "/tmp/stage7-integrated3-materials-after.json",
+      "bytes": 77730,
+      "sha256": "28e1416ee3f265dc87cba9b69ee80a737ee6c90b50faba0f9326462d49ddf364"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-materials-before.json",
+      "originalPath": "/tmp/stage7-integrated3-materials-before.json",
+      "bytes": 77730,
+      "sha256": "4d29374bd1975cb43c586b1f2db046635f154b022f20f6c83c4c13bc7777f988"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-materials-result.json",
+      "originalPath": "/tmp/stage7-integrated3-materials-result.json",
+      "bytes": 1502,
+      "sha256": "882d57d7e06049d7c54882ad449256226ea00d473542847cc6458180c668a783"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-materials.log",
+      "originalPath": "/tmp/stage7-integrated3-materials.log",
+      "bytes": 4302,
+      "sha256": "02e2404a003c1a20f2ff62cc6e77f455223098d227a3606e9f4128a8ddb8ce0d"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-prepared-build.json",
+      "originalPath": "/tmp/stage7-integrated3-prepared-build.json",
+      "bytes": 94852,
+      "sha256": "45320688a6011df59d3b3c67ebadfad248512f45f785767e26cb989d4257daa0"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-types-after.json",
+      "originalPath": "/tmp/stage7-integrated3-types-after.json",
+      "bytes": 77730,
+      "sha256": "3d5c4708f14b3b19c3b10949b6b76c92a261367eb28a81f27dfea062ee4293ff"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-types-before.json",
+      "originalPath": "/tmp/stage7-integrated3-types-before.json",
+      "bytes": 77730,
+      "sha256": "9a15a7ae9df96f60a57c6b4896590f2a61a36dbcf0553b1ed0a129be0e59ad26"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-types-result.json",
+      "originalPath": "/tmp/stage7-integrated3-types-result.json",
+      "bytes": 1325,
+      "sha256": "143758a6e6e1773bf9a69b9b37a82106f83908c8831784460073c006d65d646a"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-types.log",
+      "originalPath": "/tmp/stage7-integrated3-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-workspace-after.json",
+      "originalPath": "/tmp/stage7-integrated3-workspace-after.json",
+      "bytes": 77730,
+      "sha256": "4cbcfa15caa03e88d1cabd60c2e2b7491c8f2d20600f28b6ad6ef7157a8272ae"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-workspace-before.json",
+      "originalPath": "/tmp/stage7-integrated3-workspace-before.json",
+      "bytes": 77730,
+      "sha256": "51757d73a1efdb099fe0d66c6b04f8b6440fc8475025fd75492a2ce4f7cd8ab8"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-workspace-result.json",
+      "originalPath": "/tmp/stage7-integrated3-workspace-result.json",
+      "bytes": 1353,
+      "sha256": "44b068d685270c55881bbb1821f39facfdd37c34f85252ffac1de772cceb2b5b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated3-workspace.log",
+      "originalPath": "/tmp/stage7-integrated3-workspace.log",
+      "bytes": 6415,
+      "sha256": "b5deffa7ac54f0834217de5459ac7c8f866eeacf2fab16ef0932cf432e0d5e64"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated4-materials-after.json",
+      "originalPath": "/tmp/stage7-integrated4-materials-after.json",
+      "bytes": 77730,
+      "sha256": "c0f6eddcb885b62b73af42495a2ab9be5bb43a9635ff3c835e04f073f070b03a"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated4-materials-before.json",
+      "originalPath": "/tmp/stage7-integrated4-materials-before.json",
+      "bytes": 77730,
+      "sha256": "d0c8f168012594b64cdcb78d054737cdbf390ac5b6b150040ae9f13afdb8f90d"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated4-materials-result.json",
+      "originalPath": "/tmp/stage7-integrated4-materials-result.json",
+      "bytes": 1408,
+      "sha256": "6c3a11e616e313dcacdca30d604bd94c21214c0258b9dab5d25f1ea942239734"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated4-materials.log",
+      "originalPath": "/tmp/stage7-integrated4-materials.log",
+      "bytes": 1506,
+      "sha256": "7e65094d90e91f007b4f8cee3fd89e4415a5d779fd14dbb24212a9ccb2392952"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-format-after.json",
+      "originalPath": "/tmp/stage7-integrated5-format-after.json",
+      "bytes": 77730,
+      "sha256": "4c29e34f0d0fb8590e65a7469975a108859619d284fed27605db312fb05b2c6b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-format-before.json",
+      "originalPath": "/tmp/stage7-integrated5-format-before.json",
+      "bytes": 77730,
+      "sha256": "33604fd8634c3a82ca24738771125188886019b3a052e17dbcf6b3733e9a3863"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-format-result.json",
+      "originalPath": "/tmp/stage7-integrated5-format-result.json",
+      "bytes": 1360,
+      "sha256": "1fb6d8fdf100217e8ce4a50552a89e4947817a98b597169fe0d32d7f04450ee2"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-format.log",
+      "originalPath": "/tmp/stage7-integrated5-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-lint-after.json",
+      "originalPath": "/tmp/stage7-integrated5-lint-after.json",
+      "bytes": 77730,
+      "sha256": "63c430849f9ef687eec0e32965bca51bba5286fe03f3bbe7ec41ea11a71e4f76"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-lint-before.json",
+      "originalPath": "/tmp/stage7-integrated5-lint-before.json",
+      "bytes": 77730,
+      "sha256": "b69db8f6c65c731ed63343408e9f5f8e3b69f4fac646df04016b70e962ec59a6"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-lint-result.json",
+      "originalPath": "/tmp/stage7-integrated5-lint-result.json",
+      "bytes": 1334,
+      "sha256": "6294772172b63f9a1b5e96bd0dcde63ebfdbceeb9bee78e755c4d4b8c4c09e5e"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-lint.log",
+      "originalPath": "/tmp/stage7-integrated5-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-materials-after.json",
+      "originalPath": "/tmp/stage7-integrated5-materials-after.json",
+      "bytes": 77730,
+      "sha256": "91923e2fc391c026c5f6c9bbf7963e52a8255d19fd313b3d3b39fd4ef09f92fb"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-materials-before.json",
+      "originalPath": "/tmp/stage7-integrated5-materials-before.json",
+      "bytes": 77730,
+      "sha256": "37d1e091577de0e8d843ea53b57617e4cccc46e8ef7a04ae22463967f16adfb9"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-materials-result.json",
+      "originalPath": "/tmp/stage7-integrated5-materials-result.json",
+      "bytes": 1362,
+      "sha256": "ce5a043f7c09397f2fe59dff941e3164216dcc4f23d601787448025c85e928b2"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integrated5-materials.log",
+      "originalPath": "/tmp/stage7-integrated5-materials.log",
+      "bytes": 2590,
+      "sha256": "9cbc2010174f34669f2b3b9607e33d916b52ca1a1e0be9c7a690b74a6ddbb5a9"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-legacy-model-fixtures-before.log",
+      "originalPath": "/tmp/stage7-legacy-model-fixtures-before.log",
+      "bytes": 8974,
+      "sha256": "2a25a1156c3066565e663950ce3c490c4fa5accb1dddbdc1b7e55d66e6b910e7"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-legacy-model-fixtures-proof.json",
+      "originalPath": "/tmp/stage7-legacy-model-fixtures-proof.json",
+      "bytes": 1535,
+      "sha256": "416b12def73e1b72a1ee7d9b96584dfbfbfda175762af1b2f58783e87c5e9d26"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-original-read-diagnostic-source.txt",
+      "originalPath": "/tmp/stage7-original-read-diagnostic-source.txt",
+      "bytes": 23411,
+      "sha256": "7d6b8687ed4ade8c2ff578bb7a25eddd12a988cb2cd641b68d470d697b17e079"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-original-read-diagnostic.log",
+      "originalPath": "/tmp/stage7-original-read-diagnostic.log",
+      "bytes": 14638,
+      "sha256": "fba4a744404a328f12f27d348e2aafb4acd33ad1fb6d902f2bb0469badc4ed9b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integration-proof-runner.mjs.txt",
+      "originalPath": "/tmp/stage7-integration-proof-runner.mjs",
+      "bytes": 7559,
+      "sha256": "356dfa894159d3e89873df7551fe3c10b3e5dfe99d230cb2f457cf6d51d7999b"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integration2-proof-runner.mjs.txt",
+      "originalPath": "/tmp/stage7-integration2-proof-runner.mjs",
+      "bytes": 7615,
+      "sha256": "cfa5c0bc200e05f3df8f3a583150ab01cafc19100f6ecc09858c9b604ff17c74"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integration3-proof-runner.mjs.txt",
+      "originalPath": "/tmp/stage7-integration3-proof-runner.mjs",
+      "bytes": 7697,
+      "sha256": "e429ec40bc188f5c5f421e27d7756b4455773ecdff3893bed1d8da1af026164e"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integration4-proof-runner.mjs.txt",
+      "originalPath": "/tmp/stage7-integration4-proof-runner.mjs",
+      "bytes": 7608,
+      "sha256": "67bab889987cdc16e1566713b42d4a9b5dec58df5e1962ae505527210cb7c464"
+    },
+    {
+      "file": "docs/evidence/stage7-integration/stage7-integration5-proof-runner.mjs.txt",
+      "originalPath": "/tmp/stage7-integration5-proof-runner.mjs",
+      "bytes": 7567,
+      "sha256": "90dfc7663d465f316e6fa1661230a47aefcbd635d004c85827d325075ac58ef1"
+    },
+    {
+      "file": "docs/evidence/stage7-integration-remote-runs.json",
+      "bytes": 1553,
+      "sha256": "67e6d13bf3acc340847e12380f57f911e2392197fc6dc7fd8f32ed2bf9651342",
+      "source": "Authorized read-only GitHub workflow run and jobs API"
+    }
+  ],
+  "lastRemoteHeadObservedAfterPendingPushCompleted": "2c4d6471cebd2eb2d61cca688692c4bf187cd4aa"
+}

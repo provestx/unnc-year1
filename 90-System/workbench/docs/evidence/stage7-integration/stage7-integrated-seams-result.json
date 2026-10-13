@@ -1,0 +1,53 @@
+{
+  "checkpoint": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "startedAt": "2026-10-13T05:50:07.116Z",
+  "finishedAt": "2026-10-13T05:54:41.229Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage3-learning-client.mjs",
+    "tests/stage6-private-recovery.mjs",
+    "tests/stage6-material-lifecycle-recovery.mjs",
+    "tests/stage6-flow-confirmation-rejection.mjs",
+    "tests/stage7-learning-capacity.mjs",
+    "tests/stage7-learning-capacity-http.mjs",
+    "tests/stage7-r2-binding.mjs",
+    "tests/stage7-ai-cost-seams.mjs",
+    "tests/stage7-learning-usage-observation.mjs",
+    "tests/regression-selectors.mjs"
+  ],
+  "child": {
+    "pid": 80309,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 57,
+  "pass": 57,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "headAfter": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated-seams.log",
+    "sha256": "8b16da357c09a8e51df1237085a8bf49ed4fde8b4fbd8dcc4892d160c0024f46",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated-seams-before.json",
+    "sha256": "ad1ff66fab76f948ad03e7b985db3528e731fc5b1c50cdd68601a25a8f109ff4"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated-seams-after.json",
+    "sha256": "cea6ad95eab53c5153c9abb5939ae3f6f453628d6e4534c9e659d2f37725686c"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

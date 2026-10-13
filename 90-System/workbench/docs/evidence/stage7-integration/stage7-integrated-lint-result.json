@@ -1,0 +1,56 @@
+{
+  "checkpoint": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "startedAt": "2026-10-13T05:50:23.862Z",
+  "finishedAt": "2026-10-13T05:50:41.505Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "app/materials/MaterialLifecyclePanel.tsx",
+    "app/stage2-workspace.tsx",
+    "lib/learning/client.ts",
+    "scripts/browser-regression.mjs",
+    "tests/audit-backend.mjs",
+    "tests/audit-usage.mjs",
+    "tests/browser/stage7-material-integration.mjs",
+    "tests/preview-account.mjs",
+    "tests/recall-modes.mjs",
+    "tests/regression-selectors.mjs",
+    "tests/stage3-learning-client.mjs",
+    "tests/stage7-ai-cost-seams.mjs",
+    "tests/stage7-learning-capacity-http.mjs",
+    "tests/stage7-r2-binding.mjs",
+    "tests/stale-grading-claim.mjs"
+  ],
+  "child": {
+    "pid": 81151,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "headAfter": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated-lint.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated-lint-before.json",
+    "sha256": "496790c93c832132357d930ddd00f9e85b8e165d8f4ae04ea59d2ed16486a010"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated-lint-after.json",
+    "sha256": "165827b2e0e354dda33807713774e7e14babde934195e6b1daf6f9fac711fb2c"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

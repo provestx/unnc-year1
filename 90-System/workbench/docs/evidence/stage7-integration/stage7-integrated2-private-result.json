@@ -1,0 +1,45 @@
+{
+  "checkpoint": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "startedAt": "2026-10-13T06:02:30.087Z",
+  "finishedAt": "2026-10-13T06:03:32.285Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "--test-name-pattern=recovery explains archived state",
+    "tests/browser/stage6-private-recovery.mjs"
+  ],
+  "child": {
+    "pid": 84455,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 1,
+  "pass": 1,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "headAfter": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated2-private.log",
+    "sha256": "f324b2157b4dbe04f022b20ac87d88a365ab422028345ab8b8897e6f7bc4cfeb",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated2-private-before.json",
+    "sha256": "2bc6189fe050b473120842db1e1f979f9339e2b4f03c81b9289913e2e9876492"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated2-private-after.json",
+    "sha256": "d76265dca035df9f3b7ae42cc7eba797cbabf56490a56d3ca0b0a15dd972fd21"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

@@ -1,0 +1,366 @@
+TAP version 13
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# Subtest: Node selection includes existing root tests and both nested preflight files
+ok 1 - Node selection includes existing root tests and both nested preflight files
+  ---
+  duration_ms: 6.703789
+  type: 'test'
+  ...
+# Subtest: actual Node CLI executes the previously omitted production-package failure sentinel and fails
+ok 2 - actual Node CLI executes the previously omitted production-package failure sentinel and fails
+  ---
+  duration_ms: 615.604291
+  type: 'test'
+  ...
+# Subtest: browser selection preserves all previous files and includes integrated recovery flows
+ok 3 - browser selection preserves all previous files and includes integrated recovery flows
+  ---
+  duration_ms: 16.606695
+  type: 'test'
+  ...
+# Subtest: regression provenance rejects an event SHA that differs from actual checkout
+ok 4 - regression provenance rejects an event SHA that differs from actual checkout
+  ---
+  duration_ms: 19.607963
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+ok 5 - actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+  ---
+  duration_ms: 4610.235192
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+ok 6 - actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+  ---
+  duration_ms: 4593.928831
+  type: 'test'
+  ...
+# Subtest: missing browser seam cannot disappear silently
+ok 7 - missing browser seam cannot disappear silently
+  ---
+  duration_ms: 182.744804
+  type: 'test'
+  ...
+# Subtest: both runners turn a child signal or spawn error into failure
+ok 8 - both runners turn a child signal or spawn error into failure
+  ---
+  duration_ms: 22.697377
+  type: 'test'
+  ...
+# Subtest: candidate regression push and dispatch can validate without changing old release authorization
+ok 9 - candidate regression push and dispatch can validate without changing old release authorization
+  ---
+  duration_ms: 5.161711
+  type: 'test'
+  ...
+# Subtest: publish-site diff is solely the authorized Node selector call
+ok 10 - publish-site diff is solely the authorized Node selector call
+  ---
+  duration_ms: 19.060323
+  type: 'test'
+  ...
+# Subtest: own-learning capability requires a UUID account and matching data owner
+ok 11 - own-learning capability requires a UUID account and matching data owner
+  ---
+  duration_ms: 10.783242
+  type: 'test'
+  ...
+# Subtest: session rejects another owner, unknown fields and inconsistent source or grade
+ok 12 - session rejects another owner, unknown fields and inconsistent source or grade
+  ---
+  duration_ms: 17.03478
+  type: 'test'
+  ...
+# Subtest: learning HTTP requests use same-origin no-store, CSRF and server-shaped hash
+ok 13 - learning HTTP requests use same-origin no-store, CSRF and server-shaped hash
+  ---
+  duration_ms: 197.087087
+  type: 'test'
+  ...
+# Subtest: lost mutation reply retains exact operation/body and prevents a changed answer
+ok 14 - lost mutation reply retains exact operation/body and prevents a changed answer
+  ---
+  duration_ms: 14.946283
+  type: 'test'
+  ...
+# Subtest: unbound receipts never advance queue and later retries reuse the original operation
+ok 15 - unbound receipts never advance queue and later retries reuse the original operation
+  ---
+  duration_ms: 15.258777
+  type: 'test'
+  ...
+# Subtest: a receipt is followed by owned current readback, accepting an advanced grade revision
+ok 16 - a receipt is followed by owned current readback, accepting an advanced grade revision
+  ---
+  duration_ms: 6.710432
+  type: 'test'
+  ...
+# Subtest: another owner during readback retains the confirmed operation without rendering it
+ok 17 - another owner during readback retains the confirmed operation without rendering it
+  ---
+  duration_ms: 20.28236
+  type: 'test'
+  ...
+# Subtest: initial questions bind exact version and mastery binds owner/order
+ok 18 - initial questions bind exact version and mastery binds owner/order
+  ---
+  duration_ms: 19.906488
+  type: 'test'
+  ...
+# Subtest: aborted identity scope rejects a delayed response even if its adapter ignores abort
+ok 19 - aborted identity scope rejects a delayed response even if its adapter ignores abort
+  ---
+  duration_ms: 2.176512
+  type: 'test'
+  ...
+# Subtest: bounded response rejects a streamed oversize JSON and malformed content type
+ok 20 - bounded response rejects a streamed oversize JSON and malformed content type
+  ---
+  duration_ms: 21.217373
+  type: 'test'
+  ...
+# Subtest: session stream keeps its finite bound while HTTP errors keep the smaller bound
+ok 21 - session stream keeps its finite bound while HTTP errors keep the smaller bound
+  ---
+  duration_ms: 16.962865
+  type: 'test'
+  ...
+# Subtest: SQLite: a definitive 422 permits editing and a fresh confirmation without losing the upload
+ok 22 - SQLite: a definitive 422 permits editing and a fresh confirmation without losing the upload
+  ---
+  duration_ms: 2891.567905
+  type: 'test'
+  ...
+# Subtest: D1: a definitive 422 permits editing and a fresh confirmation without losing the upload
+ok 23 - D1: a definitive 422 permits editing and a fresh confirmation without losing the upload
+  ---
+  duration_ms: 11929.877349
+  type: 'test'
+  ...
+# Subtest: only a strictly validated error envelope supplies status and retryable metadata
+ok 24 - only a strictly validated error envelope supplies status and retryable metadata
+  ---
+  duration_ms: 152.667798
+  type: 'test'
+  ...
+# Subtest: REVISION_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action
+ok 25 - REVISION_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action
+  ---
+  duration_ms: 42.13701
+  type: 'test'
+  ...
+# Subtest: IDEMPOTENCY_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action
+ok 26 - IDEMPOTENCY_CONFLICT: explicit rejected mutation requires GET reconciliation and a new user action
+  ---
+  duration_ms: 51.20834
+  type: 'test'
+  ...
+# Subtest: RECLAIMED: explicit rejected mutation requires GET reconciliation and a new user action
+ok 27 - RECLAIMED: explicit rejected mutation requires GET reconciliation and a new user action
+  ---
+  duration_ms: 30.822658
+  type: 'test'
+  ...
+# Subtest: malformed, retryable, wrong-status and unclassified failures preserve the exact pending mutation
+ok 28 - malformed, retryable, wrong-status and unclassified failures preserve the exact pending mutation
+  ---
+  duration_ms: 76.85832
+  type: 'test'
+  ...
+# Subtest: a lost reply preserves its original operation ID until exact replay and strict readback
+ok 29 - a lost reply preserves its original operation ID until exact replay and strict readback
+  ---
+  duration_ms: 7.1333
+  type: 'test'
+  ...
+# Subtest: rejection of one target permits unrelated actions and refreshing clears only that target
+ok 30 - rejection of one target permits unrelated actions and refreshing clears only that target
+  ---
+  duration_ms: 19.031753
+  type: 'test'
+  ...
+# Subtest: unavailable, revoked, mismatched and malformed recovery reads retain the rejected target
+ok 31 - unavailable, revoked, mismatched and malformed recovery reads retain the rejected target
+  ---
+  duration_ms: 12.673068
+  type: 'test'
+  ...
+# Subtest: a late recovery read after scope abort cannot clear the target rejection
+ok 32 - a late recovery read after scope abort cannot clear the target rejection
+  ---
+  duration_ms: 14.560349
+  type: 'test'
+  ...
+# Subtest: an in-flight recovery read prevents parallel recovery or mutation requests
+ok 33 - an in-flight recovery read prevents parallel recovery or mutation requests
+  ---
+  duration_ms: 2.60068
+  type: 'test'
+  ...
+# Subtest: readback 409 and a later replay 409 cannot discard an already verified receipt
+ok 34 - readback 409 and a later replay 409 cannot discard an already verified receipt
+  ---
+  duration_ms: 31.724967
+  type: 'test'
+  ...
+# Subtest: mismatched readback keeps a verified mutation pending without creating a target rejection
+ok 35 - mismatched readback keeps a verified mutation pending without creating a target rejection
+  ---
+  duration_ms: 6.713496
+  type: 'test'
+  ...
+# Subtest: expired recovery returns canRestore=false and retained receipt evidence without another POST
+ok 36 - expired recovery returns canRestore=false and retained receipt evidence without another POST
+  ---
+  duration_ms: 2.169962
+  type: 'test'
+  ...
+# Subtest: SQLite: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation
+ok 37 - SQLite: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation
+  ---
+  duration_ms: 3667.674207
+  type: 'test'
+  ...
+# Subtest: D1: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation
+ok 38 - D1: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation
+  ---
+  duration_ms: 16093.925558
+  type: 'test'
+  ...
+# PRIVATE_RECOVERY_RESULT {"runtime":"SQLite","rejectedOperations":0,"newOperations":1,"answers":2,"modelSends":0}
+# Subtest: SQLite: stale answer refreshes trusted revision before a single new save
+ok 39 - SQLite: stale answer refreshes trusted revision before a single new save
+  ---
+  duration_ms: 1570.91962
+  type: 'test'
+  ...
+# PRIVATE_RECOVERY_RESULT {"runtime":"D1","rejectedOperations":0,"newOperations":1,"answers":2,"modelSends":0}
+# Subtest: D1: stale answer refreshes trusted revision before a single new save
+ok 40 - D1: stale answer refreshes trusted revision before a single new save
+  ---
+  duration_ms: 8942.796198
+  type: 'test'
+  ...
+# Subtest: failed or invalid conflict reads retain the draft operation and retry GET only
+ok 41 - failed or invalid conflict reads retain the draft operation and retry GET only
+  ---
+  duration_ms: 399.947403
+  type: 'test'
+  ...
+# Subtest: receipt followed by readback 409 retains the original operation and writes once
+ok 42 - receipt followed by readback 409 retains the original operation and writes once
+  ---
+  duration_ms: 445.588367
+  type: 'test'
+  ...
+# Subtest: a previously validated receipt cannot become an uncommitted conflict on replay
+ok 43 - a previously validated receipt cannot become an uncommitted conflict on replay
+  ---
+  duration_ms: 442.368916
+  type: 'test'
+  ...
+# Subtest: only a validated nonretryable answer mutation revision 409 enables recovery
+ok 44 - only a validated nonretryable answer mutation revision 409 enables recovery
+  ---
+  duration_ms: 332.056865
+  type: 'test'
+  ...
+# Subtest: one conflict read is in flight; abort rejects a late reply without unlocking
+ok 45 - one conflict read is in flight; abort rejects a late reply without unlocking
+  ---
+  duration_ms: 342.578155
+  type: 'test'
+  ...
+# Subtest: actual D1 mixed intake/learning reservations share the ten-yuan pool after restart and midnight
+ok 46 - actual D1 mixed intake/learning reservations share the ten-yuan pool after restart and midnight
+  ---
+  duration_ms: 1298.596038
+  type: 'test'
+  ...
+# Subtest: legacy grader rejects unbound credentials and the previously observed unsafe synthetic response
+ok 47 - legacy grader rejects unbound credentials and the previously observed unsafe synthetic response
+  ---
+  duration_ms: 8.265317
+  type: 'test'
+  ...
+# Subtest: SQLite: 44 full CJK answers refresh intact and a committed 45th reply loss replays once
+ok 48 - SQLite: 44 full CJK answers refresh intact and a committed 45th reply loss replays once
+  ---
+  duration_ms: 5048.642993
+  type: 'test'
+  ...
+# {"runtime":"SQLite","answers":45,"fullSessionBytesAfter44":1063187,"answerRequests":46,"committedSaveOperations":45,"queuePending":false,"modelSends":0}
+# Subtest: D1: 44 full CJK answers refresh intact and a committed 45th reply loss replays once
+ok 49 - D1: 44 full CJK answers refresh intact and a committed 45th reply loss replays once
+  ---
+  duration_ms: 145165.693593
+  type: 'test'
+  ...
+# {"runtime":"D1","answers":45,"fullSessionBytesAfter44":1063187,"answerRequests":46,"committedSaveOperations":45,"queuePending":false,"modelSends":0}
+# STAGE7_SESSION_READ_CAPACITY {"bytes":1062625,"answers":44,"allTextRetained":true,"wireChanged":false}
+# STAGE7_MAX_SESSION_SCHEMA {"bytes":10128600,"answers":100,"questions":20,"jobGrades":20,"elapsedMs":276.75398500000006,"heapUsed":39934176,"scope":"Node reader/schema stress; not Worker platform memory certification"}
+# Subtest: the audited 44-answer committed session reads in full under the bounded session contract
+ok 50 - the audited 44-answer committed session reads in full under the bounded session contract
+  ---
+  duration_ms: 130.136053
+  type: 'test'
+  ...
+# Subtest: maximum arrays, fields and JSON escaping fit the proven cap and strict stored/readback schemas
+ok 51 - maximum arrays, fields and JSON escaping fit the proven cap and strict stored/readback schemas
+  ---
+  duration_ms: 473.092736
+  type: 'test'
+  ...
+# Subtest: ASCII, CJK, emoji, quoting and lone-surrogate chunks retain exact values
+ok 52 - ASCII, CJK, emoji, quoting and lone-surrogate chunks retain exact values
+  ---
+  duration_ms: 1076.240136
+  type: 'test'
+  ...
+# Subtest: oversized streams and invalid UTF-8 fail before any value can be used
+ok 53 - oversized streams and invalid UTF-8 fail before any value can be used
+  ---
+  duration_ms: 15.099128
+  type: 'test'
+  ...
+# Subtest: actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+ok 54 - actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+  ---
+  duration_ms: 26656.246651
+  type: 'test'
+  ...
+# Subtest: conservative accounting observation: valid grade without usage retains actual D1 unknown reservation
+ok 55 - conservative accounting observation: valid grade without usage retains actual D1 unknown reservation
+  ---
+  duration_ms: 22721.857845
+  type: 'test'
+  ...
+# Subtest: actual local R2 stores exact private bytes in isolated original/clean bindings and deletes only synthetic objects
+ok 56 - actual local R2 stores exact private bytes in isolated original/clean bindings and deletes only synthetic objects
+  ---
+  duration_ms: 1541.469883
+  type: 'test'
+  ...
+# Subtest: a missing local R2 binding rejects acquisition and adapter IO without writing another bucket
+ok 57 - a missing local R2 binding rejects acquisition and adapter IO without writing another bucket
+  ---
+  duration_ms: 601.972839
+  type: 'test'
+  ...
+1..57
+# tests 57
+# suites 0
+# pass 57
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 272999.388363

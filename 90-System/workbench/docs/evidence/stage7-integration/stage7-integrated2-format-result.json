@@ -1,0 +1,45 @@
+{
+  "checkpoint": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "startedAt": "2026-10-13T06:02:29.382Z",
+  "finishedAt": "2026-10-13T06:02:33.376Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "app/stage2-workspace.tsx",
+    "tests/browser/stage6-material-lifecycle-recovery.mjs",
+    "tests/browser/stage6-private-recovery.mjs"
+  ],
+  "child": {
+    "pid": 84345,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "headAfter": "b7778994bb0ad6fa20feda1ed2c9a069fff57fcd",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated2-format.log",
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated2-format-before.json",
+    "sha256": "2095e9a0598db4a82806f0d81d70cc401978291206c40965a3b47a9ecdb00fb9"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated2-format-after.json",
+    "sha256": "0c4157e6c68096496d59245b95c8cae50be58f2bb09e84795b28f54198542d49"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

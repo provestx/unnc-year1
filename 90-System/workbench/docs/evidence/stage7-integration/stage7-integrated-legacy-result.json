@@ -1,0 +1,49 @@
+{
+  "checkpoint": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "startedAt": "2026-10-13T05:50:07.922Z",
+  "finishedAt": "2026-10-13T05:50:14.763Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "--test-name-pattern=explicit synthetic execution|compatible responses without usage|a partially correct|preview 本页模型批改|partial drill|all correct drill|unstructured source generation|guided drill checks|dont-know, failed model|guided completion|guided early finish|同毫秒失败重试领取|迟到的(成功|失败)批改保留新 claim|preview lists/downloads/models share",
+    "tests/audit-usage.mjs",
+    "tests/preview-account.mjs",
+    "tests/recall-modes.mjs",
+    "tests/stale-grading-claim.mjs",
+    "tests/audit-backend.mjs"
+  ],
+  "child": {
+    "pid": 80420,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 15,
+  "pass": 15,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "headAfter": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated-legacy.log",
+    "sha256": "1a77c64c6d219502f7d7409b7aa6236160ddaba8a0d6b16eaa7d7a9bc9b67dbb",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated-legacy-before.json",
+    "sha256": "519c72d239bae7aeb458949a7bf81d654cbba1aebc84952988e329ad6ded02e4"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated-legacy-after.json",
+    "sha256": "32ef6dbc38397f9900b26caa6e06ea2f49f7699a06a514112dfb8a0390c59363"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

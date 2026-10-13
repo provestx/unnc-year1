@@ -1,0 +1,12 @@
+{
+  "sourceSha": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "workflowSha256": "b0ec2984a713b261fb498e0de3a1ec369cb2bac46707826b394fa1d3fe12dc31",
+  "yamlParsed": true,
+  "modifiedExpressionContext": "jobs.regression.steps.env",
+  "jobEnvRunnerRemoved": true,
+  "productionJobsTailSha256": "6a7e9706e3e2f85ad834ecd9c588c71de68196f38ef847628feed5ef646fce80",
+  "actionlintAvailable": false,
+  "githubValidationAnnotationObtained": false,
+  "thisCheckTriggeredRemoteCi": false,
+  "reference": "https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability"
+}
