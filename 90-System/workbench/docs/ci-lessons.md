@@ -28,5 +28,15 @@
 - 已确认：两条 `local-study-website-policy` 断言仍期待旧的候选基线校验消息，而 P1 修复后的默认发布入口先报 `Reviewed staged build verifier unavailable; release closed`。更新这两条关闭期望和测试名称，保留非零退出、禁止网络及无构建/文件副作用断言；不开放 loader。
 - 已确认：公共版本轮询把剩余时间取整后供应给请求 signal，signal 因整个剩余预算中止后，原逻辑仍可按瞬时 `now() < deadline` 进入重试。CI 的 stalled fetch 计数为 2，原断言为 1；固定边界时钟的本地探针在旧源码上确定性复现 16 次请求。CI 未记录精确浮点时钟值，不把调度细节写成已实测事实。
 - 最小修复：区分耗用整个剩余预算的 signal 和较短的单次请求 signal；前者 abort 后立即耗尽失败，fetch 和 body 两条路径均处理，后者仍按既有规则重试。原 `calls === 1` 断言保留，通过边界时钟使其确定，不增加超时、不删断言、不 skip。生产绑定、资源、凭据、模型和迁移范围不变。
-- 验证：确定性旧源码探针失败及初步定向修复 4/4 日志已保留；冻结源码 `ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407` 的完整受影响 runtime preflight 207/207、0 skipped/cancelled，变更文件 lint/格式均退出 0。精确命令、配置、依赖和退出证据见[本次复盘](stage7-final-ci-repair.md)及[来源索引](evidence/stage7-final-ci.json)。新候选尚未获准远端重跑。
+- 验证：确定性旧源码探针失败及初步定向修复 4/4 日志已保留；冻结源码 `ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407` 的完整受影响 runtime preflight 207/207、0 skipped/cancelled，变更文件 lint/格式均退出 0。精确命令、配置、依赖和退出证据见[本次复盘](stage7-final-ci-repair.md)及[来源索引](evidence/stage7-final-ci.json)。用户后续批准 `7d173237edabbda5098093d86017151cf62fe965`，其远端 runtime preflight 也为 207/207；完整 Node 的另一失败见下条。
 - 下次最小检查：发布入口的关闭阶段变化时，定向追踪相关 CLI 期望及副作用断言；超时策略变化时，检查总预算中止、短请求重试和 body 停滞三个边界，再执行既有 `test:release-runtime`。禁止以旧源码的 pass 跳过本次受影响验证，也不为新期望恢复危险的发布入口。
+
+## 2026-10-13：旧契约断言及恢复故障触发条件漂移
+
+- Run：[38365714390](https://github.com/provestx/unnc-year1/actions/runs/38365714390)，候选、event SHA 和实际 checkout 均为 `7d173237edabbda5098093d86017151cf62fe965`。用户批准后的唯一 push，未 dispatch 或重跑；北京时间 15:54:40 开始、16:07:09 失败结束。
+- 类型：代码／测试。文档 3/3、runtime preflight 207/207 通过。完整 Node 实际选择 105 个 root/preflight 文件，1749 项中 1745 pass、4 fail、0 cancelled/skipped，退出 1，无实际 signal 或 spawn error。日志里的 SIGTERM、ETIMEDOUT 为 runner 单元测试的明确模拟，不能写作 CI 超时。类型、lint、构建和浏览器未执行。
+- 已确认：`stage2-contracts` 仍将 additive revision 断言为 4，而当前共享契约为 6；v1 请求和五格式验证未失败。只更新精确 revision 及测试名称，保留格式和拒绝额外权限字段的断言。
+- 已确认：`stage2-joint-runtime` 的 SQLite 和 D1 两项 outbox 场景用 `reconcile()`，其默认参数为 `dryRun=true`；该模式按设计不派发，丢失队列后的 `sent[0]` 因而不存在。修正为显式 `reconcile(false)`，保留 parse/draft 丢失恢复、无正式任务及完成后不重复派发断言，不开放生产入口。
+- 已确认：`stage2-review-recovery` 的故障注入绑定旧 SELECT 字段前缀，新增 `intake_id` 后未触发。现在按 operation 表的 SELECT 匹配，并断言提交响应丢失、恢复读失败都实际发生；保留 503、原件留存及相同操作重试恢复断言，不将实际 200 解释为恢复代码缺陷。
+- 修复及验证：三个测试文件的最小更正正在进行，后续只执行完整受影响文件及其 lint/格式，绑定新的 clean SHA、配置、依赖和原始日志。下一次完整 CI 仍须针对新候选获得批准。
+- 下次最小检查：共享 revision、dry-run 默认值或 operation 查询投影变化时，定向追踪测试期望及模拟触发条件；恢复模拟必须断言注入实际执行，再验证原业务结果。保留全套选择器和全部原断言，不删测试、不 skip、不增加超时。

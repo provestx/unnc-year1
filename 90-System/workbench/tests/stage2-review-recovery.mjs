@@ -67,6 +67,7 @@ test("D1: P1 ambiguous commit/read failure preserves bytes and a later identical
   const batch = f.DB.batch.bind(f.DB),
     prepare = f.DB.prepare.bind(f.DB);
   let lost = false;
+  let unavailableRecoveryReads = 0;
   f.DB.batch = async (statements) => {
     await batch(statements);
     lost = true;
@@ -75,11 +76,12 @@ test("D1: P1 ambiguous commit/read failure preserves bytes and a later identical
   f.DB.prepare = (query) => {
     if (
       lost &&
-      query.startsWith(
-        "SELECT request_hash,state,receipt FROM material_intake_operations",
-      )
-    )
+      query.startsWith("SELECT ") &&
+      query.includes(" FROM material_intake_operations ")
+    ) {
+      unavailableRecoveryReads += 1;
       throw Error("Synthetic recovery read unavailable");
+    }
     return prepare(query);
   };
   const operationId = crypto.randomUUID();
@@ -87,6 +89,11 @@ test("D1: P1 ambiguous commit/read failure preserves bytes and a later identical
     method: "POST",
     form: form(operationId),
   });
+  assert.equal(lost, true, "committed response-loss injection must execute");
+  assert.ok(
+    unavailableRecoveryReads > 0,
+    "recovery-read failure injection must execute despite additive columns",
+  );
   assert.equal(failed.status, 503);
   assert.equal(f.objects.size, 1);
   f.DB.prepare = prepare;

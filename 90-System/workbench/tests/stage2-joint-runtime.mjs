@@ -479,18 +479,18 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await runtimeFixture(t, { runtime });
     const staged = await f.stage();
     f.jobs.length = 0;
-    await f.instance.reconcile();
+    await f.instance.reconcile(false);
     assert.equal(f.jobs[0].kind, "parse");
     await f.instance.process(f.jobs.shift());
     assert.equal(f.jobs[0].kind, "draft");
     f.jobs.length = 0;
-    await f.instance.reconcile();
+    await f.instance.reconcile(false);
     assert.equal(f.jobs[0].kind, "draft");
     await f.flush();
     const status = await statusOf(f, staged.intakeId);
     assert.ok(status.draft);
     assert.equal(status.modelJob.state, "complete");
-    await f.instance.reconcile();
+    await f.instance.reconcile(false);
     assert.equal(f.jobs.length, 0);
     assert.equal(
       (
