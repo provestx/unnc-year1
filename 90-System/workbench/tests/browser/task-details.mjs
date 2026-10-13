@@ -260,6 +260,58 @@ try {
     },
   );
   await check(
+    "身份确认晚于任务正文时保持隐藏，确认同账号后恢复标题键盘焦点",
+    async () => {
+      let release, received;
+      const held = new Promise((resolve) => {
+          release = resolve;
+        }),
+        requested = new Promise((resolve) => {
+          received = resolve;
+        });
+      const identity = async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        received();
+        await held;
+        await route.fulfill({ response });
+      };
+      await a.route("**/api/local/v2/me", identity);
+      const bodyRead = a.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/local/tasks/detail" &&
+          response.status() === 200,
+      );
+      try {
+        await a.reload();
+        await requested;
+        await bodyRead;
+        const title = a.locator(".task-detail-heading h1");
+        await title.waitFor({ state: "attached" });
+        await a.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        assert.equal(await title.isVisible(), false);
+        assert.equal(
+          await a.evaluate(
+            () =>
+              document.activeElement ===
+              document.querySelector(".task-detail-heading h1"),
+          ),
+          false,
+        );
+        release();
+        await detail(a, "ALICE_ONLY_SYNTHETIC");
+      } finally {
+        release();
+        await a.unroute("**/api/local/v2/me", identity);
+      }
+    },
+  );
+  await check(
     "原生正文保留层级、列表、勾选、引文、代码与来源；HTML 按文字显示不执行",
     async () => {
       const body = a.locator(".task-rich-body");

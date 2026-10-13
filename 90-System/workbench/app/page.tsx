@@ -67,6 +67,7 @@ import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
+import { restoreSessionFocus } from "@/lib/session-focus";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -133,10 +134,13 @@ export default function Workbench() {
     identityAnnounced = useRef(false),
     restoredTaskFocus = useRef<object | null>(null),
     validationFocus = useRef<ValidationFocus | null>(null),
+    cancelFocusRestore = useRef<(() => void) | null>(null),
     confirmedSession = useRef(false),
     confirmedAccountSession = useRef<AccountSession | null>(null),
     retrySessionValidation = useRef<(() => Promise<void>) | null>(null);
   const revealSession = useCallback(() => {
+    cancelFocusRestore.current?.();
+    cancelFocusRestore.current = null;
     if (sessionEnded.current) {
       validationFocus.current = null;
       return;
@@ -144,38 +148,18 @@ export default function Workbench() {
     delete document.documentElement.dataset.workbenchRevalidating;
     delete document.documentElement.dataset.workbenchSessionHidden;
     const saved = validationFocus.current;
-    validationFocus.current = null;
-    if (!saved?.element.isConnected) return;
-    const active = document.activeElement;
-    if (active === saved.element) return;
-    if (
-      active instanceof HTMLElement &&
-      active !== document.body &&
-      !active.closest("#workbench-session-validation") &&
-      active.getClientRects().length > 0 &&
-      getComputedStyle(active).visibility !== "hidden"
-    )
-      return;
-    if (
-      saved.element.closest('[hidden], [inert], [aria-hidden="true"]') ||
-      saved.element.matches(":disabled") ||
-      saved.element.getClientRects().length === 0 ||
-      getComputedStyle(saved.element).visibility === "hidden"
-    )
-      return;
-    saved.element.focus({ preventScroll: true });
-    if (
-      (saved.element instanceof HTMLInputElement ||
-        saved.element instanceof HTMLTextAreaElement) &&
-      saved.start != null &&
-      saved.end != null
-    )
-      saved.element.setSelectionRange(
-        saved.start,
-        saved.end,
-        saved.direction || undefined,
-      );
+    if (!saved) return;
+    cancelFocusRestore.current = restoreSessionFocus(
+      saved,
+      () => !sessionEnded.current && validationFocus.current === saved,
+      () => {
+        validationFocus.current = null;
+        cancelFocusRestore.current = null;
+        window.dispatchEvent(new Event("workbench-session-revealed"));
+      },
+    );
   }, []);
+  useEffect(() => () => cancelFocusRestore.current?.(), []);
   useLayoutEffect(() => {
     if (!sessionValidationPending && !sessionUnconfirmed) revealSession();
   }, [
@@ -380,6 +364,8 @@ export default function Workbench() {
   const [openedSession, setOpenedSession] = useState<Session | null>(null),
     [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
+    cancelFocusRestore.current?.();
+    cancelFocusRestore.current = null;
     sessionEnded.current = true;
     // A document navigation can remain pending. Keep every private portal and
     // new write gated until the old account's document has actually gone away.
@@ -762,11 +748,18 @@ export default function Workbench() {
       validationController: AbortController | null = null;
     const validate = async () => {
       if (sessionEnded.current) return;
+      cancelFocusRestore.current?.();
+      cancelFocusRestore.current = null;
       if (
         !document.documentElement.hasAttribute("data-workbench-revalidating")
       ) {
         const element = document.activeElement;
-        if (element instanceof HTMLElement) {
+        if (
+          element instanceof HTMLElement &&
+          (!validationFocus.current ||
+            (element !== document.body &&
+              !element.closest("#workbench-session-validation")))
+        ) {
           validationFocus.current = { element };
           if (
             element instanceof HTMLInputElement ||
@@ -892,6 +885,8 @@ export default function Workbench() {
     return () => {
       active = false;
       validationController?.abort();
+      cancelFocusRestore.current?.();
+      cancelFocusRestore.current = null;
       delete document.documentElement.dataset.workbenchRevalidating;
       delete document.documentElement.dataset.workbenchSessionHidden;
       validationFocus.current = null;
@@ -1713,6 +1708,9 @@ export default function Workbench() {
                 {view === "tasks" && location.troute && (
                   <TaskDetailView
                     data={data}
+                    readyForFocus={
+                      !sessionValidationPending && !sessionUnconfirmed
+                    }
                     taskId={location.troute}
                     onBack={backToTaskSource}
                   />

@@ -729,7 +729,11 @@ try {
         try {
           await b.evaluate(() => window.dispatchEvent(new Event("focus")));
           await requested;
-          await b.locator("#workbench-session-validation").waitFor();
+          await b.waitForFunction(() =>
+            document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            ),
+          );
           await b.goBack();
           await b.waitForFunction(
             () =>

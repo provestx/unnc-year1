@@ -671,7 +671,14 @@ try {
       assert.deepEqual(
         network.filter(
           (request) =>
-            !["/api/local/data", "/api/local/file"].includes(request.path),
+            request.method !== "GET" ||
+            ![
+              "/api/local/data",
+              "/api/local/file",
+              "/api/local/v2/me",
+              "/api/local/v2/materials/mine",
+              "/api/local/v2/courses",
+            ].includes(request.path),
         ),
         [],
       );
