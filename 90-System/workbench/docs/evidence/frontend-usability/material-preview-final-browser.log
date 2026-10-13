@@ -1,0 +1,16 @@
+✔ usability: a temporary eligibility failure can be retried with the keyboard without reloading (1147.99863ms)
+✔ usability: repeated initial question clicks share one request and a pending read is cancelled when the preview changes (1587.902045ms)
+✔ the owner's noted original stays preferred before and after verified clean pages (7155.878799ms)
+✔ other users only see qualified clean pages; absent uploads, admin and revoked grants expose no original (13418.640746ms)
+✔ a mismatched or malformed personal descriptor never creates a private original URL (4849.892348ms)
+✔ descriptor and account changes clear loaded questions and recheck the same material without storage (1406.815198ms)
+✔ initial question responses must match this version and contain validated provenance and sources (4063.35288ms)
+✔ an in-flight question response cannot enter a replacement descriptor or account session (1957.248794ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37328.04644

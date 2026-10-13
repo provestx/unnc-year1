@@ -1,0 +1,35 @@
+{
+  "text": "净副本 · 第 1 单位净副本 · 第 2 单位查看可靠初始题\n\n仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。",
+  "requests": [
+    {
+      "pathname": "/api/local/v2/materials/eligibility",
+      "cache": "no-store",
+      "credentials": "same-origin",
+      "method": "POST"
+    },
+    {
+      "pathname": "/api/local/v2/materials/initial-questions",
+      "cache": "no-store",
+      "credentials": "same-origin",
+      "method": "GET"
+    },
+    {
+      "pathname": "/api/local/v2/materials/eligibility",
+      "cache": "no-store",
+      "credentials": "same-origin",
+      "method": "POST"
+    }
+  ],
+  "received": {
+    "/api/local/v2/materials/eligibility": 2
+  },
+  "aborted": {
+    "/api/local/v2/materials/initial-questions": 1
+  },
+  "buttons": [
+    {
+      "text": "查看可靠初始题",
+      "disabled": false
+    }
+  ]
+}

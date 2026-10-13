@@ -1,0 +1,70 @@
+{
+  "phase": "after",
+  "sourceHead": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+  "sourceState": "?? docs/evidence/frontend-usability/\n?? docs/frontend-usability-20261013.md\n?? tests/browser/frontend-focus-usability.mjs\n",
+  "runtime": {
+    "node": "v24.19.0",
+    "chromium": "Chromium 151.0.7922.173 built on Debian GNU/Linux 13 (trixie)",
+    "playwright": "1.64.0"
+  },
+  "fingerprints": {
+    "app/intake/IntakePanel.tsx": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+    "app/intake/intake.css": "17aff20ec220f4215565510894198f340c4391f1127d31f0f8c5ef7173e8304c",
+    "tests/browser/frontend-intake-usability.mjs": "e2bd5c24d04acd2cdf34a47ff29e492e0754df5d31a7c4625a4d722ea5b81c2c",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "evidenceLevel": "actual React + Chromium with synthetic loopback HTTP; no D1/auth/model claim",
+  "results": [
+    {
+      "scenario": "saved",
+      "screenshot": "intake-after-saved.png",
+      "width": 360,
+      "scrollWidth": 360,
+      "nextUploadButtons": 1
+    },
+    {
+      "scenario": "second-upload",
+      "screenshot": "intake-after-second-upload.png",
+      "width": 360,
+      "scrollWidth": 360
+    },
+    {
+      "scenario": "cancelled",
+      "screenshot": "intake-after-cancelled.png",
+      "width": 320,
+      "scrollWidth": 320,
+      "nextUploadButtons": 1
+    },
+    {
+      "scenario": "failed",
+      "screenshot": "intake-after-failed.png",
+      "width": 320,
+      "scrollWidth": 320,
+      "nextUploadButtons": 1
+    },
+    {
+      "scenario": "retained-edit",
+      "screenshot": "intake-after-retained-edit.png",
+      "width": 360,
+      "scrollWidth": 360
+    },
+    {
+      "scenario": "unresolved-confirmation",
+      "screenshot": "intake-after-unresolved-confirmation.png",
+      "width": 360,
+      "scrollWidth": 360
+    },
+    {
+      "scenario": "lost-cancel",
+      "screenshot": "intake-after-lost-cancel.png",
+      "width": 360,
+      "scrollWidth": 360
+    },
+    {
+      "scenario": "lost-resume",
+      "screenshot": "intake-after-lost-resume.png",
+      "width": 360,
+      "scrollWidth": 360
+    }
+  ]
+}
