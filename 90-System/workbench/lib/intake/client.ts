@@ -662,6 +662,17 @@ export class IntakeSession {
       return receipt;
     } catch (error) {
       this.error = error instanceof IntakeClientError ? error : invalid();
+      // A validated 422 rejects this input before confirmation commits. Keep
+      // the private editor, but allow correction with a fresh operation. Unknown
+      // replies still retain the exact request for receipt recovery.
+      if (
+        this.error.code === "INVALID_INPUT" &&
+        this.error.status === 422 &&
+        !this.error.retryable
+      ) {
+        this.pending = null;
+        this.pendingReceiptId = null;
+      }
       this.conflicted =
         this.error.status === 409 &&
         ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT"].includes(this.error.code);
