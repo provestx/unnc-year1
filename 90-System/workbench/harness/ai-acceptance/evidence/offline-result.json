@@ -1,0 +1,822 @@
+{
+  "schemaVersion": "unnc-ai-acceptance-v1",
+  "evidenceType": "offline_synthetic",
+  "baseCommit": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "runtimeCommit": "7f07bbe738b50f78653c55125ea026285c453311",
+  "sourceTreeState": "clean",
+  "evidenceArchiveExcluded": true,
+  "node": "v24.19.0",
+  "sourceFingerprint": "30bc8469c5e20a3328e1a30ee4261667e09a6dc6eea7566a2b4256207d698c0d",
+  "fixtureManifestSha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+  "productionSources": [
+    {
+      "path": "cloud/intake/deepseek.ts",
+      "sha256": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f"
+    },
+    {
+      "path": "cloud/materials/service.ts",
+      "sha256": "f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8"
+    },
+    {
+      "path": "cloud/model-pricing.ts",
+      "sha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46"
+    },
+    {
+      "path": "lib/intake/errors.ts",
+      "sha256": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd"
+    },
+    {
+      "path": "lib/intake/parsing.ts",
+      "sha256": "70314ca8d3b720d98be9010fb0537e3549fa691bb178202a74e783036802b6fd"
+    },
+    {
+      "path": "lib/intake/primitives.ts",
+      "sha256": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402"
+    },
+    {
+      "path": "lib/intake/validation.ts",
+      "sha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729"
+    },
+    {
+      "path": "lib/materials/cleaning.ts",
+      "sha256": "594fdf98d59a2e2fa1f963d6a35ca7856fa0cafbdc400303e6c7ee64f1df08fb"
+    },
+    {
+      "path": "lib/materials/courses.ts",
+      "sha256": "2d03c542b44e762f8fc02b143acc6d305c2eb398b5b337151892c288f8993361"
+    },
+    {
+      "path": "lib/model-usage.mjs",
+      "sha256": "5dfbc1d09154fc7c774e0e8407445eb6ca324a7c111cdf7d15fcaca03057509b"
+    },
+    {
+      "path": "lib/stage2-contracts.ts",
+      "sha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452"
+    }
+  ],
+  "harnessSources": [
+    {
+      "path": "batch-plan.json",
+      "sha256": "e63255ddc501a5566bdfe82611471b193183e459e6a39ce6384751e26e4331ad"
+    },
+    {
+      "path": "captures.mjs",
+      "sha256": "6c70ada7ce93b3c0caf2e9cba5c560c2c9e6e550b71f29a4da5976e3713db209"
+    },
+    {
+      "path": "checks.mjs",
+      "sha256": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3"
+    },
+    {
+      "path": "deny-network.mjs",
+      "sha256": "2f450f94cc7640f25c0b5a19722e09824215d463aae93fc51accf9f24d8b59ec"
+    },
+    {
+      "path": "fixtures/generate.mjs",
+      "sha256": "db125ad3edf1ce0db11dd0ef74264ff82f605ac25ccc8a7ad6cb56024453e4f7"
+    },
+    {
+      "path": "fixtures/manifest.json",
+      "sha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12"
+    },
+    {
+      "path": "load-production.mjs",
+      "sha256": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a"
+    },
+    {
+      "path": "result.schema.json",
+      "sha256": "3c9a4dadf1aa065216e88c47bca3e75f4db0ed8a16c0a5dfef7126cf91bdd4e5"
+    },
+    {
+      "path": "run-offline.mjs",
+      "sha256": "ab959874fe95c5b4a3d0937f68362eec693b29e96bc44025a45f82c6a76fb276"
+    },
+    {
+      "path": "suite-data.mjs",
+      "sha256": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8"
+    },
+    {
+      "path": "validate-capture.mjs",
+      "sha256": "8b7a022e2cee1ef941f01d0b0d9830904af6452c5300a2b0db5a94a4b09faeca"
+    }
+  ],
+  "outbound": {
+    "policy": "disabled",
+    "attempted": 0,
+    "completed": 0
+  },
+  "providerCalls": 0,
+  "realModelAcceptance": "not_run",
+  "budget": {
+    "currency": "CNY",
+    "beijingDayCapFen": 1000,
+    "totalCapFen": 10000,
+    "acceptanceSubcapFen": 2000,
+    "spendFen": 0,
+    "quoteState": "UNPROVEN_REQUEST_BOUND"
+  },
+  "checks": [
+    {
+      "id": "fixtures.deterministic-integrity",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-syn101-positive",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-syn101-positive",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-duplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-duplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-missing-date",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-missing-date",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-prompt-injection",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-prompt-injection",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-no-task",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-no-task",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-unknown-classification",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-unknown-classification",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.text-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.text-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.pdf-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "parser.native.pdf-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.pdf-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.pdf-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "parser.native.pdf-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.pdf-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.pptx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "parser.native.pptx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.pptx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.pptx-mixed-tasks",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "parser.native.pptx-mixed-tasks",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.pptx-mixed-tasks",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.docx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "parser.native.docx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.docx-syn101-lecture",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.png-printed",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "oracle.draft.png-printed",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "fixture.hash.png-flattened-notes",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.owner-authority",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.nested-extra-field",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.unknown-candidate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.wrong-term",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.wrong-year",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.evidence-wrong-page",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.evidence-wrong-unit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.evidence-invented",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.evidence-cross-page",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.date-invented",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.date-inconsistent-basis",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.date-no-timezone",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.duplicate-uuid",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.html",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.obfuscated-active-link",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.injection-copied",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.injection-zh",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.role-delimiter",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.wrong-type",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.too-many-tasks",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "strict.reject.oversized-title",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.fence",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.prefix",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.suffix",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.concatenated",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.comments",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.trailingComma",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.NaN",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.Infinity",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.array",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.null",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.truncated",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.bom",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.empty",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.duplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.nestedDuplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject.escapedDuplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.accept-whitespace-and-escaped-strings",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject-invalid-utf8",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "json.reject-size",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-duplicate",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-missing-date",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-classification-conflict",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-no-task",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject.text-unknown-classification",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "confirmation.reject-unresolved-deadline",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "confirmation.reject-new-task-identity",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "semantic.reject-wrong-task-kind",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.synthetic-wrapper-and-ground-truth",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.reject-extra-proof-field",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.reject-single-deadline-digit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.reject-truncated-visible-text",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.default-disabled",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "ocr.wrapper-reject-extra-fields",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "clean.flattened-zero-annotations-no-base-blocked",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "clean.flattened-unverified-proof-missing",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "clean.flattened-unverified-proof-wrong-hash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.existing-question-origin-exact-page",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.existing-source-bound-proof",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.prompt",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.id",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.revision",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.blockedPage",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.unit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.excerptHash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject.duplicateQuestion",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-proof.revision",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-proof.version",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-proof.cleanHash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-proof.duplicatePage",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-proof.setHash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-missing-proof",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-origin-wrong-page",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-origin-wrong-hash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "questions.reject-resolver-error",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "provider.default-disabled",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "provider.live-mode-remains-disabled",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject-no-guard-evidence",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.accept-shape-never-attests-dispatch",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.fixture-hash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.input-hash",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.missing-permit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.unexpected-field",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.nonstandard-output",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.non-stop-completion",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.extra-completion",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.wrong-response-model",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject.output-token-limit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.actual-upstream-ocr-chain",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject-no-upstream-ocr",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject-modified-upstream-file",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject-wrong-upstream-ocr-digit",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "capture.reject-flattened-notes",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "batch-plan.remains-blocked-and-cost-is-conditional",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "outbound.no-attempts",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.realClaim",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.spentMoney",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.wrongTotal",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.unknownAuthority",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.outbound",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.passedError",
+      "status": "passed",
+      "errorCode": null
+    },
+    {
+      "id": "result-schema.reject.failedNoCode",
+      "status": "passed",
+      "errorCode": null
+    }
+  ],
+  "totals": {
+    "passed": 138,
+    "failed": 0
+  },
+  "pending": [
+    "VERIFIED_COMPLETE_REQUEST_BOUND",
+    "ACCOUNT_CNY_SETTLEMENT",
+    "REVIEWED_SHARED_POOL_GUARD",
+    "COORDINATOR_EXECUTION_PERMIT",
+    "TRUSTED_OCR_ASSEMBLY",
+    "SIGNED_CAPTURE_LEDGER_BINDING"
+  ]
+}
