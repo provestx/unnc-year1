@@ -2,6 +2,20 @@
 
 # Stage 9：资源装配、冻结表结构及恢复投影交接
 
+## 本次最小集成已验收
+
+源码为 `350c94f254b5e4a2b76b3e6401930ca7d6d0916c`。新增投影、ASSETS 加密伴随制品和实际独立恢复读回已集成；修正两端字节读回期间增删对象而 version 标签不变时的最终列表缺口。两端最终完整 inventory 均需与 manifest 严格一致，仍不把普通 version 字符串当作原生 bucket generation。
+
+新增的两类定向场景覆盖四个 source/target × add/delete 反例，以及真实 `createReviewedLearningModelLedger` 在完整冻结 SQL 上写入 v1 后的 pending/unknown 投影、完整行 SHA、begin/beforeSend/finish 幂等重试。此 SHA 的单一受影响文件 **16/16** 通过，fail/skip/cancel 0；非增量类型、两文件 lint/format 实际 child exit 0，signal/spawnError 均 null，源码/配置/锁/实际依赖/native hash 前后稳定。Node v24.19.0。
+
+完整原始证据在 `docs/evidence/stage9-integration/index.json`，index SHA256 `f7fe0a45f27c41688aaf39e43f5507e484efa6dac3c05c5aaa17ca37893839a8`；收集器 summary SHA256 `63cc46739340bc026744a07efc42c925615c82206176b4c0dd13b0a1807cab21`。旧 17、旧 32 和全文 CI 未重跑。实现者原 14-case 证据仅属于其原 SHA，25 原始记录和交接已按 hash 核验并收进 `docs/evidence/stage9-projection-delegated/index.json`，不将其当作本次缺口修复验收。
+
+基础设施断连时 cherry-pick 进程未创建，不计作 CI 失败。原环境 `2026-10-13T16:52:38Z` 一次安全命令 exit 0 后，才完成两次 cherry-pick、修复和上述检查，没有换环境或重试受阻权限审计。
+
+A 包已批准但上限为 **US$3**。实际创建由既有 Mac Safari 任务负责，root 不重复；免费额度门槛及实际认证范围见最新操作包，不能沿用原 US$6 的最坏情况依据。生产绑定、正文读取/复制、备份/恢复、迁移、凭据、账号权限及付费模型仍不在 A 包范围。
+
+下一步需要外部事实：实际资源创建/私有性及计量回执；真实 schema 与原始 ASSETS 版本/完整字节清单；有实际写入 fence 或可靠 generation 的独立目标读回端口；安全 key/受保护 repository 供给；绑定同 closed epoch/snapshot 的 core+companion 持久根证据及独立权限记录。当前 core proof 与 companion proof 都不授予 production admission，standalone core 不覆盖旧 ASSETS，生产根和 provider 没有安装。代码接口可交给根生产者接入，但没有这些事实不能制作可放行的真实操作包。
+
 Stage 8 的完整 CI 证据继续只属于 `6264621e1251afbd532e2ec3f25b58fb18b90b74`。新工程在 `codex/stage9-production-plan`，未重跑完整 CI，也没有更新生产流量或真实数据。资源与费用可批准动作见 [stage9-resource-operation-package.md](stage9-resource-operation-package.md)。
 
 ## 已完成并提交的主侧变更
