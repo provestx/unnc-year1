@@ -1,0 +1,506 @@
+import { z } from "zod";
+import type { TrustedPrincipal } from "../lib/stage2-contracts";
+import { account, bytesHash, requestHash } from "../lib/intake/primitives";
+import { IntakeError } from "../lib/intake/errors";
+import { resolveVerifiedOcrSource } from "./model-execution";
+
+export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
+export type ModelRequestEvidence = {
+  evidenceRef: string;
+  modelVersion: string;
+  priceVersion: string;
+  checkedAt: string;
+  expiresAt: string;
+  purposes: readonly ModelPurpose[];
+  bound:
+    | {
+        kind: "hosted_complete_input";
+        inputTokens: number;
+        completeAcceptedBillableInput: true;
+        evidenceSha256: string;
+      }
+    | {
+        kind: "complete_encoder";
+        evidenceSha256: string;
+        completeAcceptedBillableInput: true;
+        countUpperTokens: (body: Uint8Array, purpose: ModelPurpose) => number;
+      };
+  settlement: {
+    currency: "CNY";
+    peakUncachedInputMicrosPerMillion: number;
+    peakOutputMicrosPerMillion: number;
+    outputIncludesReasoning: true;
+    roundingQuantumMicros: number;
+    minimumChargeMicros: number;
+    fixedRequestChargeMicros: number;
+    noOtherChargesInSupportedScope: true;
+    evidenceSha256: string;
+  };
+  maxOutputTokens: number;
+};
+export type ModelTemplate = {
+  id: string;
+  purpose: ModelPurpose;
+  text: string;
+};
+export type ReviewedModelEvidenceRoot = {
+  readonly reviewedEvidenceRoot: unique symbol;
+};
+export type ModelProofAuthority = { readonly authority: unique symbol };
+export type PreparedModelRequest = {
+  readonly requestHash: string;
+  readonly bodySha256: string;
+  readonly sourceSha256: string;
+  readonly originalSha256: string;
+  readonly inputBytes: number;
+  readonly maxOutputTokens: number;
+};
+export type ModelRequestQuote = {
+  readonly costMicros: number;
+  readonly inputUpperTokens: number;
+  readonly evidenceRef: string;
+  readonly requestHash: string;
+  readonly realm: "synthetic" | "reviewed";
+};
+export type ModelExecutionPermit = { readonly permit: unique symbol };
+export type VerifiedOcrSource = { readonly ocrSource: unique symbol };
+type Realm = "synthetic" | "reviewed";
+type AuthorityFacts = {
+  readonly realm: Realm;
+  readonly evidence: ModelRequestEvidence;
+};
+type AuthorityState = AuthorityFacts & {
+  templates: Map<string, ModelTemplate>;
+};
+export type RequestState = {
+  readonly authority: AuthorityFacts;
+  actor: TrustedPrincipal;
+  actorHash: string;
+  operationId: string;
+  attemptId: string;
+  resource: { kind: "intake" | "learning_session"; id: string };
+  purpose: ModelPurpose;
+  body: string;
+  prepared: PreparedModelRequest;
+};
+const authorities = new WeakMap<object, AuthorityState>();
+const requests = new WeakMap<object, RequestState>();
+const quotes = new WeakMap<object, RequestState>();
+const permits = new WeakMap<
+  object,
+  { request: RequestState; expiresAt: number; used: boolean }
+>();
+// Deliberately empty. A future independent production review loader must own
+// registration; no enum, JSON, env, price snapshot or key populates this root.
+const reviewedRoots = new WeakMap<object, AuthorityState>();
+const encoder = new TextEncoder();
+const id = z.string().uuid();
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
+const evidenceSchema = z
+  .object({
+    evidenceRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    modelVersion: z.string().min(1).max(120),
+    priceVersion: z.string().min(1).max(120),
+    checkedAt: z.string().datetime({ offset: true }),
+    expiresAt: z.string().datetime({ offset: true }),
+    purposes: z.array(purpose).min(1).max(3),
+    bound: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("hosted_complete_input"),
+          inputTokens: positive,
+          completeAcceptedBillableInput: z.literal(true),
+          evidenceSha256: hash,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("complete_encoder"),
+          evidenceSha256: hash,
+          completeAcceptedBillableInput: z.literal(true),
+          countUpperTokens: z.custom<
+            (body: Uint8Array, purpose: ModelPurpose) => number
+          >((v) => typeof v === "function"),
+        })
+        .strict(),
+    ]),
+    settlement: z
+      .object({
+        currency: z.literal("CNY"),
+        peakUncachedInputMicrosPerMillion: positive,
+        peakOutputMicrosPerMillion: positive,
+        outputIncludesReasoning: z.literal(true),
+        roundingQuantumMicros: positive,
+        minimumChargeMicros: count,
+        fixedRequestChargeMicros: count,
+        noOtherChargesInSupportedScope: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+    maxOutputTokens: positive.max(8192),
+  })
+  .strict();
+const fail = (
+  code:
+    | "MODEL_DISABLED"
+    | "INVALID_INPUT"
+    | "IDEMPOTENCY_CONFLICT" = "MODEL_DISABLED",
+): never => {
+  throw new IntakeError(
+    code,
+    code === "MODEL_DISABLED"
+      ? 503
+      : code === "IDEMPOTENCY_CONFLICT"
+        ? 409
+        : 400,
+  );
+};
+const exact = <T>(schema: z.ZodType<T>, value: unknown): T => {
+  const result = schema.safeParse(value);
+  return result.success ? result.data : fail("INVALID_INPUT");
+};
+export async function modelActorHash(actor: TrustedPrincipal): Promise<string> {
+  account(actor);
+  return requestHash({
+    accountId: actor.kind === "account" ? actor.accountId : "",
+    dataOwner: actor.dataOwner,
+    grantRevision: actor.kind === "account" ? actor.grantRevision : "",
+    role: actor.role,
+    capabilities: [...actor.capabilities].sort(),
+  });
+}
+function fresh(state: AuthorityFacts, now: number) {
+  if (
+    !Number.isSafeInteger(now) ||
+    now < Date.parse(state.evidence.checkedAt) ||
+    now >= Date.parse(state.evidence.expiresAt)
+  )
+    fail();
+}
+// Synthetic facts exercise arithmetic and orchestration, never production proof.
+export function createSyntheticModelProofAuthority(
+  evidence: ModelRequestEvidence,
+  templates: readonly ModelTemplate[],
+): ModelProofAuthority {
+  const checked = exact(evidenceSchema, evidence) as ModelRequestEvidence;
+  const map = new Map<string, ModelTemplate>();
+  for (const raw of templates) {
+    const template = exact(
+      z
+        .object({
+          id: z.string().regex(/^[a-z0-9_.:-]{1,80}$/i),
+          purpose,
+          text: z.string().min(1).max(32000),
+        })
+        .strict(),
+      raw,
+    );
+    if (map.has(template.id) || !checked.purposes.includes(template.purpose))
+      fail("INVALID_INPUT");
+    map.set(template.id, Object.freeze(template));
+  }
+  if (
+    !map.size ||
+    new Set(checked.purposes).size !== checked.purposes.length ||
+    Date.parse(checked.expiresAt) <= Date.parse(checked.checkedAt)
+  )
+    fail("INVALID_INPUT");
+  const token = Object.freeze({}) as ModelProofAuthority;
+  authorities.set(token, {
+    realm: "synthetic",
+    evidence: Object.freeze({
+      ...checked,
+      bound: Object.freeze(checked.bound),
+      settlement: Object.freeze(checked.settlement),
+      purposes: Object.freeze([...checked.purposes]),
+    }),
+    templates: map,
+  });
+  return token;
+}
+export function createReviewedModelProofAuthority(
+  root?: ReviewedModelEvidenceRoot,
+): ModelProofAuthority {
+  const state = root && reviewedRoots.get(root);
+  if (!state || state.realm !== "reviewed") return fail();
+  const token = Object.freeze({}) as ModelProofAuthority;
+  authorities.set(token, state);
+  return token;
+}
+export type ModelRequestInput = {
+  actor: TrustedPrincipal;
+  purpose: ModelPurpose;
+  operationId: string;
+  attemptId: string;
+  resource: { kind: "intake" | "learning_session"; id: string };
+  templateId: string;
+  maxOutputTokens: number;
+  source:
+    | {
+        kind: "text";
+        text: string;
+        originalSha256: string;
+        upstream?: VerifiedOcrSource;
+      }
+    | {
+        kind: "image";
+        mediaType: "image/png" | "image/jpeg";
+        bytes: Uint8Array;
+        originalSha256: string;
+      };
+};
+export async function prepareModelRequest(
+  authority: ModelProofAuthority,
+  input: ModelRequestInput,
+  now = Date.now(),
+): Promise<PreparedModelRequest> {
+  const state = authorities.get(authority);
+  if (!state) return fail();
+  fresh(state, now);
+  if (
+    Object.keys(input).sort().join(",") !==
+    "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
+  )
+    fail("INVALID_INPUT");
+  exact(id, input.operationId);
+  exact(id, input.attemptId);
+  exact(
+    z.object({ kind: z.enum(["intake", "learning_session"]), id }).strict(),
+    input.resource,
+  );
+  if (
+    (input.purpose === "private_learning_grade") !==
+    (input.resource.kind === "learning_session")
+  )
+    fail("INVALID_INPUT");
+  const template = state.templates.get(input.templateId);
+  if (
+    !template ||
+    template.purpose !== input.purpose ||
+    !state.evidence.purposes.includes(input.purpose) ||
+    !Number.isSafeInteger(input.maxOutputTokens) ||
+    input.maxOutputTokens < 1 ||
+    input.maxOutputTokens > state.evidence.maxOutputTokens
+  )
+    return fail("INVALID_INPUT");
+  exact(hash, input.source.originalSha256);
+  let content: unknown,
+    sourceSha256: string,
+    upstreamHash: string | null = null;
+  if (input.source.kind === "text") {
+    if (
+      input.purpose === "ocr" ||
+      Object.keys(input.source).some(
+        (k) => !["kind", "text", "originalSha256", "upstream"].includes(k),
+      ) ||
+      typeof input.source.text !== "string" ||
+      !input.source.text.length
+    )
+      fail("INVALID_INPUT");
+    if (input.source.upstream) {
+      const upstream = resolveVerifiedOcrSource(input.source.upstream);
+      if (
+        !upstream ||
+        upstream.realm !== state.realm ||
+        upstream.text !== input.source.text ||
+        upstream.originalSha256 !== input.source.originalSha256
+      )
+        fail("INVALID_INPUT");
+      upstreamHash = upstream!.captureHash;
+    }
+    sourceSha256 = await bytesHash(encoder.encode(input.source.text));
+    content = JSON.stringify({
+      source: input.source.text,
+      originalSha256: input.source.originalSha256,
+      upstreamOcrCaptureSha256: upstreamHash,
+    });
+  } else {
+    if (
+      input.purpose !== "ocr" ||
+      Object.keys(input.source).sort().join(",") !==
+        "bytes,kind,mediaType,originalSha256" ||
+      !(input.source.bytes instanceof Uint8Array) ||
+      input.source.bytes.length < 1 ||
+      input.source.bytes.length > 1024 * 1024 ||
+      !["image/png", "image/jpeg"].includes(input.source.mediaType)
+    )
+      fail("INVALID_INPUT");
+    const bytes = Uint8Array.from(input.source.bytes);
+    const signature = Array.from(bytes.slice(0, 8)).join(",");
+    if (
+      (input.source.mediaType === "image/png" &&
+        signature !== "137,80,78,71,13,10,26,10") ||
+      (input.source.mediaType === "image/jpeg" &&
+        (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255))
+    )
+      fail("INVALID_INPUT");
+    sourceSha256 = await bytesHash(bytes);
+    if (sourceSha256 !== input.source.originalSha256) fail("INVALID_INPUT");
+    let raw = "";
+    for (const byte of bytes) raw += String.fromCharCode(byte);
+    content = [
+      {
+        type: "image_url",
+        image_url: {
+          url: `data:${input.source.mediaType};base64,${btoa(raw)}`,
+        },
+      },
+    ];
+  }
+  const body = JSON.stringify({
+    model: "deepseek-flash",
+    messages: [
+      { role: "system", content: template!.text },
+      { role: "user", content },
+    ],
+    thinking: { type: "disabled" },
+    response_format: { type: "json_object" },
+    max_tokens: input.maxOutputTokens,
+    stream: false,
+  });
+  const inputBytes = encoder.encode(body).length;
+  if (inputBytes > 256000) fail("INVALID_INPUT");
+  const actorHash = await modelActorHash(input.actor);
+  const bodySha256 = await bytesHash(encoder.encode(body));
+  const bindingHash = await requestHash({
+    bodySha256,
+    inputBytes,
+    actorHash,
+    operationId: input.operationId,
+    attemptId: input.attemptId,
+    resource: Object.freeze({ ...input.resource }),
+    purpose: input.purpose,
+    sourceSha256,
+    originalSha256: input.source.originalSha256,
+    upstreamHash,
+    templateId: template!.id,
+    templateSha256: await bytesHash(encoder.encode(template!.text)),
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  const prepared = Object.freeze({
+    requestHash: bindingHash,
+    bodySha256,
+    sourceSha256,
+    originalSha256: input.source.originalSha256,
+    inputBytes,
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  requests.set(
+    prepared,
+    Object.freeze({
+      authority: Object.freeze({
+        realm: state.realm,
+        evidence: state.evidence,
+      }),
+      actor: input.actor,
+      actorHash,
+      operationId: input.operationId,
+      attemptId: input.attemptId,
+      resource: Object.freeze({ ...input.resource }),
+      purpose: input.purpose,
+      body,
+      prepared,
+    }),
+  );
+  return prepared;
+}
+export function requirePreparedModelRequest(
+  request: PreparedModelRequest,
+): RequestState {
+  return requests.get(request) ?? fail();
+}
+export function quoteModelRequest(
+  request: PreparedModelRequest,
+  now = Date.now(),
+): ModelRequestQuote {
+  const state = requirePreparedModelRequest(request);
+  fresh(state.authority, now);
+  const evidence = state.authority.evidence;
+  const inputTokens =
+    evidence.bound.kind === "hosted_complete_input"
+      ? evidence.bound.inputTokens
+      : evidence.bound.countUpperTokens(
+          encoder.encode(state.body),
+          state.purpose,
+        );
+  exact(positive, inputTokens);
+  const s = evidence.settlement;
+  const tokenCost =
+    (BigInt(inputTokens) * BigInt(s.peakUncachedInputMicrosPerMillion) +
+      BigInt(request.maxOutputTokens) * BigInt(s.peakOutputMicrosPerMillion) +
+      BigInt(999999)) /
+    BigInt(1000000);
+  const beforeRound = tokenCost + BigInt(s.fixedRequestChargeMicros);
+  const quantum = BigInt(s.roundingQuantumMicros);
+  const rounded = ((beforeRound + quantum - BigInt(1)) / quantum) * quantum;
+  const cost =
+    rounded > BigInt(s.minimumChargeMicros)
+      ? rounded
+      : BigInt(s.minimumChargeMicros);
+  if (cost < BigInt(1) || cost > BigInt(Number.MAX_SAFE_INTEGER)) return fail();
+  const quote = Object.freeze({
+    costMicros: Number(cost),
+    inputUpperTokens: inputTokens,
+    evidenceRef: evidence.evidenceRef,
+    requestHash: request.requestHash,
+    realm: state.authority.realm,
+  });
+  quotes.set(quote, state);
+  return quote;
+}
+export function issueModelExecutionPermit(
+  quote: ModelRequestQuote,
+  expiresAt: string,
+  now = Date.now(),
+): ModelExecutionPermit {
+  const state = quotes.get(quote);
+  if (!state) return fail();
+  fresh(state.authority, now);
+  const expiry = Date.parse(expiresAt);
+  if (
+    !Number.isSafeInteger(expiry) ||
+    expiry <= now ||
+    expiry > Date.parse(state.authority.evidence.expiresAt)
+  )
+    return fail();
+  const permit = Object.freeze({}) as ModelExecutionPermit;
+  permits.set(permit, { request: state, expiresAt: expiry, used: false });
+  return permit;
+}
+export function checkModelExecutionProof(
+  request: PreparedModelRequest,
+  quote: ModelRequestQuote,
+  permit: ModelExecutionPermit,
+  realm: Realm,
+  now = Date.now(),
+  consume = false,
+): RequestState {
+  const state = requirePreparedModelRequest(request),
+    p = permits.get(permit);
+  if (
+    quotes.get(quote) !== state ||
+    !p ||
+    p.request !== state ||
+    p.used ||
+    p.expiresAt <= now ||
+    state.authority.realm !== realm
+  )
+    return fail();
+  fresh(state.authority, now);
+  if (consume) p.used = true;
+  return state;
+}
+// The consumed permit remains deadline-bound even after an asynchronous budget CAS.
+export function recheckConsumedModelPermit(
+  request: PreparedModelRequest,
+  permit: ModelExecutionPermit,
+  now = Date.now(),
+): void {
+  const state = requirePreparedModelRequest(request),
+    p = permits.get(permit);
+  if (!p || p.request !== state || !p.used || p.expiresAt <= now) return fail();
+  fresh(state.authority, now);
+}
