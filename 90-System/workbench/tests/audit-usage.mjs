@@ -284,14 +284,23 @@ test("explicit synthetic execution retains safe usage and sends one fixed Flash 
 test("compatible responses without usage still grade successfully with unknown observations", async () => {
   globalThis.fetch = async () =>
     Response.json({
+      model: "deepseek-flash",
       choices: [
         {
           finish_reason: "stop",
           message: {
             content: JSON.stringify({
               verdict: "错误",
+              core_error: true,
+              substantive: true,
+              gaps: "",
+              misconceptions: "",
               key_points: ["synthetic"],
+              knowledge_point: "synthetic",
+              basis: "synthetic",
+              uncertain: "",
               next_stem: "synthetic",
+              next_questions: [],
             }),
           },
         },
@@ -316,7 +325,7 @@ test("compatible responses without usage still grade successfully with unknown o
   );
   assert.equal(review.verdict, "错误");
   assert.equal(review.usage.provider, "deepseek");
-  assert.equal(review.usage.model, null);
+  assert.equal(review.usage.model, "deepseek-flash");
   assert.equal(review.usage.totalTokens, null);
   globalThis.fetch = actualFetch;
 });
@@ -324,14 +333,21 @@ test("a partially correct answer with a core error always counts as a substantiv
   const graded = async (flags) => {
     globalThis.fetch = async () =>
       Response.json({
+        model: "deepseek-flash",
         choices: [
           {
             finish_reason: "stop",
             message: {
               content: JSON.stringify({
                 verdict: "部分正确",
+                gaps: "",
+                misconceptions: "",
                 key_points: ["synthetic"],
+                knowledge_point: "synthetic",
+                basis: "synthetic",
+                uncertain: "",
                 next_stem: "1. synthetic？2. synthetic？",
+                next_questions: [],
                 ...flags,
               }),
             },

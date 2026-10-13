@@ -188,6 +188,7 @@ globalThis.fetch = async (url, options) => {
   if (modelFailure) return new Response("synthetic failure", { status: 502 });
   const generate = input.messages[0].content.includes("你只生成");
   return Response.json({
+    model: "deepseek-flash",
     choices: [
       {
         finish_reason: "stop",

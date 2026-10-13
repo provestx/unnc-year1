@@ -163,7 +163,7 @@ test("actual D1 mixed intake/learning reservations share the ten-yuan pool after
   assert.equal(held.reservations[0].state, "unknown");
 });
 
-test("candidate observation: legacy grader rejects unbound credentials but synthetic response bypasses strict schema and usage", async () => {
+test("legacy grader rejects unbound credentials and the previously observed unsafe synthetic response", async () => {
   const env = { GRADER_API_KEY: "SYNTHETIC_NOT_A_CREDENTIAL" };
   const item = {
     id: "Q1",
@@ -199,11 +199,14 @@ test("candidate observation: legacy grader rejects unbound credentials but synth
       ],
     });
   });
-  const result = await grade();
-  assert.equal(result.verdict, "正确");
-  assert.equal(result.coreError, true);
-  assert.equal(result.usage.model, "UNEXPECTED_MODEL");
-  assert.equal(result.usage.totalTokens, null);
+  const result = await grade().then(
+    () => assert.fail("Unsafe model response reached the caller"),
+    (error) => error,
+  );
+  assert.equal(result.code, "UNSAFE_OUTPUT");
+  assert.equal(result.verdict, undefined);
+  assert.equal(result.coreError, undefined);
+  assert.equal(result.usage, undefined);
   assert.equal(sends, 1);
   await assert.rejects(
     api.gradeItem(

@@ -391,3 +391,29 @@ test("bounded response rejects a streamed oversize JSON and malformed content ty
     ).history(),
   );
 });
+test("session stream keeps its finite bound while HTTP errors keep the smaller bound", async () => {
+  for (const [status, limit] of [
+    [200, 10 * 1024 * 1024],
+    [503, 1024 * 1024],
+  ]) {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(limit + 1).fill(32));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await rejects(
+      client(
+        async () =>
+          new Response(stream, {
+            status,
+            headers: { "content-type": "application/json" },
+          }),
+      ).session(ids.session),
+    );
+    assert.equal(cancelled, true);
+  }
+});

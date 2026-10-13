@@ -195,15 +195,23 @@ globalThis.fetch = async (u, options) => {
   assert.equal(new URL(u).host, "synthetic-model.invalid");
   modelInputs.push(options.body);
   return Response.json({
+    model: "deepseek-flash",
     choices: [
       {
         finish_reason: "stop",
         message: {
           content: JSON.stringify({
             verdict: "正确",
+            core_error: false,
+            substantive: false,
+            gaps: "",
+            misconceptions: "",
             key_points: ["Synthetic concept"],
+            knowledge_point: "Synthetic concept",
             basis: "Approved knowledge",
+            uncertain: "",
             next_stem: "Explain another example.",
+            next_questions: [],
           }),
         },
       },

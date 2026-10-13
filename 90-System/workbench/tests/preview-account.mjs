@@ -184,6 +184,7 @@ globalThis.fetch = async (url, options) => {
   calls++;
   modelInputs.push(String(options?.body || ""));
   return Response.json({
+    model: "deepseek-flash",
     choices: [
       {
         finish_reason: "stop",
@@ -199,6 +200,7 @@ globalThis.fetch = async (url, options) => {
             basis: "synthetic",
             uncertain: "",
             next_stem: "换个问法解释 A。",
+            next_questions: [],
           }),
         },
       },

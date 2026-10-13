@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
   MaterialLifecycleAction,
@@ -19,6 +19,12 @@ type Props = {
     materialVersionId: string;
     action: MaterialLifecycleAction;
   }) => void;
+  onProtectionChange: (
+    protectedState: boolean,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
+  onReconciled: (view: MaterialLifecycleView) => void;
+  onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
 };
 type Scope = {
   controller: AbortController;
@@ -51,8 +57,16 @@ function BoundMaterialLifecyclePanel({
   csrfToken,
   materialVersionId,
   onChange,
+  onProtectionChange,
+  onReconciled,
+  onBeforeWithdraw,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<Scope | null>(null);
+  const mutationInProgress = useRef(false);
+  const protectionVersion = useRef(0);
+  const [protectionId] = useState(
+    () => "material-lifecycle:" + crypto.randomUUID(),
+  );
   const [current, setCurrent] = useState<MaterialLifecycleView | null>(null);
   const [trash, setTrash] = useState<MaterialLifecycleView[]>([]);
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
@@ -65,6 +79,33 @@ function BoundMaterialLifecyclePanel({
   >([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useLayoutEffect(() => {
+    onProtectionChange(busy || pending, [
+      {
+        id: protectionId,
+        content: JSON.stringify([
+          materialVersionId ?? null,
+          protectionVersion.current,
+        ]),
+      },
+    ]);
+  }, [busy, pending, onProtectionChange, protectionId, materialVersionId]);
+  useLayoutEffect(
+    () => () => {
+      // A release identifies only this instance. The host must remove by id;
+      // an old instance cannot clear a newly mounted scope's protection.
+      onProtectionChange(false, [
+        {
+          id: protectionId,
+          content: JSON.stringify([
+            materialVersionId ?? null,
+            protectionVersion.current,
+          ]),
+        },
+      ]);
+    },
+    [onProtectionChange, protectionId, materialVersionId],
+  );
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -113,6 +154,7 @@ function BoundMaterialLifecyclePanel({
   const refreshTrash = async () => {
     const scope = scopeRef.current;
     if (!scope || busy || pending) return;
+    protectionVersion.current++;
     setBusy(true);
     setError("");
     const read = ++scope.trashRead;
@@ -141,13 +183,16 @@ function BoundMaterialLifecyclePanel({
       !uuid.safeParse(materialVersionId).success
     )
       return;
+    protectionVersion.current++;
     setBusy(true);
     setError("");
     const read = ++scope.currentRead;
     try {
       const view = await scope.client.lifecycle(materialVersionId);
-      if (!scope.controller.signal.aborted && scope.currentRead === read)
+      if (!scope.controller.signal.aborted && scope.currentRead === read) {
         setCurrent(view);
+        onReconciled(view);
+      }
     } catch {
       if (!scope.controller.signal.aborted && scope.currentRead === read) {
         setCurrent(null);
@@ -169,6 +214,7 @@ function BoundMaterialLifecyclePanel({
   const refreshRejected = async (versionId: string) => {
     const scope = scopeRef.current;
     if (!scope || busy || pending) return;
+    protectionVersion.current++;
     setBusy(true);
     setError("");
     setNotice("");
@@ -189,6 +235,7 @@ function BoundMaterialLifecyclePanel({
             ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
             : "已核对最新状态：此材料当前不能恢复，请核对保留期限与上传资格。",
       );
+      onReconciled(view);
     } catch {
       if (!scope.controller.signal.aborted)
         setError("冲突材料的最新状态尚未核对完成，请重试核对。");
@@ -201,15 +248,26 @@ function BoundMaterialLifecyclePanel({
     material?: MaterialLifecycleView,
   ) => {
     const scope = scopeRef.current;
-    if (!scope || busy || (pending && action)) return;
+    if (!scope || busy || mutationInProgress.current || (pending && action))
+      return;
+    mutationInProgress.current = true;
+    if (action && material) protectionVersion.current++;
     setBusy(true);
     setError("");
     setNotice("");
-    // Older initial reads must not overwrite a subsequently confirmed write.
-    scope.currentRead++;
-    scope.trashRead++;
-    setTrashStatus((status) => (status === "loading" ? "error" : status));
     try {
+      if (action === "withdraw" && material) {
+        const allowed = await onBeforeWithdraw(material.materialVersionId);
+        if (scope.controller.signal.aborted) return;
+        if (!allowed) {
+          setNotice("本次没有发送撤回请求，当前练习内容保留。");
+          return;
+        }
+      }
+      // Older initial reads must not overwrite a subsequently confirmed write.
+      scope.currentRead++;
+      scope.trashRead++;
+      setTrashStatus((status) => (status === "loading" ? "error" : status));
       const result =
         action && material
           ? await scope.queue.perform(action, {
@@ -243,6 +301,7 @@ function BoundMaterialLifecyclePanel({
         );
       }
     } finally {
+      mutationInProgress.current = false;
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };

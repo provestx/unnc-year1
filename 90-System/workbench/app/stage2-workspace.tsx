@@ -14,6 +14,7 @@ import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
+import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import {
   personalOriginalSchema,
@@ -107,6 +108,7 @@ function WorkspaceSession({
   const [library, setLibrary] = useState<OwnedMaterial[]>([]);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
+  const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [libraryRetry, setLibraryRetry] = useState(0);
   const [coursesRetry, setCoursesRetry] = useState(0);
@@ -131,9 +133,17 @@ function WorkspaceSession({
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
     },
+    materials: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
   });
   const [learningProtectionId] = useState(() => crypto.randomUUID());
   const learningVersion = useRef({ content: "", version: 0 });
+  const withdrawalConsent = useRef<{
+    materialVersionId: string;
+    learningVersion: number;
+  } | null>(null);
   const protectionMounted = useRef(true);
   const leavePrompts = useRef(new LeavePromptCoordinator());
   const reportProtection = useCallback(() => {
@@ -179,6 +189,23 @@ function WorkspaceSession({
     },
     [reportProtection, learningProtectionId],
   );
+  const protectMaterials = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }>) => {
+      const incoming = new Set(contents.map((item) => item.id));
+      const retained = protection.current.materials.contents.filter(
+        (item) => !incoming.has(item.id),
+      );
+      const next = value ? [...retained, ...contents] : retained;
+      protection.current.materials = {
+        active: next.length > 0,
+        contents: next,
+      };
+      for (const item of contents)
+        leavePrompts.current.set(item.id, value, [item]);
+      reportProtection();
+    },
+    [reportProtection],
+  );
   useEffect(() => {
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -203,6 +230,14 @@ function WorkspaceSession({
           .parse(await response.json());
         if (alive) {
           setLibrary(data.materials);
+          setSelectedMaterial((current) =>
+            current
+              ? (data.materials.find(
+                  (item) =>
+                    item.materialVersionId === current.materialVersionId,
+                ) ?? current)
+              : null,
+          );
           setLibraryError("");
         }
       })
@@ -223,6 +258,29 @@ function WorkspaceSession({
   }, [libraryRevision, libraryRetry]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const clearPreview = () => {
+    setSelectedMaterial(null);
+    setReceipt(null);
+    setPersonalOriginal(null);
+    setTasks([]);
+  };
+  const confirmLearningDiscard = () =>
+    leavePrompts.current.request({
+      sources: ["learning"],
+      destructive: true,
+      message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
+      confirm: (message: string) => window.confirm(message),
+    });
+  const reconcileLifecycle = (view: MaterialLifecycleView) => {
+    setLibraryRevision((value) => value + 1);
+    if (view.materialVersionId !== previewVersion) return;
+    if (view.state === "withdrawn") {
+      setWithdrawnPreview(view.materialVersionId);
+      if (confirmLearningDiscard()) clearPreview();
+    } else {
+      setWithdrawnPreview(null);
+    }
+  };
   const currentOriginal =
     personalOriginal?.materialVersionId === previewVersion
       ? personalOriginal
@@ -433,10 +491,15 @@ function WorkspaceSession({
                     if (item.materialVersionId === previewVersion) return;
                     if (
                       !leavePrompts.current.request({
-                        sources: ["learning"],
+                        sources: [
+                          "learning",
+                          ...protection.current.materials.contents.map(
+                            (content) => content.id,
+                          ),
+                        ],
                         destructive: true,
                         message:
-                          "当前练习有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
+                          "当前课件有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
                         confirm: (message: string) => window.confirm(message),
                       })
                     )
@@ -456,23 +519,35 @@ function WorkspaceSession({
       {selectedMaterial && (
         <section aria-label="当前本人课件">
           <h3>{selectedMaterial.filename}</h3>
-          <MaterialPreview
-            materialVersionId={selectedMaterial.materialVersionId}
-            csrfToken={csrfToken}
-            contributor={selectedMaterial.contributor}
-            personalOriginal={currentOriginal}
-          />
+          {withdrawnPreview === selectedMaterial.materialVersionId ? (
+            <p role="alert">
+              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+            </p>
+          ) : (
+            <MaterialPreview
+              materialVersionId={selectedMaterial.materialVersionId}
+              csrfToken={csrfToken}
+              contributor={selectedMaterial.contributor}
+              personalOriginal={currentOriginal}
+            />
+          )}
         </section>
       )}
       {receipt && (
         <section className="stage2-receipt" aria-label="本人入库结果">
           <h3>入库已确认</h3>
-          <MaterialPreview
-            materialVersionId={receipt.materialVersionId}
-            csrfToken={csrfToken}
-            contributor={receipt.contributor}
-            personalOriginal={currentOriginal}
-          />
+          {withdrawnPreview === receipt.materialVersionId ? (
+            <p role="alert">
+              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+            </p>
+          ) : (
+            <MaterialPreview
+              materialVersionId={receipt.materialVersionId}
+              csrfToken={csrfToken}
+              contributor={receipt.contributor}
+              personalOriginal={currentOriginal}
+            />
+          )}
           <p>
             已保存 {receipt.taskIds.length}{" "}
             项本人待办。净副本和初始题仍需可靠来源验证。
@@ -489,14 +564,33 @@ function WorkspaceSession({
           principal={principal}
           csrfToken={csrfToken}
           materialVersionId={previewVersion}
-          onChange={({ action }) => {
+          onProtectionChange={protectMaterials}
+          onReconciled={reconcileLifecycle}
+          onBeforeWithdraw={async (versionId) => {
+            if (versionId !== previewVersion) return true;
+            if (!confirmLearningDiscard()) return false;
+            withdrawalConsent.current = {
+              materialVersionId: versionId,
+              learningVersion: learningVersion.current.version,
+            };
+            return true;
+          }}
+          onChange={({ action, materialVersionId: savedVersion }) => {
             setLibraryRevision((value) => value + 1);
-            if (action === "withdraw") {
-              setSelectedMaterial(null);
-              setReceipt(null);
-              setPersonalOriginal(null);
-              setTasks([]);
+            if (action === "withdraw" && savedVersion === previewVersion) {
+              setWithdrawnPreview(savedVersion);
+              const consent = withdrawalConsent.current;
+              if (
+                (consent?.materialVersionId === savedVersion &&
+                  consent.learningVersion ===
+                    learningVersion.current.version) ||
+                confirmLearningDiscard()
+              )
+                clearPreview();
+              withdrawalConsent.current = null;
             }
+            if (action === "restore" && savedVersion === withdrawnPreview)
+              setWithdrawnPreview(null);
             onChanged();
           }}
         />

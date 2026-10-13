@@ -30,7 +30,6 @@ jobs:
       NPM_CONFIG_FETCH_TIMEOUT: "30000"
       SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
       REGRESSION_EVIDENCE_DIR: outputs/regression
-      STUDY_ROOT: ${{ runner.temp }}/unnc-regression-study-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +38,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
+      - name: Resolve isolated study root in step context
+        env:
+          REGRESSION_STUDY_ROOT: ${{ runner.temp }}/unnc-regression-study-${{ github.run_id }}-${{ github.run_attempt }}
+        run: echo "STUDY_ROOT=$REGRESSION_STUDY_ROOT" >> "$GITHUB_ENV"
 
       - name: Record actual checkout before installation
         run: |

@@ -125,6 +125,7 @@ function fixture(t) {
     assert.match(String(url), /^https:\/\/synthetic-model\.invalid\//);
     modelCalls++;
     return Response.json({
+      model: "deepseek-flash",
       choices: [
         {
           finish_reason: "stop",
@@ -141,6 +142,7 @@ function fixture(t) {
                 modelCalls === 1 ? "NEWER_CLAIM_REPORT" : "STALE_CLAIM_REPORT",
               uncertain: "",
               next_stem: "Synthetic next question",
+              next_questions: [],
             }),
           },
         },
