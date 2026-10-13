@@ -774,8 +774,7 @@ export default function Workbench() {
         }
       }
       document.documentElement.dataset.workbenchRevalidating = "true";
-      if (!confirmedSession.current)
-        document.documentElement.dataset.workbenchSessionHidden = "true";
+      document.documentElement.dataset.workbenchSessionHidden = "true";
       setSessionValidationPending(true);
       validationController?.abort();
       const controller = new AbortController(),
@@ -1040,9 +1039,7 @@ export default function Workbench() {
   return (
     <>
       <style>{sessionValidationCss}</style>
-      {(initialLoading ||
-        (sessionValidationPending && !accountSession) ||
-        sessionUnconfirmed) && (
+      {(initialLoading || sessionValidationPending || sessionUnconfirmed) && (
         <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
@@ -1071,11 +1068,6 @@ export default function Workbench() {
             </div>
           ) : undefined}
         </WorkbenchLoadingScreen>
-      )}
-      {sessionValidationPending && accountSession && !sessionUnconfirmed && (
-        <p role="status" className="sr-only">
-          正在后台确认当前会话。
-        </p>
       )}
       <SidebarProvider
         data-session-owner={account?.id}

@@ -734,6 +734,7 @@ try {
               "data-workbench-revalidating",
             ),
           );
+          await b.locator("#workbench-session-validation").waitFor();
           await b.goBack();
           await b.waitForFunction(
             () =>
