@@ -1,0 +1,64 @@
+{
+  "schemaVersion": "unnc-ai-offline-verification-v1",
+  "executionSha": "7f07bbe738b50f78653c55125ea026285c453311",
+  "implementationTreeState": "clean",
+  "sourceFingerprint": "30bc8469c5e20a3328e1a30ee4261667e09a6dc6eea7566a2b4256207d698c0d",
+  "fixtureManifestSha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+  "node": "v24.19.0",
+  "baseSha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "checks": {
+    "offline": {
+      "command": "node harness/ai-acceptance/run-offline.mjs",
+      "exitCode": 0,
+      "passed": 138,
+      "failed": 0
+    },
+    "lint": {
+      "command": "node node_modules/eslint/bin/eslint.js harness/ai-acceptance/*.mjs harness/ai-acceptance/fixtures/generate.mjs",
+      "exitCode": 0
+    },
+    "fixtures": {
+      "command": "node harness/ai-acceptance/fixtures/generate.mjs --check",
+      "exitCode": 0,
+      "assets": 15,
+      "deterministicByteChecks": 16
+    }
+  },
+  "logsSha256": {
+    "offline-run.log": "28a1442551e71f6873543be0f0c1a0f79af9e394fce85e8e68e5260f3407e74b",
+    "targeted-lint.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixture-integrity.log": "d3d4e2079ef587de366820c53f3117a913ebc2b7494131d5bf96df9db61770b8"
+  },
+  "scope": {
+    "realProviderCalls": 0,
+    "outboundAttempts": 0,
+    "credentialReads": 0,
+    "productionWrites": 0,
+    "deployments": 0,
+    "fullRepositoryRegression": false,
+    "standalonePrettierRun": false
+  },
+  "review": {
+    "independentStaticReview": true,
+    "fixes": [
+      "task-kind-oracle",
+      "explicit-worktree-state",
+      "separate-knowledge-and-existing-question-origin-pages",
+      "status-errorCode-consistency"
+    ],
+    "independentExecution": false
+  },
+  "initialLocalRun": {
+    "passed": 107,
+    "failed": 4,
+    "reason": "Oracle assumed the missing-date checklist was the worksheet; the no-task semantic mutant claimed a nonexistent source deadline. Fixtures/oracles corrected; production code unchanged."
+  },
+  "remaining": [
+    "VERIFIED_COMPLETE_REQUEST_BOUND",
+    "ACCOUNT_CNY_SETTLEMENT",
+    "REVIEWED_SHARED_POOL_GUARD",
+    "COORDINATOR_EXECUTION_PERMIT",
+    "TRUSTED_OCR_ASSEMBLY",
+    "SIGNED_CAPTURE_LEDGER_BINDING"
+  ]
+}

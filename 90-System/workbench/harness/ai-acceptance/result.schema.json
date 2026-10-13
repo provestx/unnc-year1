@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:unnc:ai-acceptance:offline-result:v1",
+  "title": "UNNC synthetic offline acceptance result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "evidenceType",
+    "baseCommit",
+    "runtimeCommit",
+    "node",
+    "sourceFingerprint",
+    "fixtureManifestSha256",
+    "productionSources",
+    "harnessSources",
+    "outbound",
+    "providerCalls",
+    "realModelAcceptance",
+    "budget",
+    "checks",
+    "totals",
+    "pending",
+    "sourceTreeState",
+    "evidenceArchiveExcluded"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "unnc-ai-acceptance-v1"
+    },
+    "evidenceType": {
+      "type": "string",
+      "const": "offline_synthetic"
+    },
+    "baseCommit": {
+      "type": "string",
+      "const": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45"
+    },
+    "runtimeCommit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "node": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "sourceFingerprint": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "fixtureManifestSha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "productionSources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "harnessSources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "outbound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "policy",
+        "attempted",
+        "completed"
+      ],
+      "properties": {
+        "policy": {
+          "type": "string",
+          "const": "disabled"
+        },
+        "attempted": {
+          "type": "integer",
+          "const": 0
+        },
+        "completed": {
+          "type": "integer",
+          "const": 0
+        }
+      }
+    },
+    "providerCalls": {
+      "type": "integer",
+      "const": 0
+    },
+    "realModelAcceptance": {
+      "type": "string",
+      "const": "not_run"
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "beijingDayCapFen",
+        "totalCapFen",
+        "acceptanceSubcapFen",
+        "spendFen",
+        "quoteState"
+      ],
+      "properties": {
+        "currency": {
+          "type": "string",
+          "const": "CNY"
+        },
+        "beijingDayCapFen": {
+          "type": "integer",
+          "const": 1000
+        },
+        "totalCapFen": {
+          "type": "integer",
+          "const": 10000
+        },
+        "acceptanceSubcapFen": {
+          "type": "integer",
+          "const": 2000
+        },
+        "spendFen": {
+          "type": "integer",
+          "const": 0
+        },
+        "quoteState": {
+          "type": "string",
+          "const": "UNPROVEN_REQUEST_BOUND"
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "status",
+          "errorCode"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "failed"
+            ]
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "passed",
+        "failed"
+      ],
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "pending": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "sourceTreeState": {
+      "type": "string",
+      "enum": [
+        "clean",
+        "uncommitted"
+      ]
+    },
+    "evidenceArchiveExcluded": {
+      "type": "boolean",
+      "const": true
+    }
+  }
+}

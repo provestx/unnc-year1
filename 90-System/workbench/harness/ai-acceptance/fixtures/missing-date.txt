@@ -1,0 +1,7 @@
+SYNTHETIC_SOURCE_ONLY. This is invented acceptance-test content.
+Course: SYN101 - Synthetic Microeconomics
+Academic year: 2030-2031. Term: semester_1. Official Week: 02.
+Material type: lecture. Title: SYN101 Opportunity Cost.
+Opportunity cost is the value of the next best alternative forgone.
+Task: Complete the optional revision checklist.
+No deadline is supplied in this synthetic document.
