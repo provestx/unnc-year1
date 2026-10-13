@@ -289,6 +289,11 @@ async function reconcileRead(view, materialVersionId) {
   // streaming reader consumes it; no replacement response data is fabricated.
   await view.context.route(pattern, capture);
   const before = view.requests.length;
+  const mineResponseReady = view.page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/local/v2/materials/mine" &&
+      response.request().method() === "GET",
+  );
   const responseReady = view.page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname + new URL(response.url()).search ===
@@ -298,6 +303,9 @@ async function reconcileRead(view, materialVersionId) {
   await reconcile(view.page).click();
   const response = await responseReady;
   assert.equal(response.status(), 200);
+  const mineResponse = await mineResponseReady;
+  assert.equal(mineResponse.status(), 200);
+  assert.equal(await mineResponse.finished(), null);
   await panel(view.page)
     .getByRole("status")
     .filter({ hasText: "已核对最新状态" })
@@ -308,14 +316,42 @@ async function reconcileRead(view, materialVersionId) {
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
       ),
   );
-  assert.deepEqual(view.requests.slice(before), [
-    {
-      name: "primary",
-      path: lifecyclePath(materialVersionId),
-      method: "GET",
-      body: null,
-    },
-  ]);
+  const reads = view.requests.slice(before);
+  assert.deepEqual(
+    reads.filter(
+      (request) => request.path === lifecyclePath(materialVersionId),
+    ),
+    [
+      {
+        name: "primary",
+        path: lifecyclePath(materialVersionId),
+        method: "GET",
+        body: null,
+      },
+    ],
+  );
+  const minePath = "/api/local/v2/materials/mine";
+  const previewPath =
+    "/api/local/v2/materials/preview?materialVersionId=" + materialVersionId;
+  for (const request of reads) {
+    assert.equal(request.name, "primary");
+    assert.equal(
+      request.method,
+      "GET",
+      "reconciliation must not replace a mutation",
+    );
+    assert.equal(request.body, null);
+    assert.ok(
+      [lifecyclePath(materialVersionId), minePath, previewPath].includes(
+        request.path,
+      ),
+      "only the exact owned lifecycle and its parent library/preview reads are permitted",
+    );
+  }
+  assert.equal(reads.filter((request) => request.path === minePath).length, 1);
+  assert.ok(
+    reads.filter((request) => request.path === previewPath).length <= 1,
+  );
   assert.equal(await reconcile(view.page).count(), 0);
   await view.context.unroute(pattern, capture);
   return trusted;
@@ -389,13 +425,17 @@ test(
     assert.equal(latest.revision, winner.material.revision);
     assert.equal(latest.state, "withdrawn");
     assert.equal(await restore(view.page).isEnabled(), true);
-    // A read does not invoke the parent's mutation callback or clear its preview.
+    // An owned withdrawn read hides the stale preview without inventing a
+    // successful mutation receipt or changing retained original bytes.
+    assert.equal(await originals(view.page).count(), 0);
+    assert.equal(await view.page.locator(".material-preview").count(), 0);
+    assert.equal(writes(view).length, 1);
+    const fresh = await clickMutation(view, "restore", restore(view.page), 200);
+    await originals(view.page).waitFor();
     assert.equal(
       await originals(view.page).getAttribute("href"),
       material.originalHref,
     );
-    assert.equal(writes(view).length, 1);
-    const fresh = await clickMutation(view, "restore", restore(view.page), 200);
     assert.equal(fresh.expectedRevision, latest.revision);
     assert.notEqual(fresh.operationId, rejected.operationId);
     assert.notEqual(fresh.operationId, winner.operationId);

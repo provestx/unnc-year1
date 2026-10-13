@@ -357,6 +357,9 @@ test(
       .getByText("本人的练习记录已保存并核对。")
       .waitFor();
     assert.equal(await draft(view).inputValue(), text);
+    // Saved feedback precedes the history refresh that releases the busy lock.
+    // Trial actionability waits for that existing lock without submitting again.
+    await save(view).click({ trial: true });
     assert.equal(await save(view).isEnabled(), true);
     const restored = await readSession(view, original.sessionId);
     assert.notEqual(restored.revision, archived.value.receipt.revision);

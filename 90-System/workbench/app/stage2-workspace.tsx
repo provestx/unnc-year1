@@ -276,7 +276,6 @@ function WorkspaceSession({
     if (view.materialVersionId !== previewVersion) return;
     if (view.state === "withdrawn") {
       setWithdrawnPreview(view.materialVersionId);
-      if (confirmLearningDiscard()) clearPreview();
     } else {
       setWithdrawnPreview(null);
     }
@@ -287,6 +286,12 @@ function WorkspaceSession({
       : null;
   useEffect(() => {
     if (!previewVersion) return;
+    if (withdrawnPreview === previewVersion) {
+      setPersonalOriginal(null);
+      setOriginalError(null);
+      setOriginalBusy(false);
+      return;
+    }
     let alive = true;
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -336,7 +341,7 @@ function WorkspaceSession({
       controller.abort();
       locks.original = false;
     };
-  }, [previewVersion, libraryRevision, originalRetry]);
+  }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
   useEffect(() => {
     let alive = true;
     const controller = new AbortController();
