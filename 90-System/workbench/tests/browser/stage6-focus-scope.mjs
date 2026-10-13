@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
@@ -22,9 +22,11 @@ const limitations =
 const errors = [],
   external = [],
   cancellations = [],
+  routeErrors = [],
   checks = [];
 let worker, bridge, browser, sourceBefore;
 const contexts = new Set();
+const pendingRoutes = new Map();
 const releases = new Set();
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -133,6 +135,53 @@ async function deliver(route, options) {
     });
   }
 }
+function trackedRoute(context, handler) {
+  return (route) => {
+    const pending = pendingRoutes.get(context);
+    const work = Promise.resolve()
+      .then(() => handler(route))
+      .catch(async (error) => {
+        const detail = {
+          path: new URL(route.request().url()).pathname,
+          error: error.message,
+        };
+        if (
+          /net::ERR_ABORTED|Request was aborted|Route is already handled|invalid interception|No resource with given identifier/i.test(
+            error.message,
+          )
+        ) {
+          cancellations.push(detail);
+          return;
+        }
+        // A disposed request context is a teardown failure, not a cancellation.
+        // Record and fail the suite in after instead of leaking an unhandled
+        // rejection outside Node's test lifetime.
+        routeErrors.push(detail);
+        try {
+          await route.abort("failed");
+        } catch (abortError) {
+          if (
+            /Route is already handled|has been closed|invalid interception/i.test(
+              abortError.message,
+            )
+          )
+            cancellations.push({ ...detail, error: abortError.message });
+          else routeErrors.push({ ...detail, error: abortError.message });
+        }
+      });
+    pending.add(work);
+    void work.then(() => pending.delete(work));
+    return work;
+  };
+}
+async function drainRoutes(context) {
+  const pending = pendingRoutes.get(context);
+  while (pending?.size) await Promise.all([...pending]);
+  for (const page of context.pages())
+    await page.unrouteAll({ behavior: "wait" });
+  await context.unrouteAll({ behavior: "wait" });
+  while (pending?.size) await Promise.all([...pending]);
+}
 before(
   async () => {
     assert.ok(
@@ -188,7 +237,10 @@ before(
 
 after(async () => {
   for (const release of releases) release();
-  for (const context of contexts) await context.close();
+  for (const context of contexts) {
+    await drainRoutes(context);
+    await context.close();
+  }
   await browser?.close();
   await bridge?.close();
   await worker?.close({ failed: errors.length > 0 || external.length > 0 });
@@ -197,6 +249,7 @@ after(async () => {
     errors,
     external,
     cancellations,
+    routeErrors,
     bridgeFailures: bridge?.failures,
     browser: browser?.version(),
     command,
@@ -215,6 +268,7 @@ after(async () => {
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
+  assert.deepEqual(routeErrors, []);
   if (bridge) assert.deepEqual(bridge.failures, []);
 });
 
@@ -223,14 +277,18 @@ async function subject(t) {
     viewport: { width: 1280, height: 900 },
   });
   contexts.add(context);
-  await context.route("**/*", async (route) => {
-    const origin = new URL(route.request().url()).origin;
-    if (![worker.url, bridge.origin].includes(origin)) {
-      external.push(route.request().url());
-      return route.abort();
-    }
-    return route.continue();
-  });
+  pendingRoutes.set(context, new Set());
+  await context.route(
+    "**/*",
+    trackedRoute(context, async (route) => {
+      const origin = new URL(route.request().url()).origin;
+      if (![worker.url, bridge.origin].includes(origin)) {
+        external.push(route.request().url());
+        return route.abort();
+      }
+      return route.continue();
+    }),
+  );
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -259,72 +317,87 @@ async function subject(t) {
     mutations: [],
     principal: null,
   };
-  await page.route("**/auth/me", async (route) => {
-    control.authCount++;
-    await deliver(route, { json: session });
-  });
-  await page.route("**/api/local/data", async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    await deliver(route, {
-      json: {
-        ...data,
-        account: session.account,
-        userRole: "user",
-        accountPreview: true,
-      },
-    });
-  });
-  await page.route("**/api/local/v2/**", async (route) => {
-    const request = route.request(),
-      url = new URL(request.url());
-    if (!["GET", "HEAD", "OPTIONS"].includes(request.method()))
-      control.mutations.push({ path: url.pathname, method: request.method() });
-    const response = await route.fetch({
-      url: bridge.origin + url.pathname + url.search,
-      headers: {
-        ...request.headers(),
-        origin: bridge.origin,
-        cookie: "workbench-local=" + token,
-      },
-    });
-    if (url.pathname !== "/api/local/v2/me")
-      return deliver(route, { response });
-    control.meCount++;
-    assert.equal(
-      response.status(),
-      200,
-      "Trusted synthetic bridge principal must be valid",
-    );
-    assert.equal(response.headers()["x-stage2-model-mode"], "synthetic");
-    const value = await response.json();
-    control.principal = value;
-    const hold = control.hold;
-    if (hold) {
-      hold.arrived.resolve();
-      await hold.release.promise;
-    }
-    const headers = { ...response.headers() };
-    delete headers["content-length"];
-    delete headers["content-encoding"];
-    await deliver(route, {
-      status: control.status,
-      headers,
-      json:
-        control.status === 200
-          ? control.patch
-            ? control.patch(value)
-            : value
-          : { error: "SYNTHETIC_SCOPE_RESPONSE_ONLY" },
-    });
-  });
-  await page.route("**/auth/login", async (route) => {
-    if (control.loginHold && route.request().isNavigationRequest()) {
-      control.loginHold.arrived.resolve();
-      await control.loginHold.release.promise;
-    }
-    await route.continue();
-  });
+  await page.route(
+    "**/auth/me",
+    trackedRoute(context, async (route) => {
+      control.authCount++;
+      await deliver(route, { json: session });
+    }),
+  );
+  await page.route(
+    "**/api/local/data",
+    trackedRoute(context, async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      await deliver(route, {
+        json: {
+          ...data,
+          account: session.account,
+          userRole: "user",
+          accountPreview: true,
+        },
+      });
+    }),
+  );
+  await page.route(
+    "**/api/local/v2/**",
+    trackedRoute(context, async (route) => {
+      const request = route.request(),
+        url = new URL(request.url());
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method()))
+        control.mutations.push({
+          path: url.pathname,
+          method: request.method(),
+        });
+      const response = await route.fetch({
+        url: bridge.origin + url.pathname + url.search,
+        headers: {
+          ...request.headers(),
+          origin: bridge.origin,
+          cookie: "workbench-local=" + token,
+        },
+      });
+      if (url.pathname !== "/api/local/v2/me")
+        return deliver(route, { response });
+      control.meCount++;
+      assert.equal(
+        response.status(),
+        200,
+        "Trusted synthetic bridge principal must be valid",
+      );
+      assert.equal(response.headers()["x-stage2-model-mode"], "synthetic");
+      const value = await response.json();
+      control.principal = value;
+      const hold = control.hold;
+      if (hold) {
+        hold.arrived.resolve();
+        await hold.release.promise;
+      }
+      const headers = { ...response.headers() };
+      delete headers["content-length"];
+      delete headers["content-encoding"];
+      await deliver(route, {
+        status: control.status,
+        headers,
+        json:
+          control.status === 200
+            ? control.patch
+              ? control.patch(value)
+              : value
+            : { error: "SYNTHETIC_SCOPE_RESPONSE_ONLY" },
+      });
+    }),
+  );
+  await page.route(
+    "**/auth/login",
+    trackedRoute(context, async (route) => {
+      if (control.loginHold && route.request().isNavigationRequest()) {
+        control.loginHold.arrived.resolve();
+        await control.loginHold.release.promise;
+      }
+      await route.continue();
+    }),
+  );
   t.after(async () => {
     control.hold?.release.resolve();
     control.loginHold?.release.resolve();
@@ -336,6 +409,7 @@ async function subject(t) {
       }));
       assert.deepEqual(storage, { local: [], session: [], databases: [] });
     }
+    await drainRoutes(context);
     await context.close();
     contexts.delete(context);
   });
@@ -546,25 +620,83 @@ test(
 
     await selected(page, "SYNTHETIC_EXPIRED_SCOPE_SELECTED.pdf");
     await remember(page, fileSelector);
+    const expiredInput = await page.locator(fileSelector).elementHandle();
+    assert.ok(expiredInput, "capture the real old input before navigation");
+    const terminalClear = deferred();
+    const proofNonce = randomUUID();
+    await page.exposeBinding("__reportExpiredScopeClear", (source, proof) => {
+      if (proof.nonce === proofNonce)
+        terminalClear.resolve({
+          proof,
+          mainFrame: source.frame === page.mainFrame(),
+        });
+    });
+    await expiredInput.evaluate((input, nonce) => {
+      const originalDocument = input.ownerDocument;
+      const observer = new MutationObserver(() => {
+        if (input.isConnected) return;
+        observer.disconnect();
+        void window.__reportExpiredScopeClear({
+          nonce,
+          connected: input.isConnected,
+          sameDocument: originalDocument === document,
+          fileCount: document.querySelectorAll(".intake-panel input[type=file]")
+            .length,
+          privateTreeCount: document.querySelectorAll(
+            ".stage2-workspace,.intake-panel",
+          ).length,
+          hidden: document.documentElement.hasAttribute(
+            "data-workbench-session-hidden",
+          ),
+          gated: document.documentElement.hasAttribute(
+            "data-workbench-revalidating",
+          ),
+          url: location.href,
+        });
+      });
+      observer.observe(originalDocument.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [
+          "data-workbench-session-hidden",
+          "data-workbench-revalidating",
+        ],
+      });
+    }, proofNonce);
     control.loginHold = { arrived: deferred(), release: deferred() };
     releases.add(() => control.loginHold.release.resolve());
     control.status = 401;
     await focus(page);
     await control.loginHold.arrived.promise;
-    await page.waitForFunction(
-      () => window.__scopeInput?.isConnected === false,
-    );
+    // A held document request can suspend Runtime/ElementHandle evaluation.
+    // The original document reports its real node's removal during the clear;
+    // no navigation timeout or missing window variable counts as proof.
+    let proofTimer;
+    const clear = await Promise.race([
+      terminalClear.promise,
+      new Promise((_, reject) => {
+        proofTimer = setTimeout(
+          () =>
+            reject(
+              new Error("No old-document private-clear proof within 5000ms"),
+            ),
+          5000,
+        );
+      }),
+    ]).finally(() => clearTimeout(proofTimer));
+    assert.equal(clear.mainFrame, true);
+    assert.equal(clear.proof.sameDocument, true);
+    assert.equal(clear.proof.connected, false);
     assert.equal(
-      await page.locator(fileSelector).count(),
+      clear.proof.fileCount,
       0,
       "401 removes private editors even while navigation is held",
     );
-    assert.equal(
-      await page.evaluate(() =>
-        document.documentElement.hasAttribute("data-workbench-session-hidden"),
-      ),
-      true,
-    );
+    assert.equal(clear.proof.privateTreeCount, 0);
+    assert.equal(clear.proof.hidden, true);
+    assert.equal(clear.proof.gated, true);
+    assert.equal(clear.proof.url, worker.url + "/courses");
     control.loginHold.release.resolve();
     await page.waitForURL(worker.url + "/auth/login");
     await page.getByLabel("用户名", { exact: true }).waitFor();
@@ -580,6 +712,7 @@ test(
       temporary503RetainedHidden: true,
       grantAndCapsReset: true,
       expired401Cleared: true,
+      terminalClear: clear.proof,
     });
   },
 );
