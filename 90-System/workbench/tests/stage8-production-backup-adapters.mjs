@@ -874,13 +874,16 @@ test("protected proof comes from persisted ciphertext, independent decryption an
     await restore(image, gate);
   };
   const originalPut = f.options.target.originals.put;
-  f.options.target.originals.put = async (key, content, metadata) => {
-    assert.ok(opens > 0);
-    const expected = sourceObjects.find((object) => object.key === key);
-    assert.ok(expected);
-    assert.deepEqual(metadata, expected.metadata);
-    assert.equal(hash(content), expected.sha256);
-    await originalPut(key, content, metadata);
+  f.options.target.originals = {
+    ...f.options.target.originals,
+    async put(key, content, metadata) {
+      assert.ok(opens > 0);
+      const expected = sourceObjects.find((object) => object.key === key);
+      assert.ok(expected);
+      assert.deepEqual(metadata, expected.metadata);
+      assert.equal(hash(content), expected.sha256);
+      await originalPut(key, content, metadata);
+    },
   };
   const coordinator = api.createProtectedProductionBackupCoordinator(f.options);
   const proof = await coordinator.captureAndRestore({ sourceRevision });
