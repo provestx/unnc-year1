@@ -95,7 +95,45 @@ export type ModelExecutionOptions = {
   } | null>;
   now?: () => number;
   timeoutMs?: number;
+  budgetStage?: "acceptance" | "standard";
 };
+export interface ModelExecutor {
+  execute(
+    request: PreparedModelRequest,
+    quote: ModelRequestQuote,
+    permit: ModelExecutionPermit,
+    control?: { signal?: AbortSignal },
+  ): Promise<ModelExecutionReceipt>;
+}
+const executors = new WeakMap<
+  object,
+  Readonly<{
+    realm: "synthetic" | "reviewed";
+    instanceId: string;
+    timeoutMs: number;
+    budgetStage: "acceptance" | "standard";
+    transportPresent: boolean;
+    settlementVerifierPresent: boolean;
+  }>
+>();
+export function assertModelExecutor(
+  executor: ModelExecutor,
+  realm: "synthetic" | "reviewed",
+  requireReady = false,
+): void {
+  const state = executors.get(executor);
+  if (
+    state?.realm !== realm ||
+    (requireReady &&
+      (!state.transportPresent || !state.settlementVerifierPresent))
+  )
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
+export function modelExecutorBinding(executor: ModelExecutor) {
+  const state = executors.get(executor);
+  if (!state) throw new IntakeError("MODEL_DISABLED", 503);
+  return state;
+}
 const receipts = new WeakMap<
   object,
   {
@@ -183,23 +221,31 @@ function snapshot(raw: string | null): RecordState | null {
   return parsed;
 }
 function executor(
-  options: ModelExecutionOptions,
+  rawOptions: ModelExecutionOptions,
   realm: "synthetic" | "reviewed",
-) {
+): ModelExecutor {
+  const options = Object.freeze({ ...rawOptions });
   const now = options.now ?? Date.now;
   const timeout = options.timeoutMs ?? 15000;
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 150000)
+  if (
+    !Number.isSafeInteger(timeout) ||
+    timeout < 1 ||
+    timeout > 150000 ||
+    !["acceptance", "standard"].includes(options.budgetStage ?? "acceptance")
+  )
     return disabled();
-  return {
+  const port: ModelExecutor = Object.freeze({
     async execute(
       request: PreparedModelRequest,
       quote: ModelRequestQuote,
       permit: ModelExecutionPermit,
+      control?: { signal?: AbortSignal },
     ): Promise<ModelExecutionReceipt> {
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
       const checkIdentity = async () => {
+        if (control?.signal?.aborted) return uncertain();
         if ((await modelActorHash(state.actor)) !== state.actorHash)
           throw new IntakeError("FORBIDDEN", 403);
         await options.revalidate(request, state.actor);
@@ -297,7 +343,7 @@ function executor(
       const base = {
         attemptId: state.attemptId,
         operationId: state.operationId,
-        budgetStage: "acceptance" as const,
+        budgetStage: options.budgetStage ?? "acceptance",
         model: "deepseek-flash" as const,
         inputBytes: request.inputBytes,
         maxOutputTokens: request.maxOutputTokens,
@@ -313,8 +359,10 @@ function executor(
               resource: { kind: "learning_session", id: state.resource.id },
               ownerId:
                 state.actor.kind === "account" ? state.actor.accountId : "",
-              payloadHash: request.requestHash,
-              sourceFingerprint: request.sourceSha256,
+              payloadHash:
+                state.domainBinding?.requestHash ?? request.requestHash,
+              sourceFingerprint:
+                state.domainBinding?.sourceFingerprint ?? request.sourceSha256,
             });
       if (
         !approval ||
@@ -340,8 +388,10 @@ function executor(
               },
               ownerId:
                 state.actor.kind === "account" ? state.actor.accountId : "",
-              payloadHash: request.requestHash,
-              sourceFingerprint: request.sourceSha256,
+              payloadHash:
+                state.domainBinding?.requestHash ?? request.requestHash,
+              sourceFingerprint:
+                state.domainBinding?.sourceFingerprint ?? request.sourceSha256,
             }),
       };
       const reserved = JSON.stringify({ ...record, start, state: "reserved" });
@@ -369,7 +419,10 @@ function executor(
         usage: ModelUsage | null = null;
       let result: Result;
       try {
-        const signal = AbortSignal.timeout(timeout);
+        const deadline = AbortSignal.timeout(timeout);
+        const signal = control?.signal
+          ? AbortSignal.any([deadline, control.signal])
+          : deadline;
         const response = await options.transport(state.body, signal);
         const bytes = await rawResponse(response, signal);
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -487,7 +540,19 @@ function executor(
       }
       return finishCaptured(entry, captured);
     },
-  };
+  });
+  executors.set(
+    port,
+    Object.freeze({
+      realm,
+      instanceId: crypto.randomUUID(),
+      timeoutMs: timeout,
+      budgetStage: options.budgetStage ?? "acceptance",
+      transportPresent: typeof options.transport === "function",
+      settlementVerifierPresent: typeof options.verifySettlement === "function",
+    }),
+  );
+  return port;
 }
 // Production remains closed without reviewed opaque proof and an explicit server
 // transport. This module contains no fetch, URL, credentials or env enable flag.

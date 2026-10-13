@@ -74,6 +74,10 @@ type AuthorityState = AuthorityFacts & {
 };
 export type RequestState = {
   readonly authority: AuthorityFacts;
+  readonly domainBinding?: Readonly<{
+    requestHash: string;
+    sourceFingerprint: string;
+  }>;
   actor: TrustedPrincipal;
   actorHash: string;
   operationId: string;
@@ -93,6 +97,46 @@ const permits = new WeakMap<
 // Deliberately empty. A future independent production review loader must own
 // registration; no enum, JSON, env, price snapshot or key populates this root.
 const reviewedRoots = new WeakMap<object, AuthorityState>();
+export function assertModelProofAuthority(
+  authority: ModelProofAuthority,
+  realm: "synthetic" | "reviewed",
+): void {
+  if (authorities.get(authority)?.realm !== realm)
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
+export async function modelProofAuthorityBinding(
+  authority: ModelProofAuthority,
+) {
+  const state = authorities.get(authority);
+  if (!state) throw new IntakeError("MODEL_DISABLED", 503);
+  const evidence = state.evidence;
+  return Object.freeze({
+    realm: state.realm,
+    evidenceRef: evidence.evidenceRef,
+    evidenceDigest: await requestHash({
+      ...evidence,
+      bound: {
+        kind: evidence.bound.kind,
+        evidenceSha256: evidence.bound.evidenceSha256,
+        completeAcceptedBillableInput: true,
+        ...(evidence.bound.kind === "hosted_complete_input"
+          ? { inputTokens: evidence.bound.inputTokens }
+          : {}),
+      },
+    }),
+    templates: Object.freeze(
+      await Promise.all(
+        [...state.templates.values()].map(async (template) =>
+          Object.freeze({
+            id: template.id,
+            purpose: template.purpose,
+            sha256: await bytesHash(new TextEncoder().encode(template.text)),
+          }),
+        ),
+      ),
+    ),
+  });
+}
 const encoder = new TextEncoder();
 const id = z.string().uuid();
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -231,6 +275,7 @@ export function createReviewedModelProofAuthority(
   return token;
 }
 export type ModelRequestInput = {
+  domainBinding?: { requestHash: string; sourceFingerprint: string };
   actor: TrustedPrincipal;
   purpose: ModelPurpose;
   operationId: string;
@@ -261,7 +306,10 @@ export async function prepareModelRequest(
   if (!state) return fail();
   fresh(state, now);
   if (
-    Object.keys(input).sort().join(",") !==
+    Object.keys(input)
+      .filter((key) => key !== "domainBinding")
+      .sort()
+      .join(",") !==
     "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
   )
     fail("INVALID_INPUT");
@@ -285,6 +333,14 @@ export async function prepareModelRequest(
     input.maxOutputTokens < 1 ||
     input.maxOutputTokens > state.evidence.maxOutputTokens
   )
+    return fail("INVALID_INPUT");
+  const domainBinding =
+    input.domainBinding &&
+    exact(
+      z.object({ requestHash: hash, sourceFingerprint: hash }).strict(),
+      input.domainBinding,
+    );
+  if (domainBinding && input.purpose !== "private_learning_grade")
     return fail("INVALID_INPUT");
   exact(hash, input.source.originalSha256);
   let content: unknown,
@@ -369,6 +425,7 @@ export async function prepareModelRequest(
     bodySha256,
     inputBytes,
     actorHash,
+    domainBinding: domainBinding ?? null,
     operationId: input.operationId,
     attemptId: input.attemptId,
     resource: Object.freeze({ ...input.resource }),
@@ -395,6 +452,9 @@ export async function prepareModelRequest(
         realm: state.realm,
         evidence: state.evidence,
       }),
+      ...(domainBinding
+        ? { domainBinding: Object.freeze({ ...domainBinding }) }
+        : {}),
       actor: input.actor,
       actorHash,
       operationId: input.operationId,

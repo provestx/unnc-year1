@@ -1,0 +1,851 @@
+// Synthetic domain/model facts, actual disposable SQLite/D1 budget and ledger.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { Miniflare, NoOpLog } from "miniflare";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage8-domain-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents: [
+      'export * from "./cloud/model-domain-bridges.ts";',
+      'export * from "./cloud/model-request-proof.ts";',
+      'export * from "./cloud/model-execution.ts";',
+      'export * from "./cloud/intake/budget.ts";',
+      'export * from "./cloud/intake/ledger.ts";',
+      'export {learningModelHash} from "./cloud/learning/model.ts";',
+      'export {learningSourceFingerprint} from "./cloud/learning/source.ts";',
+      'export {strictGradeValidator} from "./lib/learning/validation.ts";',
+    ].join("\n"),
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "api.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
+const fetchOriginal = globalThis.fetch;
+let externalAttempts = 0;
+globalThis.fetch = () => {
+  externalAttempts++;
+  throw new Error("OUTBOUND_DISABLED");
+};
+after(() => {
+  globalThis.fetch = fetchOriginal;
+  assert.equal(externalAttempts, 0);
+});
+const id = () => crypto.randomUUID();
+const clone = (x) => structuredClone(x);
+const epoch = Date.parse("2026-10-13T12:00:00Z");
+const rejects = (code) => (error) => {
+  assert.equal(error.code, code);
+  return true;
+};
+const templates = ["intake_draft", "private_learning_grade", "ocr"].map(
+  (purpose) => ({
+    id: `domain-${purpose}`,
+    purpose,
+    text: `SYNTHETIC ${purpose}: validate against the complete serialized domain input. Return strict JSON only.`,
+  }),
+);
+const evidence = {
+  evidenceRef: "synthetic-domain-only",
+  modelVersion: "SYNTHETIC",
+  priceVersion: "SYNTHETIC",
+  checkedAt: "2026-10-13T11:00:00Z",
+  expiresAt: "2026-10-13T14:00:00Z",
+  purposes: ["intake_draft", "private_learning_grade", "ocr"],
+  bound: {
+    kind: "hosted_complete_input",
+    inputTokens: 10000,
+    completeAcceptedBillableInput: true,
+    evidenceSha256: "a".repeat(64),
+  },
+  settlement: {
+    currency: "CNY",
+    peakUncachedInputMicrosPerMillion: 2000000,
+    peakOutputMicrosPerMillion: 8000000,
+    outputIncludesReasoning: true,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+    noOtherChargesInSupportedScope: true,
+    evidenceSha256: "b".repeat(64),
+  },
+  maxOutputTokens: 512,
+};
+function envelope(output) {
+  return Response.json(
+    {
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { role: "assistant", content: JSON.stringify(output) },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
+    },
+    { headers: { "x-request-id": "synthetic-domain-response" } },
+  );
+}
+function draft(input) {
+  const source = input.extractedPages[0],
+    course = input.courses[0];
+  const evidence = {
+    page: source.page,
+    excerpt: source.text,
+    ...(source.unit ? { unit: source.unit } : {}),
+  };
+  return {
+    schemaVersion: "unnc-stage2-v1",
+    classification: {
+      courseId: course.courseId,
+      academicYear: course.academicYear,
+      term: course.term,
+      officialWeek: 3,
+      materialType: "lecture",
+      title: "Synthetic lecture",
+      confidence: "high",
+      evidence: [evidence],
+    },
+    tasks: [
+      {
+        draftTaskId: "33333333-3333-4333-8333-333333333333",
+        title: "Prepare chapter two",
+        kind: "preparation",
+        deadline: { value: null, basis: "needs_confirmation" },
+        body: "Read chapter two.",
+        evidence: [evidence],
+      },
+    ],
+    warnings: [],
+  };
+}
+function grade(input) {
+  return {
+    schemaVersion: "unnc-private-grade-v1",
+    items: input.answers.map((answer) => ({
+      answerId: answer.answerId,
+      questionId: answer.questionId,
+      verdict: "correct",
+      errorKind: "none",
+      feedback: "Synthetic verified feedback.",
+      nextPrompt: "Apply the synthetic concept.",
+      sources: clone(
+        input.source.questions.find((q) => q.questionId === answer.questionId)
+          .sources,
+      ),
+    })),
+  };
+}
+async function fixture(t, runtime = "SQLite") {
+  let db;
+  if (runtime === "D1") {
+    let workerEgress = 0;
+    const mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('synthetic')}}",
+      compatibilityDate: "2026-05-15",
+      host: "127.0.0.1",
+      port: 0,
+      inspectorPort: 0,
+      cf: false,
+      log: new NoOpLog(),
+      d1Databases: { DB: "stage8-domains" },
+      d1Persist: false,
+      outboundService: () => {
+        workerEgress++;
+        throw new Error("OUTBOUND_DISABLED");
+      },
+    });
+    t.after(async () => {
+      await mf.dispose();
+      assert.equal(workerEgress, 0);
+    });
+    db = await mf.getD1Database("DB");
+  } else {
+    const sql = new DatabaseSync(":memory:");
+    t.after(() => sql.close());
+    db = sqliteDriver(sql);
+  }
+  for (const ddl of [
+    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    "CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,state TEXT NOT NULL,payload TEXT NOT NULL)",
+    "CREATE TABLE material_model_calls(attempt_id TEXT PRIMARY KEY,intake_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
+    "CREATE TABLE private_learning_model_calls(attempt_id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,session_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
+  ])
+    await db.prepare(ddl).run();
+  const actor = {
+    kind: "account",
+    accountId: id(),
+    dataOwner: "",
+    username: "Synthetic_User",
+    role: "user",
+    capabilities: ["own:uploads:write", "own:learning:grade"],
+    grantRevision: "synthetic-1",
+  };
+  actor.dataOwner = actor.accountId;
+  const intake = {
+    intakeId: id(),
+    operationId: id(),
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 1,
+    },
+    extractedPages: [{ page: 1, unit: "page", text: "Prepare chapter two." }],
+    courses: [
+      {
+        courseId: id(),
+        academicYear: "2026-2027",
+        term: "semester_1",
+        name: "Synthetic economics",
+        code: "SYN",
+        aliases: [{ source: "legacy", value: "Synthetic old course" }],
+      },
+    ],
+  };
+  const resolved = {
+    actor,
+    operationId: intake.operationId,
+    attemptId: id(),
+    originalSha256: "c".repeat(64),
+  };
+  await db
+    .prepare("INSERT INTO material_intakes VALUES(?,'awaiting_confirmation',?)")
+    .bind(
+      intake.intakeId,
+      JSON.stringify({
+        workDeadline: "2030-01-01T00:00:00Z",
+        status: { modelJob: { operationId: intake.operationId } },
+      }),
+    )
+    .run();
+  const source = {
+    selection: {
+      materialVersionId: id(),
+      setId: id(),
+      setRevision: "set-1",
+      questionIds: ["Q1"],
+    },
+    questions: [
+      {
+        questionId: "Q1",
+        prompt: "Explain synthetic concept.",
+        sources: [{ page: 1, excerptHash: "d".repeat(64), unit: "page" }],
+      },
+    ],
+    fingerprint: "",
+    qualificationRevision: id(),
+  };
+  source.fingerprint = await api.learningSourceFingerprint(
+    source.selection,
+    source.questions,
+    source.qualificationRevision,
+  );
+  const learning = {
+    actor,
+    sessionId: id(),
+    operationId: id(),
+    attemptId: id(),
+    requestHash: "",
+    source,
+    answers: [
+      {
+        answerId: id(),
+        questionId: "Q1",
+        text: "Synthetic private answer.",
+        savedAt: "2026-10-13T10:00:00Z",
+        grade: null,
+      },
+    ],
+  };
+  learning.requestHash = await api.learningModelHash(learning);
+  const authority = api.createSyntheticModelProofAuthority(evidence, templates),
+    store = new api.D1BudgetStateStore(db),
+    intakeLedger = new api.D1DraftAttemptLedger(db);
+  const learningLedger = {
+    async begin(start) {
+      await db
+        .prepare(
+          "INSERT INTO private_learning_model_calls VALUES(?,?,?,'pending',?)",
+        )
+        .bind(
+          start.attemptId,
+          start.ownerId,
+          start.resource.id,
+          JSON.stringify(start),
+        )
+        .run();
+    },
+    async finish(result) {
+      const prior = await db
+        .prepare(
+          "SELECT payload,state FROM private_learning_model_calls WHERE attempt_id=?",
+        )
+        .bind(result.attemptId)
+        .first();
+      assert.ok(prior);
+      if (prior.state === "complete") {
+        assert.equal(prior.payload, JSON.stringify(result));
+        return;
+      }
+      await db
+        .prepare(
+          "UPDATE private_learning_model_calls SET state='complete',payload=? WHERE attempt_id=? AND payload=?",
+        )
+        .bind(JSON.stringify(result), result.attemptId, prior.payload)
+        .run();
+    },
+  };
+  const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
+  assert.equal(timeZone, "Asia/Shanghai");
+  function guard(override = store) {
+    return new api.FiniteBudgetGuard({
+      store: override,
+      now: () => new Date(epoch),
+      policy: {
+        ...limits,
+        model: "deepseek-flash",
+        intakeIds: [intake.intakeId],
+        resourceScopes: [{ kind: "learning_session", id: learning.sessionId }],
+        expiresAt: "2026-10-13T14:00:00Z",
+        maxCalls: 1000,
+        perCallCostMicros: 1000000,
+        maxInputBytes: 256000,
+        maxOutputTokens: 512,
+      },
+    });
+  }
+  let sends = 0,
+    authorizations = 0;
+  const bodies = [];
+  const transport = async (body) => {
+    sends++;
+    const payload = JSON.parse(JSON.parse(body).messages[1].content).source;
+    const domain = JSON.parse(payload);
+    bodies.push(domain);
+    return envelope(
+      domain.domain === "unnc-intake-model-v1" ? draft(domain) : grade(domain),
+    );
+  };
+  const options = () => ({
+    authority,
+    execution: {
+      store,
+      guard: guard(),
+      intakeLedger,
+      learningLedger,
+      now: () => epoch,
+      transport,
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 2080,
+        settlementRef: "synthetic-domain-settlement",
+      }),
+    },
+    revalidatePrepared: async () => {},
+    resolveIntake: async () => ({ ...resolved }),
+    authorizeIntake: async () => {
+      authorizations++;
+    },
+    learningEgress: {
+      async authorize() {
+        authorizations++;
+      },
+    },
+    learningValidator: api.strictGradeValidator,
+    templates: {
+      intake: "domain-intake_draft",
+      learning: "domain-private_learning_grade",
+    },
+    outputTokens: { intake: 512, learning: 512 },
+    maxDomainBytes: 256000,
+    permitTtlMs: 60000,
+  });
+  return {
+    db,
+    actor,
+    intake,
+    learning,
+    resolved,
+    authority,
+    store,
+    intakeLedger,
+    learningLedger,
+    options,
+    guard,
+    transport,
+    bodies,
+    sends: () => sends,
+    authorizations: () => authorizations,
+    bridge(overrides = {}) {
+      return api.createSyntheticModelDomainBridges({
+        ...options(),
+        ...overrides,
+      });
+    },
+    async pool() {
+      return JSON.parse(await store.read("platform-ai-budget"));
+    },
+  };
+}
+
+test("authenticated pair/executor binding rejects production synthetic, mixed or cloned ports and caller mode", async (t) => {
+  const f = await fixture(t),
+    options = f.options(),
+    pair = f.bridge();
+  assert.equal(pair.draftProvider.mode, "synthetic");
+  api.assertModelDomainPorts(pair, "synthetic");
+  assert.throws(
+    () => api.createModelDomainBridges({ ...options, mode: "approved_live" }),
+    rejects("MODEL_DISABLED"),
+  );
+  assert.throws(
+    () => api.assertModelDomainPorts(pair, "reviewed"),
+    rejects("MODEL_DISABLED"),
+  );
+  assert.throws(
+    () => api.assertModelDomainPorts({ ...pair }, "synthetic"),
+    rejects("MODEL_DISABLED"),
+  );
+  assert.throws(
+    () => api.assertModelExecutor({ ...pair.executor }, "synthetic"),
+    rejects("MODEL_DISABLED"),
+  );
+  assert.throws(
+    () =>
+      api.assertModelDomainPorts(
+        { ...pair, learningModel: f.bridge().learningModel },
+        "synthetic",
+      ),
+    rejects("MODEL_DISABLED"),
+  );
+  assert.throws(() => {
+    pair.draftProvider.mode = "approved_live";
+  }, TypeError);
+  const binding = await api.modelDomainPortsBinding(pair);
+  assert.equal(binding.facts.realm, "synthetic");
+  assert.match(binding.digest, /^[a-f0-9]{64}$/);
+  assert.equal(
+    binding.executorInstanceId,
+    api.modelExecutorBinding(pair.executor).instanceId,
+  );
+  const same = await api.modelDomainPortsBinding(f.bridge());
+  assert.equal(same.digest, binding.digest);
+  assert.notEqual(same.executorInstanceId, binding.executorInstanceId);
+  const changed = await api.modelDomainPortsBinding(
+    f.bridge({ outputTokens: { intake: 511, learning: 512 } }),
+  );
+  assert.notEqual(changed.digest, binding.digest);
+  assert.equal(f.sends(), 0);
+});
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: full strict draft and private grade use one actual executor/pool and restore lost returned results`, async (t) => {
+    const f = await fixture(t, runtime),
+      pair = f.bridge();
+    let checked = 0;
+    const draftOutput = await pair.draftProvider.classify(f.intake),
+      gradeOutput = await pair.learningModel.grade(
+        f.learning,
+        undefined,
+        async () => {
+          checked++;
+        },
+      );
+    assert.deepEqual(draftOutput, draft(f.intake));
+    assert.deepEqual(gradeOutput, grade(f.learning));
+    assert.deepEqual(
+      await f.bridge().draftProvider.classify(f.intake),
+      draftOutput,
+    );
+    assert.deepEqual(
+      await f.bridge().learningModel.grade(f.learning, undefined, async () => {
+        checked++;
+      }),
+      gradeOutput,
+    );
+    assert.equal(f.sends(), 2);
+    assert.ok(checked >= 4);
+    assert.ok(f.authorizations() >= 6);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 2);
+    assert.equal(pool.reservations[1].resource.kind, "learning_session");
+    assert.equal(pool.reservations[1].payloadHash, f.learning.requestHash);
+    assert.equal(
+      pool.reservations[1].sourceFingerprint,
+      f.learning.source.fingerprint,
+    );
+    assert.equal(pool.reservations[1].intakeId, undefined);
+    assert.ok(pool.reservations.every((r) => r.state === "consumed"));
+    assert.deepEqual(f.bodies[0].courses, f.intake.courses);
+    assert.deepEqual(f.bodies[0].document, f.intake.document);
+    assert.deepEqual(f.bodies[0].extractedPages, f.intake.extractedPages);
+    assert.deepEqual(f.bodies[1].source, f.learning.source);
+    assert.deepEqual(f.bodies[1].answers, f.learning.answers);
+  });
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: domain dispatch acknowledgment loss holds one reservation and never invokes transport`, async (t) => {
+    const f = await fixture(t, runtime);
+    let lost = false;
+    const store = {
+      read: (key) => f.store.read(key),
+      async compareAndSwap(key, before, after) {
+        const success = await f.store.compareAndSwap(key, before, after);
+        if (
+          key === "platform-ai-budget" &&
+          JSON.parse(after).reservations.some((r) => r.dispatchedAt) &&
+          !lost
+        ) {
+          lost = true;
+          throw new Error("DOMAIN_DISPATCH_ACK_LOST");
+        }
+        return success;
+      },
+    };
+    await assert.rejects(
+      f
+        .bridge({
+          execution: { ...f.options().execution, guard: f.guard(store) },
+        })
+        .draftProvider.classify(f.intake),
+      /DOMAIN_DISPATCH_ACK_LOST/,
+    );
+    await assert.rejects(
+      f.bridge().draftProvider.classify(f.intake),
+      rejects("UNAVAILABLE"),
+    );
+    assert.equal(f.sends(), 0);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 1);
+    assert.ok(pool.reservations[0].dispatchedAt);
+    assert.equal(pool.reservations[0].state, "reserved");
+  });
+test("learning settlement acknowledgment loss recovers same persisted result without another grade send", async (t) => {
+  const f = await fixture(t);
+  let lost = false;
+  const store = {
+    read: (key) => f.store.read(key),
+    async compareAndSwap(key, before, after) {
+      const success = await f.store.compareAndSwap(key, before, after);
+      if (
+        key === "platform-ai-budget" &&
+        JSON.parse(after).reservations.some((r) => r.state === "consumed") &&
+        !lost
+      ) {
+        lost = true;
+        throw new Error("LEARNING_SETTLE_ACK_LOST");
+      }
+      return success;
+    },
+  };
+  await assert.rejects(
+    f
+      .bridge({
+        execution: { ...f.options().execution, guard: f.guard(store) },
+      })
+      .learningModel.grade(f.learning, undefined, async () => {}),
+    /LEARNING_SETTLE_ACK_LOST/,
+  );
+  const persisted = (
+    await f.db
+      .prepare("SELECT payload FROM private_learning_model_calls")
+      .first()
+  ).payload;
+  assert.deepEqual(
+    await f.bridge().learningModel.grade(f.learning, undefined, async () => {}),
+    grade(f.learning),
+  );
+  assert.equal(
+    (
+      await f.db
+        .prepare("SELECT payload FROM private_learning_model_calls")
+        .first()
+    ).payload,
+    persisted,
+  );
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+});
+
+test("pair-authenticated prepared context supplies exact original learning job hashes without exposing mutable private snapshot", async (t) => {
+  const f = await fixture(t);
+  let pair,
+    calls = 0;
+  pair = f.bridge({
+    revalidatePrepared: async (prepared, actor) => {
+      const context = api.modelDomainRequestContext(pair, prepared);
+      assert.equal(context.kind, "learning");
+      assert.equal(context.input.actor, actor);
+      assert.equal(context.input.requestHash, f.learning.requestHash);
+      const state = api.requirePreparedModelRequest(prepared);
+      assert.equal(state.domainBinding.requestHash, f.learning.requestHash);
+      assert.equal(
+        state.domainBinding.sourceFingerprint,
+        f.learning.source.fingerprint,
+      );
+      assert.throws(() => {
+        state.domainBinding.requestHash = "f".repeat(64);
+      }, TypeError);
+      assert.throws(
+        () => api.modelDomainRequestContext({ ...pair }, prepared),
+        rejects("MODEL_DISABLED"),
+      );
+      assert.throws(
+        () => api.modelDomainRequestContext(f.bridge(), prepared),
+        rejects("MODEL_DISABLED"),
+      );
+      context.input.answers[0].text = "outside resolver mutation";
+      calls++;
+    },
+  });
+  assert.deepEqual(
+    await pair.learningModel.grade(f.learning, undefined, async () => {}),
+    grade(f.learning),
+  );
+  assert.ok(calls >= 4);
+  assert.equal(f.bodies[0].answers[0].text, f.learning.answers[0].text);
+});
+test("same operation changes to course aliases, document metadata or answer savedAt conflict; unsafe and overlength inputs never return", async (t) => {
+  const f = await fixture(t);
+  await f.bridge().draftProvider.classify(f.intake);
+  const changed = clone(f.intake);
+  changed.courses[0].aliases[0].value = "Another alias";
+  await assert.rejects(
+    f.bridge().draftProvider.classify(changed),
+    rejects("IDEMPOTENCY_CONFLICT"),
+  );
+  const metadata = clone(f.intake);
+  metadata.document.unitCount = null;
+  await assert.rejects(
+    f.bridge().draftProvider.classify(metadata),
+    rejects("IDEMPOTENCY_CONFLICT"),
+  );
+  await f.bridge().learningModel.grade(f.learning, undefined, async () => {});
+  const different = clone(f.learning);
+  different.actor = f.actor;
+  different.answers[0].savedAt = "2026-10-13T10:00:01Z";
+  assert.equal(await api.learningModelHash(different), different.requestHash);
+  await assert.rejects(
+    f.bridge().learningModel.grade(different, undefined, async () => {}),
+    rejects("IDEMPOTENCY_CONFLICT"),
+  );
+  const long = clone(f.learning);
+  long.actor = f.actor;
+  long.answers[0].text = "x".repeat(8001);
+  long.requestHash = await api.learningModelHash(long);
+  await assert.rejects(
+    f.bridge().learningModel.grade(long, undefined, async () => {}),
+    rejects("INVALID_INPUT"),
+  );
+  await assert.rejects(
+    f.bridge().draftProvider.classify({ ...f.intake, files: ["private.pdf"] }),
+    rejects("INVALID_INPUT"),
+  );
+  assert.equal(f.sends(), 2);
+});
+test("strict domain invalid model output and semantic mutation remain private unknown without duplicate dispatch", async (t) => {
+  for (const domain of ["draft", "grade"]) {
+    const f = await fixture(t);
+    let sends = 0;
+    const transport = async () => {
+      sends++;
+      const output = domain === "draft" ? draft(f.intake) : grade(f.learning);
+      if (domain === "draft")
+        output.tasks[0].evidence[0].excerpt = "invented source text";
+      else output.items[0].feedback = "<script>unsafe</script>";
+      return envelope(output);
+    };
+    const pair = f.bridge({
+      execution: { ...f.options().execution, transport },
+    });
+    const invoke = () =>
+      domain === "draft"
+        ? pair.draftProvider.classify(f.intake)
+        : pair.learningModel.grade(f.learning, undefined, async () => {});
+    await assert.rejects(invoke(), rejects("UNAVAILABLE"));
+    await assert.rejects(invoke(), rejects("UNAVAILABLE"));
+    assert.equal(sends, 1);
+    assert.equal((await f.pool()).reservations[0].state, "unknown");
+    const row = await f.db
+      .prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id LIKE '%execution.%'",
+      )
+      .first();
+    assert.equal(JSON.parse(row.payload).receipt, undefined);
+  }
+});
+test("pre-aborted signal and late authorizeExecution failure do not send or leak a grade", async (t) => {
+  const f = await fixture(t),
+    controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    f
+      .bridge()
+      .draftProvider.classify({ ...f.intake, signal: controller.signal }),
+    rejects("UNAVAILABLE"),
+  );
+  await assert.rejects(
+    f
+      .bridge()
+      .learningModel.grade(f.learning, controller.signal, async () => {}),
+    rejects("UNAVAILABLE"),
+  );
+  let checks = 0;
+  await assert.rejects(
+    f.bridge().learningModel.grade(f.learning, undefined, async () => {
+      if (++checks === 3) throw new Error("RUNNING_JOB_CHANGED");
+    }),
+    /RUNNING_JOB_CHANGED/,
+  );
+  assert.equal(f.sends(), 0);
+  assert.ok((await f.pool()).reservations[0].dispatchedAt);
+});
+test("mutation by egress/semantic adapters cannot alter the frozen serialized request or private source validation", async (t) => {
+  const f = await fixture(t);
+  const pair = f.bridge({
+    authorizeIntake: async (_context, data) => {
+      data.extractedPages[0].text = "adapter mutation";
+    },
+    learningEgress: {
+      async authorize(data) {
+        data.answers[0].text = "adapter mutation";
+      },
+    },
+    learningValidator: {
+      async validate(value, context) {
+        context.answers[0].text = "semantic adapter mutation";
+        return value;
+      },
+    },
+  });
+  assert.deepEqual(
+    await pair.draftProvider.classify(f.intake),
+    draft(f.intake),
+  );
+  assert.deepEqual(
+    await pair.learningModel.grade(f.learning, undefined, async () => {}),
+    grade(f.learning),
+  );
+  assert.equal(
+    f.bodies[0].extractedPages[0].text,
+    f.intake.extractedPages[0].text,
+  );
+  assert.equal(f.bodies[1].answers[0].text, f.learning.answers[0].text);
+});
+test("image domain draft requires actual private OCR receipt source, matching bytes/hash and returned text", async (t) => {
+  const f = await fixture(t),
+    bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const hash = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (v) => v.toString(16).padStart(2, "0"),
+  ).join("");
+  const operationId = id(),
+    attemptId = id();
+  await f.db
+    .prepare("UPDATE material_intakes SET payload=?")
+    .bind(
+      JSON.stringify({
+        workDeadline: "2030-01-01T00:00:00Z",
+        status: { modelJob: { operationId } },
+      }),
+    )
+    .run();
+  const prepared = await api.prepareModelRequest(
+    f.authority,
+    {
+      actor: f.actor,
+      purpose: "ocr",
+      operationId,
+      attemptId,
+      resource: { kind: "intake", id: f.intake.intakeId },
+      templateId: "domain-ocr",
+      maxOutputTokens: 512,
+      source: {
+        kind: "image",
+        bytes,
+        mediaType: "image/png",
+        originalSha256: hash,
+      },
+    },
+    epoch,
+  );
+  const quote = api.quoteModelRequest(prepared, epoch),
+    permit = api.issueModelExecutionPermit(
+      quote,
+      "2026-10-13T12:01:00Z",
+      epoch,
+    );
+  const receipt = await api
+    .createSyntheticModelExecutor({
+      ...f.options().execution,
+      revalidate: async () => {},
+      validateOutput: async (x) => x,
+      transport: async () =>
+        envelope({ text: "Actual synthetic returned OCR text." }),
+    })
+    .execute(prepared, quote, permit);
+  const upstream = api.ocrSourceFromReceipt(receipt);
+  const image = clone(f.intake);
+  image.document = {
+    mediaType: "image/png",
+    sourceUnit: "image",
+    unitCount: 1,
+  };
+  image.extractedPages = [
+    { page: 1, unit: "image", text: "Actual synthetic returned OCR text." },
+  ];
+  await f.db
+    .prepare("UPDATE material_intakes SET payload=?")
+    .bind(
+      JSON.stringify({
+        workDeadline: "2030-01-01T00:00:00Z",
+        status: { modelJob: { operationId: f.intake.operationId } },
+      }),
+    )
+    .run();
+  const resolved = {
+    ...f.resolved,
+    originalSha256: hash,
+    upstreamOcr: upstream,
+  };
+  await assert.rejects(
+    f.bridge().draftProvider.classify(image),
+    rejects("INVALID_INPUT"),
+  );
+  await assert.rejects(
+    f
+      .bridge({ resolveIntake: async () => ({ ...resolved, upstreamOcr: {} }) })
+      .draftProvider.classify(image),
+    rejects("INVALID_INPUT"),
+  );
+  assert.deepEqual(
+    await f
+      .bridge({ resolveIntake: async () => resolved })
+      .draftProvider.classify(image),
+    draft(image),
+  );
+  const changed = clone(image);
+  changed.extractedPages[0].text = "Oracle substitution";
+  await assert.rejects(
+    f
+      .bridge({ resolveIntake: async () => resolved })
+      .draftProvider.classify(changed),
+    rejects("INVALID_INPUT"),
+  );
+});
