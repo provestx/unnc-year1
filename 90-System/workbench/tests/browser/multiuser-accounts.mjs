@@ -185,6 +185,20 @@ async function ownCourse(ctx, id, username) {
   assert.equal(value.userRole, "user");
   assert.equal(value.account.username, username);
   assert.equal(value.accountPreview, true);
+  const identity = await ctx.request.get(url + "/api/local/v2/me");
+  assert.equal(identity.status(), 200);
+  assert.deepEqual(await identity.json(), {
+    contractVersion: "unnc-stage2-v1",
+    kind: "account",
+    accountId: value.account.id,
+    dataOwner: value.account.id,
+    username,
+    role: "user",
+    capabilities: [],
+    grantRevision: "isolated-local-readonly-v1",
+  });
+  assert.match(identity.headers()["cache-control"], /private.*no-store/);
+  assert.equal(identity.headers()["x-stage2-model-mode"], "disabled");
   assert.deepEqual(
     value.courses.map((course) => course.id),
     [id],
@@ -217,6 +231,15 @@ async function deniedCopiedSession(ctx, cookie) {
     response.status(),
     401,
     "Copied session must no longer authenticate",
+  );
+  assert.equal(
+    (
+      await ctx.request.get(url + "/api/local/v2/me", {
+        headers: { Cookie: cookie },
+      })
+    ).status(),
+    401,
+    "The readonly identity adapter must verify the actual session",
   );
 }
 async function blockFocusValidation(page) {
@@ -1593,6 +1616,11 @@ try {
       let value = await data(legacy.ctx);
       assert.equal(value.userRole, "admin");
       assert.equal(value.account.username, "admin");
+      assert.equal(
+        (await legacy.ctx.request.get(url + "/api/local/v2/me")).status(),
+        403,
+        "The readonly adapter must not convert legacy admin into a UUID account",
+      );
       assert.deepEqual(
         value.courses.map((course) => course.id),
         ["ADMIN"],
