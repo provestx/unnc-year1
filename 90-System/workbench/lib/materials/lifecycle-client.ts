@@ -49,7 +49,11 @@ const errorEnvelope = z
   })
   .strict();
 export class MaterialLifecycleClientError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly status?: number,
+    readonly retryable?: boolean,
+  ) {
     super(code);
     this.name = "MaterialLifecycleClientError";
   }
@@ -145,7 +149,11 @@ export function createMaterialLifecycleClient(options: {
     if (!response.ok) {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
-        ? new MaterialLifecycleClientError(parsed.data.error.code)
+        ? new MaterialLifecycleClientError(
+            parsed.data.error.code,
+            response.status,
+            parsed.data.error.retryable,
+          )
         : invalid();
     }
     return value;
@@ -202,6 +210,23 @@ export function createMaterialLifecycleClient(options: {
   };
 }
 type Client = ReturnType<typeof createMaterialLifecycleClient>;
+type RejectedOperation = {
+  materialVersionId: string;
+  action: MaterialLifecycleAction;
+  code: string;
+};
+function isDefinitiveRejection(
+  error: unknown,
+): error is MaterialLifecycleClientError {
+  return (
+    error instanceof MaterialLifecycleClientError &&
+    error.status === 409 &&
+    error.retryable === false &&
+    ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT", "RECLAIMED"].includes(
+      error.code,
+    )
+  );
+}
 
 // Kept in memory for this trusted scope only. A failed/unknown reply never
 // authorizes a fresh operation; exact replay and current readback resolve it.
@@ -209,26 +234,50 @@ export class MaterialLifecycleMutationQueue {
   private pending: {
     action: MaterialLifecycleAction;
     input: MaterialLifecycleMutation;
+    receiptConfirmed: boolean;
   } | null = null;
+  private rejected = new Map<string, RejectedOperation>();
   private inFlight = false;
   constructor(private readonly client: Client) {}
   get hasPending() {
     return this.pending !== null;
   }
+  get rejectedOperations(): readonly RejectedOperation[] {
+    return [...this.rejected.values()].map((operation) => ({ ...operation }));
+  }
   perform(
     action: MaterialLifecycleAction,
     input: Omit<MaterialLifecycleMutation, "operationId">,
   ) {
-    if (this.pending)
+    if (this.pending || this.inFlight)
       throw new MaterialLifecycleClientError("PENDING_OPERATION");
+    if (this.rejected.has(input.materialVersionId))
+      throw new MaterialLifecycleClientError("RECONCILIATION_REQUIRED");
     this.pending = {
       action: z.enum(["withdraw", "restore"]).parse(action),
       input: materialLifecycleMutationSchema.parse({
         ...structuredClone(input),
         operationId: crypto.randomUUID(),
       }),
+      receiptConfirmed: false,
     };
     return this.retry();
+  }
+  async refreshRejected(
+    materialVersionId: string,
+  ): Promise<MaterialLifecycleView> {
+    if (this.pending || this.inFlight || !this.rejected.has(materialVersionId))
+      throw new MaterialLifecycleClientError("PENDING_OPERATION");
+    this.inFlight = true;
+    try {
+      // This explicit read cannot send a replacement mutation. A failed or
+      // mismatched read leaves this material blocked; other targets survive.
+      const lifecycle = await this.client.lifecycle(materialVersionId);
+      this.rejected.delete(materialVersionId);
+      return lifecycle;
+    } finally {
+      this.inFlight = false;
+    }
   }
   async retry(): Promise<{
     receipt: MaterialLifecycleReceipt;
@@ -239,10 +288,27 @@ export class MaterialLifecycleMutationQueue {
     this.inFlight = true;
     const pending = this.pending;
     try {
-      const receipt = await this.client.mutate(
-        pending.action,
-        structuredClone(pending.input),
-      );
+      let receipt: MaterialLifecycleReceipt;
+      try {
+        receipt = await this.client.mutate(
+          pending.action,
+          structuredClone(pending.input),
+        );
+      } catch (error) {
+        // Only a verified mutation rejection can release an unconfirmed op.
+        // Once a receipt proved a commit, even a later replay rejection must
+        // preserve the original op until receipt + current readback agree.
+        if (!pending.receiptConfirmed && isDefinitiveRejection(error)) {
+          this.rejected.set(pending.input.materialVersionId, {
+            materialVersionId: pending.input.materialVersionId,
+            action: pending.action,
+            code: error.code,
+          });
+          this.pending = null;
+        }
+        throw error;
+      }
+      pending.receiptConfirmed = true;
       // A replayed receipt proves its original commit. The current lifecycle
       // can have a later revision/state and is always read separately.
       const lifecycle = await this.client.lifecycle(

@@ -1,0 +1,17 @@
+TAP version 13
+# STAGE4_BROWSER_PROVENANCE {"head":"d669366eadb42876ac3f9f9e1d6ccd9da80265fb","status":"","node":"v24.19.0","chromium":"151.0.7922.173","runtime":"actual isolated Miniflare D1 + public auth + React","model":"synthetic; no paid calls","hashes":{"scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","scripts/stage3-schema-plan.mjs":"014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925","tests/fixtures/stage2-api.mjs":"40e9ffe10b6daa1d5725aa0258341156f3d2af80aa78634f474887b10ef2ce85","tests/fixtures/stage2-runtime-fixture.mjs":"edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e","tests/fixtures/stage3-runtime-fixture.mjs":"4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f","tests/fixtures/stage4-runtime-fixture.mjs":"fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9","tests/browser/stage4-lifecycle.mjs":"52768c2181d040ed7d7519b576731a2cd03be9d973f2c09e761fe6dd7f1976f8","app/stage2-workspace.tsx":"8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a","app/materials/MaterialLifecyclePanel.tsx":"34976fd90889a01313e7ad72083c421ab9717d9fd2252e00ecf1264da378acdb","app/materials/material-preview.tsx":"2003c1cb0b7788bf7e2933b7f960821548a9a14685ff40273e556cb17627f5f3","app/admin/target-view.tsx":"37e4cf1e5a9ac27d7163d029c4495a99c3fe49335c1a9e6666db7252cb16bb12","app/admin/assignment-view.tsx":"90bb7ab83311f0b0439680081a13869671661b5750f57f3b5839d41ec51837dd","app/admin/body-view.tsx":"4e5baac5b66ad07b8b122601798489e5198c785040e78ff8a9a32a285a55b938","cloud/accounts.ts":"00a57d08259f96955b9d2b6f62858f94d8ebf15bfbf36780655b9473d6addbd3","cloud/access/legacy-owner.ts":"45575f06dc461de485bcad9b9cad11c138889cc41751bd4bb4c6e81e92f8979f","cloud/access/audit.ts":"76adb28f134bd0929d63d169dd93cfdeb5fc7493ef2a131757f56dc814ca65d2","cloud/materials/lifecycle.ts":"8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da","cloud/materials/service.ts":"f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8","cloud/stage2-router.ts":"0f5df91b8978712c54cfd41c3070021d0c05987f2ce76b4ddadbd3e7f57d0670","cloud/stage2-runtime.ts":"5b3a80c92fd54e51d90111dc4294abd8ce73411230589ac920ed66db191b0674","lib/materials/lifecycle-client.ts":"ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6","lib/materials/lifecycle.ts":"7ad7a666924553136aab77b0d1f59d06812c43f4bd942b5d304d2e8a9ad1d601","lib/access/legacy-owner.ts":"747431ff3e4d12f2a8337f1ff9450aa8806056ce805d907957e2af69fc93af07","lib/stage2-contracts.ts":"714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452","cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql":"a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+# Subtest: D1 browser: lost committed withdraw reply locks material actions and retries the identical operation once
+ok 1 - D1 browser: lost committed withdraw reply locks material actions and retries the identical operation once
+  ---
+  duration_ms: 19893.294797
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 21285.941568

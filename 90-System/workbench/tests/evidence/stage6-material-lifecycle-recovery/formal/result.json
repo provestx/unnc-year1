@@ -1,0 +1,279 @@
+{
+  "sourceRevision": "d669366eadb42876ac3f9f9e1d6ccd9da80265fb",
+  "before": {
+    "head": "d669366eadb42876ac3f9f9e1d6ccd9da80265fb",
+    "status": "",
+    "sources": {
+      "lib/materials/lifecycle-client.ts": "ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6",
+      "app/materials/MaterialLifecyclePanel.tsx": "34976fd90889a01313e7ad72083c421ab9717d9fd2252e00ecf1264da378acdb",
+      "tests/stage6-material-lifecycle-recovery.mjs": "4520bc7903d87e95ac06424b442e3d4135cea177e92f13c98443881ebaff4cf9",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs": "a086148dfa571dbc5d61b1bb0583eecbdc1c5e07f67f40c140b175d62a662629",
+      "lib/materials/lifecycle.ts": "7ad7a666924553136aab77b0d1f59d06812c43f4bd942b5d304d2e8a9ad1d601",
+      "cloud/materials/lifecycle.ts": "8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da",
+      "cloud/stage2-router.ts": "0f5df91b8978712c54cfd41c3070021d0c05987f2ce76b4ddadbd3e7f57d0670",
+      "app/stage2-workspace.tsx": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "tests/stage4-material-lifecycle-client.mjs": "bc53f5ebf10ff621d66f692b290a1aa9c936fc40bea5419b3ddc8ce9a938059d",
+      "tests/browser/stage4-lifecycle.mjs": "52768c2181d040ed7d7519b576731a2cd03be9d973f2c09e761fe6dd7f1976f8",
+      "tests/fixtures/stage4-runtime-fixture.mjs": "fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9",
+      "scripts/stage2-preview.mjs": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    "node": "v24.19.0",
+    "dependencies": {
+      "zod": "3.25.76",
+      "wrangler": "4.92.0",
+      "miniflare": "4.20260515.0",
+      "prettier": "3.9.10",
+      "typescript": "5.9.3",
+      "playwright": "1.64.0",
+      "@noble/hashes": "2.4.0"
+    },
+    "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "after": {
+    "head": "d669366eadb42876ac3f9f9e1d6ccd9da80265fb",
+    "status": "",
+    "sources": {
+      "lib/materials/lifecycle-client.ts": "ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6",
+      "app/materials/MaterialLifecyclePanel.tsx": "34976fd90889a01313e7ad72083c421ab9717d9fd2252e00ecf1264da378acdb",
+      "tests/stage6-material-lifecycle-recovery.mjs": "4520bc7903d87e95ac06424b442e3d4135cea177e92f13c98443881ebaff4cf9",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs": "a086148dfa571dbc5d61b1bb0583eecbdc1c5e07f67f40c140b175d62a662629",
+      "lib/materials/lifecycle.ts": "7ad7a666924553136aab77b0d1f59d06812c43f4bd942b5d304d2e8a9ad1d601",
+      "cloud/materials/lifecycle.ts": "8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da",
+      "cloud/stage2-router.ts": "0f5df91b8978712c54cfd41c3070021d0c05987f2ce76b4ddadbd3e7f57d0670",
+      "app/stage2-workspace.tsx": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "tests/stage4-material-lifecycle-client.mjs": "bc53f5ebf10ff621d66f692b290a1aa9c936fc40bea5419b3ddc8ce9a938059d",
+      "tests/browser/stage4-lifecycle.mjs": "52768c2181d040ed7d7519b576731a2cd03be9d973f2c09e761fe6dd7f1976f8",
+      "tests/fixtures/stage4-runtime-fixture.mjs": "fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9",
+      "scripts/stage2-preview.mjs": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    "node": "v24.19.0",
+    "dependencies": {
+      "zod": "3.25.76",
+      "wrangler": "4.92.0",
+      "miniflare": "4.20260515.0",
+      "prettier": "3.9.10",
+      "typescript": "5.9.3",
+      "playwright": "1.64.0",
+      "@noble/hashes": "2.4.0"
+    },
+    "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "stable": true,
+  "results": [
+    {
+      "name": "recovery-node",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.785Z",
+      "ended": "2026-10-13T05:04:29.001Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {
+        "tests": 15,
+        "pass": 15,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "stdout": {
+        "file": "recovery-node.stdout.log",
+        "sha256": "48087d01c29d4c48f1d53296dff56712268fb0852e2d9464748376a961f7fa5c"
+      },
+      "stderr": {
+        "file": "recovery-node.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "existing-client",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern=lost response|confirmed old receipt|failed or mismatched|one in-flight",
+        "tests/stage4-material-lifecycle-client.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.788Z",
+      "ended": "2026-10-13T05:04:15.905Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {
+        "tests": 4,
+        "pass": 4,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "stdout": {
+        "file": "existing-client.stdout.log",
+        "sha256": "058b61edfb9798ac00b2d873627b3ae33ece8fefa2d362fccad645967ffad446"
+      },
+      "stderr": {
+        "file": "existing-client.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "recovery-browser",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.789Z",
+      "ended": "2026-10-13T05:05:28.010Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {
+        "tests": 5,
+        "pass": 5,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "stdout": {
+        "file": "recovery-browser.stdout.log",
+        "sha256": "3541244dd258006540b9d1be93ec5cd212c5aac55eac6038ada03790e07669bf"
+      },
+      "stderr": {
+        "file": "recovery-browser.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "existing-browser",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern=lost committed withdraw reply",
+        "tests/browser/stage4-lifecycle.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.791Z",
+      "ended": "2026-10-13T05:04:36.154Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {
+        "tests": 1,
+        "pass": 1,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "stdout": {
+        "file": "existing-browser.stdout.log",
+        "sha256": "76ebb5e6657cb1902f156f0b7c655b61f959cc098039124f1679abcae00ab56e"
+      },
+      "stderr": {
+        "file": "existing-browser.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "types",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.792Z",
+      "ended": "2026-10-13T05:04:31.184Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {},
+      "stdout": {
+        "file": "types.stdout.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "file": "types.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "lint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "lib/materials/lifecycle-client.ts",
+        "app/materials/MaterialLifecyclePanel.tsx",
+        "tests/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.794Z",
+      "ended": "2026-10-13T05:04:20.380Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {},
+      "stdout": {
+        "file": "lint.stdout.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "file": "lint.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "format",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "lib/materials/lifecycle-client.ts",
+        "app/materials/MaterialLifecyclePanel.tsx",
+        "tests/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "started": "2026-10-13T05:04:14.798Z",
+      "ended": "2026-10-13T05:04:16.368Z",
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "counts": {},
+      "stdout": {
+        "file": "format.stdout.log",
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+      },
+      "stderr": {
+        "file": "format.stderr.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "limits": {
+    "models": "no real model calls; fixture learning disabled or synthetic only",
+    "production": false,
+    "fullAppBuild": false,
+    "fullCI": false,
+    "mac": false
+  }
+}

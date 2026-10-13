@@ -1,0 +1,32 @@
+{
+  "name": "existing-browser",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-name-pattern=lost committed withdraw reply",
+    "tests/browser/stage4-lifecycle.mjs"
+  ],
+  "cwd": "/workspace/unnc-year1/90-System/workbench",
+  "started": "2026-10-13T05:04:14.791Z",
+  "ended": "2026-10-13T05:04:36.154Z",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "counts": {
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "stdout": {
+    "file": "existing-browser.stdout.log",
+    "sha256": "76ebb5e6657cb1902f156f0b7c655b61f959cc098039124f1679abcae00ab56e"
+  },
+  "stderr": {
+    "file": "existing-browser.stderr.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
