@@ -60,6 +60,9 @@ function BoundMaterialLifecyclePanel({
   );
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
+  const [rejected, setRejected] = useState<
+    MaterialLifecycleMutationQueue["rejectedOperations"]
+  >([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -154,6 +157,45 @@ function BoundMaterialLifecyclePanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
+  const showLifecycle = (view: MaterialLifecycleView) => {
+    if (view.materialVersionId === materialVersionId) setCurrent(view);
+    setTrash((materials) => {
+      const remaining = materials.filter(
+        (m) => m.materialVersionId !== view.materialVersionId,
+      );
+      return view.state === "withdrawn" ? [view, ...remaining] : remaining;
+    });
+  };
+  const refreshRejected = async (versionId: string) => {
+    const scope = scopeRef.current;
+    if (!scope || busy || pending) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    scope.currentRead++;
+    scope.trashRead++;
+    setTrashStatus((status) => (status === "loading" ? "error" : status));
+    try {
+      const view = await scope.queue.refreshRejected(versionId);
+      if (scope.controller.signal.aborted) return;
+      setRejected(scope.queue.rejectedOperations);
+      showLifecycle(view);
+      setNotice(
+        view.state === "active"
+          ? view.receiptIds.length
+            ? "已核对最新状态：此材料当前在本人资料中。如需撤回，请再次选择撤回。"
+            : "已核对最新状态：当前没有可撤回的本人上传资格。"
+          : view.canRestore
+            ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
+            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与上传资格。",
+      );
+    } catch {
+      if (!scope.controller.signal.aborted)
+        setError("冲突材料的最新状态尚未核对完成，请重试核对。");
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
   const change = async (
     action?: MaterialLifecycleAction,
     material?: MaterialLifecycleView,
@@ -166,6 +208,7 @@ function BoundMaterialLifecyclePanel({
     // Older initial reads must not overwrite a subsequently confirmed write.
     scope.currentRead++;
     scope.trashRead++;
+    setTrashStatus((status) => (status === "loading" ? "error" : status));
     try {
       const result =
         action && material
@@ -176,16 +219,8 @@ function BoundMaterialLifecyclePanel({
           : await scope.queue.retry();
       if (scope.controller.signal.aborted) return;
       setPending(false);
-      if (result.lifecycle.materialVersionId === materialVersionId)
-        setCurrent(result.lifecycle);
-      setTrash((materials) => {
-        const remaining = materials.filter(
-          (m) => m.materialVersionId !== result.lifecycle.materialVersionId,
-        );
-        return result.lifecycle.state === "withdrawn"
-          ? [result.lifecycle, ...remaining]
-          : remaining;
-      });
+      setRejected(scope.queue.rejectedOperations);
+      showLifecycle(result.lifecycle);
       setNotice(
         result.receipt.action === "withdraw"
           ? "撤回已确认。本人原件仍保留，其他上传者已有引用不受影响。"
@@ -198,10 +233,13 @@ function BoundMaterialLifecyclePanel({
     } catch {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
+        setRejected(scope.queue.rejectedOperations);
         setError(
           scope.queue.hasPending
             ? "此次材料操作尚未核对完成。请继续核对原操作，完成前暂不能执行其他撤回或恢复。"
-            : "材料操作未完成，请刷新核对。",
+            : scope.queue.rejectedOperations.length
+              ? "此次材料请求已被拒绝。请核对冲突材料最新状态后，再选择撤回或恢复。"
+              : "材料操作未完成，请刷新核对。",
         );
       }
     } finally {
@@ -209,6 +247,8 @@ function BoundMaterialLifecyclePanel({
     }
   };
   const locked = busy || pending;
+  const needsReconciliation = (versionId: string) =>
+    rejected.some((operation) => operation.materialVersionId === versionId);
   return (
     <section
       className="material-lifecycle-panel"
@@ -226,12 +266,37 @@ function BoundMaterialLifecyclePanel({
           继续核对原材料操作
         </button>
       )}
+      {rejected.map((operation, index) => (
+        <div key={operation.materialVersionId} aria-label="待核对材料冲突">
+          <p>
+            材料 {index + 1} 的
+            {operation.action === "withdraw" ? "撤回" : "恢复"}请求被拒绝。
+            {operation.code === "RECLAIMED"
+              ? "原件或保留期限当前不支持恢复。"
+              : "材料状态已变化。"}
+            核对只读取最新状态，之后请重新选择需要的操作。
+          </p>
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => void refreshRejected(operation.materialVersionId)}
+          >
+            {rejected.length === 1
+              ? "核对冲突材料最新状态"
+              : `核对冲突材料 ${index + 1} 最新状态`}
+          </button>
+        </div>
+      ))}
       {materialVersionId && (
         <div aria-label="当前材料上传状态">
           {current?.state === "active" ? (
             <button
               type="button"
-              disabled={locked || current.receiptIds.length === 0}
+              disabled={
+                locked ||
+                needsReconciliation(current.materialVersionId) ||
+                current.receiptIds.length === 0
+              }
               onClick={() => void change("withdraw", current)}
             >
               撤回此材料的本人上传资格
@@ -260,10 +325,14 @@ function BoundMaterialLifecyclePanel({
           刷新本人回收站
         </button>
         {trashStatus === "loading" && <p>正在读取本人回收站。</p>}
+        {trashStatus === "error" && <p>回收站完整列表尚未核对，请刷新重试。</p>}
         {trashStatus === "ready" && trash.length === 0 && (
           <p>暂无已撤回材料。</p>
         )}
-        {trashStatus === "ready" && trash.length > 0 && (
+        {trashStatus !== "ready" && trash.length > 0 && (
+          <p>以下仅显示已核对材料，完整列表请刷新本人回收站。</p>
+        )}
+        {trash.length > 0 && (
           <ul>
             {trash.map((material, index) => (
               <li key={material.materialVersionId}>
@@ -280,7 +349,11 @@ function BoundMaterialLifecyclePanel({
                 </p>
                 <button
                   type="button"
-                  disabled={locked || !material.canRestore}
+                  disabled={
+                    locked ||
+                    needsReconciliation(material.materialVersionId) ||
+                    !material.canRestore
+                  }
                   onClick={() => void change("restore", material)}
                 >
                   恢复到本人资料
