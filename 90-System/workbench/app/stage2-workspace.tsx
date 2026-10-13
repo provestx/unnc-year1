@@ -271,11 +271,17 @@ function WorkspaceSession({
       message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
       confirm: (message: string) => window.confirm(message),
     });
+  const markWithdrawn = (versionId: string) => {
+    setWithdrawnPreview(versionId);
+    setPersonalOriginal(null);
+    setOriginalError(null);
+    setOriginalBusy(false);
+  };
   const reconcileLifecycle = (view: MaterialLifecycleView) => {
     setLibraryRevision((value) => value + 1);
     if (view.materialVersionId !== previewVersion) return;
     if (view.state === "withdrawn") {
-      setWithdrawnPreview(view.materialVersionId);
+      markWithdrawn(view.materialVersionId);
     } else {
       setWithdrawnPreview(null);
     }
@@ -286,12 +292,7 @@ function WorkspaceSession({
       : null;
   useEffect(() => {
     if (!previewVersion) return;
-    if (withdrawnPreview === previewVersion) {
-      setPersonalOriginal(null);
-      setOriginalError(null);
-      setOriginalBusy(false);
-      return;
-    }
+    if (withdrawnPreview === previewVersion) return;
     let alive = true;
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -583,7 +584,7 @@ function WorkspaceSession({
           onChange={({ action, materialVersionId: savedVersion }) => {
             setLibraryRevision((value) => value + 1);
             if (action === "withdraw" && savedVersion === previewVersion) {
-              setWithdrawnPreview(savedVersion);
+              markWithdrawn(savedVersion);
               const consent = withdrawalConsent.current;
               if (
                 (consent?.materialVersionId === savedVersion &&
