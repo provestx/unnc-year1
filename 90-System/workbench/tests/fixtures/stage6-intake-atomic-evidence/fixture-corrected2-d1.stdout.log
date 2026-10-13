@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: two distinct resumes compete atomically for the last active slot
+ok 1 - two distinct resumes compete atomically for the last active slot
+  ---
+  duration_ms: 1561.187763
+  type: 'test'
+  ...
+# Subtest: resume and upload share the last slot when resume commits first
+ok 2 - resume and upload share the last slot when resume commits first
+  ---
+  duration_ms: 876.997124
+  type: 'test'
+  ...
+# Subtest: resume and upload share the last slot when upload commits first
+ok 3 - resume and upload share the last slot when upload commits first
+  ---
+  duration_ms: 3892.633884
+  type: 'test'
+  ...
+# Subtest: identical resumes take one last slot and replay before the full-capacity refusal
+ok 4 - identical resumes take one last slot and replay before the full-capacity refusal
+  ---
+  duration_ms: 769.137424
+  type: 'test'
+  ...
+# Subtest: draft rejects concurrent changed payload under the same operation ID
+ok 5 - draft rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 3697.912756
+  type: 'test'
+  ...
+# Subtest: cancel rejects concurrent changed payload under the same operation ID
+ok 6 - cancel rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 602.882396
+  type: 'test'
+  ...
+# Subtest: resume rejects concurrent changed payload under the same operation ID
+ok 7 - resume rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 3672.619671
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17417.976569

@@ -1,0 +1,282 @@
+{
+  "baseline": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "repairSource": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+  "branch": "codex/stage6-intake-atomic-repair",
+  "draftPRTarget": "codex/stage2-contracts",
+  "referenceDocuments": [
+    {
+      "sha": "b599459999100a10846cb9f1a6a943946f7406d1",
+      "path": "90-System/workbench/docs/stage6-p1-release-repair.md"
+    },
+    {
+      "sha": "ab71d13d2c0ef546de2de3b352e3cc1b2b2b2839",
+      "path": "90-System/workbench/docs/stage6-flow-audit.md"
+    },
+    {
+      "sha": "ab71d13d2c0ef546de2de3b352e3cc1b2b2b2839",
+      "path": "90-System/workbench/docs/evidence/stage6-flow-audit/intake-findings.md"
+    },
+    {
+      "sha": "7f31dd6614305c83f1a3eaa032f7e01f82e0b27f",
+      "path": "90-System/workbench/docs/stage7-ai-cost-audit.md"
+    }
+  ],
+  "changes": [
+    "F-INTAKE-1: inactive-to-active transitions assert the existing owner active<=5 bound inside the same D1 batch as CAS and operation receipt; capacity denial returns existing upload-style INVALID_INPUT/413, and leaves the original intake and operation unchanged.",
+    "F-INTAKE-2: draft initial-claim and cancel/resume stale-revision or CAS losers re-read only the exact owner/route/operation/request hash. Complete replay validates status, intake link and original linkage; pending draft validates the exact running job/revision/attempt/deadline. No matching operation remains REVISION_CONFLICT/409; changed payload remains IDEMPOTENCY_CONFLICT/409.",
+    "Final model-result CAS still rejects late results after cancellation or expiry. Existing unknown-state, retention, trusted-principal, confirmation and model-disabled guards are preserved."
+  ],
+  "integrationInterface": {
+    "publicContracts": "No public DTO, IntakePort method, routes, migration/schema/SQL file or root entry changes. The additional count guard is repository-local SQL within the existing transaction, as required for atomicity.",
+    "internalRepository": "IntakeRepository.operation() now returns the existing intake_id column in IntakeOperation.intakeId; type already existed.",
+    "errors": {
+      "capacity": {
+        "code": "INVALID_INPUT",
+        "status": 413,
+        "retryable": false
+      },
+      "differentOperation": "REVISION_CONFLICT/409",
+      "changedPayload": "IDEMPOTENCY_CONFLICT/409",
+      "invalidPersistedReceipt": "UNAVAILABLE/503"
+    },
+    "existing422": "Service INVALID_INPUT/422 nonretryable rejection remains before formal writes, tested on SQLite and D1. No client file changed; PR20 client recovery patch belongs to coordinator integration and is neither reverted nor duplicated.",
+    "recommendedIntegration": "Cherry-pick the repair source commit plus the following evidence-only commit, or integrate the draft PR. Preserve coordinator-owned client patches and contracts. Target branch documentation is preserved by the PR three-dot diff."
+  },
+  "baselineDiagnosis": {
+    "purpose": "Expected-failure diagnosis, not repair acceptance. HEAD is exact e601; only the new untracked test existed. Relevant source/test/lock hashes remain stable before and after each run.",
+    "sqlite": {
+      "exitCode": 1,
+      "tap": {
+        "tests": 4,
+        "pass": 0,
+        "fail": 4,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    "d1": {
+      "exitCode": 1,
+      "tap": {
+        "tests": 4,
+        "pass": 0,
+        "fail": 4,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    "details": "Both local runtimes reproduce draft/cancel/resume false 409 with a single synthetic model call; cancelled resume changes active5 to6.",
+    "executedTestSource": "working-test-source.mjs.txt"
+  },
+  "supportRuns": {
+    "workingSqlite": {
+      "exitCode": 0,
+      "tap": {
+        "tests": 21,
+        "pass": 21,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    "workingD1": {
+      "exitCode": 1,
+      "tap": {
+        "tests": 21,
+        "pass": 20,
+        "fail": 1,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "source": "working-test-source.mjs.txt"
+    },
+    "firstFixtureCorrectionD1": {
+      "exitCode": 1,
+      "tap": {
+        "tests": 7,
+        "pass": 1,
+        "fail": 6,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "source": "fixture-support2-test-source.mjs.txt"
+    },
+    "finalFixtureCorrectionD1": {
+      "exitCode": 0,
+      "tap": {
+        "tests": 7,
+        "pass": 7,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    "failureExplanation": "The first ordering helper mutated a Miniflare remote method; the first correction still relied on remote statement SQL properties. These unsupported scheduling hooks were replaced with local repository method barriers, which invoke the unchanged real repository and D1 transactions. Source diagnosis of the fixture failure; the swallowed low-level proxy exception was not independently captured.",
+    "limits": "Fixture-correction commands captured raw stdout/stderr and status, but did not collect full before/after metadata. These are support runs, not fixed clean acceptance."
+  },
+  "fixedAcceptance": [
+    {
+      "name": "fixed-sqlite",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {
+        "tests": 21,
+        "pass": 21,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "cleanAndStable": true,
+      "record": "fixed-sqlite.json"
+    },
+    {
+      "name": "fixed-d1",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {
+        "tests": 21,
+        "pass": 21,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "cleanAndStable": true,
+      "record": "fixed-d1.json"
+    },
+    {
+      "name": "fixed-existing-fences",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {
+        "tests": 5,
+        "pass": 5,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "cleanAndStable": true,
+      "record": "fixed-existing-fences.json"
+    },
+    {
+      "name": "fixed-types",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {},
+      "cleanAndStable": true,
+      "record": "fixed-types.json"
+    },
+    {
+      "name": "fixed-lint",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {},
+      "cleanAndStable": true,
+      "record": "fixed-lint.json"
+    },
+    {
+      "name": "fixed-format",
+      "source": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+      "status": 0,
+      "signal": null,
+      "tap": {},
+      "cleanAndStable": true,
+      "record": "fixed-format.json"
+    }
+  ],
+  "executionScope": {
+    "database": "Synthetic local SQLite memory fixture and disposable Miniflare actual local D1; existing fixture schema only.",
+    "runtime": "Node-side bundled real service/repository, actual SQL/CAS/transactions; deterministic local repository read and write barriers. This is not an HTTP/browser or full deployed Worker acceptance.",
+    "network": "Miniflare binds only 127.0.0.1, has d1Persist=false and rejects outboundService. Parser, storage and model provider are explicit synthetic ports; real model/OCR calls=0. Source fetch, locked npm installation and authorized isolated Git push are development transport only.",
+    "dependencyInstall": {
+      "command": "npm ci --cache /tmp/unnc-intake-npm-cache --no-audit --no-fund",
+      "observedExitCode": 0,
+      "observedOutput": "added 792 packages in 21s",
+      "npm": "11.9.0",
+      "captureLimit": "Observed tool result; install stdout/stderr were not separately archived."
+    },
+    "formalTypes": "Nonincremental whole-project TypeScript; lint/Prettier only the two runtime files and new regression file.",
+    "unperformed": [
+      "No full-repository test sweep",
+      "No new full site build, HTTP or browser verification",
+      "No production/deployed D1/real Cloudflare resource read or write",
+      "No real model/OCR/billing, credential or permission operation",
+      "No Mac operation",
+      "No main merge or deployment",
+      "No retry or workaround of the platform-blocked identity-isolation audit",
+      "No claim of complete remote CI acceptance"
+    ],
+    "remainingBlockers": "No blocker for this local draft repair. Coordinator owns final application integration and production/complete Worker/HTTP/browser acceptance; existing production and real-model enablement gates remain closed."
+  },
+  "reproduction": {
+    "sqlite": "node --test --test-reporter=tap --test-concurrency=1 tests/stage6-intake-atomic.mjs",
+    "d1": "STAGE6_INTAKE_D1=true node --test --test-reporter=tap --test-concurrency=1 tests/stage6-intake-atomic.mjs",
+    "existingFences": "node --test --test-reporter=tap --test-concurrency=1 --test-name-pattern=\"owner active upload quota|draft operation replays|cancel fences a late|expired model claim\" tests/stage2-intake-lifecycle.mjs",
+    "proofRunner": "Copy proof-runner.py.txt outside the repository, run python3 <runner> <app-directory> <temporary-evidence-directory> from a clean checkout of the repair source, after the locked dependency installation."
+  },
+  "artifactHashes": {
+    "baseline-d1.json": "4cd8e6c33a5a5d52669a047bbd85f8a9d304f873acfb9c48a0a70e9618504c0e",
+    "baseline-d1.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "baseline-d1.stdout.log": "78f50607919aa19ddcefec49b219ee1c5da248c59c4b9b72c594cdabfda48845",
+    "baseline-sqlite.json": "f0117213aaa0c42edba5e4af42dfe37056e9339eb8af25950411e0293022a824",
+    "baseline-sqlite.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "baseline-sqlite.stdout.log": "10f683663c7aa63e9385dc8fa839fff68374059458960bfe4b965b77402ba44d",
+    "fixed-d1.json": "a1acf067653dfe32c33ef05071613e7527f92d8b80e8141a67e0c97a9d98551a",
+    "fixed-d1.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-d1.stdout.log": "34c9ed21740cec175cff18548ff8a375c3bcaa0f7bbc52cb27813c115693421f",
+    "fixed-existing-fences.json": "4eaa38f8ba31c9edd907251a1c440542805d805830d8ca372d0542e2953c1a2e",
+    "fixed-existing-fences.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-existing-fences.stdout.log": "e17886aee9572ec1e8f1bab6316751e359b105d7a4729540bc7d49c703782933",
+    "fixed-format.json": "3c096c6940611609bda2aebbff81e18a33729f4d688b2be012049d6120f8ee2e",
+    "fixed-format.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-format.stdout.log": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "fixed-lint.json": "cccbcd82cfc6300e4f2b29cfd71b0ef32be2b95a3f496874d32acc8bfadf6700",
+    "fixed-lint.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-lint.stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-results.json": "ccaaf9589777359748a375de6b96ec3ae4110b7e09b4c2237a73b2f4e2cb66c9",
+    "fixed-sqlite.json": "98d928ceffec85d18f61e29ee461de54c16673f8c1f98d0f24961398bf500fe0",
+    "fixed-sqlite.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-sqlite.stdout.log": "03baa46188c92af1b799e7b8dbd9d99f5f28c8e362a704a3b33c794709347bc6",
+    "fixed-types.json": "aa90655cf30c0cb9acab041909638a370ad32f1eefbdf21da9b30b28e830ef65",
+    "fixed-types.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixed-types.stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixture-corrected-d1.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixture-corrected-d1.stdout.log": "0eac8fef472dc512ffc51c6624d1d41b35157a54f20b9487c36779f08c835868",
+    "fixture-corrected2-d1.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "fixture-corrected2-d1.stdout.log": "4ac80ce383c67590eb5752c5ebc733e29a76ac711d7deb0a19bd061f56ea1eac",
+    "fixture-support2-test-source.mjs.txt": "29d7d28135a96fb20782ee29c32e4ef41404aa6de469eadf022275c623fdd422",
+    "format-working.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "format-working.stdout.log": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "lint-working.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "lint-working.stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "proof-runner.py.txt": "d0e94a8447fbf21b6ae470f00ea6ffdca45eff60ac898cf4f73d13c8d5ad0131",
+    "toolchain.json": "a43362564a2bb634af00768ee40934eb2e6470a7811969bbac05e70b20727b54",
+    "types-working.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "types-working.stdout.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "working-d1.json": "fd757ff4d4f7e5e9ccc015c93614fe4e5ab91f289494ec78c949276fca5087d9",
+    "working-d1.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "working-d1.stdout.log": "ade1be78c3ba1655f34d523570418351a1f5416943f620df86a0a83ba0d2f437",
+    "working-sqlite.json": "969f832e45358188f87ab815fd99c24945f64c73301a2c94c79b2dcdd92ea45e",
+    "working-sqlite.stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "working-sqlite.stdout.log": "12991e639fcd73175069c069aebf71c41f75ddc4f1f3689ba8f79506db429cb0",
+    "working-test-source.mjs.txt": "f3b232627857532085928fe47449f71be0c624c763e8f3f381cdaf6ab9a6fa4a"
+  },
+  "archiveValidation": {
+    "allListedHashesVerified": true,
+    "completeDiffCheckExit": 2,
+    "nonLogDiffCheckExit": 0,
+    "reason": "Raw TAP failure logs have original trailing whitespace; original log bytes retained. Complete diff check is not claimed clean."
+  }
+}

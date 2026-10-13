@@ -1,0 +1,30 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage6-intake-atomic.mjs"
+  ],
+  "environment": {
+    "STAGE6_INTAKE_D1": "false"
+  },
+  "before": {
+    "cloud/intake/service.ts": "d46035c989ff2960651ed4309c48ae6d421d1a41d8f7156f9bc61160da399c26",
+    "cloud/intake/repository.ts": "9ba2aab4b3634369e55c917f3495dfab211e4c062276149770915db0982df976",
+    "tests/stage6-intake-atomic.mjs": "f3b232627857532085928fe47449f71be0c624c763e8f3f381cdaf6ab9a6fa4a",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3"
+  },
+  "after": {
+    "cloud/intake/service.ts": "d46035c989ff2960651ed4309c48ae6d421d1a41d8f7156f9bc61160da399c26",
+    "cloud/intake/repository.ts": "9ba2aab4b3634369e55c917f3495dfab211e4c062276149770915db0982df976",
+    "tests/stage6-intake-atomic.mjs": "f3b232627857532085928fe47449f71be0c624c763e8f3f381cdaf6ab9a6fa4a",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3"
+  },
+  "exitCode": 0,
+  "stdoutSha256": "12991e639fcd73175069c069aebf71c41f75ddc4f1f3689ba8f79506db429cb0",
+  "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "purpose": "working-tree support; final acceptance requires fixed clean commit"
+}

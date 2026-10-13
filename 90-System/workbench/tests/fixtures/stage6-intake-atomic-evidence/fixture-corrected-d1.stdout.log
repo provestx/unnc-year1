@@ -1,0 +1,160 @@
+TAP version 13
+# Subtest: two distinct resumes compete atomically for the last active slot
+not ok 1 - two distinct resumes compete atomically for the last active slot
+  ---
+  duration_ms: 2111.10071
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:375:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:384:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+# Subtest: resume and upload share the last slot when resume commits first
+not ok 2 - resume and upload share the last slot when resume commits first
+  ---
+  duration_ms: 854.494646
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:408:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:419:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: resume and upload share the last slot when upload commits first
+not ok 3 - resume and upload share the last slot when upload commits first
+  ---
+  duration_ms: 4278.109855
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:408:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    0 !== 1
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 1
+  actual: 0
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:419:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: identical resumes take one last slot and replay before the full-capacity refusal
+ok 4 - identical resumes take one last slot and replay before the full-capacity refusal
+  ---
+  duration_ms: 1104.654196
+  type: 'test'
+  ...
+# Subtest: draft rejects concurrent changed payload under the same operation ID
+not ok 5 - draft rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 3950.148778
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:546:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'rejected'
+    - 'fulfilled'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'fulfilled'
+  actual: 'rejected'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:556:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: cancel rejects concurrent changed payload under the same operation ID
+not ok 6 - cancel rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 934.846794
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:546:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'rejected'
+    - 'fulfilled'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'fulfilled'
+  actual: 'rejected'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:556:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: resume rejects concurrent changed payload under the same operation ID
+not ok 7 - resume rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 3742.847845
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:546:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'rejected'
+    - 'fulfilled'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'fulfilled'
+  actual: 'rejected'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:556:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 1
+# fail 6
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18730.277069
