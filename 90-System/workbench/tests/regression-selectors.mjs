@@ -243,3 +243,30 @@ test("publish-site diff is solely the authorized Node selector call", () => {
     ),
   );
 });
+test("parallel candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
+  const [candidate] = readWorkflow("workbench-regression.yml").split(
+    "  # A single explicitly authorized release.",
+  );
+  assert.match(candidate, /  node_regression:\n/);
+  assert.match(candidate, /  browser_regression:\n/);
+  assert.match(
+    candidate,
+    /  regression:\n    needs: \[node_regression, browser_regression\]\n    if: always\(\)/,
+  );
+  assert.equal([...candidate.matchAll(/timeout-minutes: 30/g)].length, 2);
+  assert.match(
+    candidate,
+    /NODE_RESULT: \$\{\{ needs\.node_regression\.result \}\}/,
+  );
+  assert.match(
+    candidate,
+    /BROWSER_RESULT: \$\{\{ needs\.browser_regression\.result \}\}/,
+  );
+  assert.match(candidate, /value!=='success'/);
+  assert.match(candidate, /regression-provenance-node-\$\{\{ github\.sha \}\}/);
+  assert.match(
+    candidate,
+    /regression-provenance-browser-\$\{\{ github\.sha \}\}/,
+  );
+  assert.match(candidate, /node scripts\/browser-regression\.mjs/);
+});

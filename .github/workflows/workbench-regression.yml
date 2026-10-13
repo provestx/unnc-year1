@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  regression:
+  node_regression:
     if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -86,6 +86,71 @@ jobs:
       - name: Formatting
         run: npm run format:check
 
+      - name: Save actual checkout, dependency and tested build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-provenance-node-${{ github.sha }}-${{ github.run_attempt }}
+          path: 90-System/workbench/outputs/regression/*
+          if-no-files-found: error
+          retention-days: 7
+
+
+  browser_regression:
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      # Select the Worker build; all browser fixtures remain disposable/local.
+      CLOUDFLARE_DEPLOY: "1"
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      NPM_CONFIG_FETCH_RETRIES: "0"
+      NPM_CONFIG_FETCH_TIMEOUT: "30000"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+      REGRESSION_EVIDENCE_DIR: outputs/regression
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Resolve isolated study root in step context
+        env:
+          REGRESSION_STUDY_ROOT: ${{ runner.temp }}/unnc-regression-study-${{ github.run_id }}-${{ github.run_attempt }}
+        run: echo "STUDY_ROOT=$REGRESSION_STUDY_ROOT" >> "$GITHUB_ENV"
+
+      - name: Record actual checkout before installation
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import {createHash} from 'node:crypto';
+          const head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
+          if(head!==process.env.GITHUB_SHA) throw Error('Event SHA differs from actual checkout');
+          const record={actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};
+          fs.mkdirSync('outputs/regression',{recursive:true});
+          fs.writeFileSync('outputs/regression/checkout.json',JSON.stringify(record,null,2)+'\n');
+          console.log(JSON.stringify(record));
+          NODE
+
+      - name: Create empty synthetic study root for candidate validation
+        run: mkdir "$STUDY_ROOT"
+
+      - name: Clean dependency installation
+        run: timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+
+      - name: Record actual installed dependencies
+        run: >-
+          node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/regression/installed.json",JSON.stringify(regressionProvenance(process.cwd(),process.env),null,2)+"\n");'
+
       - name: Install Chromium
         run: npm exec playwright -- install --with-deps chromium
 
@@ -105,7 +170,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regression-provenance-${{ github.sha }}-${{ github.run_attempt }}
+          name: regression-provenance-browser-${{ github.sha }}-${{ github.run_attempt }}
           path: 90-System/workbench/outputs/regression/*
           if-no-files-found: error
           retention-days: 7
@@ -120,6 +185,24 @@ jobs:
             /tmp/unnc-site-task-browser-failures/*
           if-no-files-found: ignore
           retention-days: 7
+
+
+  regression:
+    needs: [node_regression, browser_regression]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require both exact-source regression jobs to succeed
+        env:
+          NODE_RESULT: ${{ needs.node_regression.result }}
+          BROWSER_RESULT: ${{ needs.browser_regression.result }}
+        run: |
+          node --input-type=module <<'NODE'
+          const results={node:process.env.NODE_RESULT,browser:process.env.BROWSER_RESULT};
+          if(Object.values(results).some(value=>value!=='success')) throw Error('Complete candidate regression failed: '+JSON.stringify(results));
+          console.log(JSON.stringify({fullRegression:'success',...results}));
+          NODE
 
   # A single explicitly authorized release. The fixed prior branch SHA and
   # exact commit message prevent later study/branch pushes from publishing.

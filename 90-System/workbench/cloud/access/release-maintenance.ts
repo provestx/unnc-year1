@@ -1,5 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
+  productionAssemblyReview,
+  type ProductionAssemblyAuthority,
+} from "../production-authority";
+import {
   ReleaseMaintenanceError,
   releaseBindingSchema,
   releaseSnapshotSchema,
@@ -26,17 +30,22 @@ import {
 export * from "../../lib/access/release-maintenance";
 
 type Bound = {
-  config: Readonly<ReleaseMaintenanceBinding>;
+  config: Readonly<
+    Omit<ReleaseMaintenanceBinding, "mode"> & {
+      mode: "isolated-development" | "reviewed-production";
+    }
+  >;
   prepare: D1Database["prepare"];
   batch: D1Database["batch"];
   exec: D1Database["exec"];
+  authority?: ProductionAssemblyAuthority;
 };
 type Wrapped = { db: D1Database; statement: D1PreparedStatement; sql: string };
 const bindings = new WeakMap<object, Bound>();
 const authorities = new WeakMap<object, { db: D1Database; bound: Bound }>();
 const statements = new WeakMap<object, Wrapped>();
 const epochs = new AsyncLocalStorage<
-  ReadonlyMap<object, ReleaseMaintenanceSnapshot>
+  ReadonlyMap<object, { snapshot: ReleaseMaintenanceSnapshot; bound: Bound }>
 >();
 const unavailable = () => new ReleaseMaintenanceError("UNAVAILABLE");
 const closed = () => new ReleaseMaintenanceError("MAINTENANCE_CLOSED");
@@ -47,6 +56,8 @@ const fail = (error: unknown): never => {
 const boundFor = (db: object) => {
   const bound = bindings.get(db);
   if (!bound) throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+  if (bound.authority)
+    productionAssemblyReview(bound.authority, db as D1Database);
   return bound;
 };
 export function hasReleaseMaintenance(db: object): boolean {
@@ -172,16 +183,26 @@ export async function withMaintenanceEpoch<T>(
 ): Promise<T> {
   if (!bindings.has(db)) return work();
   const inherited = epochs.getStore();
-  if (inherited?.has(db)) return work();
+  if (inherited?.has(db)) {
+    if (inherited.get(db)!.bound !== boundFor(db)) throw closed();
+    return work();
+  }
+  const bound = boundFor(db);
   const snapshot = await currentSnapshot(db);
+  if (boundFor(db) !== bound) throw closed();
   const next = new Map(inherited);
-  next.set(db, snapshot);
+  next.set(db, { snapshot, bound });
   return epochs.run(next, work);
 }
 async function capturedSnapshot(
   db: D1Database,
 ): Promise<ReleaseMaintenanceSnapshot> {
-  return epochs.getStore()?.get(db) ?? currentSnapshot(db);
+  const captured = epochs.getStore()?.get(db);
+  if (captured) {
+    if (captured.bound !== boundFor(db)) throw closed();
+    return captured.snapshot;
+  }
+  return currentSnapshot(db);
 }
 function snapshotCheck(
   snapshot: ReleaseMaintenanceSnapshot,
@@ -353,11 +374,13 @@ async function ordinaryBatch<T>(
     const checks = await maintenanceOpenChecks(db);
     const guard = checks.map((check) => checkpoint(b, check));
     try {
+      if (boundFor(db) !== b) throw closed();
       const result = await b.batch<T>([
         ...guard,
         ...records.map((record) => record.statement),
         ...guard,
       ]);
+      if (boundFor(db) !== b) throw closed();
       return result.slice(guard.length, result.length - guard.length);
     } catch (error) {
       if (error instanceof ReleaseMaintenanceError) throw error;
@@ -421,14 +444,55 @@ export function bindReleaseMaintenance(
       [...parsed.data.syntheticAccountIds].sort(),
     ),
   };
+  installMaintenanceBinding(db, normalized);
+}
+
+// An opaque, independently reviewed authority is required. No synthetic
+// account is enrolled and the development-only mutation authority stays closed.
+export function bindProductionReleaseMaintenance(
+  db: D1Database,
+  authority: ProductionAssemblyAuthority,
+): void {
+  const review = productionAssemblyReview(authority, db);
+  installMaintenanceBinding(
+    db,
+    {
+      mode: "reviewed-production",
+      syntheticAccountIds: Object.freeze([]),
+      deploymentRevision: review.deploymentRevision,
+    },
+    authority,
+  );
+}
+
+export function hasProductionReleaseMaintenance(
+  db: D1Database,
+  authority: ProductionAssemblyAuthority,
+): boolean {
+  productionAssemblyReview(authority, db);
+  const bound = bindings.get(db);
+  return (
+    bound?.config.mode === "reviewed-production" &&
+    bound.authority === authority
+  );
+}
+
+function installMaintenanceBinding(
+  db: D1Database,
+  normalized: Bound["config"],
+  authority?: ProductionAssemblyAuthority,
+): void {
   const existing = bindings.get(db);
   if (
     existing &&
-    releaseCanonicalJson(existing.config) === releaseCanonicalJson(normalized)
+    releaseCanonicalJson(existing.config) ===
+      releaseCanonicalJson(normalized) &&
+    existing.authority === authority
   )
     return;
   const b: Bound = {
     config: Object.freeze(normalized),
+    authority,
     prepare: existing?.prepare ?? db.prepare.bind(db),
     batch: existing?.batch ?? db.batch.bind(db),
     exec:
@@ -530,8 +594,45 @@ async function assertIdentityScope(db: D1Database): Promise<void> {
   }
 }
 export function createReleaseMaintenanceController(db: D1Database) {
+  if (boundFor(db).config.mode !== "isolated-development")
+    throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+  return maintenanceController(db);
+}
+export type ProductionTransitionHooks = {
+  authority: ProductionAssemblyAuthority;
+  now?: () => number;
+  before(
+    action: "initialize" | "close" | "open",
+    input: ReleaseInitializeInput | ReleaseTransitionInput,
+  ): Promise<{ hash: string; checks: readonly ReleaseSqlCheck[] }>;
+  revalidate(): Promise<void>;
+};
+// The caller must provide an independently reviewed, action-bound policy. The
+// development authority is private and never returned to production callers.
+export function createServerProductionAdmissionController(
+  db: D1Database,
+  hooks: ProductionTransitionHooks,
+) {
+  if (!hasProductionReleaseMaintenance(db, hooks.authority))
+    throw unavailable();
+  const controller = maintenanceController(db, hooks);
+  const authority = controller.authorize();
+  return Object.freeze({
+    initialize: (input: ReleaseInitializeInput) =>
+      controller.initialize(authority, input),
+    close: (input: ReleaseTransitionInput) =>
+      controller.close(authority, input),
+    open: (input: ReleaseTransitionInput) => controller.open(authority, input),
+  });
+}
+function maintenanceController(
+  db: D1Database,
+  production?: ProductionTransitionHooks,
+) {
   boundFor(db);
   const authorize = (): ReleaseOfflineAuthority => {
+    if (boundFor(db).config.mode !== "isolated-development" && !production)
+      throw new ReleaseMaintenanceError("FORBIDDEN", 403);
     const token = Object.freeze({}) as ReleaseOfflineAuthority;
     authorities.set(token, { db, bound: boundFor(db) });
     return token;
@@ -558,12 +659,16 @@ export function createReleaseMaintenanceController(db: D1Database) {
         : action === "close"
           ? "closed"
           : "open";
+    if (production && action === "initialize" && state !== "closed")
+      throw unavailable();
+    const approved = production ? await production.before(action, input) : null;
     const hash = await releaseDigest(
       releaseCanonicalJson({
         action,
         input,
         deploymentRevision: b.config.deploymentRevision,
         accountIds: b.config.syntheticAccountIds,
+        ...(approved ? { productionApproval: approved.hash } : {}),
       }),
     );
     const read = () =>
@@ -592,14 +697,17 @@ export function createReleaseMaintenanceController(db: D1Database) {
     };
     try {
       const replay = await read();
-      if (replay) return decode(replay);
+      if (replay) {
+        await production?.revalidate();
+        return decode(replay);
+      }
       const before = action === "initialize" ? null : await currentSnapshot(db);
       if (
         before &&
         (before.revision !== expected || before.revision === input.revision)
       )
         throw new ReleaseMaintenanceError("REVISION_CONFLICT", 409);
-      if (state === "open") await assertIdentityScope(db);
+      if (state === "open" && !production) await assertIdentityScope(db);
       const receipt: ReleaseMaintenanceReceipt = {
         version: 1,
         operationId: input.operationId,
@@ -612,7 +720,7 @@ export function createReleaseMaintenanceController(db: D1Database) {
         requestHash: hash,
       };
       const serialized = releaseCanonicalJson(receipt),
-        time = new Date().toISOString();
+        time = new Date(production?.now?.() ?? Date.now()).toISOString();
       const gate =
         "EXISTS(SELECT 1 FROM release_maintenance_operations WHERE operation_id=? AND action=? AND request_hash=? AND expected_revision IS ? AND new_revision=? AND manifest_hash IS ? AND deployment_revision=? AND receipt=? AND created_at=?)";
       const values = [
@@ -638,7 +746,11 @@ export function createReleaseMaintenanceController(db: D1Database) {
           ]
         : [];
       const rows = [
-        ...(state === "open" ? [checkpoint(b, identityScopeCheck(b))] : []),
+        ...(approved
+          ? approved.checks.map((check) => checkpoint(b, check))
+          : state === "open"
+            ? [checkpoint(b, identityScopeCheck(b))]
+            : []),
         ...(before ? [checkpoint(b, snapshotCheck(before, before.state))] : []),
         b
           .prepare(
@@ -689,17 +801,26 @@ export function createReleaseMaintenanceController(db: D1Database) {
             hash,
             serialized,
           ),
-        ...(state === "open" ? [checkpoint(b, identityScopeCheck(b))] : []),
+        ...(approved
+          ? approved.checks.map((check) => checkpoint(b, check))
+          : state === "open"
+            ? [checkpoint(b, identityScopeCheck(b))]
+            : []),
       ];
       try {
+        await production?.revalidate();
         await b.batch(rows);
       } catch (error) {
         const resolved = await read();
-        if (resolved) return decode(resolved);
+        if (resolved) {
+          await production?.revalidate();
+          return decode(resolved);
+        }
         return fail(error);
       }
       const saved = await read();
       if (!saved) throw new ReleaseMaintenanceError("REVISION_CONFLICT", 409);
+      await production?.revalidate();
       return decode(saved);
     } catch (error) {
       return fail(error);

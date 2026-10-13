@@ -4,7 +4,11 @@ import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
 import { isolatedAccountMode } from "./accounts";
-import { consumeStage2ParseBatch, stage2Runtime } from "./stage2-runtime";
+import {
+  consumeStage2ParseBatch,
+  reconcileScheduledStage2,
+} from "./stage2-runtime";
+import { ensureReviewedProductionRuntime } from "./production-assembly";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -20,11 +24,16 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
-    const runtime = env ? stage2Runtime(env) : undefined;
-    if (runtime)
-      await runtime.reconcile(env.STAGE2_MAINTENANCE_ENABLED !== "true");
+    if (env) await ensureReviewedProductionRuntime(env);
+    if (env) await reconcileScheduledStage2(env);
   },
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
+    try {
+      await ensureReviewedProductionRuntime(env);
+    } catch {
+      // A failed assembly leaves no published runtime. The consumer retries
+      // valid references and acknowledges only malformed messages.
+    }
     await consumeStage2ParseBatch(batch, env);
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
@@ -60,6 +69,20 @@ export default {
             },
           },
         ),
+      );
+    }
+    try {
+      await ensureReviewedProductionRuntime(env);
+    } catch {
+      return versioned(
+        new Response(JSON.stringify({ error: "服务暂不可用" }), {
+          status: 503,
+          headers: {
+            "Content-Type": "application/json;charset=utf-8",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        }),
       );
     }
     const response = await cloudRequest(request, env);
