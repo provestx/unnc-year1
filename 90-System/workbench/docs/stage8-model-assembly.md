@@ -19,3 +19,5 @@ OCR 是独立 purpose，仅接有界 PNG/JPEG 字节，不挂到 text-only class
 主线唯一集成负责人需要提供：独立 reviewed evidence loader、已授权原生 actor/source/operation/lifecycle 的 revalidate、准确 purpose 的业务 validator、同一真实预算政策/store、intake/learning ledger 和持久 execution store、request/capture/usage 绑定的账号结算 verifier，以及明确许可后的 transport。生产 proof、来源签署和真实账本认证未就绪前保持拒绝；原 `approved_live` 不解禁。实际 source checkpoint、子进程退出码、dirty 状态、源码/锁/依赖 hash 与原始日志见本目录后续 evidence 归档。
 
 定向验证使用实际一次性 SQLite 与 Miniflare D1、现有 `FiniteBudgetGuard/D1BudgetStateStore/D1DraftAttemptLedger`，覆盖并发一次发送、同操作重放、真实 learning resource 共池、reserve/begin/dispatch/capture/finish/settle/complete 的丢回执或失败、unknown、迟到身份/来源/许可失效、歧义响应、存储结果损坏和 OCR 来源链。完整构建、浏览器、生产和真实模型验收不属于本增量；不重跑已有候选完整 CI。
+
+正式源码冻结 **`02c98e66bacfebbc58a6e899c79414814bdeeca4`**，执行前后均 clean 且源码/配置/锁/实际依赖/native hash 稳定；定向 **12/12 TAP**、非增量 TypeScript、定向 lint/format 的独立实际 child 均 status0、signal=null，0fail/skip/cancel。证据索引：[manifest.json](evidence/stage8-model-assembly/manifest.json)。两个工作树支持运行及首轮类型检查 exit2 原日志保留，不作为最终验收；独立静态审查两项阻断与修复另存。当前没有重跑完整 CI/build/browser，也没有正式供应商费用或质量结论。最终交付提交仅追加此证据与说明，运行代码沿用该固定源码。

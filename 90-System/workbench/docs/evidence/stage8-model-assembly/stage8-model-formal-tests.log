@@ -1,0 +1,82 @@
+TAP version 13
+# Subtest: missing independent review root, JSON clones and synthetic facts cannot enable production
+ok 1 - missing independent review root, JSON clones and synthetic facts cannot enable production
+  ---
+  duration_ms: 26.793991
+  type: 'test'
+  ...
+# Subtest: full body/template/actor/source/purpose binding, unsupported fields and exact settlement rounding
+ok 2 - full body/template/actor/source/purpose binding, unsupported fields and exact settlement rounding
+  ---
+  duration_ms: 33.087172
+  type: 'test'
+  ...
+# Subtest: SQLite: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+ok 3 - SQLite: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+  ---
+  duration_ms: 53.605257
+  type: 'test'
+  ...
+# Subtest: D1: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+ok 4 - D1: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+  ---
+  duration_ms: 1970.614411
+  type: 'test'
+  ...
+# Subtest: actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt
+ok 5 - actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt
+  ---
+  duration_ms: 10.973827
+  type: 'test'
+  ...
+# Subtest: lost settlement acknowledgment restores exact result without provider resend
+ok 6 - lost settlement acknowledgment restores exact result without provider resend
+  ---
+  duration_ms: 17.70933
+  type: 'test'
+  ...
+# Subtest: reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend
+ok 7 - reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend
+  ---
+  duration_ms: 163.295712
+  type: 'test'
+  ...
+# Subtest: corrupted stored output or excess billable input is never displayed
+ok 8 - corrupted stored output or excess billable input is never displayed
+  ---
+  duration_ms: 56.977569
+  type: 'test'
+  ...
+# Subtest: late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport
+ok 9 - late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport
+  ---
+  duration_ms: 19.868521
+  type: 'test'
+  ...
+# Subtest: unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send
+ok 10 - unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send
+  ---
+  duration_ms: 55.055262
+  type: 'test'
+  ...
+# Subtest: intake and genuine learning resource share one actual pool without inventing intake IDs
+ok 11 - intake and genuine learning resource share one actual pool without inventing intake IDs
+  ---
+  duration_ms: 40.434177
+  type: 'test'
+  ...
+# Subtest: OCR source comes from actual synthetic returned text/capture bytes, rejects cloned receipt and modified source
+ok 12 - OCR source comes from actual synthetic returned text/capture bytes, rejects cloned receipt and modified source
+  ---
+  duration_ms: 12.415859
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4444.524712
