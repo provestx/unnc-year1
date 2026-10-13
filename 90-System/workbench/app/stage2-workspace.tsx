@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { IntakePanel } from "./intake/IntakePanel";
@@ -114,14 +120,24 @@ function WorkspaceSession({
   });
   const [learningProtectionId] = useState(() => crypto.randomUUID());
   const learningVersion = useRef({ content: "", version: 0 });
+  const protectionMounted = useRef(true);
   const leavePrompts = useRef(new LeavePromptCoordinator());
   const reportProtection = useCallback(() => {
+    if (!protectionMounted.current) return;
     const slots = Object.values(protection.current);
     onProtectionChange(
       slots.some((slot) => slot.active),
       slots.flatMap((slot) => (slot.active ? slot.contents : [])),
     );
   }, [onProtectionChange]);
+  useLayoutEffect(() => {
+    protectionMounted.current = true;
+    reportProtection();
+    return () => {
+      protectionMounted.current = false;
+      onProtectionChange(false, []);
+    };
+  }, [reportProtection, onProtectionChange]);
   const protectIntake = useCallback(
     (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       protection.current.intake = { active: value, contents };
