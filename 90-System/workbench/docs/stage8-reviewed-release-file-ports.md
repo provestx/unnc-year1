@@ -42,10 +42,16 @@ catalog 使用 `unnc-reviewed-local-files-v1`，严格包含上一增量的 `anc
 
 要求真实 canonical 绝对根，拒绝根及路径中的 symlink、遍历、硬链接和非普通文件。Linux `/proc/self/fd` 对已打开目录逐段使用 `O_NOFOLLOW`，防止父路径替换把读取导向其他目录；最终叶文件用 `O_NONBLOCK` 打开后先检查 regular 类型，FIFO 不占等待线程。读取前后核对 fd、当前路径和捕获身份。源码单项最多 64 MiB、总计 128 MiB/4096 项；配置与 JSON 记录另有较小上限，native 流式 SHA 最多单项 512 MiB。只在明确白名单内读取内容，禁止 `.env`、credentials、keys、secrets、`.aws`、`.codex`、`.ssh`、`.git`、真实学习资料及持久学习状态目录。
 
-只执行固定 `/usr/bin/git` 的 `rev-parse`/`status`，固定 cwd/worktree、关闭 fsmonitor/hooks/external diff 与 global/system 配置，并固定 excludes/attributes 文件为 `/dev/null`。不运行 remote/fetch/config 或读取、打印 `.git/config`。Git 进程正常读取其仓库 metadata；这些 metadata 必须来自受控构建仓库，本适配器没有把 Git 变成进程文件沙箱，也没有检查或重试被平台阻断的权限审计。错误统一关闭，不暴露 stderr、路径、字节或取消原因。
+只执行固定 `/usr/bin/git` 的 `rev-parse`/`status`，固定 cwd/worktree、关闭 fsmonitor/hooks/external diff 与 global/system 配置，并固定 excludes/attributes 文件为 `/dev/null`。不运行 remote/fetch/config，不用文件 API 直接读取或打印 `.git/config`。Git 进程正常读取其仓库 metadata；这些 metadata 必须来自受控构建仓库，本适配器没有把 Git 变成进程文件沙箱，也没有检查或重试被平台阻断的权限审计。错误统一关闭，不暴露 stderr、路径、字节或取消原因。
 
 所有读取有取消检查，迟到返回不继续启动后续读取。路径检查及 native SHA 不改变目录权限。测试的 catalog 是明确合成审批根，package/native 样本为合成字节；只有临时文件读取、Git 与小构建 child 是实际执行，不能称生产依赖、账号或上传验收。
 
 ## 根协调器接入判据
 
 准备受控、不可变且已审阅的源码/构建目录；使用实际完整 allowlist、最终配置、锁、已安装工具链及真实 child 记录生成 evidence。由独立审阅来源固定 catalog byte SHA 与上传后确切 approval anchor。再提供经审阅的 exact uploaded-version Response 端口，连接既有维护/备份/资源资产验证与 stage-only 编排。当前剩余生产接缝是实际审批 catalog 的创建与审阅、构建产物装配、真实版本读取及发布安全门槛，仍不是“配 key 即可”。
+
+## 干净源码验收
+
+正式源码为 `9fa696dee8c4f7bae6f91a88c1acfb31dc1fba32`。2026-10-13 13:06:11–13:06:35 UTC，新文件端口完整 **22/22**，连同 loader、原证明及原发布编排四个完整文件共 **117/117**；fail/cancel/skip/todo 均0。变更文件 lint、format 两个独立 child 也通过。三个 child 均 exit0、signal/spawnError=null、未超时；前后干净 HEAD、相关源码/配置/锁、已安装依赖标识及实际 Node 二进制 hash 稳定。
+
+[完整 evidence 索引](evidence/stage8-reviewed-release-file-ports/index.json)包含原始 stdout/stderr、实际 child 记录、前后 hash 清单与执行器。测试原日志 SHA256 为 `b07545fca1471ee9981dea54bb12efab780cf76b41c77f6b01ea97f9e1f46776`。预提交 npm 配置错误、scope 路径错误、单例诊断和支持运行独立保存，不替代干净源码验收。未扩大任何读取/测试上界、删除断言或 skip。原日志保留原始字节；说明与 evidence 的后续提交不修改运行源码。

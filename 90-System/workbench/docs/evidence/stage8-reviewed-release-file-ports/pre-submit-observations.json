@@ -1,0 +1,36 @@
+{
+  "kind": "development pre-submit observations; not CI or formal acceptance",
+  "source": "dirty worktree at 536242f before 9fa696d; final acceptance is clean 9fa696d",
+  "failures": [
+    {
+      "counts": {
+        "tests": 22,
+        "pass": 0,
+        "fail": 22,
+        "skip": 0
+      },
+      "cause": "Synthetic npm user and global config both used /dev/null; npm rejected double-loading a single path before build or adapter assertions.",
+      "repair": "Two distinct empty temporary config files, temporary npm cache. No real npmrc, credentials or network. Same build timeout."
+    },
+    {
+      "counts": {
+        "tests": 22,
+        "pass": 15,
+        "fail": 7,
+        "skip": 0
+      },
+      "cause": "Filesystem generic path validator forbade @, so approved @esbuild native file was rejected at toolchainName validation.",
+      "diagnostic": "One positive-case /tmp diagnostic copy kept the original closed-error stack, showing the exact constructor check. It did not run a permission audit or real production input.",
+      "repair": "Allow @ only in filesystem paths, retain exact package/native scope patterns, keep original source/module restrictions. Unsupported source names explicitly reject instead of disappearing from member checks."
+    }
+  ],
+  "initialLint": "Next ESLint rejected four local variable names module. Renamed moduleFile; tests had not started at that point. No complete raw lint file was captured.",
+  "supportPass": {
+    "tests": 22,
+    "pass": 22,
+    "fail": 0,
+    "skip": 0,
+    "limitations": "Dirty source support result before additional ignored JSON/unsupported source counterexamples; not substituted for clean formal 117/117."
+  },
+  "bounds": "No timeout extension, assertion deletion or skip to obtain acceptance."
+}
