@@ -1,0 +1,54 @@
+TAP version 13
+# PRIVATE_RECOVERY_RESULT {"runtime":"SQLite","rejectedOperations":0,"newOperations":1,"answers":2,"modelSends":0}
+# Subtest: SQLite: stale answer refreshes trusted revision before a single new save
+ok 1 - SQLite: stale answer refreshes trusted revision before a single new save
+  ---
+  duration_ms: 593.304443
+  type: 'test'
+  ...
+# PRIVATE_RECOVERY_RESULT {"runtime":"D1","rejectedOperations":0,"newOperations":1,"answers":2,"modelSends":0}
+# Subtest: D1: stale answer refreshes trusted revision before a single new save
+ok 2 - D1: stale answer refreshes trusted revision before a single new save
+  ---
+  duration_ms: 2772.521944
+  type: 'test'
+  ...
+# Subtest: failed or invalid conflict reads retain the draft operation and retry GET only
+ok 3 - failed or invalid conflict reads retain the draft operation and retry GET only
+  ---
+  duration_ms: 130.81513
+  type: 'test'
+  ...
+# Subtest: receipt followed by readback 409 retains the original operation and writes once
+ok 4 - receipt followed by readback 409 retains the original operation and writes once
+  ---
+  duration_ms: 134.680881
+  type: 'test'
+  ...
+# Subtest: a previously validated receipt cannot become an uncommitted conflict on replay
+ok 5 - a previously validated receipt cannot become an uncommitted conflict on replay
+  ---
+  duration_ms: 142.330778
+  type: 'test'
+  ...
+# Subtest: only a validated nonretryable answer mutation revision 409 enables recovery
+ok 6 - only a validated nonretryable answer mutation revision 409 enables recovery
+  ---
+  duration_ms: 116.45853
+  type: 'test'
+  ...
+# Subtest: one conflict read is in flight; abort rejects a late reply without unlocking
+ok 7 - one conflict read is in flight; abort rejects a late reply without unlocking
+  ---
+  duration_ms: 140.53942
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4328.800727

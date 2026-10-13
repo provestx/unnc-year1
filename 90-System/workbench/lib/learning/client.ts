@@ -153,11 +153,18 @@ const errorEnvelope = z
   .strict();
 
 export class LearningClientError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    readonly status?: number,
+    readonly retryable?: boolean,
+  ) {
     super(code);
     this.name = "LearningClientError";
   }
 }
+// Only request() creates this after validating an actual HTTP error envelope.
+// A fetch/network exception carrying the same public error fields is unknown.
+class LearningResponseError extends LearningClientError {}
 const invalid = () => new LearningClientError("INVALID_RESPONSE");
 export function canUsePrivateLearning(principal: TrustedPrincipal): boolean {
   return (
@@ -309,7 +316,11 @@ export function createLearningClient(options: {
     if (!response.ok) {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
-        ? new LearningClientError(parsed.data.error.code)
+        ? new LearningResponseError(
+            parsed.data.error.code,
+            response.status,
+            parsed.data.error.retryable,
+          )
         : invalid();
     }
     return value;
@@ -406,16 +417,26 @@ export function createLearningClient(options: {
 type Client = ReturnType<typeof createLearningClient>;
 
 // In-memory only. A missing/invalid reply retains the exact operation and body.
-// It is cleared only after an owned current session has also been read back.
+// A proven answer revision rejection permits GET-only recovery, never automatic
+// resubmission. Both paths require an owned current session before clearing.
 export class LearningMutationQueue {
-  private pending: { route: LearningRoute; payload: Payload } | null = null;
+  private pending: {
+    route: LearningRoute;
+    payload: Payload;
+    receipt?: Receipt;
+    conflict?: boolean;
+  } | null = null;
   private inFlight = false;
   constructor(private readonly client: Client) {}
   get hasPending() {
     return this.pending !== null;
   }
+  get hasConflict() {
+    return this.pending?.conflict === true;
+  }
   perform(route: LearningRoute, input: LearningMutationInput) {
-    if (this.pending) throw new LearningClientError("PENDING_OPERATION");
+    if (this.pending || this.inFlight)
+      throw new LearningClientError("PENDING_OPERATION");
     const schema =
       route === "open"
         ? openSchema
@@ -434,13 +455,33 @@ export class LearningMutationQueue {
   async retry(): Promise<{ receipt: Receipt; session: LearningSession }> {
     if (!this.pending || this.inFlight)
       throw new LearningClientError("PENDING_OPERATION");
+    if (this.pending.conflict)
+      throw new LearningClientError("CONFLICT_REQUIRES_REFRESH");
     this.inFlight = true;
     const pending = this.pending;
     try {
-      const receipt = await this.client.mutate(
-        pending.route,
-        structuredClone(pending.payload),
-      );
+      let receipt: Receipt;
+      try {
+        receipt = await this.client.mutate(
+          pending.route,
+          structuredClone(pending.payload),
+        );
+      } catch (error) {
+        // Only the answer POST's strictly validated, definite revision rejection
+        // proves no write. A receipt already seen, GET error, unknown delivery or
+        // other route/code cannot authorize abandoning the original operation.
+        if (
+          pending.route === "answer" &&
+          !pending.receipt &&
+          error instanceof LearningResponseError &&
+          error.code === "REVISION_CONFLICT" &&
+          error.status === 409 &&
+          error.retryable === false
+        )
+          pending.conflict = true;
+        throw error;
+      }
+      pending.receipt = receipt;
       const session = await this.client.session(receipt.sessionId);
       if (
         "source" in pending.payload &&
@@ -450,6 +491,26 @@ export class LearningMutationQueue {
         throw invalid();
       this.pending = null;
       return { receipt, session };
+    } finally {
+      this.inFlight = false;
+    }
+  }
+  async recoverConflict(): Promise<LearningSession> {
+    if (!this.pending?.conflict || this.inFlight)
+      throw new LearningClientError("PENDING_OPERATION");
+    const pending = this.pending;
+    if (pending.route !== "answer" || !("questionId" in pending.payload))
+      throw invalid();
+    this.inFlight = true;
+    try {
+      const session = await this.client.session(pending.payload.sessionId);
+      // The retained draft must never silently become an answer to another
+      // question. Archived/read-only state is returned for the UI to explain.
+      const questionId = pending.payload.questionId;
+      if (!session.source.questions.some((q) => q.questionId === questionId))
+        throw invalid();
+      this.pending = null;
+      return session;
     } finally {
       this.inFlight = false;
     }
