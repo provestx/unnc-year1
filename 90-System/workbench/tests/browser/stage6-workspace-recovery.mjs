@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
@@ -696,5 +696,105 @@ test(
     });
     assert.deepEqual(after.alerts, []);
     assert.equal(after.width.document, 320);
+  },
+);
+
+test(
+  "401 during a pending course retry removes private UI before held navigation",
+  { timeout: 90000 },
+  async (t) => {
+    const { page, control } = await subject(t, 390, { [coursePath]: 503 });
+    await page
+      .getByRole("alert")
+      .filter({ hasText: "课程目录读取未完成" })
+      .waitFor();
+    await rememberFile(page, "SYNTHETIC_RETRY_REVOKED_FILE.pdf");
+    delete control.readStatus[coursePath];
+    const held = holdRead(control, coursePath);
+    await page
+      .getByRole("button", { name: "重新读取课程目录", exact: true })
+      .click();
+    await held.arrived;
+    const input = await page.locator(fileSelector).elementHandle();
+    assert.ok(input);
+    const terminalClear = deferred(),
+      proofNonce = randomUUID();
+    await page.exposeBinding("__reportRetryScopeClear", (source, proof) => {
+      if (proof.nonce === proofNonce)
+        terminalClear.resolve({
+          proof,
+          mainFrame: source.frame === page.mainFrame(),
+        });
+    });
+    await input.evaluate((input, nonce) => {
+      const oldDocument = input.ownerDocument;
+      const observer = new MutationObserver(() => {
+        if (input.isConnected) return;
+        observer.disconnect();
+        void window.__reportRetryScopeClear({
+          nonce,
+          connected: input.isConnected,
+          sameDocument: oldDocument === document,
+          privateTreeCount: document.querySelectorAll(
+            ".stage2-workspace,.intake-panel",
+          ).length,
+          retryCount: document.querySelectorAll(".stage2-workspace button")
+            .length,
+          hidden: document.documentElement.hasAttribute(
+            "data-workbench-session-hidden",
+          ),
+          gated: document.documentElement.hasAttribute(
+            "data-workbench-revalidating",
+          ),
+          url: location.href,
+        });
+      });
+      observer.observe(oldDocument.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [
+          "data-workbench-session-hidden",
+          "data-workbench-revalidating",
+        ],
+      });
+    }, proofNonce);
+    control.loginHold = { arrived: deferred(), release: deferred() };
+    releases.add(() => control.loginHold.release.resolve());
+    control.status = 401;
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await control.loginHold.arrived.promise;
+    let timer;
+    const clear = await Promise.race([
+      terminalClear.promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error("Missing old-document retry-clear proof")),
+          5000,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+    assert.equal(clear.mainFrame, true);
+    assert.equal(clear.proof.connected, false);
+    assert.equal(clear.proof.sameDocument, true);
+    assert.equal(clear.proof.privateTreeCount, 0);
+    assert.equal(clear.proof.retryCount, 0);
+    assert.equal(clear.proof.hidden, true);
+    assert.equal(clear.proof.gated, true);
+    assert.equal(clear.proof.url, worker.url + "/courses");
+    held.release();
+    control.loginHold.release.resolve();
+    await page.waitForURL(worker.url + "/auth/login");
+    await page.getByLabel("用户名", { exact: true }).waitFor();
+    assert.equal(await page.locator(fileSelector).count(), 0);
+    await capture(page, "pending-retry-401-login");
+    checks.push({
+      case: "pending-retry-401",
+      clear,
+      reads: structuredClone(control.reads),
+    });
   },
 );
