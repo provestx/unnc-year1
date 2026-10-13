@@ -1,0 +1,212 @@
+TAP version 13
+# Subtest: cancel blocks the first action, while the same retained content only warns once
+ok 1 - cancel blocks the first action, while the same retained content only warns once
+  ---
+  duration_ms: 5.698589
+  type: 'test'
+  ...
+# Subtest: accepting a safe action never grants reusable discard permission
+ok 2 - accepting a safe action never grants reusable discard permission
+  ---
+  duration_ms: 0.481264
+  type: 'test'
+  ...
+# Subtest: accepting a destructive action never grants reusable discard permission
+ok 3 - accepting a destructive action never grants reusable discard permission
+  ---
+  duration_ms: 0.206378
+  type: 'test'
+  ...
+# Subtest: same-content refresh, focus changes, and protection toggles do not reset the warning
+ok 4 - same-content refresh, focus changes, and protection toggles do not reset the warning
+  ---
+  duration_ms: 0.411572
+  type: 'test'
+  ...
+# Subtest: each actual content change opens a new warning revision, including restoring earlier text
+ok 5 - each actual content change opens a new warning revision, including restoring earlier text
+  ---
+  duration_ms: 0.337784
+  type: 'test'
+  ...
+# Subtest: inactive protection neither prompts nor consumes the first warning
+ok 6 - inactive protection neither prompts nor consumes the first warning
+  ---
+  duration_ms: 0.293003
+  type: 'test'
+  ...
+# Subtest: one prompt marks every implicated slot before any later slot-specific action
+ok 7 - one prompt marks every implicated slot before any later slot-specific action
+  ---
+  duration_ms: 0.518796
+  type: 'test'
+  ...
+# Subtest: saving or removing one slot cannot make an unchanged remaining slot warn again
+ok 8 - saving or removing one slot cannot make an unchanged remaining slot warn again
+  ---
+  duration_ms: 0.428849
+  type: 'test'
+  ...
+# Subtest: a new slot may warn once without resetting the previously warned slot
+ok 9 - a new slot may warn once without resetting the previously warned slot
+  ---
+  duration_ms: 0.457703
+  type: 'test'
+  ...
+# Subtest: editing one slot warns once while marking the other implicated unchanged slot
+ok 10 - editing one slot warns once while marking the other implicated unchanged slot
+  ---
+  duration_ms: 0.421633
+  type: 'test'
+  ...
+# Subtest: warning consumption is independent between sources with the same slot id and text
+ok 11 - warning consumption is independent between sources with the same slot id and text
+  ---
+  duration_ms: 0.379355
+  type: 'test'
+  ...
+# Subtest: source and slot filters do not consume warnings outside the requested scope
+ok 12 - source and slot filters do not consume warnings outside the requested scope
+  ---
+  duration_ms: 0.201691
+  type: 'test'
+  ...
+# Subtest: a reentrant confirmation cannot open another prompt for any implicated slot
+ok 13 - a reentrant confirmation cannot open another prompt for any implicated slot
+  ---
+  duration_ms: 0.321105
+  type: 'test'
+  ...
+# Subtest: a protected operation without content slots warns once across the same protection cycle
+ok 14 - a protected operation without content slots warns once across the same protection cycle
+  ---
+  duration_ms: 0.16435
+  type: 'test'
+  ...
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+# NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+# NODE_REGRESSION_RESULT {"status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs"]
+# BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+# Subtest: Node selection includes existing root tests and both nested preflight files
+ok 15 - Node selection includes existing root tests and both nested preflight files
+  ---
+  duration_ms: 3.471403
+  type: 'test'
+  ...
+# Subtest: actual Node CLI executes the previously omitted production-package failure sentinel and fails
+ok 16 - actual Node CLI executes the previously omitted production-package failure sentinel and fails
+  ---
+  duration_ms: 366.166717
+  type: 'test'
+  ...
+# Subtest: browser selection preserves all previous files and adds both Stage6 seams
+ok 17 - browser selection preserves all previous files and adds both Stage6 seams
+  ---
+  duration_ms: 9.146997
+  type: 'test'
+  ...
+# Subtest: regression provenance rejects an event SHA that differs from actual checkout
+ok 18 - regression provenance rejects an event SHA that differs from actual checkout
+  ---
+  duration_ms: 11.781305
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+ok 19 - actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit
+  ---
+  duration_ms: 4619.962077
+  type: 'test'
+  ...
+# Subtest: actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+ok 20 - actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit
+  ---
+  duration_ms: 5064.814038
+  type: 'test'
+  ...
+# Subtest: missing browser seam cannot disappear silently
+ok 21 - missing browser seam cannot disappear silently
+  ---
+  duration_ms: 396.775764
+  type: 'test'
+  ...
+# Subtest: both runners turn a child signal or spawn error into failure
+ok 22 - both runners turn a child signal or spawn error into failure
+  ---
+  duration_ms: 12.695979
+  type: 'test'
+  ...
+# Subtest: candidate regression push and dispatch can validate without changing old release authorization
+ok 23 - candidate regression push and dispatch can validate without changing old release authorization
+  ---
+  duration_ms: 6.950229
+  type: 'test'
+  ...
+# Subtest: publish-site diff is solely the authorized Node selector call
+ok 24 - publish-site diff is solely the authorized Node selector call
+  ---
+  duration_ms: 33.173748
+  type: 'test'
+  ...
+# Subtest: actual React calendar/agenda/list put accepted UTC month-boundary task on Beijing November 1 at 02:00
+ok 25 - actual React calendar/agenda/list put accepted UTC month-boundary task on Beijing November 1 at 02:00
+  ---
+  duration_ms: 957.542207
+  type: 'test'
+  ...
+# Subtest: offsets cross Beijing day/year consistently while all-day and legacy minute times retain their meanings
+ok 26 - offsets cross Beijing day/year consistently while all-day and legacy minute times retain their meanings
+  ---
+  duration_ms: 3.418467
+  type: 'test'
+  ...
+# Subtest: editing preserves unchanged ISO precision and uses the existing Beijing save contract for actual changes
+ok 27 - editing preserves unchanged ISO precision and uses the existing Beijing save contract for actual changes
+  ---
+  duration_ms: 8.758912
+  type: 'test'
+  ...
+# Subtest: the same accepted deadline and legacy local time project identically in different host timezones
+ok 28 - the same accepted deadline and legacy local time project identically in different host timezones
+  ---
+  duration_ms: 583.347024
+  type: 'test'
+  ...
+# STAGE7_SESSION_READ_CAPACITY {"bytes":1062625,"answers":44,"allTextRetained":true,"wireChanged":false}
+# STAGE7_MAX_SESSION_SCHEMA {"bytes":10128600,"answers":100,"questions":20,"jobGrades":20,"elapsedMs":443.05161599999997,"heapUsed":43887408,"scope":"Node reader/schema stress; not Worker platform memory certification"}
+# Subtest: the audited 44-answer committed session reads in full under the bounded session contract
+ok 29 - the audited 44-answer committed session reads in full under the bounded session contract
+  ---
+  duration_ms: 151.518148
+  type: 'test'
+  ...
+# Subtest: maximum arrays, fields and JSON escaping fit the proven cap and strict stored/readback schemas
+ok 30 - maximum arrays, fields and JSON escaping fit the proven cap and strict stored/readback schemas
+  ---
+  duration_ms: 961.323652
+  type: 'test'
+  ...
+# Subtest: ASCII, CJK, emoji, quoting and lone-surrogate chunks retain exact values
+ok 31 - ASCII, CJK, emoji, quoting and lone-surrogate chunks retain exact values
+  ---
+  duration_ms: 3074.431572
+  type: 'test'
+  ...
+# Subtest: oversized streams and invalid UTF-8 fail before any value can be used
+ok 32 - oversized streams and invalid UTF-8 fail before any value can be used
+  ---
+  duration_ms: 5.964875
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 17428.421749

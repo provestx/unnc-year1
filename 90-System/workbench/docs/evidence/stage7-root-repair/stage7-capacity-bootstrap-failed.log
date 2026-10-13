@@ -1,0 +1,42 @@
+✘ [ERROR] No matching export in "cloud/learning/repository.ts" for import "SqlLearningRepository"
+
+    <stdin>:1:128:
+      1 │ ...g/client.ts"; export {SqlLearningRepository} from "./cloud/learn...
+        ╵                          ~~~~~~~~~~~~~~~~~~~~~
+
+node:internal/test_runner/harness:124
+      throw err;
+      ^
+
+Error: Build failed with 1 error:
+<stdin>:1:128: ERROR: No matching export in "cloud/learning/repository.ts" for import "SqlLearningRepository"
+    at failureErrorWithLog (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:1467:15)
+    at /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:926:25
+    at /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:878:52
+    at buildResponseToResult (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:924:7)
+    at /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:951:16
+    at responseCallbacks.<computed> (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:603:9)
+    at handleIncomingPacket (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:658:12)
+    at Socket.readFromStdout (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:581:7)
+    at Socket.emit (node:events:509:28)
+    at addChunk (node:internal/streams/readable:563:12) {
+  errors: [Getter/Setter],
+  warnings: [Getter/Setter]
+}
+
+Node.js v24.19.0
+✖ tests/stage7-learning-capacity.mjs (167.985969ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 199.213222
+
+✖ failing tests:
+
+test at tests/stage7-learning-capacity.mjs:1:1
+✖ tests/stage7-learning-capacity.mjs (167.985969ms)
+  'test failed'
