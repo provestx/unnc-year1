@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "unnc-production-config-review-v1",
+  "kind": "review-template",
+  "deploymentEnabled": false,
+  "productionExecution": false,
+  "admission": "closed",
+  "modelDispatch": "disabled",
+  "resources": {
+    "existingD1Reference": null,
+    "privateOriginalR2Reference": null,
+    "privateCleanR2Reference": null,
+    "parseQueueReference": null
+  },
+  "evidence": {
+    "productionSchemaReview": null,
+    "nativeIdentityReview": null,
+    "completeBackupAndIndependentRestore": null,
+    "productionMaintenanceBootstrap": null,
+    "queueOutboxAndRecovery": null,
+    "resourceAndBindingActionApproval": null,
+    "finalSourceValidation": null
+  }
+}

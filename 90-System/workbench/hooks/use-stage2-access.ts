@@ -1,5 +1,4 @@
 "use client";
-import { useEffect, useState } from "react";
 import { z } from "zod";
 import {
   CONTRACT_VERSION,
@@ -20,54 +19,51 @@ const principalSchema = z
     grantRevision: z.string().min(1).max(120),
   })
   .strict();
+export type Stage2Access = {
+  owner: string;
+  principal: TrustedPrincipal;
+  mode: "disabled" | "synthetic";
+};
+export class Stage2IdentityError extends Error {}
+
+// Called inside the same account-validation epoch. An unavailable check may
+// retain mounted memory behind the parent's privacy gate; it cannot reveal it.
+export async function readStage2Access(
+  response: Response,
+  accountId: string,
+): Promise<Stage2Access> {
+  if (response.status === 401 || response.status === 403)
+    throw new Stage2IdentityError("当前资料权限已失效");
+  if (!response.ok) throw new Error("无法确认当前资料权限");
+  const parsed = principalSchema.safeParse(await response.json());
+  if (
+    !parsed.success ||
+    parsed.data.accountId !== accountId ||
+    parsed.data.dataOwner !== accountId
+  )
+    throw new Stage2IdentityError("当前资料身份不一致");
+  const { contractVersion: _version, ...principal } = parsed.data;
+  void _version;
+  return {
+    owner: accountId,
+    principal: {
+      ...principal,
+      capabilities: [...principal.capabilities].sort(),
+    },
+    mode:
+      response.headers.get("X-Stage2-Model-Mode") === "synthetic"
+        ? "synthetic"
+        : "disabled",
+  };
+}
 export function useStage2Access(
   accountId: string | undefined,
   enabled: boolean,
-  refreshKey: unknown,
+  confirmed: Stage2Access | null,
 ) {
-  const [state, setState] = useState<{
-    owner: string;
-    principal: TrustedPrincipal;
-    mode: "disabled" | "synthetic";
-  } | null>(null);
-  useEffect(() => {
-    if (!enabled || !uuid.safeParse(accountId).success) return;
-    const controller = new AbortController();
-    let alive = true;
-    const timer = setTimeout(() => controller.abort(), 10000);
-    void fetch("/api/local/v2/me", {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const parsed = principalSchema.safeParse(await response.json());
-        if (
-          !alive ||
-          !parsed.success ||
-          parsed.data.accountId !== accountId ||
-          parsed.data.dataOwner !== accountId
-        )
-          return;
-        const { contractVersion: _version, ...principal } = parsed.data;
-        void _version;
-        setState({
-          owner: accountId!,
-          principal,
-          mode:
-            response.headers.get("X-Stage2-Model-Mode") === "synthetic"
-              ? "synthetic"
-              : "disabled",
-        });
-      })
-      .catch(() => undefined)
-      .finally(() => clearTimeout(timer));
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [accountId, enabled, refreshKey]);
-  return enabled && state?.owner === accountId ? state : null;
+  return enabled &&
+    uuid.safeParse(accountId).success &&
+    confirmed?.owner === accountId
+    ? confirmed
+    : null;
 }
