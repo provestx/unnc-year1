@@ -17,6 +17,8 @@ export class ProductionBackupError extends Error {
       | "RESTORE_MISMATCH"
       | "PORT_FAILURE"
       | "GATE_REVOKED"
+      | "CAPTURE_LIMIT"
+      | "ARTIFACT_MISMATCH"
       | "INVALID_PROOF",
   ) {
     super(code);
@@ -25,6 +27,7 @@ export class ProductionBackupError extends Error {
 export type BackupResourceIdentity = {
   resourceId: string;
   handle: object;
+  namespace?: { prefix: string; evidenceRef: string };
 };
 export type BackupObjectReference = {
   store: "originals" | "clean";
@@ -47,6 +50,10 @@ export type BackupObjectMetadata = {
   key: string;
   bytes: number;
   sha256: string;
+  metadata?: {
+    http: Readonly<Record<string, string>>;
+    custom: Readonly<Record<string, string>>;
+  };
 };
 export type BackupJobImage = {
   id: string;
@@ -65,7 +72,7 @@ export type BackupMutationGate = {
 };
 export type BackupDatabasePort = {
   identity: BackupResourceIdentity;
-  capture(): Promise<BackupDatabaseImage>;
+  capture(gate?: BackupMutationGate): Promise<BackupDatabaseImage>;
   restore(image: BackupDatabaseImage, gate: BackupMutationGate): Promise<void>;
 };
 export type BackupStoragePort =
@@ -73,14 +80,18 @@ export type BackupStoragePort =
   | {
       state: "present";
       identity: BackupResourceIdentity;
-      list(): Promise<readonly BackupObjectMetadata[]>;
-      read(key: string): Promise<Uint8Array | null>;
-      put(key: string, bytes: Uint8Array): Promise<void>;
+      list(gate?: BackupMutationGate): Promise<readonly BackupObjectMetadata[]>;
+      read(key: string, gate?: BackupMutationGate): Promise<Uint8Array | null>;
+      put(
+        key: string,
+        bytes: Uint8Array,
+        metadata?: BackupObjectMetadata["metadata"],
+      ): Promise<void>;
     };
 export type BackupJobsPort = {
   mode: "durable-outbox" | "queue";
   identity: BackupResourceIdentity;
-  capture(): Promise<readonly BackupJobImage[]>;
+  capture(gate?: BackupMutationGate): Promise<readonly BackupJobImage[]>;
   // Preserve uncertain/in-flight state and operation IDs; never execute jobs.
   restore(
     jobs: readonly BackupJobImage[],
@@ -97,6 +108,53 @@ export type ProductionBackupPorts = {
   epoch: { read(): Promise<ReleaseMaintenanceSnapshot> };
   source: ProductionBackupResourceSet;
   target: ProductionBackupResourceSet;
+};
+export type ProtectedArtifactMetadata = {
+  format: "unnc-protected-backup-v1";
+  ciphertextSha256: string;
+  ciphertextBytes: number;
+  plaintextSha256: string;
+  plaintextBytes: number;
+  aadSha256: string;
+};
+export type ProtectedArtifactRecord = {
+  ciphertext: Uint8Array;
+  metadata: ProtectedArtifactMetadata;
+};
+export type ProtectedArtifactRepository = {
+  identity: BackupResourceIdentity;
+  read(
+    ref: string,
+    gate?: BackupMutationGate,
+  ): Promise<ProtectedArtifactRecord | null>;
+  put(
+    ref: string,
+    record: ProtectedArtifactRecord,
+    gate?: BackupMutationGate,
+  ): Promise<void>;
+};
+export type BackupCryptoPort = {
+  format: "aes-256-gcm-v1";
+  seal(plaintext: Uint8Array, aad: Uint8Array): Promise<Uint8Array>;
+  open(ciphertext: Uint8Array, aad: Uint8Array): Promise<Uint8Array>;
+};
+export type ProductionBackupLimits = {
+  maxTables: number;
+  maxRows: number;
+  maxObjects: number;
+  maxJobs: number;
+  maxDatabaseBytes: number;
+  maxObjectBytes: number;
+  maxGraphBytes: number;
+  maxArtifactBytes: number;
+};
+export type ProtectedProductionBackupPorts = ProductionBackupPorts & {
+  artifact: {
+    ref: string;
+    repository: ProtectedArtifactRepository;
+    crypto: BackupCryptoPort;
+    limits?: Partial<ProductionBackupLimits>;
+  };
 };
 declare const proofBrand: unique symbol;
 export type ProductionBackupProof = { readonly [proofBrand]: true };
@@ -117,7 +175,11 @@ export type ProductionBackupSummary = {
   jobMode: "durable-outbox" | "queue";
   absentStores: readonly ("originals" | "clean")[];
   actualIndependentReadback: true;
-  protectedArtifactPersisted: false;
+  protectedArtifactPersisted: boolean;
+  protectedArtifact?: ProtectedArtifactMetadata & {
+    ref: string;
+    repositoryResourceId: string;
+  };
   grantsProductionAdmission: false;
 };
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/);
@@ -156,6 +218,10 @@ const objectMetadata = z
     key: reference,
     bytes: z.number().int().nonnegative().safe(),
     sha256: hash,
+    metadata: z
+      .object({ http: z.record(z.string()), custom: z.record(z.string()) })
+      .strict()
+      .optional(),
   })
   .strict();
 const jobMetadata = z
@@ -315,7 +381,31 @@ function identity(raw: BackupResourceIdentity): BackupResourceIdentity {
     typeof raw.handle !== "object"
   )
     return failure("INVALID_PORT");
-  return Object.freeze({ resourceId: raw.resourceId, handle: raw.handle });
+  const namespace =
+    raw.namespace === undefined
+      ? undefined
+      : z
+          .object({
+            prefix: z
+              .string()
+              .min(1)
+              .max(512)
+              .refine(
+                (p) =>
+                  p.endsWith("/") &&
+                  !p.includes("..") &&
+                  !p.includes("//") &&
+                  !/[\u0000-\u001f]/.test(p),
+              ),
+            evidenceRef: reference,
+          })
+          .strict()
+          .parse(raw.namespace);
+  return Object.freeze({
+    resourceId: raw.resourceId,
+    handle: raw.handle,
+    ...(namespace ? { namespace: Object.freeze(namespace) } : {}),
+  });
 }
 function storage(raw: BackupStoragePort): BackupStoragePort {
   if (raw?.state === "absent") {
@@ -400,8 +490,20 @@ function assertSameSideResources(set: BoundSet): void {
         b.role === "jobs" &&
         set.jobs.mode === "durable-outbox" &&
         a.identity.handle === b.identity.handle;
-      if (aliases && !sharedOutbox) return failure("RESOURCE_ALIAS");
+      const sharedStorage =
+        [a.role, b.role].every((r) => r === "originals" || r === "clean") &&
+        disjointNamespaces(a.identity, b.identity);
+      if (aliases && !sharedOutbox && !sharedStorage)
+        return failure("RESOURCE_ALIAS");
     }
+}
+function disjointNamespaces(
+  a: BackupResourceIdentity,
+  b: BackupResourceIdentity,
+): boolean {
+  const p = a.namespace?.prefix,
+    q = b.namespace?.prefix;
+  return Boolean(p && q && !p.startsWith(q) && !q.startsWith(p));
 }
 type CapturedStorage = {
   state: "present" | "absent";
@@ -446,6 +548,7 @@ async function graphManifest(graph: Graph) {
         key: o.key,
         bytes: o.bytes,
         sha256: o.sha256,
+        ...(o.metadata ? { metadata: o.metadata } : {}),
       })),
     },
     clean: {
@@ -454,6 +557,7 @@ async function graphManifest(graph: Graph) {
         key: o.key,
         bytes: o.bytes,
         sha256: o.sha256,
+        ...(o.metadata ? { metadata: o.metadata } : {}),
       })),
     },
     jobs: await Promise.all(
@@ -496,7 +600,309 @@ async function assertReferences(graph: Graph) {
   if (graph.database.jobReferences.some((id) => !jobs.has(id)))
     return failure("CAPTURE_INCOMPLETE");
 }
+export const DEFAULT_PRODUCTION_BACKUP_LIMITS: Readonly<ProductionBackupLimits> =
+  Object.freeze({
+    maxTables: 256,
+    maxRows: 100000,
+    maxObjects: 10000,
+    maxJobs: 100000,
+    maxDatabaseBytes: 32 * 1024 * 1024,
+    maxObjectBytes: 20 * 1024 * 1024,
+    maxGraphBytes: 64 * 1024 * 1024,
+    maxArtifactBytes: 64 * 1024 * 1024 + 1024,
+  });
+const artifactMetadataSchema = z
+  .object({
+    format: z.literal("unnc-protected-backup-v1"),
+    ciphertextSha256: hash,
+    ciphertextBytes: z.number().int().positive().safe(),
+    plaintextSha256: hash,
+    plaintextBytes: z.number().int().positive().safe(),
+    aadSha256: hash,
+  })
+  .strict();
+function boundedLimits(
+  raw: Partial<ProductionBackupLimits> = {},
+): ProductionBackupLimits {
+  if (
+    !raw ||
+    typeof raw !== "object" ||
+    Object.keys(raw).some((k) => !(k in DEFAULT_PRODUCTION_BACKUP_LIMITS))
+  )
+    return failure("INVALID_PORT");
+  const limits = { ...DEFAULT_PRODUCTION_BACKUP_LIMITS, ...raw };
+  for (const n of Object.values(limits))
+    if (!Number.isSafeInteger(n) || n <= 0 || n > 512 * 1024 * 1024)
+      return failure("INVALID_PORT");
+  return Object.freeze(limits);
+}
+function enforceGraphLimits(graph: Graph, limits: ProductionBackupLimits) {
+  const dbBytes =
+    graph.database.schemaBytes.byteLength +
+    graph.database.tables.reduce((n, t) => n + t.rowsBytes.byteLength, 0);
+  const objects = [...graph.originals.objects, ...graph.clean.objects];
+  const total =
+    dbBytes +
+    objects.reduce((n, o) => n + o.content.byteLength, 0) +
+    graph.jobs.reduce((n, j) => n + j.payloadBytes.byteLength, 0);
+  if (
+    graph.database.tables.length > limits.maxTables ||
+    graph.database.tables.reduce((n, t) => n + t.rowCount, 0) >
+      limits.maxRows ||
+    dbBytes > limits.maxDatabaseBytes ||
+    objects.length > limits.maxObjects ||
+    objects.some((o) => o.content.byteLength > limits.maxObjectBytes) ||
+    graph.jobs.length > limits.maxJobs ||
+    !Number.isSafeInteger(total) ||
+    total > limits.maxGraphBytes
+  )
+    return failure("CAPTURE_LIMIT");
+}
+const bufferIndex = z.number().int().nonnegative().safe();
+const artifactLayout = z
+  .object({
+    format: z.literal("unnc-protected-graph-v1"),
+    database: z
+      .object({
+        schema: bufferIndex,
+        tables: z.array(
+          z
+            .object({
+              name: identifier,
+              columns: z.array(identifier),
+              rowCount: z.number().int().nonnegative().safe(),
+              rows: bufferIndex,
+            })
+            .strict(),
+        ),
+        objectReferences: z.array(keyRef),
+        jobReferences: z.array(reference),
+        foreignKeyViolations: z.literal(0),
+      })
+      .strict(),
+    originals: z
+      .object({
+        state: z.enum(["present", "absent"]),
+        objects: z.array(
+          objectMetadata.extend({ content: bufferIndex }).strict(),
+        ),
+      })
+      .strict(),
+    clean: z
+      .object({
+        state: z.enum(["present", "absent"]),
+        objects: z.array(
+          objectMetadata.extend({ content: bufferIndex }).strict(),
+        ),
+      })
+      .strict(),
+    jobs: z.array(jobMetadata.extend({ payload: bufferIndex }).strict()),
+  })
+  .strict();
+function packGraph(graph: Graph, limits: ProductionBackupLimits): Uint8Array {
+  enforceGraphLimits(graph, limits);
+  const buffers: Uint8Array[] = [];
+  const add = (value: Uint8Array) => {
+    buffers.push(value);
+    return buffers.length - 1;
+  };
+  const packStorage = (store: CapturedStorage) => ({
+    state: store.state,
+    objects: store.objects.map((o) => ({
+      key: o.key,
+      bytes: o.bytes,
+      sha256: o.sha256,
+      ...(o.metadata ? { metadata: o.metadata } : {}),
+      content: add(o.content),
+    })),
+  });
+  const layout = {
+    format: "unnc-protected-graph-v1",
+    database: {
+      schema: add(graph.database.schemaBytes),
+      tables: graph.database.tables.map((t) => ({
+        name: t.name,
+        columns: t.columns,
+        rowCount: t.rowCount,
+        rows: add(t.rowsBytes),
+      })),
+      objectReferences: graph.database.objectReferences,
+      jobReferences: graph.database.jobReferences,
+      foreignKeyViolations: 0,
+    },
+    originals: packStorage(graph.originals),
+    clean: packStorage(graph.clean),
+    jobs: graph.jobs.map(({ payloadBytes, ...metadata }) => ({
+      ...metadata,
+      payload: add(payloadBytes),
+    })),
+  };
+  const header = encode(layout),
+    length =
+      8 + header.byteLength + buffers.reduce((n, b) => n + 4 + b.byteLength, 0);
+  if (
+    !Number.isSafeInteger(length) ||
+    length > limits.maxGraphBytes ||
+    header.byteLength > 0xffffffff ||
+    buffers.length > 0xffffffff
+  )
+    return failure("CAPTURE_LIMIT");
+  const output = new Uint8Array(length),
+    view = new DataView(output.buffer);
+  view.setUint32(0, header.byteLength);
+  view.setUint32(4, buffers.length);
+  output.set(header, 8);
+  let offset = 8 + header.byteLength;
+  for (const b of buffers) {
+    view.setUint32(offset, b.byteLength);
+    offset += 4;
+    output.set(b, offset);
+    offset += b.byteLength;
+  }
+  return output;
+}
+async function unpackGraph(
+  input: Uint8Array,
+  limits: ProductionBackupLimits,
+): Promise<Graph> {
+  try {
+    if (
+      !(input instanceof Uint8Array) ||
+      input.byteLength < 8 ||
+      input.byteLength > limits.maxGraphBytes
+    )
+      return failure("ARTIFACT_MISMATCH");
+    const view = new DataView(input.buffer, input.byteOffset, input.byteLength),
+      headerBytes = view.getUint32(0),
+      count = view.getUint32(4);
+    if (
+      headerBytes > input.byteLength - 8 ||
+      count > input.byteLength / 4 ||
+      count > 1 + limits.maxTables + limits.maxObjects + limits.maxJobs
+    )
+      return failure("ARTIFACT_MISMATCH");
+    const layout = artifactLayout.parse(
+        decode(input.slice(8, 8 + headerBytes)),
+      ),
+      buffers: Uint8Array[] = [];
+    let offset = 8 + headerBytes;
+    for (let n = 0; n < count; n++) {
+      if (offset + 4 > input.byteLength) return failure("ARTIFACT_MISMATCH");
+      const length = view.getUint32(offset);
+      offset += 4;
+      if (length > input.byteLength - offset)
+        return failure("ARTIFACT_MISMATCH");
+      buffers.push(input.slice(offset, offset + length));
+      offset += length;
+    }
+    if (offset !== input.byteLength) return failure("ARTIFACT_MISMATCH");
+    const used = new Set<number>();
+    const get = (index: number) => {
+      if (index >= buffers.length || used.has(index))
+        return failure("ARTIFACT_MISMATCH");
+      used.add(index);
+      return buffers[index];
+    };
+    const unpackStorage = async (
+      store: z.infer<typeof artifactLayout>["originals"],
+    ): Promise<CapturedStorage> => {
+      const objects = [];
+      if (store.state === "absent" && store.objects.length)
+        return failure("ARTIFACT_MISMATCH");
+      for (const { content: index, ...metadata } of store.objects) {
+        const content = get(index);
+        if (
+          content.byteLength !== metadata.bytes ||
+          (await productionBackupDigest(content)) !== metadata.sha256
+        )
+          return failure("ARTIFACT_MISMATCH");
+        objects.push({ ...metadata, content });
+      }
+      unique(objects, (o) => o.key);
+      return { state: store.state, objects };
+    };
+    const graph: Graph = {
+      database: databaseImage({
+        schemaBytes: get(layout.database.schema),
+        tables: layout.database.tables.map(({ rows, ...t }) => ({
+          ...t,
+          rowsBytes: get(rows),
+        })),
+        objectReferences: layout.database.objectReferences,
+        jobReferences: layout.database.jobReferences,
+        foreignKeyViolations: 0,
+      }),
+      originals: await unpackStorage(layout.originals),
+      clean: await unpackStorage(layout.clean),
+      jobs: jobsImage(
+        layout.jobs.map(({ payload, ...j }) => ({
+          ...j,
+          payloadBytes: get(payload),
+        })),
+      ),
+    };
+    if (used.size !== buffers.length) return failure("ARTIFACT_MISMATCH");
+    enforceGraphLimits(graph, limits);
+    await assertReferences(graph);
+    return graph;
+  } catch (error) {
+    if (
+      error instanceof ProductionBackupError &&
+      error.code === "CAPTURE_LIMIT"
+    )
+      throw error;
+    return failure("ARTIFACT_MISMATCH");
+  }
+}
+type BoundArtifact = ProtectedProductionBackupPorts["artifact"] & {
+  limits: ProductionBackupLimits;
+};
+function bindArtifact(
+  raw: ProtectedProductionBackupPorts["artifact"],
+): BoundArtifact {
+  try {
+    if (
+      !raw ||
+      typeof raw.ref !== "string" ||
+      !reference.safeParse(raw.ref).success ||
+      typeof raw.repository?.read !== "function" ||
+      typeof raw.repository?.put !== "function" ||
+      raw.crypto?.format !== "aes-256-gcm-v1" ||
+      typeof raw.crypto.seal !== "function" ||
+      typeof raw.crypto.open !== "function"
+    )
+      return failure("INVALID_PORT");
+    return Object.freeze({
+      ref: raw.ref,
+      repository: Object.freeze({
+        identity: identity(raw.repository.identity),
+        read: raw.repository.read.bind(raw.repository),
+        put: raw.repository.put.bind(raw.repository),
+      }),
+      crypto: Object.freeze({
+        format: "aes-256-gcm-v1" as const,
+        seal: raw.crypto.seal.bind(raw.crypto),
+        open: raw.crypto.open.bind(raw.crypto),
+      }),
+      limits: boundedLimits(raw.limits),
+    });
+  } catch (error) {
+    if (error instanceof ProductionBackupError) throw error;
+    return failure("INVALID_PORT");
+  }
+}
 export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
+  return createBackupCoordinator(raw);
+}
+export function createProtectedProductionBackupCoordinator(
+  raw: ProtectedProductionBackupPorts,
+) {
+  return createBackupCoordinator(raw, bindArtifact(raw?.artifact));
+}
+function createBackupCoordinator(
+  raw: ProductionBackupPorts,
+  artifact?: BoundArtifact,
+) {
   try {
     if (!raw || typeof raw.epoch?.read !== "function")
       return failure("INVALID_PORT");
@@ -515,6 +921,29 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
       return failure("RESOURCE_ALIAS");
     assertSameSideResources(source);
     assertSameSideResources(target);
+    if (artifact) {
+      const repo = artifact.repository.identity;
+      for (const set of [source, target]) {
+        for (const rawIdentity of [set.database.identity, set.jobs.identity])
+          if (
+            rawIdentity.resourceId === repo.resourceId ||
+            rawIdentity.handle === repo.handle
+          )
+            return failure("RESOURCE_ALIAS");
+        for (const port of [set.originals, set.clean])
+          if (
+            port.state === "present" &&
+            (port.identity.resourceId === repo.resourceId ||
+              port.identity.handle === repo.handle) &&
+            !(
+              set === source &&
+              port.identity.resourceId === repo.resourceId &&
+              disjointNamespaces(port.identity, repo)
+            )
+          )
+            return failure("RESOURCE_ALIAS");
+      }
+    }
     if (
       source.jobs.mode !== target.jobs.mode ||
       source.originals.state !== target.originals.state ||
@@ -563,19 +992,39 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
       gate: BackupMutationGate,
     ): Promise<Graph> {
       const database = databaseImage(
-        await gate.run(() => set.database.capture()),
+        await gate.run(() => set.database.capture(gate)),
       );
+      if (artifact) {
+        const n =
+          database.schemaBytes.byteLength +
+          database.tables.reduce((b, t) => b + t.rowsBytes.byteLength, 0);
+        if (
+          database.tables.length > artifact.limits.maxTables ||
+          database.tables.reduce((r, t) => r + t.rowCount, 0) >
+            artifact.limits.maxRows ||
+          n > artifact.limits.maxDatabaseBytes
+        )
+          return failure("CAPTURE_LIMIT");
+      }
       async function captureStorage(
         port: BackupStoragePort,
       ): Promise<CapturedStorage> {
         if (port.state === "absent") return { state: "absent", objects: [] };
         const manifest = unique(
-          z.array(objectMetadata).parse(await gate.run(() => port.list())),
+          z.array(objectMetadata).parse(await gate.run(() => port.list(gate))),
           (r) => r.key,
         );
+        if (
+          artifact &&
+          (manifest.length > artifact.limits.maxObjects ||
+            manifest.some((o) => o.bytes > artifact.limits.maxObjectBytes) ||
+            manifest.reduce((n, o) => n + o.bytes, 0) >
+              artifact.limits.maxGraphBytes)
+        )
+          return failure("CAPTURE_LIMIT");
         const objects = [];
         for (const metadata of manifest) {
-          const value = await gate.run(() => port.read(metadata.key));
+          const value = await gate.run(() => port.read(metadata.key, gate));
           if (!(value instanceof Uint8Array))
             return failure("CAPTURE_INCOMPLETE");
           const content = Uint8Array.from(value);
@@ -592,10 +1041,210 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
         database,
         originals: await captureStorage(set.originals),
         clean: await captureStorage(set.clean),
-        jobs: jobsImage(await gate.run(() => set.jobs.capture())),
+        jobs: jobsImage(await gate.run(() => set.jobs.capture(gate))),
       };
+      if (artifact) enforceGraphLimits(graph, artifact.limits);
       await assertReferences(graph);
       return graph;
+    }
+    const resourceTuple = (set: BoundSet) => ({
+      database: { resourceId: set.database.identity.resourceId },
+      jobs: { mode: set.jobs.mode, resourceId: set.jobs.identity.resourceId },
+      originals:
+        set.originals.state === "absent"
+          ? { state: "absent", evidenceRef: set.originals.evidenceRef }
+          : {
+              state: "present",
+              resourceId: set.originals.identity.resourceId,
+              namespace: set.originals.identity.namespace ?? null,
+            },
+      clean:
+        set.clean.state === "absent"
+          ? { state: "absent", evidenceRef: set.clean.evidenceRef }
+          : {
+              state: "present",
+              resourceId: set.clean.identity.resourceId,
+              namespace: set.clean.identity.namespace ?? null,
+            },
+    });
+    function artifactAad(
+      expected: ReleaseMaintenanceSnapshot,
+      sourceRevision: string,
+      digest: string,
+    ) {
+      if (!artifact) return failure("INVALID_PORT");
+      return encode({
+        format: "unnc-protected-scope-v1",
+        epoch: expected,
+        sourceRevision,
+        contentSha256: digest,
+        source: resourceTuple(source),
+        target: resourceTuple(target),
+        repository: {
+          resourceId: artifact.repository.identity.resourceId,
+          namespace: artifact.repository.identity.namespace ?? null,
+        },
+        ref: artifact.ref,
+      });
+    }
+    async function openArtifact(
+      record: ProtectedArtifactRecord,
+      aad: Uint8Array,
+      gate: BackupMutationGate,
+    ): Promise<{ graph: Graph; metadata: ProtectedArtifactMetadata }> {
+      if (!artifact) return failure("INVALID_PORT");
+      try {
+        const metadata = artifactMetadataSchema.parse(record?.metadata);
+        if (
+          !(record?.ciphertext instanceof Uint8Array) ||
+          record.ciphertext.byteLength > artifact.limits.maxArtifactBytes ||
+          metadata.plaintextBytes > artifact.limits.maxGraphBytes
+        )
+          return failure("CAPTURE_LIMIT");
+        if (
+          record.ciphertext.byteLength !== metadata.ciphertextBytes ||
+          (await productionBackupDigest(record.ciphertext)) !==
+            metadata.ciphertextSha256 ||
+          (await productionBackupDigest(aad)) !== metadata.aadSha256
+        )
+          return failure("ARTIFACT_MISMATCH");
+        const plain = await gate.run(() =>
+          artifact.crypto.open(
+            Uint8Array.from(record.ciphertext),
+            Uint8Array.from(aad),
+          ),
+        );
+        if (
+          !(plain instanceof Uint8Array) ||
+          plain.byteLength !== metadata.plaintextBytes ||
+          (await productionBackupDigest(plain)) !== metadata.plaintextSha256
+        )
+          return failure("ARTIFACT_MISMATCH");
+        return { graph: await unpackGraph(plain, artifact.limits), metadata };
+      } catch (error) {
+        if (error instanceof ProductionBackupError) throw error;
+        return failure("ARTIFACT_MISMATCH");
+      }
+    }
+    async function persistAndReopen(
+      graph: Graph,
+      expected: ReleaseMaintenanceSnapshot,
+      sourceRevision: string,
+      digest: string,
+      gate: BackupMutationGate,
+    ) {
+      if (!artifact) return failure("INVALID_PORT");
+      const plain = packGraph(graph, artifact.limits),
+        plainSha = await productionBackupDigest(plain),
+        aad = artifactAad(expected, sourceRevision, digest);
+      let record = await gate.run(() =>
+        artifact.repository.read(artifact.ref, gate),
+      );
+      if (record === null) {
+        const ciphertext = await gate.run(() =>
+          artifact.crypto.seal(Uint8Array.from(plain), Uint8Array.from(aad)),
+        );
+        if (
+          !(ciphertext instanceof Uint8Array) ||
+          !ciphertext.byteLength ||
+          ciphertext.byteLength > artifact.limits.maxArtifactBytes
+        )
+          return failure("CAPTURE_LIMIT");
+        const metadata: ProtectedArtifactMetadata = {
+          format: "unnc-protected-backup-v1",
+          ciphertextSha256: await productionBackupDigest(ciphertext),
+          ciphertextBytes: ciphertext.byteLength,
+          plaintextSha256: plainSha,
+          plaintextBytes: plain.byteLength,
+          aadSha256: await productionBackupDigest(aad),
+        };
+        let writeFailed = false;
+        try {
+          await gate.run(() =>
+            artifact.repository.put(
+              artifact.ref,
+              {
+                ciphertext: Uint8Array.from(ciphertext),
+                metadata: structuredClone(metadata),
+              },
+              gate,
+            ),
+          );
+        } catch (error) {
+          if (
+            error instanceof ProductionBackupError &&
+            ["OPEN_OR_CHANGED_EPOCH", "GATE_REVOKED"].includes(error.code)
+          )
+            throw error;
+          writeFailed = true;
+        }
+        // A lost acknowledgement is resolved by reading the SAME fixed ref;
+        // never seal again, choose another ref, overwrite or repeat the write.
+        record = await gate.run(() =>
+          artifact.repository.read(artifact.ref, gate),
+        );
+        if (
+          !record ||
+          record.metadata?.ciphertextSha256 !== metadata.ciphertextSha256 ||
+          (await productionBackupDigest(record.ciphertext)) !==
+            metadata.ciphertextSha256
+        ) {
+          if (writeFailed) return failure("PORT_FAILURE");
+          return failure("ARTIFACT_MISMATCH");
+        }
+      }
+      const opened = await openArtifact(record, aad, gate);
+      if (
+        opened.metadata.plaintextSha256 !== plainSha ||
+        (await graphDigest(opened.graph)) !== digest
+      )
+        return failure("ARTIFACT_MISMATCH");
+      return opened;
+    }
+    async function verifyPersisted(saved: SavedProof) {
+      if (!artifact || !saved.summary.protectedArtifact)
+        return failure("INVALID_PROOF");
+      const { check, gate, revoke } = gates(saved.epoch);
+      try {
+        const record = await gate.run(() =>
+          artifact.repository.read(artifact.ref, gate),
+        );
+        const {
+          format,
+          ciphertextSha256,
+          ciphertextBytes,
+          plaintextSha256,
+          plaintextBytes,
+          aadSha256,
+        } = saved.summary.protectedArtifact;
+        if (
+          !record ||
+          productionBackupCanonicalJson(record.metadata) !==
+            productionBackupCanonicalJson({
+              format,
+              ciphertextSha256,
+              ciphertextBytes,
+              plaintextSha256,
+              plaintextBytes,
+              aadSha256,
+            })
+        )
+          return failure("ARTIFACT_MISMATCH");
+        const opened = await openArtifact(
+          record,
+          artifactAad(
+            saved.epoch,
+            saved.summary.sourceRevision,
+            saved.summary.contentSha256,
+          ),
+          gate,
+        );
+        if ((await graphDigest(opened.graph)) !== saved.summary.contentSha256)
+          return failure("ARTIFACT_MISMATCH");
+        await check();
+      } finally {
+        revoke();
+      }
     }
     async function current(
       expected: ReleaseMaintenanceSnapshot,
@@ -654,23 +1303,47 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
           )
             return failure("TARGET_NOT_EMPTY");
           const digest = await graphDigest(graph);
+          let restoreGraph = graph;
+          let protectedArtifact: ProductionBackupSummary["protectedArtifact"];
+          if (artifact) {
+            const opened = await persistAndReopen(
+              graph,
+              closedEpoch,
+              sourceRevision,
+              digest,
+              gate,
+            );
+            restoreGraph = opened.graph;
+            protectedArtifact = {
+              ...opened.metadata,
+              ref: artifact.ref,
+              repositoryResourceId: artifact.repository.identity.resourceId,
+            };
+          }
           // Adapters receive private copies. They cannot replace captured bytes.
           await gate.run(() =>
             target.database.restore(
-              databaseImage(structuredClone(graph.database)),
+              databaseImage(structuredClone(restoreGraph.database)),
               gate,
             ),
           );
           for (const store of ["originals", "clean"] as const) {
             const port = target[store];
             if (port.state === "present")
-              for (const object of graph[store].objects)
+              for (const object of restoreGraph[store].objects)
                 await gate.run(() =>
-                  port.put(object.key, Uint8Array.from(object.content)),
+                  port.put(
+                    object.key,
+                    Uint8Array.from(object.content),
+                    object.metadata,
+                  ),
                 );
           }
           await gate.run(() =>
-            target.jobs.restore(jobsImage(structuredClone(graph.jobs)), gate),
+            target.jobs.restore(
+              jobsImage(structuredClone(restoreGraph.jobs)),
+              gate,
+            ),
           );
           await current(closedEpoch, digest);
           const manifestHash = closedEpoch.manifestHash!;
@@ -699,12 +1372,15 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
             ),
             actualIndependentReadback: true as const,
             grantsProductionAdmission: false as const,
-            protectedArtifactPersisted: false as const,
+            protectedArtifactPersisted: Boolean(artifact),
+            ...(protectedArtifact ? { protectedArtifact } : {}),
           };
           const summary = {
             ...summaryBase,
             proofSha256: await productionBackupDigest(encode(summaryBase)),
           };
+          if (artifact)
+            await verifyPersisted({ owner, epoch: closedEpoch, summary });
           await check();
           const proof = Object.freeze({}) as ProductionBackupProof;
           proofs.set(proof, { owner, epoch: closedEpoch, summary });
@@ -736,7 +1412,9 @@ export function createProductionBackupCoordinator(raw: ProductionBackupPorts) {
         )
           return failure("INVALID_PROOF");
         try {
+          if (artifact) await verifyPersisted(saved);
           await current(saved.epoch, saved.summary.contentSha256);
+          if (artifact) await verifyPersisted(saved);
           return productionBackupProofSummary(proof);
         } catch (error) {
           if (error instanceof ProductionBackupError) throw error;
