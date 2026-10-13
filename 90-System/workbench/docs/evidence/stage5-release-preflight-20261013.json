@@ -1,0 +1,417 @@
+{
+  "schemaVersion": "unnc-stage5-release-preflight-v1",
+  "sourceRevision": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "mode": "dry_run_readonly_metadata",
+  "productionExecution": false,
+  "releaseReady": false,
+  "integrationOwner": "01a12fd6-bfb0-76a7-bb96-4a396b7860dc",
+  "repository": "provestx/unnc-year1",
+  "pullRequest": 9,
+  "productVersion": "1.0",
+  "packageVersion": "1.0.0",
+  "wireContract": "unnc-stage2-v1",
+  "contractRevision": 6,
+  "createdAt": "2026-10-13T02:21:38.760384+00:00",
+  "sources": [
+    {
+      "path": ".github/workflows/publish-site.yml",
+      "sha256": "a3a2ab65fb8c1e037e8667acf94fd7c6dcdb4180fcce227d491a8b9ab67abdb1"
+    },
+    {
+      "path": ".github/workflows/workbench-format.yml",
+      "sha256": "30b0d5fa99615f9c6d77bd2e0e8132737f65d1931b12d486541aca2c82f515b7"
+    },
+    {
+      "path": ".github/workflows/workbench-regression.yml",
+      "sha256": "773bf76e231c3075a3ca434007497a3fb01877d974be34d2b4f87c27771c35f7"
+    },
+    {
+      "path": "90-System/workbench/.openai/hosting.json",
+      "sha256": "d532abb65cf9ae20634b464d954cb4a08a0de9f3cd3cdf7f9c3ec8948826d947"
+    },
+    {
+      "path": "90-System/workbench/package.json",
+      "sha256": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b"
+    },
+    {
+      "path": "90-System/workbench/package-lock.json",
+      "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    {
+      "path": "90-System/workbench/CHANGELOG.md",
+      "sha256": "215a0fb5bc707abc97987b1dfe78c348694e4a2a06f753dcba581234f811d281"
+    },
+    {
+      "path": "90-System/workbench/vite.config.ts",
+      "sha256": "43f6ba24813e8ddb4186f8c100f26731be22a7e32238639e15f882515581369d"
+    },
+    {
+      "path": "90-System/workbench/build/version-plugin.mjs",
+      "sha256": "d23689b2dca9248bcaf900409760f793690cbcf8b21570ac16a46287e9207390"
+    },
+    {
+      "path": "90-System/workbench/lib/app-routes.mjs",
+      "sha256": "3903c57c57e6ed4134ef28dcebbd62d85b56e664e6101e4e41478a6a4598003e"
+    },
+    {
+      "path": "90-System/workbench/lib/stage2-contracts.ts",
+      "sha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452"
+    },
+    {
+      "path": "90-System/workbench/lib/access/release-maintenance.ts",
+      "sha256": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68"
+    },
+    {
+      "path": "90-System/workbench/lib/access/owner-rollback.ts",
+      "sha256": "4c696a75c0632f18ec4f0af22125e0d5a03d77431fd95b4fc9bfa6b459be5b74"
+    },
+    {
+      "path": "90-System/workbench/cloud/worker.ts",
+      "sha256": "3207e6f75dc524b4b70ad280faaafddd2a873f394707ae010d79ff4c68a7c17d"
+    },
+    {
+      "path": "90-System/workbench/cloud/handler.ts",
+      "sha256": "72cea583fbc87f130dbbfbfaad54c0bb11b8488070464dd8834a7a38c54e53fe"
+    },
+    {
+      "path": "90-System/workbench/cloud/stage2-runtime.ts",
+      "sha256": "5b3a80c92fd54e51d90111dc4294abd8ce73411230589ac920ed66db191b0674"
+    },
+    {
+      "path": "90-System/workbench/cloud/stage2-modules.ts",
+      "sha256": "bda5386094f6d9e6ad3eaa152ee943c8a4c207bfd25f77af518f9dbb016be8bf"
+    },
+    {
+      "path": "90-System/workbench/cloud/access/release-maintenance.ts",
+      "sha256": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea"
+    },
+    {
+      "path": "90-System/workbench/cloud/access/owner-rollback.ts",
+      "sha256": "a436b80cfdbbec6a8601fbeb3e44c7f40f4d465051a07e353b8e10350a532d86"
+    },
+    {
+      "path": "90-System/workbench/cloud/intake/adapters.ts",
+      "sha256": "60ce898d8f6e3e1dc8c40ea6351d96079903efa6c7f9bcf283ef84da852d81ec"
+    },
+    {
+      "path": "90-System/workbench/scripts/stage5-release-plan.mjs",
+      "sha256": "8c71ffffcd2dadea5e2a0d86464cfcecd529c25e05b60fd08de5beaab47d1b5a"
+    },
+    {
+      "path": "90-System/workbench/scripts/stage3-schema-plan.mjs",
+      "sha256": "014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925"
+    },
+    {
+      "path": "90-System/workbench/scripts/browser-regression.mjs",
+      "sha256": "dcdbb032fb7a3fdbae6fd5ef93bb0493ea7c869adc2ba301182fe6ae3340afbc"
+    },
+    {
+      "path": "90-System/workbench/scripts/release-version.mjs",
+      "sha256": "06e20c09e84a5e8f8eea3242d8e7eed55c7c693e0591f1ad2a7465f3eb714949"
+    },
+    {
+      "path": "90-System/workbench/scripts/migrate-cloud.mjs",
+      "sha256": "450fe66dcb6491d6acbde6e524eace210a81df2c45f3d524bc64d6b1fdd27a02"
+    },
+    {
+      "path": "90-System/workbench/scripts/patch-production-config.mjs",
+      "sha256": "ab08d7d8ac5ca17158b460bd3fb09ba39b03fa7a43cf8a61ab91cf0315165eac"
+    },
+    {
+      "path": "90-System/workbench/scripts/publish-cloud.mjs",
+      "sha256": "41cff86ba099e427eb0a5b573698298f0b4fee18121e5258ffe6377074df4bd4"
+    },
+    {
+      "path": "90-System/workbench/scripts/remote-code-release.mjs",
+      "sha256": "ca22fd850caf9efd30e8f1d7428d8f39b99d753fda1db1461c9aecddab4f8274"
+    },
+    {
+      "path": "90-System/workbench/scripts/production-release-state.mjs",
+      "sha256": "47ffd23c4eec92e9e7e6faef516ebdf8e1093742ce1c0a83a7475d447bd58adf"
+    },
+    {
+      "path": "90-System/workbench/scripts/production-entry-verification.mjs",
+      "sha256": "44c583ad1ded3e20ebaf2b06368fbab8a6edb40db606f4cd951246537ff5e364"
+    },
+    {
+      "path": "90-System/workbench/scripts/retain-production-assets.mjs",
+      "sha256": "811dd633581cdf45e2a1030b0fd0ddb2484f24b4b04e3a38fe4044c102feeaad"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+      "sha256": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage2-drafts/0007-stage2-materials.sql",
+      "sha256": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql",
+      "sha256": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage3-drafts/0009-private-learning.sql",
+      "sha256": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql",
+      "sha256": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5"
+    },
+    {
+      "path": "90-System/workbench/cloud/migrations/stage3-drafts/0011-release-maintenance.sql",
+      "sha256": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34"
+    },
+    {
+      "path": "90-System/workbench/docs/stage5-morning-handoff-20261013.md",
+      "sha256": "88795cb2ede1fc3fe731db90799f9e47702062c3cda0bc5bb7a80846d0813efd"
+    },
+    {
+      "path": "90-System/workbench/docs/stage5-release-maintenance.md",
+      "sha256": "0db8fa00c4c8872fb9e01927e803dbbc5f7bdf597c754bf27a350aa7d368f41e"
+    },
+    {
+      "path": "90-System/workbench/docs/stage5-owner-rollback.md",
+      "sha256": "c36b895a755a8d2aaa15b891976e499f93cc49d0e006a81460c7834ec467b63f"
+    }
+  ],
+  "github": {
+    "sourceRevision": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+    "pullRequestState": "open",
+    "draft": true,
+    "headRef": "codex/stage2-contracts",
+    "headSha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+    "mainSha": "9b21e0342daac60f6488144ad5e7def076c2206c",
+    "mainProtected": false,
+    "branchProtectionDetail": "403 Resource not accessible by integration",
+    "rulesetsDetail": "403 Upgrade to GitHub Pro or make repository public",
+    "allEventsWorkflowRunCount": 1,
+    "runs": [
+      {
+        "id": 38315143640,
+        "jobId": 115029873505,
+        "event": "pull_request",
+        "conclusion": "success",
+        "coverage": "formatting_only",
+        "steps": [
+          "npm ci --ignore-scripts --no-audit --no-fund",
+          "npm run format:check"
+        ],
+        "url": "https://github.com/provestx/unnc-year1/actions/runs/38315143640"
+      }
+    ],
+    "refreshBeforeIntegration": true,
+    "snapshotRecordedAt": "2026-10-13T02:21:38.762216+00:00",
+    "observedOn": "2026-10-13 UTC"
+  },
+  "blockers": [
+    {
+      "id": "B1",
+      "status": "blocked",
+      "summary": "Production Worker never constructs Stage2/3 runtime; v2 remains 503 and approved_live is rejected.",
+      "evidence": [
+        "cloud/worker.ts:19",
+        "cloud/stage2-runtime.ts:73",
+        "cloud/stage2-runtime.ts:160",
+        "cloud/stage2-runtime.ts:235"
+      ],
+      "owner": "coordinator/runtime integration"
+    },
+    {
+      "id": "B2",
+      "status": "blocked",
+      "summary": "Maintenance fence and two-phase owner rollback accept isolated-development only; unbound maintenance assertions do not fence production writes.",
+      "evidence": [
+        "cloud/stage2-runtime.ts:103",
+        "cloud/access/release-maintenance.ts:173",
+        "cloud/access/release-maintenance.ts:214",
+        "cloud/access/owner-rollback.ts:111"
+      ],
+      "owner": "coordinator/maintenance admission"
+    },
+    {
+      "id": "B3",
+      "status": "blocked",
+      "summary": "SQL0006-0011 remain unregistered drafts; real production schema and exact stable identity mapping have no current metadata acceptance.",
+      "evidence": [
+        "scripts/migrate-cloud.mjs:7",
+        "scripts/migrate-cloud.mjs:109",
+        "scripts/migrate-cloud.mjs:448",
+        "scripts/stage5-release-plan.mjs:22"
+      ],
+      "owner": "coordinator/migration owner"
+    },
+    {
+      "id": "B4",
+      "status": "blocked",
+      "summary": "Backup proof covers synthetic D1 only; production D1+private objects+queued work independent restore adapter/admission is absent.",
+      "evidence": [
+        "lib/access/release-maintenance.ts:96",
+        "cloud/access/release-maintenance.ts:971",
+        "cloud/access/release-maintenance.ts:1121",
+        "docs/stage5-release-maintenance.md"
+      ],
+      "owner": "coordinator/backup adapter"
+    },
+    {
+      "id": "B5",
+      "status": "blocked",
+      "summary": "No R2 or Queue binding is configured; draft enqueue adapter is missing; retained release rejects changed bindings. R2 user activation is not binding proof.",
+      "evidence": [
+        ".openai/hosting.json:2",
+        "vite.config.ts:48",
+        "cloud/intake/adapters.ts:17",
+        "cloud/stage2-modules.ts:144",
+        "scripts/production-release-state.mjs:474"
+      ],
+      "owner": "coordinator/resources and reviewed release configuration"
+    },
+    {
+      "id": "B6",
+      "status": "blocked",
+      "summary": "Exact candidate has formatting-only CI; PR9 branch is excluded from regression. Browser runner omits Stage3 learning/Stage4 lifecycle, and final main SHA must be rebuilt and verified.",
+      "evidence": [
+        ".github/workflows/workbench-regression.yml:5",
+        "scripts/browser-regression.mjs:7",
+        "scripts/remote-code-release.mjs:194"
+      ],
+      "owner": "coordinator/final source acceptance"
+    }
+  ],
+  "migrationReview": {
+    "registered": false,
+    "executionAuthorizedByThisManifest": false,
+    "orderedProposals": [
+      {
+        "name": "0006-stage2-identity-audit.sql",
+        "sha256": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e",
+        "registered": false
+      },
+      {
+        "name": "0007-stage2-materials.sql",
+        "sha256": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5",
+        "registered": false
+      },
+      {
+        "name": "0008-stage2-intake-sharing.sql",
+        "sha256": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c",
+        "registered": false
+      },
+      {
+        "name": "0009-private-learning.sql",
+        "sha256": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf",
+        "registered": false
+      },
+      {
+        "name": "0010-owner-material-lifecycle.sql",
+        "sha256": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5",
+        "registered": false
+      },
+      {
+        "name": "0011-release-maintenance.sql",
+        "sha256": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34",
+        "registered": false
+      }
+    ],
+    "prerequisite": "metadata-only verification of existing accounts/material/intake schema and exact IDs; safe bootstrap/maintenance plan before any DDL"
+  },
+  "requiredBindings": [
+    {
+      "purpose": "existing app database",
+      "binding": "DB",
+      "status": "declared in cloud build; actual production metadata not queried"
+    },
+    {
+      "purpose": "existing static assets",
+      "binding": "ASSETS",
+      "status": "declared; exact retention baseline needs fresh safe metadata verification"
+    },
+    {
+      "purpose": "existing routine object",
+      "binding": "ROUTINE_FIRE",
+      "status": "declared existing DO; unrelated to Stage2 parse/draft queues"
+    },
+    {
+      "purpose": "private originals and verified derived objects",
+      "binding": null,
+      "status": "R2 storage adapter exists; production binding/bucket not selected or verified"
+    },
+    {
+      "purpose": "parse and draft jobs",
+      "binding": null,
+      "status": "Queue producer/consumer names not selected; batch receiver exists; explicit parse+draft enqueue adapter required"
+    }
+  ],
+  "priorEvidence": {
+    "maintenance": "14 pass raw log at d8afec5; original independent child exit unknown; no rerun here",
+    "backup": "one local synthetic D1 restore case at c4625e5, child status0; not production or cross-resource proof",
+    "rollback": "d8afec5 6 pass/1 fail; repaired failing case 1 pass at 9d56f40; not a full current run",
+    "jointHttp": "d8afec5 5 pass/2 fail; repaired two cases 2 pass at 9d56f40; not a full current run",
+    "productionBaseline": "documented v0.5.13 / 0253f5106e8957aedf013c3d57788352908371a2; not freshly probed here"
+  },
+  "unsafeExistingReadOnlyEntrypoint": {
+    "path": "scripts/production-release-state.mjs",
+    "line": 363,
+    "reason": "reads complete workbench_snapshot.payload and parses user body; do not execute in this road",
+    "requiredReplacement": "reviewed metadata-only SELECT projection/resource descriptors/schema digests; no body, credentials or secret values",
+    "additionalPath": "scripts/production-task-preflight.mjs:9",
+    "additionalReason": "reads task titles/body/payload/base/patch; not invoked"
+  },
+  "rollbackRequirements": {
+    "phases": [
+      "commit exact enrollment revocation and verify authority loss",
+      "independent offline authority restores exact names/profile presence and removes only matching binding"
+    ],
+    "phase2Failure": "retain committed revocation and closed maintenance",
+    "workerVersionRollback": "does not undo schema/identity/resource side effects; must remain inside matching maintenance/backup coordinates",
+    "autoReopen": false
+  },
+  "actionTimeUserConfirmations": [
+    {
+      "ifNeeded": "new persistent API/R2/Queue credentials or broader credential scopes",
+      "confirmation": "user configures exact new scope/credential; general 1.0 release and existing-key reuse do not authorize creation or expansion"
+    },
+    {
+      "ifNeeded": "new durable owner enrollment, appointment or altered owner/offline authority",
+      "confirmation": "confirm exact subject, capability and action after safe identity metadata review; do not grant from general release authorization"
+    },
+    {
+      "ifNeeded": "Queue/resource provisioning beyond user-managed R2 activation or billing/settings/security changes",
+      "confirmation": "confirm concrete resource/configuration and applicable terms; this road does not provision, upgrade plan or change protection"
+    }
+  ],
+  "shortestDependencyOrder": [
+    "Coordinator completes production runtime/fence/restore/enqueue/binding integration and freezes exact source; runs missing targeted final acceptance.",
+    "Collect approved metadata-only schema/identity/resource descriptors; confirm any newly needed persistent authority/credentials/resource changes at action time.",
+    "Freeze existing write/queue/model admission with reviewed operational controls; obtain complete consistent existing-resource backup and independent restore proof.",
+    "Within the reviewed window, bootstrap closed durable maintenance safely, register/apply ordered proposals and exact identity changes under matching manifest coordinates.",
+    "Build and stage undeployed final-main-SHA Worker with reviewed new bindings and retained assets; verify code version rollback plus two-phase identity rollback while closed.",
+    "Coordinator deploys and runs approved controlled identity/resource/route probes; opens maintenance only after all invariants pass; conflicts retain closed state."
+  ],
+  "authorizationBoundary": "This is a review snapshot, not a production rollout/owner rollback manifest or an opaque authority/proof. No Secrets, credentials, real user body, production SQL, deployment or billing actions were performed.",
+  "localVerification": {
+    "node": "v24.19.0",
+    "syntaxCheck": {
+      "command": "node --check scripts/stage5-release-preflight-readonly.mjs",
+      "exitCode": 0
+    },
+    "targetedTest": {
+      "command": "node --test tests/preflight/stage5-release-preflight-readonly.mjs",
+      "processExitCode": 0,
+      "tests": 8,
+      "pass": 8,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "durationMs": 332.823895,
+      "positiveCliChildStatus": 75,
+      "positiveCliChildSignal": null,
+      "unknownExecutionFlagChildStatus": 2,
+      "unknownExecutionFlagChildSignal": null,
+      "reviewFileBytesBeforeAfter": "unchanged; asserted for all40 files"
+    },
+    "formattingTool": "temporary npm exec prettier3.9.10; no root dependency/lock changes",
+    "newScriptSha256": "2b7935fd9347b4ff4daceda522f2f2024a8696b0af27019c054d6d9faa3d57bf",
+    "targetedTestSha256": "f185f0ab0f2340cc186738f900faf71fc8b835c0816ca3dc817cc3adedd0cb21",
+    "claims": "offline script/manifest admission checks only; no Stage5 runtime, budget, production or full CI acceptance"
+  }
+}
