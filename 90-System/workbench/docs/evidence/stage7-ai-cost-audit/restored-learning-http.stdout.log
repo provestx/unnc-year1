@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+ok 1 - actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+  ---
+  duration_ms: 4253.215669
+  type: 'test'
+  ...
+# Subtest: conservative accounting observation: valid grade without usage retains actual D1 unknown reservation
+ok 2 - conservative accounting observation: valid grade without usage retains actual D1 unknown reservation
+  ---
+  duration_ms: 4082.969688
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8635.081187

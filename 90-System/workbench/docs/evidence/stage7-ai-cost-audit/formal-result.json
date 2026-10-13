@@ -1,0 +1,211 @@
+{
+  "schemaVersion": "unnc-stage7-ai-cost-formal-v1",
+  "executionHead": "43736936b363c4ba086f3f3be194f99923210daf",
+  "sourceCandidate": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "applicationRevision": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourceHashesBefore": {
+    "cloud/intake/budget.ts": "7746a0da37dcbe6de5b60bbbd90b7f14189f0937242af8ccbccf4bb338f89149",
+    "cloud/intake/deepseek.ts": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+    "cloud/intake/ledger.ts": "79bc88d8aa5efeec88b2f4d1c84376c91c0ec18f8d7f1e961fcd33a4e9b43eb7",
+    "cloud/model-pricing.ts": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+    "cloud/model-egress.ts": "df63e25ef315cf36db3309ac021bad5292576ec3eb826fca97e340bb9afadf23",
+    "cloud/grader.ts": "7d72003ffcad73f0ef521e18c31ce3ceff529091ab270ab12043d46d6ddb480c",
+    "cloud/followups.ts": "2313ef61ff51852f29250a4dc877723b5f979f7216e00ddb5576e708782740e6",
+    "cloud/learning/model.ts": "457821a1238de54c7b95b5be07e10b3c4c5a426bdc79253971fb569ba582b21e",
+    "cloud/learning/budget-bridge.ts": "3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5",
+    "cloud/materials/question-evidence.ts": "f9116a3096f994fcb9acc0ff2140dc36098f04fbe9f7f86712026b67d7ebf9ba",
+    "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+    "lib/learning/validation.ts": "053b924c199f3959b1206f682ca230a9dbdad62a7d6f9dee50083185899a7a71",
+    "harness/ai-acceptance/captures.mjs": "2ddaf793634c991c2e011a20f740f5edc05cd8ea61d91685f9a0c24eef354bf2",
+    "harness/ai-acceptance/checks.mjs": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+    "harness/ai-acceptance/load-production.mjs": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+    "harness/ai-acceptance/suite-data.mjs": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+    "tests/stage7-ai-cost-seams.mjs": "ca348f3c4b871f1a62c23654c8b7fa413d563b82a61f2d8b16271a29e7ec736c",
+    "tests/stage7-capture-binding.mjs": "0a829c740c62b606124db26656b4a0fdf8d1bf312318010a4f786ea27ed4a542",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "sourceHashesAfter": {
+    "cloud/intake/budget.ts": "7746a0da37dcbe6de5b60bbbd90b7f14189f0937242af8ccbccf4bb338f89149",
+    "cloud/intake/deepseek.ts": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+    "cloud/intake/ledger.ts": "79bc88d8aa5efeec88b2f4d1c84376c91c0ec18f8d7f1e961fcd33a4e9b43eb7",
+    "cloud/model-pricing.ts": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+    "cloud/model-egress.ts": "df63e25ef315cf36db3309ac021bad5292576ec3eb826fca97e340bb9afadf23",
+    "cloud/grader.ts": "7d72003ffcad73f0ef521e18c31ce3ceff529091ab270ab12043d46d6ddb480c",
+    "cloud/followups.ts": "2313ef61ff51852f29250a4dc877723b5f979f7216e00ddb5576e708782740e6",
+    "cloud/learning/model.ts": "457821a1238de54c7b95b5be07e10b3c4c5a426bdc79253971fb569ba582b21e",
+    "cloud/learning/budget-bridge.ts": "3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5",
+    "cloud/materials/question-evidence.ts": "f9116a3096f994fcb9acc0ff2140dc36098f04fbe9f7f86712026b67d7ebf9ba",
+    "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+    "lib/learning/validation.ts": "053b924c199f3959b1206f682ca230a9dbdad62a7d6f9dee50083185899a7a71",
+    "harness/ai-acceptance/captures.mjs": "2ddaf793634c991c2e011a20f740f5edc05cd8ea61d91685f9a0c24eef354bf2",
+    "harness/ai-acceptance/checks.mjs": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+    "harness/ai-acceptance/load-production.mjs": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+    "harness/ai-acceptance/suite-data.mjs": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+    "tests/stage7-ai-cost-seams.mjs": "ca348f3c4b871f1a62c23654c8b7fa413d563b82a61f2d8b16271a29e7ec736c",
+    "tests/stage7-capture-binding.mjs": "0a829c740c62b606124db26656b4a0fdf8d1bf312318010a4f786ea27ed4a542",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "sourcesStable": true,
+  "node": {
+    "version": "v24.19.0",
+    "executableSha256": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"
+  },
+  "dependencyMode": "reused-existing-node_modules-symlink; no npm ci; partial availability",
+  "dependencies": [
+    {
+      "name": "zod",
+      "available": true,
+      "version": "3.25.76",
+      "expected": "3.25.76",
+      "metadataSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    {
+      "name": "miniflare",
+      "available": true,
+      "version": "4.20260515.0",
+      "expected": "4.20260515.0",
+      "metadataSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    {
+      "name": "wrangler",
+      "available": true,
+      "version": "4.92.0",
+      "expected": "4.92.0",
+      "metadataSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    {
+      "name": "esbuild",
+      "available": true,
+      "version": "0.28.0",
+      "expected": "0.28.0",
+      "metadataSha256": "4316bc9a54bbf659d5760f299910d1824045178557e0aea6a1e3c64148fe8a50"
+    },
+    {
+      "name": "eslint",
+      "available": true,
+      "version": "9.39.4",
+      "expected": "9.39.4",
+      "metadataSha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+    },
+    {
+      "name": "pdfjs-dist",
+      "available": true,
+      "version": "6.4.299",
+      "expected": "6.4.299",
+      "metadataSha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+    },
+    {
+      "name": "@noble/hashes",
+      "available": false,
+      "expected": "2.4.0"
+    },
+    {
+      "name": "prettier",
+      "available": false,
+      "expected": "3.9.10"
+    }
+  ],
+  "fixtureBundler": {
+    "version": "0.27.3",
+    "modulePath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+    "moduleSha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c"
+  },
+  "checks": [
+    {
+      "name": "seams",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage7-ai-cost-seams.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "counts": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "stdoutSha256": "045b1bd31cd0e4b45cb5a77b14cc0013d7dd76496abdc09d58ccff83f1c15095",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "capture-regression",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage7-capture-binding.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "counts": {
+        "tests": 6,
+        "pass": 6,
+        "fail": 0,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "stdoutSha256": "e3c8b4c949df0f6083ec78a74ac507ed99b31bdbffea4fee22cc3807176dafc1",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "harness/ai-acceptance/captures.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-capture-binding.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "counts": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "format",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "harness/ai-acceptance/captures.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-capture-binding.mjs"
+      ],
+      "status": 1,
+      "signal": null,
+      "spawnError": null,
+      "counts": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "b21e2d7be551ea63346c95e07dee310c02a086194fab45bc16c9a401ef4b68ef"
+    }
+  ],
+  "scope": {
+    "syntheticOnly": true,
+    "paidModelRequests": 0,
+    "productionObserved": false,
+    "productionWrites": 0,
+    "deployments": 0,
+    "officialPriceRequery": false,
+    "modelAcceptance": "not_run",
+    "fullHarness138Rerun": false,
+    "pricing11Rerun": false,
+    "fullApplicationHttpAccepted": false
+  },
+  "interpretation": [
+    "Two seam tests are scoped to actual disposable D1 mixed-resource budget guard and synthetic legacy-grader observation. The latter confirms missing safety rejection; it is not safe-schema acceptance.",
+    "Six regression tests verify the harness-only OCR byte/text fix; successful verdicts remain coordinator_capture_unverified and dispatchVerified false.",
+    "Formatting check is expected blocked if the declared prettier package is absent; never count its child failure as passed."
+  ]
+}

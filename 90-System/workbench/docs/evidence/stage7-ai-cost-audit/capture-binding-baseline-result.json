@@ -1,0 +1,50 @@
+{
+  "candidateSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "auditedSourceSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "dataScope": "manifest-synthetic-fixtures-only",
+  "outbound": {
+    "policy": "disabled",
+    "attempted": 0,
+    "completed": 0
+  },
+  "providerCalls": 0,
+  "realModelAcceptance": "not_run",
+  "checks": [
+    {
+      "id": "valid-direct-chain",
+      "verdict": {
+        "schemaVersion": "unnc-ai-capture-verdict-v1",
+        "fixtureId": "png-printed",
+        "fixtureSha256": "e79bf407c737c499d6bfcf536d9160927aacb360c733916e27d134c57a856ed9",
+        "operation": "draft",
+        "status": "passed",
+        "provenance": "coordinator_capture_unverified",
+        "dispatchVerified": false,
+        "realModelAcceptance": "not_established"
+      }
+    },
+    {
+      "id": "consistent-bad-upstream-rejected",
+      "errorCode": "OCR_GROUND_TRUTH_MISMATCH"
+    },
+    {
+      "id": "inconsistent-upstream-text-bytes-accepted",
+      "verdict": {
+        "schemaVersion": "unnc-ai-capture-verdict-v1",
+        "fixtureId": "png-printed",
+        "fixtureSha256": "e79bf407c737c499d6bfcf536d9160927aacb360c733916e27d134c57a856ed9",
+        "operation": "draft",
+        "status": "passed",
+        "provenance": "coordinator_capture_unverified",
+        "dispatchVerified": false,
+        "realModelAcceptance": "not_established"
+      }
+    },
+    {
+      "id": "cli-consistent-file-rejected",
+      "exitCode": 1,
+      "stdout": "{\"schemaVersion\":\"unnc-ai-capture-verdict-v1\",\"status\":\"failed\",\"errorCode\":\"OCR_GROUND_TRUTH_MISMATCH\",\"provenance\":\"coordinator_capture_unverified\",\"dispatchVerified\":false,\"realModelAcceptance\":\"not_established\",\"outbound\":{\"policy\":\"disabled\",\"attempted\":0,\"completed\":0}}",
+      "stderr": ""
+    }
+  ]
+}

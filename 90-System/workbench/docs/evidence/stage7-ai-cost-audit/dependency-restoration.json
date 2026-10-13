@@ -1,0 +1,24 @@
+{
+  "originalDependenciesUntouched": "/workspace/unnc-year1/90-System/workbench/node_modules",
+  "isolatedOverlay": "/workspace/ai-cost-audit/90-System/workbench/node_modules",
+  "packages": [
+    {
+      "name": "prettier",
+      "version": "3.9.10",
+      "archive": "/tmp/stage7-package-archives/prettier-3.9.10.tgz",
+      "archiveSha256": "9dc72045591793dff972432fb78722f7ab91aaa90a7fa8c1261ede55969246b7",
+      "lockIntegrityMatched": true,
+      "scriptsExecuted": false
+    },
+    {
+      "name": "@noble/hashes",
+      "version": "2.4.0",
+      "archive": "/tmp/stage7-package-archives/noble-hashes-2.4.0.tgz",
+      "archiveSha256": "e1946149b780017b2564fcc092cb01c04e1d7f20627d0296c17da8868f4436dc",
+      "lockIntegrityMatched": true,
+      "scriptsExecuted": false
+    }
+  ],
+  "fullNpmCi": false,
+  "modelCalls": 0
+}

@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: actual D1 mixed intake/learning reservations share the ten-yuan pool after restart and midnight
+ok 1 - actual D1 mixed intake/learning reservations share the ten-yuan pool after restart and midnight
+  ---
+  duration_ms: 511.218495
+  type: 'test'
+  ...
+# Subtest: candidate observation: legacy grader rejects unbound credentials but synthetic response bypasses strict schema and usage
+ok 2 - candidate observation: legacy grader rejects unbound credentials but synthetic response bypasses strict schema and usage
+  ---
+  duration_ms: 3.278186
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 782.681512
