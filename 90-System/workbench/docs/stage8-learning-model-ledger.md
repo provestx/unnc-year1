@@ -15,3 +15,5 @@ finish 严格检查 DeepSeek/model、数值总量、reasoning/cache范围、时�
 `assertLearningModelLedgerDatabase(ledger, database)` 通过私有 WeakMap 验证真实 factory 实例和同一 D1 handle，拒绝 clone/wrong database；仅是装配绑定检查，不是身份/生产授权。根负责把两种账本、execution store 与 guard store 绑定到同一实际 D1/平台政策，并在独立 AssemblyRoot 中认证 reviewed pair 的完整模型证据。
 
 测试使用一次性实际 SQLite、Miniflare D1、合成 auth/grant/job 行及无网络模型回调。覆盖任意预留、原子 grant/source/job 失效、owner-bound/multi-check拒绝、lost begin/finish、两个 CAS writer、unknown、不覆盖v1/其他owner及完整冻结领域→实际账本→严格 grade→单次收费重放。真实账号、凭据、平台资源、模型费用/质量、生产恢复与被阻断的权限审计均未操作或验收。
+
+正式业务源码 **`3a7981ac33470288d829fa8d3569116be5fff0d3`**：实际 **11/11 TAP**，0fail/skip/cancel；非增量type、定向lint各独立child0/signal=null，前后clean且源码/配置/锁/实际依赖/native hash稳定。该源码format exit1的原日志保留。最终源码 **`ab13854c1af1387737ff7262be6572f6fd771d4e`** 仅修测试调用链空白，format独立child0；ledger实现与业务源码逐字节一致，实际Wrangler scoped esbuild规范化前后测试JS同hash，全部断言保留，仅重跑格式、不冒称业务检查已在最终格式SHA重跑。证据：[manifest.json](evidence/stage8-learning-model-ledger/manifest.json)。根统一集成后负责绑定最终affected检查。
