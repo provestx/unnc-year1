@@ -12,7 +12,10 @@ const launch = () =>
     args: ["--no-sandbox"],
   });
 test("P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds", async (t) => {
-  const preview = await startStage2Preview();
+  const preview = await startStage2Preview({
+    expectedSourceRevision:
+      process.env.STAGE7_EXPECTED_SOURCE_SHA ?? process.env.GITHUB_SHA,
+  });
   t.after(() => preview.close());
   const batch = preview.fixture.DB.batch.bind(preview.fixture.DB);
   let lost = false;
@@ -103,14 +106,34 @@ test("P1/P2 browser: lost committed upload response preserves source, cancel/res
     ).n,
     1,
   );
-  await page
-    .getByRole("link", { name: "本人原件（可能含笔记，仅本人）", exact: true })
-    .waitFor();
+  const original = page
+    .locator(".stage2-receipt")
+    .getByRole("link", { name: "我的私人原件", exact: true });
+  await original.waitFor();
+  const originalUrl = new URL(
+    await original.getAttribute("href"),
+    preview.origin,
+  );
+  assert.equal(originalUrl.origin, preview.origin);
+  assert.equal(originalUrl.pathname, "/api/local/v2/materials/original");
+  assert.equal(
+    originalUrl.searchParams.get("originalId"),
+    after.status.receipt.originalId,
+  );
+  assert.equal(await original.getAttribute("data-preferred"), "true");
+  const downloaded = await page.request.get(originalUrl.href);
+  assert.equal(downloaded.status(), 200);
+  assert.equal(downloaded.headers()["cache-control"], "private, no-store");
+  assert.deepEqual(await downloaded.body(), Buffer.from(textPdf()));
   assert.deepEqual(preview.failures, []);
 });
 
 test("owner browser resolves a trusted target and assigns only the synthetic account; ordinary account has no directory", async (t) => {
-  const preview = await startStage2Preview({ ownerPreview: true });
+  const preview = await startStage2Preview({
+    ownerPreview: true,
+    expectedSourceRevision:
+      process.env.STAGE7_EXPECTED_SOURCE_SHA ?? process.env.GITHUB_SHA,
+  });
   t.after(() => preview.close());
   const browser = await launch();
   t.after(() => browser.close());
