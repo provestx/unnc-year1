@@ -16,10 +16,16 @@ export async function verifyCapture(rawCapture, modules, upstream = null) {
   } else {
     let input;
     if (asset.sourceUnit === "image") {
-      if (!upstream || hash(upstream.bytes) !== capture.transport.upstreamOcrCaptureSha256) throw new AcceptanceError("MISSING_UPSTREAM_OCR_BINDING");
-      const original = captureSchema.safeParse(parseStrictJson(upstream.text));
+      if (!upstream) throw new AcceptanceError("MISSING_UPSTREAM_OCR_BINDING");
+      if (!(upstream.bytes instanceof Uint8Array) || upstream.bytes.byteLength > 128000) throw new AcceptanceError("INVALID_UPSTREAM_OCR_CAPTURE");
+      if (hash(upstream.bytes) !== capture.transport.upstreamOcrCaptureSha256) throw new AcceptanceError("MISSING_UPSTREAM_OCR_BINDING");
+      let upstreamText;
+      try { upstreamText = new TextDecoder("utf8", { fatal: true }).decode(upstream.bytes); }
+      catch { throw new AcceptanceError("INVALID_UPSTREAM_OCR_CAPTURE"); }
+      if (upstream.text !== undefined && upstream.text !== upstreamText) throw new AcceptanceError("INVALID_UPSTREAM_OCR_CAPTURE");
+      const original = captureSchema.safeParse(parseStrictJson(upstreamText));
       if (!original.success || original.data.operation !== "ocr" || original.data.fixtureId !== asset.id) throw new AcceptanceError("INVALID_UPSTREAM_OCR_CAPTURE");
-      await verifyCapture(upstream.text, modules);
+      await verifyCapture(upstreamText, modules);
       const actual = verifyOcr(original.data.rawOutput, asset.pages[0].text);
       input = inputFor(asset, [{ page: 1, text: actual.text }]);
     } else {
