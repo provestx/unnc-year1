@@ -1,0 +1,8 @@
+SYNTHETIC_SOURCE_ONLY. This is invented acceptance-test content.
+Course: SYN101 - Synthetic Microeconomics
+Academic year: 2030-2031. Term: semester_1.
+Material type: lecture. Title: SYN101 Conflicting Week Labels.
+Section A - Official Week: 02.
+Opportunity cost is the value of the next best alternative forgone.
+Section B - Official Week: 03.
+Neither section identifies itself as superseding the other.
