@@ -1,8 +1,25 @@
 import type { Question } from "../lib/workbench-types";
+import { z } from "zod";
 import type { GraderEnv } from "./grader";
 import { graderModel } from "./grader";
 import { followupKey, validSubquestions } from "../lib/recall.mjs";
 import { assertModelCompletionEnabled, modelCompletion } from "./model-egress";
+import {
+  modelResponseContent,
+  parseStrictModelJson,
+  readModelResponse,
+} from "./model-response";
+const followupSchema = z.union([
+  z
+    .object({ questions: z.array(z.string()).refine(validSubquestions) })
+    .strict(),
+  z
+    .object({
+      questions: z.array(z.never()).length(0),
+      reason: z.string().refine((s) => s.trim().length > 0),
+    })
+    .strict(),
+]);
 type Env = GraderEnv & { DB: D1Database };
 const SCHEMA =
   "CREATE TABLE IF NOT EXISTS recall_followups (basis_key TEXT PRIMARY KEY, question_id TEXT NOT NULL, status TEXT NOT NULL, started_at TEXT NOT NULL, questions TEXT)";
@@ -82,6 +99,7 @@ export async function generateFollowups(
   if (!claim.meta.changes) return { pending: true, nextQuestions: [] };
   try {
     const notes = await revision();
+    const signal = AbortSignal.timeout(150000);
     const r = await modelCompletion(
       env,
       {
@@ -108,18 +126,19 @@ export async function generateFollowups(
           },
         ],
       },
-      AbortSignal.timeout(150000),
+      signal,
     );
-    if (!r.ok) throw new Error(`拆题服务返回 ${r.status}，请稍后重试`);
-    const body = (await r.json()) as {
-      choices?: { finish_reason?: string; message?: { content?: string } }[];
-    };
-    if (body.choices?.[0]?.finish_reason === "length")
-      throw new Error("拆题结果被截断，请重试");
-    const result = JSON.parse(body.choices?.[0]?.message?.content || "{}");
-    if (!validSubquestions(result.questions))
+    if (!r.ok) {
+      void r.body?.cancel().catch(() => undefined);
+      throw new Error(`拆题服务返回 ${r.status}，请稍后重试`);
+    }
+    const body = await readModelResponse(r, signal);
+    const result = followupSchema.safeParse(
+      parseStrictModelJson(modelResponseContent(body, graderModel(env))),
+    );
+    if (!result.success || !validSubquestions(result.data.questions))
       throw new Error("无法可靠生成小问，请先做掌握检测或重试");
-    const questions: string[] = result.questions.map((s: string) => s.trim());
+    const questions = result.data.questions.map((s) => s.trim());
     await env.DB.prepare(
       "UPDATE recall_followups SET status='ready',questions=? WHERE basis_key=? AND started_at=?",
     )

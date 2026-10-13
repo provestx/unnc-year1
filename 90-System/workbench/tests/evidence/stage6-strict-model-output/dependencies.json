@@ -1,0 +1,42 @@
+{
+  "node": "v24.19.0",
+  "prettier": {
+    "version": "3.9.10",
+    "integrity": "sha512-skGHTH1Yb9QvaTC4hWnRTzEYtCpApF0UMBPz+t/0ZPzP8ihefo/btKd+QA7pUE0fEwA1SbS/NmhyEcstdXOIdA==",
+    "verified": true
+  },
+  "existingOverlay": "/workspace/unnc-year1/90-System/workbench/node_modules",
+  "fullInstall": false,
+  "noble": {
+    "version": "2.4.0",
+    "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA==",
+    "verified": true
+  },
+  "packages": {
+    "zod": {
+      "actual": "3.25.76",
+      "locked": "3.25.76"
+    },
+    "typescript": {
+      "actual": "5.9.3",
+      "locked": "5.9.3"
+    },
+    "prettier": {
+      "actual": "3.9.10",
+      "locked": "3.9.10"
+    },
+    "@noble/hashes": {
+      "actual": "2.4.0",
+      "locked": "2.4.0"
+    },
+    "miniflare": {
+      "actual": "4.20260515.0",
+      "locked": "4.20260515.0"
+    },
+    "wrangler": {
+      "actual": "4.92.0",
+      "locked": "4.92.0"
+    }
+  },
+  "esbuild": "0.27.3"
+}

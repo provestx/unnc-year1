@@ -8,6 +8,11 @@ import type { ModelUsage } from "../../lib/workbench-types";
 import { IntakeError } from "../../lib/intake/errors";
 import { requireVerifiedCnyUpperCost } from "../model-pricing";
 import {
+  modelResponseContent,
+  parseStrictModelJson,
+  readModelResponse,
+} from "../model-response";
+import {
   INTAKE_AI_LIMITS,
   draftValidator,
   validateDraftInput,
@@ -153,39 +158,6 @@ export function screenshotContent(
     });
   }
   return result;
-}
-async function boundedResponse(response: Response): Promise<unknown> {
-  const length = response.headers.get("content-length");
-  if (
-    length !== null &&
-    (!/^\d+$/.test(length) ||
-      Number(length) > DEEPSEEK_REQUEST_LIMITS.responseBytes)
-  ) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new IntakeError("UNSAFE_OUTPUT");
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw new IntakeError("UNSAFE_OUTPUT");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > DEEPSEEK_REQUEST_LIMITS.responseBytes)
-        throw new IntakeError("UNSAFE_OUTPUT");
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    text += decoder.decode();
-    return JSON.parse(text);
-  } catch {
-    throw new IntakeError("UNSAFE_OUTPUT");
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
 }
 const requestId = (value: string | null) =>
   value && /^[a-z0-9_.:-]{1,120}$/i.test(value) ? value : null;
@@ -340,35 +312,27 @@ export function createDeepSeekDraftProvider(
         const response = await live.respond(body, controller.signal);
         providerRequestId = requestId(response.headers.get("x-request-id"));
         if (!response.ok) {
-          await response.body?.cancel().catch(() => undefined);
+          void response.body?.cancel().catch(() => undefined);
           throw new IntakeError(
             "UNAVAILABLE",
             503,
             response.status === 429 || response.status >= 500,
           );
         }
-        const responseBody = await boundedResponse(response);
+        const responseBody = await readModelResponse(
+          response,
+          controller.signal,
+          DEEPSEEK_REQUEST_LIMITS.responseBytes,
+        );
         usage = reportedModelUsage(responseBody);
-        const parsed = responseBody as {
-          model?: unknown;
-          choices?: {
-            finish_reason?: unknown;
-            message?: { content?: unknown };
-          }[];
-        };
-        const choice = parsed?.choices?.[0];
-        if (
-          parsed?.model !== DEEPSEEK_MODEL ||
-          choice?.finish_reason !== "stop" ||
-          typeof choice?.message?.content !== "string" ||
-          choice.message.content.length > INTAKE_AI_LIMITS.outputCharacters
-        )
-          throw new IntakeError("UNSAFE_OUTPUT");
-        try {
-          result = JSON.parse(choice.message.content);
-        } catch {
-          throw new IntakeError("UNSAFE_OUTPUT");
-        }
+        result = parseStrictModelJson(
+          modelResponseContent(
+            responseBody,
+            DEEPSEEK_MODEL,
+            INTAKE_AI_LIMITS.outputCharacters,
+          ),
+          INTAKE_AI_LIMITS.outputBytes,
+        );
         result = await draftValidator.validate(result, input);
         outcome = "succeeded";
         code = null;
