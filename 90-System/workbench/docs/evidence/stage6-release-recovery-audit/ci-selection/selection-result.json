@@ -1,0 +1,64 @@
+{
+  "auditedBaseline": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "sourceRead": "git show exact audited commit",
+  "executionHead": "002039027ed5ea9716639e12c70c20359422c59e",
+  "executionStatus": "",
+  "command": "node /tmp/stage6-ci-audit/selection-repro.mjs",
+  "isolation": "synthetic temp files only; no production, secrets or actual application test suites",
+  "checks": [
+    {
+      "name": "candidate push does not trigger regression",
+      "actual": false,
+      "expectedForCoverage": true
+    },
+    {
+      "name": "candidate workflow_dispatch job is skipped",
+      "actual": false,
+      "expectedForCoverage": true
+    },
+    {
+      "name": "actual CI node glob reports success while preflight sentinel fails if selected",
+      "status": 0,
+      "stdout": "✔ synthetic root pass (0.703051ms)\nℹ tests 1\nℹ suites 0\nℹ pass 1\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 56.346475\n",
+      "selectedPreflight": false
+    },
+    {
+      "name": "direct synthetic preflight sentinel",
+      "status": 1
+    },
+    {
+      "name": "actual browser runner succeeds while both Stage6 failing sentinels remain unselected",
+      "status": 0,
+      "selected": [
+        "workbench",
+        "practice-refresh",
+        "practice-read-timeout",
+        "practice-close-confirmation",
+        "practice-prompt-once",
+        "tasks-and-archives",
+        "site-tasks",
+        "navigation",
+        "navigation-guard",
+        "practice-delete",
+        "privacy",
+        "multiuser-accounts",
+        "course-history",
+        "task-details",
+        "session-revalidation",
+        "password-reset",
+        "stage2-access-tasks-ui",
+        "stage2-access-audit-ui",
+        "stage2-access-assignment-ui",
+        "stage2-intake-ui",
+        "stage2-joint-preview",
+        "stage2-review-recovery"
+      ],
+      "missing": [
+        "stage6-maintenance",
+        "stage6-focus-scope"
+      ]
+    }
+  ],
+  "observedAt": "2026-10-13T04:05:58.102Z",
+  "reproductionPassed": true
+}
