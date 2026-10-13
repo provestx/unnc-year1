@@ -1,0 +1,131 @@
+{
+  "baseline": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "auditRefs": {
+    "repair": "b599459999100a10846cb9f1a6a943946f7406d1",
+    "flow": "ab71d13d2c0ef546de2de3b352e3cc1b2b2b2839",
+    "ai": "7f31dd6614305c83f1a3eaa032f7e01f82e0b27f"
+  },
+  "baselineRuntimeHashes": {
+    "lib/learning/client.ts": "1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03",
+    "app/learning/PrivateLearningPanel.tsx": "58a4366d85bcfc47769843e1febb101ab2ad3560a4afb0b252b210fd075fc198"
+  },
+  "supportRunsCountedAsFormal": false,
+  "runs": [
+    {
+      "name": "install",
+      "status": 0,
+      "packages": 792,
+      "lockChanged": false
+    },
+    {
+      "name": "original-repro",
+      "status": 0,
+      "pass": 1,
+      "fail": 0,
+      "meaning": "defect exists, not repair success"
+    },
+    {
+      "name": "regression-before",
+      "status": 1,
+      "pass": 0,
+      "fail": 2,
+      "runtimeFiles": "exact baseline",
+      "testSourceSnapshotCaptured": false
+    },
+    {
+      "name": "regression-first",
+      "status": 0,
+      "pass": 7,
+      "fail": 0,
+      "scope": "dirty support; not immutable full-source proof"
+    },
+    {
+      "name": "regression-second",
+      "status": 0,
+      "pass": 7,
+      "fail": 0,
+      "scope": "dirty support; not immutable full-source proof"
+    },
+    {
+      "name": "regression-third",
+      "status": 0,
+      "pass": 7,
+      "fail": 0,
+      "scope": "dirty support; not immutable full-source proof"
+    },
+    {
+      "name": "existing-client-first",
+      "status": 0,
+      "pass": 4,
+      "fail": 0
+    },
+    {
+      "name": "types-first",
+      "status": 0
+    },
+    {
+      "name": "lint-first",
+      "status": 0
+    },
+    {
+      "name": "browser-first",
+      "status": 1,
+      "pass": 2,
+      "fail": 2,
+      "cancelled": 0,
+      "reason": "test setup context.request POST lacks browser same-origin Origin; 403 before revision conflict"
+    },
+    {
+      "name": "browser-second",
+      "status": 1,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 1,
+      "reason": "late-history test timed out; exact await not captured"
+    },
+    {
+      "name": "browser-third",
+      "status": 1,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 1,
+      "reason": "first test timed out; exact await not captured"
+    },
+    {
+      "name": "browser-diagnostic",
+      "status": 0,
+      "pass": 1,
+      "fail": 0
+    },
+    {
+      "name": "browser-fourth",
+      "status": 1,
+      "pass": 2,
+      "fail": 2,
+      "cancelled": 0,
+      "reason": "bounded Playwright initialHistory.finished() waits time out"
+    },
+    {
+      "name": "browser-fifth",
+      "status": 0,
+      "pass": 4,
+      "fail": 0,
+      "cancelled": 0,
+      "reason": "bounded ResourceTiming; final dirty support before clean-source formal run"
+    }
+  ],
+  "formalSource": "1a6f072e19a76c8ce6c943d44376022a1e8131a8",
+  "unverified": [
+    "readOnly UI notice separately",
+    "full framework build/full remote CI",
+    "production/live model/billing",
+    "physical multi-device/browser OS switching",
+    "L-FLOW-02 response capacity; coordinator owned",
+    "platform-blocked identity isolation audit; not retried"
+  ],
+  "deliveryWhitespace": {
+    "allFilesStatus": 2,
+    "excludingRawLogsStatus": 0,
+    "rawLogsPreserved": true
+  }
+}

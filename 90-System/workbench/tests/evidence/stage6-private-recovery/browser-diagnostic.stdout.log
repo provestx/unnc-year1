@@ -1,0 +1,13 @@
+STAGE6_PRIVATE_RECOVERY_BROWSER_PROVENANCE {"sha":"e6015ea2a759be32b0612e08e11d4f349ea7d616","status":"M 90-System/workbench/app/learning/PrivateLearningPanel.tsx\n M 90-System/workbench/lib/learning/client.ts\n?? 90-System/workbench/tests/browser/stage6-private-recovery.mjs\n?? 90-System/workbench/tests/stage6-private-recovery.mjs","node":"v24.19.0","browser":"151.0.7922.173","browserPath":"/usr/bin/chromium","runtime":"actual isolated Miniflare D1","model":"disabled; synthetic source; same account only","sources":{"lib/learning/client.ts":"d0dc47575552974b8c879a6107d026b052970ec31d128204a69778d50a9e862c","app/learning/PrivateLearningPanel.tsx":"df729477cb25d077b1ef3ec04746df3638c2f405dcc79c1968b731850cac336c","scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","tests/fixtures/stage3-runtime-fixture.mjs":"4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f","tests/browser/stage6-private-recovery.mjs":"e1ee3e04f0731c3f4b5e6a03560135247b845f4f8babc6b757561a07ccc37855"}}
+STAGE6_PRIVATE_RECOVERY_CHECKPOINT {"test":"D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once","step":"initial history response"}
+STAGE6_PRIVATE_RECOVERY_CHECKPOINT {"test":"D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once","step":"initial history finished"}
+STAGE6_PRIVATE_RECOVERY_CHECKPOINT {"test":"D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once","step":"initial history frame barrier"}
+✔ D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once (9277.944654ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9837.830034

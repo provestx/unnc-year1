@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { spawn, execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+const app = '/workspace/unnc-private-recovery/90-System/workbench';
+const output = '/tmp/unnc-private-recovery-evidence';
+const files = [
+ 'lib/learning/client.ts', 'app/learning/PrivateLearningPanel.tsx',
+ 'tests/stage6-private-recovery.mjs', 'tests/browser/stage6-private-recovery.mjs',
+ 'tests/stage3-learning-client.mjs', 'scripts/stage2-preview.mjs',
+ 'tests/fixtures/stage3-runtime-fixture.mjs', 'tests/fixtures/stage2-runtime-fixture.mjs',
+ 'lib/learning/domain.ts', 'cloud/learning/service.ts', 'cloud/learning/repository.ts',
+ 'cloud/stage2-router.ts', 'cloud/stage2-runtime.ts', 'app/stage2-workspace.tsx',
+ 'lib/stage2-contracts.ts', 'lib/intake/primitives.ts', 'package.json', 'package-lock.json',
+];
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const require = createRequire(path.join(app, 'package.json'));
+const packages = ['typescript', 'playwright', 'miniflare', 'wrangler', 'zod', 'react', 'react-dom', 'prettier', '@noble/hashes'];
+const snapshot = () => ({
+ head: execFileSync('git', ['rev-parse', 'HEAD'], {cwd:app,encoding:'utf8'}).trim(),
+ status: execFileSync('git', ['status', '--porcelain'], {cwd:app,encoding:'utf8'}).trim(),
+ sources: Object.fromEntries(files.map(file => [file,sha(fs.readFileSync(path.join(app,file)))])),
+ installedLockSha256:sha(fs.readFileSync(path.join(app,'node_modules/.package-lock.json'))),
+ packages:Object.fromEntries(packages.map(name => {
+  const dir = name === '@noble/hashes' ? path.join(app,'node_modules/@noble/hashes') : path.dirname(require.resolve(name+'/package.json'));
+  const bytes = fs.readFileSync(path.join(dir,'package.json'));
+  return [name,{version:JSON.parse(bytes).version,packageJsonSha256:sha(bytes)}];
+ })),
+});
+const before = snapshot();
+fs.writeFileSync(path.join(output, 'formal-before.json'), JSON.stringify(before,null,2)+'\n');
+if (before.status) throw Error('Formal verification requires clean committed source');
+const changed = ['lib/learning/client.ts','app/learning/PrivateLearningPanel.tsx','tests/stage6-private-recovery.mjs','tests/browser/stage6-private-recovery.mjs'];
+const jobs = [
+ ['regression-formal',['--test','--test-reporter=tap','tests/stage6-private-recovery.mjs']],
+ ['existing-client-formal',['--test','--test-reporter=tap','--test-name-pattern=lost mutation reply|unbound receipts|a receipt is followed|learning HTTP requests','tests/stage3-learning-client.mjs']],
+ ['browser-formal',['--test','--test-reporter=tap','tests/browser/stage6-private-recovery.mjs']],
+ ['types-formal',['node_modules/typescript/bin/tsc','--noEmit','--incremental','false']],
+ ['lint-formal',['node_modules/eslint/bin/eslint.js',...changed]],
+ ['format-formal',['node_modules/prettier/bin/prettier.cjs','--check',...changed]],
+];
+function run([name,args]) {
+ return new Promise(resolve => {
+  const started = new Date().toISOString();
+  const stdoutPath = path.join(output,name+'.stdout.log');
+  const stderrPath = path.join(output,name+'.stderr.log');
+  const stdout = fs.openSync(stdoutPath,'w');
+  const stderr = fs.openSync(stderrPath,'w');
+  const env = {...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_WRITE_LOGS:'false'};
+  delete env.NODE_TEST_CONTEXT;
+  const child = spawn(process.execPath,args,{cwd:app,env,stdio:['ignore',stdout,stderr]});
+  let error = null;
+  child.on('error',err => {error = err.message;});
+  child.on('close',(status,signal) => {
+   fs.closeSync(stdout);fs.closeSync(stderr);
+   const result = {name, executable:process.execPath,args,cwd:app,started,finished:new Date().toISOString(),status,signal,error,
+    stdout:{file:path.basename(stdoutPath),sha256:sha(fs.readFileSync(stdoutPath))},
+    stderr:{file:path.basename(stderrPath),sha256:sha(fs.readFileSync(stderrPath))}};
+   console.log(JSON.stringify({name,status,signal,error}));resolve(result);
+  });
+ });
+}
+const results = await Promise.all(jobs.map(run));
+const after = snapshot();
+fs.writeFileSync(path.join(output,'formal-after.json'), JSON.stringify(after,null,2)+'\n');
+const stable = JSON.stringify(before) === JSON.stringify(after);
+const proof = {scope:'answer revision-conflict recovery only; synthetic fixtures; no live model/production operation',baseline:'e6015ea2a759be32b0612e08e11d4f349ea7d616',sourceSha:before.head,node:process.version,before,after,stable,results};
+fs.writeFileSync(path.join(output,'formal-result.json'),JSON.stringify(proof,null,2)+'\n');
+if (!stable || results.some(r=>r.status!==0||r.signal||r.error)) process.exitCode=1;

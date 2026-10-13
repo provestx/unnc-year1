@@ -1,0 +1,17 @@
+TAP version 13
+# FLOW_LEARNING_STALE_REPRO {"httpBoundary":"real handler + client + local SQLite","persistedConflictedOperation":0,"repeatedConflictRequests":3,"queuePending":true,"currentReadAvailable":true,"preservesInputInMemory":true}
+# Subtest: repro: a proved uncommitted stale answer permanently retains the old revision
+ok 1 - repro: a proved uncommitted stale answer permanently retains the old revision
+  ---
+  duration_ms: 678.708415
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 956.951864

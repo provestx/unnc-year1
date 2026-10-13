@@ -1,0 +1,63 @@
+{
+  "head": "1a6f072e19a76c8ce6c943d44376022a1e8131a8",
+  "status": "",
+  "sources": {
+    "lib/learning/client.ts": "d0dc47575552974b8c879a6107d026b052970ec31d128204a69778d50a9e862c",
+    "app/learning/PrivateLearningPanel.tsx": "df729477cb25d077b1ef3ec04746df3638c2f405dcc79c1968b731850cac336c",
+    "tests/stage6-private-recovery.mjs": "023d3e29b7015b026ac307a07cf431f184ef1cdc56dbdb95c55cd123e262e04a",
+    "tests/browser/stage6-private-recovery.mjs": "4ab72fd5e796f931904faf1707abee5473b684f4a688be3de9ffcaccf8c4e0cc",
+    "tests/stage3-learning-client.mjs": "cdad41eafa695909b2fbbdf351291c8055757cf517a6e15427e443d07538f7fc",
+    "scripts/stage2-preview.mjs": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+    "tests/fixtures/stage3-runtime-fixture.mjs": "4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f",
+    "tests/fixtures/stage2-runtime-fixture.mjs": "edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e",
+    "lib/learning/domain.ts": "2e0523e2d80ada6c8ee39bc5a1a25e322e8a6301518f9dde7da52f912fd6024a",
+    "cloud/learning/service.ts": "dd33ee0ad3a26847d7977ecc74c55d363b33218ae517a0e63a2a58953313e94f",
+    "cloud/learning/repository.ts": "42e948a9358828f08c80343f430ab486aa2fda3145de0295b5412d62a6afacc1",
+    "cloud/stage2-router.ts": "0f5df91b8978712c54cfd41c3070021d0c05987f2ce76b4ddadbd3e7f57d0670",
+    "cloud/stage2-runtime.ts": "5b3a80c92fd54e51d90111dc4294abd8ce73411230589ac920ed66db191b0674",
+    "app/stage2-workspace.tsx": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+    "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+    "lib/intake/primitives.ts": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+    "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+  },
+  "installedLockSha256": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96",
+  "packages": {
+    "typescript": {
+      "version": "5.9.3",
+      "packageJsonSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+    },
+    "playwright": {
+      "version": "1.64.0",
+      "packageJsonSha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"
+    },
+    "miniflare": {
+      "version": "4.20260515.0",
+      "packageJsonSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "packageJsonSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "zod": {
+      "version": "3.25.76",
+      "packageJsonSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "react": {
+      "version": "19.2.6",
+      "packageJsonSha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+    },
+    "react-dom": {
+      "version": "19.2.6",
+      "packageJsonSha256": "2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"
+    },
+    "prettier": {
+      "version": "3.9.10",
+      "packageJsonSha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+    },
+    "@noble/hashes": {
+      "version": "2.4.0",
+      "packageJsonSha256": "3e361734f5269de162fa362483d7f45dee7efb533ec217157945338f7591baaf"
+    }
+  }
+}
