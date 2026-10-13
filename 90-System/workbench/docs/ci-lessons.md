@@ -38,5 +38,5 @@
 - 已确认：`stage2-contracts` 仍将 additive revision 断言为 4，而当前共享契约为 6；v1 请求和五格式验证未失败。只更新精确 revision 及测试名称，保留格式和拒绝额外权限字段的断言。
 - 已确认：`stage2-joint-runtime` 的 SQLite 和 D1 两项 outbox 场景用 `reconcile()`，其默认参数为 `dryRun=true`；该模式按设计不派发，丢失队列后的 `sent[0]` 因而不存在。修正为显式 `reconcile(false)`，保留 parse/draft 丢失恢复、无正式任务及完成后不重复派发断言，不开放生产入口。
 - 已确认：`stage2-review-recovery` 的故障注入绑定旧 SELECT 字段前缀，新增 `intake_id` 后未触发。现在按 operation 表的 SELECT 匹配，并断言提交响应丢失、恢复读失败都实际发生；保留 503、原件留存及相同操作重试恢复断言，不将实际 200 解释为恢复代码缺陷。
-- 修复及验证：三个测试文件的最小更正正在进行，后续只执行完整受影响文件及其 lint/格式，绑定新的 clean SHA、配置、依赖和原始日志。下一次完整 CI 仍须针对新候选获得批准。
+- 修复及验证：源码冻结点 `8759a91d6f8ce212ccb7a0324559d14d3993ec05` 的三个完整受影响文件 33/33、0 fail/cancelled/skipped，直接子进程退出 0、signal/spawn error 均为空；三个文件的 lint/格式均退出 0。前后 clean SHA、源码/工作流/依赖 hash 均稳定；本地 Node 24.19.0 与 CI 24.21.0 的区别明确保留，不写作远端验收通过。[复盘](stage7-final-ci-node-repair.md)及[来源索引](evidence/stage7-final-ci-node-repair.json)保存日志、精确命令及配置。下一次完整 CI 仍须针对新的最终交付 SHA 获得批准。
 - 下次最小检查：共享 revision、dry-run 默认值或 operation 查询投影变化时，定向追踪测试期望及模拟触发条件；恢复模拟必须断言注入实际执行，再验证原业务结果。保留全套选择器和全部原断言，不删测试、不 skip、不增加超时。
