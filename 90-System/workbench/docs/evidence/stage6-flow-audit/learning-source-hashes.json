@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "recordedAtUtc": "2026-10-13T04:05:42.870858+00:00",
+  "auditCandidateCommit": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "applicationBuildSourceCommit": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "execution": {
+    "node": "v24.19.0",
+    "command": "node --test --test-concurrency=1 tests/stage6-flow-learning-audit.mjs",
+    "exitCode": 0,
+    "tests": 2,
+    "pass": 2,
+    "fail": 0,
+    "skipped": 0,
+    "interpretation": "Assertions that both defects exist passed; NOT feature-recovery or fix acceptance.",
+    "runtime": "Real candidate HTTP handler/client with actual in-memory node:sqlite through existing D1 shim; synthetic source/accounts; model disabled; 0 sends.",
+    "sourceState": "Shared audit working tree; unrelated concurrent intake-client/evidence edits exist. Post-execution declared source files match fixed candidate. No clean-tree claim.",
+    "originalScriptSha256": "9fd96a86c236be6c45b372d85793bddd157095b79b320a8642948863d3107cbb"
+  },
+  "relocation": {
+    "path": "docs/evidence/stage6-flow-audit/repro-learning.mjs",
+    "changes": "Only app path from .. to ../../.. and fixture import to ../../../tests/fixtures/stage3-runtime-fixture.mjs; diagnostic moved out of regression directory.",
+    "businessTestsRerunAfterRelocation": false,
+    "syntaxAndPathsChecked": true,
+    "eslintExitCode": 0,
+    "prettierExitCode": 0,
+    "rootArchiveFormatting": {
+      "businessTestsRerun": false,
+      "currentReproSha256": "9f05c31f4eeea3b3964fb89da762d3ea434762f0f24d32ca02675a846168add5",
+      "syntaxLintAndFormattingActuallyChecked": true
+    }
+  },
+  "findings": [
+    {
+      "id": "L-FLOW-01",
+      "severity": "P2",
+      "code": "REVISION_CONFLICT",
+      "persistedRejectedOperation": 0,
+      "sameOperationConflictRequests": 3,
+      "pending": true,
+      "ownedCurrentReadAvailable": true
+    },
+    {
+      "id": "L-FLOW-02",
+      "severity": "P2",
+      "code": "INVALID_RESPONSE",
+      "permittedAnswers": 44,
+      "charactersPerAnswer": 8000,
+      "lastRequestBytes": 24242,
+      "sessionResponseBytes": 1063187,
+      "clientResponseLimitBytes": 1048576,
+      "persistedLastOperation": 1,
+      "pending": true,
+      "replayDuplicates": 0
+    }
+  ],
+  "sourceFiles": [
+    {
+      "path": "90-System/workbench/lib/learning/client.ts",
+      "sha256": "1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/lib/learning/domain.ts",
+      "sha256": "2e0523e2d80ada6c8ee39bc5a1a25e322e8a6301518f9dde7da52f912fd6024a",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/service.ts",
+      "sha256": "dd33ee0ad3a26847d7977ecc74c55d363b33218ae517a0e63a2a58953313e94f",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/cloud/learning/repository.ts",
+      "sha256": "42e948a9358828f08c80343f430ab486aa2fda3145de0295b5412d62a6afacc1",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/cloud/stage2-router.ts",
+      "sha256": "0f5df91b8978712c54cfd41c3070021d0c05987f2ce76b4ddadbd3e7f57d0670",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/app/learning/PrivateLearningPanel.tsx",
+      "sha256": "58a4366d85bcfc47769843e1febb101ab2ad3560a4afb0b252b210fd075fc198",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/fixtures/stage3-runtime-fixture.mjs",
+      "sha256": "4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/fixtures/stage2-runtime-fixture.mjs",
+      "sha256": "edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/fixtures/stage2-api.mjs",
+      "sha256": "40e9ffe10b6daa1d5725aa0258341156f3d2af80aa78634f474887b10ef2ce85",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-service.mjs",
+      "sha256": "72f70bc159321c65871e4f15e32cdad562d70f12f5bf128a8a053efc66d23869",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-repository.mjs",
+      "sha256": "a1fedfcd17bd24b47fc60a42d3002e95573383b2144fecbcf1e96c289783ca02",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/tests/stage3-learning-client.mjs",
+      "sha256": "cdad41eafa695909b2fbbdf351291c8055757cf517a6e15427e443d07538f7fc",
+      "equalsFixedCandidate": true
+    },
+    {
+      "path": "90-System/workbench/package-lock.json",
+      "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "equalsFixedCandidate": true
+    }
+  ],
+  "newBrowserVerification": false,
+  "newD1RuntimeVerification": false,
+  "productionWrites": false,
+  "realModelCalls": false,
+  "publicRuntimeSourceChangedByThisAgent": false,
+  "historicalRelocationArtifacts": [
+    {
+      "path": "docs/evidence/stage6-flow-audit/repro-learning.mjs",
+      "sha256": "64ff1569184a19b5011c6712f0b68ebdcff025ed8f3490248362ac480c64445f"
+    },
+    {
+      "path": "docs/evidence/stage6-flow-audit/learning-repro.tap",
+      "sha256": "96cfddbdb0817590d1d2a6f1c5dac11ff4fb908a5b3b9922e7aea9f0567c9f6c"
+    },
+    {
+      "path": "docs/evidence/stage6-flow-audit/private-learning-findings.md",
+      "sha256": "7fac6adc57fb4f49cc27940d01a61ce22cc4de7795c5efeb01a1eaa85b38a409"
+    }
+  ]
+}

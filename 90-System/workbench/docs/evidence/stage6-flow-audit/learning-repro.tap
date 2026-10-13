@@ -1,0 +1,12 @@
+FLOW_LEARNING_STALE_REPRO {"httpBoundary":"real handler + client + local SQLite","persistedConflictedOperation":0,"repeatedConflictRequests":3,"queuePending":true,"currentReadAvailable":true,"preservesInputInMemory":true}
+✔ repro: a proved uncommitted stale answer permanently retains the old revision (535.143214ms)
+FLOW_LEARNING_SIZE_REPRO {"permittedAnswers":44,"charactersPerAnswer":8000,"lastRequestBytes":24242,"responseBytes":1063187,"clientResponseLimitBytes":1048576,"persistedLastOperation":1,"queuePending":true,"replayDuplicates":0,"modelSends":0}
+✔ repro: 44 permitted 8000-character Chinese answers exceed the client session ceiling (1643.269141ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2452.895607
