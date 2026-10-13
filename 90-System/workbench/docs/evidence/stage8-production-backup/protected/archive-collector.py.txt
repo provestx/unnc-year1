@@ -1,0 +1,43 @@
+from pathlib import Path
+import subprocess,json,hashlib,datetime,shutil
+root=Path('/workspace/unnc-stage8-backup');app=root/'90-System/workbench'
+tested='0d941aa57228d0622b4da9b54b9f7224296d0083';initial='f0e957d97edd39cfde77843b8ac1e284ad6e546c'
+assert subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()==tested
+assert not subprocess.check_output(['git','status','--porcelain=v1'],cwd=root,text=True).strip()
+target=app/'docs/evidence/stage8-production-backup/protected';target.mkdir(parents=True,exist_ok=True)
+archives=[]
+def copy(source,name=None):
+ source=Path(source);dest=target/(name or source.name);shutil.copyfile(source,dest);raw=dest.read_bytes()
+ archives.append({'path':str(dest.relative_to(app)),'bytes':len(raw),'sha256':hashlib.sha256(raw).hexdigest()})
+checks={}
+for label,names in [('initial',['tests','type','lint','format']),('scope-corrected',['lint','format']),('final',['tests','type','lint','format'])]:
+ checks[label]={}
+ for name in names:
+  prefix=f'/tmp/stage8-protected-{label}-{name}';proof=json.loads(Path(prefix+'-result.json').read_text())
+  assert proof['sourceRevision']==(tested if label=='final' else initial)
+  assert proof['cleanBefore'] and proof['cleanAfter'] and proof['sourcesUnchanged'] and proof['dependenciesUnchanged']
+  assert proof['child']['signal'] is None and proof['child']['spawnError'] is None
+  assert proof['child']['status']==(1 if label=='initial' and name=='tests' else 0)
+  for suffix in ['.log','-stdout.log','-stderr.log','-before.json','-after.json','-result.json']:copy(prefix+suffix)
+  checks[label][name]=proof
+assert checks['initial']['tests']['counts']=={'tests':32,'suites':0,'pass':31,'fail':1,'cancelled':0,'skipped':0,'todo':0}
+assert checks['final']['tests']['counts']=={'tests':32,'suites':0,'pass':32,'fail':0,'cancelled':0,'skipped':0,'todo':0}
+for path in ['cloud/production-backup.ts','cloud/production-backup-adapters.ts']:
+ assert subprocess.check_output(['git','show',f'{initial}:90-System/workbench/{path}'],cwd=root)==(app/path).read_bytes()
+copy('/tmp/stage8-backup-protected-initial-runner.mjs','initial-runner.mjs.txt')
+copy('/tmp/stage8-backup-protected-proof-runner.mjs','final-runner.mjs.txt')
+copy('/tmp/stage8-protected-archive.py','archive-collector.py.txt')
+index={
+'schemaVersion':'unnc-stage8-protected-backup-evidence-v1','recordedAtUtc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+'precedingDeliveryRevision':'f574e7398cc8bfafaf2dc2cc69898b1cfe4f754d','initialSourceRevision':initial,'testedSourceRevision':tested,'branch':'codex/stage8-backup-assembly','checks':checks,
+'acceptance':{'tests':32,'pass':32,'fail':0,'skip':0,'cancel':0,'originalOrchestrationCases':15,'newActualAdaptersAndProtectedArtifactCases':17,'actualSourceAndSeparateTargetMiniflareD1R2':True,'protectedCiphertextStoredInExistingSourceBucketReviewedNonoverlapPrefix':True,'ephemeralNonextractableAES256GCMKeyOnly':True,'independentRestoreFromArtifactRereadAndDecryption':True,'protectedProofPersisted':True,'productionAdmissionGranted':False,'fullCiReexecuted':False},
+'failureAndRepair':{'type':'test fixture before backup execution','initialCase':'protected proof comes from persisted ciphertext, independent decryption and actual D1/R2 restore','initialError':'Cannot assign to read only property put of object','initialLocation':'tests/stage8-production-backup-adapters.mjs:877','initialLogSha256':checks['initial']['tests']['log']['sha256'],'repair':'Replace target.originals with explicit wrapper object preserving original six assertions and immutable adapter; no production module change, no skip, no timeout extension','testRepairRevision':tested,'productionModuleBytesSameAsInitial':True},
+'checkScopeCorrection':{'initialLintAndFormat':'recorded exact three-file selection omitted new production-backup-adapters.ts','scopeCorrected':'same clean initial SHA explicitly checked all four TS/MJS files; preserved original paths after recording by moving outputs to scope-corrected filenames, original proof paths remain execution provenance','final':'all four files checked at testedSourceRevision'},
+'api':{'memoryFactory':'createProductionBackupCoordinator: retained compatibility, protectedArtifactPersisted=false','protectedFactory':'createProtectedProductionBackupCoordinator({epoch,source,target,artifact:{ref,repository,crypto,limits}}): missing artifact ports refuses','adapterConstructors':['createD1BackupPort','createDurableOutboxBackupPort','createR2BackupStoragePort','createR2ProtectedArtifactRepository','createWebCryptoBackupSealer'],'defaultCoreLimits':{'maxTables':256,'maxRows':100000,'maxObjects':10000,'maxJobs':100000,'maxDatabaseBytes':33554432,'maxObjectBytes':20971520,'maxGraphBytes':67108864,'maxArtifactBytes':67109888}},
+'runtimeBoundaries':['Bounded memory capture plus binary graph and encrypted/opened copies; no production Worker heap or actual dataset scale certification','Mandatory complete schema-aware referenceProjector/jobProjector and finite limits for actual supplied D1 handle; unknown normal application tables and all namespace R2 objects included, unsupported values or structures rejected rather than silently omitted','Source/target physical IDs and handles cannot alias; protected repository cannot share target resources; shared source R2 permitted only same physical resource and reviewed disjoint namespaces','Nonextractable CryptoKey and protected repository supplied explicitly by trusted server assembly, no key discovery/export/configuration or permission grants','Production handles/resource identities/private policies/projectors/key supply/closed fence and independent restore targets have not been connected or remotely verified','Permission audit 01a13366-a4ac-7078-b6df-3b2a6dd230c8 stayed blocked without retry or alternate route'],
+'independentReadonlyReview':{'scope':'two new runtime modules and specified test; no commands/network/mutations','confirmedFinding':'frame count must have allocation bound before block slices','fixedBeforeInitialSourceFreeze':'count <= 1 + maxTables + maxObjects + maxJobs before allocating frames','result':'no remaining confirmed executable protected-ref/epoch/alias/AAD/proof bypass; no unauthenticated AEAD exploit claimed'},
+'boundaries':{'actualCloudIO':False,'productionAccountsOrFilesTouched':False,'credentialsReadWrittenTransferred':False,'realKeysProvidedOrExported':False,'macControlled':False,'modelsCalled':0,'paidResourcesAdded':0,'sharedSourceMigrationsContractsLocksWorkflowsChanged':False,'dependenciesInstalledOrChanged':False,'pushed':False},
+'artifacts':archives,'archiveBytes':sum(x['bytes'] for x in archives)
+}
+(target/'index.json').write_text(json.dumps(index,ensure_ascii=False,indent=2)+'\n')
+print(json.dumps({'index':str(target/'index.json'),'archiveCount':len(archives),'archiveBytes':index['archiveBytes'],'testedSourceRevision':tested,'indexSha256':hashlib.sha256((target/'index.json').read_bytes()).hexdigest()}))

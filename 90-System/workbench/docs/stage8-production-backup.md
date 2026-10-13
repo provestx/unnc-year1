@@ -34,3 +34,9 @@ R2 scope 必须选择整个 bucket 或明确有证据的 prefix，完成所有 c
 AES-256-GCM sealer 仅接收明确注入的 nonextractable CryptoKey handle；不寻找、读取、导出、日志记录或配置真实 key。密文 envelope 有版本、随机 IV 和认证 tag；AAD 绑定来源/目标 resource tuple、namespace/evidence、原 closed epoch、源码、content digest、仓库和 ref。repository 元数据记录完整密文/明文长度和 SHA256/AAD digest，空字段或变化拒绝。规范二进制 frame 避免把所有文件 bytes 扩为 JSON 数组；重新读密文、open 后验证全部 frame/hash/引用，再用解密 image 驱动实际独立恢复。签 proof 前和 verify 前后再次读取保护 artifact 与来源/目标。
 
 这是有限内存实现：默认 DB bytes 32MiB、单对象20MiB、全 graph/plain artifact 64MiB，tables256、rows100000、objects10000、jobs100000；concrete adapters 还要求显式分页和累计限制。metadata/frame 长度也计入 artifact 上限，超限不签 proof、不静默截取；源码接口允许受审阅有限配置。流读取有界仍会保存完整规范 graph、密文和解密副本，本批没有测量/认证生产 Worker 的128MiB heap或真实数据规模；超出已验证运行预算需后续分块/流式持久格式，不能只扩大 limits 宣称适配。真实 key、资源、账号、文件和外部调用均未供应。新增 `tests/stage8-production-backup-adapters.mjs` 的执行 SHA、实际结果和原始证据在验收完成后另列。
+
+保护增量最终验收固定干净 **`0d941aa57228d0622b4da9b54b9f7224296d0083`**：完整两文件 **32/32**（旧编排15、新实际 adapter/保护路径17），fail/skip/cancel=0，实际 child status0/signal=null/spawnError=null。执行 2026-10-13 **13:08:57–13:12:08 UTC**；实际测试 child 191.44 秒，完整原始日志 SHA256 **`80a492ef3b7e30becc249ed24ae6b8f2f31ef0186950e9549be3073754162233`**。非增量 TypeScript、四个 TS/MJS 文件 ESLint、Prettier 各独立 child0；HEAD、clean、源码/config、共享依赖/锁、scope esbuild 与 workerd native hash 前后稳定。没有重复旧 ea4 完整 CI。
+
+首轮 `f0e957d97edd39cfde77843b8ac1e284ad6e546c` 的完整32项为31pass/1fail：正向观察器直接改冻结 adapter 的 `put`，在备份调用前触发 TypeError。最小修复仅把观察器改为显式端口包装对象，原六项断言保留，生产 TS 字节与f0一致；未取消冻结、删断言、skip或扩大timeout。初始 recorder 的 lint/format 三文件选项漏了新 adapter TS，随后同f0四文件定向补齐，最终0d四文件重新检查。各次真实范围和退出码单独保存，不将漏选的初次结果冒称四文件验收。
+
+[保护增量完整证据](evidence/stage8-production-backup/protected/index.json) 保存首轮失败、同f0检查范围修正和最终正式结果、actual before/after、原始 stdout/stderr/组合日志及两版 recorder，共63份归档；不加总两轮case数。独立只读审阅提出 frame count 分配须前置上限，已在f0冻结前修复；这需要已认证异常frame或不合规受信crypto port，不解释为未认证AEAD绕过。未发现剩余已确认的ref/epoch/alias/AAD/proof路径绕过。生产实际环境与Heap边界仍按上段保留，后续文档提交不改变运行/测试字节。
