@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
   uuid,
@@ -90,58 +90,99 @@ function BoundPreview({
 }: PreviewProps) {
   const [access, setAccess] = useState<Eligibility | null>(null);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
-  const [error, setError] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [initialError, setInitialError] = useState("");
+  const [accessBusy, setAccessBusy] = useState(true);
+  const [initialBusy, setInitialBusy] = useState(false);
+  const accessRequest = useRef<AbortController | null>(null);
+  const initialRequest = useRef<AbortController | null>(null);
   const display = selectMaterialPreview(
     materialVersionId,
     access,
     personalOriginal,
   );
-  useEffect(() => {
-    let alive = true;
+  const loadAccess = useCallback(async () => {
+    if (accessRequest.current) return;
     const controller = new AbortController();
-    void fetch("/api/local/v2/materials/eligibility", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        "X-Workbench-CSRF": csrfToken,
-      },
-      body: JSON.stringify({
-        contractVersion: "unnc-stage2-v1",
-        materialVersionId,
-      }),
-    })
-      .then(async (response) => {
-        if (!response.ok) throw Error();
-        const value = eligibility.parse(await response.json());
-        if (value.materialVersionId !== materialVersionId) throw Error();
-        if (alive) setAccess(value);
-      })
-      .catch(() => {
-        if (alive) setError("课件资格读取未完成，请稍后重试。");
+    accessRequest.current = controller;
+    try {
+      const response = await fetch("/api/local/v2/materials/eligibility", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(30000),
+        ]),
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrfToken,
+        },
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          materialVersionId,
+        }),
       });
-    return () => {
-      alive = false;
-      controller.abort();
-    };
+      if (!response.ok) throw Error();
+      const value = eligibility.parse(await response.json());
+      if (value.materialVersionId !== materialVersionId) throw Error();
+      if (accessRequest.current === controller) setAccess(value);
+    } catch {
+      if (accessRequest.current === controller)
+        setAccessError("课件资格读取未完成，请稍后重试。");
+    } finally {
+      if (accessRequest.current === controller) {
+        accessRequest.current = null;
+        setAccessBusy(false);
+      }
+    }
   }, [materialVersionId, csrfToken]);
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadAccess();
+    });
+    return () => {
+      active = false;
+      accessRequest.current?.abort();
+      initialRequest.current?.abort();
+      accessRequest.current = null;
+      initialRequest.current = null;
+    };
+  }, [loadAccess]);
   const loadInitial = async () => {
-    setError("");
+    if (initialRequest.current || !display.initialReady) return;
+    const controller = new AbortController();
+    initialRequest.current = controller;
+    setInitialBusy(true);
+    setInitialError("");
     try {
       const response = await fetch(
         "/api/local/v2/materials/initial-questions?materialVersionId=" +
           encodeURIComponent(materialVersionId),
-        { credentials: "same-origin", cache: "no-store" },
+        {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(30000),
+          ]),
+        },
       );
       if (!response.ok) throw Error();
       const value = questions.parse(await response.json());
       if (value.materialVersionId !== materialVersionId) throw Error();
-      setInitial(value);
+      if (initialRequest.current === controller) setInitial(value);
     } catch {
-      setInitial(null);
-      setError("初始题读取未完成，当前没有可显示的验证题集。");
+      if (initialRequest.current === controller) {
+        setInitial(null);
+        setInitialError("初始题读取未完成，当前没有可显示的验证题集。");
+      }
+    } finally {
+      if (initialRequest.current === controller) {
+        initialRequest.current = null;
+        setInitialBusy(false);
+      }
     }
   };
   return (
@@ -183,10 +224,14 @@ function BoundPreview({
             </a>
           ))
         ) : (
-          <button disabled>净副本尚未验证</button>
+          <button type="button" disabled>
+            净副本尚未验证
+          </button>
         )}
         <button
-          disabled={!display.initialReady}
+          type="button"
+          disabled={!display.initialReady || initialBusy}
+          aria-busy={initialBusy}
           onClick={() => void loadInitial()}
         >
           查看可靠初始题
@@ -196,7 +241,26 @@ function BoundPreview({
         {display.originalId && "本人课件优先查看私人原件。"}
         仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。
       </p>
-      {error && <p role="alert">{error}</p>}
+      {accessBusy && <p role="status">正在读取课件资格。</p>}
+      {accessError && (
+        <div>
+          <p role="alert">{accessError}</p>
+          <button
+            type="button"
+            disabled={accessBusy}
+            onClick={() => {
+              if (accessRequest.current) return;
+              setAccessBusy(true);
+              setAccessError("");
+              void loadAccess();
+            }}
+          >
+            重新读取课件资格
+          </button>
+        </div>
+      )}
+      {initialBusy && <p role="status">正在读取可靠初始题。</p>}
+      {initialError && <p role="alert">{initialError}</p>}
       {initial && (
         <ol>
           {initial.questions.map((q) => (

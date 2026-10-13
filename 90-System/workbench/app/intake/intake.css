@@ -141,6 +141,10 @@
 .intake-error {
   border: 1px solid #e8b6b6;
 }
+.intake-notice pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .intake-error-code {
   font-size: 0.75rem;
   color: var(--muted-foreground, #556477);

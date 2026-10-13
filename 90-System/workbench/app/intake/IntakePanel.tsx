@@ -103,10 +103,18 @@ export function IntakePanel(props: IntakePanelProps) {
     principal?.kind === "account"
       ? principal.accountId + ":" + principal.grantRevision
       : (principal?.kind ?? "unauthenticated");
+  const [freshUpload, setFreshUpload] = useState({ identity: "", sequence: 0 });
+  const sequence = freshUpload.identity === identity ? freshUpload.sequence : 0;
   return (
     <OwnedIntakePanel
-      key={identity + ":" + (props.intakeId ?? "new")}
+      key={identity + ":" + (props.intakeId ?? "new") + ":" + sequence}
       {...props}
+      focusUpload={sequence > 0}
+      onStartNew={
+        props.intakeId
+          ? undefined
+          : () => setFreshUpload({ identity, sequence: sequence + 1 })
+      }
     />
   );
 }
@@ -120,7 +128,9 @@ function OwnedIntakePanel({
   onIntakeIdChange,
   onCommitted,
   onProtectionChange,
-}: IntakePanelProps) {
+  onStartNew,
+  focusUpload,
+}: IntakePanelProps & { onStartNew?: () => void; focusUpload?: boolean }) {
   const accountId =
     principal?.kind === "account" &&
     uuid.safeParse(principal.accountId).success &&
@@ -144,6 +154,10 @@ function OwnedIntakePanel({
     operationId: string;
     file: File;
   } | null>(null);
+  const [pendingOperation, setPendingOperation] = useState<{
+    action: "draft" | "cancel" | "resume";
+    input: Parameters<IntakeClient["cancel"]>[0];
+  } | null>(null);
   const inProgress = useRef(false);
   const alive = useRef(true);
   const [refreshedConflict, setRefreshedConflict] = useState(false);
@@ -152,15 +166,35 @@ function OwnedIntakePanel({
   const draft = session.editedDraft;
   const pending = session.pendingConfirmation;
   const protectedContents = Boolean(
-    file || draft || pending || pendingUpload || session.retainedEdits,
+    file ||
+    draft ||
+    pending ||
+    pendingUpload ||
+    pendingOperation ||
+    session.retainedEdits,
   );
   const editable =
     canConfirm &&
     !busy &&
     !pending &&
+    !pendingOperation &&
     !session.receipt &&
     !["queued", "running", "unknown"].includes(status?.modelJob?.state ?? "") &&
     status?.state === "awaiting_confirmation";
+  const canStartNew = Boolean(
+    onStartNew &&
+    canUpload &&
+    status &&
+    !busy &&
+    !pending &&
+    !pendingUpload &&
+    !pendingOperation &&
+    (session.receipt ||
+      (["cancelled", "failed"].includes(status.state) &&
+        !["queued", "running", "unknown"].includes(
+          status.modelJob?.state ?? "",
+        ))),
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -246,19 +280,46 @@ function OwnedIntakePanel({
   };
   const performOperation = (action: "draft" | "cancel" | "resume") =>
     run(async () => {
-      if (!status || !canUpload || pending) return;
+      if (
+        !status ||
+        !canUpload ||
+        pending ||
+        (pendingOperation && pendingOperation.action !== action)
+      )
+        return;
       if (
         action === "resume" &&
+        !pendingOperation &&
         Date.parse(status.retentionUntil) <= Date.now()
       )
         throw new IntakeClientError("RECLAIMED");
-      const next = await client[action]({
-        contractVersion: CONTRACT_VERSION,
-        operationId: crypto.randomUUID(),
-        expectedRevision: status.revision,
-        intakeId: status.intakeId,
-      });
-      session.applyStatus(next);
+      const operation = pendingOperation ?? {
+        action,
+        input: {
+          contractVersion: CONTRACT_VERSION,
+          operationId: crypto.randomUUID(),
+          expectedRevision: status.revision,
+          intakeId: status.intakeId,
+        },
+      };
+      setPendingOperation(operation);
+      try {
+        const next = await client[action](operation.input);
+        if (!alive.current) return;
+        session.applyStatus(next);
+        setPendingOperation(null);
+      } catch (failure) {
+        if (
+          alive.current &&
+          failure instanceof IntakeClientError &&
+          !failure.retryable &&
+          !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
+            failure.code,
+          )
+        )
+          setPendingOperation(null);
+        throw failure;
+      }
     });
   const refresh = () =>
     run(async () => {
@@ -268,9 +329,9 @@ function OwnedIntakePanel({
     });
   const confirm = () =>
     run(async () => {
-      if (!canConfirm) return;
+      if (!canConfirm || pendingOperation) return;
       const receipt = await session.confirm();
-      onCommitted?.(receipt);
+      if (alive.current) onCommitted?.(receipt);
     });
 
   return (
@@ -325,6 +386,7 @@ function OwnedIntakePanel({
                   setPendingUpload(null);
                 throw failure;
               }
+              if (!alive.current) return;
               session.applyStatus(next);
               setPendingUpload(null);
               setFile(null);
@@ -337,6 +399,7 @@ function OwnedIntakePanel({
             <span>选择课件或截图</span>
             <input
               ref={fileInput}
+              autoFocus={focusUpload}
               type="file"
               accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
               disabled={busy || Boolean(pendingUpload)}
@@ -693,6 +756,11 @@ function OwnedIntakePanel({
                 "服务端显示已入库，仍需核对本次回执。"}
             </p>
           )}
+          {pendingOperation && (
+            <p className="intake-notice">
+              本次处理尚无有效回执。请重试同一次操作，核对完成后再上传其他资料。
+            </p>
+          )}
           {session.hasConflict && (
             <div className="intake-notice">
               <p>请先读取最新状态，核对后再用保留的编辑重新确认。</p>
@@ -717,60 +785,80 @@ function OwnedIntakePanel({
 
           {!session.receipt && (
             <div className="intake-actions">
-              {(status.state === "awaiting_confirmation" || pending) && (
+              {pendingOperation && (
                 <button
                   type="button"
-                  className="intake-primary"
-                  disabled={busy || !canConfirm || session.hasConflict}
-                  onClick={() => void confirm()}
+                  disabled={busy || !canUpload}
+                  onClick={() => void performOperation(pendingOperation.action)}
                 >
                   {busy
                     ? "正在处理…"
-                    : pending
-                      ? "重试同一次确认"
-                      : "确认保存资料与所选待办"}
+                    : pendingOperation.action === "cancel"
+                      ? "重试同一次取消"
+                      : pendingOperation.action === "resume"
+                        ? "重试同一次恢复"
+                        : "重试同一次整理"}
                 </button>
               )}
-              {status.state === "awaiting_confirmation" && !status.draft && (
-                <button
-                  type="button"
-                  disabled={
-                    busy ||
-                    !canUpload ||
-                    Boolean(pending) ||
-                    ["queued", "running", "unknown"].includes(
-                      status.modelJob?.state ?? "",
-                    )
-                  }
-                  onClick={() => void performOperation("draft")}
-                >
-                  尝试自动整理
-                </button>
-              )}
-              {[
-                "staged",
-                "validating",
-                "parsing",
-                "awaiting_confirmation",
-                "failed",
-              ].includes(status.state) && (
-                <button
-                  type="button"
-                  disabled={busy || !canUpload || Boolean(pending)}
-                  onClick={() => void performOperation("cancel")}
-                >
-                  取消处理
-                </button>
-              )}
-              {["failed", "cancelled"].includes(status.state) && (
-                <button
-                  type="button"
-                  disabled={busy || !canUpload || Boolean(pending)}
-                  onClick={() => void performOperation("resume")}
-                >
-                  重新验证并恢复
-                </button>
-              )}
+              {!pendingOperation &&
+                (status.state === "awaiting_confirmation" || pending) && (
+                  <button
+                    type="button"
+                    className="intake-primary"
+                    disabled={busy || !canConfirm || session.hasConflict}
+                    onClick={() => void confirm()}
+                  >
+                    {busy
+                      ? "正在处理…"
+                      : pending
+                        ? "重试同一次确认"
+                        : "确认保存资料与所选待办"}
+                  </button>
+                )}
+              {!pendingOperation &&
+                status.state === "awaiting_confirmation" &&
+                !status.draft && (
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !canUpload ||
+                      Boolean(pending) ||
+                      ["queued", "running", "unknown"].includes(
+                        status.modelJob?.state ?? "",
+                      )
+                    }
+                    onClick={() => void performOperation("draft")}
+                  >
+                    尝试自动整理
+                  </button>
+                )}
+              {!pendingOperation &&
+                [
+                  "staged",
+                  "validating",
+                  "parsing",
+                  "awaiting_confirmation",
+                  "failed",
+                ].includes(status.state) && (
+                  <button
+                    type="button"
+                    disabled={busy || !canUpload || Boolean(pending)}
+                    onClick={() => void performOperation("cancel")}
+                  >
+                    取消处理
+                  </button>
+                )}
+              {!pendingOperation &&
+                ["failed", "cancelled"].includes(status.state) && (
+                  <button
+                    type="button"
+                    disabled={busy || !canUpload || Boolean(pending)}
+                    onClick={() => void performOperation("resume")}
+                  >
+                    重新验证并恢复
+                  </button>
+                )}
             </div>
           )}
 
@@ -792,6 +880,18 @@ function OwnedIntakePanel({
             <p className="intake-help">
               当前上传已入库。此状态记录不替代其他操作的确认回执。
             </p>
+          )}
+          {canStartNew && (
+            <div className="intake-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!inProgress.current) onStartNew?.();
+                }}
+              >
+                上传另一份资料
+              </button>
+            </div>
           )}
         </>
       )}
