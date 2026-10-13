@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
@@ -199,12 +199,60 @@ async function upload(page) {
   await page
     .getByRole("heading", { name: "入库已确认", exact: true })
     .waitFor();
-  const originalMetadata = await originalMetadataReady;
-  assert.equal(originalMetadata.status(), 200);
-  assert.equal(await originalMetadata.finished(), null);
-  const descriptor = await originalMetadata.json();
-  assert.ok(descriptor.personalOriginal, JSON.stringify(descriptor));
-  await originals(page).waitFor();
+  // Keep the previous ten-second preparation budget across both observations.
+  const deadline = Date.now() + 10000;
+  let timer, observed;
+  try {
+    await Promise.race([
+      (async () => {
+        const originalMetadata = await originalMetadataReady;
+        assert.equal(originalMetadata.status(), 200);
+        assert.equal(await originalMetadata.finished(), null);
+        observed = await originalMetadata.json();
+        assert.ok(observed.personalOriginal, JSON.stringify(observed));
+        await originals(page).waitFor({
+          timeout: Math.max(1, deadline - Date.now()),
+        });
+      })(),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Original metadata and UI preparation exceeded the existing ten-second budget",
+              ),
+            ),
+          10000,
+        );
+      }),
+    ]);
+  } catch (error) {
+    const artifact = `/tmp/stage7-material-original-setup-${randomUUID()}.json`;
+    fs.writeFileSync(
+      artifact,
+      JSON.stringify(
+        {
+          head: execFileSync("git", ["rev-parse", "HEAD"], {
+            cwd: app,
+            encoding: "utf8",
+          }).trim(),
+          metadata: observed ?? null,
+          syntheticUi: await page
+            .locator("body")
+            .innerText()
+            .catch(() => null),
+          error: String(error),
+          expandedTimeout: false,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    console.log("STAGE7_ORIGINAL_SETUP_FAILURE " + artifact);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
   await withdraw(page).waitFor();
   assert.equal(await withdraw(page).isEnabled(), true);
   const mine = await api(page, "/api/local/v2/materials/mine");
