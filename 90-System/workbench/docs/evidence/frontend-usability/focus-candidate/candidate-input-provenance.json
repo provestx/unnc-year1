@@ -1,0 +1,16 @@
+{
+  "kind": "provisional isolated candidate evidence; not official delivery",
+  "createdAt": "2026-10-13T02:45:02.698382+00:00",
+  "sha": "cb52db02856444de4c8d6185f16336305198d3a0",
+  "worktree": "/workspace/unnc-focus-proof",
+  "candidateSource": "/tmp/unnc-focus-proposal/app/page.tsx",
+  "candidateCopy": "/workspace/unnc-focus-proof/90-System/workbench/app/page.tsx",
+  "candidatePageSha256": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+  "testSourceSha256": "87999e3368f67f8b7c43f7b15620bff2592efcd38a77a630e2af07c487f326fc",
+  "dependencyLink": "/workspace/unnc-focus-proof/90-System/workbench/node_modules",
+  "dependencyTarget": "/workspace/unnc-frontend/90-System/workbench/node_modules",
+  "studyRoot": "/tmp/unnc-frontend-empty-study",
+  "studyRootEntries": 0,
+  "status": "M 90-System/workbench/app/page.tsx",
+  "noCommitPushDeploy": true
+}
