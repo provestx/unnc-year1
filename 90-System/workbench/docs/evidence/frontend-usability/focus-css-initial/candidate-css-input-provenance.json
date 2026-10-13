@@ -1,0 +1,16 @@
+{
+  "kind": "provisional candidate with scoped CSS; not official app/page.tsx delivery",
+  "createdAt": "2026-10-13T02:50:10.478882+00:00",
+  "sha": "cb52db02856444de4c8d6185f16336305198d3a0",
+  "status": "M 90-System/workbench/app/globals.css\n M 90-System/workbench/app/page.tsx",
+  "sources": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "app/globals.css": "cdc7e6b0e40596a920da354b15145bd62ca9bc7508d7812e2f7022185d8ce1a7"
+  },
+  "originalCssSha256": "0ca240441648a44d19b41e41e75e7c52928a2e3568f44e8cbdfff51c9714fed1",
+  "cssSource": "/workspace/unnc-frontend/90-System/workbench/app/globals.css",
+  "cssCopy": "/workspace/unnc-focus-proof/90-System/workbench/app/globals.css",
+  "studyRoot": "/tmp/unnc-frontend-empty-study",
+  "studyRootEntries": 0,
+  "noCommitPushDeploy": true
+}

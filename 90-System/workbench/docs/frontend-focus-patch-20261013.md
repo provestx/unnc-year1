@@ -8,7 +8,7 @@
 
 `app/page.tsx` 的 `focus/visibilitychange` → `validate()` → `data-workbench-revalidating` 和 `sessionValidationPending` → 隐藏整个 body 的 CSS + 全屏首次加载；`display:none` 压缩页面布局，使滚动 320→0。同一 pending 又禁用 `useStage2Access`，其 enabled 返回门禁令 stage2=null，根页面卸载 Stage2Workspace，丢掉文件选择及私人学习内存。
 
-[补丁](evidence/frontend-usability/focus-proposed-page.patch)只改 `90-System/workbench/app/page.tsx`。已在本分支根目录实际执行 `git apply --check`，exit 0；hook、后端鉴权、SQL、预算及路由未变。主线从仓库根目录可先检查并接管：
+[补丁](evidence/frontend-usability/focus-proposed-page.patch)只改 `90-System/workbench/app/page.tsx`，配合同一 PR 的局部 `app/globals.css` 修复使用。已在本分支根目录实际执行 `git apply --check`，exit 0；hook、后端鉴权、SQL、预算及路由未变。主线先采纳本 PR 的共享 CSS，再从仓库根目录检查并接管入口补丁：
 
 ```sh
 git apply --check 90-System/workbench/docs/evidence/frontend-usability/focus-proposed-page.patch
@@ -45,6 +45,16 @@ git apply 90-System/workbench/docs/evidence/frontend-usability/focus-proposed-pa
 
 代表对照：[原失焦全屏加载](evidence/frontend-usability/before-focus-focus-pending-0.png)／[补丁返回保持原页面](evidence/frontend-usability/focus-candidate/candidate-focus-focus-pending-0.png)，[原上传选择丢失](evidence/frontend-usability/before-focus-independent-upload-after-focus.png)／[补丁保留已选文件](evidence/frontend-usability/focus-candidate/candidate-focus-independent-upload-after-focus.png)。
 
-另发现的 503 手机错误面板逐字换行已作独立的 `.session-unconfirmed` 局部 CSS 修复，未修改公共入口。它的最终浏览器可读性证据将放在 `evidence/frontend-usability/focus-candidate-css/`，与上面一文件状态补丁的验证来源分开。
+## 后续局部 CSS：实际失败及最终 2 项验证
+
+检查错误面板时继续发现三处真实前端问题，现以局部 `app/globals.css` 修复：
+
+- `.error-box` 的横向 flex 把手机标题与登录链接挤成逐字换行；`.session-unconfirmed` 改为有限宽度的 column/stretch。
+- `@max980 .practice-layout` 的 `1fr` 自动最小轨道受长输入及 field-sizing-content 撑宽，390／320px 都变成 documentWidth=402；改为 `minmax(0,1fr)`，没有通过裁切或隐藏横向内容掩盖问题。
+- 按钮 `transition-all` 使 visibility 的隐私遮挡延迟约 150ms。限定 `html[data-workbench-session-hidden]` 的所有私人门户后代取消 transition／animation；公共错误屏幕保留。原延迟时序见 [诊断](evidence/frontend-usability/focus-css-timing-diagnostic/candidate-mobile-session-error-report.json)。
+
+首次 CSS 检查因 overflow 失败，原 child exit 1 及截图完整保留在 [初次记录](evidence/frontend-usability/focus-css-initial/candidate-mobile-session-error-run-result.json)，不把它算通过。随后仅重建并定点验证 390／320px 的 503 与恢复，**2/2、child exit 0**：[最终报告](evidence/frontend-usability/focus-candidate-css/candidate-mobile-session-error-report.json)、[运行结果](evidence/frontend-usability/focus-candidate-css/candidate-mobile-session-error-run-result.json)。文档宽度等于视口；面板 x24..366／x24..296；标题宽310／240、高35；私人按钮立即 hidden，原输入 hidden+inert；重试保留同一 DOM、草稿、TEXTAREA 焦点与反向选区。截图 [390px](evidence/frontend-usability/focus-candidate-css/candidate-mobile-session-error-390.png)、[320px](evidence/frontend-usability/focus-candidate-css/candidate-mobile-session-error-320.png)。
+
+该定点检查仍使用实验补丁 page SHA256 `799df8d4…`，最终 CSS SHA256 `409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621`；空 STUDY_ROOT 构建 exit 0。此前 7 项／3 项是在其各自记录的旧 CSS 构建上执行，本次没有重跑整个集合，也不冒称它们在最新 CSS 构建上重新全过。官方分支只有上述共享 CSS 改动，入口仍由主线接管。
 
 主线接管补丁后应在其准确集成提交上构建，并执行已存在的 `tests/browser/frontend-focus-usability.mjs`；同时保留真实标签页／应用切换的未验范围。这不是要求重复完整 HTTP、身份、预算或全量旧测试。

@@ -1,0 +1,11 @@
+{
+  "candidate-mobile-session-error-320.png": "62572e6c56b82d79a2f0e6f44c9ff19dafeffeff800062ed74e46e77807ee00f",
+  "candidate-mobile-session-error-390.png": "24ef92088d77688c314a349974e45899a2928fc29f701d76fbf50ff4ea37c3ef",
+  "candidate-mobile-session-error-report.json": "48e45806f13b4300292dd2823b5a249310458ddfd533b6b13425db49b2575db7",
+  "candidate-mobile-session-error-run-result.json": "3ab4ad5de8ff6245e08d03b7208458d91d7adc4c5d5f357909eff55e24d2ab67",
+  "candidate-mobile-session-error-run.log": "c463b6c8386e295546cfe545346721317b11960839ef3b2549a6f14adcc4560e",
+  "candidate-mobile-session-error.mjs": "3d5176344570f3532e3c66f8f30244167b2c06fbc685c98609136f5610728647",
+  "candidate-mobile-session-recovered-320.png": "38d2f0538d1a3fc87a41b129ad1f50dab06ceaa0e4f882b1c2128b86a34c872c",
+  "candidate-mobile-session-recovered-390.png": "19fb4cb8e0a6559b4eab14ba68244b266e87552fb2e8cb36cff5778044a664e7",
+  "run-proof.py": "76c241921797164245c17239a4b79126bde305cc522d8d6631bfc897a006b281"
+}
