@@ -1,0 +1,8 @@
+{
+  "status": 143,
+  "signal": null,
+  "error": "ETIMEDOUT",
+  "ready": true,
+  "command": "node scripts/stage2-preview.mjs --maintenance",
+  "scope": "Dirty exploratory CLI; timeout terminates only this child"
+}

@@ -1,0 +1,43 @@
+✔ pre-runtime open preserves real-cookie same-version qualification, owner-scoped idempotency and private learning isolation (19123.64273ms)
+✖ closed sustained sessions cannot write; same valid cookie and previously blocked operation work in a fresh reopened request (15942.820285ms)
+✔ started learning answer crosses close/reopen at real final D1 batch and rolls back; fresh same-operation request resumes (9870.785747ms)
+✖ late synthetic grading across close/reopen cannot persist grade/mastery or resend; fresh reopened practice can grade (21169.740443ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66535.201019
+
+✖ failing tests:
+
+test at tests/stage6-maintenance-http.mjs:474:1
+✖ closed sustained sessions cannot write; same valid cookie and previously blocked operation work in a fresh reopened request (15942.820285ms)
+  TypeError: Cannot read properties of null (reading 'verdict')
+      at grade (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-maintenance-http.mjs:183:41)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-maintenance-http.mjs:535:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/stage6-maintenance-http.mjs:621:1
+✖ late synthetic grading across close/reopen cannot persist grade/mastery or resend; fresh reopened practice can grade (21169.740443ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'GRADE_UNCERTAIN'
+  - 'UNAVAILABLE'
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage6-maintenance-http.mjs:676:12)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'GRADE_UNCERTAIN',
+    expected: 'UNAVAILABLE',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

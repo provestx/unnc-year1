@@ -1,0 +1,334 @@
+{
+  "schemaVersion": "stage6-maintenance-assembly-evidence-v1",
+  "sourceCommit": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+  "baseline": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "recordedAtUtc": "2026-10-13T02:41:01.282Z",
+  "checks": {
+    "http": {
+      "checkpoint": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+      "command": "node --test --test-reporter=tap --test-concurrency=1 tests/stage6-maintenance-http.mjs",
+      "child": {
+        "pid": 56909,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "durationMs": 90719.927394,
+      "headBefore": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+      "headAfter": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "statusBefore": "",
+      "statusAfter": "",
+      "sourceSha256Before": "9281476084af77a199ff2bd7b55a0176905f20c0d49d1b043e363c4bf6e2a6d1",
+      "sourceSha256After": "9281476084af77a199ff2bd7b55a0176905f20c0d49d1b043e363c4bf6e2a6d1",
+      "changedSources": [],
+      "dependenciesStable": true,
+      "rootDeps": {
+        "miniflare": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+          "version": "4.20260515.0",
+          "manifestSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+        },
+        "workerd": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+          "version": "1.20260515.1",
+          "manifestSha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b"
+        },
+        "wrangler": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+          "version": "4.92.0",
+          "manifestSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+        },
+        "esbuild": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/esbuild/package.json",
+          "version": "0.28.0",
+          "manifestSha256": "4316bc9a54bbf659d5760f299910d1824045178557e0aea6a1e3c64148fe8a50"
+        },
+        "zod": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+          "version": "3.25.76",
+          "manifestSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+        },
+        "pdfjs-dist": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/pdfjs-dist/package.json",
+          "version": "6.4.299",
+          "manifestSha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+        },
+        "playwright": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/playwright/package.json",
+          "version": "1.64.0",
+          "manifestSha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"
+        },
+        "typescript": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+          "version": "5.9.3",
+          "manifestSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+        },
+        "prettier": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+          "version": "3.9.10",
+          "manifestSha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+        },
+        "eslint": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+          "version": "9.39.4",
+          "manifestSha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+        },
+        "react": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/react/package.json",
+          "version": "19.2.6",
+          "manifestSha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+        },
+        "vite": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/vite/package.json",
+          "version": "8.0.13",
+          "manifestSha256": "5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"
+        },
+        "vinext": {
+          "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/vinext/package.json",
+          "version": "1.0.0-beta.5",
+          "manifestSha256": "299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"
+        }
+      },
+      "scopedEsbuild": {
+        "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+        "version": "0.27.3",
+        "manifestSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+        "modulePath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+        "moduleSha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c",
+        "binaryPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+        "binaryVersion": "0.27.3",
+        "binarySha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+      },
+      "node": "v24.19.0",
+      "npm": "11.9.0",
+      "fixture": {
+        "runtime": "actual disposable local D1 via Miniflare/workerd",
+        "origin": "http://127.0.0.1",
+        "compatibilityDate": "2026-05-15",
+        "d1Persist": false,
+        "cf": false,
+        "outboundService": "forbidden",
+        "maintenance": {
+          "boundBeforeRuntime": true,
+          "mode": "isolated-development",
+          "deploymentRevision": "stage6-synthetic",
+          "syntheticAccountIds": [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222"
+          ]
+        },
+        "registration": "real CSRF/password/new UUID case remains open",
+        "model": "synthetic source and transport only; no real or paid model",
+        "productionAssembly": "default unbound/unactivated; explicit isolated server construction only"
+      },
+      "log": {
+        "path": "/tmp/stage6-final-http.log",
+        "sha256": "03ae98ebffefffba0b1d53d096535c95142077c9a4fc1a994f94c6bce25f536b"
+      },
+      "before": {
+        "path": "/tmp/stage6-final-http-before.json",
+        "sha256": "2b1f5ce9de1d4d0534c9ad579d5a5e3161b5a401c3836f2a4efbb78a705cc5e6"
+      },
+      "after": {
+        "path": "/tmp/stage6-final-http-after.json",
+        "sha256": "17068437b43d90b770f42de2537173ec0103cfc2364aa3ae983b6c23912ffaa8"
+      },
+      "previousStage5CasesReexecuted": false
+    },
+    "startup": {
+      "sourceCommit": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+      "command": "node --test --test-reporter=tap --test-concurrency=1 tests/stage6-preview-startup.mjs",
+      "exitCode": 0,
+      "exitCodeCapture": "Test Node was final shell command; unified tool returned exit0 before separate after-provenance invocation. Unlike prior maintenance14 there was no trailing command masking status.",
+      "independentSignalFieldCaptured": false,
+      "counts": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "durationMs": 4303.378283,
+      "stable": {
+        "sameHead": true,
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sources": true,
+        "deps": true,
+        "lock": true,
+        "installedLock": true
+      },
+      "log": "/tmp/stage6-startup-captured-output.log",
+      "logCapture": "Exact text concatenated from two unified tool stdout chunks; no original process pipe file was retained.",
+      "logSha256": "02ce8de77457212eedc1fb1dd67d6d659ea8d7b7532e08a28ac47c6baf4347c2"
+    }
+  },
+  "archives": {
+    "stage6-final-http.log": {
+      "sourcePath": "/tmp/stage6-final-http.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-http.log",
+      "bytes": 1715,
+      "sha256": "03ae98ebffefffba0b1d53d096535c95142077c9a4fc1a994f94c6bce25f536b"
+    },
+    "stage6-final-http-before.json": {
+      "sourcePath": "/tmp/stage6-final-http-before.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-http-before.json",
+      "bytes": 79506,
+      "sha256": "2b1f5ce9de1d4d0534c9ad579d5a5e3161b5a401c3836f2a4efbb78a705cc5e6"
+    },
+    "stage6-final-http-after.json": {
+      "sourcePath": "/tmp/stage6-final-http-after.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-http-after.json",
+      "bytes": 79506,
+      "sha256": "17068437b43d90b770f42de2537173ec0103cfc2364aa3ae983b6c23912ffaa8"
+    },
+    "stage6-final-http-result.json": {
+      "sourcePath": "/tmp/stage6-final-http-result.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-http-result.json",
+      "bytes": 6010,
+      "sha256": "9f1053b6e7659628048854682408fe13bbcecefc40aab34defa7e2eb0c31680e"
+    },
+    "stage6-startup-captured-output.log": {
+      "sourcePath": "/tmp/stage6-startup-captured-output.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-startup-captured-output.log",
+      "bytes": 689,
+      "sha256": "02ce8de77457212eedc1fb1dd67d6d659ea8d7b7532e08a28ac47c6baf4347c2"
+    },
+    "stage6-final-startup-before.json": {
+      "sourcePath": "/tmp/stage6-final-startup-before.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-startup-before.json",
+      "bytes": 42100,
+      "sha256": "33bccb0efdfe570e12357f699b71925735b99e0dcdadc0f6f2d2669d9d7d3555"
+    },
+    "stage6-final-startup-after.json": {
+      "sourcePath": "/tmp/stage6-final-startup-after.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-startup-after.json",
+      "bytes": 42100,
+      "sha256": "6dc11f9a35106f16d5ad998d128ab0f859b38bd158d788dcad1cedd015d93b03"
+    },
+    "stage6-final-startup-result.json": {
+      "sourcePath": "/tmp/stage6-final-startup-result.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-final-startup-result.json",
+      "bytes": 1010,
+      "sha256": "35bf626dabb7a104e171458b373c64805542ea58be38f0f619c716770688895b"
+    },
+    "stage6-support-registration.log": {
+      "sourcePath": "/tmp/stage6-support-registration.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-registration.log",
+      "bytes": 268,
+      "sha256": "a1f355a8e24c6f9ac6dd2bd53999cf432bc611b5be43e6756e1f4249a959abab"
+    },
+    "stage6-support-registration-before.json": {
+      "sourcePath": "/tmp/stage6-support-registration-before.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-registration-before.json",
+      "bytes": 42373,
+      "sha256": "3d90ddf84e9275934680bb23ea3b32a98baafb68afd0d45fe35cab0459fe03bf"
+    },
+    "stage6-support-registration-after.json": {
+      "sourcePath": "/tmp/stage6-support-registration-after.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-registration-after.json",
+      "bytes": 42373,
+      "sha256": "5b56a68a5515f9e0bcc1a5eb3df3d510955e38c58cb9e27ae813c57dde1360dd"
+    },
+    "stage6-support-remaining.log": {
+      "sourcePath": "/tmp/stage6-support-remaining.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-remaining.log",
+      "bytes": 2282,
+      "sha256": "d6ad599215cc6d74302be449e68b698ad27313d5c0a307acc97b03dd22fee5f3"
+    },
+    "stage6-support-remaining-before.json": {
+      "sourcePath": "/tmp/stage6-support-remaining-before.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-remaining-before.json",
+      "bytes": 42436,
+      "sha256": "7644a2401b23a94351e383ca96629411189874dd7164494d16e10d20a33d7c2e"
+    },
+    "stage6-support-remaining-after.json": {
+      "sourcePath": "/tmp/stage6-support-remaining-after.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-remaining-after.json",
+      "bytes": 42436,
+      "sha256": "51dc4478700763b2e42e09346606bfbbc90db0cbc8e23017acf05917723bc7fc"
+    },
+    "stage6-support-remaining-result.json": {
+      "sourcePath": "/tmp/stage6-support-remaining-result.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-remaining-result.json",
+      "bytes": 2392,
+      "sha256": "ca317c33c016c05f7dcfe4e6acdb983fc73345d7c4aa3756db60296ce31a1b69"
+    },
+    "stage6-support-repaired.log": {
+      "sourcePath": "/tmp/stage6-support-repaired.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-repaired.log",
+      "bytes": 400,
+      "sha256": "7ec2c221e84d16fdb4322713eb87bf2498db69c5f354fde36268966f43fb513a"
+    },
+    "stage6-support-repaired-before.json": {
+      "sourcePath": "/tmp/stage6-support-repaired-before.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-repaired-before.json",
+      "bytes": 42558,
+      "sha256": "602301c3155886b0f41ee5c9b63785b8e1cd7fc611abdbfc1b72b737f6b7f65d"
+    },
+    "stage6-support-repaired-after.json": {
+      "sourcePath": "/tmp/stage6-support-repaired-after.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-repaired-after.json",
+      "bytes": 42558,
+      "sha256": "38784bc5b4d5e5a2c489d0c6acd6f3dfa0a2651fbc6ebbc2b8ce06fcba09aefc"
+    },
+    "stage6-support-repaired-result.json": {
+      "sourcePath": "/tmp/stage6-support-repaired-result.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-support-repaired-result.json",
+      "bytes": 2424,
+      "sha256": "898a7ddf79fb75e09e3f5bfd9106ac6eefaa0bb27661a69f9f34087b340c04fc"
+    },
+    "stage6-preliminary-smoke-interruption.json": {
+      "sourcePath": "/tmp/stage6-preliminary-smoke-interruption.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-preliminary-smoke-interruption.json",
+      "bytes": 315,
+      "sha256": "e876a46b9eaac249eeec4327ccd147168777873fbba6289babdab974d25d8f94"
+    },
+    "stage6-input-type-worker-diagnostic.json": {
+      "sourcePath": "/tmp/stage6-input-type-worker-diagnostic.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-input-type-worker-diagnostic.json",
+      "bytes": 545,
+      "sha256": "2d6bea93ad060af41aad39440f03d71c4f6242084b6efdd7ecdf9746cb49e17c"
+    },
+    "stage6-first-cli-probe.log": {
+      "sourcePath": "/tmp/stage6-first-cli-probe.log",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-first-cli-probe.log",
+      "bytes": 466,
+      "sha256": "1b43caf9a6f9982b3967821281fc5767f42a9db57f295f39ac9134dc5d6a57ca"
+    },
+    "stage6-first-cli-probe-result.json": {
+      "sourcePath": "/tmp/stage6-first-cli-probe-result.json",
+      "archivePath": "docs/evidence/stage6-maintenance-assembly/stage6-first-cli-probe-result.json",
+      "bytes": 213,
+      "sha256": "78116cdbdd41c3f158d54be2309bc2f41bcc8ee43893dc0af1b0664605d7e882"
+    }
+  },
+  "scope": {
+    "constructorBeforeBusinessBind": true,
+    "rawSyntheticBootstrapBeforeGuard": true,
+    "actualDisposableD1": true,
+    "modelsSyntheticOrDisabledOnly": true,
+    "realPaidCalls": false,
+    "productionReadOrWrite": false,
+    "macChanged": false,
+    "publicPort": false,
+    "oldStage5SuiteReexecuted": false,
+    "browserAwaitingUIIntegration": true
+  },
+  "notes": [
+    "HTTP5 new cases directly capture childstatus0/signalnull; startup2 uses final Node shell command exit0 with separately captured after-provenance, signal not independently captured.",
+    "Startup log is exact concatenation of two tool stdout text chunks, not an original process-pipe file.",
+    "One exploratory --input-type=module smoke did not reach readiness and was stopped; pure Node eval worker reproduced require-in-module failure, ordinary .mjs CLI and node:test startup succeeded.",
+    "First CLI diagnostic intentionally reached readiness then was terminated at45s by supervisor, status143/ETIMEDOUT; not a normal lifecycle-exit acceptance.",
+    "Synthetic registration emits a new trusted UUID but does not enlarge offline identity allowlist; reopen/backup still reject unknown IDs, no automatic authority expansion.",
+    "No latest combined browser acceptance yet; UI task owns page focus/phone/cancel/error experience."
+  ]
+}

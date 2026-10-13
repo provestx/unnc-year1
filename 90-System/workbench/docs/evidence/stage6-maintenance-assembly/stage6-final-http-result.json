@@ -1,0 +1,138 @@
+{
+  "checkpoint": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/stage6-maintenance-http.mjs",
+  "child": {
+    "pid": 56909,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 5,
+  "pass": 5,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "durationMs": 90719.927394,
+  "headBefore": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+  "headAfter": "7c9b6886ed1440c3ca46d161237c30a30e8b3f9e",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "statusBefore": "",
+  "statusAfter": "",
+  "sourceSha256Before": "9281476084af77a199ff2bd7b55a0176905f20c0d49d1b043e363c4bf6e2a6d1",
+  "sourceSha256After": "9281476084af77a199ff2bd7b55a0176905f20c0d49d1b043e363c4bf6e2a6d1",
+  "changedSources": [],
+  "dependenciesStable": true,
+  "rootDeps": {
+    "miniflare": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+      "version": "4.20260515.0",
+      "manifestSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "workerd": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+      "version": "1.20260515.1",
+      "manifestSha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b"
+    },
+    "wrangler": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+      "version": "4.92.0",
+      "manifestSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "esbuild": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/esbuild/package.json",
+      "version": "0.28.0",
+      "manifestSha256": "4316bc9a54bbf659d5760f299910d1824045178557e0aea6a1e3c64148fe8a50"
+    },
+    "zod": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+      "version": "3.25.76",
+      "manifestSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "pdfjs-dist": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/pdfjs-dist/package.json",
+      "version": "6.4.299",
+      "manifestSha256": "8103b756525a79ec119558e9796062228290acfd5178a6b7fc93e6979511f604"
+    },
+    "playwright": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/playwright/package.json",
+      "version": "1.64.0",
+      "manifestSha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"
+    },
+    "typescript": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+      "version": "5.9.3",
+      "manifestSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+    },
+    "prettier": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+      "version": "3.9.10",
+      "manifestSha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+    },
+    "eslint": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+      "version": "9.39.4",
+      "manifestSha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+    },
+    "react": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/react/package.json",
+      "version": "19.2.6",
+      "manifestSha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+    },
+    "vite": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/vite/package.json",
+      "version": "8.0.13",
+      "manifestSha256": "5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"
+    },
+    "vinext": {
+      "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/vinext/package.json",
+      "version": "1.0.0-beta.5",
+      "manifestSha256": "299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"
+    }
+  },
+  "scopedEsbuild": {
+    "manifestPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+    "version": "0.27.3",
+    "manifestSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+    "modulePath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+    "moduleSha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c",
+    "binaryPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+    "binaryVersion": "0.27.3",
+    "binarySha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+  },
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "fixture": {
+    "runtime": "actual disposable local D1 via Miniflare/workerd",
+    "origin": "http://127.0.0.1",
+    "compatibilityDate": "2026-05-15",
+    "d1Persist": false,
+    "cf": false,
+    "outboundService": "forbidden",
+    "maintenance": {
+      "boundBeforeRuntime": true,
+      "mode": "isolated-development",
+      "deploymentRevision": "stage6-synthetic",
+      "syntheticAccountIds": [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222"
+      ]
+    },
+    "registration": "real CSRF/password/new UUID case remains open",
+    "model": "synthetic source and transport only; no real or paid model",
+    "productionAssembly": "default unbound/unactivated; explicit isolated server construction only"
+  },
+  "log": {
+    "path": "/tmp/stage6-final-http.log",
+    "sha256": "03ae98ebffefffba0b1d53d096535c95142077c9a4fc1a994f94c6bce25f536b"
+  },
+  "before": {
+    "path": "/tmp/stage6-final-http-before.json",
+    "sha256": "2b1f5ce9de1d4d0534c9ad579d5a5e3161b5a401c3836f2a4efbb78a705cc5e6"
+  },
+  "after": {
+    "path": "/tmp/stage6-final-http-after.json",
+    "sha256": "17068437b43d90b770f42de2537173ec0103cfc2364aa3ae983b6c23912ffaa8"
+  },
+  "previousStage5CasesReexecuted": false
+}

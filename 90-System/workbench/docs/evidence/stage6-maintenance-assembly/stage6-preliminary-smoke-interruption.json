@@ -1,0 +1,8 @@
+{
+  "scope": "Only own unbounded dirty synthetic fixture smoke",
+  "pid": 55362,
+  "killed": true,
+  "acceptedEvidence": false,
+  "reason": "Did not reach readiness after several minutes; no independently proved cause. Targeted HTTP tests using the same fixture completed separately.",
+  "runtimeUnchanged": true
+}
