@@ -1,0 +1,16 @@
+{
+  "configuration": {
+    ".github/workflows/workbench-regression.yml": "5e54fd510731cede4c597e519d65d161485e4a0eb750fb1e47b3b1a4f3621944",
+    "AGENTS.md": "af5f1575aa8f11bfc146b8b07fadecc31313c448e08a2b17783752465bb43557",
+    "90-System/workbench/tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+    "90-System/workbench/vite.config.ts": "43f6ba24813e8ddb4186f8c100f26731be22a7e32238639e15f882515581369d",
+    "90-System/workbench/next.config.ts": "84397354aea3588c3ef7c9011253f3244e4418ee5ab1ff20096b0d20aaef12ab",
+    "90-System/workbench/eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1",
+    "90-System/workbench/postcss.config.mjs": "dfac7ac2d86d326a0e5adb024e7943c181393ed17a5fcb8f0315b24c7da6ddde"
+  },
+  "esbuild": {
+    "package": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/package.json",
+    "binary": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+    "binarySha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+  }
+}
