@@ -1,0 +1,83 @@
+AUDIT same-draft {"results":[{"status":"fulfilled","state":"awaiting_confirmation"},{"status":"rejected","code":"REVISION_CONFLICT"}],"calls":1,"operationState":"complete"}
+✖ same-operation concurrent draft returns a receipt or pending state for both callers (17.606305ms)
+AUDIT same-cancel {"results":[{"status":"fulfilled","state":"cancelled"},{"status":"rejected","code":"REVISION_CONFLICT"}],"current":"cancelled"}
+✖ same-operation concurrent cancel returns the original cancellation receipt to both callers (5.256481ms)
+AUDIT same-resume {"results":[{"status":"fulfilled","state":"validating"},{"status":"rejected","code":"REVISION_CONFLICT"}],"current":"validating"}
+✖ same-operation concurrent resume returns the original resume receipt to both callers (5.546046ms)
+AUDIT capacity-resume {"before":{"active":5,"bytes":198},"after":{"active":6,"bytes":198},"resultState":"validating"}
+✖ resuming a cancelled intake cannot exceed the five-active-intake bound (7.322369ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 0
+ℹ fail 4
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 214.151032
+
+✖ failing tests:
+
+test at tests/stage6-flow-intake-audit.mjs:81:1
+✖ same-operation concurrent draft returns a receipt or pending state for both callers (17.606305ms)
+  AssertionError [ERR_ASSERTION]: an identical in-flight operation must not be reported as a revision conflict
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///workspace/flow-audit/90-System/workbench/tests/stage6-flow-intake-audit.mjs:86:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-flow-intake-audit.mjs:90:1
+✖ same-operation concurrent cancel returns the original cancellation receipt to both callers (5.256481ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///workspace/flow-audit/90-System/workbench/tests/stage6-flow-intake-audit.mjs:95:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-flow-intake-audit.mjs:99:1
+✖ same-operation concurrent resume returns the original resume receipt to both callers (5.546046ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///workspace/flow-audit/90-System/workbench/tests/stage6-flow-intake-audit.mjs:105:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/stage6-flow-intake-audit.mjs:109:1
+✖ resuming a cancelled intake cannot exceed the five-active-intake bound (7.322369ms)
+  AssertionError [ERR_ASSERTION]: the resume that would create a sixth active intake must be rejected atomically
+      at TestContext.<anonymous> (file:///workspace/flow-audit/90-System/workbench/tests/stage6-flow-intake-audit.mjs:117:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
