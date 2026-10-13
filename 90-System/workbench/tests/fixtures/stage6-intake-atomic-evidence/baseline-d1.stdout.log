@@ -1,0 +1,101 @@
+TAP version 13
+# AUDIT same-draft {"results":[{"status":"fulfilled","state":"awaiting_confirmation"},{"status":"rejected","code":"REVISION_CONFLICT"}],"calls":1,"operationState":"complete"}
+# Subtest: same-operation concurrent draft returns a receipt or pending state for both callers
+not ok 1 - same-operation concurrent draft returns a receipt or pending state for both callers
+  ---
+  duration_ms: 1803.236554
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:188:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    an identical in-flight operation must not be reported as a revision conflict
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:206:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+# AUDIT same-cancel {"results":[{"status":"fulfilled","state":"cancelled"},{"status":"rejected","code":"REVISION_CONFLICT"}],"current":"cancelled"}
+# Subtest: same-operation concurrent cancel returns the original cancellation receipt to both callers
+not ok 2 - same-operation concurrent cancel returns the original cancellation receipt to both callers
+  ---
+  duration_ms: 776.013462
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:214:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:229:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# AUDIT same-resume {"results":[{"status":"fulfilled","state":"validating"},{"status":"rejected","code":"REVISION_CONFLICT"}],"current":"validating"}
+# Subtest: same-operation concurrent resume returns the original resume receipt to both callers
+not ok 3 - same-operation concurrent resume returns the original resume receipt to both callers
+  ---
+  duration_ms: 4025.359
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:233:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:248:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# AUDIT capacity-resume {"before":{"active":5,"bytes":198},"after":{"active":6,"bytes":198},"resultState":"validating"}
+# Subtest: resuming a cancelled intake cannot exceed the five-active-intake bound
+not ok 4 - resuming a cancelled intake cannot exceed the five-active-intake bound
+  ---
+  duration_ms: 1060.861997
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:252:1'
+  failureType: 'testCodeFailure'
+  error: 'the resume that would create a sixth active intake must be rejected atomically'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:272:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 8045.653405

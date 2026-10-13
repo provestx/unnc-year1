@@ -1,0 +1,33 @@
+{
+  "node": "v24.19.0",
+  "dependencies": {
+    "miniflare": {
+      "version": "4.20260515.0",
+      "manifestSha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"
+    },
+    "wrangler": {
+      "version": "4.92.0",
+      "manifestSha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+    },
+    "workerd": {
+      "version": "1.20260515.1",
+      "manifestSha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b"
+    },
+    "zod": {
+      "version": "3.25.76",
+      "manifestSha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+    },
+    "typescript": {
+      "version": "5.9.3",
+      "manifestSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+    },
+    "prettier": {
+      "version": "3.9.10",
+      "manifestSha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+    },
+    "wrangler-esbuild": {
+      "version": "0.27.3",
+      "manifestSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+    }
+  }
+}
