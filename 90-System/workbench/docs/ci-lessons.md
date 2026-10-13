@@ -18,5 +18,15 @@
 - 后续同类 run：[38351648150](https://github.com/provestx/unnc-year1/actions/runs/38351648150)，候选 `2c4d6471cebd2eb2d61cca688692c4bf187cd4aa`，时间 `2026-10-13T05:29:30Z`，已取得 `completed/failure`，已只读核对 jobs 为空数组。[38351650131](https://github.com/provestx/unnc-year1/actions/runs/38351650131) 在 `05:30:24Z` 的成功仅为格式结果。
 - 类型：工作流未启动。已确认静态缺陷：`.github/workflows/workbench-regression.yml` 在 job 级 `env.STUDY_ROOT` 使用 `${{ runner.temp }}`；[GitHub 官方 context availability 表](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability)规定该位置不支持 `runner` context，step 级 env 支持。YAML 语法检查通过不能证明 GitHub expression 合法。该缺陷足以阻止 job 创建。
 - 待查：尚未取得上述 run 的 GitHub 校验 annotation，不能把静态缺陷直接写成这两个服务端事件的已证实根因。
-- 修复及验证：集成负责人已本地删除 job 级 `env.STUDY_ROOT`，把含 `runner.temp` 的值放入 setup-node 后的 step 级 `env.REGRESSION_STUDY_ROOT`，再通过 `GITHUB_ENV` 设置后续步骤的 `STUDY_ROOT`。修复候选 SHA 由本次集成交付登记；尚无修复后远端回归证据。最终 CI 仍等待用户明确批准，不为记录本案例重跑或推送。
+- 修复及验证：集成负责人删除 job 级 `env.STUDY_ROOT`，把含 `runner.temp` 的值放入 setup-node 后的 step 级 `env.REGRESSION_STUDY_ROOT`，再通过 `GITHUB_ENV` 设置后续步骤的 `STUDY_ROOT`。用户于北京时间 15:30 批准 `31630e95fa5efa979fe771155ddd7caa5de5a85c`；[38363321863](https://github.com/provestx/unnc-year1/actions/runs/38363321863) 已创建 job，该配置步骤成功。完整回归在另一 preflight 失败，见下条，不能记作整套通过。
 - 下次最小检查：按 GitHub 官方 context availability 表检查修改过的表达式位置，并以 expression-aware workflow 校验补充 YAML 语法检查；获准执行后核对 jobs、实际 checkout、退出状态及产物。零 job 不复用为任何代码验证。
+
+## 2026-10-13：发布脚本预检的关闭期望及总预算中止
+
+- Run：[38363321863](https://github.com/provestx/unnc-year1/actions/runs/38363321863)，push 候选、event SHA 和实际 checkout 均为 `31630e95fa5efa979fe771155ddd7caa5de5a85c`，北京时间 15:32:40 开始、15:33:23 失败结束。这是用户 15:30 明确批准后的唯一候选推送，没有 dispatch 或重跑。Node 24.21.0、npm 11.19.0，锁 hash `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，安装成功；文档 preflight 3/3，通过。
+- 类型：代码／测试。runtime preflight 207 项，204 pass、3 fail、0 skipped/cancelled，退出 1；Node 全回归、类型、lint、构建和浏览器步骤未执行。并行 [38363326802](https://github.com/provestx/unnc-year1/actions/runs/38363326802) 格式成功，仅为格式结果。模型容量中断不属于本次 CI 失败。
+- 已确认：两条 `local-study-website-policy` 断言仍期待旧的候选基线校验消息，而 P1 修复后的默认发布入口先报 `Reviewed staged build verifier unavailable; release closed`。更新这两条关闭期望和测试名称，保留非零退出、禁止网络及无构建/文件副作用断言；不开放 loader。
+- 已确认：公共版本轮询把剩余时间取整后供应给请求 signal，signal 因整个剩余预算中止后，原逻辑仍可按瞬时 `now() < deadline` 进入重试。CI 的 stalled fetch 计数为 2，原断言为 1；固定边界时钟的本地探针在旧源码上确定性复现 16 次请求。CI 未记录精确浮点时钟值，不把调度细节写成已实测事实。
+- 最小修复：区分耗用整个剩余预算的 signal 和较短的单次请求 signal；前者 abort 后立即耗尽失败，fetch 和 body 两条路径均处理，后者仍按既有规则重试。原 `calls === 1` 断言保留，通过边界时钟使其确定，不增加超时、不删断言、不 skip。生产绑定、资源、凭据、模型和迁移范围不变。
+- 验证：确定性旧源码探针失败及初步定向修复 4/4 日志已保留；完整受影响 runtime preflight 和变更文件 lint/格式的精确新源码 SHA、结果由本次交付证据登记。新候选尚未获准远端重跑。
+- 下次最小检查：发布入口的关闭阶段变化时，定向追踪相关 CLI 期望及副作用断言；超时策略变化时，检查总预算中止、短请求重试和 body 停滞三个边界，再执行既有 `test:release-runtime`。禁止以旧源码的 pass 跳过本次受影响验证，也不为新期望恢复危险的发布入口。

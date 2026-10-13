@@ -795,6 +795,9 @@ test("native public total deadline aborts a stalled fetch even if the transport 
       publicTimeoutMs: 15,
       publicRequestTimeoutMs: 200,
       publicRetryIntervalMs: 1,
+      // The deadline's abort is authoritative even if the clock observation
+      // still shows a fractional scheduling window before that deadline.
+      now: () => 0,
       log: () => {},
     }),
     /did not converge before the deadline/,

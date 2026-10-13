@@ -192,6 +192,7 @@ async function readConvergedPublicBuild({
   for (let round = 0; round < maxRounds && now() < deadline; round++) {
     const remaining = Math.floor(deadline - now());
     if (remaining <= 0) exhausted();
+    const usesTotalBudget = requestTimeoutMs >= remaining;
     const signal = AbortSignal.timeout(Math.min(requestTimeoutMs, remaining));
     let response;
     let data;
@@ -210,6 +211,9 @@ async function readConvergedPublicBuild({
         signal,
       );
     } catch (error) {
+      // This timeout was fenced by the whole remaining budget. Timer rounding
+      // must not turn its expiry into another request in a fractional window.
+      if (signal.aborted && usesTotalBudget) exhausted();
       if (!transientNetworkError(error, signal))
         stop("Public app version request failed");
     }
@@ -220,6 +224,7 @@ async function readConvergedPublicBuild({
         data = await withinSignal(() => response.json(), signal);
         bodyRead = true;
       } catch (error) {
+        if (signal.aborted && usesTotalBudget) exhausted();
         if (!transientNetworkError(error, signal))
           stop("Public app version returned invalid JSON");
       }

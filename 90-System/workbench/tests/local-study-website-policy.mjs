@@ -118,7 +118,7 @@ test("study pushes cannot trigger a website publish while independent study sche
   assert.match(prompt, /日历/);
 });
 
-test("malformed staged baseline stops before production reads or build output", () => {
+test("malformed staged baseline cannot bypass the absent reviewed loader or cause production reads", () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-invalid-baseline-"));
   try {
     const forbidNetwork =
@@ -149,7 +149,10 @@ test("malformed staged baseline stops before production reads or build output", 
       },
     );
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /候选保留基线格式无效/);
+    assert.match(
+      result.stderr,
+      /Reviewed staged build verifier unavailable; release closed/,
+    );
     assert.doesNotMatch(result.stderr, /synthetic-network-forbidden/);
     assert.deepEqual(fs.readdirSync(temp), []);
   } finally {
@@ -157,7 +160,7 @@ test("malformed staged baseline stops before production reads or build output", 
   }
 });
 
-test("retained deployment without a staged version and baseline cannot build, upload or read study files", () => {
+test("retained deployment without a reviewed loader cannot build, upload or read study files", () => {
   const temp = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-no-staged-release-"),
   );
@@ -177,7 +180,10 @@ test("retained deployment without a staged version and baseline cannot build, up
       { cwd: temp, encoding: "utf8", env },
     );
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /缺少已核验候选版本及保留基线/);
+    assert.match(
+      result.stderr,
+      /Reviewed staged build verifier unavailable; release closed/,
+    );
     assert.equal(fs.existsSync(path.join(temp, "dist")), false);
     assert.equal(fs.existsSync(path.join(temp, ".sites-runtime")), false);
   } finally {
