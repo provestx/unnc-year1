@@ -46,7 +46,10 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic";
   onChanged: () => void;
-  onProtectionChange: (value: boolean) => void;
+  onProtectionChange: (
+    value: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
 };
 export function Stage2Workspace(props: WorkspaceProps) {
   const actor = props.principal;
@@ -99,22 +102,52 @@ function WorkspaceSession({
     useState<OwnedMaterial | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [error, setError] = useState("");
-  const protection = useRef({ intake: false, learning: false });
-  const leavePrompts = useRef(new LeavePromptCoordinator());
-  const protectIntake = useCallback(
-    (value: boolean) => {
-      protection.current.intake = value;
-      onProtectionChange(value || protection.current.learning);
+  const protection = useRef({
+    intake: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
     },
-    [onProtectionChange],
+    learning: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
+  });
+  const [learningProtectionId] = useState(() => crypto.randomUUID());
+  const learningVersion = useRef({ content: "", version: 0 });
+  const leavePrompts = useRef(new LeavePromptCoordinator());
+  const reportProtection = useCallback(() => {
+    const slots = Object.values(protection.current);
+    onProtectionChange(
+      slots.some((slot) => slot.active),
+      slots.flatMap((slot) => (slot.active ? slot.contents : [])),
+    );
+  }, [onProtectionChange]);
+  const protectIntake = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
+      protection.current.intake = { active: value, contents };
+      reportProtection();
+    },
+    [reportProtection],
   );
   const protectLearning = useCallback(
     (value: boolean, content = "") => {
-      protection.current.learning = value;
-      onProtectionChange(value || protection.current.intake);
+      if (learningVersion.current.content !== content) {
+        learningVersion.current.content = content;
+        learningVersion.current.version += 1;
+      }
+      protection.current.learning = {
+        active: value,
+        contents: [
+          {
+            id: learningProtectionId,
+            content: String(learningVersion.current.version),
+          },
+        ],
+      };
+      reportProtection();
       leavePrompts.current.set("learning", value, [{ id: "draft", content }]);
     },
-    [onProtectionChange],
+    [reportProtection, learningProtectionId],
   );
   useEffect(() => {
     const controller = new AbortController();

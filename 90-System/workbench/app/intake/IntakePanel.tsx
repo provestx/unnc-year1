@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CONTRACT_VERSION,
   uuid,
@@ -29,7 +29,10 @@ export type IntakePanelProps = {
   client?: IntakeClient;
   onIntakeIdChange?: (intakeId: string) => void;
   onCommitted?: (receipt: ConfirmationReceipt) => void;
-  onProtectionChange?: (protectedContents: boolean) => void;
+  onProtectionChange?: (
+    protectedContents: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
 };
 
 const stateLabels: Record<IntakeStatus["state"], string> = {
@@ -150,6 +153,10 @@ function OwnedIntakePanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<IntakeClientError | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
+  const [protectionId] = useState(() => crypto.randomUUID());
+  const protectionVersion = useRef(0);
+  const previousProtectedContent = useRef<string | null>(null);
   const [pendingUpload, setPendingUpload] = useState<{
     operationId: string;
     file: File;
@@ -173,6 +180,20 @@ function OwnedIntakePanel({
     pendingOperation ||
     session.retainedEdits,
   );
+  // Exact editor/selection/operation changes are tracked inside this private
+  // component. The host receives only a page-memory instance/version token.
+  // A File has no useful JSON representation and metadata is not its identity.
+  const protectedContent = JSON.stringify({
+    draft,
+    selectedTasks: draft?.tasks
+      .filter((task) => session.isSelected(task.draftTaskId))
+      .map((task) => task.draftTaskId),
+    retainedEdits: session.retainedEdits,
+    fileSelectionVersion: file ? fileSelectionVersion : null,
+    pendingUpload: pendingUpload?.operationId ?? null,
+    pendingOperation,
+    pendingConfirmation: pending,
+  });
   const editable =
     canConfirm &&
     !busy &&
@@ -205,10 +226,29 @@ function OwnedIntakePanel({
   useEffect(() => {
     session.updateInputs(client, exactCourses);
   }, [session, client, exactCourses]);
-  useEffect(() => {
-    onProtectionChange?.(protectedContents && !session.receipt);
-  }, [onProtectionChange, protectedContents, session.receipt]);
-  useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
+  useLayoutEffect(() => {
+    if (previousProtectedContent.current !== protectedContent) {
+      previousProtectedContent.current = protectedContent;
+      protectionVersion.current += 1;
+    }
+    const active = protectedContents && !session.receipt;
+    onProtectionChange?.(
+      active,
+      active
+        ? [{ id: protectionId, content: String(protectionVersion.current) }]
+        : [],
+    );
+  }, [
+    onProtectionChange,
+    protectedContents,
+    protectedContent,
+    protectionId,
+    session.receipt,
+  ]);
+  useLayoutEffect(
+    () => () => onProtectionChange?.(false, []),
+    [onProtectionChange],
+  );
   useEffect(() => {
     if (!intakeId || !accountId) return;
     let active = true;
@@ -403,7 +443,10 @@ function OwnedIntakePanel({
               type="file"
               accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
               disabled={busy || Boolean(pendingUpload)}
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              onChange={(event) => {
+                setFileSelectionVersion((value) => value + 1);
+                setFile(event.target.files?.[0] ?? null);
+              }}
             />
           </label>
           <p className="intake-help">

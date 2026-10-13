@@ -284,7 +284,8 @@ export default function Workbench() {
     [registerProtection],
   );
   const onIntakeProtection = useCallback(
-    (value: boolean) => registerProtection("intake", value),
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("intake", value, contents),
     [registerProtection],
   );
   const confirmLeave = useCallback(

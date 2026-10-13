@@ -103,10 +103,11 @@ test("actual Node CLI executes the previously omitted production-package failure
 });
 test("browser selection preserves all previous files and adds both Stage6 seams", () => {
   const selected = selectBrowserRegression(app);
-  assert.equal(selected.length, 24);
+  assert.equal(selected.length, 25);
   assert.equal(new Set(selected).size, selected.length);
   assert.ok(selected.includes("tests/browser/stage6-maintenance.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-focus-scope.mjs"));
+  assert.ok(selected.includes("tests/browser/stage7-draft-leave.mjs"));
   const priorRunner = execFileSync(
     "git",
     [

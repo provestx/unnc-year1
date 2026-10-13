@@ -11,6 +11,12 @@ import {
 import type { Data, Task } from "@/lib/workbench-types";
 import { equal } from "@/lib/tasks.mjs";
 import { sitePatchValues } from "@/lib/site-tasks.mjs";
+import {
+  taskDuePresentation,
+  taskDateInput,
+  taskDateKind,
+  taskDateFromEditor,
+} from "@/lib/task-due-time.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
 import "./tasks.css";
 import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
@@ -63,7 +69,6 @@ const blank: Form = {
   type: "事务",
   optional: false,
 };
-const dateInput = (v: string | null | undefined) => (v || "").replace(" ", "T");
 export function TasksView({
   data,
   onChanged,
@@ -209,9 +214,14 @@ export function TasksView({
       (location.tshow === "all" ||
         (location.tshow === "done") === !!t.completed),
   );
+  const dueViews = new Map(
+    tasks.map((task) => [task, taskDuePresentation(task.due)]),
+  );
   const monthTasks = tasks
-      .filter((t) => t.due?.startsWith(month))
-      .sort((a, b) => (a.due || "").localeCompare(b.due || "")),
+      .filter((t) => dueViews.get(t)?.month === month)
+      .sort((a, b) =>
+        dueViews.get(a)!.sortKey.localeCompare(dueViews.get(b)!.sortKey),
+      ),
     pageTasks = mode === "calendar" ? monthTasks : tasks;
   const page = clampPage(location.tpage, Math.ceil(pageTasks.length / 12)),
     paged = pageTasks.slice((page - 1) * 12, page * 12);
@@ -226,14 +236,10 @@ export function TasksView({
     const next = t
       ? {
           title: t.title,
-          due: dateInput(t.due),
-          start: dateInput(t.start),
-          dueKind: t.due ? (t.due.length === 10 ? "date" : "time") : "none",
-          startKind: t.start
-            ? t.start.length === 10
-              ? "date"
-              : "time"
-            : "none",
+          due: taskDateInput(t.due),
+          start: taskDateInput(t.start),
+          dueKind: taskDateKind(t.due),
+          startKind: taskDateKind(t.start),
           courseId: t.courseIds?.[0] || t.courses?.[0] || t.course || "",
           type: t.type,
           optional: t.optional,
@@ -311,16 +317,10 @@ export function TasksView({
     setError("");
     setSuccess("");
     try {
-      const date = (v: string, k: string) =>
-        k === "none"
-          ? null
-          : k === "date"
-            ? v.slice(0, 10)
-            : v.replace("T", " ");
       const values = {
         title: form.title,
-        due: date(form.due, form.dueKind),
-        start: date(form.start, form.startKind),
+        due: taskDateFromEditor(form.due, form.dueKind, editing?.due),
+        start: taskDateFromEditor(form.start, form.startKind, editing?.start),
         courseIds:
           editing && form.courseId === initialForm.courseId
             ? editing.courseIds || (form.courseId ? [form.courseId] : [])
@@ -473,11 +473,13 @@ export function TasksView({
           <span className="task-sync-status">{taskStatus(t)}</span>
         </div>
         <p>
-          {t.due ? `${t.due} ${t.due.length === 10 ? "全天" : ""}` : "无截止"} ·{" "}
+          {t.due ? dueViews.get(t)?.display || t.due : "无截止"} ·{" "}
           {(t.courses || []).join(" / ") || t.course || "未关联课程"} ·{" "}
           {t.completed ? "已完成" : "未完成"}
         </p>
-        {t.start && <p>开始：{t.start}</p>}
+        {t.start && (
+          <p>开始：{taskDuePresentation(t.start)?.display || t.start}</p>
+        )}
         {t.savedAt && (
           <p>
             网站保存：
@@ -524,12 +526,10 @@ export function TasksView({
       </article>
     );
   }
-  const first = new Date(month + "-01T12:00:00+08:00"),
-    days = new Date(
-      Number(month.slice(0, 4)),
-      Number(month.slice(5)),
-      0,
-    ).getDate(),
+  const first = new Date(month + "-01T12:00:00Z"),
+    last = new Date(first);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const days = last.getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
   return (
     <section className="tasks-view">
@@ -669,8 +669,8 @@ export function TasksView({
               return (
                 <div className="calendar-day" key={date}>
                   <strong>{i + 1}</strong>
-                  {tasks
-                    .filter((t) => t.due?.slice(0, 10) === date)
+                  {monthTasks
+                    .filter((t) => dueViews.get(t)?.date === date)
                     .map((t) => (
                       <button
                         className={
@@ -684,7 +684,9 @@ export function TasksView({
                         onClick={() => openDetail(t)}
                       >
                         <span>
-                          {t.due?.length === 10 ? "全天" : t.due?.slice(11)}
+                          {dueViews.get(t)?.allDay
+                            ? "全天"
+                            : dueViews.get(t)?.time}
                         </span>
                         {t.title}
                         <small>
@@ -697,15 +699,20 @@ export function TasksView({
             })}
           </div>
           <div className="task-agenda" aria-label="本月任务议程">
-            {[...new Set(paged.map((t) => t.due!.slice(0, 10)))].map((date) => (
-              <div className="task-agenda-day" key={date}>
-                <h3>
-                  {date.slice(5)} · 本页{" "}
-                  {paged.filter((t) => t.due?.startsWith(date)).length} 项
-                </h3>
-                {paged.filter((t) => t.due?.startsWith(date)).map(card)}
-              </div>
-            ))}
+            {[...new Set(paged.map((t) => dueViews.get(t)!.date))].map(
+              (date) => (
+                <div className="task-agenda-day" key={date}>
+                  <h3>
+                    {date.slice(5)} · 本页{" "}
+                    {paged.filter((t) => dueViews.get(t)?.date === date).length}{" "}
+                    项
+                  </h3>
+                  {paged
+                    .filter((t) => dueViews.get(t)?.date === date)
+                    .map(card)}
+                </div>
+              ),
+            )}
             {!monthTasks.length && <p>本月没有匹配的截止任务。</p>}
             <ListPagination
               page={page}
