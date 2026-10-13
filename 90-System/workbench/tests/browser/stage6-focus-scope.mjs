@@ -594,7 +594,13 @@ test(
     await page
       .getByRole("heading", { name: "核对整理草稿", exact: true })
       .waitFor({ timeout: 40000 });
-    const textarea = page.getByLabel("说明", { exact: true });
+    // Native textarea children can contribute its initial value to the wrapping
+    // label's accessible name. Keep the real task/label scope without requiring
+    // an exact name that incorrectly excludes that initial synthetic body.
+    const textarea = page
+      .locator(".intake-panel .intake-task")
+      .getByRole("textbox", { name: /^说明/ });
+    assert.equal(await textarea.count(), 1);
     await textarea.fill("SYNTHETIC_UNSAVED_SCOPE_TEXTAREA_ONLY");
     await textarea.focus();
     await textarea.evaluate((element) =>

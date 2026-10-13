@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   useWorkbenchLocation,
   type NavigationTransition,
@@ -390,12 +391,15 @@ export default function Workbench() {
     protections.current = {};
     leavePrompts.current = new LeavePromptCoordinator();
     readSequence.current++;
-    setData(null);
-    setAccountSession(null);
-    setStage2Confirmation(null);
-    setOpenedSession(null);
-    setSessionUnconfirmed(false);
-    setSessionValidationPending(true);
+    // Clear the private tree before document navigation can stall rendering.
+    flushSync(() => {
+      setData(null);
+      setAccountSession(null);
+      setStage2Confirmation(null);
+      setOpenedSession(null);
+      setSessionUnconfirmed(false);
+      setSessionValidationPending(true);
+    });
     window.location.assign(new URL("/auth/login", window.location.origin).href);
   }, []);
   const suspendSession = useCallback(() => {
