@@ -1,0 +1,44 @@
+{
+  "checkpoint": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "startedAt": "2026-10-13T03:31:01.232Z",
+  "finishedAt": "2026-10-13T03:31:33.355Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage6-focus-scope.mjs"
+  ],
+  "child": {
+    "pid": 62525,
+    "status": 1,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 2,
+  "pass": 1,
+  "fail": 1,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "headAfter": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-final-focus_scope.log",
+    "sha256": "70384580485a4a72f8a1bf590ce9336841a984c8b4138e5b6d3c594220807782",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-final-focus_scope-before.json",
+    "sha256": "4c56eb23af2126b3725118d45b56d729e802e5cff715a9b34fad88fe8a60e94c"
+  },
+  "after": {
+    "path": "/tmp/stage6-final-focus_scope-after.json",
+    "sha256": "a3a5209ca0329b6c969090635f4e0575bba2317b5f8541ed3ec706db5ffd9c20"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

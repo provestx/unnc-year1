@@ -1,0 +1,408 @@
+{
+  "schemaVersion": "unnc-stage6-reuse-review-v1",
+  "observedAt": "2026-10-13T03:43:22.110Z",
+  "sourceRevision": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "status": "",
+  "runtimeTestsExecuted": false,
+  "productionObserved": false,
+  "liveModelDispatch": false,
+  "pricing": {
+    "executionSha": "7db08364511f6e7e8dadf5f665628956e3594c3c",
+    "deliverySha": "6ff5d9ddc8312c4700accd470819a55a56c5e84b",
+    "historicalChecks": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "cancelled": 0
+    },
+    "sourceChecks": [
+      {
+        "path": "90-System/workbench/cloud/pricing-offline/arithmetic.mjs",
+        "sha256": "d1b1fd35d08efdeb1b41a4051ae6151067a2cc8d0c3933b9877581ad774ad7f1",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/pricing-offline/catalogue.mjs",
+        "sha256": "e2879366278efac76eeb9bf5cd9d032d18fa8471616b91ebc4ac935e3b45de2e",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/pricing-offline/deepseek-cny.d.mts",
+        "sha256": "8e2781d79a3c9832ebcc09135261da6ba9efe47b4ca3b97a89288ee4b414d386",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/pricing-offline/deepseek-cny.mjs",
+        "sha256": "779099813da89a562d57eba20cd1886ea149aaa52edb3bf393b1f4ebed47370f",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/docs/deepseek-cny-offline-bound.md",
+        "sha256": "1ac709229fe5f8184907891128ed2fb914b6b477df94fb8b895c433d00cc5926",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/tests/deepseek-cny-offline-bound.mjs",
+        "sha256": "313843227f0a125b975968e3613398edb920990620b4f98664e78baa53efbf53",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/tests/deepseek-cny-offline-types.mts",
+        "sha256": "601587977db5d698726723fa22381c1e672826387248321abc947cc31109f8e3",
+        "unchanged": true
+      }
+    ],
+    "scope": "Original offline counted-token arithmetic and still-closed request gate only; not current live fee proof"
+  },
+  "ai": {
+    "executionSha": "7f07bbe738b50f78653c55125ea026285c453311",
+    "deliverySha": "139b2ab6dc43d0f5acb80c40e416f92db397cf71",
+    "historicalChecks": {
+      "command": "node harness/ai-acceptance/run-offline.mjs",
+      "exitCode": 0,
+      "passed": 138,
+      "failed": 0
+    },
+    "productionSourceChecks": [
+      {
+        "path": "cloud/intake/deepseek.ts",
+        "sha256": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+        "unchanged": true
+      },
+      {
+        "path": "cloud/materials/service.ts",
+        "sha256": "f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8",
+        "unchanged": true
+      },
+      {
+        "path": "cloud/model-pricing.ts",
+        "sha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+        "unchanged": true
+      },
+      {
+        "path": "lib/intake/errors.ts",
+        "sha256": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+        "unchanged": true
+      },
+      {
+        "path": "lib/intake/parsing.ts",
+        "sha256": "70314ca8d3b720d98be9010fb0537e3549fa691bb178202a74e783036802b6fd",
+        "unchanged": true
+      },
+      {
+        "path": "lib/intake/primitives.ts",
+        "sha256": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+        "unchanged": true
+      },
+      {
+        "path": "lib/intake/validation.ts",
+        "sha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+        "unchanged": true
+      },
+      {
+        "path": "lib/materials/cleaning.ts",
+        "sha256": "594fdf98d59a2e2fa1f963d6a35ca7856fa0cafbdc400303e6c7ee64f1df08fb",
+        "unchanged": true
+      },
+      {
+        "path": "lib/materials/courses.ts",
+        "sha256": "2d03c542b44e762f8fc02b143acc6d305c2eb398b5b337151892c288f8993361",
+        "unchanged": true
+      },
+      {
+        "path": "lib/model-usage.mjs",
+        "sha256": "5dfbc1d09154fc7c774e0e8407445eb6ca324a7c111cdf7d15fcaca03057509b",
+        "unchanged": true
+      },
+      {
+        "path": "lib/stage2-contracts.ts",
+        "sha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+        "unchanged": true
+      }
+    ],
+    "harnessSourceChecks": [
+      {
+        "path": "batch-plan.json",
+        "sha256": "e63255ddc501a5566bdfe82611471b193183e459e6a39ce6384751e26e4331ad",
+        "unchanged": true
+      },
+      {
+        "path": "captures.mjs",
+        "sha256": "6c70ada7ce93b3c0caf2e9cba5c560c2c9e6e550b71f29a4da5976e3713db209",
+        "unchanged": true
+      },
+      {
+        "path": "checks.mjs",
+        "sha256": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+        "unchanged": true
+      },
+      {
+        "path": "deny-network.mjs",
+        "sha256": "2f450f94cc7640f25c0b5a19722e09824215d463aae93fc51accf9f24d8b59ec",
+        "unchanged": true
+      },
+      {
+        "path": "fixtures/generate.mjs",
+        "sha256": "db125ad3edf1ce0db11dd0ef74264ff82f605ac25ccc8a7ad6cb56024453e4f7",
+        "unchanged": true
+      },
+      {
+        "path": "fixtures/manifest.json",
+        "sha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+        "unchanged": true
+      },
+      {
+        "path": "load-production.mjs",
+        "sha256": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+        "unchanged": true
+      },
+      {
+        "path": "result.schema.json",
+        "sha256": "3c9a4dadf1aa065216e88c47bca3e75f4db0ed8a16c0a5dfef7126cf91bdd4e5",
+        "unchanged": true
+      },
+      {
+        "path": "run-offline.mjs",
+        "sha256": "ab959874fe95c5b4a3d0937f68362eec693b29e96bc44025a45f82c6a76fb276",
+        "unchanged": true
+      },
+      {
+        "path": "suite-data.mjs",
+        "sha256": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+        "unchanged": true
+      },
+      {
+        "path": "validate-capture.mjs",
+        "sha256": "8b7a022e2cee1ef941f01d0b0d9830904af6452c5300a2b0db5a94a4b09faeca",
+        "unchanged": true
+      }
+    ],
+    "logs": [
+      {
+        "path": "offline-run.log",
+        "sha256": "28a1442551e71f6873543be0f0c1a0f79af9e394fce85e8e68e5260f3407e74b",
+        "unchanged": true
+      },
+      {
+        "path": "targeted-lint.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "unchanged": true
+      },
+      {
+        "path": "fixture-integrity.log",
+        "sha256": "d3d4e2079ef587de366820c53f3117a913ebc2b7494131d5bf96df9db61770b8",
+        "unchanged": true
+      }
+    ],
+    "scope": "Original 138 offline checks; source byte reuse, no 138 rerun, no new real-model acceptance; original proof has no complete installed dependency binary snapshot"
+  },
+  "preflight": {
+    "pinnedSource": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+    "deliverySha": "a3b32505b1c523bdddcdddebca83d60f007ed733",
+    "sourceChecks": [
+      {
+        "path": ".github/workflows/publish-site.yml",
+        "sha256": "a3a2ab65fb8c1e037e8667acf94fd7c6dcdb4180fcce227d491a8b9ab67abdb1",
+        "unchanged": true
+      },
+      {
+        "path": ".github/workflows/workbench-format.yml",
+        "sha256": "30b0d5fa99615f9c6d77bd2e0e8132737f65d1931b12d486541aca2c82f515b7",
+        "unchanged": true
+      },
+      {
+        "path": ".github/workflows/workbench-regression.yml",
+        "sha256": "773bf76e231c3075a3ca434007497a3fb01877d974be34d2b4f87c27771c35f7",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/.openai/hosting.json",
+        "sha256": "d532abb65cf9ae20634b464d954cb4a08a0de9f3cd3cdf7f9c3ec8948826d947",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/package.json",
+        "sha256": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/package-lock.json",
+        "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/CHANGELOG.md",
+        "sha256": "215a0fb5bc707abc97987b1dfe78c348694e4a2a06f753dcba581234f811d281",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/vite.config.ts",
+        "sha256": "43f6ba24813e8ddb4186f8c100f26731be22a7e32238639e15f882515581369d",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/build/version-plugin.mjs",
+        "sha256": "d23689b2dca9248bcaf900409760f793690cbcf8b21570ac16a46287e9207390",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/lib/app-routes.mjs",
+        "sha256": "3903c57c57e6ed4134ef28dcebbd62d85b56e664e6101e4e41478a6a4598003e",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/lib/stage2-contracts.ts",
+        "sha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/lib/access/release-maintenance.ts",
+        "sha256": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/lib/access/owner-rollback.ts",
+        "sha256": "4c696a75c0632f18ec4f0af22125e0d5a03d77431fd95b4fc9bfa6b459be5b74",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/worker.ts",
+        "sha256": "3207e6f75dc524b4b70ad280faaafddd2a873f394707ae010d79ff4c68a7c17d",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/handler.ts",
+        "sha256": "72cea583fbc87f130dbbfbfaad54c0bb11b8488070464dd8834a7a38c54e53fe",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/stage2-runtime.ts",
+        "sha256": "5b3a80c92fd54e51d90111dc4294abd8ce73411230589ac920ed66db191b0674",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/stage2-modules.ts",
+        "sha256": "bda5386094f6d9e6ad3eaa152ee943c8a4c207bfd25f77af518f9dbb016be8bf",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/access/release-maintenance.ts",
+        "sha256": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/access/owner-rollback.ts",
+        "sha256": "a436b80cfdbbec6a8601fbeb3e44c7f40f4d465051a07e353b8e10350a532d86",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/intake/adapters.ts",
+        "sha256": "60ce898d8f6e3e1dc8c40ea6351d96079903efa6c7f9bcf283ef84da852d81ec",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/stage5-release-plan.mjs",
+        "sha256": "8c71ffffcd2dadea5e2a0d86464cfcecd529c25e05b60fd08de5beaab47d1b5a",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/stage3-schema-plan.mjs",
+        "sha256": "014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/browser-regression.mjs",
+        "sha256": "dcdbb032fb7a3fdbae6fd5ef93bb0493ea7c869adc2ba301182fe6ae3340afbc",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/release-version.mjs",
+        "sha256": "06e20c09e84a5e8f8eea3242d8e7eed55c7c693e0591f1ad2a7465f3eb714949",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/migrate-cloud.mjs",
+        "sha256": "450fe66dcb6491d6acbde6e524eace210a81df2c45f3d524bc64d6b1fdd27a02",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/patch-production-config.mjs",
+        "sha256": "ab08d7d8ac5ca17158b460bd3fb09ba39b03fa7a43cf8a61ab91cf0315165eac",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/publish-cloud.mjs",
+        "sha256": "41cff86ba099e427eb0a5b573698298f0b4fee18121e5258ffe6377074df4bd4",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/remote-code-release.mjs",
+        "sha256": "ca22fd850caf9efd30e8f1d7428d8f39b99d753fda1db1461c9aecddab4f8274",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/production-release-state.mjs",
+        "sha256": "47ffd23c4eec92e9e7e6faef516ebdf8e1093742ce1c0a83a7475d447bd58adf",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/production-entry-verification.mjs",
+        "sha256": "44c583ad1ded3e20ebaf2b06368fbab8a6edb40db606f4cd951246537ff5e364",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/scripts/retain-production-assets.mjs",
+        "sha256": "811dd633581cdf45e2a1030b0fd0ddb2484f24b4b04e3a38fe4044c102feeaad",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+        "sha256": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage2-drafts/0007-stage2-materials.sql",
+        "sha256": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql",
+        "sha256": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage3-drafts/0009-private-learning.sql",
+        "sha256": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql",
+        "sha256": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/cloud/migrations/stage3-drafts/0011-release-maintenance.sql",
+        "sha256": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/docs/stage5-morning-handoff-20261013.md",
+        "sha256": "88795cb2ede1fc3fe731db90799f9e47702062c3cda0bc5bb7a80846d0813efd",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/docs/stage5-release-maintenance.md",
+        "sha256": "0db8fa00c4c8872fb9e01927e803dbbc5f7bdf597c754bf27a350aa7d368f41e",
+        "unchanged": true
+      },
+      {
+        "path": "90-System/workbench/docs/stage5-owner-rollback.md",
+        "sha256": "c36b895a755a8d2aaa15b891976e499f93cc49d0e006a81460c7834ec467b63f",
+        "unchanged": true
+      }
+    ],
+    "releaseReady": false,
+    "productionExecution": false,
+    "scope": "Original pinned historical 40-file review, not a refreshed production observation or new release permit"
+  }
+}

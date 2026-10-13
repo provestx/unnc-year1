@@ -1,0 +1,254 @@
+{
+  "diagnosticOnly": true,
+  "head": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+  "status": "M 90-System/workbench/app/page.tsx",
+  "builtWorkerHash": "773fac1dbb3f322a47bafee961a7afdbeabefed11c2cba1d52daa92dad4159fd",
+  "responses": [
+    {
+      "path": "/api/local/v2/intake/upload",
+      "status": 200,
+      "value": {
+        "contractVersion": "unnc-stage2-v1",
+        "intakeId": "5ada03f5-c20f-42ef-adc2-5acc3ea6a2bf",
+        "revision": "878bd71d-d563-42d0-829e-042b926c6a35",
+        "state": "staged",
+        "attempt": 0,
+        "receipt": null,
+        "document": {
+          "mediaType": "application/pdf",
+          "sourceUnit": "page",
+          "unitCount": null
+        },
+        "draft": null,
+        "failure": null,
+        "retentionUntil": "2026-10-20T03:27:11.771Z"
+      }
+    },
+    {
+      "path": "/api/local/v2/intake/status",
+      "status": 200,
+      "value": {
+        "contractVersion": "unnc-stage2-v1",
+        "intakeId": "5ada03f5-c20f-42ef-adc2-5acc3ea6a2bf",
+        "revision": "5359a7c0-7d68-43b2-be89-9fbdcd3c74be",
+        "state": "awaiting_confirmation",
+        "attempt": 2,
+        "receipt": {
+          "receiptId": "2670a1e3-c3b4-4d2b-ade8-5f7364f37b52",
+          "intakeId": "5ada03f5-c20f-42ef-adc2-5acc3ea6a2bf",
+          "accountId": "11111111-1111-4111-8111-111111111111",
+          "serverSha256": "b9282b7ca38bb898de54d5828e4abf6245c893f0dbe209583ab96b506eb66325",
+          "byteLength": 616,
+          "originalId": "b147767a-6464-4e0b-a02c-f7f96bd01233",
+          "verifiedAt": "2026-10-13T03:27:12.494Z",
+          "materialVersionId": null,
+          "committedAt": null
+        },
+        "document": {
+          "mediaType": "application/pdf",
+          "sourceUnit": "page",
+          "unitCount": 1
+        },
+        "modelJob": {
+          "operationId": "a6336508-eade-4c94-a61d-6b1d36b3ee4d",
+          "state": "complete",
+          "revision": "5359a7c0-7d68-43b2-be89-9fbdcd3c74be",
+          "attempt": 2
+        },
+        "draft": {
+          "revision": "ea18c27d-54df-408c-98f4-0b31c1dce75a",
+          "value": {
+            "schemaVersion": "unnc-stage2-v1",
+            "classification": {
+              "courseId": "44444444-4444-4444-8444-444444444444",
+              "academicYear": "2026-2027",
+              "term": "semester_1",
+              "officialWeek": null,
+              "materialType": "lecture",
+              "title": "Synthetic material",
+              "confidence": "medium",
+              "evidence": [
+                {
+                  "page": 1,
+                  "excerpt": "SYNTHETIC_SOURCE_ONLY",
+                  "unit": "page"
+                }
+              ]
+            },
+            "tasks": [
+              {
+                "draftTaskId": "6c0ff529-fa6f-4654-bbe1-fad97ccd6094",
+                "title": "Review the source",
+                "kind": "preparation",
+                "deadline": {
+                  "value": null,
+                  "basis": "none"
+                },
+                "body": "Synthetic task body",
+                "evidence": [
+                  {
+                    "page": 1,
+                    "excerpt": "SYNTHETIC_SOURCE_ONLY",
+                    "unit": "page"
+                  }
+                ]
+              }
+            ],
+            "warnings": [
+              "SYNTHETIC_PREVIEW_ONLY"
+            ]
+          }
+        },
+        "failure": null,
+        "retentionUntil": "2026-10-20T03:27:11.771Z"
+      }
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "browser": "151.0.7922.173",
+  "preview": {
+    "version": "1.0",
+    "sourceRevision": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+    "sourceDirty": true,
+    "previewScriptSha256": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+    "host": "127.0.0.1",
+    "runtime": "D1",
+    "mode": "synthetic",
+    "learning": true,
+    "lifecycle": false,
+    "maintenance": false,
+    "maintenanceBoundBeforeRuntime": false,
+    "credentialsOrPaidCalls": false
+  },
+  "immediate": {
+    "text": "上传资料\n\n先读取和整理，核对分类与待办后再入库。\n\n等待你确认\n\n暂存保留至 2026-10-20T03:27:11.771Z，确认后正式保存。\n\n读取最新状态\n核对整理草稿\n\n所选待办会随资料一起保存；可以编辑或取消选择全部待办。\n\n资料分类\n课程\n请选择课程\nSYN · Synthetic course · 2026-2027 第一学期\n学年\n学期\n请选择学期\n第一学期\n第二学期\n暑期\n其他学期\n资料类型\n课程指南\n课件\n研讨课\n辅导课\n阅读资料\n我的笔记\n课堂转录\n作业要求\n评分标准\n考试资料\n公式表\n其他\n官方教学周（跨周可留空）\n资料标题\n查看材料依据\nSYNTHETIC_PREVIEW_ONLY\n待办（1 项已选择）\n保存待办 1\n待办标题\n类型\n作业\n测验\n考试\n准备\n行政事务\n活动\n其他\n截止性质\n我的计划\n无截止\n尚待确认\n截止时间（含时区，例如 2026-10-20T18:00:00+08:00）\n说明\n查看材料依据\n确认保存资料与所选待办\n取消处理",
+    "labels": [
+      {
+        "text": "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期",
+        "html": "<label>课程<select><option value=\"\">请选择课程</option><option value=\"44444444-4444-4444-8444-444444444444\">SYN · Synthetic course · 2026-2027 第一学期</option></select></label>"
+      },
+      {
+        "text": "学年",
+        "html": "<label>学年<input placeholder=\"2026-2027\" maxlength=\"9\" value=\"2026-2027\"></label>"
+      },
+      {
+        "text": "学期请选择学期第一学期第二学期暑期其他学期",
+        "html": "<label>学期<select><option value=\"\">请选择学期</option><option value=\"semester_1\">第一学期</option><option value=\"semester_2\">第二学期</option><option value=\"summer\">暑期</option><option value=\"other\">其他学期</option></select></label>"
+      },
+      {
+        "text": "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他",
+        "html": "<label>资料类型<select><option value=\"course-guide\">课程指南</option><option value=\"lecture\">课件</option><option value=\"seminar\">研讨课</option><option value=\"tutorial\">辅导课</option><option value=\"reading\">阅读资料</option><option value=\"my-notes\">我的笔记</option><option value=\"transcript\">课堂转录</option><option value=\"coursework-brief\">作业要求</option><option value=\"rubric\">评分标准</option><option value=\"exam\">考试资料</option><option value=\"formula-sheet\">公式表</option><option value=\"other\">其他</option></select></label>"
+      },
+      {
+        "text": "官方教学周（跨周可留空）",
+        "html": "<label>官方教学周（跨周可留空）<input min=\"1\" max=\"60\" type=\"number\" value=\"\"></label>"
+      },
+      {
+        "text": "资料标题",
+        "html": "<label class=\"intake-wide\">资料标题<input maxlength=\"200\" value=\"Synthetic material\"></label>"
+      },
+      {
+        "text": "保存待办 1",
+        "html": "<label class=\"intake-selection\"><input type=\"checkbox\" checked=\"\">保存待办 1</label>"
+      },
+      {
+        "text": "待办标题",
+        "html": "<label class=\"intake-wide\">待办标题<input maxlength=\"200\" value=\"Review the source\"></label>"
+      },
+      {
+        "text": "类型作业测验考试准备行政事务活动其他",
+        "html": "<label>类型<select><option value=\"assignment\">作业</option><option value=\"quiz\">测验</option><option value=\"exam\">考试</option><option value=\"preparation\">准备</option><option value=\"administrative\">行政事务</option><option value=\"event\">活动</option><option value=\"other\">其他</option></select></label>"
+      },
+      {
+        "text": "截止性质我的计划无截止尚待确认",
+        "html": "<label>截止性质<select><option value=\"proposed\">我的计划</option><option value=\"none\">无截止</option><option value=\"needs_confirmation\">尚待确认</option></select></label>"
+      },
+      {
+        "text": "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）",
+        "html": "<label class=\"intake-wide\">截止时间（含时区，例如 2026-10-20T18:00:00+08:00）<input maxlength=\"40\" disabled=\"\" placeholder=\"YYYY-MM-DDTHH:mm:ss+08:00\" type=\"text\" value=\"\"></label>"
+      },
+      {
+        "text": "说明Synthetic task body",
+        "html": "<label class=\"intake-wide\">说明<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea></label>"
+      }
+    ],
+    "textareas": [
+      {
+        "value": "Synthetic task body",
+        "labels": [
+          "说明Synthetic task body"
+        ],
+        "html": "<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea>",
+        "disabled": false
+      }
+    ],
+    "html": "<section class=\"intake-panel\" aria-labelledby=\"intake-title\"><header class=\"intake-header\"><div><h2 id=\"intake-title\">上传资料</h2><p>先读取和整理，核对分类与待办后再入库。</p></div><span class=\"intake-state\" role=\"status\">等待你确认</span></header><div class=\"intake-status-detail\"><p>暂存保留至 <time datetime=\"2026-10-20T03:27:11.771Z\">2026-10-20T03:27:11.771Z</time>，确认后正式保存。</p><button type=\"button\">读取最新状态</button></div><div class=\"intake-draft\"><h3>核对整理草稿</h3><p class=\"intake-help\">所选待办会随资料一起保存；可以编辑或取消选择全部待办。</p><fieldset><legend>资料分类</legend><div class=\"intake-fields\"><label>课程<select><option value=\"\">请选择课程</option><option value=\"44444444-4444-4444-8444-444444444444\">SYN · Synthetic course · 2026-2027 第一学期</option></select></label><label>学年<input placeholder=\"2026-2027\" maxlength=\"9\" value=\"2026-2027\"></label><label>学期<select><option value=\"\">请选择学期</option><option value=\"semester_1\">第一学期</option><option value=\"semester_2\">第二学期</option><option value=\"summer\">暑期</option><option value=\"other\">其他学期</option></select></label><label>资料类型<select><option value=\"course-guide\">课程指南</option><option value=\"lecture\">课件</option><option value=\"seminar\">研讨课</option><option value=\"tutorial\">辅导课</option><option value=\"reading\">阅读资料</option><option value=\"my-notes\">我的笔记</option><option value=\"transcript\">课堂转录</option><option value=\"coursework-brief\">作业要求</option><option value=\"rubric\">评分标准</option><option value=\"exam\">考试资料</option><option value=\"formula-sheet\">公式表</option><option value=\"other\">其他</option></select></label><label>官方教学周（跨周可留空）<input min=\"1\" max=\"60\" type=\"number\" value=\"\"></label><label class=\"intake-wide\">资料标题<input maxlength=\"200\" value=\"Synthetic material\"></label></div></fieldset><details class=\"intake-evidence\"><summary>查看材料依据</summary><blockquote><span>第 1 页</span><p>SYNTHETIC_SOURCE_ONLY</p></blockquote></details><ul class=\"intake-warnings\"><li>SYNTHETIC_PREVIEW_ONLY</li></ul><h3>待办（1 项已选择）</h3><fieldset class=\"intake-task\"><legend><label class=\"intake-selection\"><input type=\"checkbox\" checked=\"\">保存待办 1</label></legend><div class=\"intake-fields\"><label class=\"intake-wide\">待办标题<input maxlength=\"200\" value=\"Review the source\"></label><label>类型<select><option value=\"assignment\">作业</option><option value=\"quiz\">测验</option><option value=\"exam\">考试</option><option value=\"preparation\">准备</option><option value=\"administrative\">行政事务</option><option value=\"event\">活动</option><option value=\"other\">其他</option></select></label><label>截止性质<select><option value=\"proposed\">我的计划</option><option value=\"none\">无截止</option><option value=\"needs_confirmation\">尚待确认</option></select></label><label class=\"intake-wide\">截止时间（含时区，例如 2026-10-20T18:00:00+08:00）<input maxlength=\"40\" disabled=\"\" placeholder=\"YYYY-MM-DDTHH:mm:ss+08:00\" type=\"text\" value=\"\"></label><label class=\"intake-wide\">说明<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea></label></div><details class=\"intake-evidence\"><summary>查看材料依据</summary><blockquote><span>第 1 页</span><p>SYNTHETIC_SOURCE_ONLY</p></blockquote></details></fieldset></div><div class=\"intake-actions\"><button type=\"button\" class=\"intake-primary\">确认保存资料与所选待办</button><button type=\"button\">取消处理</button></div></section>"
+  },
+  "later": {
+    "text": "上传资料\n\n先读取和整理，核对分类与待办后再入库。\n\n等待你确认\n\n暂存保留至 2026-10-20T03:27:11.771Z，确认后正式保存。\n\n读取最新状态\n核对整理草稿\n\n所选待办会随资料一起保存；可以编辑或取消选择全部待办。\n\n资料分类\n课程\n请选择课程\nSYN · Synthetic course · 2026-2027 第一学期\n学年\n学期\n请选择学期\n第一学期\n第二学期\n暑期\n其他学期\n资料类型\n课程指南\n课件\n研讨课\n辅导课\n阅读资料\n我的笔记\n课堂转录\n作业要求\n评分标准\n考试资料\n公式表\n其他\n官方教学周（跨周可留空）\n资料标题\n查看材料依据\nSYNTHETIC_PREVIEW_ONLY\n待办（1 项已选择）\n保存待办 1\n待办标题\n类型\n作业\n测验\n考试\n准备\n行政事务\n活动\n其他\n截止性质\n我的计划\n无截止\n尚待确认\n截止时间（含时区，例如 2026-10-20T18:00:00+08:00）\n说明\n查看材料依据\n确认保存资料与所选待办\n取消处理",
+    "labels": [
+      {
+        "text": "课程请选择课程SYN · Synthetic course · 2026-2027 第一学期",
+        "html": "<label>课程<select><option value=\"\">请选择课程</option><option value=\"44444444-4444-4444-8444-444444444444\">SYN · Synthetic course · 2026-2027 第一学期</option></select></label>"
+      },
+      {
+        "text": "学年",
+        "html": "<label>学年<input placeholder=\"2026-2027\" maxlength=\"9\" value=\"2026-2027\"></label>"
+      },
+      {
+        "text": "学期请选择学期第一学期第二学期暑期其他学期",
+        "html": "<label>学期<select><option value=\"\">请选择学期</option><option value=\"semester_1\">第一学期</option><option value=\"semester_2\">第二学期</option><option value=\"summer\">暑期</option><option value=\"other\">其他学期</option></select></label>"
+      },
+      {
+        "text": "资料类型课程指南课件研讨课辅导课阅读资料我的笔记课堂转录作业要求评分标准考试资料公式表其他",
+        "html": "<label>资料类型<select><option value=\"course-guide\">课程指南</option><option value=\"lecture\">课件</option><option value=\"seminar\">研讨课</option><option value=\"tutorial\">辅导课</option><option value=\"reading\">阅读资料</option><option value=\"my-notes\">我的笔记</option><option value=\"transcript\">课堂转录</option><option value=\"coursework-brief\">作业要求</option><option value=\"rubric\">评分标准</option><option value=\"exam\">考试资料</option><option value=\"formula-sheet\">公式表</option><option value=\"other\">其他</option></select></label>"
+      },
+      {
+        "text": "官方教学周（跨周可留空）",
+        "html": "<label>官方教学周（跨周可留空）<input min=\"1\" max=\"60\" type=\"number\" value=\"\"></label>"
+      },
+      {
+        "text": "资料标题",
+        "html": "<label class=\"intake-wide\">资料标题<input maxlength=\"200\" value=\"Synthetic material\"></label>"
+      },
+      {
+        "text": "保存待办 1",
+        "html": "<label class=\"intake-selection\"><input type=\"checkbox\" checked=\"\">保存待办 1</label>"
+      },
+      {
+        "text": "待办标题",
+        "html": "<label class=\"intake-wide\">待办标题<input maxlength=\"200\" value=\"Review the source\"></label>"
+      },
+      {
+        "text": "类型作业测验考试准备行政事务活动其他",
+        "html": "<label>类型<select><option value=\"assignment\">作业</option><option value=\"quiz\">测验</option><option value=\"exam\">考试</option><option value=\"preparation\">准备</option><option value=\"administrative\">行政事务</option><option value=\"event\">活动</option><option value=\"other\">其他</option></select></label>"
+      },
+      {
+        "text": "截止性质我的计划无截止尚待确认",
+        "html": "<label>截止性质<select><option value=\"proposed\">我的计划</option><option value=\"none\">无截止</option><option value=\"needs_confirmation\">尚待确认</option></select></label>"
+      },
+      {
+        "text": "截止时间（含时区，例如 2026-10-20T18:00:00+08:00）",
+        "html": "<label class=\"intake-wide\">截止时间（含时区，例如 2026-10-20T18:00:00+08:00）<input maxlength=\"40\" disabled=\"\" placeholder=\"YYYY-MM-DDTHH:mm:ss+08:00\" type=\"text\" value=\"\"></label>"
+      },
+      {
+        "text": "说明Synthetic task body",
+        "html": "<label class=\"intake-wide\">说明<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea></label>"
+      }
+    ],
+    "textareas": [
+      {
+        "value": "Synthetic task body",
+        "labels": [
+          "说明Synthetic task body"
+        ],
+        "html": "<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea>",
+        "disabled": false
+      }
+    ],
+    "html": "<section class=\"intake-panel\" aria-labelledby=\"intake-title\"><header class=\"intake-header\"><div><h2 id=\"intake-title\">上传资料</h2><p>先读取和整理，核对分类与待办后再入库。</p></div><span class=\"intake-state\" role=\"status\">等待你确认</span></header><div class=\"intake-status-detail\"><p>暂存保留至 <time datetime=\"2026-10-20T03:27:11.771Z\">2026-10-20T03:27:11.771Z</time>，确认后正式保存。</p><button type=\"button\">读取最新状态</button></div><div class=\"intake-draft\"><h3>核对整理草稿</h3><p class=\"intake-help\">所选待办会随资料一起保存；可以编辑或取消选择全部待办。</p><fieldset><legend>资料分类</legend><div class=\"intake-fields\"><label>课程<select><option value=\"\">请选择课程</option><option value=\"44444444-4444-4444-8444-444444444444\">SYN · Synthetic course · 2026-2027 第一学期</option></select></label><label>学年<input placeholder=\"2026-2027\" maxlength=\"9\" value=\"2026-2027\"></label><label>学期<select><option value=\"\">请选择学期</option><option value=\"semester_1\">第一学期</option><option value=\"semester_2\">第二学期</option><option value=\"summer\">暑期</option><option value=\"other\">其他学期</option></select></label><label>资料类型<select><option value=\"course-guide\">课程指南</option><option value=\"lecture\">课件</option><option value=\"seminar\">研讨课</option><option value=\"tutorial\">辅导课</option><option value=\"reading\">阅读资料</option><option value=\"my-notes\">我的笔记</option><option value=\"transcript\">课堂转录</option><option value=\"coursework-brief\">作业要求</option><option value=\"rubric\">评分标准</option><option value=\"exam\">考试资料</option><option value=\"formula-sheet\">公式表</option><option value=\"other\">其他</option></select></label><label>官方教学周（跨周可留空）<input min=\"1\" max=\"60\" type=\"number\" value=\"\"></label><label class=\"intake-wide\">资料标题<input maxlength=\"200\" value=\"Synthetic material\"></label></div></fieldset><details class=\"intake-evidence\"><summary>查看材料依据</summary><blockquote><span>第 1 页</span><p>SYNTHETIC_SOURCE_ONLY</p></blockquote></details><ul class=\"intake-warnings\"><li>SYNTHETIC_PREVIEW_ONLY</li></ul><h3>待办（1 项已选择）</h3><fieldset class=\"intake-task\"><legend><label class=\"intake-selection\"><input type=\"checkbox\" checked=\"\">保存待办 1</label></legend><div class=\"intake-fields\"><label class=\"intake-wide\">待办标题<input maxlength=\"200\" value=\"Review the source\"></label><label>类型<select><option value=\"assignment\">作业</option><option value=\"quiz\">测验</option><option value=\"exam\">考试</option><option value=\"preparation\">准备</option><option value=\"administrative\">行政事务</option><option value=\"event\">活动</option><option value=\"other\">其他</option></select></label><label>截止性质<select><option value=\"proposed\">我的计划</option><option value=\"none\">无截止</option><option value=\"needs_confirmation\">尚待确认</option></select></label><label class=\"intake-wide\">截止时间（含时区，例如 2026-10-20T18:00:00+08:00）<input maxlength=\"40\" disabled=\"\" placeholder=\"YYYY-MM-DDTHH:mm:ss+08:00\" type=\"text\" value=\"\"></label><label class=\"intake-wide\">说明<textarea maxlength=\"4000\" rows=\"3\">Synthetic task body</textarea></label></div><details class=\"intake-evidence\"><summary>查看材料依据</summary><blockquote><span>第 1 页</span><p>SYNTHETIC_SOURCE_ONLY</p></blockquote></details></fieldset></div><div class=\"intake-actions\"><button type=\"button\" class=\"intake-primary\">确认保存资料与所选待办</button><button type=\"button\">取消处理</button></div></section>"
+  },
+  "exactLabelCount": 0,
+  "bridgeFailures": []
+}

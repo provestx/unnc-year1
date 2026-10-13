@@ -1,0 +1,113 @@
+{
+  "schemaVersion": "unnc-stage6-internal-reuse-v1",
+  "sourceRevision": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "status": "",
+  "changedSinceCc4": [
+    "app/page.tsx",
+    "tests/browser/stage6-focus-scope.mjs"
+  ],
+  "dependenciesStable": true,
+  "metadataAndPackage": {
+    "executionSha": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+    "pass": 11,
+    "repeated": false,
+    "relevantSources": [
+      {
+        "path": "scripts/stage6-production-package.mjs",
+        "sha256": "bc46d01732f8d0bf07ad7221ab74b2728a4bbf2bb16f2e32058a5a5c134c21fc"
+      },
+      {
+        "path": "scripts/migrate-cloud.mjs",
+        "sha256": "450fe66dcb6491d6acbde6e524eace210a81df2c45f3d524bc64d6b1fdd27a02"
+      },
+      {
+        "path": "scripts/publish-cloud.mjs",
+        "sha256": "41cff86ba099e427eb0a5b573698298f0b4fee18121e5258ffe6377074df4bd4"
+      },
+      {
+        "path": "cloud/worker.ts",
+        "sha256": "3207e6f75dc524b4b70ad280faaafddd2a873f394707ae010d79ff4c68a7c17d"
+      },
+      {
+        "path": "cloud/stage2-runtime.ts",
+        "sha256": "5b3a80c92fd54e51d90111dc4294abd8ce73411230589ac920ed66db191b0674"
+      },
+      {
+        "path": "cloud/release/production-metadata.ts",
+        "sha256": "e80ad88bd2ce795bd0d586efe9e67be803a188c8268c2867b32b3f6eebe928c8"
+      },
+      {
+        "path": "cloud/access/release-maintenance.ts",
+        "sha256": "dba37b68d2e3255dd2b8b491aa4c91d1f3b9ccdef6c7d00ffde7d303dfc3e4ea"
+      },
+      {
+        "path": "lib/access/release-maintenance.ts",
+        "sha256": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68"
+      },
+      {
+        "path": "cloud/migrations/0005-password-reset.sql",
+        "sha256": "843daf2edae4548b49b590249054d3e0e52e9c44b90a06ad0f6e644484fcbd24"
+      },
+      {
+        "path": "cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+        "sha256": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e"
+      },
+      {
+        "path": "cloud/migrations/stage2-drafts/0007-stage2-materials.sql",
+        "sha256": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5"
+      },
+      {
+        "path": "cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql",
+        "sha256": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c"
+      },
+      {
+        "path": "cloud/migrations/stage3-drafts/0009-private-learning.sql",
+        "sha256": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf"
+      },
+      {
+        "path": "cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql",
+        "sha256": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5"
+      },
+      {
+        "path": "cloud/migrations/stage3-drafts/0011-release-maintenance.sql",
+        "sha256": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34"
+      },
+      {
+        "path": "docs/templates/stage6-production-config.review.json",
+        "sha256": "f5bb9e8dc2328953449a807cf8f457fddc82169d9df46419327e33b1dd2d904b"
+      },
+      {
+        "path": "tests/preflight/stage6-production-package.mjs",
+        "sha256": "0c8306a6ab71ad2c4cdc9c93705dd7d071fe4645ea2b6cbe622d5cb4402aa63c"
+      },
+      {
+        "path": "tests/stage6-production-metadata.mjs",
+        "sha256": "ddfd8d504a4f688d1a2e0f1aef509728997028a2aebd68993b2f62c97943779d"
+      },
+      {
+        "path": "tests/fixtures/stage6-production-metadata.mjs",
+        "sha256": "d9fd0024cff662a16bbaca5d56c8a89ee808ac287884411e62bce2d252a1c97a"
+      },
+      {
+        "path": "cloud/schema.sql",
+        "sha256": "27e4c75c25e035ac1c76bc26b43102a11b4f31b16d00e2e2a745c26d9c75acad"
+      },
+      {
+        "path": "scripts/stage2-schema-plan.mjs",
+        "sha256": "b579d95ec7899d98625bb4c09fc5e53b598c0b8ffc8e56bb91d43714674ddddc"
+      },
+      {
+        "path": "scripts/stage3-schema-plan.mjs",
+        "sha256": "014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925"
+      }
+    ],
+    "scope": "Neither changed file is imported by the inspector, its D1 fixture or review CLI"
+  },
+  "maintenanceBrowser": {
+    "executionSha": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+    "pass": 1,
+    "repeated": false,
+    "scope": "Mini preview entry imports Stage2Workspace, not app/page.tsx; it does not import the changed focus test; backend, preview script, workspace and its dependencies are unchanged"
+  },
+  "notAFullCurrentSourceRerun": true
+}
