@@ -57,7 +57,11 @@ const usageSchema = z
       u.totalTokens === u.promptTokens + u.completionTokens &&
       (u.reasoningTokens === null || u.reasoningTokens <= u.completionTokens) &&
       (u.cacheHitTokens === null || u.cacheHitTokens <= u.promptTokens) &&
-      (u.cacheMissTokens === null || u.cacheMissTokens <= u.promptTokens),
+      (u.cacheMissTokens === null || u.cacheMissTokens <= u.promptTokens) &&
+      (u.cacheHitTokens === null ||
+        u.cacheMissTokens === null ||
+        (Number.isSafeInteger(u.cacheHitTokens + u.cacheMissTokens) &&
+          u.cacheHitTokens + u.cacheMissTokens === u.promptTokens)),
   );
 const resultSchema = startSchema
   .extend({
@@ -292,7 +296,17 @@ export function createReviewedLearningModelLedger(
         )
         .bind(start.attemptId, start.ownerId, start.resource.id, payload),
     );
-    await db.batch(statements);
+    const results = await db.batch(statements);
+    if (
+      results.length !== statements.length ||
+      results.some(
+        (r) =>
+          !r.success ||
+          r.results?.length !== 1 ||
+          (r.results[0] as { verified?: unknown }).verified !== 1,
+      )
+    )
+      return fail("MODEL_DISABLED");
   }
   const ledger: PlatformBudgetLedger = Object.freeze({
     async begin(raw: PlatformBudgetAttemptStart) {

@@ -346,6 +346,15 @@ test("two CAS finish writers preserve winner, unknown is terminal, strict usage/
     f.ledger().finish({ ...a, usage: { ...a.usage, totalTokens: 11 } }),
     code("UNAVAILABLE"),
   );
+  await assert.rejects(
+    f
+      .ledger()
+      .finish({
+        ...a,
+        usage: { ...a.usage, cacheHitTokens: 7, cacheMissTokens: 7 },
+      }),
+    code("UNAVAILABLE"),
+  );
   assert.equal((await f.read()).payload, winner);
   const g = await fixture(t);
   await g.ledger().begin(g.start);
