@@ -19,3 +19,5 @@
 图片 draft 要求实际私有 OCR receipt 的能力：realm、原图 hash、实际 returned text、capture hash 一致；来源页须为该正文，capture hash 加入完整域 body。只有 synthetic 回调返回的合成 OCR 文字用于本地工程测试，不称真实 OCR、模型费用或质量验收。没有私有 receipt、替换预设正文或 token clone 均拒绝。
 
 定向测试覆盖实际 SQLite 与 Miniflare D1 的合法完整 draft/grade、同一预算与 executor、dispatch/settlement 丢回执和跨实例重放、输入 metadata 改写、伪造 pair/mode、取消及迟到 job 失效、严格输出拒绝、回调 mutation 和实际 OCR receipt 链。学习观察 ledger 目前为测试 SQL-backed port；根下一增量接入真实 server D1 port，测试不据此宣称旧私有 synthetic ledger 已变成生产适配。
+
+正式源码冻结 **`93dc40bd9fa77c0d60d18c39a557fd9aec5c339f`**：新领域12项及受影响原executor12项合计 **24/24 TAP**，0fail/skip/cancel；非增量type、定向lint/format各实际独立child0/signal=null。前后clean，源码/配置/锁/实际依赖与native hash稳定。证据见[manifest.json](evidence/stage8-model-domain-bridges/manifest.json)。工作树支持日志和首轮type2完整保留，不作为正式通过数；第二轮独立agent审查因thread limit未启动，不冒称已审。未执行新完整CI/build/browser/生产/付费/权限审计。
