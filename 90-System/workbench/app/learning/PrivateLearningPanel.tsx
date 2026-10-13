@@ -27,6 +27,7 @@ type LearningScope = {
   controller: AbortController;
   client: ReturnType<typeof createLearningClient>;
   queue: LearningMutationQueue;
+  historyRead: number;
 };
 export function PrivateLearningPanel(props: Props) {
   if (
@@ -69,6 +70,7 @@ function BoundPrivateLearningPanel({
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   useEffect(() => {
@@ -103,15 +105,19 @@ function BoundPrivateLearningPanel({
       controller,
       client,
       queue: new LearningMutationQueue(client),
+      historyRead: 0,
     };
     scopeRef.current = scope;
+    const historyRead = ++scope.historyRead;
     void scope.client
       .history()
       .then((value) => {
-        if (!signal.aborted) setHistory(value);
+        if (!signal.aborted && historyRead === scope.historyRead)
+          setHistory(value);
       })
       .catch(() => {
-        if (!signal.aborted) setError("练习记录读取未完成，请重试。");
+        if (!signal.aborted && historyRead === scope.historyRead)
+          setError("练习记录读取未完成，请重试。");
       });
     if (materialVersionId && uuid.safeParse(materialVersionId).success)
       void scope.client
@@ -132,11 +138,15 @@ function BoundPrivateLearningPanel({
       if (scopeRef.current === scope) scopeRef.current = null;
     };
   }, [accountId, csrfToken, materialVersionId]);
-  const refreshHistory = async () => {
-    const scope = scopeRef.current;
-    if (!scope) return;
+  const refreshHistory = async (scope: LearningScope) => {
+    const historyRead = ++scope.historyRead;
     const value = await scope.client.history();
-    if (!scope.controller.signal.aborted) setHistory(value);
+    if (
+      !scope.controller.signal.aborted &&
+      scopeRef.current === scope &&
+      historyRead === scope.historyRead
+    )
+      setHistory(value);
   };
   const showSession = async (
     value: LearningSession,
@@ -169,7 +179,8 @@ function BoundPrivateLearningPanel({
     if ((route === "open" || route === "archive") && !allowReplacement())
       return;
     if (route)
-      preserveOperationDraft.current = route === "grade" || route === "cancel";
+      preserveOperationDraft.current =
+        route === "grade" || route === "cancel" || route === "restore";
     inProgress.current = true;
     setBusy(true);
     setWriting(true);
@@ -182,17 +193,26 @@ function BoundPrivateLearningPanel({
           : await scope.queue.retry();
       if (scope.controller.signal.aborted) return;
       setPending(false);
+      setConflict(false);
       await showSession(result.session, scope, preserveOperationDraft.current);
       if (scope.controller.signal.aborted) return;
       setNotice("本人的练习记录已保存并核对。");
-      await refreshHistory();
+      try {
+        await refreshHistory(scope);
+      } catch {
+        if (!scope.controller.signal.aborted)
+          setError("作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。");
+      }
     } catch {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
+        setConflict(scope.queue.hasConflict);
         setError(
-          scope.queue.hasPending
-            ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
-            : "操作未完成，请重试。",
+          scope.queue.hasConflict
+            ? "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+            : scope.queue.hasPending
+              ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
+              : "操作未完成，请重试。",
         );
       }
     } finally {
@@ -201,6 +221,40 @@ function BoundPrivateLearningPanel({
         setBusy(false);
         setWriting(false);
       }
+    }
+  };
+  const recoverConflict = async () => {
+    const scope = scopeRef.current;
+    if (!scope || inProgress.current || !scope.queue.hasConflict) return;
+    inProgress.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const current = await scope.queue.recoverConflict();
+      if (scope.controller.signal.aborted) return;
+      setPending(false);
+      setConflict(false);
+      await showSession(current, scope, true);
+      if (scope.controller.signal.aborted) return;
+      setNotice(
+        current.readOnly
+          ? "当前练习已刷新，未保存的作答已保留。材料资格已更新，此练习只读，暂不能保存。"
+          : current.state === "archived"
+            ? "当前练习已刷新，未保存的作答已保留。此练习已归档，请先核对并恢复练习。"
+            : "当前本人练习已刷新，未保存的作答已保留。请核对最新记录，再决定是否保存。",
+      );
+    } catch {
+      if (!scope.controller.signal.aborted) {
+        setPending(scope.queue.hasPending);
+        setConflict(scope.queue.hasConflict);
+        setError(
+          "当前练习尚未核对，作答已保留。请重试刷新，核对前暂不能保存。",
+        );
+      }
+    } finally {
+      inProgress.current = false;
+      if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
   const restoreHistory = async (sessionId: string) => {
@@ -231,7 +285,7 @@ function BoundPrivateLearningPanel({
     setBusy(true);
     setError("");
     try {
-      await refreshHistory();
+      await refreshHistory(scope);
     } catch {
       if (!scope.controller.signal.aborted)
         setError("练习记录读取未完成，请重试。");
@@ -277,9 +331,18 @@ function BoundPrivateLearningPanel({
       )}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {pending && (
+      {pending && !conflict && (
         <button type="button" disabled={busy} onClick={() => void mutate()}>
           继续核对原操作
+        </button>
+      )}
+      {conflict && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void recoverConflict()}
+        >
+          刷新当前练习并保留作答
         </button>
       )}
       {initial && (
