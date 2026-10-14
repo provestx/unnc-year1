@@ -125,9 +125,9 @@ export async function releaseDigest(
 }
 async function currentSnapshot(
   db: D1Database,
+  b = boundFor(db),
 ): Promise<ReleaseMaintenanceSnapshot> {
   try {
-    const b = boundFor(db);
     const row = await b
       .prepare(
         `SELECT m.*,(SELECT COUNT(*) FROM release_maintenance) row_count,
@@ -722,6 +722,98 @@ async function assertIdentityScope(db: D1Database): Promise<void> {
     fail(error);
   }
 }
+function maintenanceMutation(
+  b: Bound,
+  input: ReleaseInitializeInput | ReleaseTransitionInput,
+  receipt: ReleaseMaintenanceReceipt,
+  before: ReleaseMaintenanceSnapshot | null,
+  now: number,
+): D1PreparedStatement[] {
+  const {
+    action,
+    expectedRevision: expected,
+    state,
+    requestHash: hash,
+  } = receipt;
+  const serialized = releaseCanonicalJson(receipt),
+    time = new Date(now).toISOString();
+  const gate =
+    "EXISTS(SELECT 1 FROM release_maintenance_operations WHERE operation_id=? AND action=? AND request_hash=? AND expected_revision IS ? AND new_revision=? AND manifest_hash IS ? AND deployment_revision=? AND receipt=? AND created_at=?)";
+  const values = [
+    input.operationId,
+    action,
+    hash,
+    expected,
+    input.revision,
+    input.manifestHash,
+    b.config.deploymentRevision,
+    serialized,
+    time,
+  ];
+  const ready = before
+    ? "EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND revision=? AND state=? AND manifest_hash IS ? AND deployment_revision=? AND receipt_state='confirmed')"
+    : "NOT EXISTS(SELECT 1 FROM release_maintenance)";
+  const old = before
+    ? [
+        before.revision,
+        before.state,
+        before.manifestHash,
+        before.deploymentRevision,
+      ]
+    : [];
+  return [
+    b
+      .prepare(
+        `INSERT INTO release_maintenance_operations(operation_id,action,request_hash,expected_revision,new_revision,manifest_hash,deployment_revision,receipt,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE ${ready} AND NOT EXISTS(SELECT 1 FROM release_maintenance_operations WHERE new_revision=?)`,
+      )
+      .bind(...values, ...old, input.revision),
+    action === "initialize"
+      ? b
+          .prepare(
+            `INSERT INTO release_maintenance(singleton,state,revision,manifest_hash,deployment_revision,receipt_state,operation_id,request_hash,receipt) SELECT 1,?,?,?,?,'confirmed',?,?,? WHERE ${gate}`,
+          )
+          .bind(
+            state,
+            input.revision,
+            input.manifestHash,
+            b.config.deploymentRevision,
+            input.operationId,
+            hash,
+            serialized,
+            ...values,
+          )
+      : b
+          .prepare(
+            `UPDATE release_maintenance SET state=?,revision=?,manifest_hash=?,deployment_revision=?,receipt_state='confirmed',operation_id=?,request_hash=?,receipt=? WHERE singleton=1 AND ${ready} AND ${gate}`,
+          )
+          .bind(
+            state,
+            input.revision,
+            input.manifestHash,
+            b.config.deploymentRevision,
+            input.operationId,
+            hash,
+            serialized,
+            ...old,
+            ...values,
+          ),
+    b
+      .prepare(
+        `SELECT CASE WHEN NOT(${gate}) OR EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND state=? AND revision=? AND manifest_hash IS ? AND deployment_revision=? AND receipt_state='confirmed' AND operation_id=? AND request_hash=? AND receipt=?) THEN 1 ELSE json('release-maintenance-cas-incomplete') END`,
+      )
+      .bind(
+        ...values,
+        state,
+        input.revision,
+        input.manifestHash,
+        b.config.deploymentRevision,
+        input.operationId,
+        hash,
+        serialized,
+      ),
+  ];
+}
+
 export function createReleaseMaintenanceController(db: D1Database) {
   if (boundFor(db).config.mode !== "isolated-development")
     throw new ReleaseMaintenanceError("FORBIDDEN", 403);
@@ -754,6 +846,124 @@ export function createServerProductionAdmissionController(
     open: (input: ReleaseTransitionInput) => controller.open(authority, input),
   });
 }
+async function prepareMaintenanceInput(
+  b: Bound,
+  production: ProductionTransitionHooks | undefined,
+  action: "initialize" | "close" | "open",
+  raw: ReleaseInitializeInput | ReleaseTransitionInput,
+) {
+  const parsed =
+    action === "initialize"
+      ? releaseInitializeSchema.safeParse(raw)
+      : releaseTransitionSchema.safeParse(raw);
+  if (!parsed.success) throw new ReleaseMaintenanceError("INVALID_INPUT", 403);
+  const input = parsed.data;
+  const expected = "expectedRevision" in input ? input.expectedRevision : null;
+  const state =
+    action === "initialize"
+      ? (input as ReleaseInitializeInput).state
+      : action === "close"
+        ? "closed"
+        : "open";
+  if (production && action === "initialize" && state !== "closed")
+    throw unavailable();
+  const approved = production ? await production.before(action, input) : null;
+  const hash = await releaseDigest(
+    releaseCanonicalJson({
+      action,
+      input,
+      deploymentRevision: b.config.deploymentRevision,
+      accountIds: b.config.syntheticAccountIds,
+      ...(approved ? { productionApproval: approved.hash } : {}),
+    }),
+  );
+  return { b, input, expected, state, approved, hash };
+}
+// Offline migration preparation grants no executor and rejects an installed binding.
+export async function prepareProductionMaintenanceInitialization(
+  db: D1Database,
+  production: ProductionTransitionHooks,
+  raw: ReleaseInitializeInput,
+) {
+  const review = productionAssemblyReview(production.authority, db);
+  const prepare = db.prepare,
+    batch = db.batch;
+  const revalidate = async () => {
+    productionAssemblyReview(production.authority, db);
+    if (
+      hasReleaseMaintenance(db) ||
+      db.prepare !== prepare ||
+      db.batch !== batch
+    )
+      throw unavailable();
+    await production.revalidate();
+  };
+  await revalidate();
+  const b: Bound = {
+    config: {
+      mode: "reviewed-production",
+      syntheticAccountIds: [],
+      deploymentRevision: review.deploymentRevision,
+    },
+    prepare: prepare.bind(db),
+    batch: batch.bind(db),
+    exec: async () => {
+      throw unavailable();
+    },
+  };
+  const { input, state, approved, hash } = await prepareMaintenanceInput(
+    b,
+    production,
+    "initialize",
+    raw,
+  );
+  const snapshot = releaseSnapshotSchema.parse({
+    state,
+    revision: input.revision,
+    manifestHash: input.manifestHash,
+    deploymentRevision: b.config.deploymentRevision,
+  });
+  const receipt: ReleaseMaintenanceReceipt = {
+    version: 1,
+    operationId: input.operationId,
+    action: "initialize",
+    expectedRevision: null,
+    newRevision: input.revision,
+    state,
+    manifestHash: input.manifestHash,
+    deploymentRevision: b.config.deploymentRevision,
+    requestHash: hash,
+  };
+  await revalidate();
+  return Object.freeze({
+    database: db,
+    input: Object.freeze(input),
+    snapshot: Object.freeze(snapshot),
+    receipt: Object.freeze(receipt),
+    revalidate,
+    statements: Object.freeze([
+      ...approved!.checks.map((check) => checkpoint(b, check)),
+      ...maintenanceMutation(
+        b,
+        input,
+        receipt,
+        null,
+        production.now?.() ?? Date.now(),
+      ),
+      ...approved!.checks.map((check) => checkpoint(b, check)),
+    ]),
+    check: Object.freeze({
+      ...snapshotCheck(snapshot, "closed"),
+      bindings: Object.freeze([...snapshotCheck(snapshot, "closed").bindings]),
+    }),
+    read: async () => {
+      await revalidate();
+      const saved = await currentSnapshot(db, b);
+      await revalidate();
+      return saved;
+    },
+  });
+}
 function maintenanceController(
   db: D1Database,
   production?: ProductionTransitionHooks,
@@ -772,34 +982,8 @@ function maintenanceController(
     raw: ReleaseInitializeInput | ReleaseTransitionInput,
   ): Promise<ReleaseMaintenanceReceipt> => {
     assertReleaseOfflineAuthority(db, authority);
-    const b = boundFor(db);
-    const parsed =
-      action === "initialize"
-        ? releaseInitializeSchema.safeParse(raw)
-        : releaseTransitionSchema.safeParse(raw);
-    if (!parsed.success)
-      throw new ReleaseMaintenanceError("INVALID_INPUT", 403);
-    const input = parsed.data;
-    const expected =
-      "expectedRevision" in input ? input.expectedRevision : null;
-    const state =
-      action === "initialize"
-        ? (input as ReleaseInitializeInput).state
-        : action === "close"
-          ? "closed"
-          : "open";
-    if (production && action === "initialize" && state !== "closed")
-      throw unavailable();
-    const approved = production ? await production.before(action, input) : null;
-    const hash = await releaseDigest(
-      releaseCanonicalJson({
-        action,
-        input,
-        deploymentRevision: b.config.deploymentRevision,
-        accountIds: b.config.syntheticAccountIds,
-        ...(approved ? { productionApproval: approved.hash } : {}),
-      }),
-    );
+    const { b, input, expected, state, approved, hash } =
+      await prepareMaintenanceInput(boundFor(db), production, action, raw);
     const read = () =>
       b
         .prepare(
@@ -848,32 +1032,6 @@ function maintenanceController(
         deploymentRevision: b.config.deploymentRevision,
         requestHash: hash,
       };
-      const serialized = releaseCanonicalJson(receipt),
-        time = new Date(production?.now?.() ?? Date.now()).toISOString();
-      const gate =
-        "EXISTS(SELECT 1 FROM release_maintenance_operations WHERE operation_id=? AND action=? AND request_hash=? AND expected_revision IS ? AND new_revision=? AND manifest_hash IS ? AND deployment_revision=? AND receipt=? AND created_at=?)";
-      const values = [
-        input.operationId,
-        action,
-        hash,
-        expected,
-        input.revision,
-        input.manifestHash,
-        b.config.deploymentRevision,
-        serialized,
-        time,
-      ];
-      const ready = before
-        ? "EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND revision=? AND state=? AND manifest_hash IS ? AND deployment_revision=? AND receipt_state='confirmed')"
-        : "NOT EXISTS(SELECT 1 FROM release_maintenance)";
-      const old = before
-        ? [
-            before.revision,
-            before.state,
-            before.manifestHash,
-            before.deploymentRevision,
-          ]
-        : [];
       const rows = [
         ...(approved
           ? approved.checks.map((check) => checkpoint(b, check))
@@ -881,55 +1039,13 @@ function maintenanceController(
             ? [checkpoint(b, identityScopeCheck(b))]
             : []),
         ...(before ? [checkpoint(b, snapshotCheck(before, before.state))] : []),
-        b
-          .prepare(
-            `INSERT INTO release_maintenance_operations(operation_id,action,request_hash,expected_revision,new_revision,manifest_hash,deployment_revision,receipt,created_at) SELECT ?,?,?,?,?,?,?,?,? WHERE ${ready} AND NOT EXISTS(SELECT 1 FROM release_maintenance_operations WHERE new_revision=?)`,
-          )
-          .bind(...values, ...old, input.revision),
-        action === "initialize"
-          ? b
-              .prepare(
-                `INSERT INTO release_maintenance(singleton,state,revision,manifest_hash,deployment_revision,receipt_state,operation_id,request_hash,receipt) SELECT 1,?,?,?,?,'confirmed',?,?,? WHERE ${gate}`,
-              )
-              .bind(
-                state,
-                input.revision,
-                input.manifestHash,
-                b.config.deploymentRevision,
-                input.operationId,
-                hash,
-                serialized,
-                ...values,
-              )
-          : b
-              .prepare(
-                `UPDATE release_maintenance SET state=?,revision=?,manifest_hash=?,deployment_revision=?,receipt_state='confirmed',operation_id=?,request_hash=?,receipt=? WHERE singleton=1 AND ${ready} AND ${gate}`,
-              )
-              .bind(
-                state,
-                input.revision,
-                input.manifestHash,
-                b.config.deploymentRevision,
-                input.operationId,
-                hash,
-                serialized,
-                ...old,
-                ...values,
-              ),
-        b
-          .prepare(
-            `SELECT CASE WHEN NOT(${gate}) OR EXISTS(SELECT 1 FROM release_maintenance WHERE singleton=1 AND state=? AND revision=? AND manifest_hash IS ? AND deployment_revision=? AND receipt_state='confirmed' AND operation_id=? AND request_hash=? AND receipt=?) THEN 1 ELSE json('release-maintenance-cas-incomplete') END`,
-          )
-          .bind(
-            ...values,
-            state,
-            input.revision,
-            input.manifestHash,
-            b.config.deploymentRevision,
-            input.operationId,
-            hash,
-            serialized,
-          ),
+        ...maintenanceMutation(
+          b,
+          input,
+          receipt,
+          before,
+          production?.now?.() ?? Date.now(),
+        ),
         ...(approved
           ? approved.checks.map((check) => checkpoint(b, check))
           : state === "open"

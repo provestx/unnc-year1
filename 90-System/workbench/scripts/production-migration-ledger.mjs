@@ -138,6 +138,7 @@ export function createReviewedMigrationRunner({
   approvalId,
   approvalRoot,
   closedFence,
+  firstInstall,
   now = Date.now,
 } = {}) {
   if (
@@ -155,7 +156,24 @@ export function createReviewedMigrationRunner({
   )
     unavailable("independent approval and same-database fence required");
   const steps = reviewedMigrationSteps();
-  let approved, anchorHash, capturedEpoch, initialProfile, profiles;
+  let approved,
+    anchorHash,
+    capturedEpoch,
+    initialProfile,
+    profiles,
+    initialPlan,
+    firstPhase;
+  const fenceTables = steps
+    .at(-1)
+    .definitions.filter((row) => row.type === "table")
+    .map((row) => row.name);
+  const force = (check) =>
+    db
+      .prepare(
+        `SELECT CASE WHEN (${check.sql})=1 THEN 1 ELSE json('migration-closed-epoch-changed') END`,
+      )
+      .bind(...check.bindings);
+
   async function gate() {
     const anchor = await approvalRoot.read(approvalId);
     if (
@@ -176,25 +194,21 @@ export function createReviewedMigrationRunner({
       )
     )
       unavailable("missing, expired or mismatched independent approval");
-    const current = await closedFence.read();
+    const expected = anchor.closedEpoch;
     if (
-      !current ||
-      current.state !== "closed" ||
-      current.resourceId !== resourceId ||
-      !/^[a-f0-9-]{36}$/.test(current.revision ?? "") ||
-      !sha.test(current.manifestHash ?? "") ||
-      !same(current, anchor.closedEpoch)
+      !expected ||
+      expected.state !== "closed" ||
+      expected.resourceId !== resourceId ||
+      !/^[a-f0-9-]{36}$/.test(expected.revision ?? "") ||
+      !sha.test(expected.manifestHash ?? "")
     )
       unavailable("closed epoch mismatch");
-    if (
-      approved &&
-      (migrationDigest(anchor) !== anchorHash || !same(current, capturedEpoch))
-    )
+    if (approved && migrationDigest(anchor) !== anchorHash)
       unavailable("approval or epoch changed");
     if (!approved) {
       approved = freeze(structuredClone(anchor));
       anchorHash = migrationDigest(approved);
-      capturedEpoch = freeze(structuredClone(current));
+      capturedEpoch = freeze(structuredClone(expected));
       initialProfile = catalogShape(approved.initialCatalog);
       validateDefinitions(
         approved.initialCatalog,
@@ -215,7 +229,78 @@ export function createReviewedMigrationRunner({
         return { beforeHash, afterHash: migrationDigest(profile) };
       });
     }
-    const check = closedFence.check(capturedEpoch);
+    let check;
+    if (approved.firstInstall) {
+      const init = approved.firstInstall;
+      if (
+        !symbol.test(init.approvalId ?? "") ||
+        init.input?.state !== "closed" ||
+        init.input.revision !== expected.revision ||
+        init.input.manifestHash !== expected.manifestHash ||
+        !symbol.test(init.deploymentRevision ?? "") ||
+        init.deploymentRevision !== expected.deploymentRevision ||
+        steps
+          .at(-1)
+          .definitions.some((item) =>
+            approved.initialCatalog.some((row) => row.name === item.name),
+          )
+      )
+        unavailable(
+          "first-install approval or same-database initializer mismatch",
+        );
+      const state = await rows();
+      const present = fenceTables.filter((name) =>
+        state.catalog.some((row) => row.name === name),
+      );
+      firstPhase = present.length === 0;
+      if (
+        present.length &&
+        (present.length !== fenceTables.length ||
+          state.entries.length !== steps.length)
+      )
+        unavailable("existing fence forbids first-install mode");
+      validateHistory(state.catalog, state.entries);
+      if (firstPhase) {
+        if (
+          firstInstall?.database !== db ||
+          typeof firstInstall.prepare !== "function"
+        )
+          unavailable("same-database initializer required");
+        if (!initialPlan) initialPlan = await firstInstall.prepare(init);
+        if (
+          initialPlan?.database !== db ||
+          !same(initialPlan.input, init.input) ||
+          !same(initialPlan.snapshot, {
+            state: "closed",
+            revision: expected.revision,
+            manifestHash: expected.manifestHash,
+            deploymentRevision: init.deploymentRevision,
+          }) ||
+          typeof initialPlan.revalidate !== "function"
+        )
+          unavailable("initialization plan mismatch");
+        await initialPlan.revalidate();
+
+        check = {
+          sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN (${fenceTables.map(() => "?").join(",")})) THEN 1 ELSE 0 END`,
+          bindings: fenceTables,
+        };
+      }
+    }
+    if (!firstPhase) {
+      const current = await closedFence.read();
+      if (!same(current, capturedEpoch)) unavailable("closed epoch mismatch");
+      check = closedFence.check(capturedEpoch);
+      if (initialPlan) {
+        if (!same(await initialPlan.read(), initialPlan.snapshot))
+          unavailable("persistent initialization not read back");
+        check = {
+          sql: `SELECT (${check.sql})=1 AND (${initialPlan.check.sql})=1`,
+          bindings: [...check.bindings, ...initialPlan.check.bindings],
+        };
+        initialPlan = null;
+      }
+    }
     if (
       !check ||
       typeof check.sql !== "string" ||
@@ -223,12 +308,9 @@ export function createReviewedMigrationRunner({
       !Array.isArray(check.bindings)
     )
       unavailable("atomic database fence required");
-    return db
-      .prepare(
-        `SELECT CASE WHEN (${check.sql})=1 THEN 1 ELSE json('migration-closed-epoch-changed') END`,
-      )
-      .bind(...check.bindings);
+    return force(check);
   }
+
   async function rows() {
     const catalog = await migrationCatalog(db);
     validateDefinitions(catalog, internalObjects, false);
@@ -280,6 +362,9 @@ export function createReviewedMigrationRunner({
           beforeSchemaHash: profile.beforeHash,
           afterSchemaHash: profile.afterHash,
           closedRevision: capturedEpoch.revision,
+          ...(approved.firstInstall
+            ? { fenceState: step.id === "0011" ? "closed" : "first-install" }
+            : {}),
         })
       )
         unavailable("journal or receipt drift");
@@ -364,6 +449,9 @@ export function createReviewedMigrationRunner({
       resourceId,
       approvalHash: anchorHash,
       closedRevision: capturedEpoch.revision,
+      ...(approved.firstInstall
+        ? { fenceState: firstPhase ? "first-install" : "closed" }
+        : {}),
       applied: state.entries.map((row) => row.migration_id),
       next: steps[state.entries.length]?.id ?? null,
       complete: state.entries.length === steps.length,
@@ -402,6 +490,9 @@ export function createReviewedMigrationRunner({
       beforeSchemaHash: profile.beforeHash,
       afterSchemaHash: profile.afterHash,
       closedRevision: capturedEpoch.revision,
+      ...(approved.firstInstall
+        ? { fenceState: step.id === "0011" ? "closed" : "first-install" }
+        : {}),
     };
     const missing = step.definitions.filter(
       (row) => !before.catalog.some((old) => old.name === row.name),
@@ -430,8 +521,11 @@ export function createReviewedMigrationRunner({
         snapshotCheck(before.catalog, before.entries),
         absent,
         ...missing.map((row) => db.prepare(row.sql)),
+        ...(firstPhase && step.id === "0011" ? initialPlan.statements : []),
         insert,
-        await gate(),
+        firstPhase && step.id === "0011"
+          ? force(initialPlan.check)
+          : await gate(),
       ]);
       if (result.some((row) => row.success === false))
         unavailable("migration batch rejected");
@@ -441,6 +535,11 @@ export function createReviewedMigrationRunner({
       validateHistory(saved.catalog, saved.entries);
       if (!saved.entries.some((row) => row.operation_hash === operationHash))
         throw error;
+    }
+    if (step.id === "0011" && initialPlan) {
+      if (!same(await initialPlan.read(), initialPlan.snapshot))
+        unavailable("persistent initialization not read back");
+      initialPlan = null;
     }
     await gate();
     const saved = await rows();

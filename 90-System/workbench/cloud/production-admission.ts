@@ -11,6 +11,7 @@ import {
 } from "../lib/access/release-maintenance";
 import {
   createServerProductionAdmissionController,
+  prepareProductionMaintenanceInitialization,
   releaseCanonicalJson,
   releaseDigest,
   maintenanceSnapshot,
@@ -185,6 +186,7 @@ export function createReviewedProductionAdmissionController({
     action: "initialize" | "close" | "open",
     approvalId: string,
     input: ReleaseInitializeInput | ReleaseTransitionInput,
+    prepareOnly = false,
   ) => {
     input = Object.freeze(structuredClone(input));
     const review = productionAssemblyReview(authority, database);
@@ -219,10 +221,13 @@ export function createReviewedProductionAdmissionController({
       productionAssemblyReview(authority, database);
     };
     await verify();
-    const controller = createServerProductionAdmissionController(database, {
+    const hooks = {
       authority,
       now,
-      async before(actualAction, actualInput) {
+      async before(
+        actualAction: "initialize" | "close" | "open",
+        actualInput: ReleaseInitializeInput | ReleaseTransitionInput,
+      ) {
         if (
           actualAction !== action ||
           releaseCanonicalJson(actualInput) !== releaseCanonicalJson(input)
@@ -232,12 +237,24 @@ export function createReviewedProductionAdmissionController({
         return { hash: anchor, checks: saved.checks };
       },
       revalidate: verify,
-    });
+    };
+    if (prepareOnly)
+      return prepareProductionMaintenanceInitialization(
+        database,
+        hooks,
+        input as ReleaseInitializeInput,
+      );
+    const controller = createServerProductionAdmissionController(
+      database,
+      hooks,
+    );
     return action === "initialize"
       ? controller.initialize(input as ReleaseInitializeInput)
       : controller[action](input as ReleaseTransitionInput);
   };
   return Object.freeze({
+    prepareInitialize: (approvalId: string, input: ReleaseInitializeInput) =>
+      transition("initialize", approvalId, input, true),
     initialize: (approvalId: string, input: ReleaseInitializeInput) =>
       transition("initialize", approvalId, input),
     close: (approvalId: string, input: ReleaseTransitionInput) =>

@@ -12,6 +12,8 @@ import {
   reviewedMigrationSteps,
 } from "../scripts/production-migration-ledger.mjs";
 
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+
 import { migrateStage2Schema } from "../scripts/migrate-cloud.mjs";
 
 const publishSource = fs.readFileSync(
@@ -101,7 +103,10 @@ const closedEpoch = {
   revision: "11111111-1111-4111-8111-111111111111",
   manifestHash: "b".repeat(64),
 };
-async function fixture(t, runtime = "SQLite", partial = false) {
+async function fixture(t, runtime = "SQLite", partial = false, first = false) {
+  let afterBatch,
+    beforeBatch,
+    failRead = false;
   let base;
   if (runtime === "SQLite") {
     const sql = new DatabaseSync(":memory:");
@@ -128,7 +133,14 @@ async function fixture(t, runtime = "SQLite", partial = false) {
     t.after(() => mf.dispose());
     base = await mf.getD1Database("DB");
   }
-  const db = { prepare: base.prepare.bind(base), batch: base.batch.bind(base) };
+  const db = {
+    prepare: base.prepare.bind(base),
+    batch: async (input) => {
+      const result = await base.batch((await beforeBatch?.(input)) ?? input);
+      await afterBatch?.();
+      return result;
+    },
+  };
   for (const name of [
     "schema.sql",
     "migrations/0002-isolated-account-preview.sql",
@@ -194,6 +206,10 @@ async function fixture(t, runtime = "SQLite", partial = false) {
   const approvalRoot = {
     async read(id) {
       rootReads++;
+      if (failRead) {
+        failRead = false;
+        throw Error("SYNTHETIC_POST_COMMIT_READ_FAILED");
+      }
       return id === approvalId ? structuredClone(anchor) : null;
     },
   };
@@ -217,6 +233,124 @@ async function fixture(t, runtime = "SQLite", partial = false) {
       };
     },
   };
+  let firstInstall, admission, action, api;
+  if (first) {
+    api = await stage2Api(t, {
+      additionalExports:
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";',
+    });
+    const input = {
+      operationId: "22222222-2222-4222-8222-222222222222",
+      revision: closedEpoch.revision,
+      state: "closed",
+      manifestHash: closedEpoch.manifestHash,
+    };
+    const review = {
+      schemaVersion: "unnc-production-assembly-approval-v1",
+      approvalId: "synthetic-assembly",
+      sourceRevision,
+      deploymentRevision: "synthetic-migrations",
+      resourceIds: {
+        database: resourceId,
+        originals: "synthetic-originals",
+        clean: "synthetic-clean",
+        background: "synthetic-outbox",
+      },
+      backgroundKind: "durable_outbox",
+      initialClosedRevision: input.revision,
+      manifestHash: input.manifestHash,
+      schemaHash: anchor.initialSchemaHash,
+      modelDispatch: "disabled",
+      expiresAt: 1000,
+      evidence: Object.fromEntries(
+        [
+          "schema",
+          "nativeIdentity",
+          "privateResources",
+          "backgroundRecovery",
+          "completeBackupRestore",
+          "permissionAudit",
+          "sourceValidation",
+        ].map((kind, i) => [kind, String(i + 1).repeat(64)]),
+      ),
+    };
+    const authority = await api.loadProductionAssemblyAuthority({
+      database: db,
+      approvalId: review.approvalId,
+      sourceRevision,
+      resourceIds: review.resourceIds,
+      now: () => 100,
+      root: {
+        read: async () => structuredClone(review),
+        readEvidence: async (kind, digest) => ({
+          kind,
+          digest,
+          approvalId: review.approvalId,
+          sourceRevision,
+          manifestHash: input.manifestHash,
+          method:
+            kind === "completeBackupRestore"
+              ? "d1-export-restore"
+              : kind === "permissionAudit"
+                ? "review"
+                : "verified",
+          summary: "SYNTHETIC ONLY",
+        }),
+      },
+    });
+    action = {
+      schemaVersion: "unnc-production-admission-action-v1",
+      approvalId: "synthetic-initialize",
+      resourceId,
+      sourceRevision,
+      assemblyDigest: api.productionAssemblyDigest(authority, db),
+      action: "initialize",
+      inputDigest: await api.releaseDigest(
+        api.releaseCanonicalJson({ action: "initialize", input }),
+      ),
+      expiresAt: 1000,
+      checks: [closedFence.check(closedEpoch)],
+    };
+    const actionRoot = {
+      read: async () => structuredClone(action),
+      readOperation: async () => structuredClone(action),
+    };
+    admission = api.createReviewedProductionAdmissionController({
+      database: db,
+      authority,
+      root: actionRoot,
+      now: () => 100,
+    });
+    anchor = {
+      ...anchor,
+      firstInstall: {
+        approvalId: action.approvalId,
+        input,
+        deploymentRevision: review.deploymentRevision,
+      },
+      closedEpoch: {
+        ...closedEpoch,
+        deploymentRevision: review.deploymentRevision,
+      },
+    };
+    firstInstall = {
+      database: db,
+      prepare: (init) =>
+        admission.prepareInitialize(init.approvalId, init.input),
+    };
+    const initialization = await firstInstall.prepare(anchor.firstInstall);
+    closedFence.read = async () => ({
+      ...(await (api.hasReleaseMaintenance(db)
+        ? api.maintenanceSnapshot(db)
+        : initialization.read())),
+      resourceId,
+    });
+    closedFence.check = () => initialization.check;
+    firstInstall.verifyPersisted = () =>
+      api.verifyReviewedProductionAdmissionState(db, authority, actionRoot);
+    firstInstall.bind = () =>
+      api.bindProductionReleaseMaintenance(db, authority);
+  }
   const runner = () =>
     createReviewedMigrationRunner({
       db,
@@ -225,6 +359,7 @@ async function fixture(t, runtime = "SQLite", partial = false) {
       approvalId,
       approvalRoot,
       closedFence,
+      firstInstall,
       now: () => 100,
     });
   return {
@@ -237,6 +372,21 @@ async function fixture(t, runtime = "SQLite", partial = false) {
       anchor = value;
     },
     rootReads: () => rootReads,
+    firstInstall,
+    admission,
+    api,
+    changeAction: (value) => {
+      action = { ...action, ...value };
+    },
+    beforeBatch: (fn) => {
+      beforeBatch = fn;
+    },
+    afterBatch: (fn) => {
+      afterBatch = fn;
+    },
+    failRead: () => {
+      failRead = true;
+    },
   };
 }
 async function protectedDigest(db) {
@@ -471,4 +621,178 @@ test("formal migration entry requires reviewed ports and applies all six with sh
     ["0006", "0007", "0008", "0009", "0010", "0011"],
   );
   assert.equal(await protectedDigest(f.db), before);
+});
+
+for (const failedStep of reviewedMigrationSteps()) {
+  test(`first install: failure after ${failedStep.id} resumes exact SQL hashes without duplicate CREATE or private-row changes`, async (t) => {
+    const f = await fixture(t, "SQLite", false, true);
+    const before = await protectedDigest(f.db);
+    const one = await fixture(t, "SQLite", false, true);
+    for (const step of reviewedMigrationSteps())
+      await one.runner().applyNext(step.id);
+    let failed = false;
+    f.afterBatch(async () => {
+      const row = await f.db
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first();
+      if (!failed && row.n === Number(failedStep.id) - 5) {
+        failed = true;
+        f.failRead();
+      }
+    });
+    const runner = f.runner();
+    for (const step of reviewedMigrationSteps()) {
+      if (step.id === failedStep.id) {
+        await assert.rejects(
+          runner.applyNext(step.id),
+          /POST_COMMIT_READ_FAILED/,
+        );
+        break;
+      }
+      await runner.applyNext(step.id);
+    }
+    assert.equal(failed, true);
+    if (failedStep.id === "0011") {
+      f.firstInstall.bind();
+      f.firstInstall.prepare = () => {
+        throw Error("COMPLETED_RETRY_MUST_NOT_PREPARE_FIRST_INSTALL");
+      };
+    }
+    const retry = f.runner();
+    for (const step of reviewedMigrationSteps()) await retry.applyNext(step.id);
+    assert.equal((await retry.inspect()).fenceState, "closed");
+    assert.equal(
+      migrationSchemaHash(await migrationCatalog(f.db)),
+      migrationSchemaHash(await migrationCatalog(one.db)),
+    );
+    assert.equal(await protectedDigest(f.db), before);
+    const receipts = (
+      await f.db
+        .prepare(
+          "SELECT * FROM workbench_migration_journal ORDER BY migration_id",
+        )
+        .all()
+    ).results;
+    assert.equal(receipts.length, 6);
+    assert.deepEqual(
+      receipts.map((row) => row.sql_hash),
+      reviewedMigrationSteps().map((row) => row.sha256),
+    );
+    assert.deepEqual(
+      receipts.map((row) => JSON.parse(row.receipt).fenceState),
+      [
+        "first-install",
+        "first-install",
+        "first-install",
+        "first-install",
+        "first-install",
+        "closed",
+      ],
+    );
+    assert.equal(
+      (
+        await f.db
+          .prepare("SELECT receipt_state FROM release_maintenance")
+          .first()
+      ).receipt_state,
+      "confirmed",
+    );
+    // Normal persisted admission independently validates the action-bound request hash.
+    f.firstInstall.bind();
+    await retry.applyNext("0011");
+    await f.firstInstall.verifyPersisted();
+  });
+}
+
+test("first install refuses existing fence tables including wrong same-name structure and incomplete initialized state", async (t) => {
+  for (const sql of [
+    "CREATE TABLE release_maintenance(wrong TEXT)",
+    "CREATE TABLE release_maintenance_operations(wrong TEXT)",
+    "CREATE TABLE release_backup_evidence(wrong TEXT)",
+  ]) {
+    const f = await fixture(t, "SQLite", false, true);
+    await f.db.prepare(sql).run();
+    await assert.rejects(
+      f.runner().applyNext("0006"),
+      /existing fence|catalog drift|schema object drift/,
+    );
+    assert.equal(
+      (await migrationCatalog(f.db)).some(
+        (row) => row.name === "workbench_migration_journal",
+      ),
+      false,
+    );
+  }
+  const f = await fixture(t, "SQLite", false, true);
+  for (const step of reviewedMigrationSteps())
+    await f.runner().applyNext(step.id);
+  await f.db
+    .prepare("UPDATE release_maintenance SET receipt_state='unknown'")
+    .run();
+  await assert.rejects(f.runner().applyNext("0011"), /UNAVAILABLE/);
+});
+
+test("first install rejects action approval changes and an installed binding instead of granting a general fence bypass", async (t) => {
+  const f = await fixture(t, "SQLite", false, true);
+  const prepared = await f.firstInstall.prepare(f.anchor().firstInstall);
+  assert.equal(prepared.batch, undefined);
+  f.changeAction({ expiresAt: 100 });
+  await assert.rejects(f.runner().applyNext("0006"), /admission action/);
+  assert.equal(
+    (await migrationCatalog(f.db)).some(
+      (row) => row.name === "workbench_migration_journal",
+    ),
+    false,
+  );
+  const g = await fixture(t, "SQLite", false, true);
+  g.firstInstall.bind();
+  await assert.rejects(
+    g.firstInstall.prepare(g.anchor().firstInstall),
+    /UNAVAILABLE/,
+  );
+});
+
+test("D1 first-install raw batch creates a confirmed closed fence and preserves private rows", async (t) => {
+  const f = await fixture(t, "D1", false, true);
+  const before = await protectedDigest(f.db);
+  for (const step of reviewedMigrationSteps())
+    await f.runner().applyNext(step.id);
+  assert.equal((await f.runner().inspect()).complete, true);
+  assert.equal(await protectedDigest(f.db), before);
+  f.firstInstall.bind();
+  await f.firstInstall.verifyPersisted();
+});
+
+test("first-install 0011 tail predicate rolls back DDL and ledger when initialization CAS is silently ignored", async (t) => {
+  const f = await fixture(t, "SQLite", false, true);
+  for (const step of reviewedMigrationSteps().slice(0, -1))
+    await f.runner().applyNext(step.id);
+  const before = migrationSchemaHash(await migrationCatalog(f.db));
+  f.beforeBatch((rows) => {
+    const index = rows.findIndex((row) =>
+      row.query.includes("INSERT INTO release_maintenance_operations"),
+    );
+    if (index < 0) return rows;
+    return [
+      ...rows.slice(0, index),
+      f.db.prepare(
+        "CREATE TRIGGER synthetic_ignore_init BEFORE INSERT ON release_maintenance BEGIN SELECT RAISE(IGNORE); END",
+      ),
+      ...rows.slice(index),
+    ];
+  });
+  await assert.rejects(
+    f.runner().applyNext("0011"),
+    /migration-closed|malformed JSON/,
+  );
+  assert.equal(migrationSchemaHash(await migrationCatalog(f.db)), before);
+  assert.equal((await f.runner().inspect()).next, "0011");
+  assert.equal(
+    (
+      await f.db
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first()
+    ).n,
+    5,
+  );
 });
