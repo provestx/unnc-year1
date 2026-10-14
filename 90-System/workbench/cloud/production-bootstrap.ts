@@ -148,10 +148,12 @@ export function createProductionReviewReaders(bucket: R2Bucket) {
         manifestHash: result.binding.manifestHash,
       };
       if (kind === "modelExecution") return binding;
-      const details = z.object({
-        method: z.string().min(1).max(80),
-        summary: z.string().trim().min(1).max(48000),
-      }).safeParse(result?.evidence);
+      const details = z
+        .object({
+          method: z.string().min(1).max(80),
+          summary: z.string().trim().min(1).max(48000),
+        })
+        .safeParse(result?.evidence);
       return details.success ? { ...binding, ...details.data } : null;
     },
   };
@@ -160,7 +162,12 @@ export function createProductionReviewReaders(bucket: R2Bucket) {
     async readEvidence(kind, sha) {
       const result = await evidence(kind, sha);
       return result?.binding.evidenceDigest
-        ? { ...result.binding, kind, digest: sha, evidenceDigest: result.binding.evidenceDigest }
+        ? {
+            ...result.binding,
+            kind,
+            digest: sha,
+            evidenceDigest: result.binding.evidenceDigest,
+          }
         : null;
     },
   };

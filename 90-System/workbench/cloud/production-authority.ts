@@ -22,7 +22,10 @@ const evidenceNames = [
   "permissionAudit",
   "sourceValidation",
 ] as const;
-const evidenceMethods: Record<(typeof evidenceNames)[number], readonly string[]> = {
+const evidenceMethods: Record<
+  (typeof evidenceNames)[number],
+  readonly string[]
+> = {
   schema: ["verified"],
   nativeIdentity: ["verified"],
   privateResources: ["verified"],

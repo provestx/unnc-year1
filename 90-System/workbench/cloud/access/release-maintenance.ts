@@ -42,6 +42,11 @@ type Bound = {
 };
 type Wrapped = { db: D1Database; statement: D1PreparedStatement; sql: string };
 const bindings = new WeakMap<object, Bound>();
+type FailedProductionBinding = {
+  previous?: Bound;
+  descriptors: (readonly [string, PropertyDescriptor | undefined])[];
+};
+const failedProductionBindings = new WeakMap<Bound, FailedProductionBinding>();
 const authorities = new WeakMap<object, { db: D1Database; bound: Bound }>();
 const statements = new WeakMap<object, Wrapped>();
 const epochs = new AsyncLocalStorage<
@@ -547,6 +552,46 @@ export function bindProductionReleaseMaintenance(
     },
     authority,
   );
+}
+
+// An unpublished assembly must not leave its fence on the legacy DB handle.
+// Restore only this failed installation; a later binding is never removed.
+export async function withProductionReleaseMaintenance<T>(
+  db: D1Database,
+  authority: ProductionAssemblyAuthority,
+  construct: () => Promise<T>,
+): Promise<T> {
+  const previous = bindings.get(db);
+  const descriptors = ["prepare", "batch", "exec", "withSession"].map(
+    (key) => [key, Object.getOwnPropertyDescriptor(db, key)] as const,
+  );
+  bindProductionReleaseMaintenance(db, authority);
+  const installed = bindings.get(db);
+  try {
+    return await construct();
+  } catch (error) {
+    if (installed && installed !== previous) {
+      const failure: FailedProductionBinding = { previous, descriptors };
+      failedProductionBindings.set(installed, failure);
+      if (bindings.get(db) === installed) {
+        let restore = failure;
+        while (
+          restore.previous &&
+          failedProductionBindings.has(restore.previous)
+        )
+          restore = failedProductionBindings.get(restore.previous)!;
+        if (restore.previous) bindings.set(db, restore.previous);
+        else {
+          bindings.delete(db);
+          for (const [key, descriptor] of restore.descriptors) {
+            if (descriptor) Object.defineProperty(db, key, descriptor);
+            else Reflect.deleteProperty(db, key);
+          }
+        }
+      }
+    }
+    throw error;
+  }
 }
 
 export function hasProductionReleaseMaintenance(

@@ -129,7 +129,12 @@ async function setup(t, runtime = "SQLite", bootstrap = false) {
             approvalId: review.approvalId,
             sourceRevision: review.sourceRevision,
             manifestHash: review.manifestHash,
-            method: kind === "completeBackupRestore" ? "d1-export-restore" : kind === "permissionAudit" ? "review" : "verified",
+            method:
+              kind === "completeBackupRestore"
+                ? "d1-export-restore"
+                : kind === "permissionAudit"
+                  ? "review"
+                  : "verified",
             summary: "SYNTHETIC_ONLY: isolated assembly evidence",
             ...(kind === "modelExecution" && review.modelDispatch !== "disabled"
               ? {
@@ -300,7 +305,10 @@ test("all seven evidence records retain method, source and digest bindings befor
   f.api.registerReviewedProductionAssembly(f.env, f.options());
   for (const kind of Object.keys(f.review().evidence)) {
     f.missing(kind);
-    await assert.rejects(f.api.ensureReviewedProductionRuntime(f.env), /admission closed/);
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(f.env),
+      /admission closed/,
+    );
     assert.equal(f.api.stage2Runtime(f.env), undefined);
   }
   f.missing(null);
@@ -321,12 +329,20 @@ test("all seven evidence records retain method, source and digest bindings befor
       ...(await read(name, digest)),
       ...(name === kind ? patch : {}),
     });
-    await assert.rejects(f.api.ensureReviewedProductionRuntime(f.env), /admission closed/);
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(f.env),
+      /admission closed/,
+    );
     assert.equal(f.api.stage2Runtime(f.env), undefined);
   }
   f.root.readEvidence = async (kind, digest) => ({
     ...(await read(kind, digest)),
-    ...(kind === "permissionAudit" ? { method: "waiver", summary: "SYNTHETIC_ONLY: explicit waiver, not an audit pass" } : {}),
+    ...(kind === "permissionAudit"
+      ? {
+          method: "waiver",
+          summary: "SYNTHETIC_ONLY: explicit waiver, not an audit pass",
+        }
+      : {}),
   });
   assert.ok(await f.api.ensureReviewedProductionRuntime(f.env));
 });

@@ -118,25 +118,402 @@ test("R2 methods and summaries are digest-bound; wrong methods and missing summa
   const readers = f.api.createProductionReviewReaders(f.trackedOriginals);
   const kind = "permissionAudit";
   const originalDigest = f.review.evidence[kind];
-  const original = JSON.parse(await (await f.originals.get(`release-reviews/evidence/${kind}/${originalDigest}.json`)).text());
+  const original = JSON.parse(
+    await (
+      await f.originals.get(
+        `release-reviews/evidence/${kind}/${originalDigest}.json`,
+      )
+    ).text(),
+  );
   const valid = await readers.assembly.readEvidence(kind, originalDigest);
   assert.equal(valid.method, "review");
   assert.match(valid.summary, /SYNTHETIC_ONLY/);
-  for (const patch of [{ method: "verified" }, { method: undefined }, { summary: " " }]) {
+  for (const patch of [
+    { method: "verified" },
+    { method: undefined },
+    { summary: " " },
+  ]) {
     const payload = { ...original.evidence, ...patch };
-    const digest = await f.api.releaseDigest(f.api.releaseCanonicalJson(payload));
-    await f.put(`evidence/${kind}/${digest}.json`, { ...original, evidence: payload });
+    const digest = await f.api.releaseDigest(
+      f.api.releaseCanonicalJson(payload),
+    );
+    await f.put(`evidence/${kind}/${digest}.json`, {
+      ...original,
+      evidence: payload,
+    });
     f.review.evidence[kind] = digest;
     await f.save();
     const env = f.freshEnv();
-    await assert.rejects(f.api.registerProductionResourceBootstrap(env, f.sourceRevision), /admission closed/);
+    await assert.rejects(
+      f.api.registerProductionResourceBootstrap(env, f.sourceRevision),
+      /admission closed/,
+    );
     assert.equal(f.api.stage2Runtime(env), undefined);
   }
   // Unhashed binding metadata cannot override the digest-bound report method.
-  await f.put(`evidence/${kind}/${originalDigest}.json`, { ...original, binding: { ...original.binding, method: "waiver" } });
+  await f.put(`evidence/${kind}/${originalDigest}.json`, {
+    ...original,
+    binding: { ...original.binding, method: "waiver" },
+  });
   assert.equal(await readers.assembly.readEvidence(kind, originalDigest), null);
   assert.equal(f.secretReads(), 0);
 });
+
+function maintenanceDescriptors(db) {
+  return Object.fromEntries(
+    ["prepare", "batch", "exec", "withSession"].map((key) => [
+      key,
+      Object.getOwnPropertyDescriptor(db, key),
+    ]),
+  );
+}
+
+async function removeLateApproval(f, kind) {
+  if (kind === "owner") {
+    const key = `release-reviews/owner/${f.deployment.owner.approvalId}.json`;
+    await f.originals.delete(key);
+    return key;
+  }
+  f.deployment.bootstrap = {
+    approvalId: "missing-synthetic-admission",
+    input: {
+      operationId: crypto.randomUUID(),
+      revision: f.review.initialClosedRevision,
+      state: "closed",
+      manifestHash: f.review.manifestHash,
+    },
+  };
+  await f.save();
+  return "release-reviews/admission/missing-synthetic-admission.json";
+}
+
+async function databaseState(api, db) {
+  const names = await db
+    .prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name")
+    .all();
+  assert.equal(names.success, true);
+  const tables = {};
+  for (const { name } of names.results) {
+    if (name.startsWith("sqlite_") || name.startsWith("_cf_")) continue;
+    const rows = await db
+      .prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`)
+      .all();
+    assert.equal(rows.success, true);
+    tables[name] = rows.results.map(api.releaseCanonicalJson).sort();
+  }
+  return api.requestHash(tables);
+}
+
+function reviewedAssemblyAuthority(f, db) {
+  return f.api.loadProductionAssemblyAuthority({
+    database: db,
+    approvalId: f.review.approvalId,
+    sourceRevision: f.sourceRevision,
+    resourceIds: f.review.resourceIds,
+    root: f.api.createProductionReviewReaders(f.trackedOriginals).assembly,
+  });
+}
+
+for (const runtime of ["SQLite", "D1"]) {
+  for (const kind of ["owner", "admission"]) {
+    test(`${runtime}: late missing ${kind} approval restores the unbound DB and preserves real legacy routes`, async (t) => {
+      const f = await bootstrapFixture(t, { owner: true, runtime });
+      const db = { ...f.native };
+      const env = f.freshEnv({ DB: db });
+      const descriptors = maintenanceDescriptors(db);
+      const missingKey = await removeLateApproval(f, kind);
+      const legacy = async () =>
+        f.api.cloudRequest(await f.request(ALICE, "/api/local/data"), env);
+      assert.equal(f.api.hasReleaseMaintenance(db), false);
+      assert.equal((await legacy()).status, 200);
+      await f.api.registerProductionResourceBootstrap(env, f.sourceRevision);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await assert.rejects(
+          f.api.ensureReviewedProductionRuntime(env, f.sourceRevision),
+        );
+        assert.ok(f.keysRead.includes(missingKey));
+        assert.equal((await legacy()).status, 200);
+        assert.equal(f.api.hasReleaseMaintenance(db), false);
+        assert.deepEqual(maintenanceDescriptors(db), descriptors);
+        assert.equal(f.api.stage2Runtime(env), undefined);
+        assert.equal(
+          (await f.api.cloudRequest(await f.request(ALICE, "/me"), env)).status,
+          503,
+        );
+      }
+      assert.equal(f.secretReads(), 0);
+    });
+  }
+
+  test(`${runtime}: late owner rejection preserves the existing maintenance fence and offline authority identity`, async (t) => {
+    const f = await bootstrapFixture(t, { owner: true, runtime });
+    const descriptors = maintenanceDescriptors(f.DB);
+    const before = await f.api.maintenanceSnapshot(f.DB);
+    const missingKey = await removeLateApproval(f, "owner");
+    f.api.assertReleaseOfflineAuthority(f.DB, f.offlineAuthority);
+    await f.api.registerProductionResourceBootstrap(f.env, f.sourceRevision);
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(f.env, f.sourceRevision),
+    );
+    assert.ok(f.keysRead.includes(missingKey));
+    assert.equal(f.api.hasReleaseMaintenance(f.DB), true);
+    assert.doesNotThrow(() =>
+      f.api.assertReleaseOfflineAuthority(f.DB, f.offlineAuthority),
+    );
+    assert.deepEqual(maintenanceDescriptors(f.DB), descriptors);
+    assert.deepEqual(await f.api.maintenanceSnapshot(f.DB), before);
+    assert.equal(f.api.stage2Runtime(f.env), undefined);
+    assert.equal(
+      (
+        await f.api.cloudRequest(
+          await f.request(ALICE, "/api/local/data"),
+          f.env,
+        )
+      ).status,
+      503,
+    );
+    assert.equal(f.secretReads(), 0);
+  });
+
+  test(`${runtime}: successful closed assembly keeps its runtime and fence and rejects a real legacy session write without DB changes`, async (t) => {
+    const f = await bootstrapFixture(t, { runtime });
+    await f.api.registerProductionResourceBootstrap(f.env, f.sourceRevision);
+    const installed = await f.api.ensureReviewedProductionRuntime(
+      f.env,
+      f.sourceRevision,
+    );
+    assert.ok(installed);
+    assert.equal(f.api.stage2Runtime(f.env), installed);
+    assert.equal(f.api.hasReleaseMaintenance(f.DB), true);
+    assert.equal((await f.api.maintenanceSnapshot(f.DB)).state, "closed");
+    const before = await databaseState(f.api, f.DB);
+    // This is the existing cloud_sessions write route in cloud/handler.ts.
+    const response = await f.api.cloudRequest(
+      await f.request(ALICE, "/api/local/sessions", {
+        method: "POST",
+        input: {
+          id: crypto.randomUUID(),
+          requestId: crypto.randomUUID(),
+          finish: false,
+          answers: {},
+        },
+      }),
+      f.env,
+    );
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /维护/);
+    assert.equal(await databaseState(f.api, f.DB), before);
+    assert.equal(f.api.stage2Runtime(f.env), installed);
+    assert.equal(f.api.hasReleaseMaintenance(f.DB), true);
+    assert.equal(f.secretReads(), 0);
+  });
+
+  test(`${runtime}: repairing the actual synthetic R2 owner approval permits the same env to retry successfully after late failure`, async (t) => {
+    const f = await bootstrapFixture(t, { owner: true, runtime });
+    const db = { ...f.native };
+    const env = f.freshEnv({ DB: db });
+    const key = `release-reviews/owner/${f.deployment.owner.approvalId}.json`;
+    const record = JSON.parse(await (await f.originals.get(key)).text());
+    const before = await f.api.requestHash(
+      (
+        await db
+          .prepare(
+            "SELECT user_id,payload FROM user_workbench_snapshots ORDER BY user_id",
+          )
+          .all()
+      ).results,
+    );
+    await f.originals.delete(key);
+    await f.api.registerProductionResourceBootstrap(env, f.sourceRevision);
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(env, f.sourceRevision),
+    );
+    assert.ok(f.keysRead.includes(key));
+    assert.equal(f.api.hasReleaseMaintenance(db), false);
+    assert.equal(f.api.stage2Runtime(env), undefined);
+    // Avoid legacy authentication before activation: it can create a profile,
+    // which would change this record's explicit expected-null display facts.
+    await f.put(`owner/${record.approvalId}.json`, record);
+    const installed = await f.api.ensureReviewedProductionRuntime(
+      env,
+      f.sourceRevision,
+    );
+    assert.ok(installed);
+    assert.equal(f.api.stage2Runtime(env), installed);
+    assert.equal(f.api.hasReleaseMaintenance(db), true);
+    assert.deepEqual(await f.api.readLegacyOwnerBinding(db), f.ownerBinding);
+    assert.equal((await f.api.maintenanceSnapshot(db)).state, "closed");
+    assert.equal(
+      await f.api.ensureReviewedProductionRuntime(env, f.sourceRevision),
+      installed,
+    );
+    assert.equal(
+      await f.api.requestHash(
+        (
+          await db
+            .prepare(
+              "SELECT user_id,payload FROM user_workbench_snapshots ORDER BY user_id",
+            )
+            .all()
+        ).results,
+      ),
+      before,
+    );
+    assert.equal(f.secretReads(), 0);
+  });
+
+  test(`${runtime}: a concurrent failed scope cannot remove a later successful production binding`, async (t) => {
+    const f = await bootstrapFixture(t, { runtime });
+    const db = { ...f.native };
+    const firstAuthority = await reviewedAssemblyAuthority(f, db);
+    const secondAuthority = await reviewedAssemblyAuthority(f, db);
+    assert.notEqual(firstAuthority, secondAuthority);
+    const firstEntered = Promise.withResolvers();
+    const secondEntered = Promise.withResolvers();
+    const finishFirst = Promise.withResolvers();
+    const finishSecond = Promise.withResolvers();
+    t.after(() => {
+      finishFirst.resolve();
+      finishSecond.resolve();
+    });
+    const first = f.api.withProductionReleaseMaintenance(
+      db,
+      firstAuthority,
+      async () => {
+        firstEntered.resolve();
+        await finishFirst.promise;
+        throw Error("SYNTHETIC_LATE_CONCURRENT_FAILURE");
+      },
+    );
+    const rejected = assert.rejects(first, /SYNTHETIC_LATE_CONCURRENT_FAILURE/);
+    await firstEntered.promise;
+    assert.equal(
+      f.api.hasProductionReleaseMaintenance(db, firstAuthority),
+      true,
+    );
+    const second = f.api.withProductionReleaseMaintenance(
+      db,
+      secondAuthority,
+      async () => {
+        secondEntered.resolve();
+        await finishSecond.promise;
+        return "SYNTHETIC_SUCCESSFUL_BINDING";
+      },
+    );
+    await secondEntered.promise;
+    finishSecond.resolve();
+    assert.equal(await second, "SYNTHETIC_SUCCESSFUL_BINDING");
+    const installedDescriptors = maintenanceDescriptors(db);
+    assert.equal(
+      f.api.hasProductionReleaseMaintenance(db, secondAuthority),
+      true,
+    );
+    finishFirst.resolve();
+    await rejected;
+    assert.equal(f.api.hasReleaseMaintenance(db), true);
+    assert.equal(
+      f.api.hasProductionReleaseMaintenance(db, secondAuthority),
+      true,
+    );
+    assert.equal(
+      f.api.hasProductionReleaseMaintenance(db, firstAuthority),
+      false,
+    );
+    assert.deepEqual(maintenanceDescriptors(db), installedDescriptors);
+    assert.equal((await f.api.maintenanceSnapshot(db)).state, "closed");
+    assert.equal(f.secretReads(), 0);
+  });
+
+  for (const existingFence of [false, true]) {
+    for (const firstFailure of ["first", "second"]) {
+      test(`${runtime}: both concurrent scopes fail ${firstFailure}-installed first and restore ${existingFence ? "the existing fence identity" : "native DB and real legacy routes"}`, async (t) => {
+        const f = await bootstrapFixture(t, { owner: true, runtime });
+        const db = existingFence ? f.DB : { ...f.native };
+        const env = existingFence ? f.env : f.freshEnv({ DB: db });
+        const descriptors = maintenanceDescriptors(db);
+        const before = existingFence
+          ? await f.api.maintenanceSnapshot(db)
+          : null;
+        const legacy = async () =>
+          f.api.cloudRequest(await f.request(ALICE, "/api/local/data"), env);
+        assert.equal((await legacy()).status, existingFence ? 503 : 200);
+        const firstAuthority = await reviewedAssemblyAuthority(f, db);
+        const secondAuthority = await reviewedAssemblyAuthority(f, db);
+        assert.notEqual(firstAuthority, secondAuthority);
+        const firstEntered = Promise.withResolvers();
+        const secondEntered = Promise.withResolvers();
+        const finishFirst = Promise.withResolvers();
+        const finishSecond = Promise.withResolvers();
+        t.after(() => {
+          finishFirst.resolve();
+          finishSecond.resolve();
+        });
+        const first = f.api.withProductionReleaseMaintenance(
+          db,
+          firstAuthority,
+          async () => {
+            firstEntered.resolve();
+            await finishFirst.promise;
+            throw Error("SYNTHETIC_FIRST_SCOPE_FAILURE");
+          },
+        );
+        const rejectedFirst = assert.rejects(
+          first,
+          /SYNTHETIC_FIRST_SCOPE_FAILURE/,
+        );
+        await firstEntered.promise;
+        const second = f.api.withProductionReleaseMaintenance(
+          db,
+          secondAuthority,
+          async () => {
+            secondEntered.resolve();
+            await finishSecond.promise;
+            throw Error("SYNTHETIC_SECOND_SCOPE_FAILURE");
+          },
+        );
+        const rejectedSecond = assert.rejects(
+          second,
+          /SYNTHETIC_SECOND_SCOPE_FAILURE/,
+        );
+        await secondEntered.promise;
+        assert.equal(
+          f.api.hasProductionReleaseMaintenance(db, secondAuthority),
+          true,
+        );
+        if (firstFailure === "first") {
+          finishFirst.resolve();
+          await rejectedFirst;
+          assert.equal(
+            f.api.hasProductionReleaseMaintenance(db, secondAuthority),
+            true,
+          );
+          finishSecond.resolve();
+          await rejectedSecond;
+        } else {
+          finishSecond.resolve();
+          await rejectedSecond;
+          assert.equal(
+            f.api.hasProductionReleaseMaintenance(db, firstAuthority),
+            true,
+          );
+          finishFirst.resolve();
+          await rejectedFirst;
+        }
+        assert.equal(f.api.hasReleaseMaintenance(db), existingFence);
+        if (existingFence) {
+          assert.doesNotThrow(() =>
+            f.api.assertReleaseOfflineAuthority(db, f.offlineAuthority),
+          );
+          assert.deepEqual(await f.api.maintenanceSnapshot(db), before);
+        }
+        assert.deepEqual(maintenanceDescriptors(db), descriptors);
+        assert.equal((await legacy()).status, existingFence ? 503 : 200);
+        assert.equal(f.api.stage2Runtime(env), undefined);
+        assert.equal(f.secretReads(), 0);
+      });
+    }
+  }
+}
 
 test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edited confirmation; every unsanitized page stays blocked", async (t) => {
   const f = await bootstrapFixture(t, { model: true, owner: true });
