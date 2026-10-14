@@ -4,6 +4,12 @@ name: 发布学习工作台
 
 on:
   workflow_dispatch:
+    inputs:
+      approve_1_0_bindings:
+        description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"
+        type: boolean
+        default: false
+        required: false
 
 # 同一时间只发布一次，后到的排队，不取消正在进行的发布。
 concurrency:
@@ -63,9 +69,9 @@ jobs:
       - name: 浏览器回归（隔离合成数据库）
         if: steps.token.outputs.ready == 'true'
         env:
-          CLOUDFLARE_DEPLOY: '1'
-          WRANGLER_SEND_METRICS: 'false'
-          WRANGLER_WRITE_LOGS: 'false'
+          CLOUDFLARE_DEPLOY: "1"
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_WRITE_LOGS: "false"
         run: |
           npm exec playwright -- install --with-deps chromium
           npm run build
@@ -118,6 +124,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
           TZ: Asia/Shanghai
+          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}
         run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes
 
       - name: 释放本轮 D1 租约

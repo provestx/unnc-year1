@@ -61,7 +61,7 @@ test("exact fixed source CLI emits closed ordered review registration without ch
   );
   assert.ok(
     result.migrations.every(
-      (item) => !item.executable && !item.registeredWithProductionMigrator,
+      (item) => !item.executable && item.registeredWithProductionMigrator,
     ),
   );
   assert.deepEqual(

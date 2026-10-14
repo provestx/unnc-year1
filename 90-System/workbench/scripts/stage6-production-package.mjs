@@ -14,32 +14,32 @@ export const ORDERED_REVIEW_MIGRATIONS = Object.freeze(
   [
     [
       "0006",
-      "stage2-drafts/0006-stage2-identity-audit.sql",
+      "0006-stage2-identity-audit.sql",
       "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e",
     ],
     [
       "0007",
-      "stage2-drafts/0007-stage2-materials.sql",
+      "0007-stage2-materials.sql",
       "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5",
     ],
     [
       "0008",
-      "stage2-drafts/0008-stage2-intake-sharing.sql",
+      "0008-stage2-intake-sharing.sql",
       "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c",
     ],
     [
       "0009",
-      "stage3-drafts/0009-private-learning.sql",
+      "0009-private-learning.sql",
       "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf",
     ],
     [
       "0010",
-      "stage3-drafts/0010-owner-material-lifecycle.sql",
+      "0010-owner-material-lifecycle.sql",
       "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5",
     ],
     [
       "0011",
-      "stage3-drafts/0011-release-maintenance.sql",
+      "0011-release-maintenance.sql",
       "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34",
     ],
   ].map(([id, relative, sha256], index) =>
@@ -137,8 +137,8 @@ export function reviewPackageFromBytes(sourceRevision, inputs) {
       throw new Error("Reviewed migration drift: " + item.id);
     return {
       ...item,
-      registration: "offline-review-only",
-      registeredWithProductionMigrator: false,
+      registration: "reviewed-ledger",
+      registeredWithProductionMigrator: true,
       executable: false,
     };
   });
@@ -180,7 +180,7 @@ export function reviewPackageFromBytes(sourceRevision, inputs) {
     blockers: [
       "Production schema and exact native identities have not been observed or approved by this package",
       "No production maintenance bootstrap/write fence or full backup/independent restore is installed by this package",
-      "The six proposals remain outside the current production migrator; non-idempotent later DDL requires a reviewed migration ledger",
+      "Formal 0006–0011 registration requires independently reviewed DB/root/fence ports before the migration ledger can execute",
       "Actual production runtime, private R2 and durable parse queue/outbox recovery are not assembled by this template",
       "Resource/configuration, enrollment and SQL execution require their specific action approvals",
       "Final assembled-source CI/browser and production rollback evidence are outstanding",

@@ -13,6 +13,7 @@ import {
 } from "../scripts/production-release-state.mjs";
 import {
   proposeReviewedResourceBindingDelta,
+  stage2VariableAdditions,
   registerReviewedResourceBindingDelta,
 } from "../scripts/reviewed-resource-binding-delta.mjs";
 import { stagedEvidenceDigest } from "../scripts/staged-build-provenance.mjs";
@@ -42,6 +43,7 @@ const additions = [
     type: "r2_bucket",
     bucket_name: "unncstudy-private-clean",
   },
+  ...stage2VariableAdditions,
 ];
 const root = `https://api.cloudflare.com/client/v4/accounts/${accountId}`;
 const script = `/workers/scripts/${workerName}`;
@@ -189,18 +191,20 @@ async function reviewedFixture(phase) {
   }
   let now = 1000;
   const inventoryReceiptSha256 = Object.fromEntries(
-    additions.map((row) => [
-      row.bucket_name,
-      stagedEvidenceDigest({
-        schemaVersion: "unnc-reviewed-r2-inventory-receipt-v1",
-        accountId,
-        bucketName: row.bucket_name,
-        exists: true,
-        publicDevelopmentUrlEnabled: false,
-        customDomains: [],
-        storageClass: "Standard",
-      }),
-    ]),
+    additions
+      .filter((row) => row.type === "r2_bucket")
+      .map((row) => [
+        row.bucket_name,
+        stagedEvidenceDigest({
+          schemaVersion: "unnc-reviewed-r2-inventory-receipt-v1",
+          accountId,
+          bucketName: row.bucket_name,
+          exists: true,
+          publicDevelopmentUrlEnabled: false,
+          customDomains: [],
+          storageClass: "Standard",
+        }),
+      ]),
   );
   const authority = registerReviewedResourceBindingDelta({
     actionApprovalRoot: {

@@ -22,7 +22,7 @@ const preservedFields = [
   "assetRetentionSha256",
   "authSecretMetadataSha256",
 ];
-const additions = Object.freeze([
+export const materialR2Additions = Object.freeze([
   Object.freeze({
     name: "MATERIAL_ORIGINALS",
     type: "r2_bucket",
@@ -33,6 +33,22 @@ const additions = Object.freeze([
     type: "r2_bucket",
     bucket_name: "unncstudy-private-clean",
   }),
+]);
+export const stage2VariableAdditions = Object.freeze([
+  Object.freeze({
+    name: "STAGE2_ACCESS_ENABLED",
+    type: "plain_text",
+    text: "true",
+  }),
+  Object.freeze({
+    name: "STAGE2_MAINTENANCE_ENABLED",
+    type: "plain_text",
+    text: "false",
+  }),
+]);
+const additions = Object.freeze([
+  ...materialR2Additions,
+  ...stage2VariableAdditions,
 ]);
 const fail = () => {
   throw new Error(
@@ -253,9 +269,9 @@ function approvalSnapshot(value, proposal, scope) {
     !equal(approval.additions, proposal.additions) ||
     !keys(
       approval.inventoryReceiptSha256,
-      additions.map((row) => row.bucket_name),
+      materialR2Additions.map((row) => row.bucket_name),
     ) ||
-    additions.some(
+    materialR2Additions.some(
       (row) => !digest(approval.inventoryReceiptSha256[row.bucket_name]),
     )
   )
@@ -366,7 +382,7 @@ export async function verifyReviewedResourceBindingDelta(authority, request) {
     return await Promise.race([
       (async () => {
         const approval = await readApproval();
-        for (const row of additions) {
+        for (const row of materialR2Additions) {
           if (controller.signal.aborted) fail();
           const receipt = snapshot(
             await state.inventoryRead(

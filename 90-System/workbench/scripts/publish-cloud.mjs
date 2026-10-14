@@ -3,6 +3,7 @@
 //   node scripts/publish-cloud.mjs --yes           已停用：不再导入本地学习目录
 //   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照
 import fs from 'node:fs';
+import { createReviewedMigrationRunner } from './production-migration-ledger.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -17,6 +18,7 @@ import {
   migrateTaskSchema,
   migrateAccountSchema,
   migratePasswordResetSchema,
+  migrateStage2Schema,
 } from './migrate-cloud.mjs';
 import {
   readCurrentVersion,
@@ -26,6 +28,7 @@ const args = process.argv.slice(2),
   yes = args.includes('--yes'),
   codeOnly = args.includes('--code-only'),
   retainProductionAssets = args.includes('--retain-production-assets');
+const approve1_0Bindings = process.env.UNNC_APPROVE_1_0_BINDINGS === 'true';
 if (retainProductionAssets) {
   // Reviewed server composition alone can register the action root/executor.
   // The default registry is empty; args and environment never install ports.
@@ -202,7 +205,15 @@ function readWranglerJson(args) {
     throw new Error('发布只读预检未返回有效JSON，停止');
   }
 }
-async function migrateBeforeDeploy() {
+async function migrateBeforeDeploy({ reviewedStage2 = null } = {}) {
+  if (
+    approve1_0Bindings &&
+    (!reviewedStage2 ||
+      reviewedStage2.sourceRevision !== readBuildCommit({ required: true }))
+  )
+    throw new Error('1.0迁移缺少匹配候选SHA的独立审批、DB与关闭围栏端口，停止');
+  if (approve1_0Bindings)
+    await createReviewedMigrationRunner(reviewedStage2).inspect();
   if (!process.env.UNNC_LEASE_OWNER)
     throw new Error('正式迁移必须在共享D1租约下进行');
   await assertPublishLease();
@@ -243,6 +254,16 @@ async function migrateBeforeDeploy() {
     '一次性重置票据迁移回读：' +
       JSON.stringify(await migratePasswordResetSchema()),
   );
+  if (approve1_0Bindings)
+    console.log(
+      '1.0迁移账本回读：' +
+        JSON.stringify(
+          await migrateStage2Schema({
+            ...reviewedStage2,
+            assertLease: assertPublishLease,
+          }),
+        ),
+    );
   let notionSecret = 'unknown';
   try {
     const names = readWranglerJson([
@@ -307,7 +328,7 @@ if (codeOnly) {
   const kept = backupPrivate(true);
   build();
   restorePrivate(kept);
-  patchConfig();
+  patchConfig({ approve1_0Bindings });
   const missing = privateAssets().filter(
     (a) => !fs.existsSync(path.join('dist/client', a.url)),
   );

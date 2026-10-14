@@ -12,6 +12,86 @@ import {
   reviewedMigrationSteps,
 } from "../scripts/production-migration-ledger.mjs";
 
+import { migrateStage2Schema } from "../scripts/migrate-cloud.mjs";
+
+const publishSource = fs.readFileSync(
+  new URL("../scripts/publish-cloud.mjs", import.meta.url),
+  "utf8",
+);
+const publishMigrationSource = publishSource.slice(
+  publishSource.indexOf("async function migrateBeforeDeploy("),
+  publishSource.indexOf("async function verifyPublicRelease("),
+);
+function publicationFixture(enabled) {
+  const events = [];
+  const factory = new Function(
+    "approve1_0Bindings",
+    "readBuildCommit",
+    "createReviewedMigrationRunner",
+    "process",
+    "assertPublishLease",
+    "readWranglerJson",
+    "migrateTaskSchema",
+    "migrateAccountSchema",
+    "migratePasswordResetSchema",
+    "migrateStage2Schema",
+    "console",
+    publishMigrationSource + ";return migrateBeforeDeploy;",
+  );
+  const migrate = factory(
+    enabled,
+    () => sourceRevision,
+    () => ({ inspect: async () => events.push("review-inspect") }),
+    { env: { UNNC_LEASE_OWNER: "synthetic-publish" } },
+    async () => events.push("lease"),
+    (args) => {
+      events.push(args[0]);
+      return args[0] === "secret"
+        ? [
+            "REGISTRATION_PASSWORD_HASH",
+            "LOGIN_PASSWORD_HASH",
+            "SESSION_SECRET",
+          ].map((name) => ({ name }))
+        : { bookmark: "synthetic-bookmark" };
+    },
+    async () => events.push("0001"),
+    async () => events.push("0002-0004"),
+    async () => events.push("0005"),
+    async ({ sourceRevision: revision, assertLease }) => {
+      assert.equal(revision, sourceRevision);
+      await assertLease();
+      events.push("0006-0011");
+    },
+    { log() {} },
+  );
+  return { migrate, events };
+}
+
+test("1.0 publication refuses absent or mismatched review ports before legacy DDL and other IO", async () => {
+  const f = publicationFixture(true);
+  await assert.rejects(f.migrate(), /独立审批/);
+  await assert.rejects(
+    f.migrate({ reviewedStage2: { sourceRevision: "b".repeat(40) } }),
+    /独立审批/,
+  );
+  assert.deepEqual(f.events, []);
+});
+
+test("reviewed 1.0 migration hook inspects before legacy DDL and follows 0005 with lease-bound six steps", async () => {
+  const f = publicationFixture(true);
+  await f.migrate({ reviewedStage2: { sourceRevision } });
+  assert.equal(f.events[0], "review-inspect");
+  assert.deepEqual(
+    f.events.filter((event) => event.startsWith("000")),
+    ["0001", "0002-0004", "0005", "0006-0011"],
+  );
+  const old = publicationFixture(false);
+  await old.migrate();
+  assert.ok(
+    !old.events.includes("review-inspect") && !old.events.includes("0006-0011"),
+  );
+});
+
 const sourceRevision = "a".repeat(40);
 const resourceId = "synthetic-stage8-migration-db";
 const approvalId = "synthetic-stage8-migration-review";
@@ -366,4 +446,29 @@ test("same fixed migration ID replays the original receipt after post-commit rea
   );
   await assert.rejects(f.runner().applyNext("0008"), /order mismatch/);
   await assert.rejects(f.runner().applyNext(), /fixed migration ID/);
+});
+
+test("formal migration entry requires reviewed ports and applies all six with shared lease checks", async (t) => {
+  await assert.rejects(migrateStage2Schema(), /independent approval/);
+  const f = await fixture(t);
+  const before = await protectedDigest(f.db);
+  let checks = 0;
+  const result = await migrateStage2Schema({
+    db: f.db,
+    resourceId,
+    sourceRevision,
+    approvalId,
+    approvalRoot: f.approvalRoot,
+    closedFence: f.closedFence,
+    now: () => 100,
+    assertLease: async () => {
+      checks++;
+    },
+  });
+  assert.equal(checks, 6);
+  assert.deepEqual(
+    result.receipts.map((row) => row.migrationId),
+    ["0006", "0007", "0008", "0009", "0010", "0011"],
+  );
+  assert.equal(await protectedDigest(f.db), before);
 });

@@ -106,6 +106,18 @@ export function projectProductionBindingDescriptors(raw) {
         stop("production account authentication is not enabled");
       safe.text = "true";
     }
+    if (
+      ["STAGE2_ACCESS_ENABLED", "STAGE2_MAINTENANCE_ENABLED"].includes(
+        binding.name,
+      )
+    ) {
+      if (
+        binding.type !== "plain_text" ||
+        !["true", "false"].includes(binding.text)
+      )
+        stop("invalid public stage2 flag binding");
+      safe.text = binding.text;
+    }
     // Unknown values, including private URLs in plain_text bindings, are hashed
     // only. Secret values are never read, included in a hash, or returned.
     safe.fingerprint = hash(JSON.stringify(canonical(fingerprintInput)));
