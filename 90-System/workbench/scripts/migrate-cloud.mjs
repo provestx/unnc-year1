@@ -1,7 +1,7 @@
 // Approved additive migration only. Never exports private records or reads secrets.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { d1 } from "../../cloud-backup/cloud-api.mjs";
+import { d1, required } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import {
   createReviewedMigrationRunner,
@@ -38,6 +38,39 @@ export function validateRestoreMigrationTarget(input) {
     databaseName: database.database_name,
     binding: database.binding,
   });
+}
+
+// Only the Mac operator supplies its local environment and native fetch.
+// Reuse cloud-api's authentication pattern without its production DB default.
+export function createRestoreMigrationRequest({ target, env, fetcher } = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  if (
+    !env ||
+    typeof fetcher !== "function" ||
+    (env.CLOUDFLARE_ACCOUNT_ID &&
+      env.CLOUDFLARE_ACCOUNT_ID !== selected.accountId)
+  )
+    throw new Error("Explicit Mac recovery request ports required");
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  return async (url, options = {}) => {
+    if (
+      !(
+        (url === endpoint && options.method === "GET") ||
+        (url === endpoint + "/query" && options.method === "POST")
+      ) ||
+      options.redirect !== "error" ||
+      !(options.signal instanceof AbortSignal) ||
+      options.signal.aborted
+    )
+      throw new Error("Recovery request target mismatch");
+    return fetcher(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + required(env, "CLOUDFLARE_API_TOKEN"),
+      },
+    });
+  };
 }
 
 const restoreDatabases = new WeakMap(),
