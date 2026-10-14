@@ -10,6 +10,7 @@ import {
 import {
   registerNamedProductionResourceAssembly,
   productionResourceNames,
+  productionResourceIds,
 } from "./production-resource-bindings";
 import { productionModelDomainServices } from "./production-assembly";
 import { createProductionModelDomainPorts } from "./production-model-ports";
@@ -18,7 +19,10 @@ import type {
   ModelTemplate,
   ModelEvidenceReadRoot,
 } from "./model-request-proof";
-import type { ProductionReviewRoot } from "./production-authority";
+import {
+  loadProductionAssemblyAuthority,
+  type ProductionReviewRoot,
+} from "./production-authority";
 
 export type ProductionBootstrapEnv = AccountEnv & {
   MATERIAL_ORIGINALS?: R2Bucket;
@@ -130,23 +134,40 @@ export function createProductionReviewReaders(bucket: R2Bucket) {
       (await releaseDigest(releaseCanonicalJson(parsed.data.evidence))) !== sha
     )
       return null;
-    return { ...parsed.data.binding, kind, digest: sha };
+    return { binding: parsed.data.binding, evidence: parsed.data.evidence };
   };
   const assembly: ProductionReviewRoot = {
     read: (id) => approved("assembly", id),
     async readEvidence(kind, sha) {
       const result = await evidence(kind, sha);
-      return result?.manifestHash
-        ? { ...result, kind, manifestHash: result.manifestHash }
-        : null;
+      if (!result?.binding.manifestHash) return null;
+      const binding = {
+        ...result.binding,
+        kind,
+        digest: sha,
+        manifestHash: result.binding.manifestHash,
+      };
+      if (kind === "modelExecution") return binding;
+      const details = z
+        .object({
+          method: z.string().min(1).max(80),
+          summary: z.string().trim().min(1).max(48000),
+        })
+        .safeParse(result?.evidence);
+      return details.success ? { ...binding, ...details.data } : null;
     },
   };
   const model: ModelEvidenceReadRoot = {
     read: (id) => approved("model", id),
     async readEvidence(kind, sha) {
       const result = await evidence(kind, sha);
-      return result?.evidenceDigest
-        ? { ...result, kind, evidenceDigest: result.evidenceDigest }
+      return result?.binding.evidenceDigest
+        ? {
+            ...result.binding,
+            kind,
+            digest: sha,
+            evidenceDigest: result.binding.evidenceDigest,
+          }
         : null;
     },
   };
@@ -199,6 +220,13 @@ export async function registerProductionResourceBootstrap(
       await roots.deployment(sourceRevision),
     );
     if (deployment.sourceRevision !== sourceRevision) throw unavailable();
+    await loadProductionAssemblyAuthority({
+      database: env.DB,
+      approvalId: deployment.assemblyApprovalId,
+      sourceRevision,
+      resourceIds: productionResourceIds,
+      root: roots.assembly,
+    });
     registerNamedProductionResourceAssembly(env, {
       approvalId: deployment.assemblyApprovalId,
       sourceRevision,

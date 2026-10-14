@@ -241,6 +241,13 @@ async function setup(t, { trigger } = {}) {
         approvalId: review.approvalId,
         sourceRevision: review.sourceRevision,
         manifestHash: review.manifestHash,
+        method:
+          kind === "completeBackupRestore"
+            ? "d1-export-restore"
+            : kind === "permissionAudit"
+              ? "review"
+              : "verified",
+        summary: "SYNTHETIC_ONLY: isolated owner assembly evidence",
       };
     },
   };

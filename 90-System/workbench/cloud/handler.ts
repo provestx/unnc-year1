@@ -1227,9 +1227,10 @@ async function splitQuestion(request: Request, env: CloudEnv) {
 export async function cloudRequest(
   request: Request,
   env: CloudEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
   if (!hasReleaseMaintenance(env.DB))
-    return cloudRequestInMaintenanceEpoch(request, env);
+    return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
   try {
     return await withMaintenanceEpoch(env.DB, async () => {
       if (hasReleaseMaintenance(env.DB)) {
@@ -1260,7 +1261,7 @@ export async function cloudRequest(
           );
         }
       }
-      return cloudRequestInMaintenanceEpoch(request, env);
+      return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
     });
   } catch {
     if (new URL(request.url).pathname.startsWith("/api/local/v2/"))
@@ -1272,10 +1273,11 @@ export async function cloudRequest(
 async function cloudRequestInMaintenanceEpoch(
   request: Request,
   env: CloudEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (url.pathname.startsWith("/api/local/v2/"))
-    return stage2PublicRequest(request, env);
+    return stage2PublicRequest(request, env, waitUntil);
   let identity: Identity | undefined;
   if (accountMode(env)) {
     const result = await accountAuth(request, env, {

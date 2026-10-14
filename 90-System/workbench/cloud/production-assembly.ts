@@ -16,7 +16,7 @@ import {
 import { bindAccountLifecycle } from "./access/account-lifecycle";
 import { isolatedAccountMode, type AccountEnv } from "./accounts";
 import {
-  bindProductionReleaseMaintenance,
+  withProductionReleaseMaintenance,
   maintenanceSnapshot,
   assertMaintenanceOpen,
   releaseCanonicalJson,
@@ -205,152 +205,156 @@ async function construct(
   )
     throw closed();
   // Install the single raw-handle fence before constructing any repositories.
-  bindProductionReleaseMaintenance(env.DB, authority);
-  const admission = options.admissionRoot
-    ? createReviewedProductionAdmissionController({
-        database: env.DB,
-        authority,
-        root: options.admissionRoot,
-        now: options.now,
-      })
-    : undefined;
-  if (options.bootstrap) {
-    if (!admission) throw closed();
-    await admission.initialize(
-      options.bootstrap.approvalId,
-      options.bootstrap.input,
-    );
-  }
-  const snapshot = await maintenanceSnapshot(env.DB);
-  const initialClosed =
-    snapshot.state === "closed" &&
-    snapshot.revision === review.initialClosedRevision &&
-    snapshot.manifestHash === review.manifestHash &&
-    snapshot.deploymentRevision === review.deploymentRevision;
-  const admissionState =
-    !initialClosed && options.admissionRoot
-      ? await verifyReviewedProductionAdmissionState(
-          env.DB,
+  return withProductionReleaseMaintenance(env.DB, authority, async () => {
+    const admission = options.admissionRoot
+      ? createReviewedProductionAdmissionController({
+          database: env.DB,
           authority,
-          options.admissionRoot,
-        )
+          root: options.admissionRoot,
+          now: options.now,
+        })
       : undefined;
-  if (!admissionState && !initialClosed) throw closed();
-  productionAssemblyReview(authority, env.DB);
-  if ((await productionSchemaHash(env.DB)) !== review.schemaHash)
-    throw closed();
-  bindAccountLifecycle(env.DB, []); // No production deactivation authority.
-  const ownerAuthority = options.owner
-    ? await loadProductionOwnerOperationAuthority({
-        database: env.DB,
-        assemblyAuthority: authority,
-        approvalId: options.owner.approvalId,
-        root: options.owner.root,
-        maintenance: createProductionOwnerMaintenancePort(env.DB, authority),
-        now: options.now,
-      })
-    : undefined;
-  let namePolicy: ReturnType<typeof createIdentityNamePolicy> | undefined;
-  if (ownerAuthority) {
-    const approved = productionOwnerOperationBinding(
-      env.DB,
-      ownerAuthority,
-    ).record;
-    if (approved.action.kind !== "activate") throw closed();
-    bindProductionLegacyOwnerBridge(env.DB, ownerAuthority);
-    if (!(await readLegacyOwnerBinding(env.DB))) {
-      if (options.owner?.execute !== "activate") throw closed();
-      const operation = createProductionOwnerOperations(env.DB, ownerAuthority);
-      if (!("activate" in operation)) throw closed();
-      await operation.activate();
+    if (options.bootstrap) {
+      if (!admission) throw closed();
+      await admission.initialize(
+        options.bootstrap.approvalId,
+        options.bootstrap.input,
+      );
     }
-    namePolicy = createIdentityNamePolicy({
-      formerProvestAccountId: approved.binding.formerProvestAccountId,
-      destinyAccountId: approved.binding.destinyAccountId,
-    });
-  }
-  const originals = new R2PrivateStorage(options.originals.bucket);
-  const clean = new R2PrivateStorage(options.clean.bucket);
-  const select = (key: string) => {
-    if (key.startsWith("original/")) return originals;
-    if (key.startsWith("clean/")) return clean;
-    throw closed();
-  };
-  const enqueue = async (raw: Stage2WorkJob) => {
+    const snapshot = await maintenanceSnapshot(env.DB);
+    const initialClosed =
+      snapshot.state === "closed" &&
+      snapshot.revision === review.initialClosedRevision &&
+      snapshot.manifestHash === review.manifestHash &&
+      snapshot.deploymentRevision === review.deploymentRevision;
+    const admissionState =
+      !initialClosed && options.admissionRoot
+        ? await verifyReviewedProductionAdmissionState(
+            env.DB,
+            authority,
+            options.admissionRoot,
+          )
+        : undefined;
+    if (!admissionState && !initialClosed) throw closed();
     productionAssemblyReview(authority, env.DB);
-    await assertMaintenanceOpen(env.DB);
-    const job = stage2WorkJobSchema.parse(raw);
-    // For the D1 path, the durable intake/work state is already committed before
-    // enqueue. Scheduled reconcile drains those references without an in-memory
-    // queue or an invented Cloudflare Queue subscription.
-    if (options.background.kind === "queue")
-      await options.background.queue!.send(job);
-    await assertMaintenanceOpen(env.DB);
-  };
-  let services: ProductionModelServices | undefined;
-  const runtime = createStage2Runtime(env, {
-    productionAuthority: authority,
-    productionBackground: review.backgroundKind,
-    productionModelPorts: modelDomainPorts,
-    productionOwnerAuthority: ownerAuthority,
-    namePolicy,
-    createModules(ports) {
-      const modules = createStage2Modules(env.DB, ports, {
-        storage: {
-          async get(key) {
-            productionAssemblyReview(authority, env.DB);
-            await assertMaintenanceOpen(env.DB);
-            const bytes = await select(key).get(key);
-            await assertMaintenanceOpen(env.DB);
-            return bytes;
-          },
-          async put(key, bytes) {
-            productionAssemblyReview(authority, env.DB);
-            await assertMaintenanceOpen(env.DB);
-            await select(key).put(key, bytes);
-            await assertMaintenanceOpen(env.DB);
-          },
-          async remove(key) {
-            productionAssemblyReview(authority, env.DB);
-            await assertMaintenanceOpen(env.DB);
-            await select(key).remove(key);
-            await assertMaintenanceOpen(env.DB);
-          },
-        },
-        parser: createIntakeDocumentParser(),
-        dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
-        enqueueWork: enqueue,
-        ...(modelDomainPorts
-          ? {
-              provider: modelDomainPorts.draftProvider,
-              modelDomainPorts,
-              learning: { model: modelDomainPorts.learningModel },
-            }
-          : { learning: {} }),
-        materialLifecycle: true,
-        // No verified sanitizer is installed. IntakeService persists every
-        // page as blocked/NO_VERIFIED_CLEAN_SOURCE; private originals remain
-        // private and are never a clean-page or initial-question fallback.
+    if ((await productionSchemaHash(env.DB)) !== review.schemaHash)
+      throw closed();
+    bindAccountLifecycle(env.DB, []); // No production deactivation authority.
+    const ownerAuthority = options.owner
+      ? await loadProductionOwnerOperationAuthority({
+          database: env.DB,
+          assemblyAuthority: authority,
+          approvalId: options.owner.approvalId,
+          root: options.owner.root,
+          maintenance: createProductionOwnerMaintenancePort(env.DB, authority),
+          now: options.now,
+        })
+      : undefined;
+    let namePolicy: ReturnType<typeof createIdentityNamePolicy> | undefined;
+    if (ownerAuthority) {
+      const approved = productionOwnerOperationBinding(
+        env.DB,
+        ownerAuthority,
+      ).record;
+      if (approved.action.kind !== "activate") throw closed();
+      bindProductionLegacyOwnerBridge(env.DB, ownerAuthority);
+      if (!(await readLegacyOwnerBinding(env.DB))) {
+        if (options.owner?.execute !== "activate") throw closed();
+        const operation = createProductionOwnerOperations(
+          env.DB,
+          ownerAuthority,
+        );
+        if (!("activate" in operation)) throw closed();
+        await operation.activate();
+      }
+      namePolicy = createIdentityNamePolicy({
+        formerProvestAccountId: approved.binding.formerProvestAccountId,
+        destinyAccountId: approved.binding.destinyAccountId,
       });
-      services = Object.freeze({
-        identity: ports.identity,
-        materials: modules.materials,
-      });
-      return modules;
-    },
+    }
+    const originals = new R2PrivateStorage(options.originals.bucket);
+    const clean = new R2PrivateStorage(options.clean.bucket);
+    const select = (key: string) => {
+      if (key.startsWith("original/")) return originals;
+      if (key.startsWith("clean/")) return clean;
+      throw closed();
+    };
+    const enqueue = async (raw: Stage2WorkJob) => {
+      productionAssemblyReview(authority, env.DB);
+      await assertMaintenanceOpen(env.DB);
+      const job = stage2WorkJobSchema.parse(raw);
+      // For the D1 path, the durable intake/work state is already committed before
+      // enqueue. Scheduled reconcile drains those references without an in-memory
+      // queue or an invented Cloudflare Queue subscription.
+      if (options.background.kind === "queue")
+        await options.background.queue!.send(job);
+      await assertMaintenanceOpen(env.DB);
+    };
+    let services: ProductionModelServices | undefined;
+    const runtime = createStage2Runtime(env, {
+      productionAuthority: authority,
+      productionBackground: review.backgroundKind,
+      productionModelPorts: modelDomainPorts,
+      productionOwnerAuthority: ownerAuthority,
+      namePolicy,
+      createModules(ports) {
+        const modules = createStage2Modules(env.DB, ports, {
+          storage: {
+            async get(key) {
+              productionAssemblyReview(authority, env.DB);
+              await assertMaintenanceOpen(env.DB);
+              const bytes = await select(key).get(key);
+              await assertMaintenanceOpen(env.DB);
+              return bytes;
+            },
+            async put(key, bytes) {
+              productionAssemblyReview(authority, env.DB);
+              await assertMaintenanceOpen(env.DB);
+              await select(key).put(key, bytes);
+              await assertMaintenanceOpen(env.DB);
+            },
+            async remove(key) {
+              productionAssemblyReview(authority, env.DB);
+              await assertMaintenanceOpen(env.DB);
+              await select(key).remove(key);
+              await assertMaintenanceOpen(env.DB);
+            },
+          },
+          parser: createIntakeDocumentParser(),
+          dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
+          enqueueWork: enqueue,
+          ...(modelDomainPorts
+            ? {
+                provider: modelDomainPorts.draftProvider,
+                modelDomainPorts,
+                learning: { model: modelDomainPorts.learningModel },
+              }
+            : { learning: {} }),
+          materialLifecycle: true,
+          // No verified sanitizer is installed. IntakeService persists every
+          // page as blocked/NO_VERIFIED_CLEAN_SOURCE; private originals remain
+          // private and are never a clean-page or initial-question fallback.
+        });
+        services = Object.freeze({
+          identity: ports.identity,
+          materials: modules.materials,
+        });
+        return modules;
+      },
+    });
+    productionAssemblyReview(authority, env.DB);
+    const scope = {
+      assemblyDigest: productionAssemblyDigest(authority, env.DB),
+      sourceRevision: review.sourceRevision,
+      resourceId: review.resourceIds.database,
+    };
+    if (!services) throw closed();
+    await commitReviewedProductionRuntime(env, runtime, admissionState);
+    assemblyScopes.set(env, scope);
+    modelServices.set(env, services);
+    if (admission) admissionControllers.set(env, admission);
+    return runtime;
   });
-  productionAssemblyReview(authority, env.DB);
-  const scope = {
-    assemblyDigest: productionAssemblyDigest(authority, env.DB),
-    sourceRevision: review.sourceRevision,
-    resourceId: review.resourceIds.database,
-  };
-  await commitReviewedProductionRuntime(env, runtime, admissionState);
-  assemblyScopes.set(env, scope);
-  if (!services) throw closed();
-  modelServices.set(env, services);
-  if (admission) admissionControllers.set(env, admission);
-  return runtime;
 }
 
 export function reviewedProductionAdmissionController(env: AccountEnv) {

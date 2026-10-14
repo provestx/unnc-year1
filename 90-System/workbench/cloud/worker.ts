@@ -25,8 +25,13 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
-    if (env) await registerProductionResourceBootstrap(env, appCommit ?? "");
-    if (env) await ensureReviewedProductionRuntime(env, appCommit ?? "");
+    try {
+      if (env) await registerProductionResourceBootstrap(env, appCommit ?? "");
+      if (env) await ensureReviewedProductionRuntime(env, appCommit ?? "");
+    } catch {
+      // Missing or rejected reviews leave the 1.0 background runtime closed.
+      return;
+    }
     if (env) await reconcileScheduledStage2(env);
   },
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
@@ -78,18 +83,9 @@ export default {
       await registerProductionResourceBootstrap(env, appCommit ?? "");
       await ensureReviewedProductionRuntime(env, appCommit ?? "");
     } catch {
-      return versioned(
-        new Response(JSON.stringify({ error: "服务暂不可用" }), {
-          status: 503,
-          headers: {
-            "Content-Type": "application/json;charset=utf-8",
-            "Cache-Control": "private, no-store",
-            "X-Content-Type-Options": "nosniff",
-          },
-        }),
-      );
+      // Failed 1.0 admission must not interrupt the existing cloud routes.
     }
-    const response = await cloudRequest(request, env);
+    const response = await cloudRequest(request, env, ctx.waitUntil?.bind(ctx));
     if (response) return versioned(response);
     const path = url.pathname;
     const pageRequest = isAppPage(path)

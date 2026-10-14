@@ -501,6 +501,185 @@ for (const runtime of ["SQLite", "D1"]) {
       0,
     );
   });
+  test(`${runtime}: request-local waitUntil completes this upload and resume without a queue or duplicate model calls`, async (t) => {
+    let calls = 0;
+    const f = await runtimeFixture(t, {
+      runtime,
+      provider: {
+        ...syntheticProvider,
+        async classify(input) {
+          calls++;
+          return syntheticProvider.classify(input);
+        },
+      },
+      extendModules(ports, options, { api, DB }) {
+        return api.createStage2Modules(DB, ports, {
+          ...options,
+          dispatcher: { async enqueue() {} },
+          async enqueueWork() {},
+        });
+      },
+    });
+    const other = await f.stage(BOB);
+    await f.instance.process({
+      kind: "parse",
+      intakeId: other.intakeId,
+      revision: other.revision,
+      attempt: other.attempt,
+    });
+    const template = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(other.intakeId)
+          .first()
+      ).payload,
+    );
+    for (let i = 1; i < 100; i++) {
+      const queued = structuredClone(template);
+      queued.status.intakeId = crypto.randomUUID();
+      queued.status.modelJob.operationId = crypto.randomUUID();
+      queued.original.intakeId = queued.status.intakeId;
+      await f.run(
+        "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload) VALUES(?,?,?,?,?,?,?)",
+        queued.status.intakeId,
+        queued.ownerId,
+        queued.status.state,
+        queued.status.revision,
+        queued.status.attempt,
+        queued.status.retentionUntil,
+        JSON.stringify(queued),
+      );
+    }
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
+    form.set("filename", "synthetic.pdf");
+    form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+    const pending = [];
+    const send = async (route, options, throws = false) => {
+      const response = await f.api.cloudRequest(
+        await f.request(ALICE, route, options),
+        f.env,
+        (work) => {
+          pending.push(work);
+          if (throws) throw new Error("Synthetic waitUntil registration error");
+        },
+      );
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json();
+    };
+    const staged = await send("/intake/upload", { method: "POST", form });
+    assert.equal(staged.state, "staged");
+    assert.equal(pending.length, 1);
+    await Promise.all(pending.splice(0));
+    let status = await statusOf(f, staged.intakeId);
+    assert.equal(status.modelJob.state, "complete");
+    assert.ok(status.draft);
+    assert.equal(calls, 1);
+    assert.equal(f.jobs.length, 0);
+    assert.equal(
+      (
+        await (
+          await f.call(BOB, "/intake/status?intakeId=" + other.intakeId)
+        ).json()
+      ).state,
+      "awaiting_confirmation",
+    );
+    await send("/intake/upload", { method: "POST", form });
+    await Promise.all(pending.splice(0));
+    assert.equal(calls, 1);
+    const cancelled = await (
+      await f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: operation(status),
+      })
+    ).json();
+    const resume = { method: "POST", input: operation(cancelled) };
+    await send("/intake/resume", resume, true);
+    await Promise.all(pending.splice(0));
+    status = await statusOf(f, staged.intakeId);
+    assert.equal(status.modelJob.state, "complete");
+    assert.ok(status.draft);
+    assert.equal(calls, 2);
+    await send("/intake/resume", resume);
+    await Promise.all(pending.splice(0));
+    assert.equal(calls, 2);
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM account_task_content",
+        ).first()
+      ).n,
+      0,
+    );
+  });
+  test(`${runtime}: immediate model failure preserves the upload and stored status; uncertain work is not retried`, async (t) => {
+    let calls = 0;
+    const f = await runtimeFixture(t, {
+      runtime,
+      provider: {
+        ...syntheticProvider,
+        async classify() {
+          calls++;
+          throw new Error("Synthetic model failure");
+        },
+      },
+      extendModules(ports, options, { api, DB }) {
+        return api.createStage2Modules(DB, ports, {
+          ...options,
+          dispatcher: { async enqueue() {} },
+          async enqueueWork() {},
+        });
+      },
+    });
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
+    form.set("filename", "synthetic.pdf");
+    form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+    const pending = [];
+    const request = await f.request(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
+    const response = await f.api.cloudRequest(request, f.env, (work) =>
+      pending.push(work),
+    );
+    assert.equal(response.status, 200);
+    const staged = await response.json();
+    await Promise.all(pending.splice(0));
+    const status = await statusOf(f, staged.intakeId);
+    assert.equal(status.state, "awaiting_confirmation");
+    assert.equal(status.modelJob.state, "failed");
+    assert.equal(status.failure.code, "UNSAFE_OUTPUT");
+    assert.equal(status.draft, null);
+    assert.equal(calls, 1);
+    assert.ok(f.objects.size);
+    await f.instance.reconcile(false);
+    assert.equal(f.jobs.length, 0);
+    assert.equal(calls, 1);
+    // Synthetic stored uncertain outcome: this is not a live provider call.
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.status.modelJob.state','unknown') WHERE intake_id=?",
+      staged.intakeId,
+    );
+    await f.instance.reconcile(false);
+    const replay = await f.api.cloudRequest(
+      await f.request(ALICE, "/intake/upload", { method: "POST", form }),
+      f.env,
+      (work) => pending.push(work),
+    );
+    assert.equal(replay.status, 200);
+    await Promise.all(pending.splice(0));
+    assert.equal(
+      (await statusOf(f, staged.intakeId)).modelJob.state,
+      "unknown",
+    );
+    assert.equal(calls, 1);
+    assert.equal(f.jobs.length, 0);
+  });
   test(`${runtime}: public upload -> queue -> edited draft -> atomic confirmation -> own projection`, async (t) => {
     const f = await runtimeFixture(t, { runtime });
     const status = await f.upload();

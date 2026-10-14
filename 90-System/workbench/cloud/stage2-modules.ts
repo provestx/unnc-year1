@@ -406,7 +406,7 @@ export function createStage2Modules(
           });
         return result;
       },
-      async pendingJobs() {
+      async pendingJobs(intakeId?: string) {
         const parse = (await repository.pendingJobs()).map((record) => ({
           kind: "parse" as const,
           intakeId: record.status.intakeId,
@@ -415,8 +415,9 @@ export function createStage2Modules(
         }));
         const rows = await db
           .prepare(
-            "SELECT payload FROM material_intakes WHERE state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='queued' LIMIT 100",
+            "SELECT payload FROM material_intakes WHERE state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='queued' AND (? IS NULL OR intake_id=?) LIMIT 100",
           )
+          .bind(intakeId ?? null, intakeId ?? null)
           .all<{ payload: string }>();
         const drafts = rows.results.map((row) => {
           const record = JSON.parse(
