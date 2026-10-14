@@ -96,11 +96,18 @@ const requestSchema = z
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
   .strict();
+const validResource = (r: z.infer<typeof requestSchema>) => {
+  return r.resource
+    ? !r.intakeId && !!r.ownerId && !!r.payloadHash && !!r.sourceFingerprint
+    : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
+};
 const bindingSchema = z
   .object({ request: requestSchema, policyHash: sha256 })
   .strict();
 export const parseBudgetRequest = (r: unknown) =>
   requestSchema.strip().parse(r);
+export const encodeBudgetBinding = (r: unknown, policyHash: string) =>
+  JSON.stringify({ request: parseBudgetRequest(r), policyHash });
 const reservationSchema = requestSchema
   .extend({
     requestHash: sha256,
@@ -117,7 +124,39 @@ const reservationSchema = requestSchema
       .max(Number.MAX_SAFE_INTEGER)
       .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(async (reservation) => {
+    const {
+      requestHash: digest,
+      reservedCostMicros,
+      state,
+      resultHash,
+      chargedCostMicros,
+      reservedAt,
+      dispatchedAt,
+      settledAt,
+      ...r
+    } = reservation;
+    if (
+      (chargedCostMicros !== undefined &&
+        (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
+      !validResource(r) ||
+      digest !== (await requestHash(r)) ||
+      !Number.isFinite(Date.parse(reservedAt)) ||
+      (state === "reserved") !== (resultHash === null) ||
+      (state === "reserved") !== (settledAt === null) ||
+      (dispatchedAt !== null &&
+        Date.parse(dispatchedAt) < Date.parse(reservedAt)) ||
+      (settledAt !== null &&
+        Date.parse(settledAt) <
+          Math.max(
+            Date.parse(reservedAt),
+            Date.parse(dispatchedAt ?? reservedAt),
+          )) ||
+      (state === "not_sent" && dispatchedAt !== null)
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+  });
 const stateSchema = z
   .object({
     schemaVersion: z.literal("platform-ai-budget-v2"),
@@ -125,11 +164,17 @@ const stateSchema = z
     revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     reservations: z.array(reservationSchema).max(1000),
   })
-  .strict();
+  .strict()
+  .refine(
+    (s) =>
+      new Set(s.reservations.map((r) => r.attemptId)).size ===
+      s.reservations.length,
+  );
 type BudgetState = z.infer<typeof stateSchema>;
-export const parsePlatformBudgetState = (raw: string) => {
+export const parsePlatformBudgetState = async (raw: string) => {
   try {
-    return stateSchema.parse(JSON.parse(raw));
+    if (raw.length > 1_000_000) throw new IntakeError("UNAVAILABLE", 503);
+    return await stateSchema.parseAsync(JSON.parse(raw));
   } catch {
     throw new DailyUsageError("UNAVAILABLE", 503);
   }
@@ -302,11 +347,6 @@ export class FiniteBudgetGuard {
       store: options.store,
     });
   }
-  private validResource(r: z.infer<typeof requestSchema>) {
-    return r.resource
-      ? !r.intakeId && !!r.ownerId && !!r.payloadHash && !!r.sourceFingerprint
-      : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
-  }
   private now() {
     return (this.options.now?.() ?? new Date()).toISOString();
   }
@@ -332,8 +372,6 @@ export class FiniteBudgetGuard {
     const raw = this.options.dailyUsage
       ? null
       : await this.options.store.read(policy.approvalId);
-    if (raw !== null && raw.length > 1_000_000)
-      throw new IntakeError("UNAVAILABLE", 503);
     let state: BudgetState =
       raw === null
         ? {
@@ -342,7 +380,7 @@ export class FiniteBudgetGuard {
             revision: 0,
             reservations: [],
           }
-        : stateSchema.parse(JSON.parse(raw));
+        : await parsePlatformBudgetState(raw);
     if (this.options.dailyUsage) {
       const row = await this.options.dailyUsage.ledger.budgetAttempt(
         attemptId!,
@@ -356,10 +394,10 @@ export class FiniteBudgetGuard {
       const r = binding.request;
       const digest = await requestHash(r);
       await this.options.dailyUsage.ledger.settlementRequest(
-        row.attempt_id,
+        row.attemptId,
         digest,
       );
-      state = stateSchema.parse({
+      state = await stateSchema.parseAsync({
         schemaVersion: "platform-ai-budget-v2",
         policyHash: binding.policyHash,
         revision: 0,
@@ -367,7 +405,7 @@ export class FiniteBudgetGuard {
           {
             ...r,
             requestHash: digest,
-            reservedCostMicros: row.reserved_cost_micros,
+            reservedCostMicros: row.reservedCostMicros,
             reservedAt: row.reserved_at!,
             dispatchedAt: row.sent_at,
             settledAt: row.settled_at,
@@ -388,49 +426,18 @@ export class FiniteBudgetGuard {
     if (
       state.policyHash !== hash ||
       state.reservations.length > policy.maxCalls ||
-      new Set(state.reservations.map((r) => r.attemptId)).size !==
-        state.reservations.length ||
       state.reservations.reduce(
         (total, r) => total + budgetCost(r),
         BigInt(0),
-      ) > BigInt(policy.maxTotalCostMicros)
+      ) > BigInt(policy.maxTotalCostMicros) ||
+      state.reservations.some(
+        (r) =>
+          r.reservedCostMicros !== policy.perCallCostMicros ||
+          r.inputBytes > policy.maxInputBytes ||
+          r.maxOutputTokens > policy.maxOutputTokens,
+      )
     )
       throw new IntakeError("UNAVAILABLE", 503);
-    for (const reservation of state.reservations) {
-      const {
-        requestHash: digest,
-        reservedCostMicros,
-        state,
-        resultHash,
-        chargedCostMicros,
-        reservedAt,
-        dispatchedAt,
-        settledAt,
-        ...r
-      } = reservation;
-      if (
-        reservedCostMicros !== policy.perCallCostMicros ||
-        (chargedCostMicros !== undefined &&
-          (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
-        !this.validResource(r) ||
-        r.inputBytes > policy.maxInputBytes ||
-        r.maxOutputTokens > policy.maxOutputTokens ||
-        digest !== (await requestHash(r)) ||
-        !Number.isFinite(Date.parse(reservedAt)) ||
-        (state === "reserved") !== (resultHash === null) ||
-        (state === "reserved") !== (settledAt === null) ||
-        (dispatchedAt !== null &&
-          Date.parse(dispatchedAt) < Date.parse(reservedAt)) ||
-        (settledAt !== null &&
-          Date.parse(settledAt) <
-            Math.max(
-              Date.parse(reservedAt),
-              Date.parse(dispatchedAt ?? reservedAt),
-            )) ||
-        (state === "not_sent" && dispatchedAt !== null)
-      )
-        throw new IntakeError("UNAVAILABLE", 503);
-    }
     return { raw, state };
   }
   approveRequest = async (
@@ -451,10 +458,7 @@ export class FiniteBudgetGuard {
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
       reservedCostMicros: this.policy!.perCallCostMicros,
-      budgetBinding: JSON.stringify({
-        request: input,
-        policyHash: await this.policyHash,
-      }),
+      budgetBinding: encodeBudgetBinding(input, (await this.policyHash)!),
     };
   }
   private async write(
@@ -464,9 +468,8 @@ export class FiniteBudgetGuard {
     action: "reserve" | "beforeSend" | "settle",
     billing?: BudgetResult["billing"],
   ) {
-    const store = this.options.store!;
     if (!this.options.dailyUsage)
-      return store.compareAndSwap(
+      return this.options.store!.compareAndSwap(
         this.policy!.approvalId,
         raw,
         JSON.stringify(state),
@@ -504,7 +507,7 @@ export class FiniteBudgetGuard {
       !this.options.store ||
       !parsed.success ||
       Date.parse(policy.expiresAt) <= Date.parse(now) ||
-      !this.validResource(parsed.data) ||
+      !validResource(parsed.data) ||
       (parsed.data.resource
         ? !policy.resourceScopes?.some(
             (r) =>
@@ -523,13 +526,7 @@ export class FiniteBudgetGuard {
         policy,
       );
       if (receipt.state !== "reserved") return null;
-      return {
-        approved: true,
-        currency: policy.currency,
-        approvalId: policy.approvalId,
-        reservedCostMicros: policy.perCallCostMicros,
-        expiresAt: policy.expiresAt,
-      };
+      return this.approval();
     }
     for (let tries = 0; tries < 8; tries++) {
       const { raw, state } = await this.read();
@@ -582,15 +579,18 @@ export class FiniteBudgetGuard {
         )
           continue;
       } else if (previous.state !== "reserved") return null;
-      return {
-        approved: true,
-        currency: policy.currency,
-        approvalId: policy.approvalId,
-        reservedCostMicros: policy.perCallCostMicros,
-        expiresAt: policy.expiresAt,
-      };
+      return this.approval();
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  private approval(): LiveApproval {
+    return {
+      approved: true,
+      currency: this.policy!.currency,
+      approvalId: this.policy!.approvalId,
+      reservedCostMicros: this.policy!.perCallCostMicros,
+      expiresAt: this.policy!.expiresAt,
+    };
   }
   private matching(state: BudgetState, input: BudgetStart) {
     const reservation = state.reservations.find(

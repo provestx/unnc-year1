@@ -17,7 +17,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/intake/daily-usage.ts"; export * from "./cloud/intake/budget.ts";',
+      'export * from "./cloud/intake/daily-usage.ts"; export * from "./cloud/intake/budget.ts"; export { requestHash } from "./lib/intake/primitives.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -62,6 +62,29 @@ function fixture(t) {
       now = new Date(value);
     },
   };
+}
+function finiteGuard(f, { intakeId, sessionId, ...policy }, resolve) {
+  return new code.FiniteBudgetGuard({
+    policy: {
+      approvalId: "platform-ai-budget",
+      currency: "CNY",
+      model: "deepseek-flash",
+      intakeIds: [intakeId],
+      resourceScopes: [{ kind: "learning_session", id: sessionId }],
+      expiresAt: "2026-11-01T00:00:00Z",
+      maxCalls: 1000,
+      maxDailyCostMicros: 10_000_000,
+      maxTotalCostMicros: 100_000_000,
+      maxAcceptanceCostMicros: 20_000_000,
+      perCallCostMicros: 1_000_000,
+      maxInputBytes: 100_000,
+      maxOutputTokens: 8192,
+      ...policy,
+    },
+    store: new code.D1BudgetStateStore(f.db),
+    now: () => new Date("2026-10-14T12:00:00Z"),
+    dailyUsage: { ledger: f.ledger, resolve },
+  });
 }
 const request = (change = {}) => ({
   principalKey: `native:${aliceId}`,
@@ -349,7 +372,12 @@ test("settlement restores the persisted binding but refuses a changed opaque has
   );
 });
 test("missing and malformed old pool state never become a fabricated zero baseline", async (t) => {
-  for (const value of [null, "{}", "not-json"]) {
+  for (const value of [
+    null,
+    "{}",
+    "not-json",
+    JSON.stringify(empty()) + " ".repeat(1_000_000),
+  ]) {
     const f = fixture(t);
     f.db.db.exec("DELETE FROM workbench_snapshot");
     if (value !== null)
@@ -386,6 +414,8 @@ test("zero-question followups spend practice money, and conservative old practic
     state: "reserved",
     resultHash: null,
   }));
+  for (const r of old.reservations)
+    r.requestHash = await code.requestHash(code.parseBudgetRequest(r));
   f.db.db
     .prepare("UPDATE workbench_snapshot SET payload=?")
     .run(JSON.stringify(old));
@@ -403,38 +433,16 @@ test("FiniteBudgetGuard admits native practice and upload in the authoritative t
     intakeId = crypto.randomUUID(),
     sessionId = crypto.randomUUID();
   let allowExecution = true;
-  const guard = new code.FiniteBudgetGuard({
-    policy: {
-      approvalId: "platform-ai-budget",
-      currency: "CNY",
-      model: "deepseek-flash",
-      intakeIds: [intakeId],
-      resourceScopes: [{ kind: "learning_session", id: sessionId }],
-      expiresAt: "2026-11-01T00:00:00Z",
-      maxCalls: 1000,
-      maxDailyCostMicros: 10_000_000,
-      maxTotalCostMicros: 100_000_000,
-      maxAcceptanceCostMicros: 20_000_000,
-      perCallCostMicros: 1_000_000,
-      maxInputBytes: 100_000,
-      maxOutputTokens: 8192,
-    },
-    store: new code.D1BudgetStateStore(f.db),
-    now: () => new Date("2026-10-14T12:00:00Z"),
-    dailyUsage: {
-      ledger: f.ledger,
-      async resolve(input) {
-        assert.equal(
-          allowExecution,
-          true,
-          "settling an already sent charge must not reauthorize cancelled execution",
-        );
-        return {
-          principalKey: `native:${aliceId}`,
-          questions: input.resource ? 2 : 0,
-        };
-      },
-    },
+  const guard = finiteGuard(f, { intakeId, sessionId }, async (input) => {
+    assert.equal(
+      allowExecution,
+      true,
+      "settling an already sent charge must not reauthorize cancelled execution",
+    );
+    return {
+      principalKey: `native:${aliceId}`,
+      questions: input.resource ? 2 : 0,
+    };
   });
   const binding = await code.platformBudgetGuardBinding(guard, f.db);
   f.db.db
@@ -562,4 +570,230 @@ test("FiniteBudgetGuard admits native practice and upload in the authoritative t
     (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,
     100_000_000 - 1_000_000 - 2080,
   );
+});
+// Synthetic policy bounds; real SQLite admission, no provider or HTTP port.
+test("every finite policy cap admits its exact bound, replays once, and refuses a new round without an audit begin or quota row", async (t) => {
+  for (const [field, limit, budgetStage] of [
+    ["maxDailyCostMicros", 1_000_000, "standard"],
+    ["maxTotalCostMicros", 1_000_000, "standard"],
+    ["maxCalls", 1, "standard"],
+    ["maxAcceptanceCostMicros", 1_000_000, "acceptance"],
+  ]) {
+    const f = fixture(t),
+      intakeId = crypto.randomUUID();
+    const guard = finiteGuard(
+      f,
+      { intakeId, sessionId: crypto.randomUUID(), [field]: limit },
+      async () => ({ principalKey: `native:${aliceId}`, questions: 0 }),
+    );
+    const input = {
+      attemptId: crypto.randomUUID(),
+      operationId: crypto.randomUUID(),
+      intakeId,
+      budgetStage,
+      model: "deepseek-flash",
+      inputBytes: 100,
+      maxOutputTokens: 100,
+    };
+    const approval = await guard.approveRequest(input);
+    assert.equal(approval.approved, true, field);
+    assert.deepEqual(await guard.approveRequest(input), approval, field);
+    let begins = 0;
+    const audit = guard.wrapLedger({
+      async begin() {
+        begins++;
+      },
+      async finish() {
+        assert.fail("a refused quota must not settle an unsent call");
+      },
+    });
+    const start = {
+      attemptId: input.attemptId,
+      operationId: input.operationId,
+      intakeId,
+      startedAt: "2026-10-14T12:00:00Z",
+      provider: "deepseek",
+      model: "deepseek-flash",
+      approvalId: approval.approvalId,
+      reservedCostMicros: approval.reservedCostMicros,
+    };
+    await audit.begin(start);
+    const before = await f.ledger.remaining(`native:${aliceId}`),
+      next = {
+        ...input,
+        attemptId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+      };
+    await assert.rejects(
+      guard.approveRequest(next),
+      { code: "USAGE_LIMIT", status: 429 },
+      field,
+    );
+    await assert.rejects(
+      audit.begin({
+        ...start,
+        attemptId: next.attemptId,
+        operationId: next.operationId,
+      }),
+      { code: "UNAVAILABLE" },
+      field,
+    );
+    assert.equal(begins, 1, field);
+    assert.equal(
+      f.db.db
+        .prepare(
+          "SELECT count(*) n FROM ai_daily_usage WHERE state!='imported'",
+        )
+        .get().n,
+      1,
+      field,
+    );
+    assert.equal(
+      f.db.db
+        .prepare("SELECT count(*) n FROM ai_daily_usage WHERE attempt_id=?")
+        .get(next.attemptId).n,
+      0,
+      field,
+    );
+    assert.deepEqual(
+      await f.ledger.remaining(`native:${aliceId}`),
+      before,
+      field,
+    );
+  }
+});
+test("first import preserves a genuine synthetic request hash, prior attempts and acceptance stage; duplicate history never becomes a cheaper baseline", async (t) => {
+  for (const [field, limit, budgetStage] of [
+    ["maxCalls", 2, "standard"],
+    ["maxAcceptanceCostMicros", 2_000_000, "acceptance"],
+  ]) {
+    const f = fixture(t),
+      intakeId = crypto.randomUUID();
+    const guard = finiteGuard(
+      f,
+      { intakeId, sessionId: crypto.randomUUID(), [field]: limit },
+      async () => ({ principalKey: `native:${aliceId}`, questions: 0 }),
+    );
+    const binding = await code.platformBudgetGuardBinding(guard, f.db);
+    const historicalRequest = {
+      attemptId: crypto.randomUUID(),
+      operationId: crypto.randomUUID(),
+      intakeId,
+      budgetStage,
+      model: "deepseek-flash",
+      inputBytes: 100,
+      maxOutputTokens: 100,
+    };
+    const historicalHash = await code.requestHash(historicalRequest);
+    const historical = {
+      ...historicalRequest,
+      requestHash: historicalHash,
+      reservedCostMicros: 1_000_000,
+      chargedCostMicros: 1_000_000,
+      reservedAt: "2026-10-13T12:00:00Z",
+      dispatchedAt: "2026-10-13T12:00:00Z",
+      settledAt: "2026-10-13T12:00:00Z",
+      state: "consumed",
+      resultHash: "d".repeat(64),
+    };
+    const snapshot = JSON.stringify({
+      ...empty(),
+      policyHash: binding.policyHash,
+      reservations: [historical],
+    });
+    f.db.db.prepare("UPDATE workbench_snapshot SET payload=?").run(snapshot);
+    await f.ledger.remaining(`native:${aliceId}`);
+    const imported = await f.ledger.settlementRequest(
+      historical.attemptId,
+      historicalHash,
+    );
+    assert.equal(imported.requestHash, historicalHash, field);
+    assert.equal(imported.reservedCostMicros, 1_000_000, field);
+    assert.deepEqual(
+      JSON.parse(imported.budgetBinding).request,
+      historicalRequest,
+      field,
+    );
+    assert.equal(
+      f.db.db
+        .prepare("SELECT request_hash FROM ai_daily_usage WHERE attempt_id=?")
+        .get(historical.attemptId).request_hash,
+      await code.requestHash(imported),
+      field,
+    );
+    const next = {
+      ...historicalRequest,
+      attemptId: crypto.randomUUID(),
+      operationId: crypto.randomUUID(),
+    };
+    assert.equal((await guard.approveRequest(next)).approved, true, field);
+    const before = await f.ledger.remaining(`native:${aliceId}`);
+    assert.equal(
+      f.db.db.prepare("SELECT payload FROM workbench_snapshot").get().payload,
+      snapshot,
+      field,
+    );
+    f.db.db.exec("DELETE FROM workbench_snapshot");
+    await assert.rejects(
+      guard.approveRequest({
+        ...next,
+        attemptId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+      }),
+      { code: "USAGE_LIMIT", status: 429 },
+      field,
+    );
+    assert.equal(
+      f.db.db
+        .prepare(
+          "SELECT count(*) n FROM ai_daily_usage WHERE state!='imported'",
+        )
+        .get().n,
+      2,
+      field,
+    );
+    assert.deepEqual(
+      await f.ledger.remaining(`native:${aliceId}`),
+      before,
+      field,
+    );
+    if (field === "maxCalls") {
+      for (const [risk, reservations] of [
+        ["duplicate attempt", [historical, { ...historical }]],
+        ["request hash", [{ ...historical, requestHash: "a".repeat(64) }]],
+        [
+          "charge/state",
+          [
+            {
+              ...historical,
+              state: "reserved",
+              resultHash: null,
+              settledAt: null,
+            },
+          ],
+        ],
+        ["result/state", [{ ...historical, resultHash: null }]],
+        [
+          "time order",
+          [{ ...historical, dispatchedAt: "2026-10-13T11:59:59Z" }],
+        ],
+      ]) {
+        const malformed = fixture(t);
+        malformed.db.db
+          .prepare("UPDATE workbench_snapshot SET payload=?")
+          .run(JSON.stringify({ ...empty(), reservations }));
+        await assert.rejects(
+          malformed.ledger.remaining(`native:${aliceId}`),
+          { code: "UNAVAILABLE", status: 503 },
+          risk,
+        );
+        assert.equal(
+          malformed.db.db.prepare("SELECT count(*) n FROM ai_daily_usage").get()
+            .n,
+          0,
+          risk,
+        );
+      }
+    }
+  }
 });
