@@ -4,6 +4,7 @@ import { account, bytesHash, requestHash } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import type { ModelUsage } from "../lib/workbench-types";
 import { resolveVerifiedOcrSource } from "./model-execution";
+import { validateTextModelRequest } from "./production-deepseek";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
@@ -796,12 +797,9 @@ export async function quoteReviewedLegacyWire(
   await state.revalidate?.();
   fresh(state, now);
   const wire = JSON.parse(raw);
-  exact(positive.max(8192), wire.max_tokens);
+  validateTextModelRequest(wire);
   exact(positive.max(8192), maxOutputTokens);
-  if (
-    !state.evidence.purposes.includes("private_learning_grade") ||
-    wire.model !== "deepseek-flash"
-  )
+  if (!state.evidence.purposes.includes("private_learning_grade"))
     return fail();
   wire.max_tokens = Math.min(
     wire.max_tokens,
@@ -810,7 +808,6 @@ export async function quoteReviewedLegacyWire(
   );
   const body = JSON.stringify(wire),
     bytes = encoder.encode(body);
-  if (bytes.length > DEEPSEEK_REQUEST_LIMITS.inputBytes) return fail();
   const evidence = state.evidence;
   const inputTokens =
     evidence.bound.kind === "hosted_complete_input"
