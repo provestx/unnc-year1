@@ -61,7 +61,6 @@ export async function legacyModelRound<T>(
   run: (scoped: typeof env) => Promise<T>,
   questions = expectedCalls,
 ): Promise<T> {
-  if (!expectedCalls) return run(env);
   const synthetic = syntheticBindings.get(env),
     reviewed = reviewedBindings.get(env);
   // Cached followups remain readable without granting an unbound env a sender.
@@ -74,6 +73,15 @@ export async function legacyModelRound<T>(
     resolve: (r: Response) => void;
     reject: (e: unknown) => void;
   }[] = [];
+  let failed: IntakeError | undefined;
+  const failRound = () => {
+    failed = new IntakeError("INVALID_INPUT");
+    pending.forEach((p) => p.reject(failed));
+  };
+  const checkCount = () => {
+    if (failed || pending.length !== expectedCalls)
+      throw failed ?? new IntakeError("INVALID_INPUT");
+  };
   let processing: Promise<void> | undefined;
   const dispatch = async () => {
     let reservation: Parameters<D1DailyUsage["reserve"]>[0] | undefined;
@@ -81,8 +89,10 @@ export async function legacyModelRound<T>(
       held = false;
     try {
       await revalidate();
+      checkCount();
+      const batch = [...pending];
       const prepared = await Promise.all(
-        pending.map(async (p) => {
+        batch.map(async (p) => {
           const source = p.body.messages[1].content;
           const body = JSON.stringify({
             ...p.body,
@@ -127,14 +137,16 @@ export async function legacyModelRound<T>(
           0,
         ),
       };
+      checkCount();
       const receipt = await usage.reserve(reservation);
       if (receipt.replayed)
         throw new DailyUsageError("ATTEMPT_REPLAY", 409, receipt.remaining);
       held = true;
+      checkCount();
       await usage.beforeSend(reservation);
       claimed = true;
       let cost = 0;
-      for (const [index, request] of pending.entries()) {
+      for (const [index, request] of batch.entries()) {
         await revalidate();
         await usage.checkSendDay(reservation);
         if (request.signal.aborted) throw new IntakeError("UNAVAILABLE", 503);
@@ -144,6 +156,7 @@ export async function legacyModelRound<T>(
             (await requestHash(prepared[index]))
         )
           throw new IntakeError("MODEL_DISABLED", 503);
+        checkCount();
         const response = await (synthetic
           ? synthetic(request.body, request.signal)
           : reviewed!.send(prepared[index].body, request.signal));
@@ -163,6 +176,8 @@ export async function legacyModelRound<T>(
           : charged;
         request.resolve(response);
       }
+      await running.catch(() => undefined);
+      checkCount();
       await usage.settle(reservation, {
         billing: "reported",
         chargedCostMicros: cost,
@@ -181,16 +196,18 @@ export async function legacyModelRound<T>(
     (body, signal) =>
       new Promise((resolve, reject) => {
         pending.push({ body, signal, resolve, reject });
-        if (pending.length > expectedCalls)
-          reject(new IntakeError("INVALID_INPUT"));
+        if (failed || pending.length > expectedCalls) return failRound();
+        signal.addEventListener("abort", failRound, { once: true });
         if (pending.length === expectedCalls) {
           processing = dispatch();
           void processing.catch(() => undefined);
         }
       }),
   );
+  const running = Promise.resolve().then(() => run(scoped));
   try {
-    const result = await run(scoped);
+    const result = await running;
+    if (pending.length) checkCount();
     await processing;
     return result;
   } catch (error) {
@@ -198,6 +215,7 @@ export async function legacyModelRound<T>(
     if (processing) await processing.catch(() => undefined);
     throw error;
   } finally {
+    pending.forEach((p) => p.signal.removeEventListener("abort", failRound));
     rounds.delete(scoped);
   }
 }

@@ -96,6 +96,9 @@ const requestSchema = z
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
   .strict();
+const bindingSchema = z
+  .object({ request: requestSchema, policyHash: sha256 })
+  .strict();
 const reservationSchema = requestSchema
   .extend({
     requestHash: sha256,
@@ -215,16 +218,6 @@ export class D1BudgetStateStore implements BudgetStateStore {
           )
           .bind(next, this.key(id), previous);
   }
-  compatibility(id: string, previous: string | null, next: string) {
-    return {
-      statement: this.prepareCompareAndSwap(id, previous, next),
-      assertion: this.db
-        .prepare(
-          "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('USAGE_COMPAT_CONFLICT') END AS verified",
-        )
-        .bind(this.key(id), next),
-    };
-  }
   async compareAndSwap(id: string, previous: string | null, next: string) {
     const result = await this.prepareCompareAndSwap(id, previous, next).run();
     if (!result.success || ![0, 1].includes(result.meta.changes))
@@ -329,11 +322,65 @@ export class FiniteBudgetGuard {
       return total + (held ? budgetCost(r) : BigInt(0));
     }, BigInt(0));
   }
-  private async read() {
+  private async read(attemptId?: string) {
     const policy = this.policy;
     if (!policy || !this.options.store)
       throw new IntakeError("MODEL_DISABLED", 503);
     const hash = (await this.policyHash)!;
+    if (this.options.dailyUsage) {
+      const row = await this.options.dailyUsage.ledger.budgetAttempt(
+        attemptId!,
+      );
+      let binding: z.infer<typeof bindingSchema>;
+      try {
+        binding = bindingSchema.parse(JSON.parse(row.budget_binding!));
+      } catch {
+        throw new IntakeError("UNAVAILABLE", 503);
+      }
+      const r = binding.request;
+      if (
+        binding.policyHash !== hash ||
+        row.reserved_cost_micros !== policy.perCallCostMicros ||
+        !this.validResource(r) ||
+        r.inputBytes > policy.maxInputBytes ||
+        r.maxOutputTokens > policy.maxOutputTokens ||
+        !Number.isFinite(Date.parse(row.reserved_at!)) ||
+        (row.sent_at !== null &&
+          Date.parse(row.sent_at) < Date.parse(row.reserved_at!))
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      const digest = await requestHash(r);
+      await this.options.dailyUsage.ledger.settlementRequest(
+        row.attempt_id,
+        digest,
+      );
+      const state: BudgetState = {
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: hash,
+        revision: 0,
+        reservations: [
+          {
+            ...r,
+            requestHash: digest,
+            reservedCostMicros: row.reserved_cost_micros,
+            reservedAt: row.reserved_at!,
+            dispatchedAt: row.sent_at,
+            settledAt: null,
+            state:
+              row.state === "settled"
+                ? "consumed"
+                : row.state === "sent"
+                  ? "reserved"
+                  : row.state,
+            resultHash: row.result_hash,
+            ...(row.charged_cost_micros !== null
+              ? { chargedCostMicros: row.charged_cost_micros }
+              : {}),
+          },
+        ],
+      };
+      return { raw: null, state };
+    }
     const raw = await this.options.store.read(policy.approvalId);
     if (raw !== null && raw.length > 1_000_000)
       throw new IntakeError("UNAVAILABLE", 503);
@@ -412,6 +459,10 @@ export class FiniteBudgetGuard {
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
       reservedCostMicros: this.policy!.perCallCostMicros,
+      budgetBinding: JSON.stringify({
+        request: input,
+        policyHash: await this.policyHash,
+      }),
     };
   }
   private async write(
@@ -422,9 +473,12 @@ export class FiniteBudgetGuard {
     billing?: BudgetResult["billing"],
   ) {
     const store = this.options.store!;
-    const next = JSON.stringify(state);
     if (!this.options.dailyUsage)
-      return store.compareAndSwap(this.policy!.approvalId, raw, next);
+      return store.compareAndSwap(
+        this.policy!.approvalId,
+        raw,
+        JSON.stringify(state),
+      );
     const request =
       action === "settle"
         ? await this.options.dailyUsage.ledger.settlementRequest(
@@ -435,24 +489,16 @@ export class FiniteBudgetGuard {
             requestSchema.strip().parse(reservation),
             reservation.requestHash,
           );
-    const compat = (store as D1BudgetStateStore).compatibility(
-      this.policy!.approvalId,
-      raw,
-      next,
-    );
     const ledger = this.options.dailyUsage.ledger;
     if (action === "settle")
-      await ledger.settle(
-        request,
-        {
-          billing: billing!,
-          ...(reservation.chargedCostMicros !== undefined
-            ? { chargedCostMicros: reservation.chargedCostMicros }
-            : {}),
-        },
-        compat,
-      );
-    else await ledger[action](request, compat);
+      await ledger.settle(request, {
+        billing: billing!,
+        ...(reservation.chargedCostMicros !== undefined
+          ? { chargedCostMicros: reservation.chargedCostMicros }
+          : {}),
+        resultHash: reservation.resultHash!,
+      });
+    else await ledger[action](request);
     return true;
   }
   private async approve(
@@ -479,6 +525,19 @@ export class FiniteBudgetGuard {
     )
       return null;
     const digest = await requestHash(parsed.data);
+    if (this.options.dailyUsage) {
+      const receipt = await this.options.dailyUsage.ledger.reserve(
+        await this.usage(parsed.data, digest),
+      );
+      if (receipt.state !== "reserved") return null;
+      return {
+        approved: true,
+        currency: policy.currency,
+        approvalId: policy.approvalId,
+        reservedCostMicros: policy.perCallCostMicros,
+        expiresAt: policy.expiresAt,
+      };
+    }
     for (let tries = 0; tries < 8; tries++) {
       const { raw, state } = await this.read();
       const previous = state.reservations.find(
@@ -530,15 +589,6 @@ export class FiniteBudgetGuard {
         )
           continue;
       } else if (previous.state !== "reserved") return null;
-      else if (
-        this.options.dailyUsage &&
-        (
-          await this.options.dailyUsage.ledger.reserve(
-            await this.usage(parsed.data, digest),
-          )
-        ).state !== "reserved"
-      )
-        return null;
       return {
         approved: true,
         currency: policy.currency,
@@ -573,7 +623,7 @@ export class FiniteBudgetGuard {
   private async settle(input: BudgetResult) {
     const digest = await requestHash(input);
     for (let tries = 0; tries < 8; tries++) {
-      const { raw, state } = await this.read();
+      const { raw, state } = await this.read(input.attemptId);
       const reservation = this.matching(state, input);
       if (reservation.resultHash !== null) {
         if (reservation.resultHash !== digest)
@@ -613,7 +663,7 @@ export class FiniteBudgetGuard {
   }
   private async dispatch(input: BudgetStart) {
     for (let tries = 0; tries < 8; tries++) {
-      const { raw, state } = await this.read();
+      const { raw, state } = await this.read(input.attemptId);
       const reservation = this.matching(state, input);
       const now = this.now();
       if (
@@ -622,7 +672,8 @@ export class FiniteBudgetGuard {
         Date.parse(now) < Date.parse(reservation.reservedAt) ||
         Date.parse(this.policy!.expiresAt) <= Date.parse(now) ||
         state.revision === Number.MAX_SAFE_INTEGER ||
-        (this.policy!.maxDailyCostMicros !== undefined &&
+        (!this.options.dailyUsage &&
+          this.policy!.maxDailyCostMicros !== undefined &&
           this.dailyCost(state, now) > BigInt(this.policy!.maxDailyCostMicros))
       )
         throw new IntakeError("MODEL_DISABLED", 503);
@@ -647,7 +698,7 @@ export class FiniteBudgetGuard {
   }) {
     return {
       begin: async (input: S) => {
-        const { state } = await this.read();
+        const { state } = await this.read(input.attemptId);
         const reservation = this.matching(state, input);
         if (
           reservation.state !== "reserved" ||
@@ -663,7 +714,7 @@ export class FiniteBudgetGuard {
         await this.dispatch(input);
       },
       finish: async (input: R) => {
-        const { state } = await this.read();
+        const { state } = await this.read(input.attemptId);
         const reservation = this.matching(state, input);
         if (
           reservation.resultHash !== null &&

@@ -17,6 +17,7 @@ const input = z
     purpose: z.enum(["practice", "upload"]),
     questions: z.number().int().min(0).max(1000),
     reservedCostMicros: z.number().int().min(1).max(100_000_000),
+    budgetBinding: z.string().min(1).max(4096).optional(),
   })
   .strict()
   .refine((r) => r.purpose === "practice" || r.questions === 0);
@@ -49,10 +50,10 @@ type Row = {
   reserved_cost_micros: number;
   charged_cost_micros: number | null;
   state: State;
-};
-export type DailyUsageCompatibility = {
-  statement: D1PreparedStatement;
-  assertion: D1PreparedStatement;
+  budget_binding: string | null;
+  reserved_at: string | null;
+  sent_at: string | null;
+  result_hash: string | null;
 };
 const held =
   "CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END";
@@ -95,20 +96,28 @@ export class D1DailyUsage {
       purpose: row.purpose as DailyUsageRequest["purpose"],
       questions: row.questions,
       reservedCostMicros: row.reserved_cost_micros,
+      ...(row.budget_binding ? { budgetBinding: row.budget_binding } : {}),
     };
     await this.match(request);
     return request;
   }
+  async budgetAttempt(attemptId: string) {
+    await this.boot();
+    const row = await this.row(attemptId);
+    if (!row?.budget_binding || !row.reserved_at)
+      throw new DailyUsageError("UNAVAILABLE", 503);
+    return row;
+  }
   private async boot() {
+    if (await this.row(marker)) return;
     const old = await this.statement(
       "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
     ).first<{ payload: string }>();
     if (!old) throw new DailyUsageError("UNAVAILABLE", 503);
     const state = parsePlatformBudgetState(old.payload);
-    if (await this.row(marker)) return;
     const statements = state.reservations.map((r) =>
       this.statement(
-        "INSERT INTO ai_daily_usage VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",
         r.attemptId,
         chinaDate(new Date(r.dispatchedAt ?? r.reservedAt)),
         r.ownerId ? `native:${r.ownerId}` : "legacy:admin",
@@ -128,7 +137,7 @@ export class D1DailyUsage {
     );
     statements.push(
       this.statement(
-        "INSERT INTO ai_daily_usage VALUES(?,'1970-01-01','legacy:admin','upload',?,0,0,NULL,'imported') ON CONFLICT(attempt_id) DO NOTHING",
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'1970-01-01','legacy:admin','upload',?,0,0,NULL,'imported') ON CONFLICT(attempt_id) DO NOTHING",
         marker,
         await requestHash(old.payload),
       ),
@@ -145,7 +154,7 @@ export class D1DailyUsage {
     await this.boot();
     const day = this.day();
     const totals = await this.statement(
-      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' THEN ${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END ELSE 0 END),0) p,COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) d,COALESCE(SUM(${held}+${spent}),0) t FROM ai_daily_usage`,
+      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(${held}+${spent}),0) t FROM ai_daily_usage`,
       principalKey,
       day,
       day,
@@ -189,13 +198,13 @@ export class D1DailyUsage {
       remaining: await this.remaining(row.principal_key),
     };
   }
-  async reserve(request: DailyUsageRequest, compat?: DailyUsageCompatibility) {
+  async reserve(request: DailyUsageRequest) {
     const previous = await this.match(request);
     if (previous) return this.receipt(previous, true);
     const day = this.day(),
       hash = await requestHash(request);
     const update = this.statement(
-      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=100000000 AND (SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage)+?<=10000000 AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage WHERE purpose='practice')+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?))`,
+      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=10000000 AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?))`,
       request.attemptId,
       hash,
       request.questions,
@@ -212,7 +221,7 @@ export class D1DailyUsage {
     );
     const statements = [
       this.statement(
-        "INSERT INTO ai_daily_usage VALUES(?,?,?,?,?,?,?,NULL,'prepared') ON CONFLICT(attempt_id) DO NOTHING",
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,budget_binding,reserved_at,state) VALUES(?,?,?,?,?,?,?,?,?,'prepared') ON CONFLICT(attempt_id) DO NOTHING",
         request.attemptId,
         day,
         request.principalKey,
@@ -220,10 +229,11 @@ export class D1DailyUsage {
         hash,
         request.questions,
         request.reservedCostMicros,
+        request.budgetBinding ?? null,
+        (this.options.now?.() ?? new Date()).toISOString(),
       ),
       update,
     ];
-    if (compat) statements.push(compat.statement, compat.assertion);
     statements.push(
       this.statement(
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved') THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
@@ -251,10 +261,7 @@ export class D1DailyUsage {
     }
     return this.receipt((await this.row(request.attemptId))!, false);
   }
-  async beforeSend(
-    request: DailyUsageRequest,
-    compat?: DailyUsageCompatibility,
-  ) {
+  async beforeSend(request: DailyUsageRequest) {
     const row = await this.match(request);
     if (row?.state !== "reserved")
       throw new DailyUsageError("ATTEMPT_REPLAY", 409);
@@ -266,14 +273,14 @@ export class D1DailyUsage {
       );
     const statements = [
       this.statement(
-        "UPDATE ai_daily_usage SET state='sent' WHERE attempt_id=? AND state='reserved'",
+        "UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'",
+        (this.options.now?.() ?? new Date()).toISOString(),
         request.attemptId,
       ),
       this.statement(
         "SELECT CASE WHEN changes()=1 THEN 1 ELSE json('USAGE_ALREADY_SENT') END AS verified",
       ),
     ];
-    if (compat) statements.push(compat.statement, compat.assertion);
     try {
       await this.run(statements);
     } catch {
@@ -296,8 +303,8 @@ export class D1DailyUsage {
     outcome: {
       billing: "reported" | "unknown" | "not_sent";
       chargedCostMicros?: number;
+      resultHash?: string;
     },
-    compat?: DailyUsageCompatibility,
   ) {
     const row = await this.match(request);
     if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
@@ -309,10 +316,16 @@ export class D1DailyUsage {
         (!Number.isSafeInteger(cost) ||
           cost! < 0 ||
           cost! > row.reserved_cost_micros)) ||
-      (state !== "settled" && cost !== undefined)
+      (state !== "settled" && cost !== undefined) ||
+      (outcome.resultHash !== undefined &&
+        !sha256.safeParse(outcome.resultHash).success)
     )
       throw new DailyUsageError("INVALID_INPUT", 400);
-    if (row.state === state && row.charged_cost_micros === (cost ?? null))
+    if (
+      row.state === state &&
+      row.charged_cost_micros === (cost ?? null) &&
+      row.result_hash === (outcome.resultHash ?? null)
+    )
       return this.receipt(row, true);
     if (
       !(row.state === "reserved" || row.state === "sent") ||
@@ -322,20 +335,21 @@ export class D1DailyUsage {
       throw new DailyUsageError("ATTEMPT_REPLAY", 409);
     const statements = [
       this.statement(
-        "UPDATE ai_daily_usage SET state=?,charged_cost_micros=? WHERE attempt_id=? AND state=?",
+        "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=? WHERE attempt_id=? AND state=?",
         state,
         cost ?? null,
+        outcome.resultHash ?? null,
         row.attempt_id,
         row.state,
       ),
     ];
-    if (compat) statements.push(compat.statement, compat.assertion);
     statements.push(
       this.statement(
-        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ? AND result_hash IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
         row.attempt_id,
         state,
         cost ?? null,
+        outcome.resultHash ?? null,
       ),
     );
     await this.run(statements);

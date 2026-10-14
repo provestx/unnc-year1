@@ -106,28 +106,29 @@ async function fixture(t) {
       principal,
       operationId,
       { route: "synthetic-legacy", session: "fixed" },
-      answers.length,
+      options.expectedCalls ?? answers.length,
       options.revalidate ?? (async () => {}),
       async (scoped) => {
-        const result = await Promise.all(
-          answers.map((answer, n) =>
-            api.gradeItem(
-              scoped,
-              {
-                id: "SYN-W01-RQ" + n,
-                course: "SYN",
-                week: "Week01",
-                question: "Synthetic?",
-                answer,
-                state: "answered",
-              },
-              undefined,
-              "Synthetic",
-              "Synthetic source",
-              "2026-10-14",
-            ),
-          ),
-        );
+        const grade = async (answer, n) => {
+          await options.revision?.(n);
+          return api.gradeItem(
+            scoped,
+            {
+              id: "SYN-W01-RQ" + n,
+              course: "SYN",
+              week: "Week01",
+              question: "Synthetic?",
+              answer,
+              state: "answered",
+            },
+            undefined,
+            "Synthetic",
+            "Synthetic source",
+            "2026-10-14",
+          );
+        };
+        const result = await Promise.all(answers.map(grade));
+        if (options.extra) await grade("Late extra", answers.length);
         if (options.dropAck) throw Error("Synthetic browser response lost");
         return result;
       },
@@ -152,10 +153,16 @@ test("native D1: existing admin and preview grading preserve verdicts, charge ac
   const f = await fixture(t);
   for (const principal of ["legacy:admin", "legacy:preview"]) {
     const id = crypto.randomUUID();
-    const results = await f.round(principal, id, [
-      "Synthetic A",
-      "Synthetic B",
-    ]);
+    const results = await f.round(
+      principal,
+      id,
+      ["Synthetic A", "Synthetic B"],
+      {
+        revision: async (n) => {
+          if (n === 1) await new Promise((r) => setTimeout(r, 20));
+        },
+      },
+    );
     assert.deepEqual(
       results.map((r) => r.verdict),
       ["正确", "正确"],
@@ -177,6 +184,49 @@ test("native D1: existing admin and preview grading preserve verdicts, charge ac
       (await f.DB.prepare(`SELECT count(*) n FROM ${table}`).first()).n,
       0,
     );
+});
+
+test("native D1: collector excess and deadline shortfall reject before reservation; late excess retains the sent round", async (t) => {
+  const f = await fixture(t),
+    timeout = AbortSignal.timeout;
+  for (const expectedCalls of [0, 1, 3]) {
+    const id = crypto.randomUUID();
+    if (expectedCalls === 3)
+      t.mock.method(AbortSignal, "timeout", (ms) => {
+        assert.equal(ms, 150000);
+        return timeout(20); // Exercise the existing request deadline, never a new collector timer.
+      });
+    try {
+      await assert.rejects(
+        f.round("legacy:preview", id, ["A", "B"], { expectedCalls }),
+        { code: "INVALID_INPUT" },
+      );
+    } finally {
+      t.mock.restoreAll();
+    }
+    assert.equal(f.calls(), 0);
+    assert.equal(
+      await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+        .bind(id)
+        .first(),
+      null,
+    );
+  }
+  assert.equal((await f.usage.remaining("legacy:preview")).questions, 100);
+  const late = crypto.randomUUID();
+  await assert.rejects(
+    f.round("legacy:preview", late, ["A"], { extra: true }),
+    { code: "INVALID_INPUT" },
+  );
+  assert.equal(f.calls(), 1);
+  const row = await f.DB.prepare(
+    "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(late)
+    .first();
+  assert.equal(row.state, "unknown");
+  assert.equal(row.questions, 1);
+  assert.equal(row.charged_cost_micros, null);
 });
 
 test("native D1: whole-round question shortage rejects every legacy sender before any model call", async (t) => {
