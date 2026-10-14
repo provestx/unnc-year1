@@ -3,7 +3,11 @@ import type { PracticeRemaining } from "../../lib/learning/client";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { chinaDate } from "../../lib/beijing-time.mjs";
-import { parsePlatformBudgetState } from "./budget";
+import {
+  parseBudgetRequest,
+  parsePlatformBudgetState,
+  type FiniteBudgetPolicy,
+} from "./budget";
 
 const principal = z.union([
   z.enum(["legacy:admin", "legacy:preview"]),
@@ -118,7 +122,7 @@ export class D1DailyUsage {
     const state = parsePlatformBudgetState(old.payload);
     const statements = state.reservations.map((r) =>
       this.statement(
-        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,budget_binding,reserved_at,sent_at,settled_at,result_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",
         r.attemptId,
         chinaDate(new Date(r.dispatchedAt ?? r.reservedAt)),
         r.ownerId ? `native:${r.ownerId}` : "legacy:admin",
@@ -134,6 +138,14 @@ export class D1DailyUsage {
           : r.state === "not_sent"
             ? "not_sent"
             : "unknown",
+        JSON.stringify({
+          request: parseBudgetRequest(r),
+          policyHash: state.policyHash,
+        }),
+        r.reservedAt,
+        r.dispatchedAt,
+        r.settledAt,
+        r.resultHash,
       ),
     );
     statements.push(
@@ -199,13 +211,13 @@ export class D1DailyUsage {
       remaining: await this.remaining(row.principal_key),
     };
   }
-  async reserve(request: DailyUsageRequest) {
+  async reserve(request: DailyUsageRequest, policy?: FiniteBudgetPolicy) {
     const previous = await this.match(request);
     if (previous) return this.receipt(previous, true);
     const day = this.day(),
       hash = await requestHash(request);
     const update = this.statement(
-      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=10000000 AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?))`,
+      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR COALESCE(json_extract((SELECT budget_binding FROM ai_daily_usage WHERE attempt_id=?),'$.request.budgetStage'),'standard')<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`,
       request.attemptId,
       hash,
       request.questions,
@@ -213,12 +225,20 @@ export class D1DailyUsage {
       day,
       request.questions,
       request.reservedCostMicros,
+      Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
       day,
       request.reservedCostMicros,
+      Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
       request.purpose,
       day,
       request.reservedCostMicros,
       request.reservedCostMicros,
+      policy?.maxCalls ?? null,
+      policy?.maxCalls ?? null,
+      policy?.maxAcceptanceCostMicros ?? null,
+      request.attemptId,
+      request.reservedCostMicros,
+      policy?.maxAcceptanceCostMicros ?? null,
     );
     const statements = [
       this.statement(

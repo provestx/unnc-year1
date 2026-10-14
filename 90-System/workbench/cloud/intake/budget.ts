@@ -99,6 +99,8 @@ const requestSchema = z
 const bindingSchema = z
   .object({ request: requestSchema, policyHash: sha256 })
   .strict();
+export const parseBudgetRequest = (r: unknown) =>
+  requestSchema.strip().parse(r);
 const reservationSchema = requestSchema
   .extend({
     requestHash: sha256,
@@ -476,7 +478,7 @@ export class FiniteBudgetGuard {
             reservation.requestHash,
           )
         : await this.usage(
-            requestSchema.strip().parse(reservation),
+            parseBudgetRequest(reservation),
             reservation.requestHash,
           );
     const ledger = this.options.dailyUsage.ledger;
@@ -518,6 +520,7 @@ export class FiniteBudgetGuard {
     if (this.options.dailyUsage) {
       const receipt = await this.options.dailyUsage.ledger.reserve(
         await this.usage(parsed.data, digest),
+        policy,
       );
       if (receipt.state !== "reserved") return null;
       return {
