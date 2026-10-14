@@ -25,7 +25,7 @@ const app = path.resolve(import.meta.dirname, ".."),
 
 await bundle({
   stdin: {
-    contents: `export {publishRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {createReviewedStagedBuildVerifier,stagedEvidenceDigest} from ${JSON.stringify(path.join(app, "scripts/staged-build-provenance.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
+    contents: `export {publishRetainedProduction,publishReviewedRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {createReviewedStagedBuildVerifier,stagedEvidenceDigest} from ${JSON.stringify(path.join(app, "scripts/staged-build-provenance.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
     resolveDir: app,
     sourcefile: "synthetic-release-entry.mjs",
   },
@@ -72,11 +72,44 @@ await bundle({
 
 const {
   publishRetainedProduction,
+  publishReviewedRetainedProduction,
   setRuntime,
   createReviewedStagedBuildVerifier,
   stagedEvidenceDigest,
 } = await import(pathToFileURL(path.join(temp, "release.mjs")));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+test("B publication composition refuses absent or JSON loaders before any production boundary", async () => {
+  const events = [];
+  setRuntime(
+    new Proxy(
+      {},
+      {
+        get: (_, name) => () => {
+          events.push(name);
+          throw Error("SYNTHETIC_FORBIDDEN_IO");
+        },
+      },
+    ),
+  );
+  for (const reviewedLoader of [
+    undefined,
+    {},
+    { expectedCommit: commit },
+    { read: async () => ({ approved: true }) },
+  ])
+    await assert.rejects(
+      publishReviewedRetainedProduction({
+        reviewedLoader,
+        expectedCommit: commit,
+        expectedVersion: version,
+        stagedVersionId: candidateId,
+        reviewedBuildVerifier: {},
+      }),
+      /release closed/,
+    );
+  assert.deepEqual(events, []);
+});
 
 function fixture(
   t,
