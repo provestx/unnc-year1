@@ -8,6 +8,39 @@ import {
   reviewedMigrationSteps,
 } from "./production-migration-ledger.mjs";
 
+// Pure selector validation; this grants no DB, lease, approval or execution port.
+export function validateRestoreMigrationTarget({
+  resourceId,
+  configuration,
+  leaseResourceId,
+} = {}) {
+  const restoreId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+  const database = configuration?.d1_databases?.[0];
+  if (
+    resourceId !== restoreId ||
+    leaseResourceId !== restoreId ||
+    configuration?.account_id !== "b47e61f0f5f8d4c78c85f941a07ffa50" ||
+    Object.keys(configuration).sort().join(",") !== "account_id,d1_databases" ||
+    !Array.isArray(configuration.d1_databases) ||
+    configuration.d1_databases.length !== 1 ||
+    database?.database_id !== restoreId ||
+    database.database_name !== "unncstudy-restore-verification-20261013" ||
+    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(database.binding ?? "") ||
+    Object.keys(database).sort().join(",") !==
+      "binding,database_id,database_name"
+  )
+    throw new Error(
+      "Restore migration requires explicit recovery-only DB/config/lease targets",
+    );
+  return Object.freeze({
+    resourceId,
+    accountId: configuration.account_id,
+    databaseName: database.database_name,
+    binding: database.binding,
+    leaseResourceId,
+  });
+}
+
 // Only independently reviewed DB/root/fence ports can execute the formal 0006–0011 steps.
 export async function migrateStage2Schema({
   assertLease = () => lease("assert", process.env.UNNC_LEASE_OWNER),
