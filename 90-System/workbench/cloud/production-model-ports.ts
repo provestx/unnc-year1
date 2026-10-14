@@ -5,7 +5,7 @@ import {
   type TrustedPrincipal,
   type MaterialPort,
 } from "../lib/stage2-contracts";
-import { account, requestHash } from "../lib/intake/primitives";
+import { account, requestHash, visualImageRef } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import { validatedStatus } from "../lib/intake/status";
 import type { DraftInput } from "../lib/intake/validation";
@@ -268,27 +268,74 @@ export async function createProductionModelDomainPorts(
       attempt: status.attempt,
     });
     let image: IntakeModelContext["image"];
-    if (status.document?.sourceUnit === "image") {
-      if (!env.MATERIAL_ORIGINALS) return disabled();
-      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
-        record.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.length !== record.byteLength ||
-        (await bytesHash(bytes)) !== record.original.serverSha256
-      )
-        return forbidden();
-      const verified = inspectDocument(bytes, record.filename);
-      if (
-        verified.mediaType !== status.document.mediaType ||
-        !["image/png", "image/jpeg"].includes(verified.mediaType)
-      )
-        return forbidden();
-      image = {
-        bytes,
-        mediaType: verified.mediaType as "image/png" | "image/jpeg",
-      };
+    let images: IntakeModelContext["images"], imagesSha256: string | undefined;
+    if (
+      status.document?.sourceUnit === "image" ||
+      status.document?.visualPageCount !== undefined
+    ) {
+      try {
+        if (!env.MATERIAL_ORIGINALS) return disabled();
+        const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
+        const bytes = await storage.get(record.original.privateStorageKey);
+        if (
+          !bytes ||
+          bytes.length !== record.byteLength ||
+          (await bytesHash(bytes)) !== record.original.serverSha256
+        )
+          return forbidden();
+        const verified = inspectDocument(bytes, record.filename);
+        if (
+          verified.mediaType !== status.document.mediaType ||
+          !(status.document.visualPageCount
+            ? verified.mediaType === "application/pdf"
+            : ["image/png", "image/jpeg"].includes(verified.mediaType))
+        )
+          return forbidden();
+        if (status.document.visualPageCount !== undefined) {
+          if (
+            !Array.isArray(record.images) ||
+            record.images.length !== status.document.visualPageCount ||
+            record.images.some(
+              (m) =>
+                !m ||
+                !sha256.safeParse(m.sha256).success ||
+                !Number.isSafeInteger(m.byteLength) ||
+                m.byteLength < 1,
+            ) ||
+            record.images.reduce((n, m) => n + m.byteLength, 0) >
+              8 * 1024 * 1024
+          )
+            return forbidden();
+          imagesSha256 = await requestHash(record.images);
+          images = await Promise.all(
+            record.images.map(async (expected, index) => {
+              const bytes = await storage.get(
+                visualImageRef(record.ownerId, input.intakeId, index + 1),
+              );
+              if (
+                !bytes ||
+                bytes.length !== expected.byteLength ||
+                (await bytesHash(bytes)) !== expected.sha256 ||
+                inspectDocument(
+                  bytes,
+                  expected.mediaType === "image/png"
+                    ? "image.png"
+                    : "image.jpg",
+                ).mediaType !== expected.mediaType
+              )
+                return forbidden();
+              return { bytes, mediaType: expected.mediaType };
+            }),
+          );
+        } else
+          image = {
+            bytes,
+            mediaType: verified.mediaType as "image/png" | "image/jpeg",
+          };
+      } catch (error) {
+        if (error instanceof IntakeError) throw error;
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      }
     }
     const context = {
       actor: current.principal,
@@ -296,6 +343,7 @@ export async function createProductionModelDomainPorts(
       attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
       originalSha256: record.original.serverSha256,
       ...(image ? { image } : {}),
+      ...(images ? { images, imagesSha256 } : {}),
     };
     intakeRequests.set(context.attemptId, input);
     return context;
@@ -510,6 +558,7 @@ export async function createProductionModelDomainPorts(
       if (
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
+        current.imagesSha256 !== context.imagesSha256 ||
         (await modelActorHash(current.actor)) !==
           (await modelActorHash(context.actor))
       )

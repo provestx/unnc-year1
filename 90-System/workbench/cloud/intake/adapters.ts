@@ -7,7 +7,7 @@ function key(value: string): string {
   if (
     typeof value !== "string" ||
     value.length > 500 ||
-    !/^(original|clean)\/[A-Za-z0-9_.%/-]+$/.test(value) ||
+    !/^(original|clean|visual)\/[A-Za-z0-9_.%/-]+$/.test(value) ||
     value.includes("..") ||
     value.includes("//")
   )

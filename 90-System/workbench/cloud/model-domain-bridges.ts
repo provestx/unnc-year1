@@ -62,6 +62,7 @@ export type IntakeModelContext = {
     bytes: Uint8Array;
     mediaType: "image/png" | "image/jpeg";
   }[];
+  imagesSha256?: string;
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
