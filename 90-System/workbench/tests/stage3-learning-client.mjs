@@ -111,6 +111,53 @@ const client = (fetch, controller = new AbortController()) =>
 const rejects = (promise, code = "INVALID_RESPONSE") =>
   assert.rejects(promise, (error) => error.code === code);
 
+test("F1: native workspace hides practice even with the old enable flag and learning capabilities", async () => {
+  const outfile = path.join(temp, "workspace.cjs");
+  await build({
+    stdin: {
+      contents:
+        'import {createElement} from "react";import {renderToStaticMarkup} from "react-dom/server";import {Stage2Workspace} from "./app/stage2-workspace.tsx";export const render = (props) => renderToStaticMarkup(createElement(Stage2Workspace, props));',
+      resolveDir: app,
+      loader: "tsx",
+    },
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    loader: { ".css": "empty" },
+  });
+  const { render } = require(outfile);
+  for (const role of ["user", "platform_owner"]) {
+    const markup = render({
+      principal: {
+        kind: "account",
+        accountId: ids.owner,
+        dataOwner: ids.owner,
+        username: "SYNTHETIC",
+        role,
+        capabilities: [
+          "own:uploads:write",
+          "own:learning:read",
+          "own:learning:write",
+          "own:learning:grade",
+        ],
+        grantRevision: "synthetic-old-grants",
+      },
+      csrfToken: "synthetic-csrf",
+      mode: "disabled",
+      learningEnabled: true,
+      learningMode: "synthetic",
+      onChanged() {},
+      onProtectionChange() {},
+    });
+    assert.match(markup, /上传资料/);
+    assert.doesNotMatch(
+      markup,
+      /我的私人练习|开始个人练习|本人练习历史|当前个人练习/,
+    );
+  }
+});
+
 test("own-learning capability requires a UUID account and matching data owner", () => {
   const principal = {
     kind: "account",

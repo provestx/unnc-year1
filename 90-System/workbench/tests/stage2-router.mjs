@@ -350,3 +350,160 @@ test("clean-page redirect fallback is refused without reading an original", asyn
   );
   assert.equal(originalReads, 0);
 });
+
+const learningPosts = [
+  "open",
+  "answer",
+  "cancel",
+  "archive",
+  "restore",
+  "mastery",
+  "grade",
+];
+test("native learning POSTs reject every principal before identity, body and service access", async () => {
+  const base = fixture().principal;
+  const capabilities = [
+    "own:learning:read",
+    "own:learning:write",
+    "own:learning:grade",
+  ];
+  for (const principal of [
+    null,
+    { kind: "preview" },
+    { kind: "legacy_admin", role: "legacy_admin" },
+    {
+      kind: "legacy_admin",
+      accountId: null,
+      dataOwner: "legacy:admin",
+      username: "Provest",
+      role: "platform_owner",
+      capabilities,
+      grantRevision: "lo:synthetic-owner",
+    },
+    ...["user", "administrator", "platform_owner"].map((role) => ({
+      ...base,
+      role,
+      capabilities,
+    })),
+  ]) {
+    const f = fixture();
+    f.adapters.identity.resolve = async () => {
+      f.calls.resolve++;
+      return principal;
+    };
+    f.adapters.learning = Object.fromEntries(
+      [
+        "open",
+        "saveAnswer",
+        "cancelGrade",
+        "archive",
+        "restore",
+        "readMastery",
+        "requestGrade",
+        "executeGrade",
+      ].map((name) => [
+        name,
+        async () => {
+          f.calls.service++;
+          return {};
+        },
+      ]),
+    );
+    for (const name of learningPosts)
+      await code(
+        await stage2Request(
+          f.request("/api/local/v2/learning/" + name),
+          f.adapters,
+        ),
+        403,
+        "FORBIDDEN",
+      );
+    assert.deepEqual(f.calls, {
+      body: 0,
+      resolve: 0,
+      authorize: 0,
+      mutation: 0,
+      service: 0,
+    });
+  }
+});
+test("actual D1 ordinary and platform owner cannot write native learning even with persisted old grants", async (t) => {
+  const { stage3Fixture, ALICE } =
+    await import("./fixtures/stage3-runtime-fixture.mjs");
+  const { OWNER } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const f = await stage3Fixture(t, {
+    runtime: "D1",
+    ownerPreview: true,
+    async beforeRuntime({ DB }) {
+      // Only this disposable D1 models persisted legacy learning grants.
+      const { sql } = await DB.prepare(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='account_capability_grants'",
+      ).first();
+      const legacySql = sql.replace(
+        "'business:body:read'",
+        "'business:body:read','own:learning:write','own:learning:grade'",
+      );
+      assert.notEqual(legacySql, sql);
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT COUNT(*) AS n FROM account_capability_grants",
+          ).first()
+        ).n,
+        0,
+      );
+      await DB.batch([
+        DB.prepare("DROP TABLE account_capability_grants"),
+        DB.prepare(legacySql),
+      ]);
+    },
+  });
+  for (const [actor, role] of [
+    [ALICE, "user"],
+    [OWNER, "platform_owner"],
+  ]) {
+    const response = await f.call(actor, "/me");
+    assert.equal(response.status, 200);
+    const ordinary = await response.json();
+    assert.equal(ordinary.role, role);
+    assert.equal(ordinary.capabilities.includes("own:learning:read"), true);
+    for (const capability of ["own:learning:write", "own:learning:grade"])
+      assert.equal(ordinary.capabilities.includes(capability), false);
+    await f.run(
+      "INSERT INTO account_grant_state VALUES(?,'synthetic-old-learning')",
+      actor,
+    );
+    for (const capability of ["own:learning:write", "own:learning:grade"])
+      await f.run(
+        "INSERT INTO account_capability_grants VALUES(?,?,'synthetic-old-learning',NULL)",
+        actor,
+        capability,
+      );
+    const grantedResponse = await f.call(actor, "/me");
+    assert.equal(grantedResponse.status, 200);
+    const granted = await grantedResponse.json();
+    assert.equal(granted.role, role);
+    for (const capability of ["own:learning:write", "own:learning:grade"])
+      assert.equal(granted.capabilities.includes(capability), true);
+    for (const name of learningPosts)
+      await code(
+        await f.call(actor, "/learning/" + name, {
+          method: "POST",
+          input: {},
+        }),
+        403,
+        "FORBIDDEN",
+      );
+  }
+  for (const table of [
+    "private_learning_sessions",
+    "private_learning_mastery",
+    "private_learning_operations",
+    "private_learning_model_calls",
+  ])
+    assert.equal(
+      (await f.DB.prepare("SELECT COUNT(*) AS n FROM " + table).first()).n,
+      0,
+    );
+  assert.equal(f.sendCount, 0);
+});

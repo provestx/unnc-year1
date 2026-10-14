@@ -96,10 +96,11 @@ function WorkspaceSession({
   mode,
   onChanged,
   onProtectionChange,
-  learningEnabled = false,
   learningMode = "disabled",
   materialLifecycleEnabled = false,
 }: WorkspaceProps) {
+  // AGENTS.md 工具与资料分工 10：原生练习未开放，既有练习沿原路径。
+  const learningEnabled = false;
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);

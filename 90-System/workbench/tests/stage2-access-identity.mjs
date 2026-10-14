@@ -271,6 +271,8 @@ test("UUID principal preserves display, default own capabilities, no inferred st
   assert.equal(p.dataOwner, U1);
   assert.equal(p.role, "user");
   assert.deepEqual([...p.capabilities], [...a.OWN_CAPABILITIES]);
+  assert.equal(p.capabilities.includes("own:learning:write"), false);
+  assert.equal(p.capabilities.includes("own:learning:grade"), false);
   assert.equal(named.role, "user");
   assert.equal(JSON.stringify(p).includes("v2."), false);
   assert.equal(Object.isFrozen(p), true);

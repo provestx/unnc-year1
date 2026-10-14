@@ -34,8 +34,6 @@ export const OWN_CAPABILITIES: readonly Capability[] = [
   "own:uploads:write",
   "own:intake:confirm",
   "own:learning:read",
-  "own:learning:write",
-  "own:learning:grade",
 ];
 const BUSINESS = ["business:manage", "business:body:read"] as const;
 const revisionValid = (value: unknown): value is string =>

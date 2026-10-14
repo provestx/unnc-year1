@@ -542,6 +542,12 @@ export async function stage2Request(
   if (!url.pathname.startsWith("/api/local/v2/")) return null;
   const requestId = crypto.randomUUID();
   try {
+    // AGENTS.md 工具与资料分工 10：原生作答保存和批改尚未开放。
+    if (
+      request.method === "POST" &&
+      url.pathname.startsWith("/api/local/v2/learning/")
+    )
+      throw new Stage2BoundaryError("FORBIDDEN");
     const route = STAGE2_ROUTES.find(
       (item) => item.path === url.pathname && item.method === request.method,
     );
