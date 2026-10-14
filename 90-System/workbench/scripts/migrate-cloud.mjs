@@ -5,6 +5,9 @@ import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import {
   createReviewedMigrationRunner,
+  migrationDataSnapshot,
+  assertMigrationDataPreserved,
+  migrationDigest,
   reviewedMigrationSteps,
 } from "./production-migration-ledger.mjs";
 
@@ -35,6 +38,131 @@ export function validateRestoreMigrationTarget(input) {
     databaseName: database.database_name,
     binding: database.binding,
   });
+}
+
+const restoreDatabases = new WeakMap(),
+  restoreStatements = new WeakMap();
+const restoreClosed = () => {
+  throw new Error("Native recovery target unavailable; migration closed");
+};
+// Trusted server HTTP transport only, not caller JSON or an identity callback.
+// No transport, credential fallback or production default is installed here.
+export async function createRestoreMigrationDatabase({ target, request } = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  if (typeof request !== "function") restoreClosed();
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  const send = async (route, body) => {
+    const response = await request(endpoint + route, {
+      method: body ? "POST" : "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: { "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response?.ok || typeof response.json !== "function") restoreClosed();
+    const value = await response.json();
+    if (value?.success !== true) restoreClosed();
+    return value.result;
+  };
+  const native = await send("");
+  if (
+    native?.uuid !== selected.resourceId ||
+    native.name !== selected.databaseName
+  )
+    restoreClosed();
+  let database;
+  const query = async (statements) => {
+    const batch = statements.map((statement) => {
+      const saved = restoreStatements.get(statement);
+      if (!saved || saved.database !== database) restoreClosed();
+      return { sql: saved.sql, params: saved.params };
+    });
+    const result = await send("/query", { batch });
+    if (
+      !Array.isArray(result) ||
+      result.length !== batch.length ||
+      result.some((row) => row?.success !== true || !Array.isArray(row.results))
+    )
+      restoreClosed();
+    return result;
+  };
+  const prepare = (sql, params = []) => {
+    if (
+      typeof sql !== "string" ||
+      !sql ||
+      !params.every(
+        (item) =>
+          item === null ||
+          typeof item === "string" ||
+          (typeof item === "number" && Number.isFinite(item)),
+      )
+    )
+      restoreClosed();
+    const statement = Object.freeze({
+      bind: (...values) => prepare(sql, values),
+      all: async () => (await query([statement]))[0],
+      run: async () => (await query([statement]))[0],
+      first: async (column) => {
+        const row = (await query([statement]))[0].results[0] ?? null;
+        return row && column ? row[column] : row;
+      },
+    });
+    restoreStatements.set(statement, {
+      database,
+      sql,
+      params: Object.freeze([...params]),
+    });
+    return statement;
+  };
+  database = Object.freeze({ prepare, batch: query });
+  restoreDatabases.set(database, { selected, prepare, batch: query });
+  return database;
+}
+
+// Recovery replaces the lease contract, retaining independent review and the
+// existing atomic first-install/closed-fence runner. Production remains below.
+export async function migrateRestoredStage2Schema({
+  target,
+  ...reviewed
+} = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  const bound = restoreDatabases.get(reviewed.db);
+  const check = () => {
+    if (
+      !bound ||
+      migrationDigest(bound.selected) !== migrationDigest(selected) ||
+      reviewed.resourceId !== selected.resourceId ||
+      reviewed.db.prepare !== bound.prepare ||
+      reviewed.db.batch !== bound.batch
+    )
+      restoreClosed();
+  };
+  check();
+  const runner = createReviewedMigrationRunner(reviewed);
+  await runner.inspect();
+  const anchor = await reviewed.approvalRoot.read(reviewed.approvalId);
+  const before = anchor?.initialDataSnapshot;
+  assertMigrationDataPreserved(
+    before,
+    await migrationDataSnapshot(reviewed.db),
+  );
+  const receipts = [];
+  for (const step of reviewedMigrationSteps()) {
+    check();
+    receipts.push(await runner.applyNext(step.id));
+    assertMigrationDataPreserved(
+      before,
+      await migrationDataSnapshot(reviewed.db),
+    );
+  }
+  check();
+  const preservation = await migrationDataSnapshot(reviewed.db);
+  assertMigrationDataPreserved(before, preservation);
+  return {
+    receipts,
+    schema: await runner.inspect(),
+    preservation,
+  };
 }
 
 // Only independently reviewed DB/root/fence ports can execute the formal 0006–0011 steps.
