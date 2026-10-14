@@ -1042,7 +1042,10 @@ test("persisted ciphertext corruption and wrong AAD are rejected before any repa
       const customMetadata = { ...object.customMetadata };
       if (mutation === "ciphertext") content[content.length - 1] ^= 1;
       else customMetadata.aadSha256 = "e".repeat(64);
-      await f.sourceBucket.put(f.artifactRef, content, { customMetadata });
+      await f.sourceBucket.put(f.artifactRef, content, {
+        httpMetadata: object.httpMetadata,
+        customMetadata,
+      });
       await reject(
         f.capture(),
         mutation === "ciphertext" ? "CAPTURE_INCOMPLETE" : "ARTIFACT_MISMATCH",
@@ -1069,7 +1072,13 @@ test("explicit native authority, independent physical scopes and bounded capture
   invalid(
     () =>
       f.producer({
-        repository: { ...f.options.repository, identity: f.targetIdentity },
+        repository: {
+          ...f.options.repository,
+          identity: {
+            ...f.targetIdentity,
+            namespace: f.options.repository.identity.namespace,
+          },
+        },
       }),
     "RESOURCE_ALIAS",
   );

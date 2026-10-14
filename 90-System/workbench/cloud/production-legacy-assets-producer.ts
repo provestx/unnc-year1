@@ -856,7 +856,7 @@ export function createProductionLegacyAssetsProducer(
                   ),
               }),
               epoch: () => gate.run(readEpoch),
-              async capture(snapshotSha256) {
+              async capture(snapshotSha256: string) {
                 if (capturing) fail("INVALID_PORT");
                 capturing = true;
                 try {
