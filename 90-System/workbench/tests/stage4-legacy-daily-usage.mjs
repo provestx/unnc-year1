@@ -272,7 +272,7 @@ test("native D1: signed-source revalidation failure before reservation sends not
   assert.equal(f.calls(), 1);
 });
 
-test("native D1: reviewed legacy binding clamps output, preserves exact source hash and peak/fixed/minimum fee, and expires before another send", async (t) => {
+test("native D1: reviewed legacy binding clamps output, preserves exact source hash and peak/fixed/minimum fee, and rejects expired money approval while price evidence remains valid", async (t) => {
   const f = await fixture(t),
     review = await modelReviewFixture(f.api);
   let reads = 0,
@@ -291,7 +291,7 @@ test("native D1: reviewed legacy binding clamps output, preserves exact source h
       ...f.api.APPROVED_PLATFORM_AI_LIMITS,
       model: "deepseek-flash",
       intakeIds: [crypto.randomUUID()], // Explicit disposable test scope, never a legacy actor.
-      expiresAt: new Date(999).toISOString(),
+      expiresAt: new Date(500).toISOString(),
       maxCalls: 1000,
       perCallCostMicros: 100000,
       maxInputBytes: 256000,
@@ -393,7 +393,8 @@ test("native D1: reviewed legacy binding clamps output, preserves exact source h
       "minimum/fixed/quantum cannot be dropped by raw token settlement",
     );
     assert.equal(row.questions, 1);
-    review.setTime(1000);
+    review.setTime(500);
+    assert.ok(Date.parse(review.approval().evidence.expiresAt) > review.now());
     const expired = crypto.randomUUID();
     await assert.rejects(run(expired), { code: "MODEL_DISABLED" });
     assert.equal(

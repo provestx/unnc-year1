@@ -13,6 +13,7 @@ import {
   validateTextModelRequest,
 } from "./production-deepseek";
 import { readModelResponse, modelResponseContent } from "./model-response";
+const encoder = new TextEncoder();
 export type ModelCompletionRequest = {
   model: "deepseek-flash";
   messages: { role: "system" | "user"; content: string }[];
@@ -91,15 +92,13 @@ export async function legacyModelRound<T>(
                 role: "user",
                 content: JSON.stringify({
                   source,
-                  originalSha256: await bytesHash(
-                    new TextEncoder().encode(source),
-                  ),
+                  originalSha256: await bytesHash(encoder.encode(source)),
                   upstreamOcrCaptureSha256: null,
                 }),
               },
             ],
           });
-          const bytes = new TextEncoder().encode(body).length;
+          const bytes = encoder.encode(body).length;
           if (bytes > 256000) throw new IntakeError("INVALID_INPUT");
           return reviewed
             ? reviewed.prepare(body)

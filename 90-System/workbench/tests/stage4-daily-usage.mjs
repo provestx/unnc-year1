@@ -177,6 +177,27 @@ test("the lifetime hundred yuan survives day rollover and insufficient recogniti
     (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,
     0,
   );
+  const boundary = fixture(t);
+  boundary.db.db
+    .prepare(
+      "INSERT INTO ai_daily_usage VALUES(?,'2026-10-13','legacy:admin','upload',?,0,96500000,96500000,'settled')",
+    )
+    .run(crypto.randomUUID(), "c".repeat(64));
+  const normal = await boundary.ledger.reserve(
+    request({ reservedCostMicros: 500_000 }),
+  );
+  assert.deepEqual(normal.remaining, {
+    day: "2026-10-14",
+    questions: 99,
+    practiceCostMicros: 0,
+    dailyCostMicros: 9_500_000,
+    totalCostMicros: 3_000_000,
+  });
+  await denied(boundary.ledger.reserve(request({ reservedCostMicros: 1 })));
+  assert.deepEqual(
+    await boundary.ledger.remaining(`native:${aliceId}`),
+    normal.remaining,
+  );
 });
 test("same attempt and payload replay without extra reservation; any bound identity change conflicts", async (t) => {
   const f = fixture(t),

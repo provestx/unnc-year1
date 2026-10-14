@@ -6,8 +6,7 @@ import { chinaDate } from "../../lib/beijing-time.mjs";
 import { parsePlatformBudgetState } from "./budget";
 
 const principal = z.union([
-  z.literal("legacy:admin"),
-  z.literal("legacy:preview"),
+  z.enum(["legacy:admin", "legacy:preview"]),
   z.string().regex(/^native:[a-f0-9-]{36}$/),
 ]);
 const input = z
@@ -24,13 +23,7 @@ const input = z
 export type DailyUsageRequest = z.infer<typeof input>;
 export type DailyUsageRemaining = PracticeRemaining;
 type State = "reserved" | "sent" | "settled" | "unknown" | "not_sent";
-export type DailyUsageReceipt = {
-  attemptId: string;
-  day: string;
-  state: State;
-  replayed: boolean;
-  remaining: DailyUsageRemaining;
-};
+export type DailyUsageReceipt = Awaited<ReturnType<D1DailyUsage["reserve"]>>;
 export class DailyUsageError extends Error {
   constructor(
     public readonly code:
@@ -171,7 +164,7 @@ export class D1DailyUsage {
         Math.min(
           7_000_000 - totals.p,
           10_000_000 - totals.d,
-          100_000_000 - totals.t,
+          100_000_000 - totals.t - 3_000_000,
         ),
       ),
       dailyCostMicros: Math.max(0, 10_000_000 - totals.d),
@@ -187,10 +180,7 @@ export class D1DailyUsage {
       throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
     return row;
   }
-  private async receipt(
-    row: Row,
-    replayed: boolean,
-  ): Promise<DailyUsageReceipt> {
+  private async receipt(row: Row, replayed: boolean) {
     return {
       attemptId: row.attempt_id,
       day: row.day,
@@ -199,16 +189,13 @@ export class D1DailyUsage {
       remaining: await this.remaining(row.principal_key),
     };
   }
-  async reserve(
-    request: DailyUsageRequest,
-    compat?: DailyUsageCompatibility,
-  ): Promise<DailyUsageReceipt> {
+  async reserve(request: DailyUsageRequest, compat?: DailyUsageCompatibility) {
     const previous = await this.match(request);
     if (previous) return this.receipt(previous, true);
     const day = this.day(),
       hash = await requestHash(request);
     const update = this.statement(
-      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=100000000 AND (SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage)+?<=10000000 AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage WHERE purpose='practice')+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000))`,
+      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND (?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=100000000 AND (SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage)+?<=10000000 AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+CASE WHEN day=? THEN ${spent} ELSE 0 END),0) FROM ai_daily_usage WHERE purpose='practice')+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?))`,
       request.attemptId,
       hash,
       request.questions,
@@ -220,6 +207,7 @@ export class D1DailyUsage {
       request.reservedCostMicros,
       request.purpose,
       day,
+      request.reservedCostMicros,
       request.reservedCostMicros,
     );
     const statements = [
@@ -256,7 +244,7 @@ export class D1DailyUsage {
             ? remaining.practiceCostMicros
             : Math.min(remaining.dailyCostMicros, remaining.totalCostMicros)) ||
         (request.purpose === "practice" &&
-          remaining.totalCostMicros < 3_000_000)
+          remaining.totalCostMicros - request.reservedCostMicros < 3_000_000)
       )
         throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
       throw new DailyUsageError("UNAVAILABLE", 503, remaining);
@@ -266,7 +254,7 @@ export class D1DailyUsage {
   async beforeSend(
     request: DailyUsageRequest,
     compat?: DailyUsageCompatibility,
-  ): Promise<DailyUsageReceipt> {
+  ) {
     const row = await this.match(request);
     if (row?.state !== "reserved")
       throw new DailyUsageError("ATTEMPT_REPLAY", 409);
@@ -310,7 +298,7 @@ export class D1DailyUsage {
       chargedCostMicros?: number;
     },
     compat?: DailyUsageCompatibility,
-  ): Promise<DailyUsageReceipt> {
+  ) {
     const row = await this.match(request);
     if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
     const cost = outcome.chargedCostMicros,
