@@ -1550,3 +1550,24 @@ Notion同步：synced；页面：https://app.notion.com/p/3f4d47655ea381e5ba70cc
 网络验收边界：本云端访问站点被出站代理拒绝（CONNECT 403），未直接登录线上账号；发布结果由实际 Cloudflare 部署与远端 D1 执行日志确认，交互验收在实际本机 Worker 完成。S-034 已从系统待办移至归档。
 
 发布差异摘要：CI未保留上次导入记录，本次发布报告基线为空，列63份资料、40道题、94项任务；报告变更及移除为0。这是全量导入报告，不代表这些资料或任务均在本次新增。
+
+## T-119
+
+- 来源：Notion 作业表页正文（本地 ID 由 2026-10-12 16:33 另一对话分配；该对话的本地文件尚未推送到 GitHub，本条由 2026-10-12 22:42 云端同步按 Notion 补登）。
+- 内容：结合自己的经历思考高中与大学的三个最大差异，准备说明，带到 OCSA Lesson3.1 讨论。
+- 截止：2026-10-19 09:00（官方截止：Homework 投影 Due Lesson3.1；Personal Timetable 该次 OCSA 09:00–11:00，PB-221+）。
+- 原始资料：Notion 页引用 `10-Semester-1/OCSA/Week04/week04-coursework-brief-01-lesson3-1-homework.jpeg`、`10-Semester-1/OCSA/Week04/week04-transcript-01-lesson2-1-note-taking.md`【待核实】GitHub 主线尚无这两个文件。
+
+## T-120
+
+- 来源：同 T-119（Notion 页正文）。
+- 内容：完成 Class Workbook Lesson3.1 的 Vocabulary building tasks A & B。
+- 截止：2026-10-19 09:00（官方截止，同 T-119）。
+- 原始资料：同 T-119【待核实】。
+
+## T-121
+
+- 来源：同 T-119（Notion 页正文）。
+- 内容：按需写 2026-10-12 OCSA 课堂所听讲座的摘要并上传 Teams；投影标为 Optional。
+- 截止：2026-10-19 09:00（官方截止，同 T-119）。
+- 原始资料：同 T-119【待核实】。
