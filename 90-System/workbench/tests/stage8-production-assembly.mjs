@@ -129,6 +129,8 @@ async function setup(t, runtime = "SQLite", bootstrap = false) {
             approvalId: review.approvalId,
             sourceRevision: review.sourceRevision,
             manifestHash: review.manifestHash,
+            method: kind === "completeBackupRestore" ? "d1-export-restore" : kind === "permissionAudit" ? "review" : "verified",
+            summary: "SYNTHETIC_ONLY: isolated assembly evidence",
             ...(kind === "modelExecution" && review.modelDispatch !== "disabled"
               ? {
                   bindingDigest: review.modelDispatch.bindingDigest,
@@ -291,6 +293,42 @@ test("absent independent evidence, altered review or schema drift leaves runtime
     /admission closed/,
   );
   assert.equal(f.api.stage2Runtime(f.env), undefined);
+});
+
+test("all seven evidence records retain method, source and digest bindings before registration", async (t) => {
+  const f = await setup(t);
+  f.api.registerReviewedProductionAssembly(f.env, f.options());
+  for (const kind of Object.keys(f.review().evidence)) {
+    f.missing(kind);
+    await assert.rejects(f.api.ensureReviewedProductionRuntime(f.env), /admission closed/);
+    assert.equal(f.api.stage2Runtime(f.env), undefined);
+  }
+  f.missing(null);
+  const read = f.root.readEvidence;
+  for (const [kind, patch] of [
+    ["schema", { method: "review" }],
+    ["sourceValidation", { method: "waiver" }],
+    ["completeBackupRestore", { method: "verified" }],
+    ["permissionAudit", { method: "verified" }],
+    ["nativeIdentity", { method: undefined }],
+    ["privateResources", { summary: " " }],
+    ["backgroundRecovery", { sourceRevision: "f".repeat(40) }],
+    ["schema", { digest: "f".repeat(64) }],
+    ["schema", { manifestHash: "f".repeat(64) }],
+    ["schema", { approvalId: "different-synthetic-approval" }],
+  ]) {
+    f.root.readEvidence = async (name, digest) => ({
+      ...(await read(name, digest)),
+      ...(name === kind ? patch : {}),
+    });
+    await assert.rejects(f.api.ensureReviewedProductionRuntime(f.env), /admission closed/);
+    assert.equal(f.api.stage2Runtime(f.env), undefined);
+  }
+  f.root.readEvidence = async (kind, digest) => ({
+    ...(await read(kind, digest)),
+    ...(kind === "permissionAudit" ? { method: "waiver", summary: "SYNTHETIC_ONLY: explicit waiver, not an audit pass" } : {}),
+  });
+  assert.ok(await f.api.ensureReviewedProductionRuntime(f.env));
 });
 
 test("only an authentic reviewed pair with the same D1 pool and ledgers can enter an independently approved model blueprint; construction sends nothing", async (t) => {

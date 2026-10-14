@@ -38,9 +38,8 @@ test("bootstrap rejects absent review, wrong source/version and wrong private bu
   f.deployment.assemblyApprovalId = "absent-synthetic-assembly";
   await f.save();
   const absent = f.freshEnv();
-  await f.api.registerProductionResourceBootstrap(absent, f.sourceRevision);
   await assert.rejects(
-    f.api.ensureReviewedProductionRuntime(absent, f.sourceRevision),
+    f.api.registerProductionResourceBootstrap(absent, f.sourceRevision),
     /admission closed/,
   );
   assert.equal(f.api.stage2Runtime(absent), undefined);
@@ -101,9 +100,8 @@ test("actual R2 bootstrap preserves the required permissionAudit gate before pro
   await f.originals.delete(
     `release-reviews/evidence/permissionAudit/${f.review.evidence.permissionAudit}.json`,
   );
-  await f.api.registerProductionResourceBootstrap(f.env, f.sourceRevision);
   await assert.rejects(
-    f.api.ensureReviewedProductionRuntime(f.env, f.sourceRevision),
+    f.api.registerProductionResourceBootstrap(f.env, f.sourceRevision),
     /admission closed/,
   );
   assert.equal(f.api.stage2Runtime(f.env), undefined);
@@ -113,6 +111,31 @@ test("actual R2 bootstrap preserves the required permissionAudit gate before pro
     0,
   );
   assert.equal((await f.api.maintenanceSnapshot(f.DB)).state, "closed");
+});
+
+test("R2 methods and summaries are digest-bound; wrong methods and missing summaries close assembly", async (t) => {
+  const f = await bootstrapFixture(t);
+  const readers = f.api.createProductionReviewReaders(f.trackedOriginals);
+  const kind = "permissionAudit";
+  const originalDigest = f.review.evidence[kind];
+  const original = JSON.parse(await (await f.originals.get(`release-reviews/evidence/${kind}/${originalDigest}.json`)).text());
+  const valid = await readers.assembly.readEvidence(kind, originalDigest);
+  assert.equal(valid.method, "review");
+  assert.match(valid.summary, /SYNTHETIC_ONLY/);
+  for (const patch of [{ method: "verified" }, { method: undefined }, { summary: " " }]) {
+    const payload = { ...original.evidence, ...patch };
+    const digest = await f.api.releaseDigest(f.api.releaseCanonicalJson(payload));
+    await f.put(`evidence/${kind}/${digest}.json`, { ...original, evidence: payload });
+    f.review.evidence[kind] = digest;
+    await f.save();
+    const env = f.freshEnv();
+    await assert.rejects(f.api.registerProductionResourceBootstrap(env, f.sourceRevision), /admission closed/);
+    assert.equal(f.api.stage2Runtime(env), undefined);
+  }
+  // Unhashed binding metadata cannot override the digest-bound report method.
+  await f.put(`evidence/${kind}/${originalDigest}.json`, { ...original, binding: { ...original.binding, method: "waiver" } });
+  assert.equal(await readers.assembly.readEvidence(kind, originalDigest), null);
+  assert.equal(f.secretReads(), 0);
 });
 
 test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edited confirmation; every unsanitized page stays blocked", async (t) => {

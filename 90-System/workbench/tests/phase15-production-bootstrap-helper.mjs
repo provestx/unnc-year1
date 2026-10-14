@@ -156,7 +156,11 @@ export async function bootstrapFixture(
   for (const kind of kinds)
     review.evidence[kind] = await evidenceRecord(
       kind,
-      { synthetic: true, kind, purpose: "offline-business-wiring" },
+      {
+        synthetic: true, kind, purpose: "offline-business-wiring",
+        method: kind === "completeBackupRestore" ? "d1-export-restore" : kind === "permissionAudit" ? "review" : "verified",
+        summary: "SYNTHETIC_ONLY: disposable D1/R2 business-wiring evidence",
+      },
       { approvalId: review.approvalId, sourceRevision, manifestHash },
     );
   const deployment = {

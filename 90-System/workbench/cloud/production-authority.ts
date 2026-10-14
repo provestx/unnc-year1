@@ -22,6 +22,15 @@ const evidenceNames = [
   "permissionAudit",
   "sourceValidation",
 ] as const;
+const evidenceMethods: Record<(typeof evidenceNames)[number], readonly string[]> = {
+  schema: ["verified"],
+  nativeIdentity: ["verified"],
+  privateResources: ["verified"],
+  backgroundRecovery: ["verified"],
+  completeBackupRestore: ["d1-export-restore"],
+  permissionAudit: ["review", "waiver"],
+  sourceValidation: ["verified"],
+};
 const reviewSchema = z
   .object({
     schemaVersion: z.literal("unnc-production-assembly-approval-v1"),
@@ -79,6 +88,8 @@ export type ProductionReviewRoot = {
     approvalId: string;
     sourceRevision: string;
     manifestHash: string;
+    method?: string;
+    summary?: string;
     bindingDigest?: string;
     budgetDigest?: string;
   } | null>;
@@ -165,7 +176,10 @@ export async function loadProductionAssemblyAuthority({
       record.digest !== saved.evidence[kind] ||
       record.approvalId !== approvalId ||
       record.sourceRevision !== sourceRevision ||
-      record.manifestHash !== saved.manifestHash
+      record.manifestHash !== saved.manifestHash ||
+      !evidenceMethods[kind].includes(record.method ?? "") ||
+      typeof record.summary !== "string" ||
+      !record.summary.trim()
     )
       throw closed();
   }

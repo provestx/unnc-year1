@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
 import { verifyPublicRelease } from "../scripts/public-release-verification.mjs";
 import versionPlugin, {
   readBuildCommit,
@@ -59,6 +60,101 @@ await build({
 const worker = (await import(pathToFileURL(path.join(temp, "worker.mjs"))))
   .default;
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+test("enabled 1.0 flags with missing bindings, R2 approval or assembly evidence preserve legacy HTTP routes", async () => {
+  const base = {
+    ACCOUNTS_ENABLED: "true",
+    STAGE2_ACCESS_ENABLED: "true",
+    DB: { prepare() { assert.fail("rejected approval touched D1"); } },
+    onCloudRequest: () => new Response("synthetic legacy route"),
+  };
+  const bucket = (get) => ({ get, put() {}, delete() {}, list() {} });
+  const absent = bucket(async () => null);
+  const deploymentOnly = bucket(async (key) => {
+    if (!key.startsWith("release-reviews/deployments/")) return null;
+    const bytes = new TextEncoder().encode(JSON.stringify({
+      schemaVersion: "unnc-production-bootstrap-v1",
+      sourceRevision: syntheticCommit,
+      assemblyApprovalId: "absent-synthetic-approval",
+    }));
+    return { size: bytes.length, arrayBuffer: async () => bytes.buffer };
+  });
+  for (const env of [
+    base,
+    { ...base, MATERIAL_ORIGINALS: absent, MATERIAL_CLEAN: bucket(async () => null) },
+    { ...base, MATERIAL_ORIGINALS: deploymentOnly, MATERIAL_CLEAN: bucket(async () => null) },
+    { ...base, MATERIAL_ORIGINALS: bucket(async () => { throw Error("SYNTHETIC_R2_UNAVAILABLE"); }), MATERIAL_CLEAN: absent },
+  ]) {
+    const response = await worker.fetch(new Request("https://workbench.invalid/api/local/data"), env, {});
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "synthetic legacy route");
+    assert.equal(response.headers.get("X-Workbench-Commit"), syntheticCommit);
+    await worker.scheduled({}, env);
+  }
+});
+
+test("a validated R2 review followed by ensureRuntime schema rejection still reaches the legacy route", async () => {
+  const approvalId = "synthetic-schema-rejection";
+  const manifestHash = "a".repeat(64);
+  const records = new Map();
+  const evidence = {};
+  for (const kind of ["schema", "nativeIdentity", "privateResources", "backgroundRecovery", "completeBackupRestore", "permissionAudit", "sourceValidation"]) {
+    const payload = {
+      kind,
+      method: kind === "completeBackupRestore" ? "d1-export-restore" : kind === "permissionAudit" ? "review" : "verified",
+      summary: "SYNTHETIC_ONLY: Worker control-flow evidence",
+    };
+    const digest = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    evidence[kind] = digest;
+    records.set(`evidence/${kind}/${digest}.json`, { binding: { approvalId, sourceRevision: syntheticCommit, manifestHash }, evidence: payload });
+  }
+  records.set(`assembly/${approvalId}.json`, {
+    schemaVersion: "unnc-production-assembly-approval-v1",
+    approvalId,
+    sourceRevision: syntheticCommit,
+    deploymentRevision: "synthetic-worker-schema",
+    resourceIds: {
+      database: "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      originals: "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      clean: "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      background: "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+    },
+    backgroundKind: "durable_outbox",
+    initialClosedRevision: "11111111-1111-4111-8111-111111111111",
+    manifestHash,
+    schemaHash: "f".repeat(64),
+    modelDispatch: "disabled",
+    evidence,
+    expiresAt: Date.now() + 60000,
+  });
+  records.set(`deployments/${syntheticCommit}.json`, {
+    schemaVersion: "unnc-production-bootstrap-v1",
+    sourceRevision: syntheticCommit,
+    assemblyApprovalId: approvalId,
+  });
+  let schemaReads = 0;
+  const env = {
+    ACCOUNTS_ENABLED: "true",
+    STAGE2_ACCESS_ENABLED: "true",
+    DB: { prepare(sql) {
+      assert.match(sql, /FROM sqlite_schema/);
+      schemaReads++;
+      return { all: async () => ({ success: true, results: [] }) };
+    } },
+    MATERIAL_ORIGINALS: { async get(key) {
+      const record = records.get(key.replace(/^release-reviews\//, ""));
+      if (!record) return null;
+      const bytes = new TextEncoder().encode(JSON.stringify(record));
+      return { size: bytes.length, arrayBuffer: async () => bytes.buffer };
+    }, put() {}, delete() {}, list() {} },
+    MATERIAL_CLEAN: { get() {}, put() {}, delete() {}, list() {} },
+    onCloudRequest: () => new Response("synthetic legacy after schema rejection"),
+  };
+  const response = await worker.fetch(new Request("https://workbench.invalid/api/local/data"), env, {});
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "synthetic legacy after schema rejection");
+  assert.equal(schemaReads, 1, "The actual ensureRuntime reached its schema check");
+});
 
 test("production accounts retain the real Worker HTTP to HTTPS redirect", async () => {
   const response = await worker.fetch(
