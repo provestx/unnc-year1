@@ -23,9 +23,32 @@ import {
   capabilities as knownCapabilities,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
+import { canonical } from "../../lib/intake/primitives";
+import {
+  productionOwnerOperationBinding,
+  type ProductionOwnerOperationAuthority,
+} from "../production-owner-operations";
 
 export * from "../../lib/access/legacy-owner";
-const bridges = new WeakMap<object, Readonly<LegacyOwnerBridge>>();
+type Bridge = Readonly<LegacyOwnerBridge | LegacyOwnerBinding> & {
+  productionAuthority?: ProductionOwnerOperationAuthority;
+};
+const bridges = new WeakMap<object, Bridge>();
+function bridgeFor(db: object): Bridge | undefined {
+  const bridge = bridges.get(db);
+  if (bridge?.productionAuthority) {
+    const approved = productionOwnerOperationBinding(
+      db as D1Database,
+      bridge.productionAuthority,
+    ).record;
+    if (
+      approved.action.kind !== "activate" ||
+      canonical(bridgeBinding(bridge)) !== canonical(approved.binding)
+    )
+      throw new LegacyOwnerError("FORBIDDEN");
+  }
+  return bridge;
+}
 const SUBJECT = "legacy:admin";
 const ASSIGN_ROUTE = "/api/local/v2/admins/assign";
 const ACTIVATE_ROUTE = "owner_activation";
@@ -59,7 +82,29 @@ export function bindLegacyOwnerBridge(
 ): void {
   const parsed = legacyOwnerBridgeSchema.safeParse(bridge);
   if (!parsed.success) throw new LegacyOwnerError("INVALID_INPUT", 422);
+  if (bridges.get(db)?.productionAuthority)
+    throw new LegacyOwnerError("FORBIDDEN");
   bridges.set(db, Object.freeze({ ...parsed.data }));
+}
+export function bindProductionLegacyOwnerBridge(
+  db: D1Database,
+  authority: ProductionOwnerOperationAuthority,
+): void {
+  const approved = productionOwnerOperationBinding(db, authority).record;
+  if (approved.action.kind !== "activate")
+    throw new LegacyOwnerError("FORBIDDEN");
+  const previous = bridges.get(db);
+  if (previous && !previous.productionAuthority)
+    throw new LegacyOwnerError("FORBIDDEN");
+  if (
+    previous &&
+    canonical(bridgeBinding(previous)) !== canonical(approved.binding)
+  )
+    throw new LegacyOwnerError("FORBIDDEN");
+  bridges.set(
+    db,
+    Object.freeze({ ...approved.binding, productionAuthority: authority }),
+  );
 }
 export function hasLegacyOwnerBridge(db: object): boolean {
   return bridges.has(db);
@@ -67,7 +112,9 @@ export function hasLegacyOwnerBridge(db: object): boolean {
 export function unbindLegacyOwnerBridge(db: object): void {
   bridges.delete(db);
 }
-const bridgeBinding = (bridge: LegacyOwnerBridge): LegacyOwnerBinding =>
+const bridgeBinding = (
+  bridge: LegacyOwnerBridge | LegacyOwnerBinding,
+): LegacyOwnerBinding =>
   Object.freeze({
     bindingRevision: bridge.bindingRevision,
     formerProvestAccountId: bridge.formerProvestAccountId,
@@ -79,7 +126,7 @@ const bridgeBinding = (bridge: LegacyOwnerBridge): LegacyOwnerBinding =>
 export async function readLegacyOwnerBinding(
   db: D1Database,
 ): Promise<LegacyOwnerBinding | null> {
-  const bridge = bridges.get(db);
+  const bridge = bridgeFor(db);
   if (!bridge) return null;
   try {
     const row = await db
@@ -91,13 +138,15 @@ export async function readLegacyOwnerBinding(
         (SELECT display_username FROM account_profiles WHERE user_id=l.former_account_id) former_display,
         (SELECT username FROM auth_users WHERE id=l.destiny_account_id AND role='user') destiny_login,
         (SELECT display_username FROM account_profiles WHERE user_id=l.destiny_account_id) destiny_display,
-        (SELECT COUNT(*) FROM auth_users WHERE username='provest' COLLATE NOCASE) provest_count
+        (SELECT COUNT(*) FROM auth_users WHERE username='provest' COLLATE NOCASE) provest_count,
+        EXISTS(SELECT 1 FROM legacy_owner_operations WHERE binding_revision=l.revision AND route='owner_rollback_revoke') revoked
         FROM (SELECT 1) base LEFT JOIN platform_legacy_owner l ON l.singleton=1`,
       )
       .first<Record<string, unknown>>();
     if (!row || Number(row.native_count) + Number(row.legacy_count) > 1)
       throw unavailable();
     if (Number(row.legacy_count) === 0) return null;
+    if (bridge.productionAuthority && Number(row.revoked) === 1) return null;
     if (
       Number(row.native_count) !== 0 ||
       Number(row.legacy_count) !== 1 ||
@@ -114,6 +163,8 @@ export async function readLegacyOwnerBinding(
     )
       throw unavailable();
     displayUsername("destinyrr", row.destiny_display as string | null);
+    if (bridge.productionAuthority)
+      await confirmedProductionActivation(db, bridge.productionAuthority);
     return bridgeBinding(bridge);
   } catch (error) {
     if (error instanceof LegacyOwnerError) throw error;
@@ -153,7 +204,7 @@ export function legacyOwnerBindingChecks(
   db: object,
   binding: LegacyOwnerBinding,
 ): readonly LegacyOwnerSqlCheck[] {
-  const bridge = bridges.get(db);
+  const bridge = bridgeFor(db);
   if (
     !bridge ||
     binding.bindingRevision !== bridge.bindingRevision ||
@@ -186,6 +237,14 @@ export function legacyOwnerBindingChecks(
         binding.evidenceRef,
       ],
     },
+    ...(bridge.productionAuthority
+      ? [
+          {
+            sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM legacy_owner_operations WHERE binding_revision=? AND route='owner_rollback_revoke') THEN 1 ELSE 0 END",
+            bindings: [binding.bindingRevision],
+          },
+        ]
+      : []),
   ];
 }
 
@@ -268,11 +327,12 @@ type StoredOperation = {
   request_hash: string;
   binding_revision: string;
   receipt: string;
+  created_at: string;
 };
 const readOperation = (db: D1Database, route: string, operationId: string) =>
   db
     .prepare(
-      "SELECT request_hash,binding_revision,receipt FROM legacy_owner_operations WHERE actor_subject='legacy:admin' AND route=? AND operation_id=?",
+      "SELECT request_hash,binding_revision,receipt,created_at FROM legacy_owner_operations WHERE actor_subject='legacy:admin' AND route=? AND operation_id=?",
     )
     .bind(route, operationId)
     .first<StoredOperation>();
@@ -299,6 +359,48 @@ async function confirmedEnvelope(
     .first();
   if (!legacyOwnerAuditRowMatches(event, row)) throw unavailable();
   return { receipt: envelope.receipt, auditEvent: event };
+}
+async function confirmedProductionActivation(
+  db: D1Database,
+  authority: ProductionOwnerOperationAuthority,
+) {
+  const approved = productionOwnerOperationBinding(db, authority).record;
+  if (approved.action.kind !== "activate")
+    throw new LegacyOwnerError("FORBIDDEN");
+  const stored = await readOperation(
+    db,
+    ACTIVATE_ROUTE,
+    approved.action.input.operationId,
+  );
+  if (!stored) throw unavailable();
+  const envelope = await confirmedEnvelope(
+    db,
+    stored,
+    approved.action.requestHash,
+  );
+  const receipt = legacyOwnerActivationReceiptSchema.parse(envelope.receipt),
+    event = envelope.auditEvent;
+  if (
+    receipt.operationId !== approved.action.input.operationId ||
+    receipt.requestHash !== approved.action.requestHash ||
+    receipt.bindingRevision !== approved.binding.bindingRevision ||
+    receipt.formerAccountId !== approved.binding.formerProvestAccountId ||
+    receipt.destinyAccountId !== approved.binding.destinyAccountId ||
+    event.requestId !== receipt.operationId ||
+    event.bindingRevision !== receipt.bindingRevision ||
+    event.action !== "owner_activation" ||
+    event.phase !== "succeeded" ||
+    event.targetOwner !== receipt.formerAccountId ||
+    event.targetId !== receipt.formerAccountId ||
+    event.targetKind !== "account" ||
+    event.targetRevision !== receipt.bindingRevision ||
+    event.reason !== null ||
+    event.page !== null ||
+    event.purpose !== null ||
+    event.createdAt !== stored.created_at
+  )
+    throw unavailable();
+  return receipt;
 }
 const auditEvent = (
   binding: LegacyOwnerBinding,
@@ -565,12 +667,22 @@ export async function activateLegacyOwnerBridge(
   options: { now?: () => Date } = {},
 ): Promise<LegacyOwnerActivationReceipt> {
   try {
-    const bridge = bridges.get(db);
+    const bridge = bridgeFor(db);
     if (!bridge) throw new LegacyOwnerError("FORBIDDEN");
     const parsed = legacyOwnerActivationSchema.safeParse(raw);
     if (!parsed.success) throw new LegacyOwnerError("INVALID_INPUT", 422);
     const input = parsed.data;
     const binding = bridgeBinding(bridge);
+    const production = bridge.productionAuthority
+      ? productionOwnerOperationBinding(db, bridge.productionAuthority)
+      : undefined;
+    if (
+      production &&
+      (production.record.action.kind !== "activate" ||
+        canonical(production.record.action.input) !== canonical(input))
+    )
+      throw new LegacyOwnerError("FORBIDDEN");
+    await production?.revalidate();
     // Validating old profile spelling does not touch or transfer password data.
     displayUsername(input.expectedFormerLogin, input.expectedFormerDisplay);
     displayUsername("destinyrr", input.expectedDestinyDisplay);
@@ -599,6 +711,29 @@ export async function activateLegacyOwnerBridge(
     };
     const existing = await readOperation(db, ACTIVATE_ROUTE, input.operationId);
     if (existing) return replay(existing);
+    const productionChecks = production ? await production.checks() : [];
+    if (production && !productionChecks.length) throw unavailable();
+    const safetyChecks = production
+      ? [
+          ...productionChecks,
+          {
+            sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id IN (?,?) AND state!='active')
+        AND (SELECT COUNT(*) FROM account_profiles WHERE user_id=?)=?
+        AND (SELECT COUNT(*) FROM account_profiles WHERE user_id=?)=? THEN 1 ELSE 0 END`,
+            bindings: [
+              binding.formerProvestAccountId,
+              binding.destinyAccountId,
+              binding.formerProvestAccountId,
+              Number(input.expectedFormerDisplay !== null),
+              binding.destinyAccountId,
+              Number(input.expectedDestinyDisplay !== null),
+            ],
+          },
+        ]
+      : [];
+    const productionGate = safetyChecks.length
+      ? checkPredicates(safetyChecks)
+      : { sql: "1", bindings: [] };
     const time = (options.now?.() ?? new Date()).toISOString();
     const receipt: LegacyOwnerActivationReceipt = {
       contractVersion: "unnc-stage2-v1",
@@ -628,7 +763,10 @@ export async function activateLegacyOwnerBridge(
       envelope,
       binding,
     );
-    const finalBinding = checkPredicates(legacyOwnerBindingChecks(db, binding));
+    const finalBinding = checkPredicates([
+      ...legacyOwnerBindingChecks(db, binding),
+      ...productionChecks,
+    ]);
     const batch = [
       prepared(
         db,
@@ -642,6 +780,7 @@ export async function activateLegacyOwnerBridge(
         AND (SELECT display_username FROM account_profiles WHERE user_id=?) IS ?
         AND NOT EXISTS(SELECT 1 FROM auth_users WHERE username IN ('provest','provestx') COLLATE NOCASE AND id<>?)
         AND NOT EXISTS(SELECT 1 FROM account_profiles WHERE display_username='Provestx' COLLATE NOCASE AND user_id<>?)
+        AND ${productionGate.sql}
         ON CONFLICT(actor_subject,route,operation_id) DO NOTHING`,
         [
           ...gate,
@@ -656,6 +795,7 @@ export async function activateLegacyOwnerBridge(
           input.expectedDestinyDisplay,
           binding.formerProvestAccountId,
           binding.formerProvestAccountId,
+          ...productionGate.bindings,
         ],
       ),
       prepared(
@@ -703,7 +843,9 @@ export async function activateLegacyOwnerBridge(
         ],
       ),
     ];
-    const results = await db.batch(batch);
+    const results = production
+      ? await production.batch(batch)
+      : await db.batch(batch);
     if (results.some((result) => result.success !== true)) throw unavailable();
     const stored = await readOperation(db, ACTIVATE_ROUTE, input.operationId);
     if (!stored) throw new LegacyOwnerError("REVISION_CONFLICT", 409);

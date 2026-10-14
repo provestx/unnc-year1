@@ -36,6 +36,20 @@ import {
 } from "./production-admission";
 import type { ReleaseInitializeInput } from "../lib/access/release-maintenance";
 import type { ModelDomainPorts } from "./model-domain-bridges";
+import type { createIdentityPort } from "./access/identity";
+import type { MaterialPort } from "../lib/stage2-contracts";
+import { createIdentityNamePolicy } from "../lib/access/identity-names";
+import { createProductionOwnerMaintenancePort } from "./access/release-maintenance";
+import {
+  loadProductionOwnerOperationAuthority,
+  productionOwnerOperationBinding,
+  createProductionOwnerOperations,
+  type ProductionOwnerOperationRoot,
+} from "./production-owner-operations";
+import {
+  bindProductionLegacyOwnerBridge,
+  readLegacyOwnerBinding,
+} from "./access/legacy-owner";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -53,7 +67,25 @@ export type ReviewedProductionAssembly = {
   };
   now?: () => number;
   modelDomainPorts?: ModelDomainPorts;
+  createModelPorts?: () => Promise<ModelDomainPorts>;
+  owner?: {
+    approvalId: string;
+    root: ProductionOwnerOperationRoot;
+    execute?: "activate";
+  };
 };
+type ProductionModelServices = {
+  identity: ReturnType<typeof createIdentityPort>;
+  materials: MaterialPort;
+};
+const modelServices = new WeakMap<AccountEnv, ProductionModelServices>();
+export function productionModelDomainServices(env: AccountEnv) {
+  const services = modelServices.get(env);
+  const runtime = stage2Runtime(env);
+  const scope = assemblyScopes.get(env);
+  if (!services || !runtime || !scope) throw closed();
+  return services;
+}
 const registrations = new WeakMap<
   AccountEnv,
   Readonly<ReviewedProductionAssembly>
@@ -126,6 +158,7 @@ export function registerReviewedProductionAssembly(
       originals: Object.freeze({ ...options.originals }),
       clean: Object.freeze({ ...options.clean }),
       background: Object.freeze({ ...options.background }),
+      ...(options.owner ? { owner: Object.freeze({ ...options.owner }) } : {}),
       ...(options.bootstrap
         ? {
             bootstrap: Object.freeze({
@@ -155,14 +188,17 @@ async function construct(
     now: options.now,
   });
   const review = productionAssemblyReview(authority, env.DB);
+  if (options.modelDomainPorts && options.createModelPorts) throw closed();
+  const modelDomainPorts =
+    options.modelDomainPorts ??
+    (review.modelDispatch !== "disabled"
+      ? await options.createModelPorts?.()
+      : undefined);
   if (review.modelDispatch !== "disabled") {
-    if (!options.modelDomainPorts) throw closed();
-    await bindReviewedProductionModelPorts(
-      authority,
-      env.DB,
-      options.modelDomainPorts,
-    );
-  } else if (options.modelDomainPorts) throw closed();
+    if (!modelDomainPorts) throw closed();
+    await bindReviewedProductionModelPorts(authority, env.DB, modelDomainPorts);
+  } else if (options.modelDomainPorts || options.createModelPorts)
+    throw closed();
   if (
     review.backgroundKind !== options.background.kind ||
     (await productionSchemaHash(env.DB)) !== review.schemaHash
@@ -204,6 +240,35 @@ async function construct(
   if ((await productionSchemaHash(env.DB)) !== review.schemaHash)
     throw closed();
   bindAccountLifecycle(env.DB, []); // No production deactivation authority.
+  const ownerAuthority = options.owner
+    ? await loadProductionOwnerOperationAuthority({
+        database: env.DB,
+        assemblyAuthority: authority,
+        approvalId: options.owner.approvalId,
+        root: options.owner.root,
+        maintenance: createProductionOwnerMaintenancePort(env.DB, authority),
+        now: options.now,
+      })
+    : undefined;
+  let namePolicy: ReturnType<typeof createIdentityNamePolicy> | undefined;
+  if (ownerAuthority) {
+    const approved = productionOwnerOperationBinding(
+      env.DB,
+      ownerAuthority,
+    ).record;
+    if (approved.action.kind !== "activate") throw closed();
+    bindProductionLegacyOwnerBridge(env.DB, ownerAuthority);
+    if (!(await readLegacyOwnerBinding(env.DB))) {
+      if (options.owner?.execute !== "activate") throw closed();
+      const operation = createProductionOwnerOperations(env.DB, ownerAuthority);
+      if (!("activate" in operation)) throw closed();
+      await operation.activate();
+    }
+    namePolicy = createIdentityNamePolicy({
+      formerProvestAccountId: approved.binding.formerProvestAccountId,
+      destinyAccountId: approved.binding.destinyAccountId,
+    });
+  }
   const originals = new R2PrivateStorage(options.originals.bucket);
   const clean = new R2PrivateStorage(options.clean.bucket);
   const select = (key: string) => {
@@ -222,12 +287,15 @@ async function construct(
       await options.background.queue!.send(job);
     await assertMaintenanceOpen(env.DB);
   };
+  let services: ProductionModelServices | undefined;
   const runtime = createStage2Runtime(env, {
     productionAuthority: authority,
     productionBackground: review.backgroundKind,
-    productionModelPorts: options.modelDomainPorts,
+    productionModelPorts: modelDomainPorts,
+    productionOwnerAuthority: ownerAuthority,
+    namePolicy,
     createModules(ports) {
-      return createStage2Modules(env.DB, ports, {
+      const modules = createStage2Modules(env.DB, ports, {
         storage: {
           async get(key) {
             productionAssemblyReview(authority, env.DB);
@@ -252,15 +320,23 @@ async function construct(
         parser: createIntakeDocumentParser(),
         dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
         enqueueWork: enqueue,
-        ...(options.modelDomainPorts
+        ...(modelDomainPorts
           ? {
-              provider: options.modelDomainPorts.draftProvider,
-              modelDomainPorts: options.modelDomainPorts,
-              learning: { model: options.modelDomainPorts.learningModel },
+              provider: modelDomainPorts.draftProvider,
+              modelDomainPorts,
+              learning: { model: modelDomainPorts.learningModel },
             }
           : { learning: {} }),
         materialLifecycle: true,
+        // No verified sanitizer is installed. IntakeService persists every
+        // page as blocked/NO_VERIFIED_CLEAN_SOURCE; private originals remain
+        // private and are never a clean-page or initial-question fallback.
       });
+      services = Object.freeze({
+        identity: ports.identity,
+        materials: modules.materials,
+      });
+      return modules;
     },
   });
   productionAssemblyReview(authority, env.DB);
@@ -271,6 +347,8 @@ async function construct(
   };
   await commitReviewedProductionRuntime(env, runtime, admissionState);
   assemblyScopes.set(env, scope);
+  if (!services) throw closed();
+  modelServices.set(env, services);
   if (admission) admissionControllers.set(env, admission);
   return runtime;
 }

@@ -291,6 +291,90 @@ export async function executeMaintenanceBatch<T = unknown>(
   const b = boundFor(db);
   return b.batch<T>(input.map((statement) => unwrap(db, statement).statement));
 }
+
+export type ProductionOwnerMaintenanceCoordinates = {
+  revision: string;
+  manifestHash: string;
+  deploymentRevision: string;
+};
+export type ProductionOwnerMaintenancePort = {
+  checks(
+    expected: ProductionOwnerMaintenanceCoordinates,
+  ): Promise<readonly ReleaseSqlCheck[]>;
+  batch<T = unknown>(
+    expected: ProductionOwnerMaintenanceCoordinates,
+    input: readonly D1PreparedStatement[],
+  ): Promise<D1Result<T>[]>;
+};
+const ownerMaintenancePorts = new WeakMap<
+  object,
+  { db: D1Database; authority: ProductionAssemblyAuthority; bound: Bound }
+>();
+export function assertProductionOwnerMaintenancePort(
+  db: D1Database,
+  authority: ProductionAssemblyAuthority,
+  port: ProductionOwnerMaintenancePort,
+): void {
+  productionAssemblyReview(authority, db);
+  const saved = ownerMaintenancePorts.get(port);
+  if (
+    !saved ||
+    saved.db !== db ||
+    saved.authority !== authority ||
+    saved.bound !== bindings.get(db) ||
+    saved.bound.authority !== authority ||
+    saved.bound.config.mode !== "reviewed-production"
+  )
+    throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+}
+// An owner operation has its own reviewed action. This port only supplies the
+// same-transaction closed fence; it never grants an operation or account role.
+export function createProductionOwnerMaintenancePort(
+  db: D1Database,
+  authority: ProductionAssemblyAuthority,
+): ProductionOwnerMaintenancePort {
+  productionAssemblyReview(authority, db);
+  const b = boundFor(db);
+  if (b.authority !== authority || b.config.mode !== "reviewed-production")
+    throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+  const checks = async (expected: ProductionOwnerMaintenanceCoordinates) => {
+    assertProductionOwnerMaintenancePort(db, authority, port);
+    const review = productionAssemblyReview(authority, db);
+    if (
+      expected.manifestHash !== review.manifestHash ||
+      expected.deploymentRevision !== review.deploymentRevision
+    )
+      throw new ReleaseMaintenanceError("FORBIDDEN", 403);
+    return maintenanceClosedChecks(db, { ...expected });
+  };
+  const port: ProductionOwnerMaintenancePort = Object.freeze({
+    checks,
+    async batch<T>(
+      expected: ProductionOwnerMaintenanceCoordinates,
+      input: readonly D1PreparedStatement[],
+    ) {
+      if (!Array.isArray(input) || !input.length || input.length > 100)
+        throw new ReleaseMaintenanceError("INVALID_INPUT", 403);
+      const captured = Object.freeze({ ...expected });
+      const guards = (await checks(captured)).map((check) =>
+        checkpoint(b, check),
+      );
+      const raw = input.map((statement) => unwrap(db, statement).statement);
+      assertProductionOwnerMaintenancePort(db, authority, port);
+      try {
+        const result = await b.batch<T>([...guards, ...raw, ...guards]);
+        assertProductionOwnerMaintenancePort(db, authority, port);
+        await checks(captured);
+        return result.slice(guards.length, result.length - guards.length);
+      } catch (error) {
+        if (error instanceof ReleaseMaintenanceError) throw error;
+        throw unavailable();
+      }
+    },
+  });
+  ownerMaintenancePorts.set(port, { db, authority, bound: b });
+  return port;
+}
 // Conservative lexical classification: quoted text/comments cannot inject a
 // second statement. Unknown SQL, CTE mutations and writable PRAGMAs are guarded.
 function readOnlySql(sql: string): boolean {

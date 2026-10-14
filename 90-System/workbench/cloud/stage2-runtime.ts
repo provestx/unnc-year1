@@ -46,6 +46,10 @@ import {
 } from "./production-admission";
 import { assertReviewedStage2Modules } from "./stage2-modules";
 import type { ModelDomainPorts } from "./model-domain-bridges";
+import {
+  productionOwnerOperationBinding,
+  type ProductionOwnerOperationAuthority,
+} from "./production-owner-operations";
 
 export type Stage2Package = {
   intake: IntakePort;
@@ -119,6 +123,7 @@ export function createStage2Runtime(
   > & {
     productionAuthority?: ProductionAssemblyAuthority;
     productionModelPorts?: ModelDomainPorts;
+    productionOwnerAuthority?: ProductionOwnerOperationAuthority;
     productionBackground?: "queue" | "durable_outbox";
     namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
     legacyOwnerBridge?: LegacyOwnerBridge;
@@ -157,6 +162,22 @@ export function createStage2Runtime(
   }
   if (options.productionModelPorts && !options.productionAuthority)
     throw new AccessError("MODEL_DISABLED", 503);
+  if (options.productionOwnerAuthority) {
+    if (!options.productionAuthority) throw new AccessError("UNAVAILABLE", 503);
+    const owner = productionOwnerOperationBinding(
+      env.DB,
+      options.productionOwnerAuthority,
+    ).record;
+    const review = productionAssemblyReview(
+      options.productionAuthority,
+      env.DB,
+    );
+    if (
+      owner.assemblyApprovalId !== review.approvalId ||
+      owner.sourceRevision !== review.sourceRevision
+    )
+      throw new AccessError("UNAVAILABLE", 503);
+  }
   if (
     options.productionAuthority &&
     (options.releaseMaintenance ||
