@@ -5,6 +5,16 @@ import type { BodyTarget, TrustedPrincipal } from "../stage2-contracts";
 const revision = z.string().regex(/^[A-Za-z0-9_-]{1,50}$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const ownerId = z.union([uuid, z.literal("legacy:admin")]);
+export const legacyOwnerBindingSchema = z
+  .object({
+    bindingRevision: revision,
+    formerProvestAccountId: uuid,
+    destinyAccountId: uuid,
+    evidenceRef: z.string().min(1).max(200),
+    aliasEnabled: z.literal(true),
+  })
+  .strict()
+  .refine((value) => value.formerProvestAccountId !== value.destinyAccountId);
 export const legacyOwnerBridgeSchema = z
   .object({
     mode: z.literal("isolated-development"),
@@ -16,9 +26,7 @@ export const legacyOwnerBridgeSchema = z
   .strict()
   .refine((value) => value.formerProvestAccountId !== value.destinyAccountId);
 export type LegacyOwnerBridge = z.infer<typeof legacyOwnerBridgeSchema>;
-export type LegacyOwnerBinding = Omit<LegacyOwnerBridge, "mode"> & {
-  aliasEnabled: true;
-};
+export type LegacyOwnerBinding = z.infer<typeof legacyOwnerBindingSchema>;
 export const LEGACY_OWNER_CAPABILITIES = Object.freeze([
   "business:manage",
   "business:body:read",

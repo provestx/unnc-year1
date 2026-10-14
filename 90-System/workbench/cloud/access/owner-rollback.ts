@@ -32,13 +32,19 @@ import {
   maintenanceClosedChecks,
   type ReleaseOfflineAuthority,
 } from "./release-maintenance";
+import {
+  productionOwnerOperationBinding,
+  type ProductionOwnerOperationAuthority,
+} from "../production-owner-operations";
 
 export * from "../../lib/access/owner-rollback";
 type AuthorityBinding = {
   db: D1Database;
   ids: readonly string[];
-  maintenanceAuthority: ReleaseOfflineAuthority;
   preflight: OwnerRollbackPreflightPort;
+  validate(): void;
+  validateManifest?(manifest: OwnerRollbackManifest): void;
+  execute(statements: readonly D1PreparedStatement[]): Promise<D1Result[]>;
 };
 export type OwnerRollbackAuthority = Readonly<object>;
 const authorities = new WeakMap<object, AuthorityBinding>();
@@ -135,10 +141,62 @@ export function bindOwnerRollbackAuthority(
   authorities.set(authority, {
     db,
     ids: Object.freeze([...options.syntheticAccountIds]),
-    maintenanceAuthority: options.maintenanceAuthority,
     preflight: options.preflight,
+    validate() {
+      assertReleaseOfflineAuthority(db, options.maintenanceAuthority);
+      assertReleaseBackupPreflight(db, options.preflight);
+    },
+    execute: (statements) =>
+      executeMaintenanceBatch(db, options.maintenanceAuthority, statements),
   });
   return authority;
+}
+// The production path is fixed to one independently approved rollback plan.
+// It does not expose the synthetic maintenance capability or accept a caller's
+// arbitrary account scope, backup flags, SQL checks or replacement manifest.
+export function bindProductionOwnerRollbackAuthority(
+  db: D1Database,
+  productionAuthority: ProductionOwnerOperationAuthority,
+): OwnerRollbackAuthority {
+  const approved = productionOwnerOperationBinding(db, productionAuthority);
+  if (approved.record.action.kind !== "rollback")
+    throw new LegacyOwnerError("FORBIDDEN");
+  const manifest = approved.record.action.manifest;
+  const token = Object.freeze(Object.create(null)) as OwnerRollbackAuthority;
+  authorities.set(token, {
+    db,
+    ids: Object.freeze([
+      manifest.binding.formerProvestAccountId,
+      manifest.binding.destinyAccountId,
+    ]),
+    validate() {
+      productionOwnerOperationBinding(db, productionAuthority);
+    },
+    validateManifest(value) {
+      if (canonical(value) !== canonical(manifest))
+        throw new LegacyOwnerError("FORBIDDEN");
+    },
+    preflight: Object.freeze({
+      async checks(expected: { manifestHash: string; backupDigest: string }) {
+        if (
+          expected.manifestHash !== manifest.maintenance.manifestHash ||
+          expected.backupDigest !== manifest.verifiedBackupDigest
+        )
+          throw new LegacyOwnerError("FORBIDDEN");
+        // Existing independent assembly evidence certifies this backup digest;
+        // the exact closed epoch is frozen in both winning and final SQL gates.
+        return productionOwnerOperationBinding(
+          db,
+          productionAuthority,
+        ).checks();
+      },
+    }),
+    execute: (statements) =>
+      productionOwnerOperationBinding(db, productionAuthority).batch(
+        statements,
+      ),
+  });
+  return token;
 }
 export function unbindOwnerRollbackAuthority(
   authority: OwnerRollbackAuthority,
@@ -148,8 +206,7 @@ export function unbindOwnerRollbackAuthority(
 function bound(db: D1Database, authority: OwnerRollbackAuthority) {
   const binding = authorities.get(authority);
   if (!binding || binding.db !== db) throw new LegacyOwnerError("FORBIDDEN");
-  assertReleaseOfflineAuthority(db, binding.maintenanceAuthority);
-  assertReleaseBackupPreflight(db, binding.preflight);
+  binding.validate();
   return binding;
 }
 
@@ -281,6 +338,7 @@ export function createOwnerRollbackExecutor(
     const parsed = ownerRollbackManifestSchema.safeParse(raw);
     if (!parsed.success) throw new LegacyOwnerError("INVALID_INPUT", 422);
     const value = parsed.data;
+    binding.validateManifest?.(value);
     if (
       !binding.ids.includes(value.binding.formerProvestAccountId) ||
       !binding.ids.includes(value.binding.destinyAccountId)
@@ -679,11 +737,7 @@ export function createOwnerRollbackExecutor(
     );
     bound(db, authority);
     try {
-      const result = await executeMaintenanceBatch(
-        db,
-        bound(db, authority).maintenanceAuthority,
-        statements,
-      );
+      const result = await bound(db, authority).execute(statements);
       if (result.some((row) => row.success !== true)) throw unavailable();
     } catch {
       // No automatic re-execution after unknown delivery. Exact immutable
