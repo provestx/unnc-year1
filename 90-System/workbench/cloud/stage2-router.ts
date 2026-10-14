@@ -234,13 +234,29 @@ async function readUpload(request: Request) {
     throw new Stage2BoundaryError("INVALID_INPUT", 413);
   const fields = parsed(
     uploadFields,
-    Object.fromEntries(entries.filter(([key]) => key !== "file")),
+    Object.fromEntries(
+      entries.filter(([key]) => key !== "file" && !/^image[1-8]$/.test(key)),
+    ),
   );
+  const images: Uint8Array[] = [];
+  for (const [key, image] of entries
+    .filter(([key]) => /^image[1-8]$/.test(key))
+    .sort()) {
+    if (
+      key !== `image${images.length + 1}` ||
+      !(image instanceof Blob) ||
+      image.size < 1 ||
+      image.size > 8 * 1024 * 1024
+    )
+      throw new Stage2BoundaryError("INVALID_INPUT");
+    images.push(new Uint8Array(await image.arrayBuffer()));
+  }
   // B validates magic bytes, encryption, content hash and page count.
   return {
     operationId: fields.operationId,
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
+    ...(images.length ? { images } : {}),
   };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {

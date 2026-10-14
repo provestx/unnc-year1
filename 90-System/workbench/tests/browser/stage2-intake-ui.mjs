@@ -139,6 +139,33 @@ async function matchingReceipt(input) {
   };
 }
 
+function uploadPdf(count = 9, text = "", unsafe = false) {
+  const objects = [
+    `<< /Type /Catalog /Pages 2 0 R ${unsafe ? "/OpenAction 999 0 R" : ""} >>`,
+    `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${count} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  for (let i = 0; i < count; i++) {
+    const content = text
+      ? `BT /F1 12 Tf 10 40 Td (${text}) Tj ET`
+      : "0.2 0.4 0.8 rg 10 10 30 30 re f";
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+      `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  let source = "%PDF-1.7\n";
+  const offsets = objects.map((object, i) => {
+    const offset = Buffer.byteLength(source);
+    source += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return String(offset).padStart(10, "0") + " 00000 n \n";
+  });
+  return Buffer.from(
+    source +
+      `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${Buffer.byteLength(source)}\n%%EOF\n`,
+  );
+}
+
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
@@ -213,6 +240,37 @@ const server = http.createServer(async (request, response) => {
     }
     if (
       request.method === "POST" &&
+      url.pathname === "/api/local/v2/intake/upload"
+    ) {
+      const form = await new Response(Buffer.concat(chunks), {
+        headers: { "Content-Type": request.headers["content-type"] },
+      }).formData();
+      requests.at(-1).upload = await Promise.all(
+        Array.from(form.entries(), async ([key, value]) =>
+          typeof value === "string"
+            ? [key, value]
+            : [
+                key,
+                {
+                  name: value.name,
+                  type: value.type,
+                  bytes: Buffer.from(await value.arrayBuffer()),
+                },
+              ],
+        ),
+      );
+      const status = fixtureStatus();
+      status.document = {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        unitCount: scenario === "upload-scanned" ? 9 : 1,
+        ...(scenario === "upload-scanned" ? { visualPageCount: 8 } : {}),
+      };
+      sendJson(response, status, 201);
+      return;
+    }
+    if (
+      request.method === "POST" &&
       url.pathname === "/api/local/v2/intake/confirm"
     ) {
       const input = JSON.parse(body);
@@ -255,9 +313,16 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   if (
-    !["restore", "invalid", "preview", "legacy", "lost"].includes(
-      url.pathname.slice(1),
-    )
+    ![
+      "restore",
+      "invalid",
+      "preview",
+      "legacy",
+      "lost",
+      "upload-scanned",
+      "upload-text",
+      "upload-unsafe",
+    ].includes(url.pathname.slice(1))
   ) {
     response.writeHead(404);
     response.end();
@@ -288,7 +353,7 @@ const server = http.createServer(async (request, response) => {
   const fixture = JSON.stringify({
     principal,
     exactCourses,
-    intakeId: ID.intake,
+    intakeId: url.pathname.startsWith("/upload-") ? null : ID.intake,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -335,6 +400,92 @@ async function assertPrivateStorage(page) {
   }));
   assert.deepEqual(state, { local: [], session: [], databases: [] });
 }
+
+for (const [scenario, count, text, images] of [
+  ["upload-scanned", 9, "", 8],
+  ["upload-text", 1, "Safe synthetic text", 0],
+]) {
+  test(
+    `${scenario} preserves one private PDF upload and only the first eight rendered PNGs`,
+    { timeout: 15000 },
+    async () => {
+      const { context, page, external, errors } = await open(scenario);
+      const bytes = uploadPdf(count, text);
+      try {
+        await page.locator("input[type=file]").setInputFiles({
+          name: "synthetic.pdf",
+          mimeType: "application/pdf",
+          buffer: bytes,
+        });
+        await page
+          .getByRole("button", { name: "上传并读取", exact: true })
+          .click();
+        await page.getByLabel("资料标题", { exact: true }).waitFor();
+        const posted = requests.filter(
+          (request) =>
+            request.scenario === scenario && request.method === "POST",
+        );
+        assert.equal(posted.length, 1);
+        assert.equal(posted[0].path, "/api/local/v2/intake/upload");
+        const form = Object.fromEntries(posted[0].upload);
+        assert.equal(form.filename, "synthetic.pdf");
+        assert.equal(form.file.type, "application/pdf");
+        assert.deepEqual(form.file.bytes, bytes);
+        assert.deepEqual(
+          Object.keys(form).filter((key) => key.startsWith("image")),
+          Array.from({ length: images }, (_, i) => `image${i + 1}`),
+        );
+        let total = 0;
+        for (let i = 1; i <= images; i++) {
+          assert.equal(form[`image${i}`].type, "image/png");
+          assert.deepEqual(
+            form[`image${i}`].bytes.subarray(0, 8),
+            Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+          );
+          total += form[`image${i}`].bytes.length;
+        }
+        assert.ok(total <= 8 * 1024 * 1024);
+        assert.equal(
+          (await page.locator("body").textContent()).includes("只识别了前8页"),
+          images === 8,
+        );
+        await assertPrivateStorage(page);
+        assert.deepEqual(external, []);
+        assert.deepEqual(errors, []);
+      } finally {
+        await context.close();
+      }
+    },
+  );
+}
+test(
+  "active scanned PDF is rejected before rendering can send private page images",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, external, errors } = await open("upload-unsafe");
+    try {
+      await page.locator("input[type=file]").setInputFiles({
+        name: "unsafe.pdf",
+        mimeType: "application/pdf",
+        buffer: uploadPdf(9, "", true),
+      });
+      await page
+        .getByRole("button", { name: "上传并读取", exact: true })
+        .click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(
+        requests.filter((request) => request.scenario === "upload-unsafe")
+          .length,
+        0,
+      );
+      await assertPrivateStorage(page);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
 
 test(
   "restored draft edits and zero selected tasks save with an escaped gold contributor",

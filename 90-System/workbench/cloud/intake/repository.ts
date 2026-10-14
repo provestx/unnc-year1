@@ -124,7 +124,7 @@ export class IntakeRepository implements MaterialReadRepository {
         ],
       },
       checkpoint(
-        "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5 AND (SELECT COALESCE(sum(json_extract(payload,'$.byteLength')),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600",
+        "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5 AND (SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600",
         [
           record.ownerId,
           record.ownerId,
@@ -700,7 +700,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<{ active: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        "SELECT count(CASE WHEN state IN ('staged','validating','parsing','awaiting_confirmation') THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN json_extract(payload,'$.byteLength') ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?",
+        "SELECT count(CASE WHEN state IN ('staged','validating','parsing','awaiting_confirmation') THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?",
       )
       .bind(day + "T00:00:00.000Z", ownerId)
       .first<{ active: number; bytes: number }>();
@@ -778,7 +778,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<readonly { artifactId: string; privateRef: string }[]> {
     const r = await this.db
       .prepare(
-        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR (private_ref LIKE 'clean/%' AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
+        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
       )
       .bind(now, now)
       .all<{ artifact_id: string; private_ref: string }>();
@@ -810,7 +810,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<boolean> {
     const result = await this.db
       .prepare(
-        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR (private_ref LIKE 'clean/%' AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
+        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
       )
       .bind(artifactId, privateRef, now, now, now)
       .run();

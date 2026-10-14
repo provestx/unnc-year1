@@ -991,3 +991,22 @@ test("native visual intake rejects substituted image bytes before transport and 
     assert.equal(sends, invalid === "hash" ? 0 : 1);
   }
 });
+
+test("scan metadata without a private image group refuses before an empty text request or reservation", async (t) => {
+  const f = await fixture(t);
+  const input = {
+    ...f.intake,
+    document: { ...f.intake.document, visualPageCount: 1 },
+    extractedPages: [{ page: 1, unit: "page", text: "" }],
+  };
+  await assert.rejects(
+    f.bridge().draftProvider.classify(input),
+    rejects("INVALID_INPUT"),
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(
+    (await f.db.prepare("SELECT count(*) n FROM material_model_calls").first())
+      .n,
+    0,
+  );
+});

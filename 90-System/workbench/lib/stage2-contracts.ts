@@ -20,6 +20,7 @@ export const intakeDocumentSchema = z
     mediaType: uploadMediaSchema,
     sourceUnit: sourceUnitSchema,
     unitCount: z.number().int().min(1).max(2000).nullable(),
+    visualPageCount: z.number().int().min(1).max(8).optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -33,6 +34,9 @@ export const intakeDocumentSchema = z
             : "image";
     if (
       value.sourceUnit !== expected ||
+      (value.visualPageCount !== undefined &&
+        (expected !== "page" ||
+          value.visualPageCount !== Math.min(value.unitCount ?? 0, 8))) ||
       ((expected === "document" || expected === "image") &&
         value.unitCount !== null &&
         value.unitCount !== 1)
@@ -719,7 +723,12 @@ export interface DraftValidationPort {
 export interface IntakePort {
   upload(
     principal: TrustedPrincipal,
-    input: { operationId: string; filename: string; bytes: Uint8Array },
+    input: {
+      operationId: string;
+      filename: string;
+      bytes: Uint8Array;
+      images?: Uint8Array[];
+    },
   ): Promise<IntakeStatus>;
   status(principal: TrustedPrincipal, intakeId: string): Promise<IntakeStatus>;
   draft(

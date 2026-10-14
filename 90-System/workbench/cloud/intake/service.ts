@@ -28,6 +28,7 @@ import {
   account,
   bytesHash,
   requestHash,
+  visualImageRef,
   validId,
 } from "../../lib/intake/primitives";
 import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
@@ -85,6 +86,7 @@ const uploadSchema = z
       .max(200)
       .regex(/^[^\x00-\x1f\x7f/\\]+\.(pdf|pptx|docx|png|jpe?g)$/i),
     bytes: z.instanceof(Uint8Array),
+    images: z.array(z.instanceof(Uint8Array)).min(1).max(8).optional(),
   })
   .strict();
 const routes = {
@@ -321,7 +323,7 @@ export class IntakeService implements IntakePort {
   }
   async upload(
     principal: TrustedPrincipal,
-    raw: { operationId: string; filename: string; bytes: Uint8Array },
+    raw: Parameters<IntakePort["upload"]>[1],
   ): Promise<IntakeStatus> {
     const owner = account(principal, "own:uploads:write");
     const parsed = uploadSchema.safeParse(raw);
@@ -329,6 +331,25 @@ export class IntakeService implements IntakePort {
     const input = { ...parsed.data, bytes: Uint8Array.from(parsed.data.bytes) };
     if (!input.bytes.length || input.bytes.length > MAX_BYTES)
       throw new IntakeError("INVALID_INPUT", 413);
+    const uploadByteLength =
+      input.bytes.length +
+      (input.images ?? []).reduce((n, bytes) => n + bytes.length, 0);
+    if (
+      uploadByteLength > MAX_BYTES ||
+      uploadByteLength - input.bytes.length > 8 * 1024 * 1024
+    )
+      throw new IntakeError("INVALID_INPUT", 413);
+    input.images = input.images?.map((bytes) => Uint8Array.from(bytes));
+    const images = await Promise.all(
+      (input.images ?? []).map(async (bytes) => ({
+        sha256: await bytesHash(bytes),
+        byteLength: bytes.length,
+        mediaType: inspectDocument(
+          bytes,
+          bytes[0] === 137 ? "image.png" : "image.jpg",
+        ).mediaType as "image/png" | "image/jpeg",
+      })),
+    );
     const serverHash = await bytesHash(input.bytes);
     const hash = await requestHash({
       contractVersion: CONTRACT_VERSION,
@@ -336,6 +357,7 @@ export class IntakeService implements IntakePort {
       filename: input.filename,
       serverSha256: serverHash,
       byteLength: input.bytes.length,
+      ...(images.length ? { images } : {}),
     });
     const old = await this.replay(
       owner,
@@ -346,6 +368,8 @@ export class IntakeService implements IntakePort {
     if (old?.state === "complete")
       return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
     const inspected = inspectDocument(input.bytes, input.filename);
+    if (images.length && inspected.mediaType !== "application/pdf")
+      throw new IntakeError("INVALID_INPUT");
     const sourceUnit =
       inspected.mediaType === "application/pdf"
         ? "page"
@@ -358,10 +382,7 @@ export class IntakeService implements IntakePort {
       owner,
       this.timestamp().slice(0, 10),
     );
-    if (
-      usage.active >= 5 ||
-      usage.bytes + input.bytes.length > 100 * 1024 * 1024
-    )
+    if (usage.active >= 5 || usage.bytes + uploadByteLength > 100 * 1024 * 1024)
       throw new IntakeError("INVALID_INPUT", 413);
     const id = crypto.randomUUID(),
       originalId = crypto.randomUUID(),
@@ -391,6 +412,7 @@ export class IntakeService implements IntakePort {
         privateStorageKey: `original/${owner}/${originalId}`,
       },
       byteLength: input.bytes.length,
+      ...(images.length ? { images, uploadByteLength } : {}),
       pages: [],
       parsedRevision: null,
       draft: null,
@@ -403,6 +425,11 @@ export class IntakeService implements IntakePort {
     // link. A put/DB failure leaves a durable cleanup record, never an orphan.
     await this.options.repository.stageArtifact(record);
     try {
+      for (const [index, bytes] of (input.images ?? []).entries()) {
+        const ref = visualImageRef(owner, id, index + 1);
+        await this.options.repository.stageCleanArtifact(record, ref);
+        await this.options.storage.put(ref, bytes);
+      }
       await this.options.storage.put(
         record.original.privateStorageKey,
         input.bytes,
@@ -452,7 +479,7 @@ export class IntakeService implements IntakePort {
       );
       if (
         currentUsage.active >= 5 ||
-        currentUsage.bytes + input.bytes.length > 100 * 1024 * 1024
+        currentUsage.bytes + uploadByteLength > 100 * 1024 * 1024
       )
         throw new IntakeError("INVALID_INPUT", 413);
       throw new IntakeError("UNAVAILABLE", 503, true);
@@ -571,6 +598,7 @@ export class IntakeService implements IntakePort {
       const document = await this.withTimeout(
         this.options.parser.parse(bytes, previous.filename, {
           signal: controller.signal,
+          allowEmptyPdf: Boolean(previous.images?.length),
         }),
         controller,
       );
@@ -590,10 +618,18 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const ready = this.next(previous, "awaiting_confirmation");
+      if (
+        previous.images &&
+        (document.mediaType !== "application/pdf" ||
+          previous.images.length !== Math.min(document.pages.length, 8) ||
+          document.pages.some((p) => p.text.trim()))
+      )
+        throw new IntakeError("INVALID_INPUT");
       const metadata = intakeDocumentSchema.parse({
         mediaType: document.mediaType,
         sourceUnit: document.sourceUnit ?? "page",
         unitCount: document.pages.length,
+        ...(previous.images ? { visualPageCount: previous.images.length } : {}),
       });
       ready.status.document = metadata;
       ready.pages = clone(document.pages);
@@ -769,10 +805,13 @@ export class IntakeService implements IntakePort {
         Object.hasOwn(rawDraft, "visualPages")
           ? await validateVisualDraft(rawDraft, context)
           : null;
-      if (visual) next.pages = clone(visual.visualPages);
+      if (visual)
+        next.pages = working.pages.map(
+          (page, index) => visual.visualPages[index] ?? page,
+        );
       const draft = await this.options.validator.validate(
         visual?.draft ?? rawDraft,
-        visual ? { ...context, extractedPages: visual.visualPages } : context,
+        visual ? { ...context, extractedPages: next.pages } : context,
       );
       next.draft = { revision: crypto.randomUUID(), value: draft };
       next.status.draft = clone(next.draft);

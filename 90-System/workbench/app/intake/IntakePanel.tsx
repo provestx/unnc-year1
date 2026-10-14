@@ -20,6 +20,7 @@ import {
   type IntakeClient,
 } from "../../lib/intake/client";
 import "./intake.css";
+import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 
 export type IntakePanelProps = {
   principal: TrustedPrincipal | null;
@@ -160,6 +161,7 @@ function OwnedIntakePanel({
   const [pendingUpload, setPendingUpload] = useState<{
     operationId: string;
     file: File;
+    images?: File[];
   } | null>(null);
   const [pendingOperation, setPendingOperation] = useState<{
     action: "draft" | "cancel" | "resume";
@@ -413,7 +415,9 @@ function OwnedIntakePanel({
               const upload = pendingUpload ?? {
                 operationId: crypto.randomUUID(),
                 file,
+                images: await preparePdfUpload(file),
               };
+              if (!alive.current) return;
               setPendingUpload(upload);
               let next: IntakeStatus;
               try {
@@ -450,9 +454,9 @@ function OwnedIntakePanel({
             />
           </label>
           <p className="intake-help">
-            支持文字 PDF、PPTX、DOCX（最多 20 MiB），PNG/JPEG 截图和照片最多 8
-            MiB。 图片内容会发送给 DeepSeek
-            识别，请核对文字、分类和截止后再确认保存。
+            支持文字及扫描 PDF、PPTX、DOCX（最多 20 MiB），PNG/JPEG
+            截图和照片最多 8 MiB。扫描 PDF 只识别前 8 页。图片内容会发送给
+            DeepSeek 识别，请核对文字、分类和截止后再确认保存。
             所有者（owner）和管理员（admin）可按审计规则查看资料正文。
             不要上传含他人信息、成绩或证件的图片；原件保持私有，净化未验证的内容不会共享。
           </p>
@@ -517,6 +521,14 @@ function OwnedIntakePanel({
           {draft && status.state === "awaiting_confirmation" && (
             <div className="intake-draft">
               <h3>{status.draft ? "核对整理草稿" : "人工确认资料分类"}</h3>
+              {status.draft &&
+                status.document?.visualPageCount !== undefined &&
+                (status.document.unitCount ?? 0) >
+                  status.document.visualPageCount && (
+                  <p className="intake-notice">
+                    只识别了前8页。请核对识别内容；其余页面尚未识别。
+                  </p>
+                )}
               <p className="intake-help">
                 {status.draft
                   ? "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"

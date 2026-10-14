@@ -58,6 +58,10 @@ export type IntakeModelContext = {
   originalSha256: string;
   upstreamOcr?: VerifiedOcrSource;
   image?: { bytes: Uint8Array; mediaType: "image/png" | "image/jpeg" };
+  images?: readonly {
+    bytes: Uint8Array;
+    mediaType: "image/png" | "image/jpeg";
+  }[];
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
@@ -279,7 +283,7 @@ function bridge(
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
       if (context.kind === "intake")
-        return context.resolved.image
+        return context.resolved.image || context.resolved.images
           ? validateVisualDraft(output, context.input)
           : draftValidator.validate(output, context.input);
       const strict = await strictGradeValidator.validate(output, context.input);
@@ -339,6 +343,8 @@ function bridge(
       });
       const upstream =
         resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
+      if (input.document?.visualPageCount !== undefined && !resolved.images)
+        throw new IntakeError("INVALID_INPUT");
       if (
         input.document?.sourceUnit === "image" &&
         !resolved.image &&
@@ -350,6 +356,17 @@ function bridge(
       )
         throw new IntakeError("INVALID_INPUT");
       if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        resolved.images &&
+        (resolved.image ||
+          resolved.upstreamOcr ||
+          input.document?.mediaType !== "application/pdf" ||
+          input.document.visualPageCount !== resolved.images.length ||
+          input.document.visualPageCount !==
+            Math.min(input.document.unitCount ?? 0, 8) ||
+          input.extractedPages.some((page) => page.text.trim()))
+      )
         throw new IntakeError("INVALID_INPUT");
       if (
         resolved.image &&
@@ -378,20 +395,24 @@ function bridge(
           resource: { kind: "intake", id: input.intakeId },
           templateId: options.templates.intake,
           maxOutputTokens: options.outputTokens.intake,
-          source: resolved.image
-            ? {
-                kind: "image",
-                ...resolved.image,
-                text:
-                  sourceText +
-                  '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Recognition requires user review.',
-                originalSha256: resolved.originalSha256,
-              }
-            : {
-                kind: "text",
-                text: sourceText,
-                originalSha256: resolved.originalSha256,
-              },
+          source:
+            resolved.image || resolved.images
+              ? {
+                  ...(resolved.image
+                    ? { kind: "image" as const, ...resolved.image }
+                    : { kind: "images" as const, images: resolved.images! }),
+                  text:
+                    sourceText +
+                    (resolved.images
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Recognition requires user review.`
+                      : '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Recognition requires user review.'),
+                  originalSha256: resolved.originalSha256,
+                }
+              : {
+                  kind: "text",
+                  text: sourceText,
+                  originalSha256: resolved.originalSha256,
+                },
         },
         now(),
       );
@@ -402,7 +423,7 @@ function bridge(
         actorHash,
       });
       const receipt = await send(prepared, signal);
-      return resolved.image
+      return resolved.image || resolved.images
         ? validateVisualDraft(receipt.output, input)
         : draftValidator.validate(receipt.output, input);
     },
