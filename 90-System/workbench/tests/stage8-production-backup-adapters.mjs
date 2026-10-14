@@ -1293,3 +1293,99 @@ test("closed epoch drift during sealing or decryption prevents protected target 
     await targetIsEmpty(f);
   }
 });
+
+test("cold coordinator recovers from persisted summary only after actual protected and independent readback, without writes", async (t) => {
+  const f = await fixture(t);
+  const first = api.createProtectedProductionBackupCoordinator(f.options);
+  const proof = await first.captureAndRestore({ sourceRevision });
+  const summary = api.productionBackupProofSummary(proof);
+  let writes = 0;
+  const noWrite = async () => {
+    writes++;
+    throw Error("Recovery must be read-only");
+  };
+  const coldOptions = {
+    ...f.options,
+    artifact: {
+      ...f.options.artifact,
+      repository: { ...f.repository, put: noWrite },
+      crypto: { ...f.sealer, seal: noWrite },
+    },
+    target: {
+      ...f.options.target,
+      database: { ...f.options.target.database, restore: noWrite },
+      originals: { ...f.options.target.originals, put: noWrite },
+      clean: { ...f.options.target.clean, put: noWrite },
+      jobs: { ...f.options.target.jobs, restore: noWrite },
+    },
+  };
+  const cold = api.createProtectedProductionBackupCoordinator(coldOptions);
+  await reject(cold.verify(proof, f.expected), "INVALID_PROOF");
+  const recovered = await cold.recover(JSON.parse(JSON.stringify(summary)));
+  assert.deepEqual(await cold.verify(recovered, f.expected), summary);
+  await reject(first.verify(recovered, f.expected), "INVALID_PROOF");
+  assert.equal(writes, 0);
+  assert.equal(f.counts.targetRestores, 1);
+  assert.equal(f.counts.outbound, 0);
+});
+
+test("recovery rejects edited counts, flags, hashes, extra fields and artifact scope", async (t) => {
+  const f = await fixture(t);
+  const first = api.createProtectedProductionBackupCoordinator(f.options);
+  const summary = api.productionBackupProofSummary(
+    await first.captureAndRestore({ sourceRevision }),
+  );
+  const cold = api.createProtectedProductionBackupCoordinator(f.options);
+  for (const alter of [
+    (v) => v.rowCount++,
+    (v) => (v.grantsProductionAdmission = true),
+    (v) => (v.actualIndependentReadback = false),
+    (v) => (v.proofSha256 = "0".repeat(64)),
+    (v) => (v.extra = true),
+    (v) => (v.protectedArtifact.extra = true),
+    (v) => (v.protectedArtifact.ref += "-other"),
+    (v) => (v.protectedArtifactPersisted = false),
+  ]) {
+    const changed = structuredClone(summary);
+    alter(changed);
+    await reject(cold.recover(changed), "INVALID_PROOF");
+  }
+  const unprotected = api.createProductionBackupCoordinator({
+    epoch: f.options.epoch,
+    source: f.options.source,
+    target: f.options.target,
+  });
+  await reject(unprotected.recover(summary), "INVALID_PROOF");
+  assert.equal(f.counts.targetRestores, 1);
+});
+
+test("recovery refuses current source or target drift, missing artifact and reopened epoch", async (t) => {
+  const f = await fixture(t);
+  const first = api.createProtectedProductionBackupCoordinator(f.options);
+  const summary = api.productionBackupProofSummary(
+    await first.captureAndRestore({ sourceRevision }),
+  );
+  const cold = api.createProtectedProductionBackupCoordinator(f.options);
+  for (const db of [f.sourceDb, f.targetDb]) {
+    await db
+      .prepare("UPDATE private_blob SET payload=?")
+      .bind(new Uint8Array([9]))
+      .run();
+    await reject(cold.recover(summary), "RESTORE_MISMATCH");
+    await db
+      .prepare("UPDATE private_blob SET payload=?")
+      .bind(new Uint8Array([0, 255, 65]))
+      .run();
+  }
+  const missing = api.createProtectedProductionBackupCoordinator({
+    ...f.options,
+    artifact: {
+      ...f.options.artifact,
+      repository: { ...f.repository, read: async () => null },
+    },
+  });
+  await reject(missing.recover(summary), "ARTIFACT_MISMATCH");
+  await f.sourceDb.prepare("UPDATE fence SET state='open'").run();
+  await reject(cold.recover(summary), "OPEN_OR_CHANGED_EPOCH");
+  assert.equal(f.counts.targetRestores, 1);
+});

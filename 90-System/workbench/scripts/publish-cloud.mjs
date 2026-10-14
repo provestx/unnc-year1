@@ -27,24 +27,36 @@ const args = process.argv.slice(2),
   codeOnly = args.includes('--code-only'),
   retainProductionAssets = args.includes('--retain-production-assets');
 if (retainProductionAssets) {
-  // No reviewed production build/upload/approval loader is installed. Stop
-  // before configuration, baseline JSON, private bodies, lease or credentials.
-  throw new Error('Reviewed staged build verifier unavailable; release closed');
+  // Reviewed server composition alone can register the action root/executor.
+  // The default registry is empty; args and environment never install ports.
+  const {
+    parseReviewedPublishCommandArgs,
+    productionReviewedPublishCommand,
+    runReviewedPublishCommand,
+  } = await import('./reviewed-publish-command.mjs');
+  try {
+    await runReviewedPublishCommand(
+      productionReviewedPublishCommand,
+      parseReviewedPublishCommandArgs(args),
+    );
+  } catch (cause) {
+    throw new Error(
+      'Reviewed staged build verifier unavailable; release closed',
+      { cause },
+    );
+  }
+  process.exit(0);
 }
 // Reject old automated commands before reading sources, building or contacting services.
 if (yes && !codeOnly) assertLocalStudyWebsiteImportAllowed();
 const { patchConfig } = await import('./patch-production-config.mjs');
-const { collect, prepare } = retainProductionAssets
-  ? { collect: null, prepare: null }
-  : await import('./prepare-cloud.mjs');
+const { collect, prepare } = await import('./prepare-cloud.mjs');
 const state = '.sites-runtime/cloud',
   snapshotFile = path.join(state, 'snapshot.json'),
   privateDir = 'dist/client/__private';
-let retainedAssetUrls;
-const previous =
-  !retainProductionAssets && fs.existsSync(snapshotFile)
-    ? JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
-    : null;
+const previous = fs.existsSync(snapshotFile)
+  ? JSON.parse(fs.readFileSync(snapshotFile, 'utf8'))
+  : null;
 const wrangler = (...a) =>
   run(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...a]);
 function run(cmd, a, env = {}) {
@@ -269,7 +281,7 @@ async function verifyPublicRelease() {
     domain,
     expectedVersion,
     expectedCommit,
-    privateAssetUrls: retainedAssetUrls || (await readProductionAssetUrls()),
+    privateAssetUrls: await readProductionAssetUrls(),
   });
   console.log(
     'PRODUCTION_ENTRY_VERIFIED=' +
@@ -281,45 +293,7 @@ async function verifyPublicRelease() {
   );
 }
 
-if (retainProductionAssets) {
-  if (!codeOnly || !yes)
-    throw new Error('远端资料保留发布必须明确使用 --code-only --yes');
-  if (
-    args.includes('--deploy-retained-version') &&
-    (!process.env.UNNC_RETAINED_VERSION_ID ||
-      !process.env.UNNC_RETAINED_BASELINE)
-  )
-    throw new Error('缺少已核验候选版本及保留基线，停止切流；不得重新上传');
-  if (
-    args.includes('--deploy-retained-version') &&
-    args.includes('--stage-retained-version')
-  )
-    throw new Error('候选上传与切流模式必须分开，停止');
-  let stagedBaseline = null;
-  if (args.includes('--deploy-retained-version')) {
-    try {
-      stagedBaseline = JSON.parse(process.env.UNNC_RETAINED_BASELINE);
-    } catch {
-      throw new Error('候选保留基线格式无效，停止切流');
-    }
-  }
-  retainedAssetUrls = await readProductionAssetUrls();
-  const { publishRetainedProduction } =
-    await import('./remote-code-release.mjs');
-  await publishRetainedProduction({
-    build,
-    patchConfig,
-    verifyPublicRelease,
-    expectedVersion: readCurrentVersion(),
-    expectedCommit: readBuildCommit({ required: true }),
-    waitForMainMerge: args.includes('--wait-for-main'),
-    stageOnly: args.includes('--stage-retained-version'),
-    stagedVersionId: args.includes('--deploy-retained-version')
-      ? process.env.UNNC_RETAINED_VERSION_ID
-      : null,
-    stagedBaseline,
-  });
-} else if (codeOnly) {
+if (codeOnly) {
   if (!previous) throw new Error('还没有完整发布过，不能只发布代码。');
   console.log(
     '只发布代码：沿用上次导入（' +

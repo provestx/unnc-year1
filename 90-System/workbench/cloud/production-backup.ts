@@ -1253,7 +1253,8 @@ function createBackupCoordinator(
       const { check, gate, revoke } = gates(expected);
       try {
         await check();
-        if ((await graphDigest(await capture(source, gate))) !== digest)
+        const captured = await capture(source, gate);
+        if ((await graphDigest(captured)) !== digest)
           return failure("RESTORE_MISMATCH");
         let restored: Graph;
         try {
@@ -1269,19 +1270,65 @@ function createBackupCoordinator(
         if ((await graphDigest(restored)) !== digest)
           return failure("RESTORE_MISMATCH");
         await check();
+        return captured;
       } finally {
         revoke();
       }
     }
+    async function summarize(
+      graph: Graph,
+      closedEpoch: ReleaseMaintenanceSnapshot,
+      sourceRevision: string,
+      digest: string,
+      protectedArtifact?: ProductionBackupSummary["protectedArtifact"],
+    ): Promise<ProductionBackupSummary> {
+      const resourceIds = (ids: BackupResourceIdentity[]) =>
+        [...new Set(ids.map((i) => i.resourceId))].sort();
+      const summaryBase = {
+        sourceRevision,
+        closedRevision: closedEpoch.revision,
+        manifestHash: closedEpoch.manifestHash!,
+        deploymentRevision: closedEpoch.deploymentRevision,
+        contentSha256: digest,
+        sourceResourceIds: resourceIds(sourceIdentities),
+        targetResourceIds: resourceIds(targetIdentities),
+        tableCount: graph.database.tables.length,
+        rowCount: graph.database.tables.reduce((n, t) => n + t.rowCount, 0),
+        objectCount:
+          graph.originals.objects.length + graph.clean.objects.length,
+        objectBytes: [
+          ...graph.originals.objects,
+          ...graph.clean.objects,
+        ].reduce((n, o) => n + o.bytes, 0),
+        jobCount: graph.jobs.length,
+        jobMode: source.jobs.mode,
+        absentStores: (["originals", "clean"] as const).filter(
+          (s) => graph[s].state === "absent",
+        ),
+        actualIndependentReadback: true as const,
+        grantsProductionAdmission: false as const,
+        protectedArtifactPersisted: Boolean(artifact),
+        ...(protectedArtifact ? { protectedArtifact } : {}),
+      };
+      return {
+        ...summaryBase,
+        proofSha256: await productionBackupDigest(encode(summaryBase)),
+      };
+    }
     return Object.freeze({
       async captureAndRestore(input: {
         sourceRevision: string;
+        // Server-owned durable preparation journal. The summary is only an
+        // expected claim until later actual readback mints a private proof.
+        onPrepared?: (expected: ProductionBackupSummary) => Promise<void>;
       }): Promise<ProductionBackupProof> {
         const sourceRevision = input?.sourceRevision;
         if (
           typeof sourceRevision !== "string" ||
           !/^[a-f0-9]{40}$/.test(sourceRevision) ||
-          busy
+          busy ||
+          (input.onPrepared !== undefined &&
+            (typeof input.onPrepared !== "function" || !artifact))
         )
           return failure("INVALID_PORT");
         busy = true;
@@ -1320,6 +1367,16 @@ function createBackupCoordinator(
               repositoryResourceId: artifact.repository.identity.resourceId,
             };
           }
+          if (input.onPrepared) {
+            const expected = await summarize(
+              graph,
+              closedEpoch,
+              sourceRevision,
+              digest,
+              protectedArtifact,
+            );
+            await gate.run(() => input.onPrepared!(structuredClone(expected)));
+          }
           // Adapters receive private copies. They cannot replace captured bytes.
           await gate.run(() =>
             target.database.restore(
@@ -1346,39 +1403,13 @@ function createBackupCoordinator(
             ),
           );
           await current(closedEpoch, digest);
-          const manifestHash = closedEpoch.manifestHash!;
-          const resourceIds = (ids: BackupResourceIdentity[]) =>
-            [...new Set(ids.map((i) => i.resourceId))].sort();
-          const summaryBase = {
+          const summary = await summarize(
+            graph,
+            closedEpoch,
             sourceRevision,
-            closedRevision: closedEpoch.revision,
-            manifestHash,
-            deploymentRevision: closedEpoch.deploymentRevision,
-            contentSha256: digest,
-            sourceResourceIds: resourceIds(sourceIdentities),
-            targetResourceIds: resourceIds(targetIdentities),
-            tableCount: graph.database.tables.length,
-            rowCount: graph.database.tables.reduce((n, t) => n + t.rowCount, 0),
-            objectCount:
-              graph.originals.objects.length + graph.clean.objects.length,
-            objectBytes: [
-              ...graph.originals.objects,
-              ...graph.clean.objects,
-            ].reduce((n, o) => n + o.bytes, 0),
-            jobCount: graph.jobs.length,
-            jobMode: source.jobs.mode,
-            absentStores: (["originals", "clean"] as const).filter(
-              (s) => graph[s].state === "absent",
-            ),
-            actualIndependentReadback: true as const,
-            grantsProductionAdmission: false as const,
-            protectedArtifactPersisted: Boolean(artifact),
-            ...(protectedArtifact ? { protectedArtifact } : {}),
-          };
-          const summary = {
-            ...summaryBase,
-            proofSha256: await productionBackupDigest(encode(summaryBase)),
-          };
+            digest,
+            protectedArtifact,
+          );
           if (artifact)
             await verifyPersisted({ owner, epoch: closedEpoch, summary });
           await check();
@@ -1390,6 +1421,68 @@ function createBackupCoordinator(
           return failure("PORT_FAILURE");
         } finally {
           revoke();
+          busy = false;
+        }
+      },
+      // A persisted summary is a claim to recheck, never a serialized proof.
+      // This path writes nothing and requires the current fixed encrypted
+      // artifact plus independent source/target capture under the same epoch.
+      async recover(expectedSummary: ProductionBackupSummary) {
+        if (!artifact || busy) return failure("INVALID_PROOF");
+        busy = true;
+        try {
+          const expected = structuredClone(expectedSummary);
+          if (
+            !expected ||
+            !/^[a-f0-9]{40}$/.test(expected.sourceRevision) ||
+            !/^[a-f0-9]{64}$/.test(expected.contentSha256) ||
+            !expected.protectedArtifactPersisted ||
+            !expected.protectedArtifact ||
+            expected.protectedArtifact.ref !== artifact.ref ||
+            expected.protectedArtifact.repositoryResourceId !==
+              artifact.repository.identity.resourceId
+          )
+            return failure("INVALID_PROOF");
+          const closedEpoch = await epoch();
+          if (
+            expected.closedRevision !== closedEpoch.revision ||
+            expected.manifestHash !== closedEpoch.manifestHash ||
+            expected.deploymentRevision !== closedEpoch.deploymentRevision
+          )
+            return failure("OPEN_OR_CHANGED_EPOCH");
+          const candidate = { owner, epoch: closedEpoch, summary: expected };
+          await verifyPersisted(candidate);
+          const graph = await current(closedEpoch, expected.contentSha256);
+          const metadata: Record<string, unknown> = {
+            ...expected.protectedArtifact,
+          };
+          delete metadata.ref;
+          delete metadata.repositoryResourceId;
+          const protectedArtifact = {
+            ...artifactMetadataSchema.parse(metadata),
+            ref: artifact.ref,
+            repositoryResourceId: artifact.repository.identity.resourceId,
+          };
+          const summary = await summarize(
+            graph,
+            closedEpoch,
+            expected.sourceRevision,
+            expected.contentSha256,
+            protectedArtifact,
+          );
+          if (
+            productionBackupCanonicalJson(summary) !==
+            productionBackupCanonicalJson(expected)
+          )
+            return failure("INVALID_PROOF");
+          await verifyPersisted(candidate);
+          const proof = Object.freeze({}) as ProductionBackupProof;
+          proofs.set(proof, { owner, epoch: closedEpoch, summary });
+          return proof;
+        } catch (error) {
+          if (error instanceof ProductionBackupError) throw error;
+          return failure("INVALID_PROOF");
+        } finally {
           busy = false;
         }
       },
