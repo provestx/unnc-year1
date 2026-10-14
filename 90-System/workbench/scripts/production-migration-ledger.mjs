@@ -96,18 +96,130 @@ function catalogShape(rows) {
     .map(({ name, type, sql }) => ({ name, type, sql: ddl(sql) }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+const catalogSql =
+  "SELECT name,type,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name";
 export async function migrationCatalog(db) {
-  const result = await db
-    .prepare(
-      "SELECT name,type,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name",
-    )
-    .all();
+  const result = await db.prepare(catalogSql).all();
   if (result.success === false || !Array.isArray(result.results))
     unavailable("catalog read failed");
   return result.results;
 }
 export const migrationSchemaHash = (rows) =>
   migrationDigest(catalogShape(rows));
+
+// Explicit read port only; summaries contain no private cells or lease writes.
+export async function migrationDataSnapshot(db) {
+  if (typeof db?.prepare !== "function" || typeof db.batch !== "function")
+    unavailable("explicit snapshot database required");
+  const catalog = await migrationCatalog(db);
+  const application = ({ name }) =>
+    !name.startsWith("sqlite_") && !["_cf_KV", "_cf_METADATA"].includes(name);
+  const tables = catalog.filter(
+    (row) => row.type === "table" && application(row),
+  );
+  const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
+  const columns = await db.batch(
+    tables.map(({ name }) => db.prepare(`PRAGMA table_xinfo(${quote(name)})`)),
+  );
+  const valid = (rows, count) => {
+    if (
+      !Array.isArray(rows) ||
+      rows.length !== count ||
+      rows.some((row) => row?.success !== true || !Array.isArray(row?.results))
+    )
+      unavailable("preservation read failed");
+  };
+  valid(columns, tables.length);
+  const cell = (name) => {
+    const q = quote(name);
+    return `json_array(typeof(${q}),CASE typeof(${q}) WHEN 'null' THEN NULL WHEN 'integer' THEN CAST(${q} AS TEXT) WHEN 'real' THEN printf('%!.26g',${q}) ELSE hex(${q}) END)`;
+  };
+  const reads = tables.map(({ name }, i) => {
+    if (!columns[i].results.length) unavailable("missing table columns");
+    return db.prepare(
+      `SELECT count(*) n,json_group_array(json_array(${columns[i].results.map((row) => cell(row.name)).join(",")})) encoded FROM ${quote(name)}`,
+    );
+  });
+  const result = await db.batch([
+    db.prepare(catalogSql),
+    ...reads,
+    db.prepare(catalogSql),
+  ]);
+  valid(result, tables.length + 2);
+  if (
+    !same(catalog, result[0].results) ||
+    !same(catalog, result.at(-1).results)
+  )
+    unavailable("preservation schema changed");
+  let bytes = 0;
+  return Object.freeze({
+    encoding: "sqlite-storage-values-v1",
+    schemaHash: migrationSchemaHash(catalog),
+    objects: Object.freeze(
+      catalog
+        .filter(application)
+        .map(({ name, type, sql }) =>
+          Object.freeze({ name, type, sqlHash: migrationDigest(sql) }),
+        ),
+    ),
+    tables: Object.freeze(
+      tables.map((table, i) => {
+        const data = result[i + 1].results;
+        if (
+          data.length !== 1 ||
+          typeof data[0].encoded !== "string" ||
+          (bytes += data[0].encoded.length) > 8 * 1024 * 1024
+        )
+          unavailable("preservation data unsupported or too large");
+        let rows;
+        try {
+          rows = JSON.parse(data[0].encoded);
+        } catch {
+          unavailable("preservation data truncated");
+        }
+        if (
+          !Array.isArray(rows) ||
+          !Number.isSafeInteger(data[0].n) ||
+          data[0].n !== rows.length
+        )
+          unavailable("preservation row count mismatch");
+        return Object.freeze({
+          name: table.name,
+          rowCount: rows.length,
+          schemaHash: migrationDigest({
+            sql: table.sql,
+            columns: columns[i].results,
+          }),
+          contentHash: migrationDigest(
+            rows.map((row) => JSON.stringify(row)).sort(),
+          ),
+        });
+      }),
+    ),
+  });
+}
+
+export function assertMigrationDataPreserved(before, after) {
+  if (
+    before?.encoding !== "sqlite-storage-values-v1" ||
+    after?.encoding !== before.encoding
+  )
+    unavailable("complete preservation snapshots required");
+  for (const key of ["objects", "tables"]) {
+    if (!Array.isArray(before[key]) || !Array.isArray(after[key]))
+      unavailable("complete preservation snapshots required");
+    const names = after[key].map((row) => row.name);
+    if (
+      new Set(names).size !== names.length ||
+      new Set(before[key].map((row) => row.name)).size !== before[key].length ||
+      before[key].some(
+        (row) =>
+          !same(row, after[key].find((item) => item.name === row.name) ?? null),
+      )
+    )
+      unavailable("old table rows or schema changed");
+  }
+}
 function validateDefinitions(rows, expected, requireAll) {
   for (const item of expected) {
     const actual = rows.find((row) => row.name === item.name);
