@@ -44,6 +44,10 @@ import {
 } from "./model-request-proof";
 import type { ModelExecutionOptions } from "./model-execution";
 import { createProductionDeepSeekTransport } from "./production-deepseek";
+import { deepSeekUsageCostMicros } from "./intake/deepseek";
+import { R2PrivateStorage } from "./intake/adapters";
+import { inspectDocument } from "../lib/intake/parsing";
+import { bytesHash } from "../lib/intake/primitives";
 
 type SettlementInput = Parameters<
   NonNullable<ModelExecutionOptions["verifySettlement"]>
@@ -64,7 +68,7 @@ export type ProductionModelDomainOptions = {
     MaterialPort,
     "eligibility" | "initialQuestions" | "learningSourceRevision"
   >;
-  readSettlement: ProductionModelSettlementReader;
+  readSettlement?: ProductionModelSettlementReader;
   outputTokens?: { intake: number; learning: number };
   maxDomainBytes?: number;
   permitTtlMs?: number;
@@ -86,22 +90,6 @@ const usageSchema = z
     reasoningTokens: count.nullable(),
   })
   .strict();
-const settlementSchema = z
-  .object({
-    schemaVersion: z.literal("unnc-production-model-settlement-v1"),
-    source: z.literal("account_settlement"),
-    requestHash: sha256,
-    captureHash: sha256,
-    providerRequestId: z
-      .string()
-      .regex(/^[a-z0-9_.:-]{1,120}$/i)
-      .nullable(),
-    usage: usageSchema,
-    currency: z.literal("CNY"),
-    chargedCostMicros: count,
-    settlementRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
-  })
-  .strict();
 const disabled = (): never => {
   throw new IntakeError("MODEL_DISABLED", 503);
 };
@@ -109,45 +97,42 @@ const forbidden = (): never => {
   throw new IntakeError("FORBIDDEN", 403);
 };
 
-// The read port is server-owned. Provider token usage and an upper quote are
-// observations, never an account charge receipt. Missing/invalid receipts stay
-// unknown in the existing executor and keep the reservation; no automatic retry.
-export function createProductionModelSettlementVerifier(
-  read: ProductionModelSettlementReader,
-): NonNullable<ModelExecutionOptions["verifySettlement"]> {
-  if (typeof read !== "function") return disabled();
+// Settle reported token usage at the adopted peak CNY tariff. This is a usage
+// calculation, not an account charge receipt; absent usage keeps the reservation.
+export function createProductionModelSettlementVerifier(): NonNullable<
+  ModelExecutionOptions["verifySettlement"]
+> {
   return async (input) => {
-    const parsed = settlementSchema.safeParse(
-      await read(Object.freeze(structuredClone(input))),
-    );
-    if (!parsed.success) return null;
-    const record = parsed.data;
+    const parsed = usageSchema.safeParse(input.usage);
+    const cost = parsed.success ? deepSeekUsageCostMicros(parsed.data) : null;
     if (
-      record.requestHash !== input.requestHash ||
-      record.captureHash !== input.captureHash ||
-      record.providerRequestId !== input.providerRequestId ||
-      record.chargedCostMicros > input.upperCostMicros ||
-      (await requestHash(record.usage)) !== (await requestHash(input.usage))
+      cost === null ||
+      cost > input.upperCostMicros ||
+      !sha256.safeParse(input.requestHash).success ||
+      !sha256.safeParse(input.captureHash).success
     )
       return null;
     return Object.freeze({
-      currency: record.currency,
-      chargedCostMicros: record.chargedCostMicros,
-      settlementRef: record.settlementRef,
+      currency: "CNY" as const,
+      chargedCostMicros: cost,
+      settlementRef: `usage.${input.captureHash}`,
     });
   };
 }
 
 export async function createProductionModelDomainPorts(
-  env: { DB: D1Database; GRADER_API_KEY?: string },
+  env: {
+    DB: D1Database;
+    GRADER_API_KEY?: string;
+    MATERIAL_ORIGINALS?: R2Bucket;
+  },
   supplied: ProductionModelDomainOptions,
 ): Promise<ModelDomainPorts> {
   if (
     !env?.DB ||
     !supplied ||
     typeof supplied.identity !== "function" ||
-    typeof supplied.materials !== "function" ||
-    typeof supplied.readSettlement !== "function"
+    typeof supplied.materials !== "function"
   )
     return disabled();
   const options = Object.freeze({
@@ -169,12 +154,33 @@ export async function createProductionModelDomainPorts(
   )
     return disabled();
   const now = options.now ?? Date.now;
+  let encoder = options.encoder;
+  if (!encoder) {
+    if (typeof options.root?.read !== "function") return disabled();
+    const record = z
+      .object({
+        evidence: z.object({
+          bound: z.object({
+            kind: z.literal("complete_encoder"),
+            evidenceSha256: sha256,
+          }),
+        }),
+      })
+      .safeParse(await options.root.read(options.approvalId));
+    if (record.success)
+      encoder = {
+        evidenceSha256: record.data.evidence.bound.evidenceSha256,
+        // ByteLevel BPE text tokens <= UTF-8 bytes; 256 per message is inferred
+        // framing allowance. The prepared protocol contains exactly two messages.
+        countUpperTokens: (body) => body.length + 512,
+      };
+  }
   const root = await loadReviewedModelEvidenceRoot({
     approvalId: options.approvalId,
     sourceRevision: options.sourceRevision,
     root: options.root,
     templates: options.templates,
-    encoder: options.encoder,
+    encoder,
     now,
   });
   const authority = createReviewedModelProofAuthority(root);
@@ -261,16 +267,44 @@ export async function createProductionModelDomainPorts(
       revision: status.revision,
       attempt: status.attempt,
     });
+    let image: IntakeModelContext["image"];
+    if (status.document?.sourceUnit === "image") {
+      if (!env.MATERIAL_ORIGINALS) return disabled();
+      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
+        record.original.privateStorageKey,
+      );
+      if (
+        !bytes ||
+        bytes.length !== record.byteLength ||
+        (await bytesHash(bytes)) !== record.original.serverSha256
+      )
+        return forbidden();
+      const verified = inspectDocument(bytes, record.filename);
+      if (
+        verified.mediaType !== status.document.mediaType ||
+        !["image/png", "image/jpeg"].includes(verified.mediaType)
+      )
+        return forbidden();
+      image = {
+        bytes,
+        mediaType: verified.mediaType as "image/png" | "image/jpeg",
+      };
+    }
     const context = {
       actor: current.principal,
       operationId: input.operationId,
       attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
       originalSha256: record.original.serverSha256,
+      ...(image ? { image } : {}),
     };
     intakeRequests.set(context.attemptId, input);
     return context;
   }
   async function authorizeLearning(input: LearningModelRequest) {
+    // No reviewed legacy:admin -> native UUID mapping exists. The upload
+    // exception does not authorize new account grading; legacy admin stays
+    // on its existing authenticated grader route until S4 confirms a mapping.
+    if (input.actor.kind === "account") return forbidden();
     await activeActor(input.actor, "own:learning:grade");
     const identity = options.identity();
     const actor = await identity.revalidate(input.actor, "own:learning:grade");
@@ -457,9 +491,7 @@ export async function createProductionModelDomainPorts(
       transport: createProductionDeepSeekTransport(env, {
         fetch: options.fetch,
       }),
-      verifySettlement: createProductionModelSettlementVerifier(
-        options.readSettlement,
-      ),
+      verifySettlement: createProductionModelSettlementVerifier(),
       now,
       timeoutMs: options.timeoutMs,
       budgetStage: options.budgetStage ?? "acceptance",

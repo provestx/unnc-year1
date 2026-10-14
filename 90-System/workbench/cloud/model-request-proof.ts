@@ -3,6 +3,10 @@ import type { TrustedPrincipal } from "../lib/stage2-contracts";
 import { account, bytesHash, requestHash } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import { resolveVerifiedOcrSource } from "./model-execution";
+import {
+  DEEPSEEK_REQUEST_LIMITS,
+  deepSeekImageUpperTokens,
+} from "./intake/deepseek";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
 export type ModelRequestEvidence = {
@@ -470,6 +474,7 @@ export type ModelRequestInput = {
         kind: "image";
         mediaType: "image/png" | "image/jpeg";
         bytes: Uint8Array;
+        text?: string;
         originalSha256: string;
       };
 };
@@ -551,12 +556,20 @@ export async function prepareModelRequest(
     });
   } else {
     if (
-      input.purpose !== "ocr" ||
-      Object.keys(input.source).sort().join(",") !==
-        "bytes,kind,mediaType,originalSha256" ||
+      !["ocr", "intake_draft"].includes(input.purpose) ||
+      Object.keys(input.source).some(
+        (k) =>
+          !["bytes", "kind", "mediaType", "originalSha256", "text"].includes(k),
+      ) ||
+      (input.purpose === "intake_draft" &&
+        (typeof input.source.text !== "string" || !input.source.text.length)) ||
+      (input.source.text !== undefined &&
+        (typeof input.source.text !== "string" ||
+          encoder.encode(input.source.text).length >
+            DEEPSEEK_REQUEST_LIMITS.inputBytes)) ||
       !(input.source.bytes instanceof Uint8Array) ||
       input.source.bytes.length < 1 ||
-      input.source.bytes.length > 1024 * 1024 ||
+      input.source.bytes.length > DEEPSEEK_REQUEST_LIMITS.imageBytes ||
       !["image/png", "image/jpeg"].includes(input.source.mediaType)
     )
       fail("INVALID_INPUT");
@@ -571,9 +584,25 @@ export async function prepareModelRequest(
       fail("INVALID_INPUT");
     sourceSha256 = await bytesHash(bytes);
     if (sourceSha256 !== input.source.originalSha256) fail("INVALID_INPUT");
-    let raw = "";
-    for (const byte of bytes) raw += String.fromCharCode(byte);
+    const chunks: string[] = [];
+    for (let offset = 0; offset < bytes.length; offset += 8192)
+      chunks.push(
+        String.fromCharCode(...bytes.subarray(offset, offset + 8192)),
+      );
+    const raw = chunks.join("");
     content = [
+      ...(input.source.text
+        ? [
+            {
+              type: "text",
+              text: JSON.stringify({
+                source: input.source.text,
+                originalSha256: input.source.originalSha256,
+                upstreamOcrCaptureSha256: null,
+              }),
+            },
+          ]
+        : []),
       {
         type: "image_url",
         image_url: {
@@ -594,7 +623,13 @@ export async function prepareModelRequest(
     stream: false,
   });
   const inputBytes = encoder.encode(body).length;
-  if (inputBytes > 256000) fail("INVALID_INPUT");
+  if (
+    inputBytes >
+    (input.source.kind === "image"
+      ? DEEPSEEK_REQUEST_LIMITS.requestBytes
+      : DEEPSEEK_REQUEST_LIMITS.inputBytes)
+  )
+    fail("INVALID_INPUT");
   const actorHash = await modelActorHash(input.actor);
   const bodySha256 = await bytesHash(encoder.encode(body));
   const bindingHash = await requestHash({
@@ -656,13 +691,34 @@ export function quoteModelRequest(
   const state = requirePreparedModelRequest(request);
   fresh(state.authority, now);
   const evidence = state.authority.evidence;
+  const wire = JSON.parse(state.body);
+  const imageCount = wire.messages.reduce(
+    (n: number, m: { content: unknown }) =>
+      n +
+      (Array.isArray(m.content)
+        ? m.content.filter((p) => p.type === "image_url").length
+        : 0),
+    0,
+  );
+  const hasImages = imageCount > 0;
+  const countBody = hasImages
+    ? encoder.encode(
+        JSON.stringify({
+          ...wire,
+          messages: wire.messages.map((m: { content: unknown }) => ({
+            ...m,
+            content: Array.isArray(m.content)
+              ? m.content.filter((p) => p.type !== "image_url")
+              : m.content,
+          })),
+        }),
+      )
+    : encoder.encode(state.body);
   const inputTokens =
     evidence.bound.kind === "hosted_complete_input"
       ? evidence.bound.inputTokens
-      : evidence.bound.countUpperTokens(
-          encoder.encode(state.body),
-          state.purpose,
-        );
+      : evidence.bound.countUpperTokens(countBody, state.purpose) +
+        deepSeekImageUpperTokens(imageCount);
   exact(positive, inputTokens);
   const s = evidence.settlement;
   const tokenCost =

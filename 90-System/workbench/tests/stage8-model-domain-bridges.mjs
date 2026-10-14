@@ -659,7 +659,7 @@ test("same operation changes to course aliases, document metadata or answer save
   );
   assert.equal(f.sends(), 2);
 });
-test("strict domain invalid model output and semantic mutation remain private unknown without duplicate dispatch", async (t) => {
+test("strict invalid output stays private while reported usage settles without duplicate dispatch", async (t) => {
   for (const domain of ["draft", "grade"]) {
     const f = await fixture(t);
     let sends = 0;
@@ -681,7 +681,7 @@ test("strict domain invalid model output and semantic mutation remain private un
     await assert.rejects(invoke(), rejects("UNAVAILABLE"));
     await assert.rejects(invoke(), rejects("UNAVAILABLE"));
     assert.equal(sends, 1);
-    assert.equal((await f.pool()).reservations[0].state, "unknown");
+    assert.equal((await f.pool()).reservations[0].state, "consumed");
     const row = await f.db
       .prepare(
         "SELECT payload FROM workbench_snapshot WHERE id LIKE '%execution.%'",
@@ -848,4 +848,146 @@ test("image domain draft requires actual private OCR receipt source, matching by
       .draftProvider.classify(changed),
     rejects("INVALID_INPUT"),
   );
+});
+
+test("native visual intake sends one image request and returns source plus draft without a separate OCR call", async (t) => {
+  const f = await fixture(t),
+    bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const imageHash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", bytes),
+  ).toString("hex");
+  const input = {
+    ...f.intake,
+    document: { mediaType: "image/png", sourceUnit: "image", unitCount: 1 },
+    extractedPages: [{ page: 1, unit: "image", text: "" }],
+  };
+  const pages = [{ page: 1, unit: "image", text: "Prepare chapter two." }];
+  const expected = {
+    visualPages: pages,
+    draft: draft({ ...input, extractedPages: pages }),
+  };
+  let sends = 0;
+  const pair = f.bridge({
+    resolveIntake: async () => ({
+      ...f.resolved,
+      originalSha256: imageHash,
+      image: { bytes, mediaType: "image/png" },
+    }),
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        sends++;
+        const wire = JSON.parse(body);
+        assert.equal(wire.messages[1].content.length, 2);
+        assert.equal(
+          wire.messages[1].content[1].image_url.url,
+          "data:image/png;base64," + Buffer.from(bytes).toString("base64"),
+        );
+        assert.ok(wire.messages[1].content[0].text.includes(input.intakeId));
+        return envelope(expected);
+      },
+    },
+  });
+  assert.deepEqual(await pair.draftProvider.classify(input), expected);
+  assert.deepEqual(await pair.draftProvider.classify(input), expected);
+  assert.equal(sends, 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+});
+
+test("native visual proof quotes text bytes plus one visual allowance, accepts above 256 KiB and rejects above 8 MiB", async (t) => {
+  const f = await fixture(t);
+  const authority = api.createSyntheticModelProofAuthority(
+    {
+      ...evidence,
+      bound: {
+        kind: "complete_encoder",
+        completeAcceptedBillableInput: true,
+        evidenceSha256: "a".repeat(64),
+        countUpperTokens: (body) => body.length + 64,
+      },
+    },
+    templates,
+  );
+  for (const size of [300000, 8 * 1024 * 1024 + 1]) {
+    const bytes = new Uint8Array(size);
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+    const originalSha256 = Buffer.from(
+      await crypto.subtle.digest("SHA-256", bytes),
+    ).toString("hex");
+    const request = {
+      actor: f.actor,
+      purpose: "intake_draft",
+      operationId: id(),
+      attemptId: id(),
+      resource: { kind: "intake", id: f.intake.intakeId },
+      templateId: "domain-intake_draft",
+      maxOutputTokens: 512,
+      source: {
+        kind: "image",
+        bytes,
+        mediaType: "image/png",
+        originalSha256,
+        text: "Synthetic visual metadata",
+      },
+    };
+    if (size > 8 * 1024 * 1024) {
+      await assert.rejects(
+        api.prepareModelRequest(authority, request, epoch),
+        rejects("INVALID_INPUT"),
+      );
+      continue;
+    }
+    const prepared = await api.prepareModelRequest(authority, request, epoch),
+      quote = api.quoteModelRequest(prepared, epoch);
+    assert.ok(prepared.inputBytes > 256000);
+    assert.ok(quote.inputUpperTokens >= 1088);
+    assert.ok(quote.inputUpperTokens < 2000);
+  }
+});
+test("native visual intake rejects substituted image bytes before transport and invalid recognized source after one call", async (t) => {
+  for (const invalid of ["hash", "empty", "extra"]) {
+    const f = await fixture(t),
+      bytes = Uint8Array.from([255, 216, 255, 0]);
+    const imageHash = Buffer.from(
+      await crypto.subtle.digest("SHA-256", bytes),
+    ).toString("hex");
+    const input = {
+      ...f.intake,
+      document: { mediaType: "image/jpeg", sourceUnit: "image", unitCount: 1 },
+      extractedPages: [{ page: 1, unit: "image", text: "" }],
+    };
+    let sends = 0;
+    const pages = [
+      {
+        page: 1,
+        unit: "image",
+        text: invalid === "empty" ? "" : "Prepare chapter two.",
+      },
+    ];
+    const result = {
+      visualPages: pages,
+      draft: draft({ ...input, extractedPages: pages }),
+    };
+    if (invalid === "extra")
+      result.visualPages.push({ page: 2, unit: "image", text: "Extra page" });
+    const pair = f.bridge({
+      resolveIntake: async () => ({
+        ...f.resolved,
+        originalSha256: invalid === "hash" ? "a".repeat(64) : imageHash,
+        image: { bytes, mediaType: "image/jpeg" },
+      }),
+      execution: {
+        ...f.options().execution,
+        transport: async () => {
+          sends++;
+          return envelope(result);
+        },
+      },
+    });
+    await assert.rejects(
+      pair.draftProvider.classify(input),
+      rejects(invalid === "hash" ? "INVALID_INPUT" : "UNAVAILABLE"),
+    );
+    assert.equal(sends, invalid === "hash" ? 0 : 1);
+  }
 });

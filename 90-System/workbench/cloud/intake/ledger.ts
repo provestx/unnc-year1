@@ -58,6 +58,7 @@ const resultSchema = startSchema
       .string()
       .regex(/^[a-z0-9_.:-]{1,120}$/i)
       .nullable(),
+    providerHttpStatus: z.number().int().min(100).max(599).optional(),
   })
   .strict();
 

@@ -450,8 +450,11 @@ function OwnedIntakePanel({
             />
           </label>
           <p className="intake-help">
-            支持文字 PDF、PPTX、DOCX 和 PNG/JPEG 截图，单份最多 20 MiB。
-            原件保持私有；截图需可靠文字识别，净化未验证的内容不会共享。
+            支持文字 PDF、PPTX、DOCX（最多 20 MiB），PNG/JPEG 截图和照片最多 8
+            MiB。 图片内容会发送给 DeepSeek
+            识别，请核对文字、分类和截止后再确认保存。
+            所有者（owner）和管理员（admin）可按审计规则查看资料正文。
+            不要上传含他人信息、成绩或证件的图片；原件保持私有，净化未验证的内容不会共享。
           </p>
           <button type="submit" disabled={busy || !file}>
             {pendingUpload

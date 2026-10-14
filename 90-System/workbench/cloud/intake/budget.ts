@@ -5,6 +5,7 @@ import { IntakeError } from "../../lib/intake/errors";
 import {
   DEEPSEEK_MODEL,
   DEEPSEEK_REQUEST_LIMITS,
+  deepSeekUsageCostMicros,
   type ApprovalRequest,
   type DraftAttemptLedger,
   type DraftAttemptResult,
@@ -79,7 +80,7 @@ const policySchema = z
     maxDailyCostMicros: positive.optional(),
     maxAcceptanceCostMicros: positive.optional(),
     perCallCostMicros: positive,
-    maxInputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.inputBytes),
+    maxInputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
   .strict();
@@ -95,7 +96,7 @@ const requestSchema = z
     operationId: uuid.optional(),
     budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
     model: z.literal(DEEPSEEK_MODEL),
-    inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.inputBytes),
+    inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
     maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
   })
   .strict();
@@ -108,6 +109,12 @@ const reservationSchema = requestSchema
     settledAt: z.string().datetime({ offset: true }).nullable(),
     state: z.enum(["reserved", "unknown", "consumed", "not_sent"]),
     resultHash: sha256.nullable(),
+    chargedCostMicros: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
   })
   .strict();
 const stateSchema = z
@@ -119,6 +126,14 @@ const stateSchema = z
   })
   .strict();
 type BudgetState = z.infer<typeof stateSchema>;
+const budgetCost = (r: BudgetState["reservations"][number]) =>
+  BigInt(
+    r.state === "not_sent"
+      ? 0
+      : r.state === "consumed"
+        ? (r.chargedCostMicros ?? r.reservedCostMicros)
+        : r.reservedCostMicros,
+  );
 
 export interface BudgetStateStore {
   read(approvalId: string): Promise<string | null>;
@@ -285,7 +300,7 @@ export class FiniteBudgetGuard {
         r.state !== "not_sent" &&
         (["reserved", "unknown"].includes(r.state) ||
           (budgetDay(r.reservedAt) <= day && day <= budgetDay(r.settledAt!)));
-      return total + (held ? BigInt(r.reservedCostMicros) : BigInt(0));
+      return total + (held ? budgetCost(r) : BigInt(0));
     }, BigInt(0));
   }
   private async read() {
@@ -311,9 +326,7 @@ export class FiniteBudgetGuard {
       new Set(state.reservations.map((r) => r.attemptId)).size !==
         state.reservations.length ||
       state.reservations.reduce(
-        (total, r) =>
-          total +
-          (r.state === "not_sent" ? BigInt(0) : BigInt(r.reservedCostMicros)),
+        (total, r) => total + budgetCost(r),
         BigInt(0),
       ) > BigInt(policy.maxTotalCostMicros)
     )
@@ -324,6 +337,7 @@ export class FiniteBudgetGuard {
         reservedCostMicros,
         state,
         resultHash,
+        chargedCostMicros,
         reservedAt,
         dispatchedAt,
         settledAt,
@@ -331,6 +345,8 @@ export class FiniteBudgetGuard {
       } = reservation;
       if (
         reservedCostMicros !== policy.perCallCostMicros ||
+        (chargedCostMicros !== undefined &&
+          (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
         !this.validResource(r) ||
         r.inputBytes > policy.maxInputBytes ||
         r.maxOutputTokens > policy.maxOutputTokens ||
@@ -391,9 +407,7 @@ export class FiniteBudgetGuard {
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       if (!previous) {
         const held = state.reservations.reduce(
-          (total, r) =>
-            total +
-            (r.state === "not_sent" ? BigInt(0) : BigInt(r.reservedCostMicros)),
+          (total, r) => total + budgetCost(r),
           BigInt(0),
         );
         const daily = this.dailyCost(state, now);
@@ -401,7 +415,7 @@ export class FiniteBudgetGuard {
           (total, r) =>
             total +
             (r.state !== "not_sent" && r.budgetStage === "acceptance"
-              ? BigInt(r.reservedCostMicros)
+              ? budgetCost(r)
               : BigInt(0)),
           BigInt(0),
         );
@@ -497,6 +511,12 @@ export class FiniteBudgetGuard {
         throw new IntakeError("UNAVAILABLE", 503);
       reservation.state =
         input.billing === "reported" ? "consumed" : input.billing;
+      if (input.billing === "reported" && this.policy!.currency === "CNY") {
+        const cost = deepSeekUsageCostMicros(input.usage);
+        if (cost === null || cost > reservation.reservedCostMicros)
+          throw new IntakeError("UNAVAILABLE", 503);
+        reservation.chargedCostMicros = cost;
+      }
       reservation.resultHash = digest;
       reservation.settledAt = now;
       state.revision++;

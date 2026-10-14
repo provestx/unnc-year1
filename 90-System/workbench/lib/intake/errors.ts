@@ -15,6 +15,11 @@ export class IntakeError extends Error {
     this.name = "IntakeError";
   }
 }
+export class ProviderHttpError extends IntakeError {
+  constructor(status: number) {
+    super("UNAVAILABLE", status, status === 429 || status >= 500);
+  }
+}
 export function errorResponse(error: unknown, requestId: string): Response {
   if (!uuid.safeParse(requestId).success) requestId = crypto.randomUUID();
   const safe =

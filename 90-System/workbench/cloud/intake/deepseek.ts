@@ -5,8 +5,9 @@ import {
 } from "../../lib/stage2-contracts";
 import { reportedModelUsage } from "../../lib/model-usage.mjs";
 import type { ModelUsage } from "../../lib/workbench-types";
-import { IntakeError } from "../../lib/intake/errors";
-import { requireVerifiedCnyUpperCost } from "../model-pricing";
+import { DEEPSEEK_CNY_CATALOGUE } from "../pricing-offline/catalogue.mjs";
+import { IntakeError, ProviderHttpError } from "../../lib/intake/errors";
+import type { ModelDomainPorts } from "../model-domain-bridges";
 import {
   modelResponseContent,
   parseStrictModelJson,
@@ -21,6 +22,7 @@ import {
 
 export const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 export const DEEPSEEK_MODEL = "deepseek-flash";
+export const DEEPSEEK_IMAGE_STOP_KEY = "deepseek.images-disabled";
 export const DEEPSEEK_REQUEST_LIMITS = {
   inputBytes: 256_000,
   responseBytes: 256_000,
@@ -28,7 +30,18 @@ export const DEEPSEEK_REQUEST_LIMITS = {
   timeoutMs: 150_000,
   images: 8,
   imageBytes: 8 * 1024 * 1024,
+  requestBytes: 256_000 + Math.ceil((8 * 1024 * 1024) / 3) * 4 + 4096,
 } as const;
+export function deepSeekImageUpperTokens(images: number): number {
+  if (
+    !Number.isInteger(images) ||
+    images < 0 ||
+    images > DEEPSEEK_REQUEST_LIMITS.images
+  )
+    throw new IntakeError("INVALID_INPUT");
+  // Official payload cap 1024/image; 64 framing tokens/image are an inference.
+  return images * (1024 + 64);
+}
 export type DraftAttemptStart = {
   attemptId: string;
   intakeId: string;
@@ -47,7 +60,41 @@ export type DraftAttemptResult = DraftAttemptStart & {
   billing: "reported" | "unknown" | "not_sent";
   usage: ModelUsage | null;
   providerRequestId: string | null;
+  providerHttpStatus?: number;
 };
+export function deepSeekUsageCostMicros(
+  usage: ModelUsage | null,
+): number | null {
+  if (
+    !usage ||
+    usage.provider !== "deepseek" ||
+    usage.model !== DEEPSEEK_MODEL ||
+    ![usage.promptTokens, usage.completionTokens, usage.totalTokens].every(
+      (n) => Number.isSafeInteger(n) && n !== null && n >= 0,
+    ) ||
+    usage.totalTokens !== usage.promptTokens! + usage.completionTokens! ||
+    [usage.cacheHitTokens, usage.cacheMissTokens].some(
+      (n) =>
+        n !== null &&
+        (!Number.isSafeInteger(n) || n < 0 || n > usage.promptTokens!),
+    ) ||
+    (usage.cacheHitTokens !== null &&
+      usage.cacheMissTokens !== null &&
+      usage.cacheHitTokens + usage.cacheMissTokens !== usage.promptTokens!) ||
+    (usage.reasoningTokens !== null &&
+      (!Number.isSafeInteger(usage.reasoningTokens) ||
+        usage.reasoningTokens < 0 ||
+        usage.reasoningTokens > usage.completionTokens!))
+  )
+    return null;
+  const rates = DEEPSEEK_CNY_CATALOGUE.rates;
+  const cost =
+    (BigInt(usage.promptTokens!) * BigInt(rates.inputPeakCacheMiss) +
+      BigInt(usage.completionTokens!) * BigInt(rates.outputPeak) +
+      BigInt(999999)) /
+    BigInt(1000000);
+  return cost <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(cost) : null;
+}
 export interface DraftAttemptLedger {
   // A failure must prevent sending. Store no prompt, source, credential or body.
   begin(attempt: DraftAttemptStart): Promise<void>;
@@ -75,6 +122,8 @@ export type ApprovalRequest = {
 };
 export type DeepSeekOptions = {
   mode?: DraftProviderPort["mode"];
+  // Live dispatch delegates to the existing reviewed executor and shared pool.
+  reviewed?: ModelDomainPorts;
   // Explicitly injected by tests; no fixtures or mock imported by production.
   synthetic?: (input: DraftInput) => Promise<unknown>;
   syntheticHttp?: {
@@ -86,8 +135,7 @@ export type DeepSeekOptions = {
     maxOutputTokens?: number;
     budgetStage?: "acceptance" | "standard";
   };
-  // Compatibility input only; approved_live is closed until reviewed current
-  // CNY pricing, exact token bounds and a shared live budget binding exist.
+  // Legacy credentials alone never authorize dispatch; use reviewed ports.
   live?: {
     apiKey: string;
     approvalGuard: (request: ApprovalRequest) => Promise<LiveApproval | null>;
@@ -104,7 +152,7 @@ term: semester_1|semester_2|summer|other. materialType: course-guide|lecture|sem
 Each task: {"draftTaskId":"unique UUID","title":"Task title","kind":"preparation","deadline":{"value":null,"basis":"needs_confirmation"},"body":"Plain text","evidence":[{"page":1,"excerpt":"literal source text"}]}. kind: assignment|quiz|exam|preparation|administrative|event|other. deadline basis: source|proposed|none|needs_confirmation; source/proposed requires an ISO timestamp with timezone, none/needs_confirmation requires null. Maximum 30 tasks, title 200 characters, body 4000, 20 warnings of 500 characters. Output only plain text fields, no HTML or active links.`;
 
 export type ScreenshotInput = {
-  mediaType: "image/png" | "image/jpeg" | "image/webp";
+  mediaType: "image/png" | "image/jpeg";
   base64: string;
 };
 export type VisionContent =
@@ -130,7 +178,7 @@ export function screenshotContent(
   for (const shot of screenshots) {
     if (
       !shot ||
-      !["image/png", "image/jpeg", "image/webp"].includes(shot.mediaType) ||
+      !["image/png", "image/jpeg"].includes(shot.mediaType) ||
       typeof shot.base64 !== "string" ||
       !shot.base64.length ||
       shot.base64.length >
@@ -148,9 +196,7 @@ export function screenshotContent(
     const matchesType =
       shot.mediaType === "image/png"
         ? prefix.startsWith("\x89PNG\r\n\x1a\n")
-        : shot.mediaType === "image/jpeg"
-          ? prefix.startsWith("\xff\xd8\xff")
-          : prefix.startsWith("RIFF") && prefix.slice(8, 12) === "WEBP";
+        : prefix.startsWith("\xff\xd8\xff");
     if (!matchesType) throw new IntakeError("INVALID_INPUT");
     result.push({
       type: "image_url",
@@ -174,14 +220,17 @@ export function createDeepSeekDraftProvider(
         throw new IntakeError("UNAVAILABLE", 503, true);
       if (mode === "disabled") throw new IntakeError("MODEL_DISABLED", 503);
       if (mode === "approved_live") {
-        requireVerifiedCnyUpperCost({
-          model: DEEPSEEK_MODEL,
-          inputBytes: 1,
-          maxOutputTokens:
-            options.live?.maxOutputTokens ??
-            DEEPSEEK_REQUEST_LIMITS.outputTokens,
-        });
-        throw new IntakeError("MODEL_DISABLED", 503);
+        if (
+          !options.reviewed ||
+          options.live ||
+          options.synthetic ||
+          options.syntheticHttp
+        )
+          throw new IntakeError("MODEL_DISABLED", 503);
+        const { assertModelDomainPorts } =
+          await import("../model-domain-bridges");
+        assertModelDomainPorts(options.reviewed, "reviewed");
+        return options.reviewed.draftProvider.classify(input);
       }
       validateDraftInput(input);
       if (mode === "synthetic" && options.synthetic && !options.syntheticHttp) {
@@ -313,11 +362,7 @@ export function createDeepSeekDraftProvider(
         providerRequestId = requestId(response.headers.get("x-request-id"));
         if (!response.ok) {
           void response.body?.cancel().catch(() => undefined);
-          throw new IntakeError(
-            "UNAVAILABLE",
-            503,
-            response.status === 429 || response.status >= 500,
-          );
+          throw new ProviderHttpError(response.status);
         }
         const responseBody = await readModelResponse(
           response,
@@ -371,6 +416,9 @@ export function createDeepSeekDraftProvider(
               : "not_sent",
         usage,
         providerRequestId,
+        ...(failure instanceof ProviderHttpError
+          ? { providerHttpStatus: failure.status }
+          : {}),
       };
       try {
         await live.ledger.finish(entry);

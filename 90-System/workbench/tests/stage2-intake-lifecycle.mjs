@@ -155,6 +155,65 @@ test("staging is private, receipt follows validation, confirmation atomically wr
     "blocked",
   );
 });
+
+test("visual draft recognition text and evidence persist together; original image stays private and unchanged", async () => {
+  const bytes = Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+  const pages = [{ page: 1, unit: "image", text: source }],
+    visual = draft();
+  visual.classification.evidence.forEach((e) => (e.unit = "image"));
+  visual.tasks.forEach((task) =>
+    task.evidence.forEach((e) => (e.unit = "image")),
+  );
+  service = create({
+    parser: {
+      async parse() {
+        return {
+          mediaType: "image/jpeg",
+          sourceUnit: "image",
+          pages: [{ page: 1, unit: "image", text: "" }],
+        };
+      },
+    },
+    provider: {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        calls++;
+        return { visualPages: pages, draft: visual };
+      },
+    },
+  });
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.jpeg",
+    bytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: 0,
+  });
+  const parsed = await service.status(principal(), uploaded.intakeId);
+  assert.equal((await repo.load(uploaded.intakeId)).pages[0].text, "");
+  const result = await service.draft(principal(), operation(parsed));
+  const record = await repo.load(uploaded.intakeId);
+  assert.deepEqual(record.pages, pages);
+  assert.deepEqual(record.draft.value, visual);
+  assert.deepEqual(result.draft.value, visual);
+  assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
+  assert.equal(calls, 1);
+  assert.equal(
+    d1.db.prepare("SELECT count(*) n FROM material_versions").get().n,
+    0,
+  );
+  assert.equal(
+    (await service.confirm(principal(), confirmation(result))).saved,
+    true,
+  );
+});
 test("pre-identity denial performs no storage, parsing, model or database mutation", async () => {
   const preview = {
     kind: "preview",

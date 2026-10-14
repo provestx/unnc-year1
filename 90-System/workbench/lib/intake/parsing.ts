@@ -98,6 +98,8 @@ export type ParserOptions = {
   screenshotAdapter?: ScreenshotAdapter;
   // Only a trusted server assembly may opt into an separately approved adapter.
   allowApprovedLiveScreenshot?: boolean;
+  // Trusted assembly only: defer recognition to the intake's one visual draft.
+  deferImageRecognition?: boolean;
   limits?: Partial<ParsingLimits>;
 };
 type Limits = ParsingLimits;
@@ -1112,6 +1114,14 @@ export async function parseDocument(
       )
         throw bad();
       const adapter = options.screenshotAdapter ?? disabledScreenshotAdapter;
+      if (options.deferImageRecognition === true)
+        return {
+          mediaType: inspection.mediaType,
+          pages: [{ page: 1, text: "" }],
+          unitKind: "image",
+          fidelity: ["recognition_pending_user_review"],
+          cleanliness: "unverified",
+        };
       if (
         adapter.mode !== "synthetic" &&
         !(

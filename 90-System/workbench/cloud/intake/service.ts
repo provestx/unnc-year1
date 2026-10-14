@@ -32,7 +32,10 @@ import {
 } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
-import { validateSelection } from "../../lib/intake/validation";
+import {
+  validateSelection,
+  validateVisualDraft,
+} from "../../lib/intake/validation";
 import { validatedStatus } from "../../lib/intake/status";
 import {
   validateCleanManifest,
@@ -759,7 +762,17 @@ export class IntakeService implements IntakePort {
         this.options.provider.classify(context),
         controller,
       );
-      const draft = await this.options.validator.validate(rawDraft, context);
+      const visual =
+        rawDraft &&
+        typeof rawDraft === "object" &&
+        Object.hasOwn(rawDraft, "visualPages")
+          ? await validateVisualDraft(rawDraft, context)
+          : null;
+      if (visual) next.pages = clone(visual.visualPages);
+      const draft = await this.options.validator.validate(
+        visual?.draft ?? rawDraft,
+        visual ? { ...context, extractedPages: visual.visualPages } : context,
+      );
       next.draft = { revision: crypto.randomUUID(), value: draft };
       next.status.draft = clone(next.draft);
       next.workDeadline = null;

@@ -11,6 +11,7 @@ import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
 import {
   validateDraftInput,
+  validateVisualDraft,
   draftValidator,
   type DraftInput,
 } from "../lib/intake/validation";
@@ -56,6 +57,7 @@ export type IntakeModelContext = {
   attemptId: string;
   originalSha256: string;
   upstreamOcr?: VerifiedOcrSource;
+  image?: { bytes: Uint8Array; mediaType: "image/png" | "image/jpeg" };
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
@@ -277,7 +279,9 @@ function bridge(
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
       if (context.kind === "intake")
-        return draftValidator.validate(output, context.input);
+        return context.resolved.image
+          ? validateVisualDraft(output, context.input)
+          : draftValidator.validate(output, context.input);
       const strict = await strictGradeValidator.validate(output, context.input);
       const semantic = await options.learningValidator.validate(
         strict,
@@ -337,6 +341,7 @@ function bridge(
         resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
       if (
         input.document?.sourceUnit === "image" &&
+        !resolved.image &&
         (!upstream ||
           upstream.realm !== realm ||
           input.extractedPages.length !== 1 ||
@@ -345,6 +350,13 @@ function bridge(
       )
         throw new IntakeError("INVALID_INPUT");
       if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        resolved.image &&
+        (input.document?.sourceUnit !== "image" ||
+          input.document.mediaType !== resolved.image.mediaType ||
+          upstream)
+      )
         throw new IntakeError("INVALID_INPUT");
       // Domain metadata must be serialized too; the OCR token proves the actual
       // extracted page, while its immutable capture hash is bound in this body.
@@ -366,11 +378,20 @@ function bridge(
           resource: { kind: "intake", id: input.intakeId },
           templateId: options.templates.intake,
           maxOutputTokens: options.outputTokens.intake,
-          source: {
-            kind: "text",
-            text: sourceText,
-            originalSha256: resolved.originalSha256,
-          },
+          source: resolved.image
+            ? {
+                kind: "image",
+                ...resolved.image,
+                text:
+                  sourceText +
+                  '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Recognition requires user review.',
+                originalSha256: resolved.originalSha256,
+              }
+            : {
+                kind: "text",
+                text: sourceText,
+                originalSha256: resolved.originalSha256,
+              },
         },
         now(),
       );
@@ -381,7 +402,9 @@ function bridge(
         actorHash,
       });
       const receipt = await send(prepared, signal);
-      return draftValidator.validate(receipt.output, input);
+      return resolved.image
+        ? validateVisualDraft(receipt.output, input)
+        : draftValidator.validate(receipt.output, input);
     },
   });
   const learningModel: LearningModelPort = Object.freeze({
