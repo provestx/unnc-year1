@@ -50,12 +50,10 @@ export async function readStage2Access(
       ...principal,
       capabilities: [...principal.capabilities].sort(),
     },
-    mode:
-      response.headers.get("X-Stage2-Model-Mode") === "synthetic"
-        ? "synthetic"
-        : response.headers.get("X-Stage2-Model-Mode") === "approved_live"
-          ? "approved_live"
-          : "disabled",
+    mode: z
+      .enum(["disabled", "synthetic", "approved_live"])
+      .catch("disabled")
+      .parse(response.headers.get("X-Stage2-Model-Mode")),
   };
 }
 export function useStage2Access(
