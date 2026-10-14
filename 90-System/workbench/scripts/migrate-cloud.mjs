@@ -1,7 +1,10 @@
 // Approved additive migration only. Never exports private records or reads secrets.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { d1 } from "../../cloud-backup/cloud-api.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+import { identity as fileIdentity } from "./reviewed-release-file-ports.mjs";
+import { d1, required } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import {
   createReviewedMigrationRunner,
@@ -38,6 +41,118 @@ export function validateRestoreMigrationTarget(input) {
     databaseName: database.database_name,
     binding: database.binding,
   });
+}
+
+// Only the Mac operator supplies its local environment and native fetch.
+// Reuse cloud-api's authentication pattern without its production DB default.
+export function createRestoreMigrationRequest({ target, env, fetcher } = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  if (
+    !env ||
+    typeof fetcher !== "function" ||
+    (env.CLOUDFLARE_ACCOUNT_ID &&
+      env.CLOUDFLARE_ACCOUNT_ID !== selected.accountId)
+  )
+    throw new Error("Explicit Mac recovery request ports required");
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  return async (url, options = {}) => {
+    if (
+      !(
+        (url === endpoint && options.method === "GET") ||
+        (url === endpoint + "/query" && options.method === "POST")
+      ) ||
+      options.redirect !== "error" ||
+      !(options.signal instanceof AbortSignal) ||
+      options.signal.aborted
+    )
+      throw new Error("Recovery request target mismatch");
+    return fetcher(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + required(env, "CLOUDFLARE_API_TOKEN"),
+      },
+    });
+  };
+}
+
+// Local exported SQL only; target selection is not a remote identity receipt.
+export async function compareRestoredSqlSnapshots({ target, files } = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  if (!Array.isArray(files) || ![2, 3].includes(files.length))
+    throw new Error("Source and restored SQL snapshots required");
+  const snapshots = [];
+  for (const file of files) {
+    const handle = fs.openSync(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    );
+    const sql = new DatabaseSync(":memory:");
+    try {
+      const stat = fs.fstatSync(handle);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.mode & 0o077 ||
+        stat.size > 16 * 1024 * 1024
+      )
+        throw new Error("Private complete SQL export required");
+      const bytes = fs.readFileSync(handle);
+      if (
+        bytes.length !== stat.size ||
+        migrationDigest(fileIdentity(stat)) !==
+          migrationDigest(fileIdentity(fs.fstatSync(handle)))
+      )
+        throw new Error("SQL export changed during read");
+      sql.exec(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (sql.prepare("PRAGMA foreign_key_check").all().length)
+        throw new Error("Restored SQL foreign keys differ");
+      const prepare = (query) => ({
+        all: async () => ({ success: true, results: sql.prepare(query).all() }),
+      });
+      const db = {
+        prepare,
+        // Synchronous reads of a private, immutable in-memory import only.
+        batch: (statements) =>
+          Promise.all(statements.map((item) => item.all())),
+      };
+      const snapshot = await migrationDataSnapshot(db);
+      if (snapshots.length)
+        assertMigrationDataPreserved(snapshots[0].snapshot, snapshot);
+      snapshots.push({
+        sqlSha256: createHash("sha256").update(bytes).digest("hex"),
+        snapshot,
+      });
+    } finally {
+      sql.close();
+      fs.closeSync(handle);
+    }
+  }
+  return { declaredTarget: selected, snapshots };
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const [action, config, ...files] = process.argv.slice(2);
+    if (action !== "compare-restored-sql")
+      throw new Error("Comparison command required");
+    const configuration = JSON.parse(fs.readFileSync(config, "utf8"));
+    const target = {
+      resourceId: configuration?.d1_databases?.[0]?.database_id,
+      configuration,
+    };
+    console.log(
+      JSON.stringify(await compareRestoredSqlSnapshots({ target, files })),
+    );
+  } catch {
+    console.error(
+      "Restored SQL comparison unavailable or mismatched; migration closed",
+    );
+    process.exitCode = 1;
+  }
 }
 
 const restoreDatabases = new WeakMap(),

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
@@ -20,6 +23,8 @@ import {
   migrateStage2Schema,
   migrateRestoredStage2Schema,
   createRestoreMigrationDatabase,
+  createRestoreMigrationRequest,
+  compareRestoredSqlSnapshots,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
 
@@ -498,6 +503,133 @@ const recoveryTarget = {
     ],
   },
 };
+test("local SQL comparison CLI reports complete preserved old tables without bodies and refuses a production target", async (t) => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-sql-comparison-"),
+  );
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const config = path.join(directory, "restore-config.json");
+  const files = ["source.sql", "before.sql", "after.sql"].map((name) =>
+    path.join(directory, name),
+  );
+  const sql =
+    "CREATE TABLE study_writer_lease(id TEXT,owner TEXT,expires_at INTEGER);INSERT INTO study_writer_lease VALUES('writer','expired-owner',1);CREATE TABLE old_data(value);INSERT INTO old_data VALUES('SYNTHETIC_PRIVATE_BODY'),(NULL),(x'0061'),('duplicate'),('duplicate');";
+  fs.writeFileSync(config, JSON.stringify(recoveryTarget.configuration), {
+    mode: 0o600,
+  });
+  for (const [i, file] of files.entries())
+    fs.writeFileSync(
+      file,
+      sql + (i === 2 ? "CREATE TABLE additive_new(value);" : ""),
+      { mode: 0o600 },
+    );
+  const cli = new URL("../scripts/migrate-cloud.mjs", import.meta.url).pathname;
+  const result = spawnSync(
+    process.execPath,
+    [cli, "compare-restored-sql", config, ...files],
+    { env: {}, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(!result.stdout.includes("SYNTHETIC_PRIVATE_BODY"));
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.declaredTarget.resourceId, recoveryTarget.resourceId);
+  assert.equal(report.snapshots.length, 3);
+  assert.equal(
+    report.snapshots[0].snapshot.tables.find((row) => row.name === "old_data")
+      .rowCount,
+    5,
+  );
+  assert.ok(
+    report.snapshots[2].snapshot.tables.some(
+      (row) => row.name === "additive_new",
+    ),
+  );
+  const wrong = { ...recoveryTarget, resourceId };
+  await assert.rejects(
+    compareRestoredSqlSnapshots({
+      target: wrong,
+      files: ["missing-source.sql", "missing-restore.sql"],
+    }),
+    /recovery-only/,
+  );
+  fs.writeFileSync(
+    config,
+    JSON.stringify({
+      ...recoveryTarget.configuration,
+      d1_databases: [
+        {
+          ...recoveryTarget.configuration.d1_databases[0],
+          database_id: resourceId,
+        },
+      ],
+    }),
+  );
+  const refused = spawnSync(
+    process.execPath,
+    [cli, "compare-restored-sql", config, ...files],
+    { env: {}, encoding: "utf8" },
+  );
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stdout, "");
+});
+test("explicit local recovery request authenticates only its exact restore routes and refuses wrong targets before token access", async () => {
+  let tokenReads = 0;
+  const env = {
+    get CLOUDFLARE_API_TOKEN() {
+      tokenReads++;
+      return "SYNTHETIC_LOCAL_ONLY";
+    },
+  };
+  const calls = [];
+  const fetcher = async (url, options) => {
+    assert.equal(options.headers.Authorization, "Bearer SYNTHETIC_LOCAL_ONLY");
+    calls.push({ url, method: options.method });
+    return new Response("synthetic-only");
+  };
+  assert.throws(
+    () =>
+      createRestoreMigrationRequest({
+        target: { ...recoveryTarget, resourceId },
+        env,
+        fetcher,
+      }),
+    /recovery-only/,
+  );
+  assert.equal(tokenReads, 0);
+  const request = createRestoreMigrationRequest({
+    target: recoveryTarget,
+    env,
+    fetcher,
+  });
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
+  for (const [url, method] of [
+    [endpoint, "GET"],
+    [endpoint + "/query", "POST"],
+  ]) {
+    const response = await request(url, {
+      method,
+      redirect: "error",
+      signal: new AbortController().signal,
+    });
+    assert.equal(await response.text(), "synthetic-only");
+  }
+  assert.equal(tokenReads, 4);
+  for (const [url, method] of [
+    [endpoint.replace(recoveryTarget.resourceId, resourceId), "GET"],
+    [endpoint + "/query", "GET"],
+    [endpoint, "DELETE"],
+  ])
+    await assert.rejects(
+      request(url, {
+        method,
+        redirect: "error",
+        signal: new AbortController().signal,
+      }),
+      /target mismatch/,
+    );
+  assert.equal(tokenReads, 4);
+  assert.equal(calls.length, 2);
+});
 function localRecoveryRequest(db, events) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
   return async (url, options) => {
