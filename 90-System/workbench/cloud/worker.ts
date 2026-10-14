@@ -9,6 +9,7 @@ import {
   reconcileScheduledStage2,
 } from "./stage2-runtime";
 import { ensureReviewedProductionRuntime } from "./production-assembly";
+import { registerProductionResourceBootstrap } from "./production-bootstrap";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -24,11 +25,13 @@ export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
+    if (env) await registerProductionResourceBootstrap(env, appCommit ?? "");
     if (env) await ensureReviewedProductionRuntime(env, appCommit ?? "");
     if (env) await reconcileScheduledStage2(env);
   },
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {
+      await registerProductionResourceBootstrap(env, appCommit ?? "");
       await ensureReviewedProductionRuntime(env, appCommit ?? "");
     } catch {
       // A failed assembly leaves no published runtime. The consumer retries
@@ -72,6 +75,7 @@ export default {
       );
     }
     try {
+      await registerProductionResourceBootstrap(env, appCommit ?? "");
       await ensureReviewedProductionRuntime(env, appCommit ?? "");
     } catch {
       return versioned(
