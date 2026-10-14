@@ -1378,40 +1378,52 @@ test("native session persists an intent before R2 dispatch, independently verifi
   );
 });
 
-test("unknown D1 effects and client success values leave durable pending work closed without a receipt", async (t) => {
+test("unknown D1 plans reject client success before dispatch or durable mutation reservation", async (t) => {
   const f = await fixture(t),
     d1 = f.scope.resources.find((resource) => resource.role === "target-d1"),
     write = f.nativeWrite("unverified-d1", d1.resourceId, null);
+  let dispatched = 0;
   await reject(
     f.adapter.consistency.withExclusiveScope(
       f.scope,
       f.scopeHash,
       async (session) => {
+        let refusal;
         await reject(
-          session.mutate(write, async () => ({ applied: true, verify: true })),
-          "CAPTURE_INCOMPLETE",
+          session
+            .mutate(write, async () => {
+              dispatched++;
+              return { applied: true, verify: true };
+            })
+            .catch((error) => {
+              refusal = error;
+              throw error;
+            }),
+          "INVALID_PORT",
         );
         assert.equal(await session.readMutation(write), null);
         assert.equal(
           f.sql.prepare("SELECT count(*) AS count FROM effects").get().count,
           0,
         );
+        assert.equal(dispatched, 0);
+        throw refusal;
       },
     ),
-    "CAPTURE_INCOMPLETE",
+    "INVALID_PORT",
   );
   assert.equal(
     f.sql.prepare("SELECT count(*) AS count FROM lease").get().count,
-    1,
+    0,
   );
   assert.equal(
     f.sql
       .prepare("SELECT count(*) AS count FROM mutations WHERE status='pending'")
       .get().count,
-    1,
+    0,
   );
-  assert.equal(f.counters.refusedReleases, 1);
-  assert.equal(f.counters.releases, 0);
+  assert.equal(f.counters.refusedReleases, 0);
+  assert.equal(f.counters.releases, 1);
 });
 
 test("native lost commit and physical acknowledgments preserve generic errors but expose verified durable receipts", async (t) => {

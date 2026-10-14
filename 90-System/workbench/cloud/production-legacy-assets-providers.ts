@@ -23,6 +23,7 @@ import type {
 } from "./production-legacy-assets-producer";
 import { sha256, uuid } from "../lib/stage2-contracts";
 import { releaseSnapshotSchema } from "../lib/access/release-maintenance";
+import type { NativeD1RestoreIntent } from "./production-backup-d1-verifier";
 
 // Existing handles only. No binding discovery, key generation, provisioning,
 // migration, activation or production admission occurs in these adapters.
@@ -100,11 +101,53 @@ export interface ServerOwnedAssetsGuardService {
     mutationId: string;
   }): Promise<void>;
   release(leaseId: string): Promise<void>;
+  // Optional only for existing R2-only services. D1 dispatch requires this
+  // concrete persistent admission; transport loss never permits replay.
+  prepareD1Restore?(input: { leaseId: string; mutationId: string }): Promise<{
+    mutationId: string;
+    intent: NativeD1RestoreIntent;
+    intentSha256: string;
+  }>;
+  readRelease?(leaseId: string): Promise<{
+    leaseId: string;
+    acquireId: string;
+    scopeHash: string;
+    state: "held" | "released";
+    sequence: number;
+  } | null>;
 }
 
 const positive = z.number().int().positive().safe();
 const count = z.number().int().nonnegative().safe();
 const label = z.string().min(1).max(200);
+const d1IntentSchema = z
+  .object({
+    format: z.literal("unnc-native-d1-restore-intent-v1"),
+    operationId: uuid,
+    scopeHash: sha256,
+    writeId: z.string().min(1).max(1024),
+    resourceId: label,
+    namespace: z.null(),
+    condition: z.literal("create-only"),
+    requestHash: sha256,
+    sourceResourceId: label,
+    snapshotSha256: sha256,
+    beforeSnapshotSha256: sha256,
+    epoch: releaseSnapshotSchema,
+  })
+  .strict();
+const d1PreparationSchema = z
+  .object({ mutationId: uuid, intent: d1IntentSchema, intentSha256: sha256 })
+  .strict();
+const releasedSchema = z
+  .object({
+    leaseId: uuid,
+    acquireId: uuid,
+    scopeHash: sha256,
+    state: z.enum(["held", "released"]),
+    sequence: count,
+  })
+  .strict();
 const namespace = z
   .object({
     prefix: z.string().min(1).max(500),
@@ -688,8 +731,34 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
   };
   let current: Context | null = null,
     reserving = false;
-  let unresolvedAcquisition: null | { acquireId: string; scopeHash: string } =
-    null;
+  let unresolvedAcquisition: null | {
+    acquireId: string;
+    scopeHash: string;
+    release?: { leaseId: string; sequence: number };
+  } = null;
+  async function resolveRelease() {
+    const prior = unresolvedAcquisition;
+    if (!prior?.release || typeof service.readRelease !== "function")
+      fail("GATE_REVOKED");
+    const raw = await service.readRelease(prior.release.leaseId);
+    if (raw === null) fail("GATE_REVOKED");
+    const released = parse(
+      releasedSchema,
+      structuredClone(raw),
+      "ARTIFACT_MISMATCH",
+    );
+    if (
+      released.leaseId !== prior.release.leaseId ||
+      released.acquireId !== prior.acquireId ||
+      released.scopeHash !== prior.scopeHash ||
+      released.sequence !== prior.release.sequence
+    )
+      fail("ARTIFACT_MISMATCH");
+    if (released.state !== "released") fail("GATE_REVOKED");
+    // A terminal release clears the old ID; it never revives that lease.
+    if (unresolvedAcquisition !== prior) fail("GATE_REVOKED");
+    unresolvedAcquisition = null;
+  }
   async function evidence(
     raw: NativeAssetsFenceEvidence,
     scope: LegacyAssetsProducerScope,
@@ -822,6 +891,7 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
           )
         )
           fail("INVALID_PORT");
+        if (unresolvedAcquisition?.release) await resolveRelease();
         if (
           unresolvedAcquisition &&
           unresolvedAcquisition.scopeHash !== scopeHash
@@ -931,6 +1001,32 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
               )
             )
               fail("INVALID_PORT");
+            const matchingResources = saved.resources.filter(
+              (r) =>
+                r.resourceId === write.resourceId &&
+                canonical(r.namespace) === canonical(write.namespace),
+            );
+            const d1 = write.namespace === null;
+            const supportedRoles = [
+              "operation-store",
+              "artifact-repository",
+              "protected-repository",
+              "main-protected-repository",
+              "target-assets",
+            ];
+            if (
+              !matchingResources.length ||
+              (d1
+                ? matchingResources.length !== 1 ||
+                  matchingResources[0].role !== "target-database" ||
+                  write.condition !== "create-only" ||
+                  write.writeId !== `restore-database:${write.requestHash}` ||
+                  typeof service.prepareD1Restore !== "function"
+                : !matchingResources.every((r) =>
+                    supportedRoles.includes(r.role),
+                  ))
+            )
+              fail("INVALID_PORT");
             mutationStarting = true;
             try {
               await c.check();
@@ -957,6 +1053,46 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
               c.mutation = pending;
               try {
                 if (!c.active || current !== c) fail("GATE_REVOKED");
+                if (d1) {
+                  const sources = saved.resources.filter(
+                    (r) => r.role === "source-database" && r.namespace === null,
+                  );
+                  if (sources.length !== 1 || !service.prepareD1Restore)
+                    fail("INVALID_PORT");
+                  const prepared = parse(
+                    d1PreparationSchema,
+                    structuredClone(
+                      await service.prepareD1Restore({ leaseId, mutationId }),
+                    ),
+                  );
+                  const intent = prepared.intent;
+                  if (
+                    prepared.mutationId !== mutationId ||
+                    encode(intent).byteLength > 4096 ||
+                    prepared.intentSha256 !== (await digest(encode(intent))) ||
+                    intent.operationId !== saved.operationId ||
+                    intent.scopeHash !== scopeHash ||
+                    intent.writeId !== write.writeId ||
+                    intent.resourceId !== write.resourceId ||
+                    intent.requestHash !== write.requestHash ||
+                    intent.sourceResourceId !== sources[0].resourceId ||
+                    intent.snapshotSha256 !== saved.snapshotSha256 ||
+                    intent.beforeSnapshotSha256 !==
+                      (await digest(
+                        encode({
+                          schema: [],
+                          tables: [],
+                          foreignKeyViolations: 0,
+                        }),
+                      )) ||
+                    canonical(intent.epoch) !== canonical(saved.epoch)
+                  )
+                    fail("ARTIFACT_MISMATCH");
+                  pending.effects++;
+                  await c.check();
+                  if (!c.active || current !== c || pending.revoked)
+                    fail("GATE_REVOKED");
+                }
                 const value = await mutation();
                 pending.accepting = false;
                 const outcomes = await Promise.allSettled([...pending.tasks]);
@@ -1034,11 +1170,49 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
           await Promise.allSettled([...c.tasks]);
           current = null;
         }
+        unresolvedAcquisition = {
+          acquireId,
+          scopeHash,
+          release: { leaseId, sequence: c.last.sequence },
+        };
         try {
           await service.release(leaseId);
           unresolvedAcquisition = null;
         } catch (e) {
-          if (!failed) {
+          let recovered = false;
+          if (
+            e instanceof ProductionBackupError &&
+            e.code === "CAPTURE_INCOMPLETE"
+          ) {
+            // A known pending mutation refuses release before dispatch. Retain
+            // its held ID for receipt recovery and the original lost IO ACK.
+            unresolvedAcquisition = { acquireId, scopeHash };
+          } else if (
+            e instanceof ProductionBackupError &&
+            (!failed || !(error instanceof ProductionBackupError))
+          ) {
+            // A malformed RPC response does not prove the lease is held. Keep
+            // its terminal-lookup marker and preserve the safety refusal.
+            failed = true;
+            error = e;
+          }
+          if (!(e instanceof ProductionBackupError) && service.readRelease) {
+            try {
+              await resolveRelease();
+              recovered = true;
+            } catch (recoveryError) {
+              // Preserve the original failure and resolve the persisted release
+              // before any later acquisition, including a lost lookup ACK.
+              if (
+                recoveryError instanceof ProductionBackupError &&
+                (!failed || !(error instanceof ProductionBackupError))
+              ) {
+                failed = true;
+                error = recoveryError;
+              }
+            }
+          }
+          if (!failed && !recovered) {
             failed = true;
             error = e;
           }

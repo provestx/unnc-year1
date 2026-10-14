@@ -1,0 +1,1213 @@
+{
+  "schemaVersion": "unnc-phase13-fe26-ci-evidence-v1",
+  "sourceCommit": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+  "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38516466807",
+  "conclusion": "success",
+  "inputMemberCount": 11,
+  "totalOriginalBytes": 602108,
+  "members": [
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/aggregate-job.log",
+      "tarMember": "aggregate-job.log",
+      "bytes": 2707,
+      "sha256": "18ceb50820d919d4a8b36cf041ffe1ee4afdae73f707f369eb84c1d1f05af4d5",
+      "kind": "decoded-job-stdout"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/artifacts-final.json",
+      "tarMember": "artifacts-final.json",
+      "bytes": 1766,
+      "sha256": "33e1172df40857bdaf24f879efb93a5d29c9da76795568aeb27b38be51f17b9f",
+      "kind": "remote-artifact-metadata-only"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/artifacts-initial.json",
+      "tarMember": "artifacts-initial.json",
+      "bytes": 897,
+      "sha256": "73e99d8575e6e32271fb8446a3a13898b9c95d53a40b87bf13eeb45e589475ca",
+      "kind": "remote-artifact-metadata-only"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/browser-executed.json",
+      "tarMember": "browser-executed.json",
+      "bytes": 13076,
+      "sha256": "c53e3be8abe03e0cd4531b1eac9896a0e6385bcb2075c325c0c37a07ae8eeea8",
+      "kind": "metadata-or-derived-log-summary"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/browser-job.log",
+      "tarMember": "browser-job.log",
+      "bytes": 151772,
+      "sha256": "6dc1b08733fc018425140098762c8fa6683daa9500f578840bb79f82c0839fe1",
+      "kind": "decoded-job-stdout"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/jobs-final.json",
+      "tarMember": "jobs-final.json",
+      "bytes": 15608,
+      "sha256": "fe06d62d16b0d7d3aa7a6a7fbc86b050641cb43cfe539488b865d768896befae",
+      "kind": "metadata-or-derived-log-summary"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/jobs-initial.json",
+      "tarMember": "jobs-initial.json",
+      "bytes": 5987,
+      "sha256": "20d47bded9a2881f72477afe7d2364caec129b33b59d37b37d0f390323030977",
+      "kind": "metadata-or-derived-log-summary"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/node-job.log",
+      "tarMember": "node-job.log",
+      "bytes": 350842,
+      "sha256": "753a05831c1c453b2487fdfe75f9af8292ea9e441e4eaab20e7b906d80fbcf0a",
+      "kind": "decoded-job-stdout"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/run-final.json",
+      "tarMember": "run-final.json",
+      "bytes": 14159,
+      "sha256": "618722e217b0f26dad512d7b26c1103be2871abc3018bcf4ff37307c9cee97c8",
+      "kind": "metadata-or-derived-log-summary"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/run-initial.json",
+      "tarMember": "run-initial.json",
+      "bytes": 14156,
+      "sha256": "3c6300a90e8f1d1d7cdfab29289e5f8261b1697f4f71e2f03e278b7989219ce7",
+      "kind": "metadata-or-derived-log-summary"
+    },
+    {
+      "sourcePath": "/tmp/phase13-fe26-ci/summary.json",
+      "tarMember": "summary.json",
+      "bytes": 31138,
+      "sha256": "a3c2d692005b01cf3425472fe91ca0a121722d1d5c0f45d13c3b19ce3e14617c",
+      "kind": "metadata-or-derived-log-summary"
+    }
+  ],
+  "rawArchive": {
+    "path": "/tmp/phase13-fe26-ci-raw.tar.gz",
+    "bytes": 142316,
+    "sha256": "0307506658080309c93f85e1e5d9dca5024dfbb4440b540234bbbf23ad94c82b",
+    "memberCount": 11,
+    "determinism": {
+      "tarFormat": "USTAR",
+      "order": "lexical",
+      "uid": 0,
+      "gid": 0,
+      "uname": "",
+      "gname": "",
+      "mode": "0444",
+      "mtime": 0,
+      "gzipMtime": 0,
+      "gzipFilename": "",
+      "compressionLevel": 9
+    }
+  },
+  "summary": {
+    "sourceCommit": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+    "run": 38516466807,
+    "actualCheckoutRecords": [
+      {
+        "actualCheckout": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+        "eventSha": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      },
+      {
+        "actualCheckout": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+        "eventSha": "fe26ac0757edefd4cc4e14e03016518f82b4801d",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      }
+    ],
+    "browser": {
+      "selected": [
+        "tests/browser/workbench.mjs",
+        "tests/browser/practice-refresh.mjs",
+        "tests/browser/practice-read-timeout.mjs",
+        "tests/browser/practice-close-confirmation.mjs",
+        "tests/browser/practice-prompt-once.mjs",
+        "tests/browser/tasks-and-archives.mjs",
+        "tests/browser/site-tasks.mjs",
+        "tests/browser/navigation.mjs",
+        "tests/browser/navigation-guard.mjs",
+        "tests/browser/practice-delete.mjs",
+        "tests/browser/privacy.mjs",
+        "tests/browser/multiuser-accounts.mjs",
+        "tests/browser/course-history.mjs",
+        "tests/browser/task-details.mjs",
+        "tests/browser/session-revalidation.mjs",
+        "tests/browser/password-reset.mjs",
+        "tests/browser/stage2-access-tasks-ui.mjs",
+        "tests/browser/stage2-access-audit-ui.mjs",
+        "tests/browser/stage2-access-assignment-ui.mjs",
+        "tests/browser/stage2-intake-ui.mjs",
+        "tests/browser/stage2-joint-preview.mjs",
+        "tests/browser/stage2-review-recovery.mjs",
+        "tests/browser/stage6-maintenance.mjs",
+        "tests/browser/stage6-focus-scope.mjs",
+        "tests/browser/stage7-draft-leave.mjs",
+        "tests/browser/stage6-workspace-recovery.mjs",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "tests/browser/stage6-private-recovery.mjs",
+        "tests/browser/stage7-material-integration.mjs"
+      ],
+      "selectedCount": 29,
+      "executedCount": 29,
+      "uniqueCount": 29,
+      "allActualChildSuccess": true,
+      "children": [
+        {
+          "file": "tests/browser/workbench.mjs",
+          "child": {
+            "file": "tests/browser/workbench.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 711
+        },
+        {
+          "file": "tests/browser/practice-refresh.mjs",
+          "child": {
+            "file": "tests/browser/practice-refresh.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 771
+        },
+        {
+          "file": "tests/browser/practice-read-timeout.mjs",
+          "child": {
+            "file": "tests/browser/practice-read-timeout.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 815
+        },
+        {
+          "file": "tests/browser/practice-close-confirmation.mjs",
+          "child": {
+            "file": "tests/browser/practice-close-confirmation.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 845
+        },
+        {
+          "file": "tests/browser/practice-prompt-once.mjs",
+          "child": {
+            "file": "tests/browser/practice-prompt-once.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 911
+        },
+        {
+          "file": "tests/browser/tasks-and-archives.mjs",
+          "child": {
+            "file": "tests/browser/tasks-and-archives.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 923
+        },
+        {
+          "file": "tests/browser/site-tasks.mjs",
+          "child": {
+            "file": "tests/browser/site-tasks.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 944
+        },
+        {
+          "file": "tests/browser/navigation.mjs",
+          "child": {
+            "file": "tests/browser/navigation.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 958
+        },
+        {
+          "file": "tests/browser/navigation-guard.mjs",
+          "child": {
+            "file": "tests/browser/navigation-guard.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 973
+        },
+        {
+          "file": "tests/browser/practice-delete.mjs",
+          "child": {
+            "file": "tests/browser/practice-delete.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1027
+        },
+        {
+          "file": "tests/browser/privacy.mjs",
+          "child": {
+            "file": "tests/browser/privacy.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1077
+        },
+        {
+          "file": "tests/browser/multiuser-accounts.mjs",
+          "child": {
+            "file": "tests/browser/multiuser-accounts.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1099
+        },
+        {
+          "file": "tests/browser/course-history.mjs",
+          "child": {
+            "file": "tests/browser/course-history.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1115
+        },
+        {
+          "file": "tests/browser/task-details.mjs",
+          "child": {
+            "file": "tests/browser/task-details.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1132
+        },
+        {
+          "file": "tests/browser/session-revalidation.mjs",
+          "child": {
+            "file": "tests/browser/session-revalidation.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1140
+        },
+        {
+          "file": "tests/browser/password-reset.mjs",
+          "child": {
+            "file": "tests/browser/password-reset.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1158
+        },
+        {
+          "file": "tests/browser/stage2-access-tasks-ui.mjs",
+          "child": {
+            "file": "tests/browser/stage2-access-tasks-ui.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1260
+        },
+        {
+          "file": "tests/browser/stage2-access-audit-ui.mjs",
+          "child": {
+            "file": "tests/browser/stage2-access-audit-ui.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1328
+        },
+        {
+          "file": "tests/browser/stage2-access-assignment-ui.mjs",
+          "child": {
+            "file": "tests/browser/stage2-access-assignment-ui.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "custom-no-node-test-footer",
+          "footer": null,
+          "sourceLogLine": 1416
+        },
+        {
+          "file": "tests/browser/stage2-intake-ui.mjs",
+          "child": {
+            "file": "tests/browser/stage2-intake-ui.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 5,
+            "suites": 0,
+            "pass": 5,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1430
+        },
+        {
+          "file": "tests/browser/stage2-joint-preview.mjs",
+          "child": {
+            "file": "tests/browser/stage2-joint-preview.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 2,
+            "suites": 0,
+            "pass": 2,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1441
+        },
+        {
+          "file": "tests/browser/stage2-review-recovery.mjs",
+          "child": {
+            "file": "tests/browser/stage2-review-recovery.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 2,
+            "suites": 0,
+            "pass": 2,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1452
+        },
+        {
+          "file": "tests/browser/stage6-maintenance.mjs",
+          "child": {
+            "file": "tests/browser/stage6-maintenance.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 1,
+            "suites": 0,
+            "pass": 1,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1463
+        },
+        {
+          "file": "tests/browser/stage6-focus-scope.mjs",
+          "child": {
+            "file": "tests/browser/stage6-focus-scope.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 2,
+            "suites": 0,
+            "pass": 2,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1476
+        },
+        {
+          "file": "tests/browser/stage7-draft-leave.mjs",
+          "child": {
+            "file": "tests/browser/stage7-draft-leave.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 3,
+            "suites": 0,
+            "pass": 3,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1490
+        },
+        {
+          "file": "tests/browser/stage6-workspace-recovery.mjs",
+          "child": {
+            "file": "tests/browser/stage6-workspace-recovery.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 4,
+            "suites": 0,
+            "pass": 4,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1505
+        },
+        {
+          "file": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+          "child": {
+            "file": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 5,
+            "suites": 0,
+            "pass": 5,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1520
+        },
+        {
+          "file": "tests/browser/stage6-private-recovery.mjs",
+          "child": {
+            "file": "tests/browser/stage6-private-recovery.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 4,
+            "suites": 0,
+            "pass": 4,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1534
+        },
+        {
+          "file": "tests/browser/stage7-material-integration.mjs",
+          "child": {
+            "file": "tests/browser/stage7-material-integration.mjs",
+            "status": 0,
+            "signal": null,
+            "spawnError": null,
+            "exitCode": 0
+          },
+          "reporter": "node-test-footer",
+          "footer": {
+            "tests": 1,
+            "suites": 0,
+            "pass": 1,
+            "fail": 0,
+            "cancelled": 0,
+            "skipped": 0,
+            "todo": 0
+          },
+          "sourceLogLine": 1546
+        }
+      ],
+      "unexecuted": [],
+      "nodeFooterFiles": 10,
+      "customReporterFiles": 19,
+      "unifiedAssertionTotal": null,
+      "customSkipCancelledCounts": null,
+      "rawLog": {
+        "path": "/tmp/phase13-fe26-ci/browser-job.log",
+        "bytes": 151772,
+        "sha256": "6dc1b08733fc018425140098762c8fa6683daa9500f578840bb79f82c0839fe1"
+      }
+    },
+    "node": {
+      "selected": [
+        "tests/account-identity-names.mjs",
+        "tests/audit-backend.mjs",
+        "tests/audit-docs.mjs",
+        "tests/audit-navigation.mjs",
+        "tests/audit-recovery.mjs",
+        "tests/audit-sync.mjs",
+        "tests/audit-usage.mjs",
+        "tests/cloud-migration.mjs",
+        "tests/deepseek-cny-offline-bound.mjs",
+        "tests/history.mjs",
+        "tests/leave-prompt.mjs",
+        "tests/local-study-pre-push.mjs",
+        "tests/local-study-website-policy.mjs",
+        "tests/model-pricing-gate.mjs",
+        "tests/multiuser-accounts.mjs",
+        "tests/multiuser-history.mjs",
+        "tests/password-reset-cli.mjs",
+        "tests/password-reset-core.mjs",
+        "tests/password-reset-migration.mjs",
+        "tests/password-reset-worker.mjs",
+        "tests/password-reset.mjs",
+        "tests/phase12-legacy-assets-providers.mjs",
+        "tests/phase12-legacy-assets-reader.mjs",
+        "tests/phase12-legacy-provider-joint-helper.mjs",
+        "tests/phase12-legacy-provider-joint.mjs",
+        "tests/phase12-production-reader-provider-joint-helper.mjs",
+        "tests/phase12-production-reader-provider-joint.mjs",
+        "tests/phase12-production-resource-metadata.mjs",
+        "tests/phase12-reviewed-resource-binding-delta.mjs",
+        "tests/practice-lifecycle.mjs",
+        "tests/practice-read.mjs",
+        "tests/preflight/stage5-release-preflight-readonly.mjs",
+        "tests/preflight/stage6-production-package.mjs",
+        "tests/preview-account.mjs",
+        "tests/production-entry-verification.mjs",
+        "tests/production-release-state.mjs",
+        "tests/production-runtime.mjs",
+        "tests/production-task-content.mjs",
+        "tests/production-task-preflight.mjs",
+        "tests/public-release-verification.mjs",
+        "tests/publish-private-assets.mjs",
+        "tests/recall-modes.mjs",
+        "tests/regression-selectors.mjs",
+        "tests/remote-code-release.mjs",
+        "tests/retain-production-assets.mjs",
+        "tests/site-tasks.mjs",
+        "tests/stage10-legacy-assets-producer.mjs",
+        "tests/stage10-production-backup-aggregate.mjs",
+        "tests/stage10-publish-entry.mjs",
+        "tests/stage10-reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs",
+        "tests/stage2-a-integration.mjs",
+        "tests/stage2-access-audit-fixture.mjs",
+        "tests/stage2-access-audit-worker.mjs",
+        "tests/stage2-access-audit.mjs",
+        "tests/stage2-access-identity-d1.mjs",
+        "tests/stage2-access-identity.mjs",
+        "tests/stage2-access-reset-fixture.mjs",
+        "tests/stage2-access-reset-worker.mjs",
+        "tests/stage2-access-reset.mjs",
+        "tests/stage2-access-tasks.mjs",
+        "tests/stage2-admin-directory.mjs",
+        "tests/stage2-contracts.mjs",
+        "tests/stage2-intake-adapters.mjs",
+        "tests/stage2-intake-ai.mjs",
+        "tests/stage2-intake-client.mjs",
+        "tests/stage2-intake-lifecycle.mjs",
+        "tests/stage2-intake-miniflare.mjs",
+        "tests/stage2-intake-parsing.mjs",
+        "tests/stage2-intake-storage-helper.mjs",
+        "tests/stage2-joint-runtime.mjs",
+        "tests/stage2-materials-access.mjs",
+        "tests/stage2-materials-candidates.mjs",
+        "tests/stage2-materials-contributions.mjs",
+        "tests/stage2-materials-courses.mjs",
+        "tests/stage2-materials-display.mjs",
+        "tests/stage2-materials-helper.mjs",
+        "tests/stage2-offline-recovery.mjs",
+        "tests/stage2-review-recovery.mjs",
+        "tests/stage2-router.mjs",
+        "tests/stage2-schema.mjs",
+        "tests/stage2-worker-parsing.mjs",
+        "tests/stage3-account-names.mjs",
+        "tests/stage3-integration-http.mjs",
+        "tests/stage3-learning-client.mjs",
+        "tests/stage3-learning-fixture.mjs",
+        "tests/stage3-learning-model.mjs",
+        "tests/stage3-learning-repository.mjs",
+        "tests/stage3-learning-service.mjs",
+        "tests/stage3-legacy-owner.mjs",
+        "tests/stage3-material-lifecycle.mjs",
+        "tests/stage4-integration-http.mjs",
+        "tests/stage4-material-lifecycle-client.mjs",
+        "tests/stage5-owner-rollback.mjs",
+        "tests/stage5-release-joint.mjs",
+        "tests/stage5-release-maintenance.mjs",
+        "tests/stage6-flow-confirmation-rejection.mjs",
+        "tests/stage6-intake-atomic.mjs",
+        "tests/stage6-maintenance-http.mjs",
+        "tests/stage6-material-lifecycle-recovery.mjs",
+        "tests/stage6-model-response-bounds.mjs",
+        "tests/stage6-preview-startup.mjs",
+        "tests/stage6-private-recovery.mjs",
+        "tests/stage6-production-metadata.mjs",
+        "tests/stage6-strict-model-output-d1.mjs",
+        "tests/stage6-strict-model-output.mjs",
+        "tests/stage7-ai-cost-seams.mjs",
+        "tests/stage7-calendar-timezone.mjs",
+        "tests/stage7-capture-binding.mjs",
+        "tests/stage7-learning-capacity-http.mjs",
+        "tests/stage7-learning-capacity.mjs",
+        "tests/stage7-learning-usage-observation.mjs",
+        "tests/stage7-r2-binding.mjs",
+        "tests/stage8-learning-model-ledger.mjs",
+        "tests/stage8-model-domain-bridges.mjs",
+        "tests/stage8-model-execution.mjs",
+        "tests/stage8-production-assembly.mjs",
+        "tests/stage8-production-backup-adapters.mjs",
+        "tests/stage8-production-backup.mjs",
+        "tests/stage8-production-migrations.mjs",
+        "tests/stage8-reviewed-model-root.mjs",
+        "tests/stage8-reviewed-release-file-ports.mjs",
+        "tests/stage8-reviewed-release-loader.mjs",
+        "tests/stage9-production-backup-projection.mjs",
+        "tests/stage9-production-resource-bindings.mjs",
+        "tests/staged-build-provenance.mjs",
+        "tests/stale-grading-claim.mjs",
+        "tests/task-details.mjs",
+        "tests/tasks-and-archives.mjs",
+        "tests/workbench-state.mjs"
+      ],
+      "selectedCount": 130,
+      "actualOuterChild": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      "capturedSimulationChildren": [
+        {
+          "status": null,
+          "signal": "SIGTERM",
+          "spawnError": null,
+          "exitCode": 1
+        },
+        {
+          "status": null,
+          "signal": null,
+          "spawnError": {
+            "code": "ETIMEDOUT",
+            "message": "SYNTHETIC_SPAWN_FAILURE"
+          },
+          "exitCode": 1
+        }
+      ],
+      "capturedSimulationSelections": [
+        {
+          "sourceLogLine": 1251,
+          "selection": [
+            "tests/preflight/placeholder.mjs",
+            "tests/root-pass.mjs"
+          ]
+        },
+        {
+          "sourceLogLine": 1255,
+          "selection": [
+            "tests/preflight/placeholder.mjs",
+            "tests/root-pass.mjs"
+          ]
+        }
+      ],
+      "finalFooter": {
+        "tests": 2191,
+        "suites": 0,
+        "pass": 2191,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "rawLog": {
+        "path": "/tmp/phase13-fe26-ci/node-job.log",
+        "bytes": 350842,
+        "sha256": "753a05831c1c453b2487fdfe75f9af8292ea9e441e4eaab20e7b906d80fbcf0a"
+      },
+      "syntheticSelectorNegativeOutputIsRealChildFailure": false
+    },
+    "runStatus": "completed",
+    "conclusion": "success",
+    "startedAt": "2026-10-14T05:24:30Z",
+    "updatedAt": "2026-10-14T05:40:20Z",
+    "jobs": [
+      {
+        "id": 115696278547,
+        "name": "browser_regression",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-10-14T05:24:32Z",
+        "completedAt": "2026-10-14T05:36:09Z",
+        "stepConclusions": [
+          {
+            "number": 1,
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 2,
+            "name": "Run actions/checkout@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 3,
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 4,
+            "name": "Resolve isolated study root in step context",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 5,
+            "name": "Record actual checkout before installation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 6,
+            "name": "Create empty synthetic study root for candidate validation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 7,
+            "name": "Clean dependency installation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 8,
+            "name": "Record actual installed dependencies",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 9,
+            "name": "Install Chromium",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 10,
+            "name": "Build Worker",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 11,
+            "name": "Record built Worker manifest before retained test preparation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 12,
+            "name": "Browser regression with isolated synthetic databases",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 13,
+            "name": "Save actual checkout, dependency and tested build evidence",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 14,
+            "name": "Save isolated browser failure logs",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "number": 27,
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 28,
+            "name": "Post Run actions/checkout@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 29,
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 115696278794,
+        "name": "node_regression",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-10-14T05:24:32Z",
+        "completedAt": "2026-10-14T05:40:12Z",
+        "stepConclusions": [
+          {
+            "number": 1,
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 2,
+            "name": "Run actions/checkout@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 3,
+            "name": "Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 4,
+            "name": "Resolve isolated study root in step context",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 5,
+            "name": "Record actual checkout before installation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 6,
+            "name": "Create empty synthetic study root for candidate validation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 7,
+            "name": "Release version and documentation preflight",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 8,
+            "name": "Clean dependency installation",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 9,
+            "name": "Record actual installed dependencies",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 10,
+            "name": "Release script preflight",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 11,
+            "name": "Node regression",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 12,
+            "name": "TypeScript",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 13,
+            "name": "Lint",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 14,
+            "name": "Formatting",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 15,
+            "name": "Save actual checkout, dependency and tested build evidence",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 29,
+            "name": "Post Run actions/setup-node@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 30,
+            "name": "Post Run actions/checkout@v4",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 31,
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 115700638076,
+        "name": "regression",
+        "status": "completed",
+        "conclusion": "success",
+        "startedAt": "2026-10-14T05:40:15Z",
+        "completedAt": "2026-10-14T05:40:19Z",
+        "stepConclusions": [
+          {
+            "number": 1,
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 2,
+            "name": "Require both exact-source regression jobs to succeed",
+            "status": "completed",
+            "conclusion": "success"
+          },
+          {
+            "number": 3,
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "id": 115700673818,
+        "name": "stage-approved-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": "2026-10-14T05:40:20Z",
+        "completedAt": "2026-10-14T05:40:20Z",
+        "stepConclusions": []
+      },
+      {
+        "id": 115700674931,
+        "name": "publish-reviewed-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": "2026-10-14T05:40:20Z",
+        "completedAt": "2026-10-14T05:40:20Z",
+        "stepConclusions": []
+      }
+    ],
+    "preflightFooterBlocksBeforeActualNodeSelection": [
+      {
+        "sourceLogLine": 295,
+        "counts": {
+          "tests": 3,
+          "suites": 0,
+          "pass": 3,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      },
+      {
+        "sourceLogLine": 569,
+        "counts": {
+          "tests": 207,
+          "suites": 0,
+          "pass": 207,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        }
+      }
+    ],
+    "lint": {
+      "warnings": 31,
+      "errors": 0,
+      "rawReportedLine": "✖ 31 problems (0 errors, 31 warnings)"
+    },
+    "productionTailJobs": [
+      {
+        "id": 115700673818,
+        "name": "stage-approved-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": "2026-10-14T05:40:20Z",
+        "completedAt": "2026-10-14T05:40:20Z",
+        "stepConclusions": []
+      },
+      {
+        "id": 115700674931,
+        "name": "publish-reviewed-release",
+        "status": "completed",
+        "conclusion": "skipped",
+        "startedAt": "2026-10-14T05:40:20Z",
+        "completedAt": "2026-10-14T05:40:20Z",
+        "stepConclusions": []
+      }
+    ],
+    "artifactMetadataRead": true,
+    "artifactZipContentsRead": false,
+    "old503CauseResolved": false,
+    "laterProvidersAndJointCasesCoveredByThisSource": false,
+    "logsFetchedOnceJobIds": [
+      115696278547,
+      115696278794,
+      115700638076
+    ],
+    "simulationBoundary": "First actual NODE_REGRESSION_SELECTED contains130 files; later2-file placeholder selections and SIGTERM/ETIMEDOUT result records are captured selector unit-test simulations; final actual outer result after2191/2191 footer is status0."
+  },
+  "artifactMetadata": {
+    "artifacts": [
+      {
+        "id": 11872476827,
+        "name": "regression-provenance-browser-fe26ac0757edefd4cc4e14e03016518f82b4801d-1",
+        "size_in_bytes": 139254,
+        "url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11872476827",
+        "archive_download_url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11872476827/zip",
+        "expired": false,
+        "created_at": "2026-10-14T05:36:06Z",
+        "expires_at": "2026-10-21T05:36:05Z",
+        "updated_at": "2026-10-14T05:36:06Z",
+        "digest": "sha256:86785b1b2d77d0447aff60d007bdd5b1a5d93218b297cf3f849407d7adae20e4",
+        "workflow_run": {
+          "id": 38516466807,
+          "repository_id": 1410590664,
+          "head_repository_id": 1410590664,
+          "head_branch": "codex/stage9-production-plan",
+          "head_sha": "fe26ac0757edefd4cc4e14e03016518f82b4801d"
+        }
+      },
+      {
+        "id": 11872053943,
+        "name": "regression-provenance-node-fe26ac0757edefd4cc4e14e03016518f82b4801d-1",
+        "size_in_bytes": 97303,
+        "url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11872053943",
+        "archive_download_url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11872053943/zip",
+        "expired": false,
+        "created_at": "2026-10-14T05:40:10Z",
+        "expires_at": "2026-10-21T05:40:09Z",
+        "updated_at": "2026-10-14T05:40:10Z",
+        "digest": "sha256:0ce91c9021d46d62101571e2e6e8f9cdb60985d2841570a1eb7adcaa34cca063",
+        "workflow_run": {
+          "id": 38516466807,
+          "repository_id": 1410590664,
+          "head_repository_id": 1410590664,
+          "head_branch": "codex/stage9-production-plan",
+          "head_sha": "fe26ac0757edefd4cc4e14e03016518f82b4801d"
+        }
+      }
+    ]
+  },
+  "scope": "Only authorized run38516466807 metadata and completed-job logs read once; no repository writes,oldEA log downloads,ZIP,dispatch,rerun,skip,timeout alteration,audit retry,credentials or production operations. Simulation failures separate from actual Node child; custom browser counters remain unknown.",
+  "repositoryDelivery": {
+    "archivePath": "raw.tar.gz",
+    "originalIndexSha256": "dc492e9da37abd184c2d04a5189594e327cb23bdf46ef4765c3af7dae066b5c6"
+  }
+}
