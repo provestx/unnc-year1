@@ -61,6 +61,13 @@ const r2Limits = {
   maxPages: 100,
   pageSize: 10,
 };
+const privateMetadata = {
+  httpMetadata: {
+    cacheControl: "private, no-store",
+    contentType: "application/octet-stream",
+  },
+  customMetadata: { fixture: "synthetic-only" },
+};
 function d1(sql) {
   const base = sqliteD1(sql),
     wrap = (s) => ({
@@ -126,10 +133,12 @@ async function fixture(t) {
   await sourceBucket.put(
     "original/synthetic-unreferenced",
     new Uint8Array([0, 255, 3]),
+    privateMetadata,
   );
   await sourceBucket.put(
     "clean/synthetic-unreferenced",
     new Uint8Array([8, 9]),
+    privateMetadata,
   );
   const epoch = {
     state: "closed",
@@ -328,7 +337,7 @@ async function fixture(t) {
       await gate.run(async () => {
         if (await targetBucket.get(k))
           throw Error("Synthetic conditional conflict");
-        await targetBucket.put(k, v);
+        await targetBucket.put(k, v, privateMetadata);
         counts.writes++;
       });
     },
@@ -604,7 +613,11 @@ test("cold recovery rejects edited persistent summaries and current target corru
     "INVALID_PROOF",
   );
   f.put("aggregate/", f.input.operationId, saved);
-  await f.targetBucket.put(`assets/${f.assetKey}`, new Uint8Array([9]));
+  await f.targetBucket.put(
+    `assets/${f.assetKey}`,
+    new Uint8Array([9]),
+    privateMetadata,
+  );
   await reject(
     api.createProductionBackupAggregate(f.options).recover(f.input),
     "RESTORE_MISMATCH",
