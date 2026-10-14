@@ -423,6 +423,41 @@ export class FiniteBudgetGuard {
       reservedCostMicros: this.policy!.perCallCostMicros,
     };
   }
+  private async write(
+    raw: string | null,
+    state: BudgetState,
+    reservation: BudgetState["reservations"][number],
+    action: "reserve" | "beforeSend" | "settle",
+    billing?: BudgetResult["billing"],
+  ) {
+    const store = this.options.store!;
+    const next = JSON.stringify(state);
+    if (!this.options.dailyUsage)
+      return store.compareAndSwap(this.policy!.approvalId, raw, next);
+    const request = await this.usage(
+      requestSchema.strip().parse(reservation),
+      reservation.requestHash,
+    );
+    const compat = (store as D1BudgetStateStore).compatibility(
+      this.policy!.approvalId,
+      raw,
+      next,
+    );
+    const ledger = this.options.dailyUsage.ledger;
+    if (action === "settle")
+      await ledger.settle(
+        request,
+        {
+          billing: billing!,
+          ...(reservation.chargedCostMicros !== undefined
+            ? { chargedCostMicros: reservation.chargedCostMicros }
+            : {}),
+        },
+        compat,
+      );
+    else await ledger[action](request, compat);
+    return true;
+  }
   private async approve(
     input: ApprovalRequest | ResourceApprovalRequest,
   ): Promise<LiveApproval | null> {
@@ -493,21 +528,8 @@ export class FiniteBudgetGuard {
           resultHash: null,
         });
         state.revision++;
-        if (this.options.dailyUsage) {
-          await this.options.dailyUsage.ledger.reserve(
-            await this.usage(parsed.data, digest),
-            (this.options.store as D1BudgetStateStore).compatibility(
-              policy.approvalId,
-              raw,
-              JSON.stringify(state),
-            ),
-          );
-        } else if (
-          !(await this.options.store.compareAndSwap(
-            policy.approvalId,
-            raw,
-            JSON.stringify(state),
-          ))
+        if (
+          !(await this.write(raw, state, state.reservations.at(-1)!, "reserve"))
         )
           continue;
       } else if (previous.state !== "reserved") return null;
@@ -587,33 +609,7 @@ export class FiniteBudgetGuard {
       reservation.resultHash = digest;
       reservation.settledAt = now;
       state.revision++;
-      if (this.options.dailyUsage) {
-        await this.options.dailyUsage.ledger.settle(
-          await this.usage(
-            requestSchema.strip().parse(reservation),
-            reservation.requestHash,
-          ),
-          {
-            billing: input.billing,
-            ...(reservation.chargedCostMicros !== undefined
-              ? { chargedCostMicros: reservation.chargedCostMicros }
-              : {}),
-          },
-          (this.options.store as D1BudgetStateStore).compatibility(
-            this.policy!.approvalId,
-            raw,
-            JSON.stringify(state),
-          ),
-        );
-        return;
-      }
-      if (
-        await this.options.store!.compareAndSwap(
-          this.policy!.approvalId,
-          raw,
-          JSON.stringify(state),
-        )
-      )
+      if (await this.write(raw, state, reservation, "settle", input.billing))
         return;
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
@@ -635,28 +631,7 @@ export class FiniteBudgetGuard {
         throw new IntakeError("MODEL_DISABLED", 503);
       reservation.dispatchedAt = now;
       state.revision++;
-      if (this.options.dailyUsage) {
-        await this.options.dailyUsage.ledger.beforeSend(
-          await this.usage(
-            requestSchema.strip().parse(reservation),
-            reservation.requestHash,
-          ),
-          (this.options.store as D1BudgetStateStore).compatibility(
-            this.policy!.approvalId,
-            raw,
-            JSON.stringify(state),
-          ),
-        );
-        return;
-      }
-      if (
-        await this.options.store!.compareAndSwap(
-          this.policy!.approvalId,
-          raw,
-          JSON.stringify(state),
-        )
-      )
-        return;
+      if (await this.write(raw, state, reservation, "beforeSend")) return;
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
   }

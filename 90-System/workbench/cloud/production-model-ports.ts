@@ -448,6 +448,15 @@ export async function createProductionModelDomainPorts(
   // scoped guard shares exactly the existing monetary policy hash and D1 pool.
   // A new legitimate upload/session never requires adding its random UUID to
   // an approval document, and client IDs alone cannot create a money scope.
+  const guardOptions = (
+    intakeIds: string[],
+    resourceScopes?: FiniteBudgetPolicy["resourceScopes"],
+  ) => ({
+    policy: { ...policy, intakeIds, resourceScopes },
+    store,
+    dailyUsage,
+    now: () => new Date(now()),
+  });
   class JobScopedBudgetGuard extends FiniteBudgetGuard {
     approveRequest = async (input: ApprovalRequest) => {
       const domain = input.attemptId && intakeRequests.get(input.attemptId);
@@ -459,16 +468,9 @@ export async function createProductionModelDomainPorts(
         return forbidden();
       const current = await resolveIntake(domain);
       if (current.attemptId !== input.attemptId) return forbidden();
-      return new FiniteBudgetGuard({
-        policy: {
-          ...policy,
-          intakeIds: [domain.intakeId],
-          resourceScopes: undefined,
-        },
-        store,
-        dailyUsage,
-        now: () => new Date(now()),
-      }).approveRequest(input);
+      return new FiniteBudgetGuard(
+        guardOptions([domain.intakeId]),
+      ).approveRequest(input);
     };
     approveResourceRequest = async (input: ResourceApprovalRequest) => {
       const domain = input.attemptId && learningRequests.get(input.attemptId);
@@ -482,24 +484,14 @@ export async function createProductionModelDomainPorts(
       )
         return forbidden();
       await authorizeLearning(domain);
-      return new FiniteBudgetGuard({
-        policy: {
-          ...policy,
-          intakeIds: [],
-          resourceScopes: [{ kind: "learning_session", id: domain.sessionId }],
-        },
-        store,
-        dailyUsage,
-        now: () => new Date(now()),
-      }).approveResourceRequest(input);
+      return new FiniteBudgetGuard(
+        guardOptions([], [{ kind: "learning_session", id: domain.sessionId }]),
+      ).approveResourceRequest(input);
     };
   }
-  const guard = new JobScopedBudgetGuard({
-    policy,
-    store,
-    dailyUsage,
-    now: () => new Date(now()),
-  });
+  const guard = new JobScopedBudgetGuard(
+    guardOptions(policy.intakeIds, policy.resourceScopes),
+  );
   class ProductionIntakeLedger extends D1DraftAttemptLedger {
     async beforeSend(start: DraftAttemptStart) {
       const input = intakeRequests.get(start.attemptId);
