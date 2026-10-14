@@ -45,16 +45,38 @@ async function seedReviewedPool(f, options) {
   const monetary = { ...options.policy };
   delete monetary.intakeIds;
   delete monetary.resourceScopes;
-  await f.run(
-    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
-    "stage2-budget:platform-ai-budget",
-    JSON.stringify({
-      schemaVersion: "platform-ai-budget-v2",
-      policyHash: await f.api.requestHash(monetary),
-      revision: 0,
-      reservations: [],
-    }),
-  );
+  const key = "stage2-budget:platform-ai-budget";
+  const payload = JSON.stringify({
+    schemaVersion: "platform-ai-budget-v2",
+    policyHash: await f.api.requestHash(monetary),
+    revision: 0,
+    reservations: [],
+  });
+  const previous = await f.DB.prepare(
+    "SELECT payload FROM workbench_snapshot WHERE id=?",
+  )
+    .bind(key)
+    .first();
+  if (!previous)
+    return f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      key,
+      payload,
+    );
+  const old = JSON.parse(previous.payload);
+  assert.equal(old.schemaVersion, "platform-ai-budget-v2");
+  assert.equal(old.revision, 0);
+  assert.deepEqual(old.reservations, []);
+  const oldMonetary = { ...f.options.policy };
+  delete oldMonetary.intakeIds;
+  delete oldMonetary.resourceScopes;
+  assert.equal(old.policyHash, await f.api.requestHash(oldMonetary));
+  const result = await f.DB.prepare(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+  )
+    .bind(payload, key, previous.payload)
+    .run();
+  assert.equal(result.meta.changes, 1);
 }
 async function setup(
   t,
@@ -414,9 +436,11 @@ test("D1: native visual classification reads the hash-bound private image and se
       },
     },
   };
+  const visualPolicy = { ...f.options.policy, maxInputBytes: 11444908 };
+  await seedReviewedPool(f, { policy: visualPolicy });
   const pair = await f.api.createProductionModelDomainPorts(env, {
     ...f.options,
-    policy: { ...f.options.policy, maxInputBytes: 11444908 },
+    policy: visualPolicy,
     async fetch(url, init) {
       sends++;
       const wire = JSON.parse(init.body);
@@ -552,6 +576,8 @@ async function scanFixture(t) {
     keyReads = 0,
     fault,
     beforeRead = async () => {};
+  const scanPolicy = { ...f.options.policy, maxInputBytes: 11444908 };
+  await seedReviewedPool(f, { policy: scanPolicy });
   const pair = await f.api.createProductionModelDomainPorts(
     {
       DB: f.DB,
@@ -577,7 +603,7 @@ async function scanFixture(t) {
     },
     {
       ...f.options,
-      policy: { ...f.options.policy, maxInputBytes: 11444908 },
+      policy: scanPolicy,
       async fetch(url, init) {
         sends++;
         const wire = JSON.parse(init.body),
@@ -1014,8 +1040,6 @@ test("D1: trusted native account grades its own real job once; forged actors, al
     keyReads = 0;
   const options = {
     ...f.options,
-    policy: { ...f.options.policy, maxOutputTokens: 1024 },
-    outputTokens: { intake: 128, learning: 1024 },
     identity: () => identity,
     materials: () => materials,
     async fetch(_url, init) {
@@ -1094,7 +1118,7 @@ test("D1: trusted native account grades its own real job once; forged actors, al
         };
         await assert.rejects(
           pair.learningModel.grade(altered, signal, authorize),
-          (e) => ["INVALID_INPUT", "FORBIDDEN"].includes(e.code),
+          (e) => e.code === "INVALID_INPUT",
         );
         await h.run(
           "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",

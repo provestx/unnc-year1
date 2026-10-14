@@ -591,14 +591,15 @@ export async function createProductionModelDomainPorts(
     maxDomainBytes: options.maxDomainBytes ?? 256000,
     permitTtlMs: options.permitTtlMs ?? 120000,
   });
-  bindReviewedLegacyCompletion(env, pair, async (body, usage) =>
-    quoteReviewedLegacyWire(
+  bindReviewedLegacyCompletion(env, pair, async (body, usage) => {
+    if (!usage && Date.parse(policy.expiresAt) <= now()) return disabled();
+    return quoteReviewedLegacyWire(
       await reviewedRoot(),
       body,
       policy.maxOutputTokens,
       now(),
       usage,
-    ),
-  );
+    );
+  });
   return pair;
 }

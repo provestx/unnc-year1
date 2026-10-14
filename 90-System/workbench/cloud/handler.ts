@@ -1743,7 +1743,6 @@ async function cloudRequestInMaintenanceEpoch(
       return json({ error: "未找到此功能" }, 404);
   } catch (e) {
     if (e instanceof DailyUsageError) return gradingError(e);
-    if (e instanceof DailyUsageError) return gradingError(e);
     return json(
       { error: e instanceof Error ? e.message : "请求失败，请重试" },
       e instanceof SiteTaskConflict
