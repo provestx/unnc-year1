@@ -1,0 +1,352 @@
+{
+  "schemaVersion": 1,
+  "implementationSource": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+  "rootCherryPick": "5edbb9bebe3330b7d671f91ed18bf6226618b42b",
+  "scope": "one test-file bounded diagnostic change; formal5 cases plus two temporary503 probes; no originalCI root-cause or production fix claim",
+  "formal": {
+    "expectedSource": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+    "actualChild": {
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "timedOut": false
+    },
+    "footer": {
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0
+    },
+    "cleanBefore": true,
+    "cleanAfter": true,
+    "sourceStable": true,
+    "dependenciesStable": true,
+    "rawLog": {
+      "path": "/tmp/material-preview-f9177dc-exact.log",
+      "sha256": "45a2218d05462b78d622bcbee9de55c044a68959cf805a3ff209963f515d5b6f"
+    },
+    "meaning": "whole original five-case file verifies instrumentation compatibility; no503 reproduced"
+  },
+  "controlledProbes": {
+    "json": {
+      "result": "/tmp/material-original-diag-probe-json-result.json",
+      "scope": "temporary controlled single-case503 probe; expected assertion failure, not formal acceptance",
+      "actualChild": {
+        "exitCode": 1,
+        "signal": null,
+        "spawnError": null,
+        "timedOut": false
+      },
+      "footer": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "stdoutSafeDiagnostic": {
+        "head": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+        "response": {
+          "pathname": "/api/local/v2/materials/preview",
+          "materialVersionId": "25655756-02de-4dce-87e5-6405b6397dd3",
+          "method": "GET",
+          "status": 503,
+          "contentType": "application/json; charset=utf-8",
+          "publicError": {
+            "contractVersion": "unnc-stage2-v1",
+            "error": {
+              "code": "UNAVAILABLE",
+              "retryable": true,
+              "requestId": "55555555-5555-4555-8555-555555555555"
+            }
+          },
+          "preview503": null,
+          "errorBodyCapture": "captured"
+        },
+        "errorType": "AssertionError",
+        "expandedTimeout": false
+      },
+      "stdoutMatchesSafeSubsetOfArtifact": true,
+      "unknownFieldsPrinted": false,
+      "rawLog": {
+        "path": "/tmp/material-original-diag-probe-json.log",
+        "sha256": "2b6d0839419c9b69f66391972e62633d82d5d2ef8f1fc6d171316b7d9171fccf"
+      },
+      "clone": {
+        "sourceSha": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+        "sourceFile": "/tmp/unnc-material-preview-7b55698/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "sourceSha256": "4f99f3646f068a3f36b99048be4b92c54ec0bf22ed7b69a12d4a9229af53412c",
+        "clone": "/tmp/material-original-diag-probe-json.mjs",
+        "cloneSha256": "5c18562b5a1ff6950244d57c3f3cae213bd318185850f797136ee9b5c3f147ec",
+        "scope": "single original firstcase targeted temporary probe; setup expected strict503!==200 failure; not formal acceptance",
+        "injection": "json public503 response",
+        "originalAssertionsAndTimeouts": "unchanged",
+        "extraFetch": false,
+        "notCommitted": true
+      },
+      "artifact": {
+        "path": "/tmp/stage7-material-original-setup-7a7333c5-1e42-42a0-a85b-c9e18c885e7f.json",
+        "sha256": "96c990dc97feaf5440f89dab973f30595c218ec34c5217a7c37f93657135c272"
+      },
+      "budgetEvidence": "body capture marked captured only before original deadline; original strict200 assertion failed; no timeout increase"
+    },
+    "text": {
+      "result": "/tmp/material-original-diag-probe-text-result.json",
+      "scope": "temporary controlled single-case503 probe; expected assertion failure, not formal acceptance",
+      "actualChild": {
+        "exitCode": 1,
+        "signal": null,
+        "spawnError": null,
+        "timedOut": false
+      },
+      "footer": {
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "skipped": 0,
+        "cancelled": 0
+      },
+      "stdoutSafeDiagnostic": {
+        "head": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+        "response": {
+          "pathname": "/api/local/v2/materials/preview",
+          "materialVersionId": "25655756-02de-4dce-87e5-6405b6397dd3",
+          "method": "GET",
+          "status": 503,
+          "contentType": "text/plain; charset=utf-8",
+          "publicError": null,
+          "preview503": "preview_unavailable",
+          "errorBodyCapture": "captured"
+        },
+        "errorType": "AssertionError",
+        "expandedTimeout": false
+      },
+      "stdoutMatchesSafeSubsetOfArtifact": true,
+      "unknownFieldsPrinted": false,
+      "rawLog": {
+        "path": "/tmp/material-original-diag-probe-text.log",
+        "sha256": "5fa0930ed4bcc5b6cd7eda39f0031fedadf86dfa81cd73db127d7f5c553b8805"
+      },
+      "clone": {
+        "sourceSha": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+        "sourceFile": "/tmp/unnc-material-preview-7b55698/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "sourceSha256": "4f99f3646f068a3f36b99048be4b92c54ec0bf22ed7b69a12d4a9229af53412c",
+        "clone": "/tmp/material-original-diag-probe-text.mjs",
+        "cloneSha256": "f70396557cd3aaa1e48b96a2861a23151d5270689ed60ea304b03e4472dafa40",
+        "scope": "single original firstcase targeted temporary probe; setup expected strict503!==200 failure; not formal acceptance",
+        "injection": "text public503 response",
+        "originalAssertionsAndTimeouts": "unchanged",
+        "extraFetch": false,
+        "notCommitted": true
+      },
+      "artifact": {
+        "path": "/tmp/stage7-material-original-setup-fbc960d3-dd54-4780-8333-178860fa60a6.json",
+        "sha256": "e96ba87097dd6861439eba713175e29d0772491a9888e453133fcc62fc68a1fb"
+      },
+      "budgetEvidence": "body capture marked captured only before original deadline; original strict200 assertion failed; no timeout increase"
+    }
+  },
+  "rootSourceReuse": {
+    "matchedScopedSourceFiles": 667,
+    "changedScopedSourceFiles": [],
+    "rootHead": "5edbb9bebe3330b7d671f91ed18bf6226618b42b",
+    "testSourceIdentical": true
+  },
+  "checkEvidence": {
+    "kind": "precommit tool-result summary; native per-command raw was not persisted",
+    "sourceBase": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+    "committedSource": "f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee",
+    "file": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+    "finalFileSha256": "4f99f3646f068a3f36b99048be4b92c54ec0bf22ed7b69a12d4a9229af53412c",
+    "commands": [
+      "node_modules/.bin/prettier --write tests/browser/stage6-material-lifecycle-recovery.mjs",
+      "node_modules/.bin/eslint tests/browser/stage6-material-lifecycle-recovery.mjs",
+      "git diff --check"
+    ],
+    "observedCombinedExecExitCode": 0,
+    "prettierObservedOutput": "tests/browser/stage6-material-lifecycle-recovery.mjs 169ms (unchanged)",
+    "eslintObservedDiagnostics": [],
+    "diffCheckObservedDiagnostics": [],
+    "independentPerCommandChildStatuses": "not separately captured",
+    "noFurtherChecksAfterStop": true
+  },
+  "archive": {
+    "file": "raw.tar.gz",
+    "format": "gzip tar PAX; sortedmembers;mtime0;uid/gid0;mode0644;emptygzipfilename",
+    "bytes": 221662,
+    "sha256": "5fd89cc17d2ae8562270d49f9e1edf8101e3fdb75c6e7719a72cbf400089bc79",
+    "deterministicRegenerationVerified": true,
+    "memberCount": 27
+  },
+  "files": [
+    {
+      "member": "raw/material-original-diag-archive.py",
+      "sourcePath": "/tmp/material-original-diag-archive.py",
+      "bytes": 9235,
+      "sha256": "8e924ebb91b9057de6c3c5794109ddb38ddf91673daffe6757b1cf50506812c6"
+    },
+    {
+      "member": "raw/material-original-diag-f9177dc-findings.json",
+      "sourcePath": "/tmp/material-original-diag-f9177dc-findings.json",
+      "bytes": 7031,
+      "sha256": "89722c437b12718a5f72dfff33a23bcc407b8ad941a90e4bb4f67256edc908e7"
+    },
+    {
+      "member": "raw/material-original-diag-final.patch",
+      "sourcePath": "/tmp/material-original-diag-final.patch",
+      "bytes": 6896,
+      "sha256": "c87047a42b13d3c4bbd42529992f12a9bc7c3b565b802e53f52818ecdaaaab55"
+    },
+    {
+      "member": "raw/material-original-diag-precommit-checks-summary.json",
+      "sourcePath": "/tmp/material-original-diag-precommit-checks-summary.json",
+      "bytes": 907,
+      "sha256": "2fe9d6bd334b03a7b664be5941aecb7a4b010cba5bb86581573035c3fedb2af3"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json-after.json",
+      "sourcePath": "/tmp/material-original-diag-probe-json-after.json",
+      "bytes": 82407,
+      "sha256": "29140b862105bdb8dc654c7e1a024b80b69f0126cb11a288301b7fb7f7950bbf"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json-before.json",
+      "sourcePath": "/tmp/material-original-diag-probe-json-before.json",
+      "bytes": 82407,
+      "sha256": "a78534154b3ef494ca6d99f8a977370d48b4c4dee8d194a2a11e814f5eec5e7a"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json-clone.json",
+      "sourcePath": "/tmp/material-original-diag-probe-json-clone.json",
+      "bytes": 682,
+      "sha256": "64d66e86c47d814c2859795e426fbc4e4f9e006378c9ae0c972043695fa6c38a"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json-result.json",
+      "sourcePath": "/tmp/material-original-diag-probe-json-result.json",
+      "bytes": 3123,
+      "sha256": "920e930183be7620a1dd6cc05dea9620302d6cb2d857c0a8be154817d67ee105"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json-runner.mjs",
+      "sourcePath": "/tmp/material-original-diag-probe-json-runner.mjs",
+      "bytes": 6868,
+      "sha256": "6c419697bf3a80ca57539dcf8341bb553c26bfdf591a4dc1757743b58036845c"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json.log",
+      "sourcePath": "/tmp/material-original-diag-probe-json.log",
+      "bytes": 2926,
+      "sha256": "2b6d0839419c9b69f66391972e62633d82d5d2ef8f1fc6d171316b7d9171fccf"
+    },
+    {
+      "member": "raw/material-original-diag-probe-json.mjs",
+      "sourcePath": "/tmp/material-original-diag-probe-json.mjs",
+      "bytes": 22580,
+      "sha256": "5c18562b5a1ff6950244d57c3f3cae213bd318185850f797136ee9b5c3f147ec"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text-after.json",
+      "sourcePath": "/tmp/material-original-diag-probe-text-after.json",
+      "bytes": 82407,
+      "sha256": "b16e435db1ac2f30d301e19500c92839158a309fa1b97c77ffb4eab91755a153"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text-before.json",
+      "sourcePath": "/tmp/material-original-diag-probe-text-before.json",
+      "bytes": 82407,
+      "sha256": "5f95608c0b8f059a880c42edf395fccc89965f021ec4508e01d40a09d10afd4a"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text-clone.json",
+      "sourcePath": "/tmp/material-original-diag-probe-text-clone.json",
+      "bytes": 682,
+      "sha256": "3842eec82fe0dba59a3c281f4672b5fe43a49d9909bdab401106af94518a6331"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text-result.json",
+      "sourcePath": "/tmp/material-original-diag-probe-text-result.json",
+      "bytes": 3123,
+      "sha256": "703c3c0f623503b53a28dea63c50d61c87047e813755123579f7c4b43731d68f"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text-runner.mjs",
+      "sourcePath": "/tmp/material-original-diag-probe-text-runner.mjs",
+      "bytes": 6868,
+      "sha256": "52f6216327c7e449b53e52a0ae0a2d6d3246e48a5808f0413fdbb9359f942139"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text.log",
+      "sourcePath": "/tmp/material-original-diag-probe-text.log",
+      "bytes": 2805,
+      "sha256": "5fa0930ed4bcc5b6cd7eda39f0031fedadf86dfa81cd73db127d7f5c553b8805"
+    },
+    {
+      "member": "raw/material-original-diag-probe-text.mjs",
+      "sourcePath": "/tmp/material-original-diag-probe-text.mjs",
+      "bytes": 22231,
+      "sha256": "f70396557cd3aaa1e48b96a2861a23151d5270689ed60ea304b03e4472dafa40"
+    },
+    {
+      "member": "raw/material-original-diag-probes-clones.json",
+      "sourcePath": "/tmp/material-original-diag-probes-clones.json",
+      "bytes": 1417,
+      "sha256": "2bc812383e999bae50087516c73291653a4867260c6d7c6cd06837bc0d3457d6"
+    },
+    {
+      "member": "raw/material-original-diag-probes-prepare.py",
+      "sourcePath": "/tmp/material-original-diag-probes-prepare.py",
+      "bytes": 3160,
+      "sha256": "5c19d9ea238dccf2301abd18d4d924bb085a52386b72f04520a20d0ee73381c3"
+    },
+    {
+      "member": "raw/material-preview-f9177dc-exact-after.json",
+      "sourcePath": "/tmp/material-preview-f9177dc-exact-after.json",
+      "bytes": 82407,
+      "sha256": "94cd3b45cfa7fa6ec46cb70945c8b1fdb7df0124f955bef8d0cdf2c8cf2a54bd"
+    },
+    {
+      "member": "raw/material-preview-f9177dc-exact-before.json",
+      "sourcePath": "/tmp/material-preview-f9177dc-exact-before.json",
+      "bytes": 82407,
+      "sha256": "4b94bb9f5a95f5f16bb8a89f2bd12631e89de3c0e7315a93c1ebc25c693b8b55"
+    },
+    {
+      "member": "raw/material-preview-f9177dc-exact-result.json",
+      "sourcePath": "/tmp/material-preview-f9177dc-exact-result.json",
+      "bytes": 4813,
+      "sha256": "2f384fb0f876d4a8f98121415239a042ad7d4b668c39f773aa3eb62445abfc8e"
+    },
+    {
+      "member": "raw/material-preview-f9177dc-exact.log",
+      "sourcePath": "/tmp/material-preview-f9177dc-exact.log",
+      "bytes": 2590,
+      "sha256": "45a2218d05462b78d622bcbee9de55c044a68959cf805a3ff209963f515d5b6f"
+    },
+    {
+      "member": "raw/material-preview-f9177dc-proof-runner.mjs",
+      "sourcePath": "/tmp/material-preview-f9177dc-proof-runner.mjs",
+      "bytes": 6761,
+      "sha256": "1b8fbf73fcb2b2f05d2d7cc68270b2c6cdf66a4a3ee8767ea8d606409c44570b"
+    },
+    {
+      "member": "raw/stage7-material-original-setup-7a7333c5-1e42-42a0-a85b-c9e18c885e7f.json",
+      "sourcePath": "/tmp/stage7-material-original-setup-7a7333c5-1e42-42a0-a85b-c9e18c885e7f.json",
+      "bytes": 3138,
+      "sha256": "96c990dc97feaf5440f89dab973f30595c218ec34c5217a7c37f93657135c272"
+    },
+    {
+      "member": "raw/stage7-material-original-setup-fbc960d3-dd54-4780-8333-178860fa60a6.json",
+      "sourcePath": "/tmp/stage7-material-original-setup-fbc960d3-dd54-4780-8333-178860fa60a6.json",
+      "bytes": 2960,
+      "sha256": "e96ba87097dd6861439eba713175e29d0772491a9888e453133fcc62fc68a1fb"
+    }
+  ],
+  "sourceAndRuntimeEvidence": "original before/after/result objects include Node executable/ChromiumELF/workerd/scopedesbuild/installeddeps/locks/config and actualgeneratedAPI+harness hashes; generated builds not falsely represented as preserved binary contents",
+  "findingsMember": "raw/material-original-diag-f9177dc-findings.json",
+  "testTimeoutsAndAssertions": "original10s preparation/40s draft/120s percase preserved; strict200 assert and all original cases remain",
+  "rootCause": "unknown; formalpass verifies instrumentation compatibility only",
+  "allOwnedBrowsersEnded": true,
+  "stopRequested": true
+}

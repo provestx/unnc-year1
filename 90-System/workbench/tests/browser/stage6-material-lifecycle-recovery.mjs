@@ -201,11 +201,114 @@ async function upload(page) {
     .waitFor();
   // Keep the previous ten-second preparation budget across both observations.
   const deadline = Date.now() + 10000;
-  let timer, observed;
+  let timer, observed, responseDiagnostic, errorBodyReady, errorBodyTimer;
+  let diagnosticClosed = false;
+  const uuidPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const publicErrorCodes = new Set([
+    "AUTH_REQUIRED",
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "INVALID_INPUT",
+    "REVISION_CONFLICT",
+    "IDEMPOTENCY_CONFLICT",
+    "UPLOAD_REQUIRED",
+    "UNSAFE_OUTPUT",
+    "MODEL_DISABLED",
+    "RECLAIMED",
+    "UNAVAILABLE",
+    "SOURCE_UNAVAILABLE",
+    "GRADE_UNCERTAIN",
+  ]);
+  const previewMessages = new Map([
+    ["Isolated preview is starting", "preview_starting"],
+    ["Isolated preview unavailable", "preview_unavailable"],
+    ["隔离预览正在维护，请稍后重试。", "preview_maintenance"],
+  ]);
   try {
     await Promise.race([
       (async () => {
         const originalMetadata = await originalMetadataReady;
+        const responseUrl = new URL(originalMetadata.url());
+        const version = responseUrl.searchParams.get("materialVersionId");
+        responseDiagnostic = {
+          pathname: responseUrl.pathname,
+          materialVersionId: uuidPattern.test(version ?? "") ? version : null,
+          method: originalMetadata.request().method(),
+          status: originalMetadata.status(),
+          contentType: (originalMetadata.headers()["content-type"] ?? "")
+            .replace(/[^\x20-\x7e]/g, "")
+            .slice(0, 80),
+          publicError: null,
+          preview503: null,
+          errorBodyCapture: "not_required",
+        };
+        if (
+          responseDiagnostic.status === 503 &&
+          !diagnosticClosed &&
+          Date.now() < deadline
+        ) {
+          responseDiagnostic.errorBodyCapture = "pending";
+          // Read the existing response only. Late bodies cannot extend the
+          // original budget or mutate an already-emitted diagnostic.
+          errorBodyReady = originalMetadata
+            .text()
+            .then((body) => {
+              if (diagnosticClosed || Date.now() >= deadline) return;
+              if (body.length > 1024) {
+                responseDiagnostic.errorBodyCapture = "dropped_oversize_body";
+                return;
+              }
+              if (
+                responseDiagnostic.contentType
+                  .toLowerCase()
+                  .startsWith("text/plain")
+              ) {
+                const category = previewMessages.get(body);
+                if (category) {
+                  responseDiagnostic.preview503 = category;
+                  responseDiagnostic.errorBodyCapture = "captured";
+                } else {
+                  responseDiagnostic.errorBodyCapture =
+                    "dropped_nonpublic_body";
+                }
+                return;
+              }
+              if (
+                !responseDiagnostic.contentType
+                  .toLowerCase()
+                  .startsWith("application/json")
+              ) {
+                responseDiagnostic.errorBodyCapture = "dropped_nonpublic_body";
+                return;
+              }
+              const value = JSON.parse(body);
+              const error = value?.error;
+              if (
+                value?.contractVersion === "unnc-stage2-v1" &&
+                publicErrorCodes.has(error?.code) &&
+                typeof error?.retryable === "boolean" &&
+                typeof error?.requestId === "string" &&
+                uuidPattern.test(error.requestId)
+              ) {
+                responseDiagnostic.publicError = {
+                  contractVersion: "unnc-stage2-v1",
+                  error: {
+                    code: error.code,
+                    retryable: error.retryable,
+                    requestId: error.requestId,
+                  },
+                };
+                responseDiagnostic.errorBodyCapture = "captured";
+              } else {
+                responseDiagnostic.errorBodyCapture = "invalid_public_shape";
+              }
+            })
+            .catch(() => {
+              if (!diagnosticClosed && Date.now() < deadline)
+                responseDiagnostic.errorBodyCapture = "unavailable";
+            });
+        }
         assert.equal(originalMetadata.status(), 200);
         assert.equal(await originalMetadata.finished(), null);
         observed = await originalMetadata.json();
@@ -227,30 +330,60 @@ async function upload(page) {
       }),
     ]);
   } catch (error) {
+    if (errorBodyReady && Date.now() < deadline) {
+      await Promise.race([
+        errorBodyReady,
+        new Promise((resolve) => {
+          errorBodyTimer = setTimeout(
+            resolve,
+            Math.max(0, deadline - Date.now()),
+          );
+        }),
+      ]);
+    }
+    diagnosticClosed = true;
+    clearTimeout(errorBodyTimer);
+    if (responseDiagnostic?.errorBodyCapture === "pending")
+      responseDiagnostic.errorBodyCapture =
+        "unavailable_within_existing_budget";
     const artifact = `/tmp/stage7-material-original-setup-${randomUUID()}.json`;
+    const diagnostic = {
+      head: execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: app,
+        encoding: "utf8",
+      }).trim(),
+      response: responseDiagnostic ?? null,
+      errorType: ["AssertionError", "TimeoutError", "Error"].includes(
+        error?.name,
+      )
+        ? error.name
+        : "Error",
+      expandedTimeout: false,
+    };
     fs.writeFileSync(
       artifact,
       JSON.stringify(
         {
-          head: execFileSync("git", ["rev-parse", "HEAD"], {
-            cwd: app,
-            encoding: "utf8",
-          }).trim(),
+          ...diagnostic,
           metadata: observed ?? null,
           syntheticUi: await page
             .locator("body")
             .innerText()
             .catch(() => null),
           error: String(error),
-          expandedTimeout: false,
         },
         null,
         2,
       ) + "\n",
     );
+    console.log(
+      "STAGE7_ORIGINAL_SETUP_DIAGNOSTIC " + JSON.stringify(diagnostic),
+    );
     console.log("STAGE7_ORIGINAL_SETUP_FAILURE " + artifact);
     throw error;
   } finally {
+    diagnosticClosed = true;
+    clearTimeout(errorBodyTimer);
     clearTimeout(timer);
   }
   await withdraw(page).waitFor();

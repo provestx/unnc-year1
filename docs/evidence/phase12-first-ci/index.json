@@ -1,0 +1,256 @@
+{
+  "schemaVersion": "unnc-phase12-first-ci-evidence-archive-v1",
+  "sourceCommit": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+  "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38507326002",
+  "inputMemberCount": 17,
+  "complete": true,
+  "pendingSourcePaths": [],
+  "rawArchive": {
+    "path": "raw.tar.gz",
+    "bytes": 207943,
+    "sha256": "4c2c456422fa53a8088fbaba43fd08022f2cd792a0cd4f979cc66985b49d2446",
+    "memberCount": 17,
+    "determinism": {
+      "order": "tarMember lexical",
+      "tarFormat": "USTAR",
+      "mtime": 0,
+      "uid": 0,
+      "gid": 0,
+      "uname": "",
+      "gname": "",
+      "mode": "0444",
+      "gzipMtime": 0,
+      "gzipFilename": "",
+      "gzipCompressionLevel": 9
+    }
+  },
+  "members": [
+    {
+      "sourcePath": "/tmp/phase12-first-ci/artifacts-final.json",
+      "tarMember": "ci/artifacts-final.json",
+      "bytes": 2598,
+      "sha256": "f01cb4c616c02d5a36a45796c5249e05f1387c1ab2bd1e01e7ed4d3c481c3b2f",
+      "role": "remote-api-metadata",
+      "extractionPath": "raw/ci/artifacts-final.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/artifacts-initial.json",
+      "tarMember": "ci/artifacts-initial.json",
+      "bytes": 1729,
+      "sha256": "3a6974f4742795a853afaf0360dc1e553f64dfd3974ea17ba2e01ee3b921b735",
+      "role": "remote-api-metadata",
+      "extractionPath": "raw/ci/artifacts-initial.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/browser-job.log",
+      "tarMember": "ci/browser-job.log",
+      "bytes": 152305,
+      "sha256": "5bae9d5af970a025bc18843321eb35e8c4f6d22d5b5c68a434fab946f906f8de",
+      "role": "decoded-job-stdout",
+      "extractionPath": "raw/ci/browser-job.log"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/browser-summary.json",
+      "tarMember": "ci/browser-summary.json",
+      "bytes": 835,
+      "sha256": "6b0b9aa79ca451a131c6c6c059d279c4020d7f82c91aa703ad81a5abba7a43e1",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/browser-summary.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/final-summary.json",
+      "tarMember": "ci/final-summary.json",
+      "bytes": 1356,
+      "sha256": "7f71f258290070d9089c7adc3fe5907b78f3c104ecfa623ae4ff7ff47b6deca8",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/final-summary.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/jobs-final.json",
+      "tarMember": "ci/jobs-final.json",
+      "bytes": 6716,
+      "sha256": "462f40c6488e6605b5565c41d455176def806c187a886820bfbe28e2016749d2",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/jobs-final.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/jobs-initial.json",
+      "tarMember": "ci/jobs-initial.json",
+      "bytes": 5523,
+      "sha256": "545877bd65515e69fb2800e594d29b2e02495a9efc4b776feeeb576bd571db4d",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/jobs-initial.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/node-job.log",
+      "tarMember": "ci/node-job.log",
+      "bytes": 350684,
+      "sha256": "4be04c785558d0fc75f40551b454e3d80b7b8d8aa277c0ed9e53f1ba32c07355",
+      "role": "decoded-job-stdout",
+      "extractionPath": "raw/ci/node-job.log"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/run-final.json",
+      "tarMember": "ci/run-final.json",
+      "bytes": 12604,
+      "sha256": "7bd503d6d729fe739110b383de4c392536a5284396b96356b70b80946f420437",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/run-final.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-first-ci/run-initial.json",
+      "tarMember": "ci/run-initial.json",
+      "bytes": 12602,
+      "sha256": "f934488e04cde83a5026b0733cfa38aba586e096b580f295f7450f539871b9a5",
+      "role": "ci-status-or-summary",
+      "extractionPath": "raw/ci/run-initial.json"
+    },
+    {
+      "sourcePath": "/tmp/phase12-preview-503-read.json",
+      "tarMember": "diagnostic/phase12-preview-503-read.json",
+      "bytes": 7754,
+      "sha256": "ff8cb7fb1a1f648e94140602a9d3bb85383a75073ea1e19363583f312ff40b72",
+      "role": "limited-read-observation",
+      "extractionPath": "raw/diagnostic/phase12-preview-503-read.json"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-exact-after.json",
+      "tarMember": "local/material-preview-7b55698-exact-after.json",
+      "bytes": 82407,
+      "sha256": "6a8578378374ba38c30908894cbc7edb3f6e592bd6491d00ed6754a64c6d4e86",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-exact-after.json"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-exact-before.json",
+      "tarMember": "local/material-preview-7b55698-exact-before.json",
+      "bytes": 82407,
+      "sha256": "7694e152512487719923e60a57265d8c4ead570cf03d8e0acb53b7e3bd6b12e3",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-exact-before.json"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-exact-result.json",
+      "tarMember": "local/material-preview-7b55698-exact-result.json",
+      "bytes": 4813,
+      "sha256": "659e4f9b1b5f5029bcf59f9ddc39c0da60b1b5586acd0991cdb59123c7d6a236",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-exact-result.json"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-exact.log",
+      "tarMember": "local/material-preview-7b55698-exact.log",
+      "bytes": 2590,
+      "sha256": "143f8867231422c8b893fa56d29f3f9af27b20cb7446e521840bb735a5b7b40a",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-exact.log"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-findings.json",
+      "tarMember": "local/material-preview-7b55698-findings.json",
+      "bytes": 13133,
+      "sha256": "285e95d71d28d949158e1e2606fb81290dfe3225da34df24010110c17c55f814",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-findings.json"
+    },
+    {
+      "sourcePath": "/tmp/material-preview-7b55698-proof-runner.mjs",
+      "tarMember": "local/material-preview-7b55698-proof-runner.mjs",
+      "bytes": 6761,
+      "sha256": "c5ba1d79ba949752b6b0e9e2ede535c3878fc9b039dedd880d74e8ae296408c6",
+      "role": "original-local-reproduction",
+      "extractionPath": "raw/local/material-preview-7b55698-proof-runner.mjs"
+    }
+  ],
+  "ciFinalSummary": {
+    "run": 38507326002,
+    "sourceSha": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+    "selected": 29,
+    "executed": 27,
+    "unique": 27,
+    "passedFiles": 26,
+    "failedFile": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+    "unexecuted": [
+      "tests/browser/stage6-private-recovery.mjs",
+      "tests/browser/stage7-material-integration.mjs"
+    ],
+    "failedCaseCounts": {
+      "tests": 5,
+      "pass": 4,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "child": {
+      "status": 1,
+      "signal": null,
+      "spawnError": null,
+      "exitCode": 1
+    },
+    "failure": {
+      "setupRoute": "GET /api/local/v2/materials/preview",
+      "assertion": "503 !== 200",
+      "stack": "upload line209; fifth case line702"
+    },
+    "nodeStillRunning": false,
+    "diagnosticContentsRead": false,
+    "artifactZipContentsRead": false,
+    "overallConclusion": "failure",
+    "node": {
+      "selectedFiles": 130,
+      "tests": 2189,
+      "pass": 2189,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "childStatus": 0,
+      "signal": null,
+      "spawnError": null,
+      "logSha256": "4be04c785558d0fc75f40551b454e3d80b7b8d8aa277c0ed9e53f1ba32c07355"
+    },
+    "docsTests": 3,
+    "runtimeTests": 207,
+    "lintWarnings": 31,
+    "lintErrors": 0,
+    "productionTails": "skipped",
+    "originalUnchangedLocalFiveCases": "5/5 pass; no CI cause established"
+  },
+  "originalLocalReproduction": {
+    "expectedSource": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+    "headBefore": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+    "headAfter": "7b55698d5e6e035169ddc54fa0855ab80cb51ec2",
+    "cleanBefore": true,
+    "cleanAfter": true,
+    "sourceStable": true,
+    "depsStable": true,
+    "exitCode": 0,
+    "signal": null,
+    "spawnError": null,
+    "timedOut": false,
+    "tests": 5,
+    "pass": 5,
+    "fail": 0,
+    "skipped": 0,
+    "cancelled": 0
+  },
+  "evidenceBoundaries": {
+    "remoteArtifactMetadataRead": true,
+    "remoteArtifactZipContentsRead": false,
+    "ciOriginalDiagnosticJsonContentsRead": false,
+    "syntheticLocalFivePassIsFixEvidence": false,
+    "newTestsOrChecksRunForArchive": false,
+    "productionOperationOrCredentialReadOrAuditRetry": false,
+    "initialStatusFilesAreHistoricalSnapshots": true
+  },
+  "notes": [
+    "CI failed: 29 browser selections, 27 executed, 26 passed; lifecycle recovery case5 received503, two files not executed. Final Node130files2189/2189 does not override browser failure.",
+    "The unchanged exact7b local five-case pass does not establish the CI root cause or a repair.",
+    "Artifact JSON holds remote metadata and digests only. ZIP403 was not bypassed; no ZIP was downloaded for this archive. Original CI diagnostic JSON contents are absent.",
+    "The optional preview503 read observation is limited evidence only; later fixed-source evidence belongs in another directory.",
+    "Original bytes preserved in loose copies and deterministic raw.tar.gz. No unrelated/tmp/credential file traversed; no test/formatter/CI/deployment executed."
+  ],
+  "totalOriginalBytes": 746817,
+  "storage": "Raw bytes are stored in raw.tar.gz; extract members into raw/ to recreate extractionPath."
+}

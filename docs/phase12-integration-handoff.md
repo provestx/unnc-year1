@@ -25,4 +25,10 @@
 
 联合验证 `a34d4a94bb532e31626f661c91d1e017767ae74a` 3/3 覆盖真实 producer 与新 store/artifact/key/native-client、完成后全部对象冷重建只读回、最终 owner 回执丢失恢复、完成目标损坏拒修复。该组三项使用本地 R2 source port；另以 `413ca3330174584052b894eb4395e398f3452fc6` 1/1 验证实际 `createProductionLegacyAssetsReader`（UUID 版本、独立持久 SHA256 上传归档、Fetcher 实际本地 R2 GET）原样接入真实 producer 的完整 capture，先前 3 项原文件不改、不重跑。两组 lint/format 退出 0；测试型 source/target/service 的范围不能外推生产整站上传库存或 Fetcher 版本归属。
 
-原始记录、child 日志、完整 source/config/dependency 指纹与 recorder 存在 `docs/evidence/phase12-offline/raw.tar.gz`，`index.json`逐成员绑定原 bytes/sha256。Node24 默认 spec reporter 的 reader 原日志与原计数结果保留，补正计数 parser 另存，不改原日志、不重跑测试。HTTP403 ZIP 不绕过；本轮没有重试被阻止的独立权限/安全审计，定向接口核对与离线测试不替代它。最终远端开发/CI SHA 在验收后补录。
+原始记录、child 日志、完整 source/config/dependency 指纹与 recorder 存在 `docs/evidence/phase12-offline/raw.tar.gz`，`index.json`逐成员绑定原 bytes/sha256。Node24 默认 spec reporter 的 reader 原日志与原计数结果保留，补正计数 parser 另存，不改原日志、不重跑测试。HTTP403 ZIP 不绕过；本轮没有重试被阻止的独立权限/安全审计，定向接口核对与离线测试不替代它。
+
+本轮已推送代码 source `7b55698d5e6e035169ddc54fa0855ab80cb51ec2`，整个 Git tree `04848cb8d31ec55881bb592054d59c1b7aac9022` 与本地交付 `818dec836ace7ec135550ec9e9bad995113ec5b1` 完全一致。Git CLI 因当前 transport 无认证不可用，使用既有获授权 GitHub App 的 Git data API 验证逐 blob/tree 并以 expected parent、force=false 追加提交；没有配置凭据或改写已推送历史。Draft [PR27](https://github.com/provestx/unnc-year1/pull/27) 保持未合并。
+
+全新 [CI38507326002](https://github.com/provestx/unnc-year1/actions/runs/38507326002) 实际 checkout/source/event 均为该 SHA，完整结果 failure。Node 文档3/3、runtime207/207、130选择文件2189/2189，通过类型、格式和lint（31 warning / 0 error）；浏览器 Worker build 通过。浏览器29选择、27唯一文件实际执行、26 child 成功；`stage6-material-lifecycle-recovery.mjs` 第五场景准备阶段 GET preview metadata 503而原严格期望200，文件4pass/1fail，最后两文件未执行，生产tail均skipped。独立同SHA原完整五场景一次5/5通过，仅证明该局部运行，未取得CI失败JSON或503内部根因；错误响应取证缺口与下一检查见应用 `docs/ci-lessons.md`。完整CI验收尚未通过，旧结果不能覆盖本轮失败。
+
+该新失败发生在 `7793ad4` 成功轮之后，前阶段贡献者重挂修复本轮通过，未重做其代码。诊断来源提交 `f9177dcabfadb9dce5eea632ad5a5ae985e7b9ee`（集成 `5edbb9bebe3330b7d671f91ed18bf6226618b42b`）仅补该 browser helper 的公开响应 stdout 与有界捕获，保留旧 artifact/全部断言/原时间预算；clean完整五场景5/5通过，两个临时503实验按预期严格失败并输出白名单字段。原CI/原样复现17成员在 `docs/evidence/phase12-first-ci/`，新增诊断证据在 `docs/evidence/phase12-preview-diagnostics/`。没有产品修改或原503根因修复声明，新完整CI结果仍需按实际新候选确认。
