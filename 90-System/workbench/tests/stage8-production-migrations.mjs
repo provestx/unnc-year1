@@ -7,6 +7,8 @@ import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
   createReviewedMigrationRunner,
   migrationCatalog,
+  migrationDataSnapshot,
+  assertMigrationDataPreserved,
   migrationDigest,
   migrationSchemaHash,
   reviewedMigrationSteps,
@@ -19,12 +21,11 @@ import {
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
 
-test("restore migration refuses production/default config and production lease selectors before any port can be supplied", () => {
+test("restore migration refuses production/default config and stale lease selectors before any port can be supplied", () => {
   const resourceId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
   const productionId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
   const input = {
     resourceId,
-    leaseResourceId: resourceId,
     configuration: {
       account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
       d1_databases: [
@@ -38,7 +39,6 @@ test("restore migration refuses production/default config and production lease s
   };
   assert.deepEqual(validateRestoreMigrationTarget(input), {
     resourceId,
-    leaseResourceId: resourceId,
     accountId: input.configuration.account_id,
     databaseName: "unncstudy-restore-verification-20261013",
     binding: "DB",
@@ -472,6 +472,138 @@ async function protectedDigest(db) {
       .results,
   ]);
 }
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: complete old-table hashes retain lease, duplicates and storage types across six migrations`, async (t) => {
+    const f = await fixture(t, runtime);
+    const ordinary =
+      runtime === "SQLite" ? "_cf_application_data" : "application_data";
+    for (const sql of [
+      "INSERT INTO study_writer_lease VALUES('writer','old-owner',1)",
+      `CREATE TABLE ${ordinary}(value)`,
+      "CREATE TABLE typed_cells(value, generated TEXT GENERATED ALWAYS AS (typeof(value)) VIRTUAL)",
+      "CREATE INDEX typed_lookup ON typed_cells(value)",
+      "CREATE VIEW typed_view AS SELECT * FROM typed_cells",
+      "CREATE TRIGGER typed_guard BEFORE DELETE ON typed_cells BEGIN SELECT RAISE(ABORT,'keep old cells'); END",
+      "INSERT INTO typed_cells(value) VALUES(NULL),(''),(x''),(9007199254740993),(9007199254740994),(1.0000000000000002),(1.0000000000000004),('duplicate'),('duplicate'),(x'0061')",
+      `INSERT INTO ${ordinary} VALUES('included')`,
+    ])
+      await f.db.prepare(sql).run();
+    await f.db
+      .prepare("INSERT INTO typed_cells(value) VALUES(?)")
+      .bind("a\u0000b")
+      .run();
+    const before = await migrationDataSnapshot(f.db);
+    assert.ok(before.tables.some((row) => row.name === "study_writer_lease"));
+    assert.ok(before.tables.some((row) => row.name === ordinary));
+    assert.equal(
+      before.tables.find((row) => row.name === "typed_cells").rowCount,
+      11,
+    );
+    assert.equal(
+      before.objects.filter((row) => row.name.startsWith("typed_")).length,
+      4,
+    );
+    const catalog = await migrationCatalog(f.db);
+    f.changeAnchor({
+      ...f.anchor(),
+      initialCatalog: catalog,
+      initialSchemaHash: migrationSchemaHash(catalog),
+    });
+    const runner = f.runner();
+    for (const step of reviewedMigrationSteps())
+      await runner.applyNext(step.id);
+    const after = await migrationDataSnapshot(f.db);
+    assertMigrationDataPreserved(before, after);
+    assert.ok(after.tables.length > before.tables.length);
+    assert.notEqual(before.schemaHash, after.schemaHash);
+    await f.db
+      .prepare("UPDATE study_writer_lease SET owner='changed-owner'")
+      .run();
+    const changed = await migrationDataSnapshot(f.db);
+    assert.throws(
+      () => assertMigrationDataPreserved(before, changed),
+      /old table/,
+    );
+  });
+}
+test("preservation hashes distinguish NULL, storage type, full integers, close reals, text bytes and duplicate count", async (t) => {
+  const f = await fixture(t);
+  await f.db.prepare("CREATE TABLE hash_probe(value)").run();
+  for (const [left, right] of [
+    ["NULL", "''"],
+    ["''", "x''"],
+    ["9007199254740993", "9007199254740994"],
+    ["1.0000000000000002", "1.0000000000000004"],
+    ["'a'||char(0)||'b'", "'a'"],
+    ["'a'", "x'61'"],
+  ]) {
+    await f.db.prepare("DELETE FROM hash_probe").run();
+    await f.db.prepare(`INSERT INTO hash_probe VALUES(${left})`).run();
+    const before = await migrationDataSnapshot(f.db);
+    await f.db.prepare(`UPDATE hash_probe SET value=${right}`).run();
+    const after = await migrationDataSnapshot(f.db);
+    assert.throws(
+      () => assertMigrationDataPreserved(before, after),
+      /old table/,
+    );
+  }
+  const before = await migrationDataSnapshot(f.db);
+  await f.db
+    .prepare("INSERT INTO hash_probe SELECT value FROM hash_probe")
+    .run();
+  const after = await migrationDataSnapshot(f.db);
+  assert.throws(() => assertMigrationDataPreserved(before, after), /old table/);
+});
+test("preservation reads reject missing results, schema races, truncated data, count mismatch and oversize responses", async (t) => {
+  const f = await fixture(t);
+  const baseBatch = f.db.batch;
+  for (const corrupt of [
+    (rows) => rows.slice(1),
+    (rows) => {
+      rows[2].success = false;
+      return rows;
+    },
+    (rows) => {
+      rows[0].results.pop();
+      return rows;
+    },
+    (rows) => {
+      rows.at(-1).results.pop();
+      return rows;
+    },
+    (rows) => {
+      rows[2].results[0].encoded = "[";
+      return rows;
+    },
+    (rows) => {
+      rows[2].results[0].n++;
+      return rows;
+    },
+    (rows) => {
+      rows[2].results[0].encoded = " ".repeat(8 * 1024 * 1024 + 1);
+      return rows;
+    },
+  ]) {
+    f.db.batch = async (statements) => {
+      const result = await baseBatch(statements);
+      return statements[0].query.includes("sqlite_schema")
+        ? corrupt(result)
+        : result;
+    };
+    await assert.rejects(migrationDataSnapshot(f.db), /preservation/);
+  }
+  f.db.batch = baseBatch;
+  const snapshot = await migrationDataSnapshot(f.db);
+  for (const changed of [
+    { ...snapshot, tables: snapshot.tables.slice(1) },
+    { ...snapshot, objects: [...snapshot.objects, snapshot.objects[0]] },
+    { ...snapshot, encoding: "unsupported" },
+  ])
+    assert.throws(
+      () => assertMigrationDataPreserved(snapshot, changed),
+      /preservation|old table/,
+    );
+});
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: all six reviewed steps persist immutable receipts and replay committed response loss without rewriting private rows`, async (t) => {
     const f = await fixture(t, runtime);

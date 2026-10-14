@@ -9,16 +9,13 @@ import {
 } from "./production-migration-ledger.mjs";
 
 // Pure selector validation; this grants no DB, lease, approval or execution port.
-export function validateRestoreMigrationTarget({
-  resourceId,
-  configuration,
-  leaseResourceId,
-} = {}) {
+export function validateRestoreMigrationTarget(input) {
+  const { resourceId, configuration } = input ?? {};
   const restoreId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
   const database = configuration?.d1_databases?.[0];
   if (
     resourceId !== restoreId ||
-    leaseResourceId !== restoreId ||
+    Object.keys(input).sort().join(",") !== "configuration,resourceId" ||
     configuration?.account_id !== "b47e61f0f5f8d4c78c85f941a07ffa50" ||
     Object.keys(configuration).sort().join(",") !== "account_id,d1_databases" ||
     !Array.isArray(configuration.d1_databases) ||
@@ -30,14 +27,13 @@ export function validateRestoreMigrationTarget({
       "binding,database_id,database_name"
   )
     throw new Error(
-      "Restore migration requires explicit recovery-only DB/config/lease targets",
+      "Restore migration requires explicit recovery-only DB/config targets",
     );
   return Object.freeze({
     resourceId,
     accountId: configuration.account_id,
     databaseName: database.database_name,
     binding: database.binding,
-    leaseResourceId,
   });
 }
 
