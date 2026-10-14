@@ -12,7 +12,7 @@ export function stage3SchemaPlan(name = "0009-private-learning.sql") {
   )
     throw new Error("Unknown unregistered proposal");
   const sql = fs.readFileSync(
-    new URL("../cloud/migrations/stage3-drafts/" + name, import.meta.url),
+    new URL("../cloud/migrations/" + name, import.meta.url),
     "utf8",
   );
   const withoutComments = sql.replace(/--[^\n]*/g, "");

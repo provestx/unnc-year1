@@ -3,6 +3,25 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import {
+  createReviewedMigrationRunner,
+  reviewedMigrationSteps,
+} from "./production-migration-ledger.mjs";
+
+// Only independently reviewed DB/root/fence ports can execute the formal 0006–0011 steps.
+export async function migrateStage2Schema({
+  assertLease = () => lease("assert", process.env.UNNC_LEASE_OWNER),
+  ...reviewed
+} = {}) {
+  const runner = createReviewedMigrationRunner(reviewed);
+  await runner.inspect();
+  const receipts = [];
+  for (const step of reviewedMigrationSteps()) {
+    await assertLease();
+    receipts.push(await runner.applyNext(step.id));
+  }
+  return { receipts, schema: await runner.inspect() };
+}
 
 const migrationFile = new URL(
   "../cloud/migrations/0001-task-sync-and-practice-archives.sql",

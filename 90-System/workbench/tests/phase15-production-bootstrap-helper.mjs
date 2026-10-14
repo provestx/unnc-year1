@@ -24,7 +24,7 @@ const kinds = [
 ];
 export async function bootstrapFixture(
   t,
-  { model = false, owner = false } = {},
+  { model = false, owner = false, runtime = "D1" } = {},
 ) {
   const api = await stage2Api(t, {
     additionalExports:
@@ -32,7 +32,7 @@ export async function bootstrapFixture(
   });
   const f = await runtimeFixture(t, {
     api,
-    runtime: "D1",
+    runtime,
     enabled: false,
     origin: "https://synthetic-bootstrap.invalid",
   });
@@ -66,13 +66,19 @@ export async function bootstrapFixture(
   const revision = crypto.randomUUID();
   const manifestHash = "a".repeat(64);
   const deploymentRevision = "phase15-synthetic-only";
+  const native = {
+    prepare: f.DB.prepare,
+    batch: f.DB.batch,
+    exec: f.DB.exec,
+  };
   api.bindReleaseMaintenance(f.DB, {
     mode: "isolated-development",
     syntheticAccountIds: [ALICE, BOB],
     deploymentRevision,
   });
   const controller = api.createReleaseMaintenanceController(f.DB);
-  await controller.initialize(controller.authorize(), {
+  const offlineAuthority = controller.authorize();
+  await controller.initialize(offlineAuthority, {
     operationId: crypto.randomUUID(),
     revision,
     state: "closed",
@@ -156,7 +162,18 @@ export async function bootstrapFixture(
   for (const kind of kinds)
     review.evidence[kind] = await evidenceRecord(
       kind,
-      { synthetic: true, kind, purpose: "offline-business-wiring" },
+      {
+        synthetic: true,
+        kind,
+        purpose: "offline-business-wiring",
+        method:
+          kind === "completeBackupRestore"
+            ? "d1-export-restore"
+            : kind === "permissionAudit"
+              ? "review"
+              : "verified",
+        summary: "SYNTHETIC_ONLY: disposable D1/R2 business-wiring evidence",
+      },
       { approvalId: review.approvalId, sourceRevision, manifestHash },
     );
   const deployment = {
@@ -372,6 +389,8 @@ export async function bootstrapFixture(
   return {
     ...f,
     env,
+    native,
+    offlineAuthority,
     freshEnv,
     sourceRevision,
     review,

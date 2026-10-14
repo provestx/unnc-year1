@@ -10,7 +10,7 @@ export const STAGE2_DRAFT_FILES = Object.freeze([
 export function stage2SchemaPlan() {
   return STAGE2_DRAFT_FILES.map((name) => {
     const sql = fs.readFileSync(
-      new URL("../cloud/migrations/stage2-drafts/" + name, import.meta.url),
+      new URL("../cloud/migrations/" + name, import.meta.url),
       "utf8",
     );
     if (

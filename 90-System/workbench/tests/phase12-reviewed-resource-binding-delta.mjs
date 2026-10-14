@@ -1,9 +1,14 @@
 // Entirely synthetic safe metadata; no Worker/resource/secret/content requests.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { patchConfig } from "../scripts/patch-production-config.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stagedEvidenceDigest } from "../scripts/staged-build-provenance.mjs";
 import {
   proposeReviewedResourceBindingDelta,
+  stage2VariableAdditions,
   registerReviewedResourceBindingDelta,
   productionReviewedResourceBindingDelta,
   verifyReviewedResourceBindingDelta,
@@ -81,18 +86,20 @@ function fixture(phase = "candidate") {
       : {}),
   };
   const receipts = Object.fromEntries(
-    proposal.additions.map((row) => [
-      row.bucket_name,
-      {
-        schemaVersion: "unnc-reviewed-r2-inventory-receipt-v1",
-        accountId: baseline.accountId,
-        bucketName: row.bucket_name,
-        exists: true,
-        publicDevelopmentUrlEnabled: false,
-        customDomains: [],
-        storageClass: "Standard",
-      },
-    ]),
+    proposal.additions
+      .filter((row) => row.type === "r2_bucket")
+      .map((row) => [
+        row.bucket_name,
+        {
+          schemaVersion: "unnc-reviewed-r2-inventory-receipt-v1",
+          accountId: baseline.accountId,
+          bucketName: row.bucket_name,
+          exists: true,
+          publicDevelopmentUrlEnabled: false,
+          customDomains: [],
+          storageClass: "Standard",
+        },
+      ]),
   );
   const scope = {
     action: "add-exact-material-r2-bindings",
@@ -194,6 +201,7 @@ test("pure proposal preserves the complete baseline and pins exact official raw 
       type: "r2_bucket",
       bucket_name: "unncstudy-private-clean",
     },
+    ...stage2VariableAdditions,
   ]);
   for (const added of proposal.additions) {
     const actual = proposal.expectedBindings.find(
@@ -206,7 +214,7 @@ test("pure proposal preserves the complete baseline and pins exact official raw 
   }
   assert.deepEqual(
     proposal.expectedBindings.filter(
-      (row) => !row.name.startsWith("MATERIAL_"),
+      (row) => !proposal.additions.some((added) => added.name === row.name),
     ),
     before.baseline.bindings,
   );
@@ -831,3 +839,72 @@ test("non-JSON baselines and accessors reject without invoking untrusted getters
   );
   assert.equal(called, false);
 });
+
+test("candidate config requires explicit opt-in and only adds reviewed R2 and initial variables", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-s3-config-"));
+  const cwd = process.cwd();
+  const input = {
+    vars: { ORIGINAL: "keep" },
+    r2_buckets: [{ binding: "OLD_R2", bucket_name: "synthetic-old" }],
+    d1_databases: [{ binding: "DB", database_id: "synthetic" }],
+    triggers: { crons: ["30,50 14 * * *", "10 15 * * *"] },
+  };
+  try {
+    process.chdir(dir);
+    fs.mkdirSync("dist/server", { recursive: true });
+    fs.mkdirSync("data");
+    fs.writeFileSync(
+      "data/cloud-settings.json",
+      JSON.stringify({ domain: "synthetic.invalid", database_id: "synthetic" }),
+    );
+    const reset = () =>
+      fs.writeFileSync("dist/server/wrangler.json", JSON.stringify(input));
+    const read = () =>
+      JSON.parse(fs.readFileSync("dist/server/wrangler.json", "utf8"));
+    reset();
+    patchConfig();
+    assert.deepEqual(read().r2_buckets, input.r2_buckets);
+    assert.equal(read().vars.STAGE2_ACCESS_ENABLED, undefined);
+    reset();
+    assert.throws(() => patchConfig({ approve1_0Bindings: "true" }), /opt-in/);
+    reset();
+    patchConfig({ approve1_0Bindings: true });
+    const result = read();
+    assert.deepEqual(result.r2_buckets.slice(0, 1), input.r2_buckets);
+    assert.equal(result.r2_buckets.length, 3);
+    assert.equal(result.vars.STAGE2_ACCESS_ENABLED, "true");
+    assert.equal(result.vars.STAGE2_MAINTENANCE_ENABLED, "false");
+    assert.deepEqual(result.d1_databases, input.d1_databases);
+    assert.deepEqual(result.triggers, input.triggers);
+    patchConfig({ approve1_0Bindings: true });
+    assert.deepEqual(read(), result);
+    result.r2_buckets[1] = {
+      bucket_name: result.r2_buckets[1].bucket_name,
+      binding: result.r2_buckets[1].binding,
+    };
+    fs.writeFileSync("dist/server/wrangler.json", JSON.stringify(result));
+    patchConfig({ approve1_0Bindings: true });
+    assert.deepEqual(read().r2_buckets, result.r2_buckets);
+    result.r2_buckets[1].bucket_name = "wrong";
+    fs.writeFileSync("dist/server/wrangler.json", JSON.stringify(result));
+    assert.throws(() => patchConfig({ approve1_0Bindings: true }), /conflicts/);
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const name of ["STAGE2_ACCESS_ENABLED", "STAGE2_MAINTENANCE_ENABLED"]) {
+  test(`candidate rejects unapproved ${name} value even with recomputed fingerprint`, async () => {
+    const f = fixture();
+    const row = f.actualMetadata.candidateBindings.find(
+      (row) => row.name === name,
+    );
+    row.text = row.text === "true" ? "false" : "true";
+    const raw = { ...row };
+    delete raw.fingerprint;
+    row.fingerprint = stagedEvidenceDigest(raw);
+    await assert.rejects(f.verify(), closed);
+    assert.equal(f.calls.inventory.length, 0);
+  });
+}

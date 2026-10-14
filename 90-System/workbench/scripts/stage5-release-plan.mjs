@@ -29,7 +29,7 @@ export function stage5ReleasePlan(sourceRevision) {
     "0011-release-maintenance.sql",
   ];
   const proposals = names.map((name) => {
-    assertSource("cloud/migrations/stage3-drafts/" + name);
+    assertSource("cloud/migrations/" + name);
     const plan = stage3SchemaPlan(name);
     return {
       name,
@@ -39,7 +39,7 @@ export function stage5ReleasePlan(sourceRevision) {
     };
   });
   const identitySql = assertSource(
-    "cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+    "cloud/migrations/0006-stage2-identity-audit.sql",
   );
   return {
     version: "unnc-release-review-v1",
