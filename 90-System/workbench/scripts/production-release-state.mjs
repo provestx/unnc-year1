@@ -4,6 +4,8 @@ import { validStateVersion } from "./release-version.mjs";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { transientNetworkError } from "./public-release-verification.mjs";
+import { assertReviewedResourceBindingDelta } from "./reviewed-resource-binding-delta.mjs";
+import { stagedEvidenceDigest } from "./staged-build-provenance.mjs";
 
 const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
 const workerName = "unncstudy-workbench";
@@ -58,7 +60,7 @@ function hash(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function bindingDescriptors(raw) {
+export function projectProductionBindingDescriptors(raw) {
   if (!Array.isArray(raw) || !raw.length) stop("missing Worker bindings");
   const names = new Set();
   const descriptors = raw.map((binding) => {
@@ -366,13 +368,17 @@ export async function readProductionReleaseState({
     const build =
       match && tag === match[1] ? { versionId: id, tag, message } : null;
     return {
-      bindings: bindingDescriptors(version?.resources?.bindings),
+      bindings: projectProductionBindingDescriptors(
+        version?.resources?.bindings,
+      ),
       build,
     };
   };
   const activeVersion = await readVersion(activeVersionId);
   const bindings = activeVersion.bindings;
-  const settingsBindings = bindingDescriptors(settings?.bindings);
+  const settingsBindings = projectProductionBindingDescriptors(
+    settings?.bindings,
+  );
   if (!isDeepStrictEqual(bindings, settingsBindings))
     stop("Worker settings bindings do not match the active version");
   const candidateVersion = candidateVersionId
@@ -496,22 +502,50 @@ function validateState(state, allowStaged = false) {
   }
 }
 
-function retainedSnapshot(before, after) {
+function retainedSnapshot(before, after, preserveBindings = true) {
   for (const key of ["snapshotSha256", "fileAssetsCount", "previewAssetsCount"])
     if (before[key] !== after[key])
       stop("production snapshot or asset counts changed");
   if (
-    !isDeepStrictEqual(before.bindings, after.bindings) ||
-    !isDeepStrictEqual(before.settingsBindings, after.settingsBindings)
+    preserveBindings &&
+    (!isDeepStrictEqual(before.bindings, after.bindings) ||
+      !isDeepStrictEqual(before.settingsBindings, after.settingsBindings))
   )
     stop("production binding descriptors changed");
 }
 
-export function assertStagedRetainedState(
-  before,
-  staged,
-  { candidateVersionId } = {},
-) {
+function reviewedDelta(before, after, options, phase) {
+  const {
+    bindingDeltaProof = null,
+    bindingDeltaMetadata = null,
+    candidateCommit,
+  } = options;
+  if (bindingDeltaProof === null && bindingDeltaMetadata === null) return false;
+  if (
+    !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
+    !record(bindingDeltaMetadata)
+  )
+    stop("reviewed resource delta is incomplete");
+  for (const key of [
+    "accountId",
+    "workerName",
+    "bindings",
+    "settingsBindings",
+    ...(phase === "candidate" ? ["candidateBindings"] : []),
+  ])
+    if (!isDeepStrictEqual(after[key], bindingDeltaMetadata[key]))
+      stop("reviewed resource delta does not match the observed state");
+  assertReviewedResourceBindingDelta(bindingDeltaProof, {
+    sourceCommit: candidateCommit,
+    baselineSha256: stagedEvidenceDigest(before),
+    phase,
+    actualMetadata: bindingDeltaMetadata,
+  });
+  return true;
+}
+
+export function assertStagedRetainedState(before, staged, options = {}) {
+  const { candidateVersionId } = options;
   validateState(before);
   validateState(staged, true);
   if (
@@ -524,7 +558,8 @@ export function assertStagedRetainedState(
       "staged upload changed production or has an unexpected candidate version",
     );
   retainedSnapshot(before, staged);
-  if (!isDeepStrictEqual(before.bindings, staged.candidateBindings))
+  const delta = reviewedDelta(before, staged, options, "candidate");
+  if (!delta && !isDeepStrictEqual(before.bindings, staged.candidateBindings))
     stop("staged candidate binding descriptors changed");
   if (
     before.publicVersion !== staged.publicVersion ||
@@ -534,14 +569,12 @@ export function assertStagedRetainedState(
   return true;
 }
 
-export function assertSameRetainedState(
-  before,
-  after,
-  { candidateCommit, candidateVersion } = {},
-) {
+export function assertSameRetainedState(before, after, options = {}) {
+  const { candidateCommit, candidateVersion } = options;
   validateState(before);
   validateState(after);
-  retainedSnapshot(before, after);
+  const delta = reviewedDelta(before, after, options, "applied");
+  retainedSnapshot(before, after, !delta);
   if (
     !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
     !validStateVersion(candidateVersion) ||
