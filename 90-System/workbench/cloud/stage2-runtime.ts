@@ -72,7 +72,7 @@ export type Stage2Package = {
   catalog: () => Promise<readonly CourseIdentity[]>;
   background: {
     process(job: Stage2WorkJob): Promise<boolean>;
-    pendingJobs(): Promise<readonly Stage2WorkJob[]>;
+    pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
     enqueue(job: Stage2WorkJob): Promise<void>;
     recoverExpiredWork(dryRun: boolean): Promise<unknown>;
     reclaim(dryRun: boolean): Promise<unknown>;
@@ -282,7 +282,10 @@ export function createStage2Runtime(
   });
   const runtime = {
     access,
-    async request(request: Request) {
+    async request(
+      request: Request,
+      waitUntil?: (work: Promise<unknown>) => void,
+    ) {
       if (options.productionAuthority)
         assertProductionBinding(env, options.productionAuthority);
       if (
@@ -295,6 +298,36 @@ export function createStage2Runtime(
         access.request(request),
       );
       if (!response) return null;
+      if (
+        waitUntil &&
+        response.ok &&
+        request.method === "POST" &&
+        /^\/api\/local\/v2\/intake\/(upload|resume)$/.test(
+          new URL(request.url).pathname,
+        )
+      ) {
+        const work = response
+          .clone()
+          .json()
+          .then(async (status) => {
+            const parsed = jobSchema.strip().safeParse(status);
+            if (!parsed.success) return;
+            await runtime.process({ kind: "parse", ...parsed.data });
+            const draft = (
+              await modules.background.pendingJobs(parsed.data.intakeId)
+            ).find(
+              (job) =>
+                job.kind === "draft" && job.intakeId === parsed.data.intakeId,
+            );
+            if (draft) await runtime.process(draft);
+          })
+          .catch(() => undefined);
+        try {
+          waitUntil(work);
+        } catch {
+          /* The committed outbox remains recoverable. */
+        }
+      }
       const headers = new Headers(response.headers);
       headers.set("X-Stage2-Model-Mode", modules.provider.mode);
       return new Response(response.body, { status: response.status, headers });
@@ -400,13 +433,14 @@ export async function reconcileScheduledStage2(
 export async function stage2PublicRequest(
   request: Request,
   env: AccountEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (!path.startsWith("/api/local/v2/")) return null;
   const runtime = stage2Runtime(env);
   if (!runtime)
     return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
-  return runtime.request(request);
+  return runtime.request(request, waitUntil);
 }
 export async function consumeStage2ParseBatch(
   batch: Pick<MessageBatch<unknown>, "messages">,
