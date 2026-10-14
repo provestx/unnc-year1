@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: actual D1/R2/ASSETS aggregate persists one record and cold-start recovers without resealing or target writes
+ok 1 - actual D1/R2/ASSETS aggregate persists one record and cold-start recovers without resealing or target writes
+  ---
+  duration_ms: 30648.794605
+  type: 'test'
+  ...
+# Subtest: CAS lost acknowledgment uses durable native receipt and exact readback without a second CAS
+ok 2 - CAS lost acknowledgment uses durable native receipt and exact readback without a second CAS
+  ---
+  duration_ms: 13380.525231
+  type: 'test'
+  ...
+# Subtest: prepared journal resumes a fully restored target after interruption before final aggregate CAS
+ok 3 - prepared journal resumes a fully restored target after interruption before final aggregate CAS
+  ---
+  duration_ms: 11021.130347
+  type: 'test'
+  ...
+# Subtest: constructor binds physical resources and IO functions before mutable caller options are replaced
+ok 4 - constructor binds physical resources and IO functions before mutable caller options are replaced
+  ---
+  duration_ms: 7465.841681
+  type: 'test'
+  ...
+# Subtest: partial target restore retains preparation claim and recovery refuses destructive replay
+ok 5 - partial target restore retains preparation claim and recovery refuses destructive replay
+  ---
+  duration_ms: 2708.935913
+  type: 'test'
+  ...
+# Subtest: late source changes during aggregate CAS leave only an invalid claim and produce no proof
+ok 6 - late source changes during aggregate CAS leave only an invalid claim and produce no proof
+  ---
+  duration_ms: 5823.569654
+  type: 'test'
+  ...
+# Subtest: cold recovery rejects edited persistent summaries and current target corruption
+ok 7 - cold recovery rejects edited persistent summaries and current target corruption
+  ---
+  duration_ms: 10805.127335
+  type: 'test'
+  ...
+# Subtest: aliased aggregate control or overlapping target namespaces and missing native provider fail closed
+ok 8 - aliased aggregate control or overlapping target namespaces and missing native provider fail closed
+  ---
+  duration_ms: 316.749007
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 83319.022103

@@ -1,0 +1,44 @@
+{
+  "name": "format",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "cloud/production-legacy-assets-producer.ts",
+    "tests/stage10-legacy-assets-producer.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+  "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+  "startedAtUtc": "2026-10-14T01:31:23.430Z",
+  "finishedAtUtc": "2026-10-14T01:31:25.113Z",
+  "elapsedSeconds": 2.473218745,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage10-legacy-assets-final-format.log",
+    "realPath": "/tmp/stage10-legacy-assets-final-format.log",
+    "bytes": 66,
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+  },
+  "before": {
+    "path": "/tmp/stage10-legacy-assets-final-format-before.json",
+    "realPath": "/tmp/stage10-legacy-assets-final-format-before.json",
+    "bytes": 14806,
+    "sha256": "111aff58862781ac9d98b806a322dc3a36514dd41cf37b05eef9f5c9540a89a2"
+  },
+  "after": {
+    "path": "/tmp/stage10-legacy-assets-final-format-after.json",
+    "realPath": "/tmp/stage10-legacy-assets-final-format-after.json",
+    "bytes": 14806,
+    "sha256": "c4fcd5a337d7c6e4b19ae760ffa56988cdcca788fa23a2867c2f2e39763b37e8"
+  }
+}

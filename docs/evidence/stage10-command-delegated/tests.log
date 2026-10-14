@@ -1,0 +1,442 @@
+TAP version 13
+# Subtest: production defaults closed; JSON, cloned command and a build verifier cannot register an action
+ok 1 - production defaults closed; JSON, cloned command and a build verifier cannot register an action
+  ---
+  duration_ms: 6.595608
+  type: 'test'
+  ...
+# Subtest: strict explicit CLI scope accepts only all eight white-listed arguments
+ok 2 - strict explicit CLI scope accepts only all eight white-listed arguments
+  ---
+  duration_ms: 1.058518
+  type: 'test'
+  ...
+# Subtest: CLI missing approval flag cannot infer authorization or scope
+ok 3 - CLI missing approval flag cannot infer authorization or scope
+  ---
+  duration_ms: 1.497013
+  type: 'test'
+  ...
+# Subtest: CLI missing commit cannot infer authorization or scope
+ok 4 - CLI missing commit cannot infer authorization or scope
+  ---
+  duration_ms: 1.121754
+  type: 'test'
+  ...
+# Subtest: CLI duplicate cannot infer authorization or scope
+ok 5 - CLI duplicate cannot infer authorization or scope
+  ---
+  duration_ms: 0.952745
+  type: 'test'
+  ...
+# Subtest: CLI unknown cannot infer authorization or scope
+ok 6 - CLI unknown cannot infer authorization or scope
+  ---
+  duration_ms: 0.938858
+  type: 'test'
+  ...
+# Subtest: CLI flag value cannot infer authorization or scope
+ok 7 - CLI flag value cannot infer authorization or scope
+  ---
+  duration_ms: 0.669873
+  type: 'test'
+  ...
+# Subtest: CLI split values cannot infer authorization or scope
+ok 8 - CLI split values cannot infer authorization or scope
+  ---
+  duration_ms: 1.246014
+  type: 'test'
+  ...
+# Subtest: CLI bad commit cannot infer authorization or scope
+ok 9 - CLI bad commit cannot infer authorization or scope
+  ---
+  duration_ms: 0.775119
+  type: 'test'
+  ...
+# Subtest: CLI latest cannot infer authorization or scope
+ok 10 - CLI latest cannot infer authorization or scope
+  ---
+  duration_ms: 1.074113
+  type: 'test'
+  ...
+# Subtest: CLI environment path cannot infer authorization or scope
+ok 11 - CLI environment path cannot infer authorization or scope
+  ---
+  duration_ms: 0.583612
+  type: 'test'
+  ...
+# Subtest: stage-only upload is explicitly unsupported in CLI and broker
+ok 12 - stage-only upload is explicitly unsupported in CLI and broker
+  ---
+  duration_ms: 1.258037
+  type: 'test'
+  ...
+# Subtest: separate synthetic action approval plus actual multipart loader pass a genuine verifier to execute
+ok 13 - separate synthetic action approval plus actual multipart loader pass a genuine verifier to execute
+  ---
+  duration_ms: 57.577649
+  type: 'test'
+  ...
+# Subtest: wrong target account rejects before loader or executor
+ok 14 - wrong target account rejects before loader or executor
+  ---
+  duration_ms: 0.758396
+  type: 'test'
+  ...
+# Subtest: wrong target worker rejects before loader or executor
+ok 15 - wrong target worker rejects before loader or executor
+  ---
+  duration_ms: 0.943593
+  type: 'test'
+  ...
+# Subtest: wrong action rejects before loader or executor
+ok 16 - wrong action rejects before loader or executor
+  ---
+  duration_ms: 0.768944
+  type: 'test'
+  ...
+# Subtest: wrong source rejects before loader or executor
+ok 17 - wrong source rejects before loader or executor
+  ---
+  duration_ms: 0.574699
+  type: 'test'
+  ...
+# Subtest: wrong version rejects before loader or executor
+ok 18 - wrong version rejects before loader or executor
+  ---
+  duration_ms: 0.99747
+  type: 'test'
+  ...
+# Subtest: wrong UUID rejects before loader or executor
+ok 19 - wrong UUID rejects before loader or executor
+  ---
+  duration_ms: 0.783158
+  type: 'test'
+  ...
+# Subtest: wrong baseline scope rejects before loader or executor
+ok 20 - wrong baseline scope rejects before loader or executor
+  ---
+  duration_ms: 0.730713
+  type: 'test'
+  ...
+# Subtest: wrong baseline bytes rejects before loader or executor
+ok 21 - wrong baseline bytes rejects before loader or executor
+  ---
+  duration_ms: 2.532738
+  type: 'test'
+  ...
+# Subtest: wrong baseline account rejects before loader or executor
+ok 22 - wrong baseline account rejects before loader or executor
+  ---
+  duration_ms: 0.461051
+  type: 'test'
+  ...
+# Subtest: wrong missing baseline rejects before loader or executor
+ok 23 - wrong missing baseline rejects before loader or executor
+  ---
+  duration_ms: 0.566784
+  type: 'test'
+  ...
+# Subtest: wrong missing protected state rejects before loader or executor
+ok 24 - wrong missing protected state rejects before loader or executor
+  ---
+  duration_ms: 0.967045
+  type: 'test'
+  ...
+# Subtest: wrong unrelated extra authority rejects before loader or executor
+ok 25 - wrong unrelated extra authority rejects before loader or executor
+  ---
+  duration_ms: 0.679359
+  type: 'test'
+  ...
+# Subtest: wrong expired rejects before loader or executor
+ok 26 - wrong expired rejects before loader or executor
+  ---
+  duration_ms: 0.536594
+  type: 'test'
+  ...
+# Subtest: wrong invalid expiry rejects before loader or executor
+ok 27 - wrong invalid expiry rejects before loader or executor
+  ---
+  duration_ms: 0.545841
+  type: 'test'
+  ...
+# Subtest: absent fullCiSha256 closes the action before build verification
+ok 28 - absent fullCiSha256 closes the action before build verification
+  ---
+  duration_ms: 1.808238
+  type: 'test'
+  ...
+# Subtest: absent independentSecurityAuditSha256 closes the action before build verification
+ok 29 - absent independentSecurityAuditSha256 closes the action before build verification
+  ---
+  duration_ms: 2.554284
+  type: 'test'
+  ...
+# Subtest: absent resourceVerificationSha256 closes the action before build verification
+ok 30 - absent resourceVerificationSha256 closes the action before build verification
+  ---
+  duration_ms: 2.062515
+  type: 'test'
+  ...
+# Subtest: absent backupSha256 closes the action before build verification
+ok 31 - absent backupSha256 closes the action before build verification
+  ---
+  duration_ms: 2.247995
+  type: 'test'
+  ...
+# Subtest: absent rollbackSha256 closes the action before build verification
+ok 32 - absent rollbackSha256 closes the action before build verification
+  ---
+  duration_ms: 1.541687
+  type: 'test'
+  ...
+# Subtest: build anchor alone does not authorize traffic even with a genuine loader
+ok 33 - build anchor alone does not authorize traffic even with a genuine loader
+  ---
+  duration_ms: 0.479348
+  type: 'test'
+  ...
+# Subtest: approval evidence drift during loader readback prevents execute
+ok 34 - approval evidence drift during loader readback prevents execute
+  ---
+  duration_ms: 4.187737
+  type: 'test'
+  ...
+# Subtest: approval expiry extension drift during loader readback prevents execute
+ok 35 - approval expiry extension drift during loader readback prevents execute
+  ---
+  duration_ms: 5.316454
+  type: 'test'
+  ...
+# Subtest: approval revocation drift during loader readback prevents execute
+ok 36 - approval revocation drift during loader readback prevents execute
+  ---
+  duration_ms: 4.78762
+  type: 'test'
+  ...
+# Subtest: approval baseline drift during loader readback prevents execute
+ok 37 - approval baseline drift during loader readback prevents execute
+  ---
+  duration_ms: 3.677167
+  type: 'test'
+  ...
+# Subtest: action expiry during genuine multipart loading prevents execute
+ok 38 - action expiry during genuine multipart loading prevents execute
+  ---
+  duration_ms: 3.87928
+  type: 'test'
+  ...
+# Subtest: copied loader and dishonest multipart bytes cannot reach execute
+ok 39 - copied loader and dishonest multipart bytes cannot reach execute
+  ---
+  duration_ms: 4.990884
+  type: 'test'
+  ...
+# Subtest: registration captures read and execute; later port replacement cannot redirect them
+ok 40 - registration captures read and execute; later port replacement cannot redirect them
+  ---
+  duration_ms: 7.436868
+  type: 'test'
+  ...
+# Subtest: request snapshot survives mutation during action reads and execute receives a private frozen baseline
+ok 41 - request snapshot survives mutation during action reads and execute receives a private frozen baseline
+  ---
+  duration_ms: 10.777427
+  type: 'test'
+  ...
+# Subtest: uncooperative action read times out with no loader or later execution
+ok 42 - uncooperative action read times out with no loader or later execution
+  ---
+  duration_ms: 18.267497
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline NaN cannot be hidden behind a canonical digest
+ok 43 - non-JSON baseline NaN cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 1.045564
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline typed bytes cannot be hidden behind a canonical digest
+ok 44 - non-JSON baseline typed bytes cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 0.64707
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline date cannot be hidden behind a canonical digest
+ok 45 - non-JSON baseline date cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 0.636784
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline sparse array cannot be hidden behind a canonical digest
+ok 46 - non-JSON baseline sparse array cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 0.77765
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline custom array property cannot be hidden behind a canonical digest
+ok 47 - non-JSON baseline custom array property cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 0.79002
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline oversized string cannot be hidden behind a canonical digest
+ok 48 - non-JSON baseline oversized string cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 1.039129
+  type: 'test'
+  ...
+# Subtest: non-JSON baseline undefined cannot be hidden behind a canonical digest
+ok 49 - non-JSON baseline undefined cannot be hidden behind a canonical digest
+  ---
+  duration_ms: 0.759264
+  type: 'test'
+  ...
+# Subtest: cyclic baseline and empty evidence close before loader
+ok 50 - cyclic baseline and empty evidence close before loader
+  ---
+  duration_ms: 1.039297
+  type: 'test'
+  ...
+# Subtest: expiry sampled immediately before execute closes the final await gap
+ok 51 - expiry sampled immediately before execute closes the final await gap
+  ---
+  duration_ms: 3.709305
+  type: 'test'
+  ...
+# Subtest: extra request authority is rejected without invoking any registered port
+ok 52 - extra request authority is rejected without invoking any registered port
+  ---
+  duration_ms: 0.723712
+  type: 'test'
+  ...
+# Subtest: malformed registration and untrusted read errors are sanitized
+ok 53 - malformed registration and untrusted read errors are sanitized
+  ---
+  duration_ms: 1.772274
+  type: 'test'
+  ...
+# Subtest: production registration is explicit server composition and cannot be replaced
+ok 54 - production registration is explicit server composition and cannot be replaced
+  ---
+  duration_ms: 6.452885
+  type: 'test'
+  ...
+# Subtest: the injected read capability receives only exact-version GET and its stream is preserved
+ok 55 - the injected read capability receives only exact-version GET and its stream is preserved
+  ---
+  duration_ms: 48.25062
+  type: 'test'
+  ...
+# Subtest: wrong account fails before the transport
+ok 56 - wrong account fails before the transport
+  ---
+  duration_ms: 1.052254
+  type: 'test'
+  ...
+# Subtest: wrong worker fails before the transport
+ok 57 - wrong worker fails before the transport
+  ---
+  duration_ms: 0.294927
+  type: 'test'
+  ...
+# Subtest: wrong latest fails before the transport
+ok 58 - wrong latest fails before the transport
+  ---
+  duration_ms: 0.362711
+  type: 'test'
+  ...
+# Subtest: wrong missing version fails before the transport
+ok 59 - wrong missing version fails before the transport
+  ---
+  duration_ms: 0.385514
+  type: 'test'
+  ...
+# Subtest: wrong query injection fails before the transport
+ok 60 - wrong query injection fails before the transport
+  ---
+  duration_ms: 0.165939
+  type: 'test'
+  ...
+# Subtest: wrong extra transport fails before the transport
+ok 61 - wrong extra transport fails before the transport
+  ---
+  duration_ms: 0.266146
+  type: 'test'
+  ...
+# Subtest: no implicit transport, mutable options replacement or ambient fetch fallback
+ok 62 - no implicit transport, mutable options replacement or ambient fetch fallback
+  ---
+  duration_ms: 1.253518
+  type: 'test'
+  ...
+# Subtest: missing or pre-aborted caller signal fails before the transport
+ok 63 - missing or pre-aborted caller signal fails before the transport
+  ---
+  duration_ms: 0.704199
+  type: 'test'
+  ...
+# Subtest: JSON metadata never falls back to latest or another route
+ok 64 - JSON metadata never falls back to latest or another route
+  ---
+  duration_ms: 1.396653
+  type: 'test'
+  ...
+# Subtest: non-200 never falls back to latest or another route
+ok 65 - non-200 never falls back to latest or another route
+  ---
+  duration_ms: 0.558584
+  type: 'test'
+  ...
+# Subtest: redirect never falls back to latest or another route
+ok 66 - redirect never falls back to latest or another route
+  ---
+  duration_ms: 0.73636
+  type: 'test'
+  ...
+# Subtest: missing entrypoint never falls back to latest or another route
+ok 67 - missing entrypoint never falls back to latest or another route
+  ---
+  duration_ms: 0.37667
+  type: 'test'
+  ...
+# Subtest: non-Response never falls back to latest or another route
+ok 68 - non-Response never falls back to latest or another route
+  ---
+  duration_ms: 0.187248
+  type: 'test'
+  ...
+# Subtest: redirected flag never falls back to latest or another route
+ok 69 - redirected flag never falls back to latest or another route
+  ---
+  duration_ms: 1.350162
+  type: 'test'
+  ...
+# Subtest: other response URL never falls back to latest or another route
+ok 70 - other response URL never falls back to latest or another route
+  ---
+  duration_ms: 0.438807
+  type: 'test'
+  ...
+# Subtest: transport errors are sanitized without credentials or raw response
+ok 71 - transport errors are sanitized without credentials or raw response
+  ---
+  duration_ms: 0.62076
+  type: 'test'
+  ...
+# Subtest: caller abort closes a pending uncooperative transport and cancels its late body
+ok 72 - caller abort closes a pending uncooperative transport and cancels its late body
+  ---
+  duration_ms: 10.998624
+  type: 'test'
+  ...
+1..72
+# tests 72
+# suites 0
+# pass 72
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 313.186282

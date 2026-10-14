@@ -1,0 +1,27 @@
+{
+  "format": "unnc-local-evidence-index-v1",
+  "sourceRevision": "a4d40ebb69f482af0b2a5d2a0339322083964988",
+  "scope": "Synthetic exact-version reader and independently approved broker checks only; final 72 pass; no actual deployment or audit",
+  "files": [
+    {
+      "file": "eslint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "prettier.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "summary.json",
+      "bytes": 14756,
+      "sha256": "64105a419ee4de3c51af072325e7a9cd07f65215475d1ccbdcc5806a8352fcfa"
+    },
+    {
+      "file": "tests.log",
+      "bytes": 14214,
+      "sha256": "8d8aa1d29ca6c113cc938460f7e2721a91902db9d16447a16a055e5ac82a0b27"
+    }
+  ]
+}

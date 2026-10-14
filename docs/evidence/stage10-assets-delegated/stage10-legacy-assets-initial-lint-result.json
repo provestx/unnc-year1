@@ -1,0 +1,43 @@
+{
+  "name": "lint",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "cloud/production-legacy-assets-producer.ts",
+    "tests/stage10-legacy-assets-producer.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+  "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+  "startedAtUtc": "2026-10-14T01:29:26.568Z",
+  "finishedAtUtc": "2026-10-14T01:29:31.630Z",
+  "elapsedSeconds": 6.099482088,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage10-legacy-assets-initial-lint.log",
+    "realPath": "/tmp/stage10-legacy-assets-initial-lint.log",
+    "bytes": 238,
+    "sha256": "61c2d35a01c614872a1acb451151b56ecf5a7135fab33deef38683eac533e7da"
+  },
+  "before": {
+    "path": "/tmp/stage10-legacy-assets-initial-lint-before.json",
+    "realPath": "/tmp/stage10-legacy-assets-initial-lint-before.json",
+    "bytes": 14806,
+    "sha256": "0f7c00fd8a7733535f047bd73d70ac2688d09b45c5e6e6c08a6e5882fe7f3ce2"
+  },
+  "after": {
+    "path": "/tmp/stage10-legacy-assets-initial-lint-after.json",
+    "realPath": "/tmp/stage10-legacy-assets-initial-lint-after.json",
+    "bytes": 14806,
+    "sha256": "47f51c3c29a31a3b8836704fc4b87e8f796df009f1c3a2d36e7c9bc771926321"
+  }
+}

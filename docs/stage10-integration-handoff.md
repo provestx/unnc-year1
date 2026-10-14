@@ -28,3 +28,13 @@
 CI 仅把 `codex/stage9-production-plan` 加入原有两个回归 job 白名单；受保护生产发布尾段 SHA256 保持 `6a7e9706e3e2f85ad834ecd9c588c71de68196f38ef847628feed5ef646fce80`。不以历史 Stage 8 / 9 CI 替代本轮变更验收。
 
 继续阻塞生产：独立权限安全审计、真实 exact-version ASSETS inventory/bytes provider、全资源 native exclusion / guarded mutation provider、真实 protected crypto 与独立持久存储配置、实际备份恢复核验及独立 build / action approval 根。A 包 US$3 空资源批准不覆盖这些动作。当前未改变生产迁移、绑定、流量、真实账号/权限或 provest / destiny 数据，也未调用付费模型。
+
+## 本地冻结验收
+
+最终工程 SHA `eb3667016f3fa9fccd62202e0a48be02185b6800`，Node `v24.19.0`。聚合故障与冷启动测试 8/8 通过，fail / cancel / skip 为 0；完整非 incremental 类型、受影响文件 lint / format 的实际 child exitCode 都为 0，signal / spawnError 为 null，源码/配置/实际安装依赖/native binary 前后稳定。summary SHA256 `9406a1dfd25d31cf59ede0d98c36594fde8e494771474071a8c10504e6115023`。
+
+初次集成运行 `efaa84ea6ab5c0bd744a57bc1b51a5c1cdf21b47` 的整体 208-case 结果为 201 pass / 7 fail；不能称整体通过。根因是新夹具缺少 private/no-store 元数据、空目标首次任务捕获误套正式列约束，以及两个新测试夹具/错误码接线；全部历史 raw 保留，未删旧断言或 skip。该 8-case 聚合文件全部排除复用，最终重新跑完。其余 200 cases 的代码/测试/配置/实际依赖 hash 与最终 SHA 相同，按 `docs/evidence/stage10-integration/reuse.json` 绑定复用；静态 lint 原 producer 存在一个 unused type warning，exitCode 0，不隐藏为无 warning。
+
+委派 producer 新 41-case 与 reader/broker 新 72-case 原始证据分别在 `docs/evidence/stage10-assets-delegated/index.json`（51 members，index SHA256 `e6a547efef06258ee0ffae2a042fe350ecc8479cabc7250fb6a686efa183917e`）和 `docs/evidence/stage10-command-delegated/index.json`（4 members，index SHA256 `fd8388363b7e40f317d864fc3d99ea34213b5874b3a1d590609025172a3e374c`）。root 本地原始证据 43 members 的 index SHA256 `31abdf28bb75d83a77fc4306c63f44d0794f1f0ab68cbfccf7ecc65f7ae3f71d`。原提交/最终源码字节与各自实际 SHA 分开记录，未把委派通过当作 root 整体通过。
+
+当前 shell `gh run list` 查询 Actions 返回 Forbidden，未修改凭据；现有 GitHub 连接只读查询成功。下一次开发分支 push 仅触发回归 CI，生产保护尾段条件与 hash 未改。云端完整 CI 结果需绑定实际 checkout 后另补，以上不声称完整 CI 已通过。

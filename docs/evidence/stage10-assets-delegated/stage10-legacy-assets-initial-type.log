@@ -1,0 +1,1 @@
+cloud/production-legacy-assets-producer.ts(859,29): error TS7006: Parameter 'snapshotSha256' implicitly has an 'any' type.

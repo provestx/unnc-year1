@@ -1,0 +1,44 @@
+{
+  "name": "type",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/typescript/bin/tsc",
+    "--noEmit",
+    "--incremental",
+    "false"
+  ],
+  "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+  "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+  "startedAtUtc": "2026-10-14T01:29:26.581Z",
+  "finishedAtUtc": "2026-10-14T01:29:46.739Z",
+  "elapsedSeconds": 20.665899018,
+  "child": {
+    "status": 2,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage10-legacy-assets-initial-type.log",
+    "realPath": "/tmp/stage10-legacy-assets-initial-type.log",
+    "bytes": 123,
+    "sha256": "06bf9648b34e7db8c9f3658225d6c9fd2ebafc434a6dda34504c2c86d6467b54"
+  },
+  "before": {
+    "path": "/tmp/stage10-legacy-assets-initial-type-before.json",
+    "realPath": "/tmp/stage10-legacy-assets-initial-type-before.json",
+    "bytes": 14806,
+    "sha256": "2cb1913b25e96021a864cd5682f48a334381dc35460e944ccea741171ab7c279"
+  },
+  "after": {
+    "path": "/tmp/stage10-legacy-assets-initial-type-after.json",
+    "realPath": "/tmp/stage10-legacy-assets-initial-type-after.json",
+    "bytes": 14806,
+    "sha256": "74f83d8a1c96fbc3eb63b4d7a7c7b55329c3a4ba618f725762b533cb163aaa08"
+  }
+}

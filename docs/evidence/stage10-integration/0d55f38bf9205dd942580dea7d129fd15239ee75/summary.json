@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "stage10-local-integration-checks-v1",
+  "sourceRevision": "0d55f38bf9205dd942580dea7d129fd15239ee75",
+  "dependencySnapshotSha256": "5ca2a7834d77291f22d840fc71065dca97a54078958d93e5188828c3d73351e8",
+  "stable": true,
+  "results": [
+    {
+      "name": "typecheck",
+      "command": [
+        "./node_modules/.bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "startedAt": "2026-10-14T01:41:28.410Z",
+      "endedAt": "2026-10-14T01:41:47.657Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:41:28.421Z",
+      "endedAt": "2026-10-14T01:42:44.293Z",
+      "exitCode": 1,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "9b7faeac40512fa146f66406b4f07b35601fb76f3c0c5ca8e16c7fd792cc0397",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "./node_modules/.bin/eslint",
+        "cloud/production-backup-aggregate.ts",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:41:28.426Z",
+      "endedAt": "2026-10-14T01:41:31.492Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "format",
+      "command": [
+        "./node_modules/.bin/prettier",
+        "--check",
+        "cloud/production-backup-aggregate.ts",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:41:28.431Z",
+      "endedAt": "2026-10-14T01:41:29.542Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "scope": "Aggregate empty-target job adapter and metadata fixture correction only; unchanged prior checks retained at their SHA; synthetic only; no production access or independent permission audit"
+}
