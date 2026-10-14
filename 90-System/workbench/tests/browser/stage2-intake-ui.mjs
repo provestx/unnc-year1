@@ -259,12 +259,33 @@ const server = http.createServer(async (request, response) => {
               ],
         ),
       );
+      if (
+        scenario === "upload-scanned-lost" &&
+        requests.filter((r) => r.scenario === scenario).length === 1
+      ) {
+        // The synthetic server accepted the group but lost its acknowledgment;
+        // a stable 503 avoids Chromium silently retrying a broken connection.
+        sendJson(
+          response,
+          {
+            contractVersion: VERSION,
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: "synthetic-lost-upload",
+            },
+          },
+          503,
+        );
+        return;
+      }
       const status = fixtureStatus();
+      const scanned = scenario.startsWith("upload-scanned");
       status.document = {
         mediaType: "application/pdf",
         sourceUnit: "page",
-        unitCount: scenario === "upload-scanned" ? 9 : 1,
-        ...(scenario === "upload-scanned" ? { visualPageCount: 8 } : {}),
+        unitCount: scanned ? 9 : 1,
+        ...(scanned ? { visualPageCount: 8 } : {}),
       };
       sendJson(response, status, 201);
       return;
@@ -320,6 +341,7 @@ const server = http.createServer(async (request, response) => {
       "legacy",
       "lost",
       "upload-scanned",
+      "upload-scanned-lost",
       "upload-text",
       "upload-unsafe",
     ].includes(url.pathname.slice(1))
@@ -458,6 +480,84 @@ for (const [scenario, count, text, images] of [
     },
   );
 }
+test(
+  "lost scan-upload acknowledgment retries the identical original and ordered image group without encoding PNGs again",
+  { timeout: 15000 },
+  async () => {
+    const scenario = "upload-scanned-lost";
+    const { context, page, external, errors } = await open(scenario);
+    const bytes = uploadPdf(9);
+    try {
+      await page.evaluate(() => {
+        const encode = HTMLCanvasElement.prototype.toBlob;
+        window.__pngEncodings = 0;
+        HTMLCanvasElement.prototype.toBlob = function (...args) {
+          window.__pngEncodings++;
+          return encode.apply(this, args);
+        };
+      });
+      await page.locator("input[type=file]").setInputFiles({
+        name: "synthetic.pdf",
+        mimeType: "application/pdf",
+        buffer: bytes,
+      });
+      await page
+        .getByRole("button", { name: "上传并读取", exact: true })
+        .click();
+      await page.getByRole("alert").waitFor();
+      const posted = () =>
+        requests.filter((r) => r.scenario === scenario && r.method === "POST");
+      assert.equal(posted().length, 1);
+      assert.equal(await page.locator("input[type=file]").isDisabled(), true);
+      assert.equal(
+        await page.getByLabel("资料标题", { exact: true }).count(),
+        0,
+      );
+      assert.equal(await page.evaluate(() => window.__pngEncodings), 8);
+      await assertPrivateStorage(page);
+      const retry = page.getByRole("button", {
+        name: "重试同一次上传",
+        exact: true,
+      });
+      assert.equal(await retry.isEnabled(), true);
+      await retry.click();
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      const calls = posted();
+      assert.equal(calls.length, 2);
+      assert.ok(calls.every((r) => r.path === "/api/local/v2/intake/upload"));
+      assert.deepEqual(calls[1].upload, calls[0].upload);
+      const form = Object.fromEntries(calls[0].upload);
+      assert.match(
+        form.operationId,
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i,
+      );
+      assert.equal(form.contractVersion, VERSION);
+      assert.equal(form.filename, "synthetic.pdf");
+      assert.equal(form.file.type, "application/pdf");
+      assert.deepEqual(form.file.bytes, bytes);
+      assert.deepEqual(
+        Object.keys(form).filter((key) => key.startsWith("image")),
+        Array.from({ length: 8 }, (_, i) => `image${i + 1}`),
+      );
+      let total = 0;
+      for (let i = 1; i <= 8; i++) {
+        assert.equal(form[`image${i}`].type, "image/png");
+        assert.deepEqual(
+          form[`image${i}`].bytes.subarray(0, 8),
+          Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        );
+        total += form[`image${i}`].bytes.length;
+      }
+      assert.ok(total <= 8 * 1024 * 1024);
+      assert.equal(await page.evaluate(() => window.__pngEncodings), 8);
+      await assertPrivateStorage(page);
+      assert.deepEqual(external, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
 test(
   "active scanned PDF is rejected before rendering can send private page images",
   { timeout: 15000 },
