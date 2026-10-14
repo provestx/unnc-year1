@@ -15,6 +15,32 @@ export class IntakeError extends Error {
     this.name = "IntakeError";
   }
 }
+export class ProviderHttpError extends IntakeError {
+  constructor(status: number) {
+    super("UNAVAILABLE", status, status === 429 || status >= 500);
+  }
+}
+export function logIntakeFailure(
+  step: "assembly" | "deepseek" | "intake_background",
+  error: unknown,
+  intakeId?: string,
+) {
+  const status =
+    error instanceof ProviderHttpError &&
+    Number.isInteger(error.status) &&
+    error.status >= 100 &&
+    error.status <= 599
+      ? error.status
+      : undefined;
+  console.error(
+    JSON.stringify({
+      step,
+      code: status ? `HTTP_${Math.floor(status / 100)}XX` : "UNAVAILABLE",
+      ...(status ? { status } : {}),
+      ...(uuid.safeParse(intakeId).success ? { intakeId } : {}),
+    }),
+  );
+}
 export function errorResponse(error: unknown, requestId: string): Response {
   if (!uuid.safeParse(requestId).success) requestId = crypto.randomUUID();
   const safe =

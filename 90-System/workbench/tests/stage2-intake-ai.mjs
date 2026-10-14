@@ -549,6 +549,43 @@ test("HTTP failure, malformed envelope and missing usage are unknown billing, ne
   assert.equal(unsupported.finishes[0].billing, "unknown");
   assert.equal(unsupported.finishes[0].usage.totalTokens, null);
 });
+test("HTTP failures preserve safe status classification and native ledger status without reading provider bodies", async () => {
+  for (const status of [400, 401, 402, 403, 408, 422, 429, 500, 503]) {
+    let bodyReads = 0,
+      cancellations = 0;
+    const f = fakeLive(
+      async () =>
+        new Response(
+          new ReadableStream(
+            {
+              pull() {
+                bodyReads++;
+                throw Error("PRIVATE_PROVIDER_ERROR_MUST_NOT_BE_READ");
+              },
+              cancel() {
+                cancellations++;
+              },
+            },
+            { highWaterMark: 0 },
+          ),
+          { status },
+        ),
+    );
+    await assert.rejects(f.provider.classify(input), (error) => {
+      assert.equal(error.code, "UNAVAILABLE");
+      assert.equal(error.message, "UNAVAILABLE");
+      assert.equal(error.status, status);
+      assert.equal(error.retryable, status === 429 || status >= 500);
+      assert.equal(error.cause, undefined);
+      return true;
+    });
+    assert.equal(bodyReads, 0);
+    assert.equal(cancellations, 1);
+    assert.equal(f.finishes[0].providerHttpStatus, status);
+    assert.equal(f.finishes[0].billing, "unknown");
+    assert.ok(!JSON.stringify(f.finishes).includes("PRIVATE"));
+  }
+});
 test("oversized streaming response fails boundedly without content-length and does not return partial output", async () => {
   const f = fakeLive(
     async () =>
@@ -658,17 +695,75 @@ test("budget/expiry and ledger failures fail closed; output cap cannot be raised
   );
   assert.equal(calls, 1);
 });
-test("vision helper creates bounded inline image arrays and rejects URLs, fake MIME or unsupported images", () => {
-  const png = Buffer.from("\x89PNG\r\n\x1a\nSYNTHETIC", "latin1").toString(
-    "base64",
-  );
+test("visual input upper bound counts zero, one and eight images and rejects a ninth", () => {
+  assert.equal(deepseek.deepSeekImageUpperTokens(0), 0);
+  assert.equal(deepseek.deepSeekImageUpperTokens(1), 1088);
+  assert.equal(deepseek.deepSeekImageUpperTokens(8), 8704);
+  for (const invalid of [9, -1, 1.5, NaN, Infinity, "1"])
+    assert.throws(
+      () => deepseek.deepSeekImageUpperTokens(invalid),
+      codeIs("INVALID_INPUT"),
+    );
+});
+test("vision helper accepts PNG/JPEG inline images only and enforces eight images and the aggregate 8 MiB limit", () => {
+  const image = (mediaType, bytes = 16) => {
+    const buffer = Buffer.alloc(bytes);
+    buffer.set(
+      mediaType === "image/png"
+        ? Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
+        : Buffer.from("\xff\xd8\xff", "latin1"),
+    );
+    return { mediaType, base64: buffer.toString("base64") };
+  };
+  const png = image("image/png").base64;
+  const jpeg = image("image/jpeg");
   const content = deepseek.screenshotContent("Synthetic image", [
     { mediaType: "image/png", base64: png },
+    jpeg,
   ]);
   assert.deepEqual(content, [
     { type: "text", text: "Synthetic image" },
     { type: "image_url", image_url: { url: "data:image/png;base64," + png } },
+    {
+      type: "image_url",
+      image_url: { url: "data:image/jpeg;base64," + jpeg.base64 },
+    },
   ]);
+  assert.equal(
+    deepseek.screenshotContent(
+      "Synthetic",
+      Array.from({ length: 8 }, () => image("image/png")),
+    ).length,
+    9,
+  );
+  const boundary = [
+    image("image/png", 4 * 1024 * 1024),
+    image("image/jpeg", 4 * 1024 * 1024),
+  ];
+  assert.equal(deepseek.screenshotContent("Synthetic", boundary).length, 3);
+  assert.throws(
+    () =>
+      deepseek.screenshotContent(
+        "Synthetic",
+        Array.from({ length: 9 }, () => image("image/png")),
+      ),
+    codeIs("INVALID_INPUT"),
+  );
+  assert.throws(
+    () =>
+      deepseek.screenshotContent("Synthetic", [
+        ...boundary,
+        image("image/png"),
+      ]),
+    codeIs("INVALID_INPUT"),
+  );
+  assert.throws(
+    () =>
+      deepseek.screenshotContent("Synthetic", [
+        image("image/png", 8 * 1024 * 1024 + 1),
+      ]),
+    codeIs("INVALID_INPUT"),
+  );
   for (const shot of [
     { mediaType: "image/png", base64: "https://synthetic.invalid/image" },
     {
@@ -676,6 +771,16 @@ test("vision helper creates bounded inline image arrays and rejects URLs, fake M
       base64: Buffer.from("not an image").toString("base64"),
     },
     { mediaType: "image/svg+xml", base64: png },
+    {
+      mediaType: "image/gif",
+      base64: Buffer.from("GIF89aSYNTHETIC").toString("base64"),
+    },
+    {
+      mediaType: "image/webp",
+      base64: Buffer.from("RIFF0000WEBPSYNTHETIC").toString("base64"),
+    },
+    { mediaType: "image/png", base64: jpeg.base64 },
+    { mediaType: "image/jpeg", base64: png },
   ])
     assert.throws(
       () => deepseek.screenshotContent("Synthetic", [shot]),

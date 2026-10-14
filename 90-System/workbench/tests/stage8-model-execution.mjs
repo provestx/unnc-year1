@@ -593,7 +593,89 @@ test("corrupted stored output or excess billable input is never displayed", asyn
     rejected("UNAVAILABLE"),
   );
   assert.equal((await g.pool()).reservations[0].state, "unknown");
+  assert.equal(await g.store.read("deepseek.images-disabled"), null);
 });
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: OCR input above its quoted bound persists the image stop; new image requests cannot reserve or send, while text still executes`, async (t) => {
+    const f = await fixture(t, runtime);
+    const bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+    const originalSha256 = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      (v) => v.toString(16).padStart(2, "0"),
+    ).join("");
+    const imageInput = () =>
+      input({
+        purpose: "ocr",
+        templateId: "ocr",
+        source: {
+          kind: "image",
+          mediaType: "image/png",
+          bytes,
+          originalSha256,
+        },
+      });
+    const first = await f.prepare(imageInput());
+    let imageSends = 0;
+    await assert.rejects(
+      execute(
+        f.executor({
+          transport: async (body) => {
+            imageSends++;
+            assert.ok(Array.isArray(JSON.parse(body).messages[1].content));
+            return response(undefined, {
+              prompt_tokens: first.quote.inputUpperTokens + 1,
+              completion_tokens: 2,
+              total_tokens: first.quote.inputUpperTokens + 3,
+            });
+          },
+        }),
+        first,
+      ),
+      rejected("UNAVAILABLE"),
+    );
+    assert.equal(imageSends, 1);
+    const stopped = await f.store.read("deepseek.images-disabled");
+    assert.deepEqual(JSON.parse(stopped), {
+      requestHash: first.prepared.requestHash,
+      promptTokens: first.quote.inputUpperTokens + 1,
+      inputUpperTokens: first.quote.inputUpperTokens,
+      observedAt: new Date(f.clock()).toISOString(),
+    });
+    const reserved = await f.pool();
+    assert.equal(reserved.reservations.length, 1);
+    assert.equal(reserved.reservations[0].state, "unknown");
+    assert.equal(reserved.reservations[0].reservedCostMicros, 1000000);
+    const next = await f.prepare(imageInput());
+    assert.notEqual(next.prepared.requestHash, first.prepared.requestHash);
+    await assert.rejects(
+      execute(
+        f.executor({
+          transport: async () => {
+            imageSends++;
+            throw Error("DISABLED_IMAGE_MUST_NOT_SEND");
+          },
+        }),
+        next,
+      ),
+      rejected("MODEL_DISABLED"),
+    );
+    assert.equal(imageSends, 1);
+    assert.deepEqual(await f.pool(), reserved);
+    assert.equal(
+      await f.store.read(
+        `execution.${next.raw.actor.accountId}.${next.raw.operationId}`,
+      ),
+      null,
+    );
+    const text = await f.prepare();
+    const result = await execute(f.executor(), text);
+    assert.equal(result.output.text, "Synthetic verified output.");
+    assert.equal(f.sends(), 1);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 2);
+    assert.equal(pool.reservations[1].state, "consumed");
+    assert.equal(await f.store.read("deepseek.images-disabled"), stopped);
+  });
 test("late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport", async (t) => {
   for (const condition of ["grant", "permit"]) {
     const f = await fixture(t),

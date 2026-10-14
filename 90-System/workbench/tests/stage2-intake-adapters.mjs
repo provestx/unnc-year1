@@ -36,7 +36,7 @@ const { R2PrivateStorage, QueueParseDispatcher } = await import(
 const { D1DraftAttemptLedger } = await import(
   pathToFileURL(path.join(temp, "ledger.mjs"))
 );
-const { errorResponse } = await import(
+const { errorResponse, logIntakeFailure, ProviderHttpError } = await import(
   pathToFileURL(path.join(temp, "errors.mjs"))
 );
 const intakeId = "55555555-5555-4555-8555-555555555555";
@@ -215,6 +215,48 @@ test("safe error response rejects private provider text and untrusted request id
   assert.match(body.error.requestId, /^[a-f0-9-]{36}$/);
   assert.equal(JSON.stringify(body).includes("PRIVATE"), false);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+});
+test("failure JSON logs exclude credentials, source, response, user and Error serialization", () => {
+  const lines = [];
+  const original = console.error;
+  console.error = (line, ...extra) => {
+    assert.equal(extra.length, 0);
+    lines.push(line);
+  };
+  const privateFields = {
+    message: "PRIVATE_ERROR",
+    apiKey: "PRIVATE_KEY",
+    request: { body: "PRIVATE_SOURCE" },
+    response: { body: "PRIVATE_RESPONSE" },
+    username: "PRIVATE_USER",
+    toJSON() {
+      assert.fail("Error objects must never be serialized");
+    },
+  };
+  try {
+    logIntakeFailure("assembly", Object.assign(new Error(), privateFields));
+    logIntakeFailure(
+      "deepseek",
+      Object.assign(new ProviderHttpError(429), privateFields),
+      intakeId,
+    );
+    logIntakeFailure(
+      "intake_background",
+      Object.assign(new Error(), privateFields),
+      "PRIVATE_USER",
+    );
+  } finally {
+    console.error = original;
+  }
+  assert.deepEqual(lines.map(JSON.parse), [
+    { step: "assembly", code: "UNAVAILABLE" },
+    { step: "deepseek", code: "HTTP_4XX", status: 429, intakeId },
+    { step: "intake_background", code: "UNAVAILABLE" },
+  ]);
+  assert.equal(
+    lines.some((line) => line.includes("PRIVATE") || /[\r\n]/.test(line)),
+    false,
+  );
 });
 test("D1 ledger requires a current fenced intake and preserves unknown billing instead of zero", async () => {
   const d1 = sqliteD1();

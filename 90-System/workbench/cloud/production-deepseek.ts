@@ -1,12 +1,27 @@
 import { z } from "zod";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, ProviderHttpError } from "../lib/intake/errors";
 import type { ModelExecutionOptions } from "./model-execution";
 import { parseStrictModelJson } from "./model-response";
+import { DEEPSEEK_REQUEST_LIMITS, screenshotContent } from "./intake/deepseek";
 
 const endpoint = "https://api.deepseek.com/chat/completions";
 const maxBytes = 256000;
 const encoder = new TextEncoder();
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const imageContent = z
+  .array(
+    z.union([
+      z.object({ type: z.literal("text"), text: z.string().min(1) }).strict(),
+      z
+        .object({
+          type: z.literal("image_url"),
+          image_url: z.object({ url: z.string() }).strict(),
+        })
+        .strict(),
+    ]),
+  )
+  .min(2)
+  .max(9);
 const bodySchema = z
   .object({
     model: z.literal("deepseek-flash"),
@@ -15,7 +30,10 @@ const bodySchema = z
         .object({ role: z.literal("system"), content: z.string().min(1) })
         .strict(),
       z
-        .object({ role: z.literal("user"), content: z.string().min(1) })
+        .object({
+          role: z.literal("user"),
+          content: z.union([z.string().min(1), imageContent]),
+        })
         .strict(),
     ]),
     thinking: z.object({ type: z.literal("disabled") }).strict(),
@@ -49,14 +67,53 @@ export function createProductionDeepSeekTransport(
     try {
       if (
         typeof body !== "string" ||
-        encoder.encode(body).byteLength > maxBytes ||
+        encoder.encode(body).byteLength >
+          DEEPSEEK_REQUEST_LIMITS.requestBytes ||
         !(signal instanceof AbortSignal)
       )
         throw new Error();
-      const parsed = bodySchema.parse(parseStrictModelJson(body, maxBytes));
-      textSourceSchema.parse(
-        parseStrictModelJson(parsed.messages[1].content, maxBytes),
+      const parsed = bodySchema.parse(
+        parseStrictModelJson(body, DEEPSEEK_REQUEST_LIMITS.requestBytes),
       );
+      const content = parsed.messages[1].content;
+      let text: string;
+      if (typeof content === "string") text = content;
+      else {
+        if (
+          content[0].type !== "text" ||
+          content.slice(1).some((p) => p.type !== "image_url")
+        )
+          throw new Error();
+        text = content[0].text;
+        screenshotContent(
+          text,
+          content.slice(1).map((p) => {
+            if (p.type !== "image_url") throw new Error();
+            const match =
+              /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(
+                p.image_url.url,
+              );
+            if (!match) throw new Error();
+            return {
+              mediaType: match[1] as "image/png" | "image/jpeg",
+              base64: match[2],
+            };
+          }),
+        );
+      }
+      if (
+        encoder.encode(
+          JSON.stringify({
+            ...parsed,
+            messages: [
+              parsed.messages[0],
+              { ...parsed.messages[1], content: text },
+            ],
+          }),
+        ).length > maxBytes
+      )
+        throw new Error();
+      textSourceSchema.parse(parseStrictModelJson(text, maxBytes));
     } catch {
       throw new IntakeError("INVALID_INPUT", 400);
     }
@@ -93,6 +150,10 @@ export function createProductionDeepSeekTransport(
           cache: "no-store",
         });
         const length = response.headers.get("content-length");
+        if (!response.ok) {
+          void response.body?.cancel().catch(() => undefined);
+          throw new ProviderHttpError(response.status);
+        }
         if (
           signal.aborted ||
           response.status !== 200 ||
@@ -110,9 +171,9 @@ export function createProductionDeepSeekTransport(
       // Also close on cancellation when an injected/server fetch ignores it.
       // A late response is cancelled above; it never enables another send.
       return await Promise.race([pending, aborted]);
-    } catch {
+    } catch (error) {
       // Never expose provider exceptions, response bodies, URLs or the secret.
-      throw unavailable();
+      throw error instanceof ProviderHttpError ? error : unavailable();
     } finally {
       signal.removeEventListener("abort", abort);
     }

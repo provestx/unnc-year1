@@ -1,6 +1,10 @@
 import type { ModelUsage } from "../lib/workbench-types";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
-import { IntakeError } from "../lib/intake/errors";
+import {
+  IntakeError,
+  ProviderHttpError,
+  logIntakeFailure,
+} from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { parseStrictModelJson, modelResponseContent } from "./model-response";
 import {
@@ -19,6 +23,7 @@ import type {
   DraftAttemptResult,
 } from "./intake/deepseek";
 import { assertDraftLedgerDatabase } from "./intake/ledger";
+import { DEEPSEEK_IMAGE_STOP_KEY } from "./intake/deepseek";
 import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
@@ -352,6 +357,11 @@ function executor(
       }
       if (record) return uncertain();
       if (!options.transport || !options.verifySettlement) return disabled();
+      const hasImages = Array.isArray(
+        JSON.parse(state.body).messages[1].content,
+      );
+      if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
+        return disabled();
       checkModelExecutionProof(request, quote, permit, realm, now());
       record = {
         requestHash: request.requestHash,
@@ -440,30 +450,35 @@ function executor(
       recheckConsumedModelPermit(request, permit, now());
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
+      let usageSettled = false;
       let result: Result;
       try {
         const deadline = AbortSignal.timeout(timeout);
         const signal = control?.signal
           ? AbortSignal.any([deadline, control.signal])
           : deadline;
+        if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
+          return disabled();
         const response = await options.transport(state.body, signal);
         const bytes = await rawResponse(response, signal);
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
-        const output = await options.validateOutput(
-          parseStrictModelJson(
-            modelResponseContent(envelope, "deepseek-flash"),
-          ),
-          request,
-        );
-        if (
-          !output ||
-          typeof output !== "object" ||
-          Array.isArray(output) ||
-          JSON.stringify(output).length > 48000
-        )
-          throw new IntakeError("UNSAFE_OUTPUT");
         usage = reportedModelUsage(envelope);
+        if (
+          hasImages &&
+          usage.promptTokens !== null &&
+          usage.promptTokens > quote.inputUpperTokens
+        )
+          await options.store.compareAndSwap(
+            DEEPSEEK_IMAGE_STOP_KEY,
+            null,
+            JSON.stringify({
+              requestHash: request.requestHash,
+              promptTokens: usage.promptTokens,
+              inputUpperTokens: quote.inputUpperTokens,
+              observedAt: new Date(now()).toISOString(),
+            }),
+          );
         if (
           usage.promptTokens === null ||
           usage.completionTokens === null ||
@@ -498,6 +513,20 @@ function executor(
           !/^[a-z0-9_.:-]{1,120}$/i.test(settled.settlementRef)
         )
           return uncertain();
+        usageSettled = true;
+        const output = await options.validateOutput(
+          parseStrictModelJson(
+            modelResponseContent(envelope, "deepseek-flash"),
+          ),
+          request,
+        );
+        if (
+          !output ||
+          typeof output !== "object" ||
+          Array.isArray(output) ||
+          JSON.stringify(output).length > 48000
+        )
+          throw new IntakeError("UNSAFE_OUTPUT");
         await checkIdentity();
         receipt = {
           requestHash: request.requestHash,
@@ -529,7 +558,12 @@ function executor(
           usage,
           providerRequestId,
         };
-      } catch {
+      } catch (error) {
+        logIntakeFailure(
+          "deepseek",
+          error,
+          state.resource.kind === "intake" ? state.resource.id : undefined,
+        );
         const finishedAt = new Date(now()).toISOString();
         result = {
           ...start,
@@ -540,9 +574,12 @@ function executor(
           ),
           outcome: "failed",
           code: "UNAVAILABLE",
-          billing: "unknown",
-          usage: null,
+          billing: usageSettled ? "reported" : "unknown",
+          usage: usageSettled ? usage : null,
           providerRequestId: null,
+          ...(error instanceof ProviderHttpError
+            ? { providerHttpStatus: error.status }
+            : {}),
         };
       }
       const entry: RecordState = {

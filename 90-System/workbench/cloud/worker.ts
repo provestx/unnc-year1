@@ -10,6 +10,7 @@ import {
 } from "./stage2-runtime";
 import { ensureReviewedProductionRuntime } from "./production-assembly";
 import { registerProductionResourceBootstrap } from "./production-bootstrap";
+import { logIntakeFailure } from "../lib/intake/errors";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -82,8 +83,9 @@ export default {
     try {
       await registerProductionResourceBootstrap(env, appCommit ?? "");
       await ensureReviewedProductionRuntime(env, appCommit ?? "");
-    } catch {
+    } catch (error) {
       // Failed 1.0 admission must not interrupt the existing cloud routes.
+      logIntakeFailure("assembly", error);
     }
     const response = await cloudRequest(request, env, ctx.waitUntil?.bind(ctx));
     if (response) return versioned(response);

@@ -73,7 +73,21 @@ const result = (r, p, billing = "unknown") => ({
   outcome: "timeout",
   code: "UNAVAILABLE",
   billing,
-  usage: null,
+  // Pure monetary CNY fixtures supply counts matching their synthetic charge;
+  // absent usage is tested as unknown, never reported zero or a fixed refund.
+  usage:
+    billing === "reported" && p.currency === "CNY"
+      ? {
+          provider: "deepseek",
+          model: "deepseek-flash",
+          promptTokens: p.perCallCostMicros / 2,
+          completionTokens: 0,
+          totalTokens: p.perCallCostMicros / 2,
+          cacheHitTokens: null,
+          cacheMissTokens: null,
+          reasoningTokens: null,
+        }
+      : null,
   providerRequestId: null,
 });
 const nullLedger = () => ({ async begin() {}, async finish() {} });

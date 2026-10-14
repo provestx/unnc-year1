@@ -738,6 +738,32 @@ test("PNG structure/dimensions are validated; screenshot recognition remains dis
     code("INVALID_INPUT"),
   );
 });
+
+test("trusted deferred image parsing preserves an empty pending source without calling OCR; malformed bytes still reject", async () => {
+  let calls = 0;
+  const options = {
+    deferImageRecognition: true,
+    screenshotAdapter: {
+      mode: "approved_live",
+      async recognize() {
+        calls++;
+        throw Error("must defer");
+      },
+    },
+  };
+  const parser = p.createIntakeDocumentParser(options);
+  const result = await parser.parse(pngFixture(), "synthetic.png");
+  assert.deepEqual(result, {
+    mediaType: "image/png",
+    sourceUnit: "image",
+    pages: [{ page: 1, text: "", unit: "image" }],
+  });
+  assert.equal(calls, 0);
+  await assert.rejects(
+    parser.parse(new Uint8Array([1, 2, 3]), "synthetic.png"),
+    code("INVALID_INPUT"),
+  );
+});
 test("JPEG inspection is structural only and unsupported or truncated images do not reach OCR", async () => {
   // A synthetic marker/scan fixture tests inspection; no claim of visual decode.
   const jpeg = Uint8Array.from([

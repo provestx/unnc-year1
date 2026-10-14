@@ -1,5 +1,5 @@
 // Real HTTP adapter + existing executor/budget/ledgers, synthetic offline facts.
-// No live key, provider network, production identity or charged receipt.
+// No live key, provider network or production identity.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,10 +21,12 @@ await build({
   stdin: {
     contents: [
       "production-deepseek",
+      "production-model-ports",
       "model-request-proof",
       "model-execution",
       "intake/budget",
       "intake/ledger",
+      "intake/deepseek",
       "learning/model-ledger",
     ]
       .map((name) => `export * from "./cloud/${name}.ts";`)
@@ -75,7 +77,7 @@ const evidence = {
   },
   maxOutputTokens: 64,
 };
-const response = () =>
+const response = (extra = {}) =>
   Response.json(
     {
       model: "deepseek-flash",
@@ -89,6 +91,7 @@ const response = () =>
         },
       ],
       usage: { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002 },
+      ...extra,
     },
     { headers: { "x-request-id": "synthetic-http-response" } },
   );
@@ -243,11 +246,11 @@ async function fixture(t, kind = "intake") {
         return output;
       },
       transport,
-      verifySettlement: async () => ({
-        currency: "CNY",
-        chargedCostMicros: 2016,
-        settlementRef: "synthetic-offline-settlement",
-      }),
+      verifySettlement: api.createProductionModelSettlementVerifier(
+        async () => {
+          throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
+        },
+      ),
       ...override,
     });
   return {
@@ -314,11 +317,47 @@ for (const kind of ["intake", "learning_session"]) {
     assert.equal(pool.reservations.length, 1);
     assert.equal(pool.reservations[0].state, "consumed");
     assert.equal(pool.reservations[0].reservedCostMicros, 1000000);
+    assert.equal(pool.reservations[0].chargedCostMicros, 2016);
     assert.equal(f.call().state, "complete");
+  });
+  test(`${kind}: valid response usage settles before rejecting truncated or invalid output, and replay never resends`, async (t) => {
+    for (const choice of [
+      { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
+      { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
+      {
+        finish_reason: "stop",
+        message: { content: JSON.stringify({ ownerId: "PRIVATE_BAD_OUTPUT" }) },
+      },
+    ]) {
+      const f = await fixture(t, kind);
+      let sends = 0;
+      const transport = api.createProductionDeepSeekTransport(
+        { GRADER_API_KEY: "synthetic-secret-only" },
+        {
+          fetch: async () => {
+            sends++;
+            return response({ choices: [choice] });
+          },
+        },
+      );
+      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+      assert.equal(sends, 1);
+      const pool = await f.pool();
+      assert.equal(pool.reservations[0].state, "consumed");
+      assert.equal(pool.reservations[0].chargedCostMicros, 2016);
+      const payload = JSON.parse(f.call().payload);
+      const result = kind === "intake" ? payload : payload.result;
+      assert.equal(result.billing, "reported");
+      assert.equal(result.usage.totalTokens, 1002);
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.code, "UNAVAILABLE");
+      assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+    }
   });
 }
 
-test("strict text wire rejects unsupported provider/fields/images/duplicates and byte/output overflow before key or fetch", async (t) => {
+test("strict wire rejects unsupported provider/fields/invalid image content/duplicates and text/output overflow before key or fetch", async (t) => {
   const f = await fixture(t);
   let reads = 0,
     sends = 0;
@@ -393,6 +432,137 @@ test("strict text wire rejects unsupported provider/fields/images/duplicates and
     );
   assert.equal(reads, 0);
   assert.equal(sends, 0);
+});
+
+test("transport accepts ordered PNG/JPEG inline arrays through the 8 MiB boundary and rejects image/count/request overflow before key or fetch", async (t) => {
+  const f = await fixture(t);
+  const wire = JSON.parse(f.body);
+  let reads = 0,
+    sends = 0;
+  const transport = api.createProductionDeepSeekTransport(
+    {
+      get GRADER_API_KEY() {
+        reads++;
+        return "synthetic-secret-only";
+      },
+    },
+    {
+      fetch: async (_url, init) => {
+        sends++;
+        const content = JSON.parse(init.body).messages[1].content;
+        assert.equal(content[0].type, "text");
+        assert.equal(content[0].text, wire.messages[1].content);
+        assert.ok(content.slice(1).every((part) => part.type === "image_url"));
+        return response();
+      },
+    },
+  );
+  const image = (mediaType, bytes) => {
+    const buffer = Buffer.alloc(bytes);
+    buffer.set(
+      mediaType === "image/png"
+        ? Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
+        : Buffer.from("\xff\xd8\xff", "latin1"),
+    );
+    return { mediaType, base64: buffer.toString("base64") };
+  };
+  const png = image("image/png", 16);
+  const jpeg = image("image/jpeg", 16);
+  const body = (content) =>
+    JSON.stringify({
+      ...wire,
+      messages: [wire.messages[0], { role: "user", content }],
+    });
+  for (const images of [
+    [png, jpeg],
+    Array.from({ length: 8 }, () => png),
+    [image("image/png", 8 * 1024 * 1024)],
+  ]) {
+    await transport(
+      body(api.screenshotContent(wire.messages[1].content, images)),
+      new AbortController().signal,
+    );
+  }
+  assert.equal(reads, 3);
+  assert.equal(sends, 3);
+  const inline = (shot) => ({
+    type: "image_url",
+    image_url: { url: `data:${shot.mediaType};base64,${shot.base64}` },
+  });
+  const text = { type: "text", text: wire.messages[1].content };
+  for (const content of [
+    [text, ...Array.from({ length: 9 }, () => inline(png))],
+    [text, inline(image("image/png", 8 * 1024 * 1024 + 1))],
+    [text, inline({ ...png, mediaType: "image/gif" })],
+    [text, inline({ ...png, mediaType: "image/webp" })],
+    [text, inline({ ...jpeg, mediaType: "image/png" })],
+    [
+      text,
+      {
+        type: "image_url",
+        image_url: { url: "https://synthetic.invalid/image" },
+      },
+    ],
+    [inline(png), text],
+    [text, { ...inline(png), extra: true }],
+  ]) {
+    await assert.rejects(
+      transport(body(content), new AbortController().signal),
+      rejected("INVALID_INPUT"),
+    );
+  }
+  await assert.rejects(
+    transport(
+      f.body + " ".repeat(api.DEEPSEEK_REQUEST_LIMITS.requestBytes),
+      new AbortController().signal,
+    ),
+    rejected("INVALID_INPUT"),
+  );
+  assert.equal(reads, 3);
+  assert.equal(sends, 3);
+});
+
+test("HTTP classification keeps only the original status and retryability while cancelling unread error bodies", async (t) => {
+  const f = await fixture(t);
+  for (const status of [400, 401, 402, 403, 408, 422, 429, 500, 503]) {
+    let bodyReads = 0,
+      cancellations = 0;
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async () =>
+          new Response(
+            new ReadableStream(
+              {
+                pull() {
+                  bodyReads++;
+                  throw Error("PRIVATE_PROVIDER_ERROR_MUST_NOT_BE_READ");
+                },
+                cancel() {
+                  cancellations++;
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+            { status },
+          ),
+      },
+    );
+    await assert.rejects(
+      transport(f.body, new AbortController().signal),
+      (error) => {
+        assert.equal(error.code, "UNAVAILABLE");
+        assert.equal(error.message, "UNAVAILABLE");
+        assert.equal(error.status, status);
+        assert.equal(error.retryable, status === 429 || status >= 500);
+        assert.equal(error.cause, undefined);
+        assert.ok(!JSON.stringify(error).includes("PRIVATE"));
+        return true;
+      },
+    );
+    assert.equal(bodyReads, 0);
+    assert.equal(cancellations, 1);
+  }
 });
 
 test("already cancelled request never reads secret or invokes fetch", async (t) => {
@@ -482,6 +652,10 @@ test("HTTP/redirect/response overflow/transport loss becomes durable unknown wit
     assert.equal((await f.pool()).reservations[0].state, "unknown");
     assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
     assert.equal(JSON.parse(f.call().payload).billing, "unknown");
+    assert.equal(
+      JSON.parse(f.call().payload).providerHttpStatus,
+      scenario === "http" ? 429 : scenario === "redirect" ? 302 : undefined,
+    );
   }
 });
 
@@ -527,7 +701,7 @@ test("executor deadline aborts noncooperative fetch and cancels late body withou
   }
 });
 
-test("usage cannot impersonate charged settlement: valid HTTP with no settlement stays unknown and never resends", async (t) => {
+test("valid HTTP without response usage stays unknown and never resends or reads account settlement", async (t) => {
   const f = await fixture(t, "learning_session");
   let sends = 0,
     settlements = 0;
@@ -536,17 +710,16 @@ test("usage cannot impersonate charged settlement: valid HTTP with no settlement
     {
       fetch: async () => {
         sends++;
-        return response();
+        return response({ usage: undefined });
       },
     },
   );
-  const verifySettlement = async (input) => {
-    settlements++;
-    assert.equal(input.providerRequestId, "synthetic-http-response");
-    assert.equal(input.usage.totalTokens, 1002);
-    assert.match(input.captureHash, /^[a-f0-9]{64}$/);
-    return null;
-  };
+  const verifySettlement = api.createProductionModelSettlementVerifier(
+    async () => {
+      settlements++;
+      throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
+    },
+  );
   await assert.rejects(
     f.execute(transport, { verifySettlement }),
     rejected("UNAVAILABLE"),
@@ -556,7 +729,7 @@ test("usage cannot impersonate charged settlement: valid HTTP with no settlement
     rejected("UNAVAILABLE"),
   );
   assert.equal(sends, 1);
-  assert.equal(settlements, 1);
+  assert.equal(settlements, 0);
   assert.equal((await f.pool()).reservations[0].state, "unknown");
   assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
   assert.equal(f.call().state, "unknown");

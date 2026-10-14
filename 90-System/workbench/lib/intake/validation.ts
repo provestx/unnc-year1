@@ -244,6 +244,36 @@ export class StrictDraftValidator implements DraftValidationPort {
 }
 export const draftValidator: DraftValidationPort = new StrictDraftValidator();
 
+// A single visual call returns its recognized source and draft together. The
+// source remains a draft requiring user review, never fabricated parser text.
+export async function validateVisualDraft(raw: unknown, input: DraftInput) {
+  boundedOutput(raw, "UNSAFE_OUTPUT");
+  const value = z
+    .object({
+      visualPages: z
+        .array(
+          z
+            .object({
+              page: z.literal(1),
+              unit: z.literal("image"),
+              text: z.string().trim().min(1).max(32000),
+            })
+            .strict(),
+        )
+        .length(1),
+      draft: z.unknown(),
+    })
+    .strict()
+    .safeParse(raw);
+  if (!value.success || input.document?.sourceUnit !== "image")
+    fail("UNSAFE_OUTPUT");
+  const context = { ...input, extractedPages: value.data.visualPages };
+  return {
+    visualPages: value.data.visualPages,
+    draft: await draftValidator.validate(value.data.draft, context),
+  };
+}
+
 // Pass the server-stored validated draft to bind task identity and evidence.
 // This accepts full selections only; a Confirmation's envelope is parsed by
 // confirmationSchema in the caller before selecting classification/tasks.

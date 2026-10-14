@@ -1,4 +1,4 @@
-// Disposable real D1 and synthetic reviewer/account receipts; outbound disabled.
+// Disposable real D1 and synthetic reviewer/provider usage; outbound disabled.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
@@ -11,7 +11,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";',
+      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -37,7 +37,18 @@ const draft = (input) => ({
   ],
   warnings: [],
 });
-async function setup(t, { receipt = true } = {}) {
+async function setup(
+  t,
+  {
+    usage = {
+      prompt_tokens: 1000,
+      completion_tokens: 10,
+      total_tokens: 1010,
+    },
+    finishReason = "stop",
+    content,
+  } = {},
+) {
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
@@ -91,20 +102,8 @@ async function setup(t, { receipt = true } = {}) {
       throw Error("The intake path cannot read learning materials");
     },
     outputTokens: { intake: 128, learning: 128 },
-    async readSettlement(input) {
-      return receipt
-        ? {
-            schemaVersion: "unnc-production-model-settlement-v1",
-            source: "account_settlement",
-            requestHash: input.requestHash,
-            captureHash: input.captureHash,
-            providerRequestId: input.providerRequestId,
-            usage: input.usage,
-            currency: "CNY",
-            chargedCostMicros: 25000,
-            settlementRef: "synthetic-account-receipt",
-          }
-        : null;
+    async readSettlement() {
+      throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
     },
     async fetch(url, init) {
       assert.equal(url, "https://api.deepseek.com/chat/completions");
@@ -119,18 +118,14 @@ async function setup(t, { receipt = true } = {}) {
           model: "deepseek-flash",
           choices: [
             {
-              finish_reason: "stop",
+              finish_reason: finishReason,
               message: {
                 role: "assistant",
-                content: JSON.stringify(draft(input)),
+                content: content ?? JSON.stringify(draft(input)),
               },
             },
           ],
-          usage: {
-            prompt_tokens: 1000,
-            completion_tokens: 10,
-            total_tokens: 1010,
-          },
+          ...(usage === null ? {} : { usage }),
         },
         { headers: { "x-request-id": "synthetic-request" } },
       );
@@ -215,7 +210,7 @@ async function setup(t, { receipt = true } = {}) {
     },
   };
 }
-test("D1: actual draft HTTP path, receipt, native ledger and two new upload scopes share one persistent approved pool; replay sends once", async (t) => {
+test("D1: response usage settles draft HTTP, native ledger and two upload scopes in the same pool without account receipts; replay sends once", async (t) => {
   const f = await setup(t);
   assert.equal(f.pair.draftProvider.mode, "approved_live");
   const one = await f.input();
@@ -230,6 +225,7 @@ test("D1: actual draft HTTP path, receipt, native ledger and two new upload scop
   const pool = await f.pool();
   assert.equal(pool.reservations.length, 2);
   assert.ok(pool.reservations.every((r) => r.state === "consumed"));
+  assert.ok(pool.reservations.every((r) => r.chargedCostMicros === 2080));
   assert.deepEqual(
     new Set(pool.reservations.map((r) => r.intakeId)),
     new Set([one.intakeId, two.intakeId]),
@@ -244,14 +240,252 @@ test("D1: actual draft HTTP path, receipt, native ledger and two new upload scop
         r.state === "complete" && JSON.parse(r.payload).billing === "reported",
     ),
   );
+  for (const call of calls) {
+    const payload = JSON.parse(call.payload);
+    assert.equal(payload.usage.promptTokens, 1000);
+    assert.equal(payload.usage.completionTokens, 10);
+  }
   const resources = await f.api.reviewedModelExecutorResourcesBinding(
     f.pair.executor,
     f.DB,
   );
   assert.equal(resources.poolKey, "stage2-budget:platform-ai-budget");
 });
-test("D1: missing trusted account receipt holds unknown cost and cannot resend identical operation", async (t) => {
-  const f = await setup(t, { receipt: false });
+
+test("D1: approved_live adapter delegates only to the genuine reviewed pair and replays through the same pool and native ledger", async (t) => {
+  const f = await setup(t);
+  const source = await f.input();
+  let legacyKeyReads = 0;
+  const legacy = {
+    get apiKey() {
+      legacyKeyReads++;
+      return "LEGACY_SYNTHETIC_ONLY";
+    },
+    fetch: async () => {
+      throw Error("LEGACY_HTTP_MUST_NOT_RUN");
+    },
+  };
+  for (const refused of [
+    { reviewed: { ...f.pair } },
+    { live: legacy },
+    { reviewed: f.pair, live: legacy },
+    { reviewed: f.pair, synthetic: async () => draft(source) },
+    {
+      reviewed: f.pair,
+      syntheticHttp: {
+        respond: async () => {
+          throw Error("MIXED_HTTP_MUST_NOT_RUN");
+        },
+      },
+    },
+  ]) {
+    await assert.rejects(
+      f.api
+        .createDeepSeekDraftProvider({ mode: "approved_live", ...refused })
+        .classify(source),
+      (error) => error.code === "MODEL_DISABLED",
+    );
+  }
+  assert.equal(legacyKeyReads, 0);
+  assert.equal(f.keyReads(), 0);
+  assert.equal(f.sends(), 0);
+  const adapter = f.api.createDeepSeekDraftProvider({
+    mode: "approved_live",
+    reviewed: f.pair,
+  });
+  assert.equal(f.keyReads(), 0);
+  const result = await adapter.classify(source);
+  assert.equal(result.tasks[0].title, "Review the synthetic source");
+  assert.deepEqual(await adapter.classify(source), result);
+  assert.deepEqual(await f.pair.draftProvider.classify(source), result);
+  assert.equal(f.sends(), 1);
+  assert.equal(f.keyReads(), 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(pool.reservations[0].chargedCostMicros, 2080);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) AS n FROM material_model_calls",
+      ).first()
+    ).n,
+    1,
+  );
+});
+
+test("D1: native visual classification reads the hash-bound private image and sends it once without an OCR request", async (t) => {
+  const f = await setup(t),
+    input = await f.input();
+  const markerBytes = Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+  // Synthetic marker/scan bytes exceed the old 256 KiB request ceiling.
+  const bytes = new Uint8Array(300000);
+  bytes.set(markerBytes.subarray(0, markerBytes.length - 2));
+  bytes.set([255, 217], bytes.length - 2);
+  const hash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", bytes),
+  ).toString("hex");
+  const document = {
+    mediaType: "image/jpeg",
+    sourceUnit: "image",
+    unitCount: 1,
+  };
+  input.document = document;
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (r) => {
+    r.filename = "synthetic.jpeg";
+    r.byteLength = bytes.length;
+    r.original.serverSha256 = hash;
+    r.pages = input.extractedPages;
+    r.status.document = document;
+    r.status.receipt.serverSha256 = hash;
+    r.status.receipt.byteLength = bytes.length;
+  });
+  const record = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(input.intakeId)
+        .first()
+    ).payload,
+  );
+  const original = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_originals WHERE original_id=?",
+      )
+        .bind(record.original.originalId)
+        .first()
+    ).payload,
+  );
+  original.original = record.original;
+  original.mediaType = "image/jpeg";
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  const visualPages = [
+    { page: 1, unit: "image", text: "Synthetic recognized text." },
+  ];
+  const value = draft({ ...input, extractedPages: visualPages });
+  value.classification.evidence.forEach((e) => (e.unit = "image"));
+  value.tasks.forEach((task) =>
+    task.evidence.forEach((e) => (e.unit = "image")),
+  );
+  let reads = 0,
+    sends = 0;
+  const env = {
+    ...f.env,
+    MATERIAL_ORIGINALS: {
+      async get(key) {
+        reads++;
+        assert.equal(key, record.original.privateStorageKey);
+        return {
+          size: bytes.length,
+          async arrayBuffer() {
+            return bytes.slice().buffer;
+          },
+        };
+      },
+    },
+  };
+  const pair = await f.api.createProductionModelDomainPorts(env, {
+    ...f.options,
+    policy: { ...f.options.policy, maxInputBytes: 11444908 },
+    async fetch(url, init) {
+      sends++;
+      const wire = JSON.parse(init.body);
+      assert.equal(
+        wire.messages[1].content[1].image_url.url,
+        "data:image/jpeg;base64," + Buffer.from(bytes).toString("base64"),
+      );
+      return Response.json({
+        model: "deepseek-flash",
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify({ visualPages, draft: value }),
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+  });
+  assert.deepEqual(await pair.draftProvider.classify(input), {
+    visualPages,
+    draft: value,
+  });
+  assert.deepEqual(await pair.draftProvider.classify(input), {
+    visualPages,
+    draft: value,
+  });
+  assert.equal(sends, 1);
+  assert.ok(reads >= 2);
+  assert.equal((await f.pool()).reservations[0].state, "consumed");
+});
+
+test("D1: trusted complete_encoder review uses the default text byte bound without a serialized callback", async (t) => {
+  const f = await setup(t),
+    approved = await f.options.root.read(f.options.approvalId);
+  approved.evidence.bound = {
+    kind: "complete_encoder",
+    completeAcceptedBillableInput: true,
+    evidenceSha256: "a".repeat(64),
+  };
+  approved.evidenceDigest = await f.api.requestHash(approved.evidence);
+  const root = {
+    async read() {
+      return structuredClone(approved);
+    },
+    async readEvidence(kind, digest) {
+      return {
+        kind,
+        digest,
+        approvalId: approved.approvalId,
+        sourceRevision: approved.sourceRevision,
+        evidenceDigest: approved.evidenceDigest,
+      };
+    },
+  };
+  const pair = await f.api.createProductionModelDomainPorts(f.env, {
+    ...f.options,
+    root,
+  });
+  const input = await f.input();
+  assert.equal(
+    (await pair.draftProvider.classify(input)).classification.title,
+    "Synthetic production-path draft",
+  );
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations[0].state, "consumed");
+  const invalid = structuredClone(approved);
+  invalid.sourceRevision = "c".repeat(40);
+  await assert.rejects(
+    f.api.createProductionModelDomainPorts(f.env, {
+      ...f.options,
+      root: {
+        ...root,
+        async read() {
+          return invalid;
+        },
+      },
+    }),
+    (e) => e.code === "MODEL_DISABLED",
+  );
+});
+test("D1: missing response usage retains the reservation and cannot resend identical operation", async (t) => {
+  const f = await setup(t, { usage: null });
   const input = await f.input();
   await assert.rejects(
     f.pair.draftProvider.classify(input),
@@ -266,6 +500,40 @@ test("D1: missing trusted account receipt holds unknown cost and cannot resend i
   assert.equal(pool.reservations.length, 1);
   assert.equal(pool.reservations[0].state, "unknown");
   assert.equal(pool.reservations[0].reservedCostMicros, 100000);
+  assert.equal(pool.reservations[0].chargedCostMicros, undefined);
+});
+test("D1: valid response usage settles before output rejection and cannot repeat a failed response", async (t) => {
+  for (const invalid of [
+    { finishReason: "length" },
+    { content: "PRIVATE_NON_JSON_OUTPUT" },
+    { content: JSON.stringify({ ownerId: "PRIVATE_INVALID_OUTPUT" }) },
+  ]) {
+    const f = await setup(t, invalid);
+    const input = await f.input();
+    await assert.rejects(
+      f.pair.draftProvider.classify(input),
+      (e) => e.code === "UNAVAILABLE",
+    );
+    await assert.rejects(
+      f.pair.draftProvider.classify(input),
+      (e) => e.code === "UNAVAILABLE",
+    );
+    assert.equal(f.sends(), 1);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 1);
+    assert.equal(pool.reservations[0].state, "consumed");
+    assert.equal(pool.reservations[0].chargedCostMicros, 2080);
+    const calls = (
+      await f.DB.prepare("SELECT payload FROM material_model_calls").all()
+    ).results;
+    assert.equal(calls.length, 1);
+    const result = JSON.parse(calls[0].payload);
+    assert.equal(result.billing, "reported");
+    assert.equal(result.usage.totalTokens, 1010);
+    assert.equal(result.outcome, "failed");
+    assert.equal(result.code, "UNAVAILABLE");
+    assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+  }
 });
 test("D1: altered source, cancelled job and lost account authority refuse before Secret access or HTTP", async (t) => {
   const f = await setup(t);
@@ -322,7 +590,7 @@ test("D1: cancellation during transport suppresses model output, retains unknown
   assert.equal(f.sends(), 1);
   assert.equal((await f.pool()).reservations[0].state, "unknown");
 });
-test("no injected policy can increase approved CNY ceilings; no arbitrary provider usage is an actual settlement", async (t) => {
+test("approved CNY ceilings cannot increase; bounded valid response usage settles without a reader", async (t) => {
   const f = await setup(t);
   await assert.rejects(
     f.api.createProductionModelDomainPorts(f.env, {
@@ -339,45 +607,50 @@ test("no injected policy can increase approved CNY ceilings; no arbitrary provid
     usage: {
       provider: "deepseek",
       model: "deepseek-flash",
-      promptTokens: 1,
-      completionTokens: 1,
-      totalTokens: 2,
+      promptTokens: 1000,
+      completionTokens: 10,
+      totalTokens: 1010,
       cacheHitTokens: null,
       cacheMissTokens: null,
       reasoningTokens: null,
     },
   };
-  const receipt = {
-    schemaVersion: "unnc-production-model-settlement-v1",
-    source: "account_settlement",
-    ...input,
-    currency: "CNY",
-    chargedCostMicros: 25000,
-    settlementRef: "synthetic-receipt",
-  };
-  delete receipt.upperCostMicros;
-  for (const change of [
-    { requestHash: "c".repeat(64) },
-    { captureHash: "c".repeat(64) },
-    { providerRequestId: "different" },
-    { currency: "USD" },
-    { chargedCostMicros: 100001 },
-    { source: "token_formula" },
-    { usage: { ...input.usage, promptTokens: 2 } },
-    { extra: true },
+  for (const verify of [
+    f.api.createProductionModelSettlementVerifier(),
+    f.api.createProductionModelSettlementVerifier(async () => {
+      throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
+    }),
   ]) {
-    assert.equal(
-      await f.api.createProductionModelSettlementVerifier(async () => ({
-        ...receipt,
-        ...change,
-      }))(input),
-      null,
-    );
+    const settled = await verify(input);
+    assert.equal(settled.currency, "CNY");
+    assert.equal(settled.chargedCostMicros, 2080);
+    assert.match(settled.settlementRef, /^[a-z0-9_.:-]{1,120}$/i);
   }
+  const verify = f.api.createProductionModelSettlementVerifier();
+  for (const usage of [
+    null,
+    { ...input.usage, promptTokens: null },
+    { ...input.usage, completionTokens: null },
+    { ...input.usage, totalTokens: null },
+    { ...input.usage, promptTokens: -1 },
+    { ...input.usage, completionTokens: 1.5 },
+    { ...input.usage, totalTokens: 1011 },
+    { ...input.usage, model: "another-model" },
+    { ...input.usage, reasoningTokens: 11 },
+    {
+      ...input.usage,
+      promptTokens: Number.MAX_SAFE_INTEGER,
+      completionTokens: 0,
+      totalTokens: Number.MAX_SAFE_INTEGER,
+    },
+  ]) {
+    assert.equal(await verify({ ...input, usage }), null);
+  }
+  assert.equal(await verify({ ...input, upperCostMicros: 2079 }), null);
   assert.equal(f.sends(), 0);
 });
 
-test("D1: private grading uses a genuine identity/session, verified exact-version material source and native model ledger; revoked session never sends", async (t) => {
+test("D1: native user and claimed business administrator cannot grade without a reviewed legacy admin mapping; no Secret, reservation or HTTP", async (t) => {
   const f = await setup(t);
   const h = await stage3Fixture(t, { runtime: "D1", modelMode: "disabled" });
   for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
@@ -435,6 +708,8 @@ test("D1: private grading uses a genuine identity/session, verified exact-versio
   const actor = await identity.resolve(
     await h.request(ALICE, "/learning/history"),
   );
+  assert.equal(actor.kind, "account");
+  assert.equal(actor.role, "user");
   const session = JSON.parse(
     (
       await h.DB.prepare(
@@ -473,70 +748,59 @@ test("D1: private grading uses a genuine identity/session, verified exact-versio
     h.storage,
     { questionEvidence: f.api.createD1QuestionEvidenceVerifier(h.DB) },
   );
-  let sends = 0;
+  let sends = 0,
+    keyReads = 0;
   const pair = await f.api.createProductionModelDomainPorts(
-    { DB: h.DB, GRADER_API_KEY: "SYNTHETIC_ONLY" },
+    {
+      DB: h.DB,
+      get GRADER_API_KEY() {
+        keyReads++;
+        return "SYNTHETIC_ONLY";
+      },
+    },
     {
       ...f.options,
       identity: () => identity,
       materials: () => materials,
-      async fetch(_url, init) {
+      async fetch() {
         sends++;
-        const domain = JSON.parse(
-          JSON.parse(JSON.parse(init.body).messages[1].content).source,
-        );
-        return Response.json(
-          {
-            model: "deepseek-flash",
-            choices: [
-              {
-                finish_reason: "stop",
-                message: {
-                  role: "assistant",
-                  content: JSON.stringify({
-                    schemaVersion: "unnc-private-grade-v1",
-                    items: domain.answers.map((a) => ({
-                      answerId: a.answerId,
-                      questionId: a.questionId,
-                      verdict: "correct",
-                      errorKind: "none",
-                      feedback: "Synthetic correct feedback.",
-                      nextPrompt: "Explain the synthetic concept.",
-                      sources: domain.source.questions.find(
-                        (q) => q.questionId === a.questionId,
-                      ).sources,
-                    })),
-                  }),
-                },
-              },
-            ],
-            usage: {
-              prompt_tokens: 1000,
-              completion_tokens: 10,
-              total_tokens: 1010,
-            },
-          },
-          { headers: { "x-request-id": "synthetic-private-response" } },
-        );
+        throw Error("NATIVE_GRADE_HTTP_MUST_NOT_RUN");
       },
     },
   );
-  const result = await pair.learningModel.grade(input, undefined, () =>
-    identity.revalidate(actor, "own:learning:grade"),
-  );
-  assert.equal(result.items[0].answerId, input.answers[0].answerId);
-  assert.equal(sends, 1);
+  for (const attemptedActor of [actor, { ...actor, role: "administrator" }]) {
+    await assert.rejects(
+      pair.learningModel.grade(
+        { ...input, actor: attemptedActor },
+        undefined,
+        () => identity.revalidate(actor, "own:learning:grade"),
+      ),
+      (error) => {
+        assert.equal(error.code, "FORBIDDEN");
+        assert.equal(error.status, 403);
+        return true;
+      },
+    );
+  }
+  assert.equal(keyReads, 0);
+  assert.equal(sends, 0);
   const ledger = await h.DB.prepare(
     "SELECT state,payload FROM private_learning_model_calls WHERE attempt_id=?",
   )
     .bind(input.attemptId)
     .first();
-  assert.equal(ledger.state, "complete");
-  assert.equal(JSON.parse(ledger.payload).result.billing, "reported");
+  assert.equal(ledger, null);
+  assert.equal(
+    await h.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+    ).first(),
+    null,
+  );
   await h.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
   await assert.rejects(
     pair.learningModel.grade(input, undefined, async () => {}),
     (e) => ["AUTH_REQUIRED", "FORBIDDEN"].includes(e.code),
   );
-  assert.equal(sends, 1);
+  assert.equal(sends, 0);
+  assert.equal(keyReads, 0);
 });
