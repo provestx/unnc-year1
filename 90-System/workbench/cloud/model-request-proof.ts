@@ -6,6 +6,7 @@ import { resolveVerifiedOcrSource } from "./model-execution";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
+  screenshotContent,
 } from "./intake/deepseek";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
@@ -471,6 +472,15 @@ export type ModelRequestInput = {
         upstream?: VerifiedOcrSource;
       }
     | {
+        kind: "images";
+        images: readonly {
+          bytes: Uint8Array;
+          mediaType: "image/png" | "image/jpeg";
+        }[];
+        text: string;
+        originalSha256: string;
+      }
+    | {
         kind: "image";
         mediaType: "image/png" | "image/jpeg";
         bytes: Uint8Array;
@@ -523,7 +533,7 @@ export async function prepareModelRequest(
     );
   if (domainBinding && input.purpose !== "private_learning_grade")
     return fail("INVALID_INPUT");
-  exact(hash, input.source.originalSha256);
+  const originalSha256 = exact(hash, input.source.originalSha256);
   let content: unknown,
     sourceSha256: string,
     upstreamHash: string | null = null;
@@ -543,7 +553,7 @@ export async function prepareModelRequest(
         !upstream ||
         upstream.realm !== state.realm ||
         upstream.text !== input.source.text ||
-        upstream.originalSha256 !== input.source.originalSha256
+        upstream.originalSha256 !== originalSha256
       )
         fail("INVALID_INPUT");
       upstreamHash = upstream!.captureHash;
@@ -551,15 +561,25 @@ export async function prepareModelRequest(
     sourceSha256 = await bytesHash(encoder.encode(input.source.text));
     content = JSON.stringify({
       source: input.source.text,
-      originalSha256: input.source.originalSha256,
+      originalSha256,
       upstreamOcrCaptureSha256: upstreamHash,
     });
   } else {
+    const grouped = input.source.kind === "images";
+    const images =
+      input.source.kind === "images" ? input.source.images : [input.source];
     if (
-      !["ocr", "intake_draft"].includes(input.purpose) ||
+      (grouped
+        ? input.purpose !== "intake_draft"
+        : !["ocr", "intake_draft"].includes(input.purpose)) ||
+      (!grouped && input.source.kind !== "image") ||
       Object.keys(input.source).some(
         (k) =>
-          !["bytes", "kind", "mediaType", "originalSha256", "text"].includes(k),
+          !(
+            grouped
+              ? ["kind", "images", "originalSha256", "text"]
+              : ["bytes", "kind", "mediaType", "originalSha256", "text"]
+          ).includes(k),
       ) ||
       (input.purpose === "intake_draft" &&
         (typeof input.source.text !== "string" || !input.source.text.length)) ||
@@ -567,49 +587,53 @@ export async function prepareModelRequest(
         (typeof input.source.text !== "string" ||
           encoder.encode(input.source.text).length >
             DEEPSEEK_REQUEST_LIMITS.inputBytes)) ||
-      !(input.source.bytes instanceof Uint8Array) ||
-      input.source.bytes.length < 1 ||
-      input.source.bytes.length > DEEPSEEK_REQUEST_LIMITS.imageBytes ||
-      !["image/png", "image/jpeg"].includes(input.source.mediaType)
+      !Array.isArray(images) ||
+      !images.length ||
+      images.length > DEEPSEEK_REQUEST_LIMITS.images
     )
       fail("INVALID_INPUT");
-    const bytes = Uint8Array.from(input.source.bytes);
-    const signature = Array.from(bytes.slice(0, 8)).join(",");
+    let totalBytes = 0;
     if (
-      (input.source.mediaType === "image/png" &&
-        signature !== "137,80,78,71,13,10,26,10") ||
-      (input.source.mediaType === "image/jpeg" &&
-        (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255))
+      images.some(
+        (image) =>
+          !image ||
+          !(image.bytes instanceof Uint8Array) ||
+          !image.bytes.length ||
+          (totalBytes += image.bytes.length) >
+            DEEPSEEK_REQUEST_LIMITS.imageBytes ||
+          !["image/png", "image/jpeg"].includes(image.mediaType) ||
+          (grouped &&
+            Object.keys(image).some(
+              (key) => !["bytes", "mediaType"].includes(key),
+            )),
+      )
     )
       fail("INVALID_INPUT");
-    sourceSha256 = await bytesHash(bytes);
-    if (sourceSha256 !== input.source.originalSha256) fail("INVALID_INPUT");
-    const chunks: string[] = [];
-    for (let offset = 0; offset < bytes.length; offset += 8192)
-      chunks.push(
-        String.fromCharCode(...bytes.subarray(offset, offset + 8192)),
-      );
-    const raw = chunks.join("");
-    content = [
-      ...(input.source.text
-        ? [
-            {
-              type: "text",
-              text: JSON.stringify({
-                source: input.source.text,
-                originalSha256: input.source.originalSha256,
-                upstreamOcrCaptureSha256: null,
-              }),
-            },
-          ]
-        : []),
-      {
-        type: "image_url",
-        image_url: {
-          url: `data:${input.source.mediaType};base64,${btoa(raw)}`,
-        },
-      },
-    ];
+    const shots = images.map((image) => {
+      const bytes = Uint8Array.from(image.bytes);
+      const chunks: string[] = [];
+      for (let offset = 0; offset < bytes.length; offset += 8192)
+        chunks.push(
+          String.fromCharCode(...bytes.subarray(offset, offset + 8192)),
+        );
+      return {
+        bytes,
+        mediaType: image.mediaType,
+        base64: btoa(chunks.join("")),
+      };
+    });
+    const text = JSON.stringify({
+      source: input.source.text ?? "",
+      originalSha256,
+      upstreamOcrCaptureSha256: null,
+    });
+    const parts = screenshotContent("", shots);
+    parts[0] = { type: "text", text };
+    content = input.source.text ? parts : parts.slice(1);
+    sourceSha256 = await bytesHash(
+      grouped ? encoder.encode(JSON.stringify(content)) : shots[0].bytes,
+    );
+    if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
   }
   const body = JSON.stringify({
     model: "deepseek-flash",
@@ -625,7 +649,7 @@ export async function prepareModelRequest(
   const inputBytes = encoder.encode(body).length;
   if (
     inputBytes >
-    (input.source.kind === "image"
+    (input.source.kind !== "text"
       ? DEEPSEEK_REQUEST_LIMITS.requestBytes
       : DEEPSEEK_REQUEST_LIMITS.inputBytes)
   )
@@ -642,7 +666,7 @@ export async function prepareModelRequest(
     resource: Object.freeze({ ...input.resource }),
     purpose: input.purpose,
     sourceSha256,
-    originalSha256: input.source.originalSha256,
+    originalSha256,
     upstreamHash,
     templateId: template!.id,
     templateSha256: await bytesHash(encoder.encode(template!.text)),
@@ -652,7 +676,7 @@ export async function prepareModelRequest(
     requestHash: bindingHash,
     bodySha256,
     sourceSha256,
-    originalSha256: input.source.originalSha256,
+    originalSha256,
     inputBytes,
     maxOutputTokens: input.maxOutputTokens,
   });

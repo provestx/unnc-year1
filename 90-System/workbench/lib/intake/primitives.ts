@@ -44,6 +44,8 @@ export async function bytesHash(bytes: Uint8Array): Promise<string> {
 }
 export const requestHash = (value: unknown) =>
   bytesHash(new TextEncoder().encode(canonical(value)));
+export const visualImageRef = (owner: string, intake: string, page: number) =>
+  `visual/${owner}/${intake}/${page}`;
 export function privateResponse(
   bytes: Uint8Array,
   mediaType: string,

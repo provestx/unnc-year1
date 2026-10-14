@@ -100,6 +100,8 @@ export type ParserOptions = {
   allowApprovedLiveScreenshot?: boolean;
   // Trusted assembly only: defer recognition to the intake's one visual draft.
   deferImageRecognition?: boolean;
+  onScannedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
+  allowEmptyPdf?: boolean;
   limits?: Partial<ParsingLimits>;
 };
 type Limits = ParsingLimits;
@@ -391,7 +393,11 @@ function safeText(text: string, limits: Limits) {
   )
     throw unsafe();
 }
-function checkPages(pages: readonly ParsedPage[], budget: Budget) {
+function checkPages(
+  pages: readonly ParsedPage[],
+  budget: Budget,
+  allowEmpty = false,
+) {
   if (!pages.length || pages.length > budget.limits.maxPages) throw tooLarge();
   let length = 0;
   for (const [index, page] of pages.entries()) {
@@ -401,7 +407,7 @@ function checkPages(pages: readonly ParsedPage[], budget: Budget) {
     if (length > budget.limits.maxTextChars) throw tooLarge();
     safeText(page.text, budget.limits);
   }
-  if (!pages.some((page) => page.text.trim())) throw bad(); // OCR is never silently fabricated.
+  if (!allowEmpty && !pages.some((page) => page.text.trim())) throw bad(); // OCR is never silently fabricated.
 }
 function hasEntries(value: Record<string, unknown> | null): boolean {
   return !!value && Object.keys(value).length > 0;
@@ -528,7 +534,15 @@ export class PdfDocumentParser implements DocumentParser {
           }
           pages.push({ page, text: segments.join("").trim() });
         }
-        checkPages(pages, budget);
+        const scanned = !pages.some((page) => page.text.trim());
+        checkPages(
+          pages,
+          budget,
+          Boolean(this.options.onScannedPdf) ||
+            this.options.allowEmptyPdf === true,
+        );
+        if (scanned && this.options.onScannedPdf)
+          await this.options.onScannedPdf(doc, budget.signal);
         return { mediaType: "application/pdf", pages };
       },
       destroy,
@@ -1170,6 +1184,7 @@ export function createIntakeDocumentParser(
       const document = await parseDocument(bytes, filename, {
         ...options,
         signal: context?.signal ?? options.signal,
+        allowEmptyPdf: context?.allowEmptyPdf ?? options.allowEmptyPdf,
       });
       return {
         mediaType: document.mediaType,

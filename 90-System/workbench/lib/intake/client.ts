@@ -246,7 +246,11 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 type IntakeOperation = z.infer<typeof intakeOperationSchema>;
 export type IntakeClient = {
-  upload(input: { operationId: string; file: File }): Promise<IntakeStatus>;
+  upload(input: {
+    operationId: string;
+    file: File;
+    images?: File[];
+  }): Promise<IntakeStatus>;
   status(intakeId: string): Promise<IntakeStatus>;
   draft(input: IntakeOperation): Promise<IntakeStatus>;
   confirm(
@@ -321,7 +325,7 @@ export function createIntakeClient(
     );
   };
   return {
-    async upload({ operationId, file }) {
+    async upload({ operationId, file, images = [] }) {
       if (
         !uuid.safeParse(operationId).success ||
         !file.name ||
@@ -339,11 +343,18 @@ export function createIntakeClient(
           ].includes(file.type))
       )
         throw invalidInput();
+      if (
+        images.length > 8 ||
+        images.some((image) => image.type !== "image/png" || image.size <= 0) ||
+        images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
+      )
+        throw invalidInput();
       const form = new FormData();
       form.set("contractVersion", CONTRACT_VERSION);
       form.set("operationId", operationId);
       form.set("filename", file.name);
       form.set("file", file);
+      images.forEach((image, index) => form.set(`image${index + 1}`, image));
       return validatedIntakeStatus(
         await request("upload", form, [200, 201, 202]),
         undefined,

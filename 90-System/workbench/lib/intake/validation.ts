@@ -248,26 +248,48 @@ export const draftValidator: DraftValidationPort = new StrictDraftValidator();
 // source remains a draft requiring user review, never fabricated parser text.
 export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   boundedOutput(raw, "UNSAFE_OUTPUT");
+  const scanned =
+    input.document?.mediaType === "application/pdf" &&
+    input.document.visualPageCount ===
+      Math.min(input.document.unitCount ?? 0, 8);
+  const count = scanned ? input.document!.visualPageCount! : 1;
   const value = z
     .object({
       visualPages: z
         .array(
           z
             .object({
-              page: z.literal(1),
-              unit: z.literal("image"),
-              text: z.string().trim().min(1).max(32000),
+              page: z.number().int().min(1).max(count),
+              unit: z.literal(scanned ? "page" : "image"),
+              text: z
+                .string()
+                .trim()
+                .min(scanned ? 0 : 1)
+                .max(32000),
             })
             .strict(),
         )
-        .length(1),
+        .length(count),
       draft: z.unknown(),
     })
     .strict()
     .safeParse(raw);
-  if (!value.success || input.document?.sourceUnit !== "image")
+  if (
+    !value.success ||
+    (!scanned && input.document?.sourceUnit !== "image") ||
+    (scanned && input.extractedPages.some((page) => page.text.trim())) ||
+    !value.data.visualPages.some((page) => page.text) ||
+    value.data.visualPages.some((page, index) => page.page !== index + 1)
+  )
     fail("UNSAFE_OUTPUT");
-  const context = { ...input, extractedPages: value.data.visualPages };
+  const context = {
+    ...input,
+    extractedPages: scanned
+      ? input.extractedPages.map(
+          (page, index) => value.data.visualPages[index] ?? page,
+        )
+      : value.data.visualPages,
+  };
   return {
     visualPages: value.data.visualPages,
     draft: await draftValidator.validate(value.data.draft, context),

@@ -21,7 +21,7 @@ export interface DocumentParser {
   parse(
     bytes: Uint8Array,
     filename: string,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; allowEmptyPdf?: boolean },
   ): Promise<ParsedDocument>;
 }
 export interface PrivateStorage {
@@ -39,6 +39,12 @@ export type IntakeRecord = {
   filename: string;
   original: OriginalRef;
   byteLength: number;
+  images?: {
+    sha256: string;
+    byteLength: number;
+    mediaType: "image/png" | "image/jpeg";
+  }[];
+  uploadByteLength?: number;
   pages: readonly ParsedPage[];
   parsedRevision: string | null;
   draft: { revision: string; value: AiDraft } | null;

@@ -5,7 +5,7 @@ import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
 import { modelReviewFixture } from "./fixtures/stage8-model-review-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
-import { textPdf } from "./fixtures/stage2-dataset.mjs";
+import { textPdf, screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 
 const apiFor = (t) =>
@@ -433,6 +433,278 @@ test("D1: native visual classification reads the hash-bound private image and se
   assert.equal(sends, 1);
   assert.ok(reads >= 2);
   assert.equal((await f.pool()).reservations[0].state, "consumed");
+});
+
+// Synthetic nine-page PDF and private PNG/JPEG group; no external storage/model.
+async function scanFixture(t) {
+  const f = await setup(t),
+    input = await f.input();
+  const pdfObjects = Array.from(
+    new TextDecoder()
+      .decode(textPdf(""))
+      .matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),
+    (m) => m[1],
+  );
+  const pageRefs = [3, ...Array.from({ length: 8 }, (_, i) => i + 6)];
+  pdfObjects[1] = `<< /Type /Pages /Kids [${pageRefs.map((n) => `${n} 0 R`).join(" ")}] /Count 9 >>`;
+  pdfObjects.push(...Array(8).fill(pdfObjects[2]));
+  let pdf = "%PDF-1.7\n";
+  const offsets = [];
+  pdfObjects.forEach((value, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${value}\nendobj\n`;
+  });
+  const start = pdf.length;
+  pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
+  const originalBytes = new TextEncoder().encode(pdf);
+  const jpeg = Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+  const images = Array.from({ length: 8 }, (_, i) =>
+    i % 2 ? jpeg : screenshotPng(),
+  );
+  const hash = async (bytes) =>
+    Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  const metadata = await Promise.all(
+    images.map(async (bytes, i) => ({
+      sha256: await hash(bytes),
+      byteLength: bytes.length,
+      mediaType: i % 2 ? "image/jpeg" : "image/png",
+    })),
+  );
+  input.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 9,
+    visualPageCount: 8,
+  };
+  input.extractedPages = Array.from({ length: 9 }, (_, i) => ({
+    page: i + 1,
+    unit: "page",
+    text: "",
+  }));
+  const originalHash = await hash(originalBytes);
+  let record;
+  await f.alter(input, (r) => {
+    record = r;
+    r.byteLength = originalBytes.length;
+    r.original.serverSha256 = originalHash;
+    r.status.receipt.serverSha256 = originalHash;
+    r.status.receipt.byteLength = originalBytes.length;
+    r.pages = input.extractedPages;
+    r.status.document = input.document;
+    r.images = metadata;
+  });
+  const original = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_originals WHERE original_id=?",
+      )
+        .bind(record.original.originalId)
+        .first()
+    ).payload,
+  );
+  original.original = record.original;
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  const refs = images.map(
+    (_, i) => `visual/${ALICE}/${input.intakeId}/${i + 1}`,
+  );
+  const objects = new Map([
+    [record.original.privateStorageKey, originalBytes],
+    ...refs.map((key, i) => [key, images[i]]),
+  ]);
+  const visualPages = images.map((_, i) => ({
+    page: i + 1,
+    unit: "page",
+    text: `Synthetic recognized page ${i + 1}.`,
+  }));
+  const response = {
+    visualPages,
+    draft: draft({ ...input, extractedPages: visualPages }),
+  };
+  let sends = 0,
+    keyReads = 0,
+    fault,
+    beforeRead = async () => {};
+  const pair = await f.api.createProductionModelDomainPorts(
+    {
+      DB: f.DB,
+      get GRADER_API_KEY() {
+        keyReads++;
+        return "SYNTHETIC_ONLY";
+      },
+      MATERIAL_ORIGINALS: {
+        async get(key) {
+          if (key === fault) throw Error("PRIVATE_RAW_STORAGE_FAILURE");
+          const bytes = objects.get(key);
+          await beforeRead(key);
+          return bytes
+            ? {
+                size: bytes.length,
+                async arrayBuffer() {
+                  return bytes.slice().buffer;
+                },
+              }
+            : null;
+        },
+      },
+    },
+    {
+      ...f.options,
+      policy: { ...f.options.policy, maxInputBytes: 11444908 },
+      async fetch(url, init) {
+        sends++;
+        const wire = JSON.parse(init.body),
+          content = wire.messages[1].content;
+        assert.equal(content.length, 9);
+        assert.deepEqual(
+          content.slice(1).map((part) => part.image_url.url),
+          images.map(
+            (bytes, i) =>
+              `data:${metadata[i].mediaType};base64,${Buffer.from(bytes).toString("base64")}`,
+          ),
+        );
+        assert.deepEqual(
+          JSON.parse(JSON.parse(content[0].text).source.split("\n")[0])
+            .document,
+          input.document,
+        );
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: JSON.stringify(response) },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  return {
+    ...f,
+    input,
+    pair,
+    response,
+    objects,
+    refs,
+    originalRef: record.original.privateStorageKey,
+    fault(key) {
+      fault = key;
+    },
+    beforeRead(fn) {
+      beforeRead = fn;
+    },
+    sends: () => sends,
+    keyReads: () => keyReads,
+    async assertUncharged() {
+      assert.equal(sends, 0);
+      assert.equal(keyReads, 0);
+      const pool = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+      ).first();
+      assert.deepEqual(pool ? JSON.parse(pool.payload).reservations : [], []);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT COUNT(*) AS n FROM material_model_calls",
+          ).first()
+        ).n,
+        0,
+      );
+    },
+  };
+}
+test("D1: scan PDF original/image hash substitution or changed private group metadata refuses before Secret, HTTP or budget/native ledger creation", async (t) => {
+  const f = await scanFixture(t);
+  for (const ref of [f.originalRef, f.refs[0]]) {
+    const bytes = f.objects.get(ref),
+      forged = bytes.slice();
+    forged[forged.length - 1] ^= 1;
+    f.objects.set(ref, forged);
+    await assert.rejects(
+      f.pair.draftProvider.classify(f.input),
+      (e) => e.code === "FORBIDDEN",
+    );
+    f.objects.set(ref, bytes);
+  }
+  let replaced = false;
+  f.beforeRead(async (ref) => {
+    if (replaced || ref !== f.refs.at(-1)) return;
+    replaced = true;
+    await f.alter(f.input, (r) => {
+      r.images[0] = r.images[1];
+    });
+    f.objects.set(f.refs[0], f.objects.get(f.refs[1]));
+  });
+  await assert.rejects(
+    f.pair.draftProvider.classify(f.input),
+    (e) => e.code === "FORBIDDEN",
+  );
+  assert.equal(replaced, true);
+  await f.assertUncharged();
+});
+test("D1: scan PDF private original or image read errors stay controlled and disclose no storage message or charge", async (t) => {
+  const f = await scanFixture(t);
+  for (const ref of [f.originalRef, f.refs[0]]) {
+    f.fault(ref);
+    await assert.rejects(
+      f.pair.draftProvider.classify(f.input),
+      (e) =>
+        e.code === "UNAVAILABLE" &&
+        !String(e).includes("PRIVATE_RAW_STORAGE_FAILURE"),
+    );
+  }
+  await f.assertUncharged();
+});
+test("D1: scan PDF missing private image or metadata count mismatch refuses before Secret, HTTP or budget/native ledger creation", async (t) => {
+  const f = await scanFixture(t),
+    ref = f.refs[0],
+    bytes = f.objects.get(ref);
+  f.objects.delete(ref);
+  await assert.rejects(
+    f.pair.draftProvider.classify(f.input),
+    (e) => e.code === "FORBIDDEN",
+  );
+  f.objects.set(ref, bytes);
+  await f.alter(f.input, (r) => {
+    r.images.pop();
+  });
+  await assert.rejects(
+    f.pair.draftProvider.classify(f.input),
+    (e) => e.code === "FORBIDDEN",
+  );
+  await f.assertUncharged();
+});
+test("D1: nine-page scan sends all eight private images in one HTTP, preserves page metadata, settles actual usage and replays without resending", async (t) => {
+  const f = await scanFixture(t);
+  assert.equal(f.keyReads(), 0);
+  assert.deepEqual(await f.pair.draftProvider.classify(f.input), f.response);
+  assert.deepEqual(await f.pair.draftProvider.classify(f.input), f.response);
+  assert.equal(f.sends(), 1);
+  assert.equal(f.keyReads(), 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(pool.reservations[0].state, "consumed");
+  assert.equal(pool.reservations[0].chargedCostMicros, 2080);
+  const calls = (
+    await f.DB.prepare("SELECT state,payload FROM material_model_calls").all()
+  ).results;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].state, "complete");
+  const ledger = JSON.parse(calls[0].payload);
+  assert.equal(ledger.billing, "reported");
+  assert.equal(ledger.usage.totalTokens, 1010);
 });
 
 test("D1: trusted complete_encoder review uses the default text byte bound without a serialized callback", async (t) => {
