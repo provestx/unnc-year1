@@ -1171,11 +1171,10 @@ function createBackupCoordinator(
             ),
           );
         } catch (error) {
-          if (
-            error instanceof ProductionBackupError &&
-            ["OPEN_OR_CHANGED_EPOCH", "GATE_REVOKED"].includes(error.code)
-          )
-            throw error;
+          // A persisted ciphertext does not override a native safety or
+          // completeness refusal. Same-ref readback only recovers a transport
+          // failure, never a typed rejection from the backup boundary.
+          if (error instanceof ProductionBackupError) throw error;
           writeFailed = true;
         }
         // A lost acknowledgement is resolved by reading the SAME fixed ref;

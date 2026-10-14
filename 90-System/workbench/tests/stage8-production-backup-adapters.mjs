@@ -1018,6 +1018,47 @@ test("a lost artifact put response is reconciled at the same fixed ref without r
   assert.ok(await f.repository.read(f.ref));
 });
 
+for (const code of ["ARTIFACT_MISMATCH", "CAPTURE_INCOMPLETE"]) {
+  test(`a persisted artifact does not erase native ${code} rejection`, async (t) => {
+    const f = await fixture(t);
+    const refusal = new api.ProductionBackupError(code);
+    let puts = 0;
+    let reads = 0;
+    let seals = 0;
+    f.options.artifact.repository = {
+      ...f.repository,
+      async put(ref, record, gate) {
+        puts++;
+        await f.repository.put(ref, record, gate);
+        throw refusal;
+      },
+      async read(ref, gate) {
+        reads++;
+        return f.repository.read(ref, gate);
+      },
+    };
+    f.options.artifact.crypto = {
+      ...f.sealer,
+      async seal(plaintext, aad) {
+        seals++;
+        return f.sealer.seal(plaintext, aad);
+      },
+    };
+    await assert.rejects(
+      api
+        .createProtectedProductionBackupCoordinator(f.options)
+        .captureAndRestore({ sourceRevision }),
+      (error) => error === refusal,
+    );
+    assert.equal(puts, 1);
+    assert.equal(seals, 1);
+    assert.equal(reads, 1);
+    assert.ok(await f.repository.read(f.ref));
+    await targetIsEmpty(f);
+    assert.equal(f.counts.targetRestores, 0);
+  });
+}
+
 test("a dropped artifact write and corrupt or metadata-free rereads cannot start restore", async (t) => {
   for (const mode of ["dropped", "ciphertext", "metadata"]) {
     const f = await fixture(t);

@@ -1,0 +1,163 @@
+{
+  "format": "unnc-phase13-inventory-boundary-v1",
+  "recordedAt": "2026-10-14T04:42:31.252Z",
+  "sourceRevision": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+  "status": "blocked-on-external-facts",
+  "diagnosticOnly": true,
+  "grantsProductionAdmission": false,
+  "sourceClosure": {
+    "sourceRevision": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+    "sourceFiles": [
+      {
+        "path": "90-System/workbench/cloud/production-legacy-assets-reader.ts",
+        "bytes": 11916,
+        "sha256": "eb4e90a6e38b1b8c4082f7afdf6f1b2815ddeb73fcf640a35f07afdaae5d5ef6"
+      },
+      {
+        "path": "90-System/workbench/cloud/production-legacy-assets-producer.ts",
+        "bytes": 45471,
+        "sha256": "c5e71b333cd55a57085d3e4b2853b49bfddef152eefb1825ad87065b3959ce45"
+      },
+      {
+        "path": "90-System/workbench/cloud/production-legacy-assets-providers.ts",
+        "bytes": 34731,
+        "sha256": "410eba0883c5fd9cb2a71bad45cd5d39b1af8d80b945235cd6cf028195013469"
+      },
+      {
+        "path": "90-System/workbench/tests/phase12-production-reader-provider-joint.mjs",
+        "bytes": 7233,
+        "sha256": "4b833b738a1d1fce07544b1fc4d3980e013a51fd90e7494f30f4ce481ae12dee"
+      },
+      {
+        "path": "90-System/workbench/tests/phase12-production-reader-provider-joint-helper.mjs",
+        "bytes": 34614,
+        "sha256": "957f2631ba44ff965d3f9a3be41137b68adb3d5f083d10d708a18a483f15fd3b"
+      },
+      {
+        "path": "90-System/workbench/docs/phase12-legacy-assets-reader.md",
+        "bytes": 4109,
+        "sha256": "e3f52bd8700c94d390af95e91a951ef610d5d2eaf7b25fcb27c42626eaec36bf"
+      },
+      {
+        "path": "90-System/workbench/docs/phase12-legacy-assets-provider-supply.md",
+        "bytes": 6730,
+        "sha256": "d69bacd7e0cbf0fd6147257737a8a83a765af5422f8e59bcc8e6142b6927dcd0"
+      }
+    ],
+    "installedSources": [
+      {
+        "path": "node_modules/wrangler/wrangler-dist/cli.js",
+        "bytes": 12595865,
+        "sha256": "fc1aa72afc91906759a3555e76e6dae1b13504f71dec6d3bbfa0fe24c351ebd7"
+      },
+      {
+        "path": "node_modules/@cloudflare/workers-types/index.d.ts",
+        "bytes": 483782,
+        "sha256": "67722e8cd5bbfc5ddc0bb6900623fa90d4cf0b97ea3d3f8e195c5a4a811ec248"
+      },
+      {
+        "path": "node_modules/@noble/hashes/blake3.d.ts",
+        "bytes": 2529,
+        "sha256": "b9a9fdcc7b04f07674c609fa40b0fdf1252c3ccf024968038fff06e6da00c627"
+      }
+    ],
+    "sha256": "7331edd5e3e9359f8b78b51ab497d204108fe48c5d877ba195e3ed3a33dfa7c6",
+    "hashEncoding": "UTF-8 canonical JSON: recursive object key sort using localeCompare, arrays preserve listed order",
+    "scope": "Named already-read reader/producer/provider/joint/document sources plus installed official upload/type sources; not a whole-repository audit or full dependency closure"
+  },
+  "completed": [
+    {
+      "component": "reader",
+      "path": "90-System/workbench/cloud/production-legacy-assets-reader.ts",
+      "behavior": "Pinned UUID/resource/namespace/archive ref+independent SHA; captured provider functions; actual bounded archive read and per-key exact GET with length/SHA256 and final archive/version rechecks; includes inventory keys unreferenced by D1"
+    },
+    {
+      "component": "joint-capture",
+      "path": "90-System/workbench/tests/phase12-production-reader-provider-joint.mjs",
+      "behavior": "Actual reader is passed as producer.source; producer/provider capture persists protected artifact, terminal owner/journal and exact copied target bytes; fixture uses synthetic local storage and supplied synthetic version/inventory"
+    }
+  ],
+  "existingEvidence": {
+    "readerAcceptanceSourceRevision": "966773de48157ae1a4a2b440db7f2c664ce18d79",
+    "readerCases": 7,
+    "jointCases": 1,
+    "reuse": "Existing passed 7/1 evidence reported by parent; this task only read the exact ea90b0f sources and did not rerun or replace acceptance evidence",
+    "doesNotProve": "Real original upload completeness, actual historical Fetcher ownership, production all-writer native fence or Worker capacity"
+  },
+  "finalCompletionStandards": [
+    "Supply independently reviewed original complete upload inventory and provenance tying that exact manifest/artifact to the historical version UUID/resource/namespace, including keys never referenced by D1.",
+    "Supply all original scoped bytes or a genuinely externally verified exact-version Fetcher; verify every original upload hash/size when converting a raw Wrangler manifest, then compute SHA256 for every key with no omissions or invented entries.",
+    "Independently pin final canonical SHA256 inventory bytes/ref/hash and exact scope; reader must validate actual archive and actual byte lengths/SHA256 against it, rejecting unknown/version drift/redirect/SPA fallback.",
+    "Supply server-owned exact historical-version Fetcher and independently established version ownership; wire the real supplied ports into the existing reader and capture without deriving production authority from callbacks/JSON/current aliases. Production execution remains separately gated by root-owned native consistency and resource controls."
+  ],
+  "externalSupplies": [
+    {
+      "id": "complete-original-inventory-provenance",
+      "required": "Original complete upload manifest or independently produced complete SHA256 inventory, immutable ref/hash and original-upload provenance; relationship to exact version UUID/resource/namespace",
+      "cannotDeriveFrom": [
+        "D1 fileAssets references",
+        "current build directory",
+        "partial upload response buckets",
+        "complete:true"
+      ]
+    },
+    {
+      "id": "exact-historical-version-fetcher",
+      "required": "Server-owned Fetcher that actually belongs to the required immutable historical deployment and independent platform/binding ownership evidence",
+      "cannotDeriveFrom": [
+        "a hardcoded version() return",
+        "a caller-supplied UUID",
+        "current ASSETS or mutable service/URL aliases",
+        "WorkerVersionMetadata.id paired with an arbitrary Fetcher"
+      ]
+    },
+    {
+      "id": "independently-pinned-inventory-hash",
+      "required": "Expected archive SHA256/ref obtained independently of inventory.readArchive and of archive JSON claims, with all covered keys/count/scope preserved",
+      "cannotDeriveFrom": [
+        "hashing arbitrary self-supplied JSON and declaring it complete"
+      ]
+    },
+    {
+      "id": "original-upload-bytes-if-raw-manifest",
+      "required": "If only raw Wrangler manifest is supplied: every original listed file byte stream, from preserved original upload artifacts or the already verified historical Fetcher; verify original BLAKE3 hash and size before SHA256 conversion",
+      "conditional": true
+    }
+  ],
+  "officialInstalledFindings": {
+    "wranglerVersion": "4.92.0",
+    "rawManifest": "normalizeFilePath(relativePath) -> {hash,size}; path has a leading slash",
+    "uploadHashAlgorithm": "BLAKE3(base64(file bytes) + case-sensitive final extension without leading dot).hex.slice(0,32); not SHA256",
+    "partialUploadResponse": "assets-upload-session response buckets contain only content requested for upload and cannot establish complete inventory",
+    "assetsInventory": "ASSETS Fetcher has no inventory enumeration API",
+    "versionMetadata": "WorkerVersionMetadata.id describes the Worker Version using that metadata binding, not ownership of an arbitrary historical Fetcher"
+  },
+  "conditionalConverter": {
+    "decision": "not-implemented",
+    "reason": "No raw original manifest has been supplied and a complete independent SHA256 archive may be supplied directly; condition is not established",
+    "necessaryOnlyWhen": "Only raw original upload manifest is supplied with its independent provenance and every original listed byte source; converting that actual input is needed to feed the existing strict SHA256 reader",
+    "unnecessaryWhen": "An independently complete, provenance-reviewed canonical SHA256 archive is supplied directly",
+    "minimalFutureOwnership": [
+      "cloud/production-legacy-assets-inventory.ts",
+      "tests/phase13-legacy-assets-inventory.mjs",
+      "short app/docs supply explanation"
+    ],
+    "scope": "Validate raw manifest bytes/hash, complete keyset and original upload BLAKE3/size, compute SHA256 archive; retain full-manifest hash/count and selected scope/output hash. Do not discover inventory from D1, add an attestation framework, change entrypoints/migrations or claim production ownership.",
+    "estimatedCurrentImplementationMinutes": [
+      45,
+      75
+    ],
+    "estimateExcludes": "Waiting for external facts and production execution/acceptance"
+  },
+  "boundaries": {
+    "sourceModified": false,
+    "repeatedReader7Tests": false,
+    "repeatedJoint1Test": false,
+    "productionReads": false,
+    "zip403Bypass": false,
+    "credentialOrPermissionChanges": false,
+    "independentSecurityAuditRetried": false,
+    "newFrameworkAdded": false,
+    "furtherInspection": false
+  }
+}
