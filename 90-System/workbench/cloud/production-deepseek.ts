@@ -50,6 +50,16 @@ const textSourceSchema = z
   })
   .strict();
 const unavailable = () => new IntakeError("UNAVAILABLE", 503, true);
+// Legacy grading shares protocol checks, but retains its smaller text-only limit.
+export function validateTextModelRequest(body: unknown): void {
+  const parsed = bodySchema.safeParse(body);
+  if (
+    !parsed.success ||
+    typeof parsed.data.messages[1].content !== "string" ||
+    encoder.encode(JSON.stringify(body)).byteLength > maxBytes
+  )
+    throw new IntakeError("INVALID_INPUT", 400);
+}
 
 export type ProductionDeepSeekEnv = { readonly GRADER_API_KEY?: string };
 

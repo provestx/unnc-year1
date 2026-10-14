@@ -8,7 +8,10 @@ import {
   assertModelDomainPorts,
   type ModelDomainPorts,
 } from "./model-domain-bridges";
-import { createProductionDeepSeekTransport } from "./production-deepseek";
+import {
+  createProductionDeepSeekTransport,
+  validateTextModelRequest,
+} from "./production-deepseek";
 import { readModelResponse, modelResponseContent } from "./model-response";
 export type ModelCompletionRequest = {
   model: "deepseek-flash";
@@ -223,23 +226,7 @@ export async function modelCompletion(
   signal: AbortSignal,
 ): Promise<Response> {
   assertModelCompletionEnabled(env);
-  if (
-    body.model !== "deepseek-flash" ||
-    body.stream !== false ||
-    body.thinking?.type !== "disabled" ||
-    body.response_format?.type !== "json_object" ||
-    !Number.isSafeInteger(body.max_tokens) ||
-    body.max_tokens < 1 ||
-    body.max_tokens > 8192 ||
-    !Array.isArray(body.messages) ||
-    body.messages.length !== 2 ||
-    body.messages.some(
-      (m) =>
-        !["system", "user"].includes(m.role) || typeof m.content !== "string",
-    ) ||
-    new TextEncoder().encode(JSON.stringify(body)).byteLength > 256_000
-  )
-    throw new IntakeError("INVALID_INPUT");
+  validateTextModelRequest(body);
   if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
   const send = rounds.get(env) ?? syntheticBindings.get(env);
   if (!send) throw new IntakeError("MODEL_DISABLED", 503);
