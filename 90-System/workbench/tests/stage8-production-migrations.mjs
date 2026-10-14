@@ -20,6 +20,7 @@ import {
   migrateStage2Schema,
   migrateRestoredStage2Schema,
   createRestoreMigrationDatabase,
+  createRestoreMigrationRequest,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
 
@@ -498,6 +499,64 @@ const recoveryTarget = {
     ],
   },
 };
+test("explicit local recovery request authenticates only its exact restore routes and refuses wrong targets before token access", async () => {
+  let tokenReads = 0;
+  const env = {
+    get CLOUDFLARE_API_TOKEN() {
+      tokenReads++;
+      return "SYNTHETIC_LOCAL_ONLY";
+    },
+  };
+  const calls = [];
+  const fetcher = async (url, options) => {
+    assert.equal(options.headers.Authorization, "Bearer SYNTHETIC_LOCAL_ONLY");
+    calls.push({ url, method: options.method });
+    return new Response("synthetic-only");
+  };
+  assert.throws(
+    () =>
+      createRestoreMigrationRequest({
+        target: { ...recoveryTarget, resourceId },
+        env,
+        fetcher,
+      }),
+    /recovery-only/,
+  );
+  assert.equal(tokenReads, 0);
+  const request = createRestoreMigrationRequest({
+    target: recoveryTarget,
+    env,
+    fetcher,
+  });
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
+  for (const [url, method] of [
+    [endpoint, "GET"],
+    [endpoint + "/query", "POST"],
+  ]) {
+    const response = await request(url, {
+      method,
+      redirect: "error",
+      signal: new AbortController().signal,
+    });
+    assert.equal(await response.text(), "synthetic-only");
+  }
+  assert.equal(tokenReads, 4);
+  for (const [url, method] of [
+    [endpoint.replace(recoveryTarget.resourceId, resourceId), "GET"],
+    [endpoint + "/query", "GET"],
+    [endpoint, "DELETE"],
+  ])
+    await assert.rejects(
+      request(url, {
+        method,
+        redirect: "error",
+        signal: new AbortController().signal,
+      }),
+      /target mismatch/,
+    );
+  assert.equal(tokenReads, 4);
+  assert.equal(calls.length, 2);
+});
 function localRecoveryRequest(db, events) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
   return async (url, options) => {
