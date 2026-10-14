@@ -297,14 +297,18 @@ async function dispatch(
   const path = url.pathname;
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
-    if (path.endsWith("/session"))
-      return json({
+    const learningJson = async (value: object) =>
+      json({
         contractVersion: CONTRACT_VERSION,
+        ...value,
+        remaining: await learning.remaining(principal),
+      });
+    if (path.endsWith("/session"))
+      return learningJson({
         session: await learning.readSession(
           principal,
           query(url, z.object({ sessionId: uuid }).strict()).sessionId,
         ),
-        remaining: await learning.remaining(principal),
       });
     if (path.endsWith("/history")) {
       const input = query(
@@ -313,10 +317,8 @@ async function dispatch(
           .object({ limit: z.coerce.number().int().min(1).max(100).optional() })
           .strict(),
       );
-      return json({
-        contractVersion: CONTRACT_VERSION,
+      return learningJson({
         history: await learning.readHistory(principal, input.limit),
-        remaining: await learning.remaining(principal),
       });
     }
     const raw = await readJson(request);
@@ -334,10 +336,8 @@ async function dispatch(
         z.object({ source: z.unknown() }).strict(),
         input,
       );
-      return json({
-        contractVersion: CONTRACT_VERSION,
+      return learningJson({
         mastery: await learning.readMastery(principal, parsedInput.source),
-        remaining: await learning.remaining(principal),
       });
     }
     let receipt;
@@ -360,11 +360,7 @@ async function dispatch(
         receipt.operationId,
       );
     } else throw new Stage2BoundaryError("NOT_FOUND");
-    return json({
-      contractVersion: CONTRACT_VERSION,
-      receipt,
-      remaining: await learning.remaining(principal),
-    });
+    return learningJson({ receipt });
   }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());

@@ -111,18 +111,13 @@ export function createProductionDeepSeekTransport(
           }),
         );
       }
-      if (
-        encoder.encode(
-          JSON.stringify({
-            ...parsed,
-            messages: [
-              parsed.messages[0],
-              { ...parsed.messages[1], content: text },
-            ],
-          }),
-        ).length > maxBytes
-      )
-        throw new Error();
+      validateTextModelRequest({
+        ...parsed,
+        messages: [
+          parsed.messages[0],
+          { ...parsed.messages[1], content: text },
+        ],
+      });
       textSourceSchema.parse(parseStrictModelJson(text, maxBytes));
     } catch {
       throw new IntakeError("INVALID_INPUT", 400);

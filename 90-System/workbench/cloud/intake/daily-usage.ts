@@ -53,6 +53,7 @@ type Row = {
   budget_binding: string | null;
   reserved_at: string | null;
   sent_at: string | null;
+  settled_at: string | null;
   result_hash: string | null;
 };
 const held =
@@ -233,14 +234,12 @@ export class D1DailyUsage {
         (this.options.now?.() ?? new Date()).toISOString(),
       ),
       update,
-    ];
-    statements.push(
       this.statement(
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved') THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
         request.attemptId,
         hash,
       ),
-    );
+    ];
     try {
       await this.run(statements);
     } catch {
@@ -333,17 +332,16 @@ export class D1DailyUsage {
       (state === "settled" && row.state !== "sent")
     )
       throw new DailyUsageError("ATTEMPT_REPLAY", 409);
-    const statements = [
+    await this.run([
       this.statement(
-        "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=? WHERE attempt_id=? AND state=?",
+        "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=?,settled_at=? WHERE attempt_id=? AND state=?",
         state,
         cost ?? null,
         outcome.resultHash ?? null,
+        (this.options.now?.() ?? new Date()).toISOString(),
         row.attempt_id,
         row.state,
       ),
-    ];
-    statements.push(
       this.statement(
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ? AND result_hash IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
         row.attempt_id,
@@ -351,8 +349,7 @@ export class D1DailyUsage {
         cost ?? null,
         outcome.resultHash ?? null,
       ),
-    );
-    await this.run(statements);
+    ]);
     return this.receipt((await this.row(row.attempt_id))!, false);
   }
 }

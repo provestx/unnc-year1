@@ -228,13 +228,27 @@ async function setup(
       beforeResponse = fn;
     },
     async pool() {
-      return JSON.parse(
-        (
-          await f.DB.prepare(
-            "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
-          ).first()
-        ).payload,
-      );
+      const { results } = await f.DB.prepare(
+        "SELECT budget_binding,state,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
+      ).all();
+      return {
+        reservations: results.map((row) => {
+          assert.ok(row.budget_binding);
+          return {
+            ...JSON.parse(row.budget_binding).request,
+            state:
+              row.state === "settled"
+                ? "consumed"
+                : row.state === "sent"
+                  ? "reserved"
+                  : row.state,
+            reservedCostMicros: row.reserved_cost_micros,
+            ...(row.charged_cost_micros !== null
+              ? { chargedCostMicros: row.charged_cost_micros }
+              : {}),
+          };
+        }),
+      };
     },
     async alter(input, fn) {
       const row = await f.DB.prepare(
@@ -657,10 +671,7 @@ async function scanFixture(t) {
     async assertUncharged() {
       assert.equal(sends, 0);
       assert.equal(keyReads, 0);
-      const pool = await f.DB.prepare(
-        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
-      ).first();
-      assert.deepEqual(pool ? JSON.parse(pool.payload).reservations : [], []);
+      assert.deepEqual((await f.pool()).reservations, []);
       assert.equal(
         (
           await f.DB.prepare(

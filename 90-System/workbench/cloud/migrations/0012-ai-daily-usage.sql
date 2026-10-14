@@ -12,6 +12,7 @@ CREATE TABLE ai_daily_usage (
  budget_binding TEXT,
  reserved_at TEXT,
  sent_at TEXT,
+ settled_at TEXT,
  result_hash TEXT,
  CHECK(state!='settled' OR charged_cost_micros IS NOT NULL),
  CHECK(length(day)=10 AND length(request_hash)=64)

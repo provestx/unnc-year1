@@ -327,6 +327,20 @@ export class FiniteBudgetGuard {
     if (!policy || !this.options.store)
       throw new IntakeError("MODEL_DISABLED", 503);
     const hash = (await this.policyHash)!;
+    const raw = this.options.dailyUsage
+      ? null
+      : await this.options.store.read(policy.approvalId);
+    if (raw !== null && raw.length > 1_000_000)
+      throw new IntakeError("UNAVAILABLE", 503);
+    let state: BudgetState =
+      raw === null
+        ? {
+            schemaVersion: "platform-ai-budget-v2",
+            policyHash: hash,
+            revision: 0,
+            reservations: [],
+          }
+        : stateSchema.parse(JSON.parse(raw));
     if (this.options.dailyUsage) {
       const row = await this.options.dailyUsage.ledger.budgetAttempt(
         attemptId!,
@@ -338,25 +352,14 @@ export class FiniteBudgetGuard {
         throw new IntakeError("UNAVAILABLE", 503);
       }
       const r = binding.request;
-      if (
-        binding.policyHash !== hash ||
-        row.reserved_cost_micros !== policy.perCallCostMicros ||
-        !this.validResource(r) ||
-        r.inputBytes > policy.maxInputBytes ||
-        r.maxOutputTokens > policy.maxOutputTokens ||
-        !Number.isFinite(Date.parse(row.reserved_at!)) ||
-        (row.sent_at !== null &&
-          Date.parse(row.sent_at) < Date.parse(row.reserved_at!))
-      )
-        throw new IntakeError("UNAVAILABLE", 503);
       const digest = await requestHash(r);
       await this.options.dailyUsage.ledger.settlementRequest(
         row.attempt_id,
         digest,
       );
-      const state: BudgetState = {
+      state = stateSchema.parse({
         schemaVersion: "platform-ai-budget-v2",
-        policyHash: hash,
+        policyHash: binding.policyHash,
         revision: 0,
         reservations: [
           {
@@ -365,7 +368,7 @@ export class FiniteBudgetGuard {
             reservedCostMicros: row.reserved_cost_micros,
             reservedAt: row.reserved_at!,
             dispatchedAt: row.sent_at,
-            settledAt: null,
+            settledAt: row.settled_at,
             state:
               row.state === "settled"
                 ? "consumed"
@@ -378,21 +381,8 @@ export class FiniteBudgetGuard {
               : {}),
           },
         ],
-      };
-      return { raw: null, state };
+      });
     }
-    const raw = await this.options.store.read(policy.approvalId);
-    if (raw !== null && raw.length > 1_000_000)
-      throw new IntakeError("UNAVAILABLE", 503);
-    const state: BudgetState =
-      raw === null
-        ? {
-            schemaVersion: "platform-ai-budget-v2",
-            policyHash: hash,
-            revision: 0,
-            reservations: [],
-          }
-        : stateSchema.parse(JSON.parse(raw));
     if (
       state.policyHash !== hash ||
       state.reservations.length > policy.maxCalls ||

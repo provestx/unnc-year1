@@ -1725,32 +1725,30 @@ export default function Workbench() {
                   />
                 )}{" "}
                 {(view === "courses" ||
-                  (view === "practice" && isAccountPreview)) && (
-                  <>
-                    {stage2 && accountSession?.csrfToken && (
-                      <Stage2Workspace
-                        key={stage2ScopeKey}
-                        principal={stage2.principal}
-                        csrfToken={accountSession.csrfToken}
-                        mode={stage2.mode}
-                        learningEnabled
-                        learningMode={stage2.mode}
-                        onChanged={() => void refreshTasks()}
-                        onProtectionChange={onIntakeProtection}
-                      />
-                    )}
-                    {view === "courses" && (
-                      <CoursesView
-                        data={data}
-                        onChanged={() => void refreshTasks()}
-                        onHistory={openHistory}
-                        location={location}
-                        navigate={navigate}
-                        onProtectionChange={onCourseProtection}
-                        onConfirmLeave={confirmCourseLeave}
-                      />
-                    )}
-                  </>
+                  (view === "practice" && isAccountPreview)) &&
+                  stage2 &&
+                  accountSession?.csrfToken && (
+                    <Stage2Workspace
+                      key={stage2ScopeKey}
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      mode={stage2.mode}
+                      learningEnabled
+                      learningMode={stage2.mode}
+                      onChanged={() => void refreshTasks()}
+                      onProtectionChange={onIntakeProtection}
+                    />
+                  )}
+                {view === "courses" && (
+                  <CoursesView
+                    data={data}
+                    onChanged={() => void refreshTasks()}
+                    onHistory={openHistory}
+                    location={location}
+                    navigate={navigate}
+                    onProtectionChange={onCourseProtection}
+                    onConfirmLeave={confirmCourseLeave}
+                  />
                 )}{" "}
                 {view === "history" && (
                   <HistoryView

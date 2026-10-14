@@ -160,7 +160,7 @@ test("the lifetime hundred yuan survives day rollover and insufficient recogniti
   const f = fixture(t);
   f.db.db
     .prepare(
-      "INSERT INTO ai_daily_usage VALUES(?,'2026-10-13','legacy:admin','upload',?,0,99000000,99000000,'settled')",
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-13','legacy:admin','upload',?,0,99000000,99000000,'settled')",
     )
     .run(crypto.randomUUID(), "c".repeat(64));
   await denied(f.ledger.reserve(request({ reservedCostMicros: 1 })));
@@ -180,7 +180,7 @@ test("the lifetime hundred yuan survives day rollover and insufficient recogniti
   const boundary = fixture(t);
   boundary.db.db
     .prepare(
-      "INSERT INTO ai_daily_usage VALUES(?,'2026-10-13','legacy:admin','upload',?,0,96500000,96500000,'settled')",
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-13','legacy:admin','upload',?,0,96500000,96500000,'settled')",
     )
     .run(crypto.randomUUID(), "c".repeat(64));
   const normal = await boundary.ledger.reserve(
@@ -260,7 +260,7 @@ test("known not-sent refunds questions and money once, while a reported whole-ro
     "ATTEMPT_REPLAY",
   );
 });
-test("sent or unknown work cannot refund or resend and its money remains held on future Beijing days", async (t) => {
+test("sent or unknown work cannot refund or resend; its lifetime hold survives the reset of Beijing daily allowances", async (t) => {
   const f = fixture(t),
     input = request({ questions: 2, reservedCostMicros: 7_000_000 });
   await f.ledger.reserve(input);
@@ -275,8 +275,9 @@ test("sent or unknown work cannot refund or resend and its money remains held on
   await denied(f.ledger.beforeSend(input), "ATTEMPT_REPLAY");
   const remaining = await f.ledger.remaining(input.principalKey);
   assert.equal(remaining.questions, 100);
-  assert.equal(remaining.practiceCostMicros, 0);
-  assert.equal(remaining.dailyCostMicros, 3_000_000);
+  assert.equal(remaining.practiceCostMicros, 7_000_000);
+  assert.equal(remaining.dailyCostMicros, 10_000_000);
+  assert.equal(remaining.totalCostMicros, 93_000_000);
 });
 test("queued work cannot use yesterday's permit across Beijing midnight", async (t) => {
   const f = fixture(t),
@@ -288,25 +289,21 @@ test("queued work cannot use yesterday's permit across Beijing midnight", async 
   const remaining = await f.ledger.remaining(input.principalKey);
   assert.equal(remaining.day, "2026-10-15");
   assert.equal(remaining.questions, 100);
-  assert.equal(remaining.dailyCostMicros, 9_900_000);
+  assert.equal(remaining.dailyCostMicros, 10_000_000);
+  assert.equal(remaining.totalCostMicros, 99_900_000);
   await f.ledger.settle(input, { billing: "not_sent" });
   await f.ledger.reserve(request({ questions: 100 }));
 });
-test("a compatibility write failure rolls back the quota reservation and old pool together", async (t) => {
+test("a real quota update failure rolls back its prepared row and leaves imported history unchanged", async (t) => {
   const f = fixture(t),
     input = request();
   const old = f.db.db
     .prepare("SELECT payload FROM workbench_snapshot")
     .get().payload;
-  await denied(
-    f.ledger.reserve(input, {
-      statement: f.db.prepare(
-        "UPDATE workbench_snapshot SET payload='changed'",
-      ),
-      assertion: f.db.prepare("SELECT json('SYNTHETIC_CAS_FAILURE')"),
-    }),
-    "UNAVAILABLE",
+  f.db.db.exec(
+    "CREATE TRIGGER synthetic_usage_abort BEFORE UPDATE OF state ON ai_daily_usage WHEN NEW.state='reserved' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_TRANSACTION_FAILURE'); END",
   );
+  await denied(f.ledger.reserve(input), "UNAVAILABLE");
   assert.equal(
     f.db.db.prepare("SELECT payload FROM workbench_snapshot").get().payload,
     old,
@@ -401,7 +398,7 @@ test("zero-question followups spend practice money, and conservative old practic
   assert.equal(remaining.practiceCostMicros, 6_700_000);
   assert.equal(remaining.dailyCostMicros, 9_600_000);
 });
-test("FiniteBudgetGuard atomically mirrors native practice and upload into the same authoritative table and settles once", async (t) => {
+test("FiniteBudgetGuard admits native practice and upload in the authoritative table, validates dispatch time, and settles once without rewriting import history", async (t) => {
   const f = fixture(t),
     intakeId = crypto.randomUUID(),
     sessionId = crypto.randomUUID();
@@ -443,6 +440,9 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
   f.db.db
     .prepare("UPDATE workbench_snapshot SET payload=?")
     .run(JSON.stringify({ ...empty(), policyHash: binding.policyHash }));
+  const importedSnapshot = f.db.db
+    .prepare("SELECT payload FROM workbench_snapshot")
+    .get().payload;
   const base = {
     operationId: crypto.randomUUID(),
     attemptId: crypto.randomUUID(),
@@ -513,6 +513,34 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
     },
     providerRequestId: "synthetic-quota-response",
   };
+  const dispatchedAt = f.db.db
+    .prepare("SELECT sent_at FROM ai_daily_usage WHERE attempt_id=?")
+    .get(start.attemptId).sent_at;
+  f.db.db
+    .prepare(
+      "UPDATE ai_daily_usage SET sent_at='not-a-date' WHERE attempt_id=?",
+    )
+    .run(start.attemptId);
+  await assert.rejects(ledger.finish(result), { name: "ZodError" });
+  assert.equal(settlements, 0);
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,
+    98_000_000,
+  );
+  assert.deepEqual(
+    {
+      ...f.db.db
+        .prepare(
+          "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+        )
+        .get(start.attemptId),
+    },
+    { state: "sent", charged_cost_micros: null },
+  );
+  // Restore captured synthetic metadata to preserve the original success/replay checks.
+  f.db.db
+    .prepare("UPDATE ai_daily_usage SET sent_at=? WHERE attempt_id=?")
+    .run(dispatchedAt, start.attemptId);
   await ledger.finish(result);
   await ledger.finish(result);
   assert.equal(sends, 1);
@@ -526,13 +554,9 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
     { ...stored },
     { state: "settled", charged_cost_micros: 2080 },
   );
-  const pool = JSON.parse(
-    f.db.db.prepare("SELECT payload FROM workbench_snapshot").get().payload,
-  );
   assert.equal(
-    pool.reservations.find((r) => r.attemptId === start.attemptId)
-      .chargedCostMicros,
-    2080,
+    f.db.db.prepare("SELECT payload FROM workbench_snapshot").get().payload,
+    importedSnapshot,
   );
   assert.equal(
     (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,

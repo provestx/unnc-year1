@@ -59,7 +59,7 @@ import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
 import { accessErrorResponse } from "./access/identity";
 import { AccessError } from "./access/grants";
 import { IntakeError } from "../lib/intake/errors";
-import { requestHash } from "../lib/intake/primitives";
+import { bytesHash, requestHash } from "../lib/intake/primitives";
 import { legacyModelRound } from "./model-egress";
 import { DailyUsageError } from "./intake/daily-usage";
 import {
@@ -155,6 +155,29 @@ const gradeCalls = (sess: Session) =>
           sess.items.filter((i) => i.state === "answered").map((i) => i.id),
         ).size
       : sess.items.filter((i) => i.state === "answered").length;
+const gradingSetupError = (env: CloudEnv, sess: Session) =>
+  gradeCalls(sess) > 0 && !env.GRADER_API_KEY
+    ? json(
+        { error: "云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY" },
+        503,
+      )
+    : null;
+const gradedResponse = (
+  env: CloudEnv,
+  items: ReviewItem[],
+  startedAt: string,
+  gradedAt = new Date().toISOString(),
+) =>
+  json({
+    status: "graded",
+    startedAt,
+    gradedAt,
+    importedAt: null,
+    model: graderModel(env),
+    error: null,
+    items,
+    effectiveAnswers: items.filter((i) => !!i.verdict).length,
+  } satisfies Review);
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -164,13 +187,7 @@ const json = (data: unknown, status = 200) =>
     },
   });
 export async function digest(value: string) {
-  return [
-    ...new Uint8Array(
-      await crypto.subtle.digest("SHA-256", encoder.encode(value)),
-    ),
-  ]
-    .map((x) => x.toString(16).padStart(2, "0"))
-    .join("");
+  return bytesHash(encoder.encode(value));
 }
 async function key(secret: string) {
   return crypto.subtle.importKey(
@@ -994,15 +1011,8 @@ async function previewGrade(request: Request, env: CloudEnv) {
   applyReviews(snap, await reviewRows(env, snap));
   await loadFollowups(env, snap.questions);
   const sess = canonicalSession(input, snap.questions, null) as Session;
-  if (
-    sess.drillFlow !== "guided-v1" &&
-    sess.items.some((i) => i.state === "answered") &&
-    !env.GRADER_API_KEY
-  )
-    return json(
-      { error: "云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY" },
-      503,
-    );
+  const setupError = gradingSetupError(env, sess);
+  if (setupError) return setupError;
   const startedAt = new Date().toISOString();
   try {
     const items = await legacyRound(
@@ -1015,16 +1025,7 @@ async function previewGrade(request: Request, env: CloudEnv) {
       (scoped) =>
         gradeItems(scoped, sess, new URL(request.url).origin, "preview"),
     );
-    return json({
-      status: "graded",
-      startedAt,
-      gradedAt: new Date().toISOString(),
-      importedAt: null,
-      model: graderModel(env),
-      error: null,
-      items,
-      effectiveAnswers: items.filter((i) => !!i.verdict).length,
-    } satisfies Review);
+    return gradedResponse(env, items, startedAt);
   } catch (e) {
     return gradingError(e);
   }
@@ -1065,15 +1066,8 @@ async function gradeSession(request: Request, env: CloudEnv) {
     }
   };
   const sess = JSON.parse(row.payload) as Session;
-  if (
-    sess.drillFlow !== "guided-v1" &&
-    sess.items.some((i) => i.state === "answered") &&
-    !env.GRADER_API_KEY
-  )
-    return json(
-      { error: "云端批改尚未配置：请在 Cloudflare 添加 GRADER_API_KEY" },
-      503,
-    );
+  const setupError = gradingSetupError(env, sess);
+  if (setupError) return setupError;
   // 同一轮只允许一个批改进行；超过 5 分钟未完成视为中断，可重新开始。
   const insertGuard = await archiveGuard(env.DB, "s.id"),
     updateGuard = await archiveGuard(env.DB, "cloud_reviews.session_id"),
@@ -1132,16 +1126,7 @@ async function gradeSession(request: Request, env: CloudEnv) {
       )
       .run();
   if (!completed.meta.changes) return currentReview();
-  return json({
-    status: "graded",
-    startedAt,
-    gradedAt,
-    importedAt: null,
-    model: graderModel(env),
-    error: null,
-    items,
-    effectiveAnswers: items.filter((i) => !!i.verdict).length,
-  } satisfies Review);
+  return gradedResponse(env, items, startedAt, gradedAt);
 }
 // finished_at 由云端同步结束时写入（npm run pull-reviews -- --sync-done），22:30 定时运行也会写。
 async function cloudSync(env: CloudEnv) {
