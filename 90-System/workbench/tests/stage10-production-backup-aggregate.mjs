@@ -233,11 +233,12 @@ async function fixture(t) {
     },
   });
   const journal = store("journal/");
-  journal.readArtifactOwner = (ref) => Promise.resolve(read("owner/", ref));
+  journal.readArtifactOwner = (ref) =>
+    Promise.resolve(read("journal/owner/", ref));
   journal.compareAndSwapArtifactOwner = async (ref, previous, next) => {
-    const current = read("owner/", ref);
+    const current = read("journal/owner/", ref);
     if ((current ? hash(current) : null) !== previous) return "conflict";
-    put("owner/", ref, next);
+    put("journal/owner/", ref, next);
     counts.writes++;
     return "applied";
   };
@@ -288,12 +289,12 @@ async function fixture(t) {
             afterSequence: state.sequence,
             recordSha256: evidence().sha256,
           };
-          put("receipts/", input.writeId, bytes(receipt));
+          put("fence/receipts/", input.writeId, bytes(receipt));
           if (lost) throw Error("Synthetic transport lost after native commit");
           return { value, receipt };
         },
         async readMutation(input) {
-          const raw = read("receipts/", input.writeId);
+          const raw = read("fence/receipts/", input.writeId);
           return raw ? JSON.parse(new TextDecoder().decode(raw)) : null;
         },
       });
@@ -531,8 +532,11 @@ test("constructor binds physical resources and IO functions before mutable calle
   };
   f.options.source.database.db = f.options.target.database.db;
   f.options.source.database.resourceId = "d1:caller-replaced";
-  f.options.source.originals.read = async () => {
-    throw Error("Replaced storage function");
+  f.options.source.originals = {
+    ...f.options.source.originals,
+    read: async () => {
+      throw Error("Replaced storage function");
+    },
   };
   f.options.assets.epoch = async () => {
     throw Error("Replaced epoch function");
@@ -620,8 +624,15 @@ test("cold recovery rejects edited persistent summaries and current target corru
   );
   await reject(
     api.createProductionBackupAggregate(f.options).recover(f.input),
-    "RESTORE_MISMATCH",
+    "TARGET_NOT_EMPTY",
   );
+  assert.deepEqual(
+    new Uint8Array(
+      await (await f.targetBucket.get(`assets/${f.assetKey}`)).arrayBuffer(),
+    ),
+    new Uint8Array([9]),
+  );
+  assert.deepEqual(f.read("aggregate/", f.input.operationId), saved);
 });
 
 test("aliased aggregate control or overlapping target namespaces and missing native provider fail closed", async (t) => {
