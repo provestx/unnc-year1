@@ -3,6 +3,11 @@ import { sha256, uuid } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import {
+  D1DailyUsage,
+  DailyUsageError,
+  type DailyUsageRequest,
+} from "./daily-usage";
+import {
   DEEPSEEK_MODEL,
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekUsageCostMicros,
@@ -126,6 +131,13 @@ const stateSchema = z
   })
   .strict();
 type BudgetState = z.infer<typeof stateSchema>;
+export const parsePlatformBudgetState = (raw: string) => {
+  try {
+    return stateSchema.parse(JSON.parse(raw));
+  } catch {
+    throw new DailyUsageError("UNAVAILABLE", 503);
+  }
+};
 const budgetCost = (r: BudgetState["reservations"][number]) =>
   BigInt(
     r.state === "not_sent"
@@ -199,20 +211,31 @@ export class D1BudgetStateStore implements BudgetStateStore {
       .first<{ payload: string }>();
     return row?.payload ?? null;
   }
+  prepareCompareAndSwap(id: string, previous: string | null, next: string) {
+    return previous === null
+      ? this.db
+          .prepare(
+            "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+          )
+          .bind(this.key(id), next)
+      : this.db
+          .prepare(
+            "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+          )
+          .bind(next, this.key(id), previous);
+  }
+  compatibility(id: string, previous: string | null, next: string) {
+    return {
+      statement: this.prepareCompareAndSwap(id, previous, next),
+      assertion: this.db
+        .prepare(
+          "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) THEN 1 ELSE json('USAGE_COMPAT_CONFLICT') END AS verified",
+        )
+        .bind(this.key(id), next),
+    };
+  }
   async compareAndSwap(id: string, previous: string | null, next: string) {
-    const result = await (
-      previous === null
-        ? this.db
-            .prepare(
-              "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
-            )
-            .bind(this.key(id), next)
-        : this.db
-            .prepare(
-              "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
-            )
-            .bind(next, this.key(id), previous)
-    ).run();
+    const result = await this.prepareCompareAndSwap(id, previous, next).run();
     if (!result.success || ![0, 1].includes(result.meta.changes))
       throw new IntakeError("UNAVAILABLE", 503, true);
     return result.meta.changes === 1;
@@ -229,11 +252,23 @@ export class FiniteBudgetGuard {
       policy?: FiniteBudgetPolicy;
       store?: BudgetStateStore;
       now?: () => Date;
+      dailyUsage?: {
+        ledger: D1DailyUsage;
+        resolve: (
+          input: ApprovalRequest | ResourceApprovalRequest,
+        ) => Promise<{ principalKey: string; questions: number }>;
+      };
     } = {},
   ) {
     options = Object.freeze({ ...options });
     this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
+    if (
+      options.dailyUsage &&
+      (this.policy?.currency !== "CNY" ||
+        d1Stores.get(options.store!) !== options.dailyUsage.ledger.database)
+    )
+      throw new IntakeError("MODEL_DISABLED", 503);
     if (this.policy) {
       this.policy.intakeIds = Object.freeze([
         ...this.policy.intakeIds,
@@ -374,6 +409,20 @@ export class FiniteBudgetGuard {
   approveResourceRequest = async (
     input: ResourceApprovalRequest,
   ): Promise<LiveApproval | null> => this.approve(input);
+  private async usage(
+    input: z.infer<typeof requestSchema>,
+    digest: string,
+  ): Promise<DailyUsageRequest> {
+    return {
+      ...(await this.options.dailyUsage!.resolve(
+        input as ApprovalRequest | ResourceApprovalRequest,
+      )),
+      attemptId: input.attemptId,
+      requestHash: digest,
+      purpose: input.resource ? "practice" : "upload",
+      reservedCostMicros: this.policy!.perCallCostMicros,
+    };
+  }
   private async approve(
     input: ApprovalRequest | ResourceApprovalRequest,
   ): Promise<LiveApproval | null> {
@@ -444,7 +493,16 @@ export class FiniteBudgetGuard {
           resultHash: null,
         });
         state.revision++;
-        if (
+        if (this.options.dailyUsage) {
+          await this.options.dailyUsage.ledger.reserve(
+            await this.usage(parsed.data, digest),
+            (this.options.store as D1BudgetStateStore).compatibility(
+              policy.approvalId,
+              raw,
+              JSON.stringify(state),
+            ),
+          );
+        } else if (
           !(await this.options.store.compareAndSwap(
             policy.approvalId,
             raw,
@@ -453,6 +511,15 @@ export class FiniteBudgetGuard {
         )
           continue;
       } else if (previous.state !== "reserved") return null;
+      else if (
+        this.options.dailyUsage &&
+        (
+          await this.options.dailyUsage.ledger.reserve(
+            await this.usage(parsed.data, digest),
+          )
+        ).state !== "reserved"
+      )
+        return null;
       return {
         approved: true,
         currency: policy.currency,
@@ -520,6 +587,26 @@ export class FiniteBudgetGuard {
       reservation.resultHash = digest;
       reservation.settledAt = now;
       state.revision++;
+      if (this.options.dailyUsage) {
+        await this.options.dailyUsage.ledger.settle(
+          await this.usage(
+            requestSchema.strip().parse(reservation),
+            reservation.requestHash,
+          ),
+          {
+            billing: input.billing,
+            ...(reservation.chargedCostMicros !== undefined
+              ? { chargedCostMicros: reservation.chargedCostMicros }
+              : {}),
+          },
+          (this.options.store as D1BudgetStateStore).compatibility(
+            this.policy!.approvalId,
+            raw,
+            JSON.stringify(state),
+          ),
+        );
+        return;
+      }
       if (
         await this.options.store!.compareAndSwap(
           this.policy!.approvalId,
@@ -548,6 +635,20 @@ export class FiniteBudgetGuard {
         throw new IntakeError("MODEL_DISABLED", 503);
       reservation.dispatchedAt = now;
       state.revision++;
+      if (this.options.dailyUsage) {
+        await this.options.dailyUsage.ledger.beforeSend(
+          await this.usage(
+            requestSchema.strip().parse(reservation),
+            reservation.requestHash,
+          ),
+          (this.options.store as D1BudgetStateStore).compatibility(
+            this.policy!.approvalId,
+            raw,
+            JSON.stringify(state),
+          ),
+        );
+        return;
+      }
       if (
         await this.options.store!.compareAndSwap(
           this.policy!.approvalId,

@@ -1,5 +1,6 @@
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type { AccessIdentityPort } from "../access/identity";
+import type { DailyUsageRemaining } from "../intake/daily-usage";
 import type {
   Answer,
   LearningRepository,
@@ -75,5 +76,6 @@ export type LearningDependencies = {
     "eligibility" | "initialQuestions"
   >;
   model?: LearningModelPort;
+  remaining?: (ownerId: string) => Promise<DailyUsageRemaining>;
   now?: () => Date;
 };

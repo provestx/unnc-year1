@@ -22,7 +22,7 @@ const principalSchema = z
 export type Stage2Access = {
   owner: string;
   principal: TrustedPrincipal;
-  mode: "disabled" | "synthetic";
+  mode: "disabled" | "synthetic" | "approved_live";
 };
 export class Stage2IdentityError extends Error {}
 
@@ -53,7 +53,9 @@ export async function readStage2Access(
     mode:
       response.headers.get("X-Stage2-Model-Mode") === "synthetic"
         ? "synthetic"
-        : "disabled",
+        : response.headers.get("X-Stage2-Model-Mode") === "approved_live"
+          ? "approved_live"
+          : "disabled",
   };
 }
 export function useStage2Access(

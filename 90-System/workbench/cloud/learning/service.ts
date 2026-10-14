@@ -22,6 +22,7 @@ import {
   LearningModelFailure,
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
+import { DailyUsageError } from "../intake/daily-usage";
 
 const keyFor = (source: VerifiedSource, questionId: string) =>
   `${source.selection.materialVersionId}:${source.selection.setId}:${questionId}`;
@@ -211,6 +212,12 @@ export class PrivateLearningService {
     await this.actor(principal);
     return history;
   }
+  async remaining(principal: TrustedPrincipal) {
+    const ownerId = await this.actor(principal);
+    const remaining = await this.deps.remaining?.(ownerId);
+    await this.actor(principal);
+    return remaining;
+  }
   async readMastery(principal: TrustedPrincipal, input: unknown) {
     const selection = parse(selectionSchema, input),
       ownerId = await this.actor(principal);
@@ -311,7 +318,7 @@ export class PrivateLearningService {
       const answer = old.answers
         .filter((a) => a.questionId === q.questionId)
         .at(-1);
-      return answer && !answer.grade ? [answer] : [];
+      return answer && answer.text.trim() && !answer.grade ? [answer] : [];
     });
     if (!latest.length) throw new LearningError("INVALID_INPUT");
     if (old.job?.delivery === "possibly_sent")
@@ -444,14 +451,19 @@ export class PrivateLearningService {
           current.job?.state === "running"
         ) {
           const next = this.next(current);
+          const notSentQuota =
+            error instanceof DailyUsageError &&
+            ["USAGE_LIMIT", "DAY_CHANGED"].includes(error.code);
           next.job!.state =
-            error instanceof LearningModelFailure &&
-            ["not_sent", "reported"].includes(error.outcome)
+            notSentQuota ||
+            (error instanceof LearningModelFailure &&
+              ["not_sent", "reported"].includes(error.outcome))
               ? "failed"
               : "unknown";
           if (
-            error instanceof LearningModelFailure &&
-            error.outcome === "not_sent"
+            notSentQuota ||
+            (error instanceof LearningModelFailure &&
+              error.outcome === "not_sent")
           )
             next.job!.delivery = "not_sent";
           if (

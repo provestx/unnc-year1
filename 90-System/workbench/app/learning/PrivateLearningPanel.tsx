@@ -9,18 +9,20 @@ import type { LearningSession, Mastery } from "../../lib/learning/domain";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import {
   canUsePrivateLearning,
+  LearningClientError,
   createLearningClient,
   LearningMutationQueue,
   type LearningHistory,
   type LearningMutationInput,
   type LearningRoute,
+  type PracticeRemaining,
 } from "../../lib/learning/client";
 
 type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
   materialVersionId?: string;
-  mode: "disabled" | "synthetic";
+  mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
 type LearningScope = {
@@ -51,6 +53,7 @@ export function PrivateLearningPanel(props: Props) {
 }
 function BoundPrivateLearningPanel({
   accountId,
+  principal,
   csrfToken,
   materialVersionId,
   mode,
@@ -73,6 +76,7 @@ function BoundPrivateLearningPanel({
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
   useEffect(() => {
     onProtectionChange?.(
       Boolean(answer || writing || pending),
@@ -100,7 +104,12 @@ function BoundPrivateLearningPanel({
     // setup/cleanup/setup cycle; every old callback retains its aborted signal.
     const controller = new AbortController();
     const { signal } = controller;
-    const client = createLearningClient({ accountId, csrfToken, signal });
+    const client = createLearningClient({
+      accountId,
+      csrfToken,
+      signal,
+      onRemaining: setRemaining,
+    });
     const scope = {
       controller,
       client,
@@ -203,16 +212,19 @@ function BoundPrivateLearningPanel({
         if (!scope.controller.signal.aborted)
           setError("作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。");
       }
-    } catch {
+    } catch (failure) {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
         setConflict(scope.queue.hasConflict);
         setError(
-          scope.queue.hasConflict
-            ? "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
-            : scope.queue.hasPending
-              ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
-              : "操作未完成，请重试。",
+          failure instanceof LearningClientError &&
+            failure.code === "USAGE_LIMIT"
+            ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
+            : scope.queue.hasConflict
+              ? "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+              : scope.queue.hasPending
+                ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
+                : "操作未完成，请重试。",
         );
       }
     } finally {
@@ -310,6 +322,8 @@ function BoundPrivateLearningPanel({
   const locked = busy || pending;
   const gradeable =
     session?.state === "active" &&
+    principal.kind === "account" &&
+    principal.capabilities.includes("own:learning:grade") &&
     !session.readOnly &&
     session.source.questions.some((q) => {
       const latest = session.answers
@@ -323,9 +337,17 @@ function BoundPrivateLearningPanel({
   return (
     <section aria-label="我的私人练习" className="private-learning-panel">
       <h3>我的练习</h3>
-      <p>作答、评分和掌握情况仅保存到本人账号。</p>
+      <p>作答、评分和掌握情况保存到本人网站账号，不同步到本地或 Notion。</p>
+      <p>内测阶段管理员可以查看你的作答，用于改进</p>
+      <p role="status">
+        {remaining
+          ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+          : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。"}
+      </p>
       {mode === "synthetic" ? (
         <p role="note">模拟评分预览：结果仅用于开发验证，没有调用真实 AI。</p>
+      ) : mode === "approved_live" ? (
+        <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
       ) : (
         <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
       )}
@@ -506,12 +528,14 @@ function BoundPrivateLearningPanel({
             </button>
             <button
               type="button"
-              disabled={locked || mode !== "synthetic" || !gradeable}
+              disabled={locked || mode === "disabled" || !gradeable}
               onClick={() =>
                 mutationInput && void mutate("grade", mutationInput)
               }
             >
-              模拟批改已保存作答
+              {mode === "synthetic"
+                ? "模拟批改已保存作答"
+                : "AI 批改已保存作答"}
             </button>
             <button
               type="button"
@@ -539,6 +563,11 @@ function BoundPrivateLearningPanel({
           {session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent" ? (
             <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+          ) : session.job?.state === "failed" &&
+            session.job.delivery === "not_sent" ? (
+            <p role="status">
+              本轮批改未发送，已保存和当前作答仍保留。核对剩余额度后可重试。
+            </p>
           ) : grading ? (
             <p role="status">批改处理中，可稍后重新打开此练习核对结果。</p>
           ) : null}

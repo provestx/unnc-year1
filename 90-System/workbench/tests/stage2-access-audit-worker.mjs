@@ -29,37 +29,115 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 const bundle = path.join(temp, "worker.mjs");
+const nativeRevision = "55555555-5555-4555-8555-555555555555";
+const changedRevision = "66666666-6666-4666-8666-666666666666";
+const nativeAnswerId = "77777777-7777-4777-8777-777777777777";
+const nativeFeedback = "SYNTHETIC_PRIVATE_GRADE_NO_LOG";
+const nativeSource = [{ page: 1, excerptHash: "1".repeat(64) }];
+const nativeSession = {
+  ownerId: otherId,
+  sessionId: resourceId,
+  revision: nativeRevision,
+  source: {
+    selection: {
+      materialVersionId: resourceId,
+      setId: changedRevision,
+      setRevision: "synthetic-set-1",
+      questionIds: ["SYN-Q1"],
+    },
+    fingerprint: "2".repeat(64),
+    questions: [
+      {
+        questionId: "SYN-Q1",
+        prompt: "Synthetic prompt",
+        sources: nativeSource,
+      },
+    ],
+  },
+  answers: [
+    {
+      answerId: nativeAnswerId,
+      questionId: "SYN-Q1",
+      text: bodyMarker,
+      savedAt: bodyAt,
+      grade: {
+        answerId: nativeAnswerId,
+        questionId: "SYN-Q1",
+        verdict: "correct",
+        errorKind: "none",
+        feedback: nativeFeedback,
+        nextPrompt: "Synthetic follow-up",
+        sources: nativeSource,
+      },
+    },
+  ],
+  job: null,
+  state: "active",
+  createdAt: bodyAt,
+  updatedAt: bodyAt,
+  archivedAt: null,
+  retentionUntil: null,
+};
+const nativeLegacyMapping = {
+  ...taskMapping,
+  kind: "practice_body",
+  source: "cloud_sessions",
+  storageOwner: "admin",
+  legacyId: changedRevision,
+};
 await build({
   stdin: {
     contents: `import {createIdentityPort} from './cloud/access/identity.ts';
       import {createAdminAuditPort,handleAdminBodyRequest} from './cloud/access/audit.ts';
       import {createMappedLegacyBodyReader} from './cloud/access/body-readers.ts';
+      import {createNativeLearningBodyReader} from './cloud/access/native-learning-body-reader.ts';
+      import {createStage2AccessAssembly} from './cloud/stage2-access-assembly.ts';
       const mapping=${JSON.stringify(taskMapping)};
+      const nativeLegacyMapping=${JSON.stringify(nativeLegacyMapping)};
       export default {async fetch(request,env){
         let bodyQueries=0;
         const mode=request.headers.get('X-Synthetic-Mode');
         const revoke=()=>env.DB.prepare("UPDATE account_capability_grants SET revoked_at=? WHERE user_id=? AND capability='business:body:read'").bind('${bodyAt}','${actorId}').run();
+        const changeNative=()=>mode.endsWith('missing')
+          ?env.DB.prepare("DELETE FROM private_learning_sessions WHERE session_id=?").bind('${resourceId}').run()
+          :mode.includes('owner')
+            ?env.DB.prepare("UPDATE private_learning_sessions SET owner_id=?,payload=json_set(payload,'$.ownerId',?) WHERE session_id=?").bind('${actorId}','${actorId}','${resourceId}').run()
+            :env.DB.prepare("UPDATE private_learning_sessions SET revision=?,payload=json_set(payload,'$.revision',?) WHERE session_id=?").bind('${changedRevision}','${changedRevision}','${resourceId}').run();
         const DB={prepare(query){
-          if(/SELECT.*(?:payload|\\*)/i.test(query)&&/account_task_content|cloud_sessions/.test(query)) bodyQueries++;
+          if(/SELECT.*(?:payload|\\*)/i.test(query)&&/account_task_content|cloud_sessions|private_learning_sessions/.test(query)) bodyQueries++;
           let statement=env.DB.prepare(query),values=[];
           const api={bind(...input){values=input;statement=statement.bind(...input);return api;},
-            async first(...input){const value=await statement.first(...input);if(mode==='revoke_after_read'&&query.includes('SELECT read_at,edited_at,payload'))await revoke();return value;},
+            async first(...input){const value=await statement.first(...input);if(mode==='revoke_after_read'&&query.includes('SELECT read_at,edited_at,payload'))await revoke();if(mode?.startsWith('native_after_read_')&&query.includes('payload FROM private_learning_sessions'))await changeNative();return value;},
             all:(...input)=>statement.all(...input),
             async run(){const result=await statement.run();if(query.startsWith('INSERT INTO account_admin_audit')&&values[3]==='approved'){
               if(mode==='revoke_after_approve')await revoke();
               if(mode==='metadata_after_approve')await env.DB.prepare("UPDATE account_task_content SET edited_at='2026-10-12T01:00:00.000Z' WHERE owner_id=?").bind('${otherId}').run();
+              if(mode?.startsWith('native_after_approve_'))await changeNative();
             }return result;}};
           return api;
         }};
         const identity=createIdentityPort({DB,ACCOUNTS_ENABLED:'true',STAGE2_ACCESS_ENABLED:'true'});
         const audit=createAdminAuditPort({db:DB,identity});
-        const legacy=createMappedLegacyBodyReader(DB,{async lookup(kind,id){return kind===mapping.kind&&id===mapping.resourceId?{...mapping}:null;}});
-        const reader=mode?.startsWith('clean_')?{
+        const legacyMaps={async lookup(kind,id){return kind===mapping.kind&&id===mapping.resourceId?{...mapping}:['native_legacy','native_ambiguous'].includes(mode)&&kind===nativeLegacyMapping.kind&&id===nativeLegacyMapping.resourceId?{...nativeLegacyMapping}:null;}};
+        const legacy=createMappedLegacyBodyReader(DB,legacyMaps);
+        const selected=mode?.startsWith('clean_')?{
           async describe(kind,id,page){return kind==='material_clean_page'&&id===mapping.resourceId&&page===1?{kind,resourceId:id,page,ownerId:mapping.ownerId,revision:'clean-1'}:null;},
           async read(){const jpeg=mode==='clean_jpeg',bad=mode==='clean_bad';return new Response(Uint8Array.from(jpeg?[255,216,255,224]:bad?[60,115,118,103]:[137,80,78,71,13,10,26,10]),{headers:{'Content-Type':jpeg?'image/jpeg':'image/png','X-Storage-Key':'SECRET_PRIVATE_KEY'}});}
-        }:legacy;
-        const response=await handleAdminBodyRequest(request,identity,audit,reader);
+        }:mode?.startsWith('native_')?createNativeLearningBodyReader(DB,legacy):legacy;
+        let target;
+        const reader={async describe(...input){target=await selected.describe(...input);return target;},read:(...input)=>selected.read(...input)};
+        // Server-injected marker only enables the assembly's native reader registration.
+        // No learning service/model method is invoked by this admin/body request.
+        const response=mode==='native_assembly'
+          ?await createStage2AccessAssembly({DB,ACCOUNTS_ENABLED:'true',STAGE2_ACCESS_ENABLED:'true'},{learning:{} as never,legacyBodyMaps:legacyMaps}).request(request)
+          :await handleAdminBodyRequest(request,identity,audit,reader);
         const headers=new Headers(response.headers);
+        if(mode==='native_once'&&target){
+          for(const [name,value] of [['Forged',{...target}],['Reused',target]]){
+            try{await selected.read(value);headers.set('X-Synthetic-'+name,'RETURNED_BODY');}
+            catch(error){headers.set('X-Synthetic-'+name,error.code??'UNAVAILABLE');}
+          }
+        }
         headers.set('X-Synthetic-Body-Queries',String(bodyQueries));
         headers.set('X-Synthetic-Request-Body-Used',String(request.bodyUsed));
         return new Response(response.body,{status:response.status,headers});
@@ -109,7 +187,13 @@ beforeEach(async () => {
         fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
       )
       .join("\n") +
-    auditTestSchema;
+    auditTestSchema +
+    fs
+      .readFileSync(
+        path.join(app, "cloud/migrations/0009-private-learning.sql"),
+        "utf8",
+      )
+      .match(/CREATE TABLE private_learning_sessions \([\s\S]*?\n\);/)[0];
   const results = await DB.batch(
     schema
       .replace(/^\s*--.*$/gm, "")
@@ -149,6 +233,17 @@ beforeEach(async () => {
       bodyAt,
       bodyAt,
       taskPayload,
+    ),
+    DB.prepare(
+      "INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)",
+    ).bind(
+      otherId,
+      resourceId,
+      nativeRevision,
+      nativeSession.state,
+      bodyAt,
+      bodyAt,
+      JSON.stringify(nativeSession),
     ),
   ]);
 });
@@ -198,6 +293,7 @@ async function denied(response, status, bodyQueries = 0) {
   assert.equal(response.headers.get("Vary"), "Cookie");
   const text = await response.text();
   assert.equal(text.includes(bodyMarker), false);
+  assert.equal(text.includes(nativeFeedback), false);
   assert.equal(text.includes(token), false);
   assert.deepEqual(Object.keys(JSON.parse(text).error).sort(), [
     "code",
@@ -347,5 +443,161 @@ test("workerd clean-page PNG/JPEG magic and privacy headers are checked before r
   assert.equal(
     JSON.stringify(await rows()).includes("SECRET_PRIVATE_KEY"),
     false,
+  );
+});
+
+const nativeInput = { ...input, kind: "practice_body" };
+const callNative = (options = {}) =>
+  call({ mode: "native_read", body: nativeInput, ...options });
+
+test("native answers and grades are returned only after a fresh approved+succeeded audit on every read", async () => {
+  for (let read = 0; read < 2; read++) {
+    const response = await callNative();
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Synthetic-Body-Queries"), "1");
+    assert.deepEqual((await response.json()).body, nativeSession);
+    assert.ok(response.headers.get("X-Admin-Audit-Reference"));
+  }
+  const events = await rows();
+  assert.deepEqual(
+    events.map((row) => row.phase),
+    ["approved", "succeeded", "approved", "succeeded"],
+  );
+  assert.ok(
+    events.every(
+      (row) =>
+        row.target_kind === "practice_body" &&
+        row.target_owner === otherId &&
+        row.target_revision === nativeRevision,
+    ),
+  );
+  assert.equal(new Set(events.map((row) => row.request_id)).size, 2);
+  assert.equal(JSON.stringify(events).includes(bodyMarker), false);
+  assert.equal(JSON.stringify(events).includes(nativeFeedback), false);
+});
+
+test("actual access assembly registers native practice_body and audits each admin/body request", async () => {
+  const auditReferences = [];
+  for (let read = 0; read < 2; read++) {
+    const response = await callNative({ mode: "native_assembly" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Synthetic-Body-Queries"), "1");
+    assert.deepEqual((await response.json()).body, nativeSession);
+    auditReferences.push(response.headers.get("X-Admin-Audit-Reference"));
+  }
+  const events = await rows();
+  assert.deepEqual(
+    events.map((row) => row.phase),
+    ["approved", "succeeded", "approved", "succeeded"],
+  );
+  assert.deepEqual(
+    auditReferences,
+    events.filter((row) => row.phase === "approved").map((row) => row.event_id),
+  );
+  assert.equal(new Set(auditReferences).size, 2);
+  assert.ok(
+    events.every(
+      (row) =>
+        row.target_kind === "practice_body" &&
+        row.target_owner === otherId &&
+        row.target_revision === nativeRevision,
+    ),
+  );
+});
+
+test("ordinary native account cannot read another account's answers or grades", async () => {
+  await DB.prepare("DELETE FROM account_capability_grants WHERE user_id=?")
+    .bind(actorId)
+    .run();
+  await denied(await callNative(), 403);
+  assert.deepEqual(
+    (await rows()).map((row) => row.phase),
+    ["denied"],
+  );
+});
+
+test("native approval and completion audit failures never return private answers or grades", async () => {
+  await DB.prepare(
+    "CREATE TRIGGER fail_native_approval BEFORE INSERT ON account_admin_audit WHEN NEW.phase='approved' BEGIN SELECT RAISE(IGNORE); END",
+  ).run();
+  await denied(await callNative(), 503);
+  await DB.prepare("DROP TRIGGER fail_native_approval").run();
+  await DB.prepare(
+    "CREATE TRIGGER fail_native_completion BEFORE INSERT ON account_admin_audit WHEN NEW.phase='succeeded' BEGIN SELECT RAISE(IGNORE); END",
+  ).run();
+  await denied(await callNative(), 503, 1);
+  assert.deepEqual(
+    (await rows()).map((row) => row.phase),
+    ["denied", "approved", "failed"],
+  );
+});
+
+for (const phase of ["after_approve", "after_read"]) {
+  for (const change of ["revision", "owner", "missing"]) {
+    test(`native ${change} change ${phase} fails closed without returning body`, async () => {
+      await denied(
+        await callNative({ mode: `native_${phase}_${change}` }),
+        409,
+        phase === "after_read" ? 1 : 0,
+      );
+      assert.deepEqual(
+        (await rows()).map((row) => row.phase),
+        ["approved", "failed"],
+      );
+      assert.equal((await rows()).at(-1).reason, "REVISION_CONFLICT");
+    });
+  }
+}
+
+test("native malformed metadata is rejected before payload; malformed session payload is rejected by existing repository", async () => {
+  await DB.prepare(
+    "UPDATE private_learning_sessions SET revision=?,payload=json_set(payload,'$.revision',?)",
+  )
+    .bind("x".repeat(36), "x".repeat(36))
+    .run();
+  await denied(await callNative(), 503);
+  await DB.prepare(
+    "UPDATE private_learning_sessions SET revision=?,payload=json_set(payload,'$.revision',?,'$.unexpected',1)",
+  )
+    .bind(nativeRevision, nativeRevision)
+    .run();
+  await denied(await callNative(), 503, 1);
+  assert.deepEqual(
+    (await rows()).map((row) => row.phase),
+    ["denied", "approved", "failed"],
+  );
+});
+
+test("native described targets cannot be forged or reused after an audited read", async () => {
+  const response = await callNative({ mode: "native_once" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Synthetic-Forged"), "FORBIDDEN");
+  assert.equal(response.headers.get("X-Synthetic-Reused"), "FORBIDDEN");
+  assert.equal(response.headers.get("X-Synthetic-Body-Queries"), "1");
+  assert.deepEqual((await response.json()).body, nativeSession);
+  assert.deepEqual(
+    (await rows()).map((row) => row.phase),
+    ["approved", "succeeded"],
+  );
+});
+
+test("practice reader audits legacy fallback, denies native/legacy ambiguity and missing UUIDs", async () => {
+  await DB.prepare(
+    "INSERT INTO cloud_sessions VALUES(?,'admin',?,?, 'graded',?)",
+  )
+    .bind(changedRevision, bodyAt, bodyAt, taskPayload)
+    .run();
+  await denied(await callNative({ mode: "native_ambiguous" }), 503);
+  await DB.prepare("DELETE FROM private_learning_sessions WHERE session_id=?")
+    .bind(resourceId)
+    .run();
+  const response = await callNative({ mode: "native_legacy" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("X-Synthetic-Body-Queries"), "1");
+  assert.equal((await response.json()).body.markdown, bodyMarker);
+  await denied(await callNative(), 404);
+  assert.deepEqual(
+    (await rows()).map((row) => row.phase),
+    ["denied", "approved", "succeeded", "denied"],
   );
 });

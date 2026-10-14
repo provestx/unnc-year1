@@ -127,7 +127,20 @@ const masterySchema = z
     answerId: uuid,
   })
   .strict();
-const envelope = { contractVersion: z.literal(CONTRACT_VERSION) };
+export const practiceRemainingSchema = z
+  .object({
+    day,
+    questions: z.number().int().min(0).max(100),
+    practiceCostMicros: z.number().int().min(0).max(100_000_000),
+    dailyCostMicros: z.number().int().min(0).max(10_000_000),
+    totalCostMicros: z.number().int().min(0).max(100_000_000),
+  })
+  .strict();
+export type PracticeRemaining = z.infer<typeof practiceRemainingSchema>;
+const envelope = {
+  contractVersion: z.literal(CONTRACT_VERSION),
+  remaining: practiceRemainingSchema.optional(),
+};
 const receiptEnvelope = z
   .object({ ...envelope, receipt: receiptSchema })
   .strict();
@@ -149,6 +162,9 @@ const errorEnvelope = z
           "UNSAFE_OUTPUT",
           "UNAVAILABLE",
           "GRADE_UNCERTAIN",
+          "USAGE_LIMIT",
+          "ATTEMPT_REPLAY",
+          "DAY_CHANGED",
         ]),
         retryable: z.boolean(),
         requestId: uuid,
@@ -269,6 +285,7 @@ export function createLearningClient(options: {
   csrfToken: string;
   signal: AbortSignal;
   fetch?: typeof fetch;
+  onRemaining?: (remaining: PracticeRemaining) => void;
 }) {
   if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
     throw new LearningClientError("FORBIDDEN");
@@ -302,6 +319,10 @@ export function createLearningClient(options: {
       response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     );
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    const remaining = practiceRemainingSchema.safeParse(
+      (value as { remaining?: unknown } | null)?.remaining,
+    );
+    if (remaining.success) options.onRemaining?.(remaining.data);
     if (!response.ok) {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success

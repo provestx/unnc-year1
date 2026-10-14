@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 const app = path.resolve(import.meta.dirname, ".."),
@@ -44,29 +45,13 @@ const { cloudRequest, sessionToken, digest, bindSyntheticModelCompletion } =
   await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
-const db = {
-  prepare(query) {
-    const statement = sql.prepare(query);
-    let values = [];
-    const api = {
-      bind(...v) {
-        values = v;
-        return api;
-      },
-      async first() {
-        return statement.get(...values) || null;
-      },
-      async all() {
-        return { success: true, results: statement.all(...values) };
-      },
-      async run() {
-        const r = statement.run(...values);
-        return { meta: { changes: Number(r.changes) } };
-      },
-    };
-    return api;
-  },
-};
+sql.exec(
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+    "utf8",
+  ),
+);
+const db = sqliteDriver(sql);
 const origin = "https://workbench.invalid",
   qid = "CALC-W03-RQ01",
   notion = "https://app.notion.com/p/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -297,13 +282,27 @@ beforeEach(() => {
   assetReads = [];
   modelInputs = [];
   sql.exec(
-    "DELETE FROM cloud_sessions;DELETE FROM cloud_reviews;DELETE FROM task_checks;DELETE FROM cloud_sync;DELETE FROM recall_followups;DELETE FROM login_attempts;",
+    "DELETE FROM cloud_sessions;DELETE FROM cloud_reviews;DELETE FROM task_checks;DELETE FROM cloud_sync;DELETE FROM recall_followups;DELETE FROM login_attempts;DELETE FROM ai_daily_usage;",
   );
   sql
     .prepare(
       "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
     )
     .run("personal", JSON.stringify(snapshotData));
+  // Explicit empty synthetic legacy budget; production missing state remains closed.
+  sql
+    .prepare(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    )
+    .run(
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: "a".repeat(64),
+        revision: 0,
+        reservations: [],
+      }),
+    );
   // 历史 admin（owner=personal）的一轮已批改练习与一条待同步勾选。
   const sid = "22222222-2222-4222-8222-222222222222";
   sql

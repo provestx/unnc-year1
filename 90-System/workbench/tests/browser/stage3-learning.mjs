@@ -107,6 +107,15 @@ async function open(t) {
   await panel.waitFor();
   await panel.getByText("暂无练习记录。", { exact: true }).waitFor();
   await panel
+    .getByText("内测阶段管理员可以查看你的作答，用于改进", { exact: true })
+    .waitFor();
+  await panel
+    .getByText(
+      "作答、评分和掌握情况保存到本人网站账号，不同步到本地或 Notion。",
+      { exact: true },
+    )
+    .waitFor();
+  await panel
     .getByText("模拟评分预览：结果仅用于开发验证，没有调用真实 AI。", {
       exact: true,
     })
@@ -260,6 +269,68 @@ async function invariant(view) {
     { local: [], session: [], databases: [] },
   );
 }
+test("D1 UI: quota denial retains both saved and unsaved answers and retries only the original operation", async (t) => {
+  const view = await open(t);
+  await upload(view, "Synthetic quota boundary task");
+  await begin(view);
+  await save(view, "SYNTHETIC_SAVED_BEFORE_QUOTA");
+  const input = view.panel.getByLabel("我的新作答", { exact: false });
+  await input.fill("SYNTHETIC_UNSAVED_AT_QUOTA");
+  const bodies = [];
+  const before = view.preview.fixture.sendCount;
+  await view.page.route("**/api/local/v2/learning/grade", async (route) => {
+    bodies.push(route.request().postDataJSON());
+    await route.fulfill({
+      status: 429,
+      contentType: "application/json",
+      headers: { "Cache-Control": "private, no-store", Vary: "Cookie" },
+      body: JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        remaining: {
+          day: "2026-10-14",
+          questions: 0,
+          practiceCostMicros: 0,
+          dailyCostMicros: 3_000_000,
+          totalCostMicros: 93_000_000,
+        },
+        error: {
+          code: "USAGE_LIMIT",
+          retryable: false,
+          requestId: "99999999-9999-4999-8999-999999999999",
+        },
+      }),
+    });
+  });
+  await view.panel
+    .getByRole("button", { name: "模拟批改已保存作答", exact: true })
+    .click();
+  await view.panel
+    .getByRole("alert")
+    .filter({ hasText: "此轮未发送" })
+    .waitFor();
+  assert.equal(await input.inputValue(), "SYNTHETIC_UNSAVED_AT_QUOTA");
+  await savedAnswer(view.panel, "SYNTHETIC_SAVED_BEFORE_QUOTA").waitFor();
+  await view.panel
+    .getByRole("status")
+    .filter({ hasText: "剩余 0/100 题" })
+    .waitFor();
+  await view.panel
+    .getByRole("button", { name: "继续核对原操作", exact: true })
+    .click();
+  await view.panel
+    .getByRole("alert")
+    .filter({ hasText: "此轮未发送" })
+    .waitFor();
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1], bodies[0]);
+  assert.equal(await input.inputValue(), "SYNTHETIC_UNSAVED_AT_QUOTA");
+  assert.equal(
+    view.preview.fixture.sendCount,
+    before,
+    "quota denial must not invoke even the synthetic model",
+  );
+  await invariant(view);
+});
 
 test(
   "D1 UI: uploaded exact source opens private practice, grades, survives reload and archive/restore",

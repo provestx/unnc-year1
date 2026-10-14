@@ -15,19 +15,130 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "cloud/stage2-router.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/stage2-router.ts"; export { DailyUsageError } from "./cloud/intake/daily-usage.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
   outfile: path.join(temp, "router.mjs"),
   bundle: true,
   platform: "node",
   format: "esm",
 });
-const { stage2Request, Stage2BoundaryError } = await import(
+const { stage2Request, Stage2BoundaryError, DailyUsageError } = await import(
   pathToFileURL(path.join(temp, "router.mjs"))
 );
 const origin = "https://stage2.synthetic.invalid";
 const id = "11111111-1111-4111-8111-111111111111";
 const intakeId = "22222222-2222-4222-8222-222222222222";
 const versionId = "33333333-3333-4333-8333-333333333333";
+
+test("learning quota errors have stable status and only controlled remaining metadata", async () => {
+  const remaining = {
+    day: "2026-10-14",
+    questions: 0,
+    practiceCostMicros: 1,
+    dailyCostMicros: 1,
+    totalCostMicros: 1,
+  };
+  for (const [code, status] of [
+    ["USAGE_LIMIT", 429],
+    ["DAY_CHANGED", 409],
+    ["ATTEMPT_REPLAY", 409],
+    ["IDEMPOTENCY_CONFLICT", 409],
+  ]) {
+    const f = fixture();
+    f.principal.capabilities.push("own:learning:grade");
+    const receipt = {
+      status: "saved",
+      operationId: intakeId,
+      requestHash: "1".repeat(64),
+      sessionId: versionId,
+      revision: "r1",
+    };
+    f.adapters.learning = {
+      requestGrade: async (principal) => {
+        assert.equal(principal, f.principal);
+        return receipt;
+      },
+      executeGrade: async () => {
+        throw new DailyUsageError(code, status, remaining);
+      },
+    };
+    const response = await stage2Request(
+      f.request("/api/local/v2/learning/grade", {
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          operationId: intakeId,
+          sessionId: versionId,
+          expectedRevision: "r1",
+        }),
+      }),
+      f.adapters,
+    );
+    const body = await response.json();
+    assert.equal(response.status, status);
+    assert.deepEqual(body.remaining, remaining);
+    assert.deepEqual(Object.keys(body).sort(), [
+      "contractVersion",
+      "error",
+      "remaining",
+    ]);
+    assert.equal(body.error.code, code);
+    assert.deepEqual(Object.keys(body.error).sort(), [
+      "code",
+      "requestId",
+      "retryable",
+    ]);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+});
+
+test("learning receipt includes own-account remaining without another quota reservation", async () => {
+  const f = fixture();
+  f.principal.capabilities.push("own:learning:write");
+  const remaining = {
+    day: "2026-10-14",
+    questions: 99,
+    practiceCostMicros: 1,
+    dailyCostMicros: 1,
+    totalCostMicros: 1,
+  };
+  const receipt = {
+    status: "saved",
+    operationId: intakeId,
+    requestHash: "1".repeat(64),
+    sessionId: versionId,
+    revision: "r1",
+  };
+  f.adapters.learning = {
+    saveAnswer: async () => receipt,
+    remaining: async (principal) => {
+      assert.equal(principal, f.principal);
+      return remaining;
+    },
+  };
+  const response = await stage2Request(
+    f.request("/api/local/v2/learning/answer", {
+      body: JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        operationId: intakeId,
+        sessionId: versionId,
+        expectedRevision: "r1",
+        questionId: "q1",
+        answer: "SYNTHETIC_ONLY",
+      }),
+    }),
+    f.adapters,
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    contractVersion: "unnc-stage2-v1",
+    receipt,
+    remaining,
+  });
+});
 function fixture() {
   const calls = { body: 0, resolve: 0, authorize: 0, mutation: 0, service: 0 };
   const principal = {

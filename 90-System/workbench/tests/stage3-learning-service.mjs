@@ -18,6 +18,120 @@ import {
   queued,
 } from "./stage3-learning-fixture.mjs";
 
+for (const [quotaCode, status] of [
+  ["USAGE_LIMIT", 429],
+  ["DAY_CHANGED", 409],
+  ["ATTEMPT_REPLAY", 409],
+])
+  test(`${quotaCode} keeps answers and preserves its confirmed or uncertain send state`, async (t) => {
+    const remaining = {
+      day: "2026-10-14",
+      questions: 0,
+      practiceCostMicros: 1,
+      dailyCostMicros: 1,
+      totalCostMicros: 1,
+    };
+    const denied = new code.DailyUsageError(quotaCode, status, remaining);
+    const f = await setup(t, {
+      reserve: async () => {
+        throw denied;
+      },
+    });
+    const { receipt, request } = await queued(f);
+    await assert.rejects(
+      f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId),
+      (e) => e === denied,
+    );
+    const session = await f.service.readSession(f.alice, receipt.sessionId);
+    assert.equal(session.answers[0].text, "SYNTHETIC_ANSWER_ONLY");
+    assert.equal(session.answers[0].grade, null);
+    assert.equal(
+      session.job.state,
+      quotaCode === "ATTEMPT_REPLAY" ? "unknown" : "failed",
+    );
+    assert.equal(
+      session.job.delivery,
+      quotaCode === "ATTEMPT_REPLAY" ? "possibly_sent" : "not_sent",
+    );
+    assert.deepEqual(await f.service.requestGrade(f.alice, request), receipt);
+    await f.service.executeGrade(
+      f.alice,
+      receipt.sessionId,
+      receipt.operationId,
+    );
+    assert.equal(f.counters.sends, 0);
+    assert.equal(f.counters.reserves, 1);
+    assert.deepEqual(await f.service.readMastery(f.alice, selection), [
+      null,
+      null,
+    ]);
+  });
+
+test("remaining uses only the freshly validated account and cannot return after revocation", async (t) => {
+  const f = await setup(t);
+  const owners = [];
+  const remaining = {
+    day: "2026-10-14",
+    questions: 99,
+    practiceCostMicros: 1,
+    dailyCostMicros: 1,
+    totalCostMicros: 1,
+  };
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    remaining: async (ownerId) => {
+      owners.push(ownerId);
+      return remaining;
+    },
+  });
+  assert.deepEqual(await service.remaining(f.alice), remaining);
+  assert.deepEqual(await service.remaining(f.bob), remaining);
+  assert.deepEqual(owners, [aliceId, bobId]);
+  const revoked = new code.PrivateLearningService({
+    ...f.dependencies,
+    remaining: async () => {
+      await f.revoke();
+      return remaining;
+    },
+  });
+  await rejects(revoked.remaining(f.alice), "AUTH_REQUIRED", 401);
+});
+
+test("server selects only nonblank latest ungraded answers; an unanswered round never reserves or sends", async (t) => {
+  const f = await setup(t),
+    opened = await f.service.open(f.alice, {
+      operationId: op(),
+      source: selection,
+    });
+  const blank = await f.service.saveAnswer(f.alice, {
+    ...mutation(opened),
+    questionId: "SYN-Q2",
+    answer: " \n\t ",
+  });
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(blank)),
+    "INVALID_INPUT",
+  );
+  assert.equal(f.counters.reserves, 0);
+  assert.equal(f.counters.sends, 0);
+  const answeredReceipt = await f.service.saveAnswer(f.alice, {
+    ...mutation(blank),
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_ANSWER_ONLY",
+  });
+  const request = mutation(answeredReceipt);
+  await f.service.requestGrade(f.alice, request);
+  const queuedSession = await f.service.readSession(f.alice, opened.sessionId);
+  assert.deepEqual(queuedSession.job.answerIds, [
+    queuedSession.answers[1].answerId,
+  ]);
+  await f.service.executeGrade(f.alice, opened.sessionId, request.operationId);
+  const session = await f.service.readSession(f.alice, opened.sessionId);
+  assert.equal(session.answers[0].grade, null);
+  assert.equal(session.answers[1].grade.verdict, "correct");
+  assert.equal(f.counters.sends, 1);
+});
+
 test("registered UUIDs persist isolated sessions/answers/history/mastery across SQLite connections", async (t) => {
   const f = await setup(t);
   assert.deepEqual(await f.service.readHistory(f.alice), []);

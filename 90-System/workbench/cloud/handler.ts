@@ -58,6 +58,10 @@ import {
 import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
 import { accessErrorResponse } from "./access/identity";
 import { AccessError } from "./access/grants";
+import { IntakeError } from "../lib/intake/errors";
+import { requestHash } from "../lib/intake/primitives";
+import { legacyModelRound } from "./model-egress";
+import { DailyUsageError } from "./intake/daily-usage";
 import {
   assertMaintenanceOpen,
   hasReleaseMaintenance,
@@ -108,6 +112,49 @@ type Snapshot = Data & {
 };
 class ReadUnavailable extends Error {}
 const encoder = new TextEncoder();
+const gradingError = (error: unknown, status = 502) =>
+  json(
+    error instanceof DailyUsageError
+      ? { error: error.message, code: error.code, remaining: error.remaining }
+      : { error: error instanceof Error ? error.message : "批改失败" },
+    error instanceof DailyUsageError ? error.status : status,
+  );
+async function legacyRound<T>(
+  request: Request,
+  env: CloudEnv,
+  role: SessionRole,
+  operationId: unknown,
+  context: unknown,
+  calls: number,
+  run: (scoped: CloudEnv) => Promise<T>,
+  questions = calls,
+) {
+  const sourceHash = await requestHash(await snapshot(env));
+  return legacyModelRound(
+    env,
+    `legacy:${role}`,
+    operationId,
+    context,
+    calls,
+    async () => {
+      if (
+        (await sessionRole(request, env.SESSION_SECRET!)) !== role ||
+        (await requestHash(await snapshot(env))) !== sourceHash
+      )
+        throw new IntakeError("FORBIDDEN", 403);
+    },
+    (scoped) => run(scoped as CloudEnv),
+    questions,
+  );
+}
+const gradeCalls = (sess: Session) =>
+  sess.drillFlow === "guided-v1"
+    ? 0
+    : sess.mode === "drill"
+      ? new Set(
+          sess.items.filter((i) => i.state === "answered").map((i) => i.id),
+        ).size
+      : sess.items.filter((i) => i.state === "answered").length;
 const json = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -703,17 +750,18 @@ async function drillAnswer(request: Request, env: CloudEnv) {
     });
   let attempt: DrillAttempt;
   try {
-    attempt = await checkDrill(
+    attempt = await legacyRound(
+      request,
       env,
-      sess,
-      input.answer,
-      new URL(request.url).origin,
+      "admin",
+      input.operationId,
+      { route: "drill", id: input.id, index: sess.index, answer: input.answer },
+      1,
+      (scoped) =>
+        checkDrill(scoped, sess, input.answer, new URL(request.url).origin),
     );
   } catch (e) {
-    return json(
-      { error: e instanceof Error ? e.message : "批改失败，可以重试" },
-      502,
-    );
+    return gradingError(e);
   }
   current.answer = attempt.answer;
   current.state = "answered";
@@ -746,12 +794,21 @@ async function previewDrillAnswer(request: Request, env: CloudEnv) {
   await loadFollowups(env, snap.questions);
   const sess = canonicalSession(input, snap.questions, null) as Session;
   return json(
-    await checkDrill(
+    await legacyRound(
+      request,
       env,
-      sess,
-      sess.items[sess.index]?.answer,
-      new URL(request.url).origin,
       "preview",
+      input.operationId,
+      { route: "preview-drill", session: sess },
+      1,
+      (scoped) =>
+        checkDrill(
+          scoped,
+          sess,
+          sess.items[sess.index]?.answer,
+          new URL(request.url).origin,
+          "preview",
+        ),
     ),
   );
 }
@@ -948,11 +1005,15 @@ async function previewGrade(request: Request, env: CloudEnv) {
     );
   const startedAt = new Date().toISOString();
   try {
-    const items = await gradeItems(
+    const items = await legacyRound(
+      request,
       env,
-      sess,
-      new URL(request.url).origin,
       "preview",
+      input.operationId,
+      { route: "preview-grade", session: sess },
+      gradeCalls(sess),
+      (scoped) =>
+        gradeItems(scoped, sess, new URL(request.url).origin, "preview"),
     );
     return json({
       status: "graded",
@@ -965,11 +1026,11 @@ async function previewGrade(request: Request, env: CloudEnv) {
       effectiveAnswers: items.filter((i) => !!i.verdict).length,
     } satisfies Review);
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : "批改失败" }, 502);
+    return gradingError(e);
   }
 }
 async function gradeSession(request: Request, env: CloudEnv) {
-  const { id } = await requestBody(request);
+  const { id, operationId } = await requestBody(request);
   if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id))
     throw new Error("练习 ID 无效");
   if (await isArchived(env.DB, id)) throw new Error("本轮已在回收站，请先恢复");
@@ -1039,7 +1100,15 @@ async function gradeSession(request: Request, env: CloudEnv) {
   if (!claim.meta.changes) return currentReview();
   let items: ReviewItem[];
   try {
-    items = await gradeItems(env, sess, new URL(request.url).origin);
+    items = await legacyRound(
+      request,
+      env,
+      "admin",
+      operationId,
+      { route: "grade", id },
+      gradeCalls(sess),
+      (scoped) => gradeItems(scoped, sess, new URL(request.url).origin),
+    );
   } catch (e) {
     const message = e instanceof Error ? e.message : "批改失败";
     const failed = await env.DB.prepare(
@@ -1048,7 +1117,7 @@ async function gradeSession(request: Request, env: CloudEnv) {
       .bind(message.slice(0, 500), id, startedAt)
       .run();
     if (!failed.meta.changes) return currentReview();
-    return json({ error: message }, 502);
+    return gradingError(e);
   }
   const gradedAt = new Date().toISOString(),
     completed = await env.DB.prepare(
@@ -1199,7 +1268,7 @@ async function importSessions(request: Request, env: CloudEnv) {
   return fireSync(env, "网页按钮：立即入账（练习 " + id + "）");
 }
 async function splitQuestion(request: Request, env: CloudEnv) {
-  const { id } = (await requestBody(request)) || {};
+  const { id, operationId } = (await requestBody(request)) || {};
   if (typeof id !== "string" || !/^[A-Z0-9]+-W\d+-RQ\d+$/.test(id))
     return json({ error: "题目 ID 格式无效" }, 400);
   const snap = await snapshot(env);
@@ -1209,18 +1278,28 @@ async function splitQuestion(request: Request, env: CloudEnv) {
   if (!q) return json({ error: "题目不存在或已停用" }, 404);
   if (q.mastery !== "未掌握" && q.mastery !== "模糊")
     return json({ error: "题目当前无需精细追问" }, 400);
-  const result = await generateFollowups(env, q, async () => {
-    const dir = snap.courses.find((c) => c.id === q.course)?.dir;
-    const asset = dir
-      ? snap.fileAssets[`${dir}/${q.week}/revision.md`]
-      : undefined;
-    if (!asset) throw new Error("缺少来源周 revision.md，无法拆题");
-    const r = await env.ASSETS.fetch(
-      new Request(new URL(asset.url, request.url)),
-    );
-    if (!r.ok) throw new Error("来源资料读取失败");
-    return r.text();
-  });
+  const result = await legacyRound(
+    request,
+    env,
+    "admin",
+    operationId,
+    { route: "split", id, source: q },
+    1,
+    (scoped) =>
+      generateFollowups(scoped, q, async () => {
+        const dir = snap.courses.find((c) => c.id === q.course)?.dir;
+        const asset = dir
+          ? snap.fileAssets[`${dir}/${q.week}/revision.md`]
+          : undefined;
+        if (!asset) throw new Error("缺少来源周 revision.md，无法拆题");
+        const r = await env.ASSETS.fetch(
+          new Request(new URL(asset.url, request.url)),
+        );
+        if (!r.ok) throw new Error("来源资料读取失败");
+        return r.text();
+      }),
+    0,
+  );
   return json({ id: q.id, ...result }, "pending" in result ? 202 : 200);
 }
 
@@ -1473,6 +1552,7 @@ async function cloudRequestInMaintenanceEpoch(
     try {
       return await previewDrillAnswer(request, env);
     } catch (e) {
+      if (e instanceof DailyUsageError) return gradingError(e);
       return json(
         { error: e instanceof Error ? e.message : "批改失败，可以重试" },
         400,
@@ -1662,6 +1742,8 @@ async function cloudRequestInMaintenanceEpoch(
     if (url.pathname.startsWith("/api/local/"))
       return json({ error: "未找到此功能" }, 404);
   } catch (e) {
+    if (e instanceof DailyUsageError) return gradingError(e);
+    if (e instanceof DailyUsageError) return gradingError(e);
     return json(
       { error: e instanceof Error ? e.message : "请求失败，请重试" },
       e instanceof SiteTaskConflict

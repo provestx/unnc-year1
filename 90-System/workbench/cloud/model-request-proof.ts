@@ -2,10 +2,12 @@ import { z } from "zod";
 import type { TrustedPrincipal } from "../lib/stage2-contracts";
 import { account, bytesHash, requestHash } from "../lib/intake/primitives";
 import { IntakeError } from "../lib/intake/errors";
+import type { ModelUsage } from "../lib/workbench-types";
 import { resolveVerifiedOcrSource } from "./model-execution";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
+  deepSeekUsageCostMicros,
   screenshotContent,
 } from "./intake/deepseek";
 
@@ -744,10 +746,31 @@ export function quoteModelRequest(
       : evidence.bound.countUpperTokens(countBody, state.purpose) +
         deepSeekImageUpperTokens(imageCount);
   exact(positive, inputTokens);
+  const costMicros = quoteTokenCost(
+    evidence,
+    inputTokens,
+    request.maxOutputTokens,
+  );
+  const quote = Object.freeze({
+    costMicros,
+    inputUpperTokens: inputTokens,
+    evidenceRef: evidence.evidenceRef,
+    requestHash: request.requestHash,
+    realm: state.authority.realm,
+  });
+  quotes.set(quote, state);
+  return quote;
+}
+function quoteTokenCost(
+  evidence: ModelRequestEvidence,
+  inputTokens: number,
+  outputTokens: number,
+  minimumCost = 1,
+) {
   const s = evidence.settlement;
   const tokenCost =
     (BigInt(inputTokens) * BigInt(s.peakUncachedInputMicrosPerMillion) +
-      BigInt(request.maxOutputTokens) * BigInt(s.peakOutputMicrosPerMillion) +
+      BigInt(outputTokens) * BigInt(s.peakOutputMicrosPerMillion) +
       BigInt(999999)) /
     BigInt(1000000);
   const beforeRound = tokenCost + BigInt(s.fixedRequestChargeMicros);
@@ -757,16 +780,59 @@ export function quoteModelRequest(
     rounded > BigInt(s.minimumChargeMicros)
       ? rounded
       : BigInt(s.minimumChargeMicros);
-  if (cost < BigInt(1) || cost > BigInt(Number.MAX_SAFE_INTEGER)) return fail();
-  const quote = Object.freeze({
-    costMicros: Number(cost),
-    inputUpperTokens: inputTokens,
-    evidenceRef: evidence.evidenceRef,
-    requestHash: request.requestHash,
-    realm: state.authority.realm,
-  });
-  quotes.set(quote, state);
-  return quote;
+  if (cost < BigInt(minimumCost) || cost > BigInt(Number.MAX_SAFE_INTEGER))
+    return fail();
+  return Number(cost);
+}
+// Financial facts only: this grants no actor, transport, UUID or execution permit.
+export async function quoteReviewedLegacyWire(
+  root: ReviewedModelEvidenceRoot,
+  raw: string,
+  maxOutputTokens: number,
+  now = Date.now(),
+  usage?: ModelUsage,
+) {
+  const state = reviewedRoots.get(root) ?? fail();
+  await state.revalidate?.();
+  fresh(state, now);
+  const wire = JSON.parse(raw);
+  exact(positive.max(8192), wire.max_tokens);
+  exact(positive.max(8192), maxOutputTokens);
+  if (
+    !state.evidence.purposes.includes("private_learning_grade") ||
+    wire.model !== "deepseek-flash"
+  )
+    return fail();
+  wire.max_tokens = Math.min(
+    wire.max_tokens,
+    state.evidence.maxOutputTokens,
+    maxOutputTokens,
+  );
+  const body = JSON.stringify(wire),
+    bytes = encoder.encode(body);
+  if (bytes.length > DEEPSEEK_REQUEST_LIMITS.inputBytes) return fail();
+  const evidence = state.evidence;
+  const inputTokens =
+    evidence.bound.kind === "hosted_complete_input"
+      ? evidence.bound.inputTokens
+      : evidence.bound.countUpperTokens(bytes, "private_learning_grade");
+  exact(positive, inputTokens);
+  if (
+    usage &&
+    (deepSeekUsageCostMicros(usage) === null ||
+      usage.promptTokens! > inputTokens ||
+      usage.completionTokens! > wire.max_tokens)
+  )
+    return fail();
+  return {
+    body,
+    costMicros: quoteTokenCost(
+      evidence,
+      usage?.promptTokens ?? inputTokens,
+      usage?.completionTokens ?? wire.max_tokens,
+      usage ? 0 : 1,
+    ),
+  };
 }
 export function issueModelExecutionPermit(
   quote: ModelRequestQuote,

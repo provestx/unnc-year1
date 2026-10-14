@@ -49,10 +49,10 @@ const course = z
 type WorkspaceProps = {
   principal: TrustedPrincipal;
   csrfToken: string;
-  mode: "disabled" | "synthetic";
+  mode: "disabled" | "synthetic" | "approved_live";
   learningEnabled?: boolean;
   materialLifecycleEnabled?: boolean;
-  learningMode?: "disabled" | "synthetic";
+  learningMode?: "disabled" | "synthetic" | "approved_live";
   onChanged: () => void;
   onProtectionChange: (
     value: boolean,
@@ -414,6 +414,10 @@ function WorkspaceSession({
       {mode === "synthetic" ? (
         <p className="stage2-preview-notice">
           隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
+        </p>
+      ) : mode === "approved_live" ? (
+        <p className="stage2-preview-notice">
+          AI 识别已启用；原件保持私有，确认后再保存资料。
         </p>
       ) : (
         <p className="stage2-preview-notice">

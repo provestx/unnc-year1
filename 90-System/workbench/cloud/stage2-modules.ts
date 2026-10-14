@@ -8,6 +8,7 @@ import { createD1QuestionEvidenceVerifier } from "./materials/question-evidence"
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
 import { PrivateLearningService } from "./learning/service";
+import { D1DailyUsage } from "./intake/daily-usage";
 import type { LearningModelPort } from "./learning/ports";
 import { ownedMaterialSchema } from "../lib/materials/display";
 import { D1DraftAttemptLedger } from "./intake/ledger";
@@ -273,6 +274,9 @@ export function createStage2Modules(
               materialLifecycle: Boolean(options.materialLifecycle),
             }),
             model: learningModel,
+            remaining: options.modelDomainPorts
+              ? (ownerId) => new D1DailyUsage(db).remaining(`native:${ownerId}`)
+              : undefined,
           }),
         }
       : {}),

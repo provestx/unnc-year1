@@ -16,7 +16,12 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
 await build({
-  entryPoints: [path.join(app, "lib/learning/client.ts")],
+  stdin: {
+    contents:
+      'export * from "./lib/learning/client.ts"; export {readStage2Access} from "./hooks/use-stage2-access.ts";',
+    resolveDir: app,
+    sourcefile: "learning-client-boundaries.ts",
+  },
   outfile: path.join(temp, "client.mjs"),
   bundle: true,
   platform: "node",
@@ -27,6 +32,7 @@ const {
   LearningMutationQueue,
   validatedLearningSession,
   canUsePrivateLearning,
+  readStage2Access,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
 const version = "unnc-stage2-v1";
 const ids = {
@@ -110,6 +116,40 @@ const client = (fetch, controller = new AbortController()) =>
   });
 const rejects = (promise, code = "INVALID_RESPONSE") =>
   assert.rejects(promise, (error) => error.code === code);
+
+test("live mode metadata cannot bypass authenticated account ownership or learning capabilities", async () => {
+  const principal = {
+    contractVersion: version,
+    kind: "account",
+    accountId: ids.owner,
+    dataOwner: ids.owner,
+    username: "SYNTHETIC",
+    role: "user",
+    capabilities: ["own:learning:read", "own:learning:write"],
+    grantRevision: "synthetic-grant",
+  };
+  for (const [header, expected] of [
+    ["approved_live", "approved_live"],
+    ["synthetic", "synthetic"],
+    ["unreviewed_live", "disabled"],
+  ]) {
+    const response = () =>
+      new Response(JSON.stringify(principal), {
+        headers: { "X-Stage2-Model-Mode": header },
+      });
+    const result = await readStage2Access(response(), ids.owner);
+    assert.equal(result.mode, expected);
+    assert.equal(canUsePrivateLearning(result.principal), true);
+    await assert.rejects(readStage2Access(response(), ids.other));
+  }
+  const withoutCapabilities = await readStage2Access(
+    new Response(JSON.stringify({ ...principal, capabilities: [] }), {
+      headers: { "X-Stage2-Model-Mode": "approved_live" },
+    }),
+    ids.owner,
+  );
+  assert.equal(canUsePrivateLearning(withoutCapabilities.principal), false);
+});
 
 test("own-learning capability requires a UUID account and matching data owner", () => {
   const principal = {
@@ -227,6 +267,110 @@ test("lost mutation reply retains exact operation/body and prevents a changed an
   await queue.retry();
   assert.deepEqual(bodies[1], bodies[0]);
   assert.equal(bodies[1].answer, "SYNTHETIC_ORIGINAL");
+  assert.equal(queue.hasPending, false);
+});
+test("remaining quota is bounded and strict; malformed counters cannot replace the displayed allowance", async (t) => {
+  const remaining = {
+    day: "2026-10-14",
+    questions: 97,
+    practiceCostMicros: 6_000_000,
+    dailyCostMicros: 9_000_000,
+    totalCostMicros: 99_000_000,
+  };
+  const seen = [];
+  let reported = remaining;
+  const api = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: new AbortController().signal,
+    onRemaining: (value) => seen.push(value),
+    fetch: async () => json({ ...envelope(session()), remaining: reported }),
+  });
+  await api.session(ids.session);
+  assert.deepEqual(seen, [remaining]);
+  for (const changed of [
+    { questions: 101 },
+    { questions: -1 },
+    { day: "2026-02-30" },
+    { dailyCostMicros: 10_000_001 },
+    { ownerId: ids.other },
+  ]) {
+    await t.test(JSON.stringify(changed), async () => {
+      reported = { ...remaining, ...changed };
+      await rejects(api.session(ids.session));
+      assert.deepEqual(seen, [remaining]);
+    });
+  }
+});
+test("definite quota denial preserves the original grade operation and saved answer through a later same-operation retry", async () => {
+  const saved = session({
+    answers: [
+      {
+        answerId: ids.answer,
+        questionId: "SYN-Q1",
+        text: "SYNTHETIC_SAVED_ANSWER",
+        savedAt: time,
+        grade: null,
+      },
+    ],
+  });
+  const bodies = [];
+  const remaining = {
+    day: "2026-10-14",
+    questions: 0,
+    practiceCostMicros: 0,
+    dailyCostMicros: 3_000_000,
+    totalCostMicros: 93_000_000,
+  };
+  const seen = [];
+  const api = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: new AbortController().signal,
+    onRemaining: (value) => seen.push(value),
+    fetch: async (url, init) => {
+      if (url.includes("/session?")) return json(envelope(saved));
+      const body = JSON.parse(init.body);
+      bodies.push(body);
+      return bodies.length === 1
+        ? json(
+            {
+              contractVersion: version,
+              remaining,
+              error: {
+                code: "USAGE_LIMIT",
+                retryable: false,
+                requestId: ids.operation,
+              },
+            },
+            429,
+          )
+        : json({ contractVersion: version, receipt: receipt(body) });
+    },
+  });
+  const queue = new LearningMutationQueue(api);
+  await rejects(
+    queue.perform("grade", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+    "USAGE_LIMIT",
+  );
+  assert.equal(queue.hasPending, true);
+  assert.deepEqual(seen, [remaining]);
+  assert.throws(
+    () =>
+      queue.perform("answer", {
+        sessionId: ids.session,
+        expectedRevision: ids.revision,
+        questionId: "SYN-Q1",
+        answer: "CHANGED_AFTER_DENIAL",
+      }),
+    (error) => error.code === "PENDING_OPERATION",
+  );
+  const result = await queue.retry();
+  assert.deepEqual(bodies[1], bodies[0]);
+  assert.deepEqual(result.session.answers, saved.answers);
   assert.equal(queue.hasPending, false);
 });
 test("unbound receipts never advance queue and later retries reuse the original operation", async () => {

@@ -1,6 +1,9 @@
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
+import { IntakeError } from "../lib/intake/errors";
+import { DailyUsageError } from "./intake/daily-usage";
+import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
 import {
   personalOriginalSchema,
@@ -133,13 +136,20 @@ const json = (value: unknown) => privateResponse(Response.json(value));
 function errorResponse(error: unknown, requestId: string) {
   // No exception text, model output or caller-owned error body crosses the API.
   const known =
-    error instanceof Stage2BoundaryError || error instanceof LearningError;
+    error instanceof Stage2BoundaryError ||
+    error instanceof LearningError ||
+    error instanceof AccessError ||
+    error instanceof IntakeError ||
+    error instanceof DailyUsageError;
   const code = known ? error.code : "UNAVAILABLE";
   return privateResponse(
     Response.json(
       {
         contractVersion: CONTRACT_VERSION,
         error: { code, retryable: code === "UNAVAILABLE", requestId },
+        ...(error instanceof DailyUsageError && error.remaining
+          ? { remaining: error.remaining }
+          : {}),
       },
       {
         status: known
@@ -294,6 +304,7 @@ async function dispatch(
           principal,
           query(url, z.object({ sessionId: uuid }).strict()).sessionId,
         ),
+        remaining: await learning.remaining(principal),
       });
     if (path.endsWith("/history")) {
       const input = query(
@@ -305,6 +316,7 @@ async function dispatch(
       return json({
         contractVersion: CONTRACT_VERSION,
         history: await learning.readHistory(principal, input.limit),
+        remaining: await learning.remaining(principal),
       });
     }
     const raw = await readJson(request);
@@ -325,6 +337,7 @@ async function dispatch(
       return json({
         contractVersion: CONTRACT_VERSION,
         mastery: await learning.readMastery(principal, parsedInput.source),
+        remaining: await learning.remaining(principal),
       });
     }
     let receipt;
@@ -347,7 +360,11 @@ async function dispatch(
         receipt.operationId,
       );
     } else throw new Stage2BoundaryError("NOT_FOUND");
-    return json({ contractVersion: CONTRACT_VERSION, receipt });
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      receipt,
+      remaining: await learning.remaining(principal),
+    });
   }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());

@@ -2,7 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import { modelReviewFixture } from "./fixtures/stage8-model-review-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { textPdf, screenshotPng } from "./fixtures/stage2-dataset.mjs";
@@ -11,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";',
+      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -37,6 +41,21 @@ const draft = (input) => ({
   ],
   warnings: [],
 });
+async function seedReviewedPool(f, options) {
+  const monetary = { ...options.policy };
+  delete monetary.intakeIds;
+  delete monetary.resourceScopes;
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    "stage2-budget:platform-ai-budget",
+    JSON.stringify({
+      schemaVersion: "platform-ai-budget-v2",
+      policyHash: await f.api.requestHash(monetary),
+      revision: 0,
+      reservations: [],
+    }),
+  );
+}
 async function setup(
   t,
   {
@@ -64,6 +83,7 @@ async function setup(
   for (const name of [
     "0009-private-learning.sql",
     "0010-owner-material-lifecycle.sql",
+    "0012-ai-daily-usage.sql",
   ])
     for (const sql of stage3SchemaPlan(name).statements) await f.run(sql);
   const mr = await modelReviewFixture(api);
@@ -133,6 +153,7 @@ async function setup(
   };
   // timeZone is presentation metadata; the finite policy schema is strict.
   delete options.policy.timeZone;
+  await seedReviewedPool(f, options);
   const pair = await api.createProductionModelDomainPorts(env, options);
   assert.equal(keyReads, 0, "construction cannot access the Secret");
   assert.equal(sends, 0);
@@ -922,11 +943,13 @@ test("approved CNY ceilings cannot increase; bounded valid response usage settle
   assert.equal(f.sends(), 0);
 });
 
-test("D1: native user and claimed business administrator cannot grade without a reviewed legacy admin mapping; no Secret, reservation or HTTP", async (t) => {
+test("D1: trusted native account grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch", async (t) => {
   const f = await setup(t);
   const h = await stage3Fixture(t, { runtime: "D1", modelMode: "disabled" });
   for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
     .statements)
+    await h.run(sql);
+  for (const sql of stage3SchemaPlan("0012-ai-daily-usage.sql").statements)
     await h.run(sql);
   const json = async (response) => {
     const body = await response.json();
@@ -963,7 +986,7 @@ test("D1: native user and claimed business administrator cannot grade without a 
       },
     }),
   );
-  await json(
+  const saved = await json(
     await h.call(ALICE, "/learning/answer", {
       method: "POST",
       input: {
@@ -982,39 +1005,6 @@ test("D1: native user and claimed business administrator cannot grade without a 
   );
   assert.equal(actor.kind, "account");
   assert.equal(actor.role, "user");
-  const session = JSON.parse(
-    (
-      await h.DB.prepare(
-        "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
-      )
-        .bind(ALICE, opened.receipt.sessionId)
-        .first()
-    ).payload,
-  );
-  const input = {
-    actor,
-    sessionId: session.sessionId,
-    operationId: crypto.randomUUID(),
-    attemptId: crypto.randomUUID(),
-    requestHash: "",
-    source: session.source,
-    answers: session.answers,
-  };
-  input.requestHash = await f.api.learningModelHash(input);
-  session.job = {
-    operationId: input.operationId,
-    attemptId: input.attemptId,
-    requestHash: input.requestHash,
-    state: "running",
-    answerIds: input.answers.map((a) => a.answerId),
-    delivery: "possibly_sent",
-  };
-  await h.run(
-    "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
-    JSON.stringify(session),
-    ALICE,
-    session.sessionId,
-  );
   const materials = new f.api.MaterialService(
     new f.api.IntakeRepository(h.DB, { materialLifecycle: true }),
     h.storage,
@@ -1022,6 +1012,50 @@ test("D1: native user and claimed business administrator cannot grade without a 
   );
   let sends = 0,
     keyReads = 0;
+  const options = {
+    ...f.options,
+    policy: { ...f.options.policy, maxOutputTokens: 1024 },
+    outputTokens: { intake: 128, learning: 1024 },
+    identity: () => identity,
+    materials: () => materials,
+    async fetch(_url, init) {
+      sends++;
+      const input = JSON.parse(
+        JSON.parse(JSON.parse(init.body).messages[1].content).source,
+      );
+      return Response.json({
+        model: "deepseek-flash",
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              content: JSON.stringify({
+                schemaVersion: "unnc-private-grade-v1",
+                items: input.answers.map((answer) => ({
+                  answerId: answer.answerId,
+                  questionId: answer.questionId,
+                  verdict: "correct",
+                  errorKind: "none",
+                  feedback: "SYNTHETIC_ONLY",
+                  nextPrompt: "SYNTHETIC_ONLY",
+                  sources: input.source.questions.find(
+                    (q) => q.questionId === answer.questionId,
+                  ).sources,
+                })),
+              }),
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+  };
+  await seedReviewedPool({ ...h, api: f.api }, options);
   const pair = await f.api.createProductionModelDomainPorts(
     {
       DB: h.DB,
@@ -1030,49 +1064,100 @@ test("D1: native user and claimed business administrator cannot grade without a 
         return "SYNTHETIC_ONLY";
       },
     },
-    {
-      ...f.options,
-      identity: () => identity,
-      materials: () => materials,
-      async fetch() {
-        sends++;
-        throw Error("NATIVE_GRADE_HTTP_MUST_NOT_RUN");
+    options,
+  );
+  const bob = await identity.resolve(await h.request(BOB, "/learning/history"));
+  let input;
+  const service = new f.api.PrivateLearningService({
+    identity,
+    materials,
+    repository: new f.api.D1LearningRepository(h.DB),
+    commitGuard: f.api.createD1LearningCommitGuard(h.DB, identity, {
+      materialLifecycle: true,
+    }),
+    model: {
+      enabled: true,
+      async grade(request, signal, authorize) {
+        input = request;
+        for (const attemptedActor of [bob, { ...actor, role: "administrator" }])
+          await assert.rejects(
+            pair.learningModel.grade(
+              { ...request, actor: attemptedActor },
+              signal,
+              authorize,
+            ),
+            (e) => e.code === "FORBIDDEN",
+          );
+        const altered = {
+          ...request,
+          answers: request.answers.map((a) => ({ ...a, text: "ALTERED" })),
+        };
+        await assert.rejects(
+          pair.learningModel.grade(altered, signal, authorize),
+          (e) => ["INVALID_INPUT", "FORBIDDEN"].includes(e.code),
+        );
+        await h.run(
+          "UPDATE material_question_proofs SET state='revoked' WHERE version_id=?",
+          source.materialVersionId,
+        );
+        await assert.rejects(
+          pair.learningModel.grade(request, signal, authorize),
+          (e) => ["SOURCE_UNAVAILABLE", "FORBIDDEN"].includes(e.code),
+        );
+        await h.run(
+          "UPDATE material_question_proofs SET state='verified' WHERE version_id=?",
+          source.materialVersionId,
+        );
+        assert.equal(keyReads, 0);
+        assert.equal(sends, 0);
+        assert.equal(
+          await h.DB.prepare(
+            "SELECT COUNT(*) n FROM private_learning_model_calls",
+          ).first("n"),
+          0,
+        );
+        return pair.learningModel.grade(request, signal, authorize);
       },
     },
+  });
+  const gradeInput = {
+    operationId: crypto.randomUUID(),
+    sessionId: opened.receipt.sessionId,
+    expectedRevision: saved.receipt.revision,
+  };
+  const queued = await service.requestGrade(actor, gradeInput);
+  await service.executeGrade(actor, queued.sessionId, queued.operationId);
+  const session = await service.readSession(actor, queued.sessionId);
+  assert.equal(session.answers[0].grade.verdict, "correct");
+  assert.equal(session.job.state, "complete");
+  assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
+  await service.executeGrade(actor, queued.sessionId, queued.operationId);
+  assert.equal(keyReads, 1);
+  assert.equal(sends, 1);
+  const remaining = await new f.api.D1DailyUsage(h.DB).remaining(
+    `native:${ALICE}`,
   );
-  for (const attemptedActor of [actor, { ...actor, role: "administrator" }]) {
-    await assert.rejects(
-      pair.learningModel.grade(
-        { ...input, actor: attemptedActor },
-        undefined,
-        () => identity.revalidate(actor, "own:learning:grade"),
-      ),
-      (error) => {
-        assert.equal(error.code, "FORBIDDEN");
-        assert.equal(error.status, 403);
-        return true;
-      },
-    );
-  }
-  assert.equal(keyReads, 0);
-  assert.equal(sends, 0);
+  assert.equal(remaining.questions, 99);
+  assert.equal(
+    (await new f.api.D1DailyUsage(h.DB).remaining(`native:${BOB}`)).questions,
+    100,
+  );
   const ledger = await h.DB.prepare(
     "SELECT state,payload FROM private_learning_model_calls WHERE attempt_id=?",
   )
     .bind(input.attemptId)
     .first();
-  assert.equal(ledger, null);
+  assert.equal(ledger.state, "complete");
+  assert.equal(JSON.parse(ledger.payload).result.billing, "reported");
   assert.equal(
-    await h.DB.prepare(
-      "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
-    ).first(),
-    null,
+    await h.DB.prepare("SELECT COUNT(*) n FROM cloud_reviews").first("n"),
+    0,
   );
   await h.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
   await assert.rejects(
     pair.learningModel.grade(input, undefined, async () => {}),
     (e) => ["AUTH_REQUIRED", "FORBIDDEN"].includes(e.code),
   );
-  assert.equal(sends, 0);
-  assert.equal(keyReads, 0);
+  assert.equal(sends, 1);
+  assert.equal(keyReads, 1);
 });

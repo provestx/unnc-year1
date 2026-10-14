@@ -20,6 +20,7 @@ import {
   createMappedLegacyBodyReader,
   type LegacyBodyMapPort,
 } from "./access/body-readers";
+import { createNativeLearningBodyReader } from "./access/native-learning-body-reader";
 import { overlaySiteTasks } from "./site-tasks";
 import {
   stage2Request,
@@ -122,11 +123,21 @@ export function createStage2AccessAssembly(
   const registrations: Parameters<
     typeof createBodyReaderRegistry
   >[0][number][] = [];
-  if (options.legacyBodyMaps)
+  const legacyReader = options.legacyBodyMaps
+    ? createMappedLegacyBodyReader(env.DB, options.legacyBodyMaps)
+    : undefined;
+  if (legacyReader)
     registrations.push({
-      kinds: ["task_body", "practice_body"],
-      reader: createMappedLegacyBodyReader(env.DB, options.legacyBodyMaps),
+      kinds: ["task_body"],
+      reader: legacyReader,
     });
+  if (options.learning ?? modules?.learning)
+    registrations.push({
+      kinds: ["practice_body"],
+      reader: createNativeLearningBodyReader(env.DB, legacyReader),
+    });
+  else if (legacyReader)
+    registrations.push({ kinds: ["practice_body"], reader: legacyReader });
   const materialReader = options.materialBodyReader ?? materials?.bodyReader;
   if (materialReader)
     registrations.push({

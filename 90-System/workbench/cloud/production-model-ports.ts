@@ -15,6 +15,7 @@ import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import { D1DraftAttemptLedger } from "./intake/ledger";
+import { D1DailyUsage } from "./intake/daily-usage";
 import {
   APPROVED_PLATFORM_AI_LIMITS,
   D1BudgetStateStore,
@@ -39,6 +40,7 @@ import {
   createReviewedModelProofAuthority,
   modelActorHash,
   requirePreparedModelRequest,
+  quoteReviewedLegacyWire,
   type ModelEvidenceReadRoot,
   type ModelTemplate,
 } from "./model-request-proof";
@@ -47,6 +49,7 @@ import { createProductionDeepSeekTransport } from "./production-deepseek";
 import { deepSeekUsageCostMicros } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
 import { inspectDocument } from "../lib/intake/parsing";
+import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
 
 type SettlementInput = Parameters<
@@ -175,14 +178,16 @@ export async function createProductionModelDomainPorts(
         countUpperTokens: (body) => body.length + 512,
       };
   }
-  const root = await loadReviewedModelEvidenceRoot({
-    approvalId: options.approvalId,
-    sourceRevision: options.sourceRevision,
-    root: options.root,
-    templates: options.templates,
-    encoder,
-    now,
-  });
+  const reviewedRoot = () =>
+    loadReviewedModelEvidenceRoot({
+      approvalId: options.approvalId,
+      sourceRevision: options.sourceRevision,
+      root: options.root,
+      templates: options.templates,
+      encoder,
+      now,
+    });
+  const root = await reviewedRoot();
   const authority = createReviewedModelProofAuthority(root);
   const db = env.DB;
   const store = new D1BudgetStateStore(db);
@@ -190,6 +195,25 @@ export async function createProductionModelDomainPorts(
   const learning = new D1LearningRepository(db);
   const learningRequests = new Map<string, LearningModelRequest>();
   const intakeRequests = new Map<string, DraftInput>();
+  const dailyUsage = {
+    ledger: new D1DailyUsage(db, { now: () => new Date(now()) }),
+    async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
+      if ("resource" in input) {
+        const request =
+          input.attemptId && learningRequests.get(input.attemptId);
+        if (!request) return forbidden();
+        await authorizeLearning(request);
+        return {
+          principalKey: `native:${account(request.actor)}`,
+          questions: request.answers.length,
+        };
+      }
+      const request = input.attemptId && intakeRequests.get(input.attemptId);
+      if (!request) return forbidden();
+      const current = await resolveIntake(request);
+      return { principalKey: `native:${account(current.actor)}`, questions: 0 };
+    },
+  };
   async function activeActor(
     actor: TrustedPrincipal,
     capability: "own:uploads:write" | "own:learning:grade",
@@ -349,10 +373,7 @@ export async function createProductionModelDomainPorts(
     return context;
   }
   async function authorizeLearning(input: LearningModelRequest) {
-    // No reviewed legacy:admin -> native UUID mapping exists. The upload
-    // exception does not authorize new account grading; legacy admin stays
-    // on its existing authenticated grader route until S4 confirms a mapping.
-    if (input.actor.kind === "account") return forbidden();
+    // Native accounts grade only their persisted, currently authorized own job.
     await activeActor(input.actor, "own:learning:grade");
     const identity = options.identity();
     const actor = await identity.revalidate(input.actor, "own:learning:grade");
@@ -366,6 +387,7 @@ export async function createProductionModelDomainPorts(
       job.operationId !== input.operationId ||
       job.attemptId !== input.attemptId ||
       job.requestHash !== input.requestHash ||
+      input.answers.some((answer) => !answer.text.trim()) ||
       (await learningModelHash(input)) !== input.requestHash ||
       (await requestHash(session.source)) !==
         (await requestHash(input.source)) ||
@@ -444,6 +466,7 @@ export async function createProductionModelDomainPorts(
           resourceScopes: undefined,
         },
         store,
+        dailyUsage,
         now: () => new Date(now()),
       }).approveRequest(input);
     };
@@ -466,6 +489,7 @@ export async function createProductionModelDomainPorts(
           resourceScopes: [{ kind: "learning_session", id: domain.sessionId }],
         },
         store,
+        dailyUsage,
         now: () => new Date(now()),
       }).approveResourceRequest(input);
     };
@@ -473,6 +497,7 @@ export async function createProductionModelDomainPorts(
   const guard = new JobScopedBudgetGuard({
     policy,
     store,
+    dailyUsage,
     now: () => new Date(now()),
   });
   class ProductionIntakeLedger extends D1DraftAttemptLedger {
@@ -529,7 +554,7 @@ export async function createProductionModelDomainPorts(
     if (list.length !== 1) return disabled();
     return list[0].id;
   };
-  return createModelDomainBridges({
+  const pair = createModelDomainBridges({
     authority,
     execution: {
       store,
@@ -574,4 +599,14 @@ export async function createProductionModelDomainPorts(
     maxDomainBytes: options.maxDomainBytes ?? 256000,
     permitTtlMs: options.permitTtlMs ?? 120000,
   });
+  bindReviewedLegacyCompletion(env, pair, async (body, usage) =>
+    quoteReviewedLegacyWire(
+      await reviewedRoot(),
+      body,
+      policy.maxOutputTokens,
+      now(),
+      usage,
+    ),
+  );
+  return pair;
 }

@@ -1314,7 +1314,9 @@ export default function Workbench() {
                 <strong>账号系统 · 内测</strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  。这里显示属于此账号的课程、任务、资料与练习历史；回收站也可只读查看。任务修改、练习提交、批改、归档恢复、云端同步暂未开放。
+                  。作答和评分保存到本人的网站账号，不同步到本地或
+                  Notion。可从课程资料或回忆练习入口保存、恢复作答；AI
+                  可用情况以练习中的提示为准。
                 </p>
               </div>
             )}
@@ -1722,7 +1724,8 @@ export default function Workbench() {
                     onConfirmLeave={confirmTaskLeave}
                   />
                 )}{" "}
-                {view === "courses" && (
+                {(view === "courses" ||
+                  (view === "practice" && isAccountPreview)) && (
                   <>
                     {stage2 && accountSession?.csrfToken && (
                       <Stage2Workspace
@@ -1730,19 +1733,23 @@ export default function Workbench() {
                         principal={stage2.principal}
                         csrfToken={accountSession.csrfToken}
                         mode={stage2.mode}
+                        learningEnabled
+                        learningMode={stage2.mode}
                         onChanged={() => void refreshTasks()}
                         onProtectionChange={onIntakeProtection}
                       />
                     )}
-                    <CoursesView
-                      data={data}
-                      onChanged={() => void refreshTasks()}
-                      onHistory={openHistory}
-                      location={location}
-                      navigate={navigate}
-                      onProtectionChange={onCourseProtection}
-                      onConfirmLeave={confirmCourseLeave}
-                    />
+                    {view === "courses" && (
+                      <CoursesView
+                        data={data}
+                        onChanged={() => void refreshTasks()}
+                        onHistory={openHistory}
+                        location={location}
+                        navigate={navigate}
+                        onProtectionChange={onCourseProtection}
+                        onConfirmLeave={confirmCourseLeave}
+                      />
+                    )}
                   </>
                 )}{" "}
                 {view === "history" && (
@@ -1777,12 +1784,16 @@ export default function Workbench() {
                     />
                   </div>
                 )}
-                {isAccountPreview && accountFeatures[view] && (
-                  <AccountFeatureUnavailable
-                    feature={accountFeatures[view]}
-                    onCourses={() => navigate({ view: "courses" })}
-                  />
-                )}{" "}
+                {isAccountPreview &&
+                  accountFeatures[view] &&
+                  (view !== "practice" ||
+                    !stage2 ||
+                    !accountSession?.csrfToken) && (
+                    <AccountFeatureUnavailable
+                      feature={accountFeatures[view]}
+                      onCourses={() => navigate({ view: "courses" })}
+                    />
+                  )}{" "}
                 {view === "sync" && !isAccountPreview && (
                   <SyncView data={data} onChanged={() => void refresh()} />
                 )}
