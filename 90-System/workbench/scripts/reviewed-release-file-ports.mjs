@@ -107,7 +107,7 @@ function json(raw) {
   if (!raw.equals(reviewedReleaseFileJsonBytes(value))) fail();
   return value;
 }
-function identity(stat) {
+export function identity(stat) {
   return {
     dev: stat.dev,
     ino: stat.ino,
