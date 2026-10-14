@@ -515,7 +515,7 @@ for (const runtime of ["SQLite", "D1"]) {
   }
 }
 
-test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edited confirmation; every unsanitized page stays blocked", async (t) => {
+test("isolated complete bootstrap settles response usage through the HTTP port to edited confirmation; every unsanitized page stays blocked", async (t) => {
   const f = await bootstrapFixture(t, { model: true, owner: true });
   const privateBefore = await f.api.requestHash(
     (
@@ -585,6 +585,7 @@ test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edi
       ).n,
       1,
     );
+    // A conflicting account receipt must not replace response-usage pricing.
     await f.put(`settlements/${execution.requestHash}.json`, {
       schemaVersion: "unnc-production-model-settlement-v1",
       source: "account_settlement",
@@ -674,9 +675,11 @@ test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edi
     1,
     "Exactly one synthetic HTTP request must be dispatched",
   );
-  assert.ok(
-    f.keysRead.some((key) => key.startsWith("release-reviews/settlements/")),
-    "Existing settlement reader must be reached",
+  assert.equal(
+    f.keysRead.filter((key) => key.startsWith("release-reviews/settlements/"))
+      .length,
+    0,
+    "Response usage must settle without reading the account receipt",
   );
   assert.equal(status.state, "awaiting_confirmation");
   assert.equal(status.modelJob.state, "complete", JSON.stringify(status));
@@ -693,12 +696,24 @@ test("isolated complete bootstrap wires real HTTP port and same-D1 budget to edi
   );
   assert.equal(pool.reservations.length, 1);
   assert.equal(pool.reservations[0].state, "consumed");
+  assert.equal(pool.reservations[0].chargedCostMicros, 712);
   assert.equal(pool.reservations[0].intakeId, staged.intakeId);
   const callLedger = await f.DB.prepare(
     "SELECT state,payload FROM material_model_calls",
   ).first();
   assert.equal(callLedger.state, "complete");
-  assert.equal(JSON.parse(callLedger.payload).billing, "reported");
+  const callResult = JSON.parse(callLedger.payload);
+  assert.equal(callResult.billing, "reported");
+  assert.deepEqual(callResult.usage, {
+    provider: "deepseek",
+    model: "deepseek-flash",
+    promptTokens: 100,
+    completionTokens: 64,
+    totalTokens: 164,
+    cacheHitTokens: 0,
+    cacheMissTokens: 100,
+    reasoningTokens: 0,
+  });
   assert.equal(
     (await f.DB.prepare("SELECT count(*) n FROM material_task_links").first())
       .n,

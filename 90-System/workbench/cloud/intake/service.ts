@@ -30,7 +30,7 @@ import {
   requestHash,
   validId,
 } from "../../lib/intake/primitives";
-import { IntakeError } from "../../lib/intake/errors";
+import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
 import {
   validateSelection,
@@ -646,6 +646,7 @@ export class IntakeService implements IntakePort {
     }
   }
   private async fail(previous: IntakeRecord, error: unknown): Promise<boolean> {
+    logIntakeFailure("intake_background", error, previous.status.intakeId);
     const next = this.next(
       previous,
       previous.status.state === "awaiting_confirmation"

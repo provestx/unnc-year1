@@ -1,6 +1,10 @@
 import type { ModelUsage } from "../lib/workbench-types";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
-import { IntakeError, ProviderHttpError } from "../lib/intake/errors";
+import {
+  IntakeError,
+  ProviderHttpError,
+  logIntakeFailure,
+} from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { parseStrictModelJson, modelResponseContent } from "./model-response";
 import {
@@ -555,6 +559,11 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
+        logIntakeFailure(
+          "deepseek",
+          error,
+          state.resource.kind === "intake" ? state.resource.id : undefined,
+        );
         const finishedAt = new Date(now()).toISOString();
         result = {
           ...start,

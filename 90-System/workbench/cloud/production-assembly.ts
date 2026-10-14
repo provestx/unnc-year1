@@ -320,7 +320,7 @@ async function construct(
               await assertMaintenanceOpen(env.DB);
             },
           },
-          parser: createIntakeDocumentParser(),
+          parser: createIntakeDocumentParser({ deferImageRecognition: true }),
           dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
           enqueueWork: enqueue,
           ...(modelDomainPorts
