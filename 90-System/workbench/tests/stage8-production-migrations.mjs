@@ -14,7 +14,83 @@ import {
 
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
-import { migrateStage2Schema } from "../scripts/migrate-cloud.mjs";
+import {
+  migrateStage2Schema,
+  validateRestoreMigrationTarget,
+} from "../scripts/migrate-cloud.mjs";
+
+test("restore migration refuses production/default config and production lease selectors before any port can be supplied", () => {
+  const resourceId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+  const productionId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
+  const input = {
+    resourceId,
+    leaseResourceId: resourceId,
+    configuration: {
+      account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
+      d1_databases: [
+        {
+          binding: "DB",
+          database_id: resourceId,
+          database_name: "unncstudy-restore-verification-20261013",
+        },
+      ],
+    },
+  };
+  assert.deepEqual(validateRestoreMigrationTarget(input), {
+    resourceId,
+    leaseResourceId: resourceId,
+    accountId: input.configuration.account_id,
+    databaseName: "unncstudy-restore-verification-20261013",
+    binding: "DB",
+  });
+  for (const invalid of [
+    undefined,
+    {},
+    { ...input, resourceId: productionId },
+    { ...input, leaseResourceId: undefined },
+    { ...input, leaseResourceId: productionId },
+    { ...input, configuration: undefined },
+    {
+      ...input,
+      configuration: { ...input.configuration, name: "unncstudy-workbench" },
+    },
+    {
+      ...input,
+      configuration: { ...input.configuration, account_id: "another-account" },
+    },
+    {
+      ...input,
+      configuration: {
+        ...input.configuration,
+        d1_databases: [
+          {
+            binding: "DB",
+            database_id: productionId,
+            database_name: "unncstudy-personal",
+          },
+        ],
+      },
+    },
+    {
+      ...input,
+      configuration: {
+        ...input.configuration,
+        d1_databases: [
+          ...input.configuration.d1_databases,
+          {
+            binding: "SOURCE",
+            database_id: productionId,
+            database_name: "unncstudy-personal",
+          },
+        ],
+      },
+    },
+  ])
+    assert.throws(
+      () => validateRestoreMigrationTarget(invalid),
+      /recovery-only/,
+    );
+});
 
 const publishSource = fs.readFileSync(
   new URL("../scripts/publish-cloud.mjs", import.meta.url),
