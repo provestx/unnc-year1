@@ -1,0 +1,41 @@
+{
+  "format": "unnc-ci-evidence-index-v1",
+  "sourceRevision": "7793ad4c7c5da386b3eda1d78172c15426ef0ccf",
+  "files": [
+    {
+      "file": "stage11-final-artifacts.json",
+      "bytes": 1448,
+      "sha256": "2b92d4061736f19c5ff12ea717bf4a0cf22b5952a89b9338d969e54e99466abc"
+    },
+    {
+      "file": "stage11-final-browser-job.log",
+      "bytes": 152911,
+      "sha256": "8d03ba1484c3a581c109dfbaea52760157e3ea8ca787531b48ae40ae956ead68"
+    },
+    {
+      "file": "stage11-final-format-run.json",
+      "bytes": 12578,
+      "sha256": "790e6dd8d844f2640e08126c7d28f3f0a8523c8c35365c4db4b65aa93130291b"
+    },
+    {
+      "file": "stage11-final-jobs.json",
+      "bytes": 4417,
+      "sha256": "1736b86bcd64f7ad81b781beca50da958759c64a98650291658f54a67948f573"
+    },
+    {
+      "file": "stage11-final-node-job.log",
+      "bytes": 335225,
+      "sha256": "2026d72996f0d85e010bc426ce65b8b5160f4d6fbf519e3ce6e96d5f44c5e294"
+    },
+    {
+      "file": "stage11-final-run.json",
+      "bytes": 12086,
+      "sha256": "ee6889161e56bd48efefc44796e26406f64b044914ee9528c7750fa19ccac39f"
+    },
+    {
+      "file": "summary.json",
+      "bytes": 1366,
+      "sha256": "8a63815502d236c12e4d60cef486d52d87e6f89c3d78df686d2a7f41d2f0ba1c"
+    }
+  ]
+}

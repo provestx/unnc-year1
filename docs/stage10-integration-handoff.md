@@ -2,6 +2,8 @@
 
 # Stage 10 工程集成与剩余准入条件
 
+最新完整结果：`7793ad4c7c5da386b3eda1d78172c15426ef0ccf` 的 [38499913153](https://github.com/provestx/unnc-year1/actions/runs/38499913153) 全部回归 success，122 文件 Node 2061 pass，29 浏览器文件选择/实际执行/唯一均 29，生产两 job skipped。此后只归档根目录文档/证据，不声明新文档 HEAD 重新构建已经受测。精确范围及产物读取边界见 [stage11-ci-acceptance.md](stage11-ci-acceptance.md)。下文保留本阶段各轮真实边界。
+
 本轮从 `6112ee8641eda611e5ef026ef419f69e1419c50a` 接续，仅补齐离线工程；当前仍无生产准入。必要开发分支 push / CI 已恢复授权，真实绑定、真实备份恢复、密钥权限、付费调用及新增费用仍需各自具体动作批准。独立权限安全审计任务 `01a13366-a4ac-7078-b6df-3b2a6dd230c8` 仍阻塞，未重试、替代或绕过。
 
 ## 接口与职责

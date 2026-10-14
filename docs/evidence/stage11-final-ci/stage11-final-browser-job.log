@@ -1,0 +1,1614 @@
+﻿2026-10-14T02:13:35.3706763Z Current runner version: '2.337.0'
+2026-10-14T02:13:35.3744744Z ##[group]Runner Image Provisioner
+2026-10-14T02:13:35.3746342Z Hosted Compute Agent
+2026-10-14T02:13:35.3747445Z Version: 20261002.596
+2026-10-14T02:13:35.3748592Z Commit: c3d12f3313a95f25162a1503be624f3b0617f8c0
+2026-10-14T02:13:35.3750506Z Build Date: 2026-10-02T22:28:27Z
+2026-10-14T02:13:35.3751828Z Worker ID: {c72afc21-0c97-41d1-bde4-e9e30ae39e97}
+2026-10-14T02:13:35.3753165Z Region: westus
+2026-10-14T02:13:35.3754109Z Cloud: Azure
+2026-10-14T02:13:35.3755008Z ##[endgroup]
+2026-10-14T02:13:35.3757928Z ##[group]Operating System
+2026-10-14T02:13:35.3759670Z Ubuntu
+2026-10-14T02:13:35.3760765Z 24.04.5
+2026-10-14T02:13:35.3761663Z LTS
+2026-10-14T02:13:35.3762509Z ##[endgroup]
+2026-10-14T02:13:35.3763584Z ##[group]Runner Image
+2026-10-14T02:13:35.3764731Z Image: ubuntu-24.04
+2026-10-14T02:13:35.3765786Z Version: 20261004.327.1
+2026-10-14T02:13:35.3768062Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261004.327/images/ubuntu/Ubuntu2404-Readme.md
+2026-10-14T02:13:35.3771471Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261004.327
+2026-10-14T02:13:35.3773324Z ##[endgroup]
+2026-10-14T02:13:35.3775349Z ##[group]GITHUB_TOKEN Permissions
+2026-10-14T02:13:35.3778191Z Contents: read
+2026-10-14T02:13:35.3779778Z Metadata: read
+2026-10-14T02:13:35.3780868Z ##[endgroup]
+2026-10-14T02:13:35.3784031Z Secret source: Actions
+2026-10-14T02:13:35.3785696Z Cache mode: write
+2026-10-14T02:13:35.3786852Z Prepare workflow directory
+2026-10-14T02:13:35.4525104Z Prepare all required actions
+2026-10-14T02:13:35.4598229Z Getting action download info
+2026-10-14T02:13:35.8584669Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-10-14T02:13:35.9686309Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-10-14T02:13:36.0675452Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-10-14T02:13:36.2985765Z Complete job name: browser_regression
+2026-10-14T02:13:36.3828148Z ##[group]Run actions/checkout@v4
+2026-10-14T02:13:36.3829256Z with:
+2026-10-14T02:13:36.3829725Z   persist-credentials: false
+2026-10-14T02:13:36.3830226Z   fetch-depth: 0
+2026-10-14T02:13:36.3830689Z   repository: provestx/unnc-year1
+2026-10-14T02:13:36.3834455Z   token: ***
+2026-10-14T02:13:36.3834887Z   ssh-strict: true
+2026-10-14T02:13:36.3835315Z   ssh-user: git
+2026-10-14T02:13:36.3835725Z   clean: true
+2026-10-14T02:13:36.3836158Z   sparse-checkout-cone-mode: true
+2026-10-14T02:13:36.3836674Z   fetch-tags: false
+2026-10-14T02:13:36.3837111Z   show-progress: true
+2026-10-14T02:13:36.3837559Z   lfs: false
+2026-10-14T02:13:36.3837972Z   submodules: false
+2026-10-14T02:13:36.3838414Z   set-safe-directory: true
+2026-10-14T02:13:36.3838910Z   allow-unsafe-pr-checkout: false
+2026-10-14T02:13:36.3840197Z env:
+2026-10-14T02:13:36.3840629Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:36.3841121Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:36.3841729Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:36.3842239Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:36.3842742Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:36.3843268Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:36.3843810Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:36.3844357Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:36.3844916Z ##[endgroup]
+2026-10-14T02:13:36.5075205Z Syncing repository: provestx/unnc-year1
+2026-10-14T02:13:36.5077988Z ##[group]Getting Git version info
+2026-10-14T02:13:36.5079641Z Working directory is '/home/runner/work/unnc-year1/unnc-year1'
+2026-10-14T02:13:36.5081735Z [command]/usr/bin/git version
+2026-10-14T02:13:36.5260649Z git version 2.55.0
+2026-10-14T02:13:36.5341204Z ##[endgroup]
+2026-10-14T02:13:36.5412025Z Temporarily overriding HOME='/home/runner/work/_temp/acfae12c-61ce-43b9-8bba-06946b6c588c' before making global git config changes
+2026-10-14T02:13:36.5430337Z Adding repository directory to the temporary git global config as a safe directory
+2026-10-14T02:13:36.5440491Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/unnc-year1/unnc-year1
+2026-10-14T02:13:36.5540175Z Deleting the contents of '/home/runner/work/unnc-year1/unnc-year1'
+2026-10-14T02:13:36.5550777Z ##[group]Initializing the repository
+2026-10-14T02:13:36.5580123Z [command]/usr/bin/git init /home/runner/work/unnc-year1/unnc-year1
+2026-10-14T02:13:36.5702293Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-10-14T02:13:36.5741778Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-10-14T02:13:36.5749527Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-10-14T02:13:36.5765786Z hint: call:
+2026-10-14T02:13:36.5767057Z hint:
+2026-10-14T02:13:36.5770300Z hint: 	git config --global init.defaultBranch <name>
+2026-10-14T02:13:36.5771641Z hint:
+2026-10-14T02:13:36.5773383Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-10-14T02:13:36.5776643Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-10-14T02:13:36.5783634Z hint:
+2026-10-14T02:13:36.5786288Z hint: 	git branch -m <name>
+2026-10-14T02:13:36.5791235Z hint:
+2026-10-14T02:13:36.5807733Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-10-14T02:13:36.5810514Z Initialized empty Git repository in /home/runner/work/unnc-year1/unnc-year1/.git/
+2026-10-14T02:13:36.5820795Z [command]/usr/bin/git remote add origin https://github.com/provestx/unnc-year1
+2026-10-14T02:13:36.5827550Z ##[endgroup]
+2026-10-14T02:13:36.5830232Z ##[group]Disabling automatic garbage collection
+2026-10-14T02:13:36.5832046Z [command]/usr/bin/git config --local gc.auto 0
+2026-10-14T02:13:36.5897583Z ##[endgroup]
+2026-10-14T02:13:36.5898836Z ##[group]Setting up auth
+2026-10-14T02:13:36.5900750Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-10-14T02:13:36.5960590Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-10-14T02:13:36.6507985Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-10-14T02:13:36.6605931Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-10-14T02:13:36.6836501Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-10-14T02:13:36.6879536Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-10-14T02:13:36.7134155Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-10-14T02:13:36.7180493Z ##[endgroup]
+2026-10-14T02:13:36.7192331Z ##[group]Fetching the repository
+2026-10-14T02:13:36.7195353Z [command]/usr/bin/git -c protocol.version=2 fetch --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/*
+2026-10-14T02:13:40.8375498Z From https://github.com/provestx/unnc-year1
+2026-10-14T02:13:40.8380609Z  * [new branch]      audit/stage5-release-preflight-20261013 -> origin/audit/stage5-release-preflight-20261013
+2026-10-14T02:13:40.8390948Z  * [new branch]      claude/database-service-cost-optimization-y8akjk -> origin/claude/database-service-cost-optimization-y8akjk
+2026-10-14T02:13:40.8396522Z  * [new branch]      claude/gemini-release-checklist-kqxb30 -> origin/claude/gemini-release-checklist-kqxb30
+2026-10-14T02:13:40.8397372Z  * [new branch]      claude/new-session-xm9cvl -> origin/claude/new-session-xm9cvl
+2026-10-14T02:13:40.8398138Z  * [new branch]      claude/website-cloud-sync-button-75500d -> origin/claude/website-cloud-sync-button-75500d
+2026-10-14T02:13:40.8414325Z  * [new branch]      claude/youthful-hypatia-dzy6fj -> origin/claude/youthful-hypatia-dzy6fj
+2026-10-14T02:13:40.8415583Z  * [new branch]      codex/admin-password-reset-ci-fix -> origin/codex/admin-password-reset-ci-fix
+2026-10-14T02:13:40.8417011Z  * [new branch]      codex/admin-password-reset-entry -> origin/codex/admin-password-reset-entry
+2026-10-14T02:13:40.8418405Z  * [new branch]      codex/ai-acceptance-prep-20261013 -> origin/codex/ai-acceptance-prep-20261013
+2026-10-14T02:13:40.8420094Z  * [new branch]      codex/cloud-study-backup -> origin/codex/cloud-study-backup
+2026-10-14T02:13:40.8421489Z  * [new branch]      codex/courseware-display-rules-20261012 -> origin/codex/courseware-display-rules-20261012
+2026-10-14T02:13:40.8514937Z  * [new branch]      codex/deepseek-cny-offline-bound-20261013 -> origin/codex/deepseek-cny-offline-bound-20261013
+2026-10-14T02:13:40.8516363Z  * [new branch]      codex/joint-task-release-v0513 -> origin/codex/joint-task-release-v0513
+2026-10-14T02:13:40.8517604Z  * [new branch]      codex/local-notion-only -> origin/codex/local-notion-only
+2026-10-14T02:13:40.8518845Z  * [new branch]      codex/local-notion-only-mac -> origin/codex/local-notion-only-mac
+2026-10-14T02:13:40.8521173Z  * [new branch]      codex/local-password-reset-v0.5 -> origin/codex/local-password-reset-v0.5
+2026-10-14T02:13:40.8522419Z  * [new branch]      codex/login-username    -> origin/codex/login-username
+2026-10-14T02:13:40.8523655Z  * [new branch]      codex/practice-confirmation-once -> origin/codex/practice-confirmation-once
+2026-10-14T02:13:40.8525094Z  * [new branch]      codex/practice-leave-confirmation -> origin/codex/practice-leave-confirmation
+2026-10-14T02:13:40.8526595Z  * [new branch]      codex/private-learning-v1 -> origin/codex/private-learning-v1
+2026-10-14T02:13:40.8528138Z  * [new branch]      codex/readable-reset-accounts -> origin/codex/readable-reset-accounts
+2026-10-14T02:13:40.8530237Z  * [new branch]      codex/release-preflight-retry -> origin/codex/release-preflight-retry
+2026-10-14T02:13:40.8532323Z  * [new branch]      codex/remove-potato-tests -> origin/codex/remove-potato-tests
+2026-10-14T02:13:40.8534163Z  * [new branch]      codex/review-recall-modes -> origin/codex/review-recall-modes
+2026-10-14T02:13:40.8535566Z  * [new branch]      codex/stage2-a-auth     -> origin/codex/stage2-a-auth
+2026-10-14T02:13:40.8536956Z  * [new branch]      codex/stage2-contracts  -> origin/codex/stage2-contracts
+2026-10-14T02:13:40.8538376Z  * [new branch]      codex/stage2-materials  -> origin/codex/stage2-materials
+2026-10-14T02:13:40.8539967Z  * [new branch]      codex/stage6-flow-audit -> origin/codex/stage6-flow-audit
+2026-10-14T02:13:40.8541633Z  * [new branch]      codex/stage6-intake-atomic-repair -> origin/codex/stage6-intake-atomic-repair
+2026-10-14T02:13:40.8543524Z  * [new branch]      codex/stage6-material-lifecycle-recovery -> origin/codex/stage6-material-lifecycle-recovery
+2026-10-14T02:13:40.8545251Z  * [new branch]      codex/stage6-mobile-a11y -> origin/codex/stage6-mobile-a11y
+2026-10-14T02:13:40.8546922Z  * [new branch]      codex/stage6-private-answer-recovery -> origin/codex/stage6-private-answer-recovery
+2026-10-14T02:13:40.8548601Z  * [new branch]      codex/stage6-release-recovery-audit -> origin/codex/stage6-release-recovery-audit
+2026-10-14T02:13:40.8551052Z  * [new branch]      codex/stage6-strict-model-output -> origin/codex/stage6-strict-model-output
+2026-10-14T02:13:40.8552754Z  * [new branch]      codex/stage7-ai-cost-audit -> origin/codex/stage7-ai-cost-audit
+2026-10-14T02:13:40.8553980Z  * [new branch]      codex/stage9-production-plan -> origin/codex/stage9-production-plan
+2026-10-14T02:13:40.8555362Z  * [new branch]      codex/study-1-frontend-usability -> origin/codex/study-1-frontend-usability
+2026-10-14T02:13:40.8556667Z  * [new branch]      codex/sync-error-diagnostics -> origin/codex/sync-error-diagnostics
+2026-10-14T02:13:40.8558008Z  * [new branch]      codex/task-center-site-persistence -> origin/codex/task-center-site-persistence
+2026-10-14T02:13:40.8560129Z  * [new branch]      codex/task-course-sync-trash -> origin/codex/task-course-sync-trash
+2026-10-14T02:13:40.8561827Z  * [new branch]      codex/v0513-release-docs -> origin/codex/v0513-release-docs
+2026-10-14T02:13:40.8563263Z  * [new branch]      codex/v1-account-identity -> origin/codex/v1-account-identity
+2026-10-14T02:13:40.8564481Z  * [new branch]      feature/drill-feedback  -> origin/feature/drill-feedback
+2026-10-14T02:13:40.8565804Z  * [new branch]      feature/practice-history-preview -> origin/feature/practice-history-preview
+2026-10-14T02:13:40.8567337Z  * [new branch]      feature/v040-navigation-practice-delete -> origin/feature/v040-navigation-practice-delete
+2026-10-14T02:13:40.8569371Z  * [new branch]      feature/workbench-reliability-navigation -> origin/feature/workbench-reliability-navigation
+2026-10-14T02:13:40.8571024Z  * [new branch]      fix/practice-session-convergence -> origin/fix/practice-session-convergence
+2026-10-14T02:13:40.8572518Z  * [new branch]      fix/privacy-worker-transport -> origin/fix/privacy-worker-transport
+2026-10-14T02:13:40.8573903Z  * [new branch]      fix/v040-history-return -> origin/fix/v040-history-return
+2026-10-14T02:13:40.8575687Z  * [new branch]      fix/v040-privacy-browser-transport -> origin/fix/v040-privacy-browser-transport
+2026-10-14T02:13:40.8577123Z  * [new branch]      fix/v040-worker-diagnostics -> origin/fix/v040-worker-diagnostics
+2026-10-14T02:13:40.8578227Z  * [new branch]      main                    -> origin/main
+2026-10-14T02:13:40.8579515Z  * [new branch]      release/plum-blossom-quote -> origin/release/plum-blossom-quote
+2026-10-14T02:13:40.8580743Z  * [new branch]      work                    -> origin/work
+2026-10-14T02:13:40.8582069Z  * [new branch]      workbench/cloud-sync    -> origin/workbench/cloud-sync
+2026-10-14T02:13:40.8583284Z  * [new branch]      workbench/manual-import -> origin/workbench/manual-import
+2026-10-14T02:13:40.8584360Z  * [new branch]      workbench/quote-loading -> origin/workbench/quote-loading
+2026-10-14T02:13:40.8585921Z  * [new branch]      workbench/sync-token-diagnostics -> origin/workbench/sync-token-diagnostics
+2026-10-14T02:13:40.8587858Z  * [new tag]         v0.1-online             -> v0.1-online
+2026-10-14T02:13:40.8588781Z  * [new tag]         v0.1.1-online           -> v0.1.1-online
+2026-10-14T02:13:40.8589990Z  * [new tag]         v0.1.2-online           -> v0.1.2-online
+2026-10-14T02:13:40.8590929Z  * [new tag]         v0.2.0-online           -> v0.2.0-online
+2026-10-14T02:13:40.8592682Z  * [new tag]         v0.2.1-online           -> v0.2.1-online
+2026-10-14T02:13:40.8593802Z  * [new tag]         v0.2.2-online           -> v0.2.2-online
+2026-10-14T02:13:40.8594780Z  * [new tag]         v0.3.0                  -> v0.3.0
+2026-10-14T02:13:40.8595714Z  * [new tag]         v0.4.0                  -> v0.4.0
+2026-10-14T02:13:40.8596590Z  * [new tag]         v0.4.1                  -> v0.4.1
+2026-10-14T02:13:40.8599313Z [command]/usr/bin/git branch --list --remote origin/codex/stage9-production-plan
+2026-10-14T02:13:40.8600576Z   origin/codex/stage9-production-plan
+2026-10-14T02:13:40.8602639Z [command]/usr/bin/git rev-parse refs/remotes/origin/codex/stage9-production-plan
+2026-10-14T02:13:40.8603764Z 7793ad4c7c5da386b3eda1d78172c15426ef0ccf
+2026-10-14T02:13:40.8605927Z ##[endgroup]
+2026-10-14T02:13:40.8607130Z ##[group]Determining the checkout info
+2026-10-14T02:13:40.8608406Z ##[endgroup]
+2026-10-14T02:13:40.8609554Z [command]/usr/bin/git sparse-checkout disable
+2026-10-14T02:13:40.8641266Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-10-14T02:13:40.8678482Z ##[group]Checking out the ref
+2026-10-14T02:13:40.8682997Z [command]/usr/bin/git checkout --progress --force -B codex/stage9-production-plan refs/remotes/origin/codex/stage9-production-plan
+2026-10-14T02:13:41.3735674Z Switched to a new branch 'codex/stage9-production-plan'
+2026-10-14T02:13:41.3742559Z branch 'codex/stage9-production-plan' set up to track 'origin/codex/stage9-production-plan'.
+2026-10-14T02:13:41.3779311Z ##[endgroup]
+2026-10-14T02:13:41.3834923Z [command]/usr/bin/git log -1 --format=%H
+2026-10-14T02:13:41.3860951Z 7793ad4c7c5da386b3eda1d78172c15426ef0ccf
+2026-10-14T02:13:41.3871820Z ##[group]Removing auth
+2026-10-14T02:13:41.3884534Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-10-14T02:13:41.3913976Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-10-14T02:13:41.4169662Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-10-14T02:13:41.4206394Z http.https://github.com/.extraheader
+2026-10-14T02:13:41.4217580Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-10-14T02:13:41.4273997Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-10-14T02:13:41.4521847Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-10-14T02:13:41.4559578Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-10-14T02:13:41.4807804Z ##[endgroup]
+2026-10-14T02:13:41.5078661Z ##[group]Run actions/setup-node@v4
+2026-10-14T02:13:41.5079375Z with:
+2026-10-14T02:13:41.5079760Z   node-version: 24
+2026-10-14T02:13:41.5080026Z   always-auth: false
+2026-10-14T02:13:41.5080311Z   check-latest: false
+2026-10-14T02:13:41.5082900Z   token: ***
+2026-10-14T02:13:41.5083153Z env:
+2026-10-14T02:13:41.5083387Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:41.5083672Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:41.5083992Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:41.5084286Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:41.5084576Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:41.5084894Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:41.5085197Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:41.5085542Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:41.5085905Z ##[endgroup]
+2026-10-14T02:13:41.6598819Z Found in cache @ /opt/hostedtoolcache/node/24.21.0/x64
+2026-10-14T02:13:41.6604026Z (node:2163) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-10-14T02:13:41.6606164Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-10-14T02:13:41.6608558Z ##[group]Environment details
+2026-10-14T02:13:42.2465476Z node: v24.21.0
+2026-10-14T02:13:42.2465890Z npm: 11.19.0
+2026-10-14T02:13:42.2466276Z yarn: 1.22.22
+2026-10-14T02:13:42.2467325Z ##[endgroup]
+2026-10-14T02:13:42.2641843Z ##[group]Run echo "STUDY_ROOT=$REGRESSION_STUDY_ROOT" >> "$GITHUB_ENV"
+2026-10-14T02:13:42.2642395Z [36;1mecho "STUDY_ROOT=$REGRESSION_STUDY_ROOT" >> "$GITHUB_ENV"[0m
+2026-10-14T02:13:42.2947746Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:13:42.2948064Z env:
+2026-10-14T02:13:42.2948305Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:42.2948599Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:42.2948941Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:42.2949427Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:42.2949718Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:42.2950014Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:42.2950335Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:42.2950666Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:42.2951198Z   REGRESSION_STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:13:42.2951707Z ##[endgroup]
+2026-10-14T02:13:42.3108461Z ##[group]Run node --input-type=module <<'NODE'
+2026-10-14T02:13:42.3108860Z [36;1mnode --input-type=module <<'NODE'[0m
+2026-10-14T02:13:42.3109539Z [36;1mimport fs from 'node:fs';[0m
+2026-10-14T02:13:42.3109879Z [36;1mimport {execFileSync} from 'node:child_process';[0m
+2026-10-14T02:13:42.3110426Z [36;1mimport {createHash} from 'node:crypto';[0m
+2026-10-14T02:13:42.3110867Z [36;1mconst head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();[0m
+2026-10-14T02:13:42.3111496Z [36;1mif(head!==process.env.GITHUB_SHA) throw Error('Event SHA differs from actual checkout');[0m
+2026-10-14T02:13:42.3112677Z [36;1mconst record={actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};[0m
+2026-10-14T02:13:42.3113753Z [36;1mfs.mkdirSync('outputs/regression',{recursive:true});[0m
+2026-10-14T02:13:42.3114400Z [36;1mfs.writeFileSync('outputs/regression/checkout.json',JSON.stringify(record,null,2)+'\n');[0m
+2026-10-14T02:13:42.3115014Z [36;1mconsole.log(JSON.stringify(record));[0m
+2026-10-14T02:13:42.3115301Z [36;1mNODE[0m
+2026-10-14T02:13:42.3179223Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:13:42.3179553Z env:
+2026-10-14T02:13:42.3179760Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:42.3180004Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:42.3180278Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:42.3180528Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:42.3180773Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:42.3181013Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:42.3181261Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:42.3181529Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:42.3181930Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:13:42.3182306Z ##[endgroup]
+2026-10-14T02:13:42.3707210Z {"actualCheckout":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","eventSha":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","ref":"refs/heads/codex/stage9-production-plan","event":"push","node":"v24.21.0","lockSha256":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}
+2026-10-14T02:13:42.3763229Z ##[group]Run mkdir "$STUDY_ROOT"
+2026-10-14T02:13:42.3763570Z [36;1mmkdir "$STUDY_ROOT"[0m
+2026-10-14T02:13:42.3829455Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:13:42.3829724Z env:
+2026-10-14T02:13:42.3829923Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:42.3830160Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:42.3830437Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:42.3830685Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:42.3830936Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:42.3831190Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:42.3831447Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:42.3831727Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:42.3832136Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:13:42.3832522Z ##[endgroup]
+2026-10-14T02:13:42.3971165Z ##[group]Run timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+2026-10-14T02:13:42.3972112Z [36;1mtimeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund[0m
+2026-10-14T02:13:42.4035601Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:13:42.4035861Z env:
+2026-10-14T02:13:42.4036066Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:13:42.4036308Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:13:42.4036582Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:13:42.4036836Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:13:42.4037079Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:13:42.4037321Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:13:42.4037570Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:13:42.4037851Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:13:42.4038268Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:13:42.4038693Z ##[endgroup]
+2026-10-14T02:13:50.8741708Z npm warn deprecated @esbuild-kit/esm-loader@2.6.5: Merged into tsx: https://tsx.is
+2026-10-14T02:13:50.9242721Z npm warn deprecated @esbuild-kit/core-utils@3.3.2: Merged into tsx: https://tsx.is
+2026-10-14T02:14:10.3436062Z 
+2026-10-14T02:14:10.3443602Z added 788 packages in 28s
+2026-10-14T02:14:10.3462639Z npm warn install-scripts 6 packages have install scripts not yet covered by allowScripts:
+2026-10-14T02:14:10.3464278Z npm warn install-scripts   esbuild@0.18.20 (postinstall: node install.js)
+2026-10-14T02:14:10.3488141Z npm warn install-scripts   esbuild@0.25.12 (postinstall: node install.js)
+2026-10-14T02:14:10.3537291Z npm warn install-scripts   esbuild@0.28.0 (postinstall: node install.js)
+2026-10-14T02:14:10.3539521Z npm warn install-scripts   unrs-resolver@1.11.1 (postinstall: napi-postinstall unrs-resolver 1.11.1 check)
+2026-10-14T02:14:10.3545783Z npm warn install-scripts   workerd@1.20260515.1 (postinstall: node install.js)
+2026-10-14T02:14:10.3547327Z npm warn install-scripts   esbuild@0.27.3 (postinstall: node install.js)
+2026-10-14T02:14:10.3548465Z npm warn install-scripts
+2026-10-14T02:14:10.3559469Z npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+2026-10-14T02:14:10.4338881Z ##[group]Run node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/regression/installed.json",JSON.stringify(regressionProvenance(process.cwd(),process.env),null,2)+"\n");'
+2026-10-14T02:14:10.4341194Z [36;1mnode --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/regression/installed.json",JSON.stringify(regressionProvenance(process.cwd(),process.env),null,2)+"\n");'[0m
+2026-10-14T02:14:10.4411714Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:14:10.4411985Z env:
+2026-10-14T02:14:10.4412181Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:14:10.4412751Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:14:10.4413035Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:14:10.4413287Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:14:10.4413527Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:14:10.4413834Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:14:10.4414097Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:14:10.4414564Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:14:10.4414988Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:14:10.4415362Z ##[endgroup]
+2026-10-14T02:14:11.1517616Z ##[group]Run npm exec playwright -- install --with-deps chromium
+2026-10-14T02:14:11.1518101Z [36;1mnpm exec playwright -- install --with-deps chromium[0m
+2026-10-14T02:14:11.1585202Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:14:11.1585466Z env:
+2026-10-14T02:14:11.1585666Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:14:11.1585912Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:14:11.1586190Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:14:11.1586437Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:14:11.1586682Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:14:11.1586937Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:14:11.1587216Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:14:11.1587501Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:14:11.1587912Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:14:11.1588300Z ##[endgroup]
+2026-10-14T02:14:12.0416217Z Installing dependencies...
+2026-10-14T02:14:12.0507247Z Switching to root user to install dependencies...
+2026-10-14T02:14:12.2333381Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-10-14T02:14:12.3211431Z Hit:2 http://azure.archive.ubuntu.com/ubuntu noble InRelease
+2026-10-14T02:14:12.3250754Z Get:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease [3600 B]
+2026-10-14T02:14:12.3252233Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-10-14T02:14:12.3366632Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+2026-10-14T02:14:12.3404581Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+2026-10-14T02:14:12.5377741Z Get:7 https://packages.microsoft.com/ubuntu/24.04/prod noble/main all Packages [640 B]
+2026-10-14T02:14:12.5530367Z Get:8 https://packages.microsoft.com/ubuntu/24.04/prod noble/main arm64 Packages [518 kB]
+2026-10-14T02:14:12.5620756Z Get:9 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages [576 kB]
+2026-10-14T02:14:12.5730689Z Get:10 https://packages.microsoft.com/ubuntu/24.04/prod noble/main armhf Packages [12.4 kB]
+2026-10-14T02:14:12.6161055Z Get:11 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1397 kB]
+2026-10-14T02:14:12.6309855Z Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/main Translation-en [308 kB]
+2026-10-14T02:14:12.6340946Z Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [1702 kB]
+2026-10-14T02:14:12.6531027Z Get:14 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe Translation-en [342 kB]
+2026-10-14T02:14:12.6600724Z Get:15 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [1805 kB]
+2026-10-14T02:14:12.6851218Z Get:16 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted Translation-en [411 kB]
+2026-10-14T02:14:12.6940792Z Get:17 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [50.7 kB]
+2026-10-14T02:14:12.6960608Z Get:18 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse Translation-en [14.0 kB]
+2026-10-14T02:14:12.7171872Z Get:19 http://azure.archive.ubuntu.com/ubuntu noble-backports/multiverse amd64 Packages [748 B]
+2026-10-14T02:14:12.7871864Z Get:20 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 Packages [1145 kB]
+2026-10-14T02:14:12.8371729Z Get:21 http://azure.archive.ubuntu.com/ubuntu noble-security/main Translation-en [230 kB]
+2026-10-14T02:14:12.8405287Z Get:22 http://azure.archive.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1221 kB]
+2026-10-14T02:14:12.8518483Z Get:23 http://azure.archive.ubuntu.com/ubuntu noble-security/universe Translation-en [246 kB]
+2026-10-14T02:14:12.8561103Z Get:24 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [1713 kB]
+2026-10-14T02:14:12.8670524Z Get:25 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted Translation-en [392 kB]
+2026-10-14T02:14:12.8694973Z Get:26 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [45.4 kB]
+2026-10-14T02:14:12.8710986Z Get:27 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse Translation-en [12.1 kB]
+2026-10-14T02:14:16.1755959Z Fetched 12.5 MB in 2s (8033 kB/s)
+2026-10-14T02:14:17.1387252Z Reading package lists...
+2026-10-14T02:14:17.1641785Z Reading package lists...
+2026-10-14T02:14:17.4092665Z Building dependency tree...
+2026-10-14T02:14:17.4102243Z Reading state information...
+2026-10-14T02:14:17.5823189Z libasound2t64 is already the newest version (1.2.11-1ubuntu0.3).
+2026-10-14T02:14:17.5824353Z libasound2t64 set to manually installed.
+2026-10-14T02:14:17.5825571Z libatk-bridge2.0-0t64 is already the newest version (2.52.0-1build1).
+2026-10-14T02:14:17.5826712Z libatk-bridge2.0-0t64 set to manually installed.
+2026-10-14T02:14:17.5827925Z libatk1.0-0t64 is already the newest version (2.52.0-1build1).
+2026-10-14T02:14:17.5828913Z libatk1.0-0t64 set to manually installed.
+2026-10-14T02:14:17.5831862Z libatspi2.0-0t64 is already the newest version (2.52.0-1build1).
+2026-10-14T02:14:17.5832777Z libatspi2.0-0t64 set to manually installed.
+2026-10-14T02:14:17.5833726Z libcairo2 is already the newest version (1.18.0-3build1).
+2026-10-14T02:14:17.5834417Z libcairo2 set to manually installed.
+2026-10-14T02:14:17.5835132Z libcups2t64 is already the newest version (2.4.7-1.2ubuntu7.14).
+2026-10-14T02:14:17.5836417Z libcups2t64 set to manually installed.
+2026-10-14T02:14:17.5837148Z libdbus-1-3 is already the newest version (1.14.10-4ubuntu4.1).
+2026-10-14T02:14:17.5837907Z libdbus-1-3 set to manually installed.
+2026-10-14T02:14:17.5838617Z libdrm2 is already the newest version (2.4.125-1ubuntu0.1~24.04.2).
+2026-10-14T02:14:17.5840096Z libdrm2 set to manually installed.
+2026-10-14T02:14:17.5841388Z libgbm1 is already the newest version (25.2.8-0ubuntu0.24.04.4).
+2026-10-14T02:14:17.5842147Z libgbm1 set to manually installed.
+2026-10-14T02:14:17.5842930Z libglib2.0-0t64 is already the newest version (2.80.0-6ubuntu3.9).
+2026-10-14T02:14:17.5843744Z libglib2.0-0t64 set to manually installed.
+2026-10-14T02:14:17.5848021Z libnspr4 is already the newest version (2:4.35-1.1build1).
+2026-10-14T02:14:17.5848810Z libnspr4 set to manually installed.
+2026-10-14T02:14:17.5849993Z libnss3 is already the newest version (2:3.98-1ubuntu0.2).
+2026-10-14T02:14:17.5850695Z libnss3 set to manually installed.
+2026-10-14T02:14:17.5851470Z libpango-1.0-0 is already the newest version (1.52.1+ds-1build1).
+2026-10-14T02:14:17.5854642Z libpango-1.0-0 set to manually installed.
+2026-10-14T02:14:17.5855394Z libxcb1 is already the newest version (1.15-1ubuntu2).
+2026-10-14T02:14:17.5856106Z libxcb1 set to manually installed.
+2026-10-14T02:14:17.5869435Z libxcomposite1 is already the newest version (1:0.4.5-1build3).
+2026-10-14T02:14:17.5870363Z libxcomposite1 set to manually installed.
+2026-10-14T02:14:17.5871181Z libxdamage1 is already the newest version (1:1.1.6-1build1).
+2026-10-14T02:14:17.5871924Z libxdamage1 set to manually installed.
+2026-10-14T02:14:17.5872658Z libxext6 is already the newest version (2:1.3.4-1build2).
+2026-10-14T02:14:17.5873374Z libxext6 set to manually installed.
+2026-10-14T02:14:17.5874112Z libxfixes3 is already the newest version (1:6.0.0-2build1).
+2026-10-14T02:14:17.5874810Z libxfixes3 set to manually installed.
+2026-10-14T02:14:17.5875532Z libxkbcommon0 is already the newest version (1.6.0-1build1).
+2026-10-14T02:14:17.5876290Z libxkbcommon0 set to manually installed.
+2026-10-14T02:14:17.5877045Z libxrandr2 is already the newest version (2:1.5.2-2build1).
+2026-10-14T02:14:17.5877741Z libxrandr2 set to manually installed.
+2026-10-14T02:14:17.5878511Z xvfb is already the newest version (2:21.1.12-1ubuntu1.8).
+2026-10-14T02:14:17.5879847Z fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.24.04.1).
+2026-10-14T02:14:17.5880916Z libfontconfig1 is already the newest version (2.15.0-1.1ubuntu2).
+2026-10-14T02:14:17.5881986Z libfontconfig1 set to manually installed.
+2026-10-14T02:14:17.5882759Z fonts-liberation is already the newest version (1:2.1.5-3).
+2026-10-14T02:14:17.5883753Z fonts-liberation set to manually installed.
+2026-10-14T02:14:17.5884490Z The following additional packages will be installed:
+2026-10-14T02:14:17.5885210Z   libx11-data libx11-xcb1 xfonts-encodings xfonts-utils
+2026-10-14T02:14:17.5885815Z Recommended packages:
+2026-10-14T02:14:17.5886291Z   fonts-ipafont-mincho fonts-tlwg-loma
+2026-10-14T02:14:17.6112096Z The following NEW packages will be installed:
+2026-10-14T02:14:17.6113411Z   fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont
+2026-10-14T02:14:17.6120310Z   fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings xfonts-scalable
+2026-10-14T02:14:17.6121382Z   xfonts-utils
+2026-10-14T02:14:17.6125624Z The following packages will be upgraded:
+2026-10-14T02:14:17.6131397Z   libfreetype6 libx11-6 libx11-data libx11-xcb1
+2026-10-14T02:14:17.6317536Z 4 upgraded, 9 newly installed, 0 to remove and 26 not upgraded.
+2026-10-14T02:14:17.6318788Z Need to get 22.3 MB of archives.
+2026-10-14T02:14:17.6320581Z After this operation, 79.6 MB of additional disk space will be used.
+2026-10-14T02:14:17.6324811Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-10-14T02:14:17.7877317Z Get:2 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 fonts-ipafont-gothic all 00303-21ubuntu1 [3513 kB]
+2026-10-14T02:14:18.4509997Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 libx11-6 amd64 2:1.8.7-1ubuntu0.1 [653 kB]
+2026-10-14T02:14:18.5303296Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 libx11-xcb1 amd64 2:1.8.7-1ubuntu0.1 [7796 B]
+2026-10-14T02:14:18.6033447Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 libx11-data all 2:1.8.7-1ubuntu0.1 [116 kB]
+2026-10-14T02:14:18.6751823Z Get:6 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 fonts-freefont-ttf all 20211204+svn4273-2 [5641 kB]
+2026-10-14T02:14:18.8591682Z Get:7 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 fonts-tlwg-loma-otf all 1:0.7.3-1 [107 kB]
+2026-10-14T02:14:18.9315511Z Get:8 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 fonts-unifont all 1:15.1.01-1build1 [2993 kB]
+2026-10-14T02:14:19.0260054Z Get:9 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 fonts-wqy-zenhei all 0.9.45-8 [7472 kB]
+2026-10-14T02:14:19.2468397Z Get:10 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 libfreetype6 amd64 2.13.2+dfsg-1ubuntu0.2 [403 kB]
+2026-10-14T02:14:19.3210216Z Get:11 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 xfonts-encodings all 1:1.0.5-0ubuntu2 [578 kB]
+2026-10-14T02:14:19.4037865Z Get:12 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 xfonts-utils amd64 1:7.7+6build3 [94.4 kB]
+2026-10-14T02:14:19.4757921Z Get:13 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 xfonts-cyrillic all 1:1.0.5+nmu1 [384 kB]
+2026-10-14T02:14:19.5551453Z Get:14 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 xfonts-scalable all 1:1.0.3-1.3 [304 kB]
+2026-10-14T02:14:19.8320411Z Fetched 22.3 MB in 2s (11.5 MB/s)
+2026-10-14T02:14:19.8581507Z Selecting previously unselected package fonts-ipafont-gothic.
+2026-10-14T02:14:19.8926231Z (Reading database ... 
+2026-10-14T02:14:19.8926664Z (Reading database ... 5%
+2026-10-14T02:14:19.8926952Z (Reading database ... 10%
+2026-10-14T02:14:19.8927219Z (Reading database ... 15%
+2026-10-14T02:14:19.8927465Z (Reading database ... 20%
+2026-10-14T02:14:19.8927707Z (Reading database ... 25%
+2026-10-14T02:14:19.8927946Z (Reading database ... 30%
+2026-10-14T02:14:19.8928195Z (Reading database ... 35%
+2026-10-14T02:14:19.8928436Z (Reading database ... 40%
+2026-10-14T02:14:19.8929534Z (Reading database ... 45%
+2026-10-14T02:14:19.8930238Z (Reading database ... 50%
+2026-10-14T02:14:19.8996890Z (Reading database ... 55%
+2026-10-14T02:14:20.0069321Z (Reading database ... 60%
+2026-10-14T02:14:20.2155753Z (Reading database ... 65%
+2026-10-14T02:14:20.4072061Z (Reading database ... 70%
+2026-10-14T02:14:20.5736864Z (Reading database ... 75%
+2026-10-14T02:14:20.7488181Z (Reading database ... 80%
+2026-10-14T02:14:20.9113699Z (Reading database ... 85%
+2026-10-14T02:14:21.0629305Z (Reading database ... 90%
+2026-10-14T02:14:21.1847824Z (Reading database ... 95%
+2026-10-14T02:14:21.1859912Z (Reading database ... 100%
+2026-10-14T02:14:21.1861097Z (Reading database ... 203191 files and directories currently installed.)
+2026-10-14T02:14:21.1895201Z Preparing to unpack .../00-fonts-ipafont-gothic_00303-21ubuntu1_all.deb ...
+2026-10-14T02:14:21.1990808Z Unpacking fonts-ipafont-gothic (00303-21ubuntu1) ...
+2026-10-14T02:14:21.4521153Z Preparing to unpack .../01-libx11-6_2%3a1.8.7-1ubuntu0.1_amd64.deb ...
+2026-10-14T02:14:21.4617011Z Unpacking libx11-6:amd64 (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+2026-10-14T02:14:21.5129931Z Preparing to unpack .../02-libx11-xcb1_2%3a1.8.7-1ubuntu0.1_amd64.deb ...
+2026-10-14T02:14:21.5201339Z Unpacking libx11-xcb1:amd64 (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+2026-10-14T02:14:21.5646117Z Preparing to unpack .../03-libx11-data_2%3a1.8.7-1ubuntu0.1_all.deb ...
+2026-10-14T02:14:21.5666682Z Unpacking libx11-data (2:1.8.7-1ubuntu0.1) over (2:1.8.7-1build1) ...
+2026-10-14T02:14:21.7292217Z Selecting previously unselected package fonts-freefont-ttf.
+2026-10-14T02:14:21.7431634Z Preparing to unpack .../04-fonts-freefont-ttf_20211204+svn4273-2_all.deb ...
+2026-10-14T02:14:21.7440625Z Unpacking fonts-freefont-ttf (20211204+svn4273-2) ...
+2026-10-14T02:14:21.8360298Z Selecting previously unselected package fonts-tlwg-loma-otf.
+2026-10-14T02:14:21.8474926Z Preparing to unpack .../05-fonts-tlwg-loma-otf_1%3a0.7.3-1_all.deb ...
+2026-10-14T02:14:21.8482430Z Unpacking fonts-tlwg-loma-otf (1:0.7.3-1) ...
+2026-10-14T02:14:21.8710746Z Selecting previously unselected package fonts-unifont.
+2026-10-14T02:14:21.8840030Z Preparing to unpack .../06-fonts-unifont_1%3a15.1.01-1build1_all.deb ...
+2026-10-14T02:14:21.8847417Z Unpacking fonts-unifont (1:15.1.01-1build1) ...
+2026-10-14T02:14:22.0021353Z Selecting previously unselected package fonts-wqy-zenhei.
+2026-10-14T02:14:22.0147189Z Preparing to unpack .../07-fonts-wqy-zenhei_0.9.45-8_all.deb ...
+2026-10-14T02:14:22.0250353Z Unpacking fonts-wqy-zenhei (0.9.45-8) ...
+2026-10-14T02:14:22.5240457Z Preparing to unpack .../08-libfreetype6_2.13.2+dfsg-1ubuntu0.2_amd64.deb ...
+2026-10-14T02:14:22.6162662Z Unpacking libfreetype6:amd64 (2.13.2+dfsg-1ubuntu0.2) over (2.13.2+dfsg-1ubuntu0.1) ...
+2026-10-14T02:14:22.6434222Z Selecting previously unselected package xfonts-encodings.
+2026-10-14T02:14:22.6568650Z Preparing to unpack .../09-xfonts-encodings_1%3a1.0.5-0ubuntu2_all.deb ...
+2026-10-14T02:14:22.6576826Z Unpacking xfonts-encodings (1:1.0.5-0ubuntu2) ...
+2026-10-14T02:14:22.6887551Z Selecting previously unselected package xfonts-utils.
+2026-10-14T02:14:22.7018409Z Preparing to unpack .../10-xfonts-utils_1%3a7.7+6build3_amd64.deb ...
+2026-10-14T02:14:22.7025040Z Unpacking xfonts-utils (1:7.7+6build3) ...
+2026-10-14T02:14:22.7428203Z Selecting previously unselected package xfonts-cyrillic.
+2026-10-14T02:14:22.7558616Z Preparing to unpack .../11-xfonts-cyrillic_1%3a1.0.5+nmu1_all.deb ...
+2026-10-14T02:14:22.7565490Z Unpacking xfonts-cyrillic (1:1.0.5+nmu1) ...
+2026-10-14T02:14:22.7933151Z Selecting previously unselected package xfonts-scalable.
+2026-10-14T02:14:22.8063837Z Preparing to unpack .../12-xfonts-scalable_1%3a1.0.3-1.3_all.deb ...
+2026-10-14T02:14:22.8078431Z Unpacking xfonts-scalable (1:1.0.3-1.3) ...
+2026-10-14T02:14:22.8543299Z Setting up fonts-wqy-zenhei (0.9.45-8) ...
+2026-10-14T02:14:22.8668606Z Setting up fonts-freefont-ttf (20211204+svn4273-2) ...
+2026-10-14T02:14:22.8684859Z Setting up fonts-tlwg-loma-otf (1:0.7.3-1) ...
+2026-10-14T02:14:22.8704449Z Setting up libfreetype6:amd64 (2.13.2+dfsg-1ubuntu0.2) ...
+2026-10-14T02:14:22.8723919Z Setting up libx11-data (2:1.8.7-1ubuntu0.1) ...
+2026-10-14T02:14:22.8741543Z Setting up xfonts-encodings (1:1.0.5-0ubuntu2) ...
+2026-10-14T02:14:22.8760029Z Setting up fonts-ipafont-gothic (00303-21ubuntu1) ...
+2026-10-14T02:14:22.8826545Z update-alternatives: using /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf to provide /usr/share/fonts/truetype/fonts-japanese-gothic.ttf (fonts-japanese-gothic.ttf) in auto mode
+2026-10-14T02:14:22.8842650Z Setting up libx11-6:amd64 (2:1.8.7-1ubuntu0.1) ...
+2026-10-14T02:14:22.8860150Z Setting up fonts-unifont (1:15.1.01-1build1) ...
+2026-10-14T02:14:22.8879667Z Setting up libx11-xcb1:amd64 (2:1.8.7-1ubuntu0.1) ...
+2026-10-14T02:14:22.8898631Z Setting up xfonts-utils (1:7.7+6build3) ...
+2026-10-14T02:14:22.8938939Z Setting up xfonts-cyrillic (1:1.0.5+nmu1) ...
+2026-10-14T02:14:22.9297074Z Setting up xfonts-scalable (1:1.0.3-1.3) ...
+2026-10-14T02:14:22.9585050Z Processing triggers for libc-bin (2.39-0ubuntu8.9) ...
+2026-10-14T02:14:22.9969832Z Processing triggers for man-db (2.12.0-4build2) ...
+2026-10-14T02:14:22.9995753Z Not building database; man-db/auto-update is not 'true'.
+2026-10-14T02:14:23.0012003Z Processing triggers for fontconfig (2.15.0-1.1ubuntu2) ...
+2026-10-14T02:14:23.7594930Z 
+2026-10-14T02:14:23.7595842Z Running kernel seems to be up-to-date.
+2026-10-14T02:14:23.7596466Z 
+2026-10-14T02:14:23.7596874Z Restarting services...
+2026-10-14T02:14:23.7686146Z  systemctl restart php8.3-fpm.service
+2026-10-14T02:14:23.8878266Z 
+2026-10-14T02:14:23.8880410Z No containers need to be restarted.
+2026-10-14T02:14:23.8881114Z 
+2026-10-14T02:14:23.8881673Z No user sessions are running outdated binaries.
+2026-10-14T02:14:23.8882290Z 
+2026-10-14T02:14:23.8882996Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-10-14T02:14:24.9496720Z Downloading Chrome for Testing 156.0.8078.4 (playwright chromium v1248) from https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-linux64.zip
+2026-10-14T02:14:25.4463660Z |                                                                                |   0% of 191.1 MiB
+2026-10-14T02:14:25.8337360Z |■■■■■■■■                                                                        |  10% of 191.1 MiB
+2026-10-14T02:14:25.9551202Z |■■■■■■■■■■■■■■■■                                                                |  20% of 191.1 MiB
+2026-10-14T02:14:26.1029340Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 191.1 MiB
+2026-10-14T02:14:26.1997117Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 191.1 MiB
+2026-10-14T02:14:26.3278016Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 191.1 MiB
+2026-10-14T02:14:26.4620339Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 191.1 MiB
+2026-10-14T02:14:26.5845049Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 191.1 MiB
+2026-10-14T02:14:26.7158622Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 191.1 MiB
+2026-10-14T02:14:26.8414266Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 191.1 MiB
+2026-10-14T02:14:27.0312252Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 191.1 MiB
+2026-10-14T02:14:31.7499910Z Chrome for Testing 156.0.8078.4 (playwright chromium v1248) downloaded to /home/runner/.cache/ms-playwright/chromium-1248
+2026-10-14T02:14:31.7511652Z Downloading FFmpeg (playwright ffmpeg v1013) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip
+2026-10-14T02:14:32.1789282Z |                                                                                |   0% of 2.2 MiB
+2026-10-14T02:14:32.1947344Z |■■■■■■■■                                                                        |  10% of 2.2 MiB
+2026-10-14T02:14:32.2080034Z |■■■■■■■■■■■■■■■■                                                                |  20% of 2.2 MiB
+2026-10-14T02:14:32.2130062Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.2 MiB
+2026-10-14T02:14:32.2195798Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.2 MiB
+2026-10-14T02:14:32.2247923Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.2 MiB
+2026-10-14T02:14:32.2277962Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.2 MiB
+2026-10-14T02:14:32.2327605Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.2 MiB
+2026-10-14T02:14:32.2345331Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.2 MiB
+2026-10-14T02:14:32.2387563Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.2 MiB
+2026-10-14T02:14:32.2411690Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.2 MiB
+2026-10-14T02:14:32.3196484Z FFmpeg (playwright ffmpeg v1013) downloaded to /home/runner/.cache/ms-playwright/ffmpeg-1013
+2026-10-14T02:14:32.3201193Z Downloading Chrome Headless Shell 156.0.8078.4 (playwright chromium-headless-shell v1248) from https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+2026-10-14T02:14:32.7652174Z |                                                                                |   0% of 120 MiB
+2026-10-14T02:14:32.9664417Z |■■■■■■■■                                                                        |  10% of 120 MiB
+2026-10-14T02:14:33.2198240Z |■■■■■■■■■■■■■■■■                                                                |  20% of 120 MiB
+2026-10-14T02:14:33.3965915Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 120 MiB
+2026-10-14T02:14:33.5166637Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 120 MiB
+2026-10-14T02:14:33.5998659Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 120 MiB
+2026-10-14T02:14:33.6748203Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 120 MiB
+2026-10-14T02:14:33.7847673Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 120 MiB
+2026-10-14T02:14:33.8448768Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 120 MiB
+2026-10-14T02:14:33.9300991Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 120 MiB
+2026-10-14T02:14:34.1221284Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 120 MiB
+2026-10-14T02:14:37.5545913Z Chrome Headless Shell 156.0.8078.4 (playwright chromium-headless-shell v1248) downloaded to /home/runner/.cache/ms-playwright/chromium_headless_shell-1248
+2026-10-14T02:14:37.5925341Z ##[group]Run npm run build
+2026-10-14T02:14:37.5925893Z [36;1mnpm run build[0m
+2026-10-14T02:14:37.6019910Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:14:37.6020384Z env:
+2026-10-14T02:14:37.6020725Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:14:37.6021151Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:14:37.6021646Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:14:37.6022104Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:14:37.6022555Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:14:37.6023026Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:14:37.6023520Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:14:37.6024031Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:14:37.6024783Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:14:37.6025485Z ##[endgroup]
+2026-10-14T02:14:37.7210714Z 
+2026-10-14T02:14:37.7211686Z > unnc-workbench@1.0.0 build
+2026-10-14T02:14:37.7213368Z > node scripts/run-framework.mjs build
+2026-10-14T02:14:37.7214197Z 
+2026-10-14T02:14:38.2167735Z 
+2026-10-14T02:14:38.2185941Z   vinext build  (Vite 8.0.13)
+2026-10-14T02:14:38.2223395Z 
+2026-10-14T02:14:40.0720862Z [34m[1/5] analyze client references...[39m
+2026-10-14T02:14:40.1310758Z [2K
+2026-10-14T02:14:43.5647297Z transforming...✓ 323 modules transformed.
+2026-10-14T02:14:43.5877472Z rendering chunks...
+2026-10-14T02:14:43.5980642Z [33m[33m[PLUGIN_TIMINGS] [0mYour build spent significant time in plugins. Here is a breakdown:
+2026-10-14T02:14:43.5981695Z   - rsc:virtual-client-package (17%)
+2026-10-14T02:14:43.5982214Z   - alias (13%)
+2026-10-14T02:14:43.5982689Z   - vinext:og-inline-fetch-assets (11%)
+2026-10-14T02:14:43.5983138Z   - vinext:validate-middleware-exports (11%)
+2026-10-14T02:14:43.5983491Z   - vinext:middleware-server-only (9%)
+2026-10-14T02:14:43.5983978Z See https://rolldown.rs/options/checks#plugintimings for more details.
+2026-10-14T02:14:43.5984418Z [39m
+2026-10-14T02:14:43.5984739Z [32m✓ built in 3.52s[39m
+2026-10-14T02:14:43.6057021Z [34m[2/5] analyze server references...[39m
+2026-10-14T02:14:43.6362697Z [2K
+2026-10-14T02:14:45.6549522Z transforming...✓ 530 modules transformed.
+2026-10-14T02:14:45.6604782Z rendering chunks...
+2026-10-14T02:14:45.6637009Z [32m✓ built in 2.06s[39m
+2026-10-14T02:14:45.6690987Z [34m[3/5] build rsc environment...[39m
+2026-10-14T02:14:45.6968255Z [2K
+2026-10-14T02:14:47.4836537Z transforming...✓ 320 modules transformed.
+2026-10-14T02:14:47.7535697Z rendering chunks...
+2026-10-14T02:14:47.9370074Z computing gzip size...
+2026-10-14T02:14:47.9622930Z [32m✓ built in 2.29s[39m
+2026-10-14T02:14:47.9688553Z [34m[4/5] build client environment...[39m
+2026-10-14T02:14:47.9988097Z [2K
+2026-10-14T02:14:51.7812444Z transforming...✓ 2372 modules transformed.
+2026-10-14T02:14:51.9350461Z rendering chunks...
+2026-10-14T02:14:52.1550360Z computing gzip size...
+2026-10-14T02:14:52.1720975Z [33m[plugin builtin:vite-reporter] 
+2026-10-14T02:14:52.1722093Z (!) Some chunks are larger than 500 kB after minification. Consider:
+2026-10-14T02:14:52.1724664Z - Using dynamic import() to code-split the application
+2026-10-14T02:14:52.1726553Z - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+2026-10-14T02:14:52.1728886Z - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+2026-10-14T02:14:52.1756820Z [33m[33m[PLUGIN_TIMINGS] [0mYour build spent significant time in plugins. Here is a breakdown:
+2026-10-14T02:14:52.1769702Z   - rsc:virtual-client-package (19%)
+2026-10-14T02:14:52.1770446Z [32m✓ built in 4.21s[39m
+2026-10-14T02:14:52.1771182Z   - vinext:middleware-server-only (17%)
+2026-10-14T02:14:52.1771902Z   - vinext:css-data-url (10%)
+2026-10-14T02:14:52.1772573Z   - rsc:scan-strip (9%)
+2026-10-14T02:14:52.1773185Z   - alias (7%)
+2026-10-14T02:14:52.1774073Z See https://rolldown.rs/options/checks#plugintimings for more details.
+2026-10-14T02:14:52.1775046Z [39m
+2026-10-14T02:14:52.1861335Z [34m[5/5] build ssr environment...[39m
+2026-10-14T02:14:52.2137386Z [2K
+2026-10-14T02:14:53.5132048Z transforming...✓ 539 modules transformed.
+2026-10-14T02:14:53.6746888Z rendering chunks...
+2026-10-14T02:14:53.8370345Z computing gzip size...
+2026-10-14T02:14:53.8511397Z [32m✓ built in 1.66s[39m
+2026-10-14T02:14:53.8682505Z [0m
+2026-10-14T02:14:53.8683060Z   Route (app)
+2026-10-14T02:14:53.8689966Z   ─ ? /
+2026-10-14T02:14:53.8690462Z 
+2026-10-14T02:14:53.8692689Z   ? Unknown
+2026-10-14T02:14:53.8692908Z 
+2026-10-14T02:14:53.8693452Z   ? Some routes could not be classified. vinext currently uses static analysis
+2026-10-14T02:14:53.8694514Z     and cannot detect dynamic API usage (headers(), cookies(), etc.) at build time.
+2026-10-14T02:14:53.8695789Z     Automatic classification will be improved in a future release.
+2026-10-14T02:14:53.8696281Z 
+2026-10-14T02:14:53.8696665Z   Build complete. Run `vinext start` to start the production server.
+2026-10-14T02:14:53.8697137Z 
+2026-10-14T02:14:53.9628891Z ##[group]Run node --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/regression/build.json",JSON.stringify(regressionProvenance(process.cwd(),process.env,true),null,2)+"\n");'
+2026-10-14T02:14:53.9632894Z [36;1mnode --input-type=module -e 'import fs from "node:fs"; import {regressionProvenance} from "./scripts/node-regression.mjs"; fs.writeFileSync("outputs/regression/build.json",JSON.stringify(regressionProvenance(process.cwd(),process.env,true),null,2)+"\n");'[0m
+2026-10-14T02:14:53.9750378Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:14:53.9750844Z env:
+2026-10-14T02:14:53.9751200Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:14:53.9751639Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:14:53.9752144Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:14:53.9752616Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:14:53.9753080Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:14:53.9753393Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:14:53.9753659Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:14:53.9753942Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:14:53.9754374Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:14:53.9754757Z ##[endgroup]
+2026-10-14T02:14:54.3501318Z ##[group]Run node scripts/prepare-retained-test-build.mjs
+2026-10-14T02:14:54.3502162Z [36;1mnode scripts/prepare-retained-test-build.mjs[0m
+2026-10-14T02:14:54.3502815Z [36;1mnode scripts/browser-regression.mjs[0m
+2026-10-14T02:14:54.3581470Z shell: /usr/bin/bash -e {0}
+2026-10-14T02:14:54.3581737Z env:
+2026-10-14T02:14:54.3581939Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:14:54.3582180Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:14:54.3582466Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:14:54.3582727Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:14:54.3582977Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:14:54.3583225Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:14:54.3583482Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:14:54.3583762Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:14:54.3584180Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:14:54.3584556Z ##[endgroup]
+2026-10-14T02:14:54.4326261Z Isolated browser suites use the retained frontend wrapper: 15 public modules
+2026-10-14T02:14:54.4755925Z BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs"]
+2026-10-14T02:15:04.9499368Z PASS 非资料分区深链关闭回当前分区，弱项来源与Reader路径匹配恢复焦点
+2026-10-14T02:15:05.5564042Z PASS 课程最近练习GET持续pending在15秒取消，显式重试回读真实空记录
+2026-10-14T02:15:06.3073742Z PASS 最近练习重试或离开后的迟到JSON不能覆盖当前课程读取
+2026-10-14T02:15:07.4936004Z PASS 第3至7天任务显示最近截止，零到期回忆时无错误空状态
+2026-10-14T02:15:08.8246607Z PASS 文件名、类型和周次联合检索；空结果可清除
+2026-10-14T02:15:10.7126857Z PASS 课程/周次/文件URL刷新恢复与浏览器前进后退
+2026-10-14T02:15:12.5527929Z PASS PDF跳转、页码链接恢复与范围保护
+2026-10-14T02:15:23.5233424Z PASS admin未保存导航/刷新保护与草稿保存中仍可输入
+2026-10-14T02:15:26.9247406Z PASS 保存失败重试、响应丢失查重、下一题同一轮次、刷新恢复
+2026-10-14T02:15:32.4171132Z PASS Markdown Escape与重复前进后退均恢复当前资料按钮焦点
+2026-10-14T02:15:33.0750949Z PASS 资料深链来源被筛选隐藏时关闭回到可见搜索框
+2026-10-14T02:15:34.1310316Z PASS Markdown挂起GET在15秒后取消并显示可用重试入口
+2026-10-14T02:15:35.5804770Z PASS Markdown重试或离开后迟到正文不能覆盖新读取
+2026-10-14T02:15:48.0663204Z PASS 失败草稿离开每次仅确认一次，隐藏草稿保护刷新但不重复拦资料导航
+2026-10-14T02:15:53.0160968Z PASS 375px preview只在内存作答/勾选，离开与前进后退可取消
+2026-10-14T02:15:54.8030727Z PASS 375px课程搜索/阅读与URL可恢复，页面无横向溢出
+2026-10-14T02:15:55.5993103Z PASS 375px真实触控关闭资料按钮为中文且命中范围至少44px
+2026-10-14T02:15:56.8720752Z PASS 手动同步入口已移除，后台完成状态仍收敛并停止轮询
+2026-10-14T02:15:57.3341788Z PASS 超时状态只允许刷新读取，不继续轮询或唤起同步
+2026-10-14T02:15:58.2220795Z PASS 连续三次读取失败暂停查询，手动刷新重试并恢复完成状态
+2026-10-14T02:15:58.2325554Z {
+2026-10-14T02:15:58.2334183Z   "checks": 20,
+2026-10-14T02:15:58.2356306Z   "pageErrors": 0,
+2026-10-14T02:15:58.2387567Z   "externalRequests": 0,
+2026-10-14T02:15:58.2401451Z   "syncRequests": 0,
+2026-10-14T02:15:58.2440650Z   "widths": [
+2026-10-14T02:15:58.2471919Z     375,
+2026-10-14T02:15:58.2510060Z     1280
+2026-10-14T02:15:58.2528876Z   ],
+2026-10-14T02:15:58.2569611Z   "results": [
+2026-10-14T02:15:58.2584050Z     "非资料分区深链关闭回当前分区，弱项来源与Reader路径匹配恢复焦点",
+2026-10-14T02:15:58.2586545Z     "课程最近练习GET持续pending在15秒取消，显式重试回读真实空记录",
+2026-10-14T02:15:58.2588099Z     "最近练习重试或离开后的迟到JSON不能覆盖当前课程读取",
+2026-10-14T02:15:58.2589333Z     "第3至7天任务显示最近截止，零到期回忆时无错误空状态",
+2026-10-14T02:15:58.2590199Z     "文件名、类型和周次联合检索；空结果可清除",
+2026-10-14T02:15:58.2590975Z     "课程/周次/文件URL刷新恢复与浏览器前进后退",
+2026-10-14T02:15:58.2591749Z     "PDF跳转、页码链接恢复与范围保护",
+2026-10-14T02:15:58.2592517Z     "admin未保存导航/刷新保护与草稿保存中仍可输入",
+2026-10-14T02:15:58.2593329Z     "保存失败重试、响应丢失查重、下一题同一轮次、刷新恢复",
+2026-10-14T02:15:58.2594155Z     "Markdown Escape与重复前进后退均恢复当前资料按钮焦点",
+2026-10-14T02:15:58.2594960Z     "资料深链来源被筛选隐藏时关闭回到可见搜索框",
+2026-10-14T02:15:58.2595735Z     "Markdown挂起GET在15秒后取消并显示可用重试入口",
+2026-10-14T02:15:58.2596540Z     "Markdown重试或离开后迟到正文不能覆盖新读取",
+2026-10-14T02:15:58.2597336Z     "失败草稿离开每次仅确认一次，隐藏草稿保护刷新但不重复拦资料导航",
+2026-10-14T02:15:58.2598162Z     "375px preview只在内存作答/勾选，离开与前进后退可取消",
+2026-10-14T02:15:58.2600422Z     "375px课程搜索/阅读与URL可恢复，页面无横向溢出",
+2026-10-14T02:15:58.2601698Z     "375px真实触控关闭资料按钮为中文且命中范围至少44px",
+2026-10-14T02:15:58.2602506Z     "手动同步入口已移除，后台完成状态仍收敛并停止轮询",
+2026-10-14T02:15:58.2603277Z     "超时状态只允许刷新读取，不继续轮询或唤起同步",
+2026-10-14T02:15:58.2604029Z     "连续三次读取失败暂停查询，手动刷新重试并恢复完成状态"
+2026-10-14T02:15:58.2604636Z   ]
+2026-10-14T02:15:58.2605156Z }
+2026-10-14T02:15:58.3859826Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:16:05.1692615Z PASS 点击当前草稿保留900ms防抖期新输入并照常自动保存
+2026-10-14T02:16:09.1883642Z PASS 保存失败后点击当前草稿保留输入和失败状态，重试保存成功
+2026-10-14T02:16:11.7161591Z PASS 无手动入账入口，后台入账后报告和右侧记录收敛且重复读取不回退
+2026-10-14T02:16:14.4054837Z PASS 刷新服务端状态时保留正在编辑的草稿，重复读取不丢输入
+2026-10-14T02:16:17.2023280Z PASS 保存成功后同页与跨页导航零确认，返回练习仍显示已保存答案
+2026-10-14T02:16:19.8010883Z PASS 已提交和只读读取不误拦导航，读取期间不能生成新小问
+2026-10-14T02:16:25.1141512Z PASS 更换另一轮真正未保存答案只确认一次，取消保持答案和轮次
+2026-10-14T02:16:27.4741844Z PASS 课程和掌握追问模式切换保留两套内存答案，同页点击零确认且无持久化
+2026-10-14T02:16:30.2886501Z PASS 503同账号会话暂停后恢复仍保留未保存答案和离开确认
+2026-10-14T02:16:33.2187476Z PASS 375px preview点击当前内存草稿保留输入，刷新清空且无持久化
+2026-10-14T02:16:33.2310804Z {
+2026-10-14T02:16:33.2333099Z   "checks": 10,
+2026-10-14T02:16:33.2364664Z   "passed": 10,
+2026-10-14T02:16:33.2400125Z   "pageErrors": 0,
+2026-10-14T02:16:33.2418750Z   "externalRequests": 0,
+2026-10-14T02:16:33.2461235Z   "syncRequests": 0,
+2026-10-14T02:16:33.2518645Z   "results": [
+2026-10-14T02:16:33.2525815Z     {
+2026-10-14T02:16:33.2550174Z       "name": "点击当前草稿保留900ms防抖期新输入并照常自动保存",
+2026-10-14T02:16:33.2578208Z       "passed": true
+2026-10-14T02:16:33.2603344Z     },
+2026-10-14T02:16:33.2604108Z     {
+2026-10-14T02:16:33.2605299Z       "name": "保存失败后点击当前草稿保留输入和失败状态，重试保存成功",
+2026-10-14T02:16:33.2606440Z       "passed": true
+2026-10-14T02:16:33.2607197Z     },
+2026-10-14T02:16:33.2607674Z     {
+2026-10-14T02:16:33.2608497Z       "name": "无手动入账入口，后台入账后报告和右侧记录收敛且重复读取不回退",
+2026-10-14T02:16:33.2610111Z       "passed": true
+2026-10-14T02:16:33.2610624Z     },
+2026-10-14T02:16:33.2611139Z     {
+2026-10-14T02:16:33.2612865Z       "name": "刷新服务端状态时保留正在编辑的草稿，重复读取不丢输入",
+2026-10-14T02:16:33.2613572Z       "passed": true
+2026-10-14T02:16:33.2614526Z     },
+2026-10-14T02:16:33.2615026Z     {
+2026-10-14T02:16:33.2615878Z       "name": "保存成功后同页与跨页导航零确认，返回练习仍显示已保存答案",
+2026-10-14T02:16:33.2616576Z       "passed": true
+2026-10-14T02:16:33.2617095Z     },
+2026-10-14T02:16:33.2617559Z     {
+2026-10-14T02:16:33.2618226Z       "name": "已提交和只读读取不误拦导航，读取期间不能生成新小问",
+2026-10-14T02:16:33.2618914Z       "passed": true
+2026-10-14T02:16:33.2619822Z     },
+2026-10-14T02:16:33.2620337Z     {
+2026-10-14T02:16:33.2621122Z       "name": "更换另一轮真正未保存答案只确认一次，取消保持答案和轮次",
+2026-10-14T02:16:33.2621755Z       "passed": true
+2026-10-14T02:16:33.2622197Z     },
+2026-10-14T02:16:33.2622626Z     {
+2026-10-14T02:16:33.2623325Z       "name": "课程和掌握追问模式切换保留两套内存答案，同页点击零确认且无持久化",
+2026-10-14T02:16:33.2624006Z       "passed": true
+2026-10-14T02:16:33.2624512Z     },
+2026-10-14T02:16:33.2624988Z     {
+2026-10-14T02:16:33.2625673Z       "name": "503同账号会话暂停后恢复仍保留未保存答案和离开确认",
+2026-10-14T02:16:33.2626991Z       "passed": true
+2026-10-14T02:16:33.2627613Z     },
+2026-10-14T02:16:33.2628045Z     {
+2026-10-14T02:16:33.2628762Z       "name": "375px preview点击当前内存草稿保留输入，刷新清空且无持久化",
+2026-10-14T02:16:33.2632923Z       "passed": true
+2026-10-14T02:16:33.2633804Z     }
+2026-10-14T02:16:33.2634368Z   ]
+2026-10-14T02:16:33.2634913Z }
+2026-10-14T02:16:33.3785264Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-refresh.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:16:41.4017569Z PASS 完整 GET 15 秒超时恢复全部控件，保留现有已保存回答
+2026-10-14T02:16:45.3822301Z PASS 读取失败只显示明确重试，点击后完整读取成功且无自动重试
+2026-10-14T02:16:52.3470751Z PASS 同候选同回答延续已批准的超时读取，换候选不能复用，改答案才重新确认
+2026-10-14T02:16:56.3380614Z PASS 响应正文挂起也超时，旧正文迟到不能覆盖重试结果
+2026-10-14T02:17:01.0700392Z PASS 课程和页面切换后读取超时仍恢复编辑且不重复确认
+2026-10-14T02:17:06.8270040Z PASS 读取期间已提示的脏答案导航不重复确认，超时保留回答，实际修改后再次保护
+2026-10-14T02:17:12.5291412Z PASS 练习记录继续另一轮取消旧读，旧正文迟到不覆盖新轮次
+2026-10-14T02:17:12.5381596Z {
+2026-10-14T02:17:12.5408790Z   "checks": 7,
+2026-10-14T02:17:12.5423805Z   "passed": 7,
+2026-10-14T02:17:12.5442608Z   "pageErrors": 0,
+2026-10-14T02:17:12.5462482Z   "externalRequests": 0,
+2026-10-14T02:17:12.5490556Z   "results": [
+2026-10-14T02:17:12.5499788Z     {
+2026-10-14T02:17:12.5524783Z       "name": "完整 GET 15 秒超时恢复全部控件，保留现有已保存回答",
+2026-10-14T02:17:12.5529726Z       "passed": true
+2026-10-14T02:17:12.5540874Z     },
+2026-10-14T02:17:12.5555730Z     {
+2026-10-14T02:17:12.5572187Z       "name": "读取失败只显示明确重试，点击后完整读取成功且无自动重试",
+2026-10-14T02:17:12.5589873Z       "passed": true
+2026-10-14T02:17:12.5633083Z     },
+2026-10-14T02:17:12.5680822Z     {
+2026-10-14T02:17:12.5712294Z       "name": "同候选同回答延续已批准的超时读取，换候选不能复用，改答案才重新确认",
+2026-10-14T02:17:12.5747989Z       "passed": true
+2026-10-14T02:17:12.5771756Z     },
+2026-10-14T02:17:12.5772370Z     {
+2026-10-14T02:17:12.5773388Z       "name": "响应正文挂起也超时，旧正文迟到不能覆盖重试结果",
+2026-10-14T02:17:12.5774148Z       "passed": true
+2026-10-14T02:17:12.5774709Z     },
+2026-10-14T02:17:12.5775355Z     {
+2026-10-14T02:17:12.5776183Z       "name": "课程和页面切换后读取超时仍恢复编辑且不重复确认",
+2026-10-14T02:17:12.5776968Z       "passed": true
+2026-10-14T02:17:12.5777612Z     },
+2026-10-14T02:17:12.5778148Z     {
+2026-10-14T02:17:12.5779371Z       "name": "读取期间已提示的脏答案导航不重复确认，超时保留回答，实际修改后再次保护",
+2026-10-14T02:17:12.5780232Z       "passed": true
+2026-10-14T02:17:12.5780934Z     },
+2026-10-14T02:17:12.5781408Z     {
+2026-10-14T02:17:12.5782333Z       "name": "练习记录继续另一轮取消旧读，旧正文迟到不覆盖新轮次",
+2026-10-14T02:17:12.5784422Z       "passed": true
+2026-10-14T02:17:12.5784959Z     }
+2026-10-14T02:17:12.5787419Z   ]
+2026-10-14T02:17:12.5788271Z }
+2026-10-14T02:17:12.6913001Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-read-timeout.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:17:19.3585977Z PASS legacy 未存答案关闭仅一次确认；取消保留，接受返回原模式
+2026-10-14T02:17:21.0117537Z PASS legacy 保存处理中拒绝关闭，无丢弃确认且保留答案
+2026-10-14T02:17:25.9002424Z PASS mastery 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案
+2026-10-14T02:17:30.8155633Z PASS drill 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案
+2026-10-14T02:17:30.8296122Z {
+2026-10-14T02:17:30.8317894Z   "checks": 4,
+2026-10-14T02:17:30.8359691Z   "passed": 4,
+2026-10-14T02:17:30.8440811Z   "pageErrors": 0,
+2026-10-14T02:17:30.8475618Z   "externalRequests": 0,
+2026-10-14T02:17:30.8515399Z   "syntheticReadFixtures": true,
+2026-10-14T02:17:30.8516202Z   "results": [
+2026-10-14T02:17:30.8535635Z     {
+2026-10-14T02:17:30.8566589Z       "name": "legacy 未存答案关闭仅一次确认；取消保留，接受返回原模式",
+2026-10-14T02:17:30.8585787Z       "passed": true
+2026-10-14T02:17:30.8592500Z     },
+2026-10-14T02:17:30.8593177Z     {
+2026-10-14T02:17:30.8594177Z       "name": "legacy 保存处理中拒绝关闭，无丢弃确认且保留答案",
+2026-10-14T02:17:30.8594947Z       "passed": true
+2026-10-14T02:17:30.8595429Z     },
+2026-10-14T02:17:30.8595846Z     {
+2026-10-14T02:17:30.8596576Z       "name": "mastery 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案",
+2026-10-14T02:17:30.8597266Z       "passed": true
+2026-10-14T02:17:30.8597746Z     },
+2026-10-14T02:17:30.8598172Z     {
+2026-10-14T02:17:30.8598928Z       "name": "drill 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案",
+2026-10-14T02:17:30.8600578Z       "passed": true
+2026-10-14T02:17:30.8601129Z     }
+2026-10-14T02:17:30.8601855Z   ]
+2026-10-14T02:17:30.8602310Z }
+2026-10-14T02:17:30.9680461Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-close-confirmation.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:17:36.9150281Z PASS preview截图按钮：导出零弹框，返回列表取消后再返回仅一框且回答可重开
+2026-10-14T02:17:38.5043064Z PASS preview选择好返回后各页面继续切换不重复提示，已完成回答仍在内存
+2026-10-14T02:17:40.1811126Z PASS preview同脏答案跨页面只提示一次，实际修改后再次提示并保留取消输入
+2026-10-14T02:17:42.0172949Z PASS 掌握和追问双槽一次提示同时确认，改一个槽只新增一次且另一答案保留
+2026-10-14T02:17:45.1144878Z PASS admin保存失败/重试请求和焦点回读不重置同内容提示，修改才重新提示
+2026-10-14T02:17:47.8332443Z PASS 旧稿破坏性关闭取消后同内容再点不弹且不清稿，修改后可明确接受
+2026-10-14T02:17:50.6450016Z PASS 安全导航的一次提示不能授权换轮丢弃，取消后新内容才重新确认替换
+2026-10-14T02:17:52.4819256Z PASS preview追问同答案检查、失败重试和新增attempt不重新允许提示
+2026-10-14T02:17:54.3154489Z PASS preview追问未提交草稿在掌握完成返回列表后仍可继续，不能被begin覆盖
+2026-10-14T02:17:56.0163028Z PASS 普通账号合成UI保持练习禁用，不出现离开提示或练习写请求
+2026-10-14T02:17:56.0277363Z {
+2026-10-14T02:17:56.0285040Z   "checks": 10,
+2026-10-14T02:17:56.0360432Z   "passed": 10,
+2026-10-14T02:17:56.0390507Z   "pageErrors": 0,
+2026-10-14T02:17:56.0420098Z   "externalRequests": 0,
+2026-10-14T02:17:56.0431499Z   "screenshots": [
+2026-10-14T02:17:56.0473836Z     {
+2026-10-14T02:17:56.0490352Z       "path": "/tmp/unnc-prompt-once-evidence-EwEKxv/synthetic-preview-finished-prompt-once.png",
+2026-10-14T02:17:56.0522219Z       "synthetic": true,
+2026-10-14T02:17:56.0540053Z       "description": "Synthetic fixture preview finished page, not the original user screenshot"
+2026-10-14T02:17:56.0541904Z     }
+2026-10-14T02:17:56.0542412Z   ],
+2026-10-14T02:17:56.0542873Z   "results": [
+2026-10-14T02:17:56.0543331Z     {
+2026-10-14T02:17:56.0544569Z       "name": "preview截图按钮：导出零弹框，返回列表取消后再返回仅一框且回答可重开",
+2026-10-14T02:17:56.0546084Z       "passed": true
+2026-10-14T02:17:56.0547346Z     },
+2026-10-14T02:17:56.0564653Z     {
+2026-10-14T02:17:56.0565605Z       "name": "preview选择好返回后各页面继续切换不重复提示，已完成回答仍在内存",
+2026-10-14T02:17:56.0566242Z       "passed": true
+2026-10-14T02:17:56.0566742Z     },
+2026-10-14T02:17:56.0567153Z     {
+2026-10-14T02:17:56.0567831Z       "name": "preview同脏答案跨页面只提示一次，实际修改后再次提示并保留取消输入",
+2026-10-14T02:17:56.0568437Z       "passed": true
+2026-10-14T02:17:56.0568919Z     },
+2026-10-14T02:17:56.0569650Z     {
+2026-10-14T02:17:56.0570743Z       "name": "掌握和追问双槽一次提示同时确认，改一个槽只新增一次且另一答案保留",
+2026-10-14T02:17:56.0571426Z       "passed": true
+2026-10-14T02:17:56.0571890Z     },
+2026-10-14T02:17:56.0572299Z     {
+2026-10-14T02:17:56.0572955Z       "name": "admin保存失败/重试请求和焦点回读不重置同内容提示，修改才重新提示",
+2026-10-14T02:17:56.0573578Z       "passed": true
+2026-10-14T02:17:56.0574047Z     },
+2026-10-14T02:17:56.0574467Z     {
+2026-10-14T02:17:56.0575114Z       "name": "旧稿破坏性关闭取消后同内容再点不弹且不清稿，修改后可明确接受",
+2026-10-14T02:17:56.0575733Z       "passed": true
+2026-10-14T02:17:56.0576204Z     },
+2026-10-14T02:17:56.0576703Z     {
+2026-10-14T02:17:56.0578175Z       "name": "安全导航的一次提示不能授权换轮丢弃，取消后新内容才重新确认替换",
+2026-10-14T02:17:56.0578816Z       "passed": true
+2026-10-14T02:17:56.0580718Z     },
+2026-10-14T02:17:56.0581389Z     {
+2026-10-14T02:17:56.0582340Z       "name": "preview追问同答案检查、失败重试和新增attempt不重新允许提示",
+2026-10-14T02:17:56.0583165Z       "passed": true
+2026-10-14T02:17:56.0583636Z     },
+2026-10-14T02:17:56.0584048Z     {
+2026-10-14T02:17:56.0584834Z       "name": "preview追问未提交草稿在掌握完成返回列表后仍可继续，不能被begin覆盖",
+2026-10-14T02:17:56.0585474Z       "passed": true
+2026-10-14T02:17:56.0585944Z     },
+2026-10-14T02:17:56.0586365Z     {
+2026-10-14T02:17:56.0587013Z       "name": "普通账号合成UI保持练习禁用，不出现离开提示或练习写请求",
+2026-10-14T02:17:56.0587572Z       "passed": true
+2026-10-14T02:17:56.0588033Z     }
+2026-10-14T02:17:56.0588465Z   ]
+2026-10-14T02:17:56.0614016Z }
+2026-10-14T02:17:56.1621576Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-prompt-once.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:18:09.7544970Z PASS 真实 Worker/D1 并发不同操作UUID只保存一项，同任务版本冲突返回200/409
+2026-10-14T02:18:12.2641056Z PASS 真实 Worker/D1 同操作UUID并发重放均返回200且只保留一项保存回执
+2026-10-14T02:18:20.8924327Z PASS 真实 Worker/D1 拒绝改变同操作UUID内容，返回409且保存回执和任务状态不变
+2026-10-14T02:18:22.9101261Z PASS 任务中心以网站保存确认，新建响应丢失用相同UUID重试只产生一项已保存任务
+2026-10-14T02:18:23.6352792Z PASS 列表、两栏看板、北京时间日历与课程聚合均可访问
+2026-10-14T02:18:25.4486159Z PASS 练习归档需确认，回收站保留原答、禁用继续，恢复回历史
+2026-10-14T02:18:27.3390827Z PASS 升级未完成时禁用回收站和归档，已成功探测的就绪状态可恢复
+2026-10-14T02:18:28.2236732Z PASS 一次能力读取网络失败不误报升级缺失，重试就绪后恢复；未知版本拒绝写入
+2026-10-14T02:18:30.3538637Z PASS 375px任务、日历、课程与回收站无横向溢出
+2026-10-14T02:18:31.7095948Z PASS preview不能新增、读取私人正文或归档，无Notion同步入口且不发写请求
+2026-10-14T02:18:31.7213524Z {"passed":10,"pageErrors":0,"isolated":true}
+2026-10-14T02:18:31.8667620Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/tasks-and-archives.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:18:39.6094752Z PASS 旧任务无 Notion 连接可编辑，来源与正文索引保留，刷新后读取真实网站保存
+2026-10-14T02:18:40.4574829Z PASS 新增任务等待后端保存，双击只提交一次，刷新后课程和截止仍在
+2026-10-14T02:18:42.5690856Z PASS 编辑、完成与重新打开均在服务端保存后生效，并跨刷新保留
+2026-10-14T02:18:44.1275714Z PASS 首页 503 和不匹配的 200 回执不假确认，真实保存后与任务中心刷新一致
+2026-10-14T02:18:45.7812892Z PASS 503、仅接受的 202 和响应丢失保留输入，不冒充成功；相同 UUID 重试只保存一项
+2026-10-14T02:18:48.2726476Z PASS 多个无 Notion 链接的新任务首页逐项显示，完成一项不改变另一项或产生重复键警告
+2026-10-14T02:18:54.5771055Z PASS 普通账号与 preview 仍禁止落库，客户端伪造 admin 不能越权，Alice/Bob 同任务 ID 保持隔离
+2026-10-14T02:18:58.7606642Z PASS 桌面与 375px 手机列表、看板、日历可用，无遗留 Notion 确认文案或调用
+2026-10-14T02:18:58.8022101Z {
+2026-10-14T02:18:58.8042595Z   "result": "pass",
+2026-10-14T02:18:58.8059667Z   "checks": 8,
+2026-10-14T02:18:58.8079309Z   "storage": "isolated synthetic D1",
+2026-10-14T02:18:58.8099229Z   "widths": [
+2026-10-14T02:18:58.8143337Z     1280,
+2026-10-14T02:18:58.8173661Z     375
+2026-10-14T02:18:58.8203533Z   ],
+2026-10-14T02:18:58.8235920Z   "retiredNotionRequests": 0,
+2026-10-14T02:18:58.8241862Z   "duplicateKeyWarnings": 0,
+2026-10-14T02:18:58.8259687Z   "realAccountWrites": 0
+2026-10-14T02:18:58.8294050Z }
+2026-10-14T02:18:58.9480122Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/site-tasks.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:19:04.8469739Z PASS 独立页面直接打开、刷新和浏览器前进后退均恢复任务筛选及页码
+2026-10-14T02:19:06.0634000Z PASS 资料分页与PDF页码独立，切筛选重置分页；课程分区具有独立URL
+2026-10-14T02:19:08.1293543Z PASS 跨模块链接只含当前参数，刷新后保留各页筛选和分页
+2026-10-14T02:19:34.1795606Z PASS 任务同内容关闭只提示一次并保留表单，恢复干净值后再编辑仍重新确认；刷新和浏览器返回仍受保护
+2026-10-14T02:19:36.5724326Z PASS 历史搜索、日期、回收站、详情和分页链接可刷新恢复，末页归档夹到有效页
+2026-10-14T02:19:37.1656304Z PASS 按题目、详情返回与浏览器前进后退恢复所属轮次
+2026-10-14T02:19:39.0337205Z PASS 初始账号确认前隐藏任务，确认同账号后恢复手动网站读取，普通focus不自动拉取
+2026-10-14T02:19:39.2755009Z PASS 账号校验503期间隐藏任务操作且不启动旧轮询，同账号重新确认后恢复手动读取
+2026-10-14T02:19:39.4694091Z PASS 手动网站读取使用轻量任务刷新，503保留任务和课程题目状态并可重试
+2026-10-14T02:19:42.6715602Z PASS 网站版本冲突保留编辑输入，刷新后以新版本重新编辑保存；降级告警可见
+2026-10-14T02:19:44.8020169Z PASS 375px日历使用可读议程，完成状态有标识，长列表和分区无横向溢出
+2026-10-14T02:19:46.3377505Z PASS preview详情直链不读取个人历史或任务正文，导航不发写请求
+2026-10-14T02:19:46.3485440Z {"passed":12,"pageErrors":0,"isolated":true}
+2026-10-14T02:19:46.5241506Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/navigation.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:19:48.3740916Z PASS 相同页面点击和相同状态 popstate 不确认、不增加历史
+2026-10-14T02:19:49.5175392Z PASS 非当前模块筛选更新保留完整状态并替换当前历史
+2026-10-14T02:19:50.4286474Z PASS 真实重复历史条目返回不弹出离开确认
+2026-10-14T02:19:51.4720822Z PASS 首次点击取消保留输入，同内容再次安全导航直接通过且只提示一次
+2026-10-14T02:19:53.4011192Z PASS 保存状态、请求和焦点重查不重置提示，只有答案变更重新提示且刷新仍受保护
+2026-10-14T02:19:54.4632408Z PASS 浏览器首次返回取消恢复 URL/UI/索引，同内容再次返回直接通过
+2026-10-14T02:19:55.9707206Z PASS 每次答案变更后的连续两次返回取消均恢复 URL/UI/索引且不插入历史
+2026-10-14T02:19:57.0221718Z PASS 取消复位期间点击及来源返回均不创建重复导航
+2026-10-14T02:19:58.0376631Z PASS 连续返回与前进取消恢复到原条目
+2026-10-14T02:19:59.5088004Z PASS 复位请求已发出时再次 back 恢复完成后安全续走且只提示一次
+2026-10-14T02:20:00.8934651Z PASS 复位请求已发出时再次 forward 恢复完成后安全续走且只提示一次
+2026-10-14T02:20:03.3315864Z PASS transition 提供准确来源与目标，保留输入仍保护实际刷新
+2026-10-14T02:20:04.6945307Z PASS 任务及历史详情返回保留筛选、滚动和任务焦点来源
+2026-10-14T02:20:04.7039927Z {"passed":13,"pageErrors":0,"outbound":0,"isolated":true,"sourceHook":true,"sourceCoordinator":true}
+2026-10-14T02:20:04.8101400Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/navigation-guard.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:20:14.1960104Z PASS 三种结果返回历史列表关闭旧详情，保留筛选页码和原答，不触发写入
+2026-10-14T02:20:16.3904157Z PASS 结果只保留导出、返回与删除，取消保持原答与结果且不触发同步
+2026-10-14T02:20:19.1117989Z PASS 确认删除离开结果，本地编辑器与刷新不复活，原始回答保留
+2026-10-14T02:20:21.1693091Z PASS 删除临时失败保留详情，同一操作编号重试成功
+2026-10-14T02:20:23.3569809Z PASS 删除响应丢失先回读确认，避免重复POST
+2026-10-14T02:20:26.6263699Z PASS 历史归档通知仍挂载的编辑器，返回练习不再显示草稿
+2026-10-14T02:20:30.0300636Z PASS 历史归档清理已入库但响应延迟的保存，旧回调不能复活草稿
+2026-10-14T02:20:34.2893582Z PASS 从回收站恢复后重新打开，下一次删除使用恢复后的版本
+2026-10-14T02:20:35.8000935Z PASS 375px preview结果没有删除入口，服务端拒绝伪造归档，回答仅留本页
+2026-10-14T02:20:35.8105760Z {
+2026-10-14T02:20:35.8121835Z   "checks": 9,
+2026-10-14T02:20:35.8147359Z   "passed": 9,
+2026-10-14T02:20:35.8187609Z   "pageErrors": 0,
+2026-10-14T02:20:35.8220750Z   "syncRequests": 0,
+2026-10-14T02:20:35.8267126Z   "results": [
+2026-10-14T02:20:35.8270937Z     {
+2026-10-14T02:20:35.8272015Z       "name": "三种结果返回历史列表关闭旧详情，保留筛选页码和原答，不触发写入",
+2026-10-14T02:20:35.8273200Z       "passed": true
+2026-10-14T02:20:35.8273851Z     },
+2026-10-14T02:20:35.8274383Z     {
+2026-10-14T02:20:35.8275180Z       "name": "结果只保留导出、返回与删除，取消保持原答与结果且不触发同步",
+2026-10-14T02:20:35.8275888Z       "passed": true
+2026-10-14T02:20:35.8276769Z     },
+2026-10-14T02:20:35.8277289Z     {
+2026-10-14T02:20:35.8278069Z       "name": "确认删除离开结果，本地编辑器与刷新不复活，原始回答保留",
+2026-10-14T02:20:35.8278789Z       "passed": true
+2026-10-14T02:20:35.8279750Z     },
+2026-10-14T02:20:35.8280428Z     {
+2026-10-14T02:20:35.8281089Z       "name": "删除临时失败保留详情，同一操作编号重试成功",
+2026-10-14T02:20:35.8281675Z       "passed": true
+2026-10-14T02:20:35.8282145Z     },
+2026-10-14T02:20:35.8282561Z     {
+2026-10-14T02:20:35.8283179Z       "name": "删除响应丢失先回读确认，避免重复POST",
+2026-10-14T02:20:35.8283936Z       "passed": true
+2026-10-14T02:20:35.8284613Z     },
+2026-10-14T02:20:35.8285073Z     {
+2026-10-14T02:20:35.8286038Z       "name": "历史归档通知仍挂载的编辑器，返回练习不再显示草稿",
+2026-10-14T02:20:35.8286815Z       "passed": true
+2026-10-14T02:20:35.8288569Z     },
+2026-10-14T02:20:35.8289091Z     {
+2026-10-14T02:20:35.8290828Z       "name": "历史归档清理已入库但响应延迟的保存，旧回调不能复活草稿",
+2026-10-14T02:20:35.8291736Z       "passed": true
+2026-10-14T02:20:35.8292254Z     },
+2026-10-14T02:20:35.8292694Z     {
+2026-10-14T02:20:35.8293359Z       "name": "从回收站恢复后重新打开，下一次删除使用恢复后的版本",
+2026-10-14T02:20:35.8294448Z       "passed": true
+2026-10-14T02:20:35.8294908Z     },
+2026-10-14T02:20:35.8295324Z     {
+2026-10-14T02:20:35.8296000Z       "name": "375px preview结果没有删除入口，服务端拒绝伪造归档，回答仅留本页",
+2026-10-14T02:20:35.8296631Z       "passed": true
+2026-10-14T02:20:35.8297089Z     }
+2026-10-14T02:20:35.8297482Z   ]
+2026-10-14T02:20:35.8297882Z }
+2026-10-14T02:20:35.9476420Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-delete.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:20:40.5234602Z {"event":"privacy-request-start","method":"GET","path":"/api/local/data"}
+2026-10-14T02:20:40.5697772Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/data","status":200,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:40.5710616Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/data","status":200,"bytes":3452}
+2026-10-14T02:20:40.5712192Z {"event":"privacy-request-start","method":"GET","path":"/__private/files/revision.md"}
+2026-10-14T02:20:40.5810138Z PRIVACY_RESPONSE {"method":"GET","path":"/__private/files/revision.md","status":404,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:40.5841381Z {"event":"privacy-response-complete","method":"GET","path":"/__private/files/revision.md","status":404,"bytes":42}
+2026-10-14T02:20:40.5846536Z {"event":"privacy-request-start","method":"GET","path":"/api/local/file?path=synthetic%2FWeek03%2Frevision.md"}
+2026-10-14T02:20:40.6001253Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/file?path=synthetic%2FWeek03%2Frevision.md","status":200,"contentType":"text/markdown","contentLength":"44"}
+2026-10-14T02:20:40.6015138Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/file?path=synthetic%2FWeek03%2Frevision.md","status":200,"bytes":44}
+2026-10-14T02:20:40.9664351Z {"event":"privacy-request-start","method":"GET","path":"/api/local/history/session?id=synthetic-only"}
+2026-10-14T02:20:40.9809512Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:40.9826476Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"bytes":51}
+2026-10-14T02:20:40.9830233Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/pull"}
+2026-10-14T02:20:40.9940541Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/pull","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:40.9971757Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/pull","status":403,"bytes":81}
+2026-10-14T02:20:40.9973433Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/sync"}
+2026-10-14T02:20:41.0100937Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/sync","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0105238Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/sync","status":403,"bytes":81}
+2026-10-14T02:20:41.0127936Z {"event":"privacy-request-start","method":"POST","path":"/api/local/history/archive"}
+2026-10-14T02:20:41.0184969Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/history/archive","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0236241Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/history/archive","status":403,"bytes":81}
+2026-10-14T02:20:41.0255834Z {"event":"privacy-request-start","method":"GET","path":"/api/local/history/session?id=synthetic-only"}
+2026-10-14T02:20:41.0311988Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0354639Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"bytes":51}
+2026-10-14T02:20:41.0356552Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/pull"}
+2026-10-14T02:20:41.0460426Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/pull","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0476090Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/pull","status":403,"bytes":81}
+2026-10-14T02:20:41.0477761Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/sync"}
+2026-10-14T02:20:41.0589674Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/sync","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0594176Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/sync","status":403,"bytes":81}
+2026-10-14T02:20:41.0595742Z {"event":"privacy-request-start","method":"POST","path":"/api/local/history/archive"}
+2026-10-14T02:20:41.0657153Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/history/archive","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0718139Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/history/archive","status":403,"bytes":81}
+2026-10-14T02:20:41.0743611Z {"event":"privacy-request-start","method":"GET","path":"/api/local/history/session?id=synthetic-only"}
+2026-10-14T02:20:41.0783398Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0785990Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"bytes":51}
+2026-10-14T02:20:41.0788072Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/pull"}
+2026-10-14T02:20:41.0920896Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/pull","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.0931694Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/pull","status":403,"bytes":81}
+2026-10-14T02:20:41.0952858Z {"event":"privacy-request-start","method":"POST","path":"/api/local/tasks/sync"}
+2026-10-14T02:20:41.1007386Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/tasks/sync","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.1033249Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/tasks/sync","status":403,"bytes":81}
+2026-10-14T02:20:41.1040313Z {"event":"privacy-request-start","method":"POST","path":"/api/local/history/archive"}
+2026-10-14T02:20:41.1107725Z PRIVACY_RESPONSE {"method":"POST","path":"/api/local/history/archive","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.1115858Z {"event":"privacy-response-complete","method":"POST","path":"/api/local/history/archive","status":403,"bytes":81}
+2026-10-14T02:20:41.1117637Z {"event":"privacy-request-start","method":"GET","path":"/api/local/history/session?id=synthetic-only"}
+2026-10-14T02:20:41.1189870Z PRIVACY_RESPONSE {"method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"contentType":"application/json","contentLength":null}
+2026-10-14T02:20:41.1216315Z {"event":"privacy-response-complete","method":"GET","path":"/api/local/history/session?id=synthetic-only","status":403,"bytes":51}
+2026-10-14T02:20:41.1340776Z {"passed":4,"isolated":true,"pageErrors":0,"checks":["role-safe data","private direct asset denied","approved knowledge download and reader","writes and private detail denied"]}
+2026-10-14T02:20:41.2561210Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/privacy.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:20:48.0372418Z PASS 登录验证显示 loading 与可访问状态，重复 requestSubmit 只发一次 POST
+2026-10-14T02:21:04.6021982Z PASS 登录人数较多时页面自动排队重试；重试用完后保留输入，可再次提交成功
+2026-10-14T02:21:06.5814982Z PASS 桌面 Alice 仅有自己的数学课程，账号信息与未发布提示清晰，密码重置入口隐藏
+2026-10-14T02:21:08.1070691Z PASS 普通账号禁用练习分区资料深链关闭恢复可用资料分区与键盘操作
+2026-10-14T02:21:09.8039507Z PASS Alice 所属 Markdown 与 PDF 可阅读，Bob 文件及练习直接请求被拒绝
+2026-10-14T02:21:11.1763886Z PASS 练习、同步和任务写入明确禁用，页面不发送未适配请求
+2026-10-14T02:21:11.6003575Z PASS 实际 Worker 拒绝私有原始路径、编码路径和 iframe 绕过；账号页面不缓存
+2026-10-14T02:21:14.5051754Z PASS 375px 手机 Bob 仅有经济学课程，自己的 Markdown/PDF 无横向溢出
+2026-10-14T02:21:16.7779999Z PASS 退出撤销复制的 cookie，后退与 Alice/Bob 连续切换不会恢复旧账号数据
+2026-10-14T02:21:17.7520898Z PASS 375px 注册表单邮箱必填且顺序清晰，用户名5–15位、半角密码8–128边界及登录旧规则保持一致
+2026-10-14T02:21:23.2795341Z PASS 所有注册字段拦截原始非法粘贴与插入，输入法完成后校验，明确反馈并保留完整输入
+2026-10-14T02:21:29.7155246Z PASS 内测注册密码为空时浏览器必填验证阻挡提交，实际 Worker 拒绝错误口令且不创建账号
+2026-10-14T02:21:31.9501081Z PASS 通过内测口令的注册产生空账号；大小写重复用户名返回409友好 HTML，并可重新取得 CSRF 后重试
+2026-10-14T02:21:33.3973828Z PASS 错误密码返回友好 HTML，密码首尾空格保留且不回显，重新打开登录后可用大小写用户名成功重试
+2026-10-14T02:21:35.9378663Z PASS 另一标签页切换账号后，后台旧标签页无需焦点事件立即清空，旧会话失效
+2026-10-14T02:21:38.6251433Z PASS 同账号跨标签页通知不退出；前台退出后后台立即清空，无需 focus/visibility 校验
+2026-10-14T02:21:46.9291232Z PASS PDF 冷启动与预加载后的实际会话过期立即清空私有资料；有效会话的文档错误保留错误提示
+2026-10-14T02:21:49.2609591Z PASS 本地数据库会话到期后直接读取被拒绝，已打开页面校验后清空并跳转登录
+2026-10-14T02:21:51.7776345Z PASS BroadcastChannel 不可用时保留焦点会话校验，账号切换仍清空旧页面
+2026-10-14T02:21:56.0763780Z PASS 旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容，密码重置入口仅确认 admin 可见且 375px 可达
+2026-10-14T02:21:56.0779991Z {"passed":20,"isolated":true,"pageErrors":0,"screenshots":18,"evidence":"/home/runner/work/unnc-year1/unnc-year1/90-System/workbench/outputs/account-preview"}
+2026-10-14T02:21:56.4508931Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/multiuser-accounts.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:22:03.7160736Z PASS Alice 普通历史只读且 owner 隔离，跨课程轮次按 distinct session 计数
+2026-10-14T02:22:04.8962963Z PASS 课程卡进入独立 URL；完整筛选、来源与滚动在刷新和显式返回后恢复
+2026-10-14T02:22:05.7839242Z PASS 直接课程 URL 与刷新可读取本课记录；无来源的返回落到 /history
+2026-10-14T02:22:06.7451020Z PASS 本轮详情只读，用户归档、恢复与练习写入被禁用；自己的原答和批改可读
+2026-10-14T02:22:07.7269778Z PASS 共享题号的历次作答保留 course/week/mode/status/search/date 与 owner 范围
+2026-10-14T02:22:09.2330733Z PASS 回收站课程卡进入独立课程页，原答保留，返回保持 trash 来源
+2026-10-14T02:22:10.1958870Z PASS 回收站能力加载与失败均 fail-closed，不偷读普通历史；重试恢复真实归档记录
+2026-10-14T02:22:13.4247949Z PASS 375px Bob 独立课程历史与回收站可键盘打开、阅读与返回，无 Alice 原答或横向溢出
+2026-10-14T02:22:14.1370212Z PASS 历史标签支持方向键循环与 Home/End，并与可访问面板对应且只保留当前标签在 Tab 顺序中
+2026-10-14T02:22:15.3304785Z PASS 历史标签连续 Back/Forward 与认证遮盖恢复同步选中标签焦点，搜索框的输入与焦点不被抢走
+2026-10-14T02:22:16.5230510Z PASS 历史 GET 超时显示重试，重试读取真实合成记录，迟到旧响应与离开后响应不覆盖当前页
+2026-10-14T02:22:20.1621281Z PASS 未标注课程使用安全内部路径打开；其他异常课程卡提示并禁用
+2026-10-14T02:22:21.8435943Z PASS 旧 preview 直接课程历史详情不读取 admin 私有数据，历史 API 保持 403
+2026-10-14T02:22:23.7367698Z PASS 历史读取遇到真实过期 401 时，无需 focus 即清全部工作台资料并跳回登录
+2026-10-14T02:22:23.7373452Z {"passed":14,"pageErrors":0,"screenshots":12,"evidence":"/home/runner/work/unnc-year1/unnc-year1/90-System/workbench/outputs/account-preview/phase2"}
+2026-10-14T02:22:24.0358492Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/course-history.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:22:31.2322799Z PASS 首页任务卡与标题独立详情入口，正文读取只属于当前账号，owner 参数无法越权
+2026-10-14T02:22:31.6051496Z PASS 身份确认晚于任务正文时保持隐藏，确认同账号后恢复标题键盘焦点
+2026-10-14T02:22:34.7921309Z PASS 原生正文保留层级、列表、勾选、引文、代码与来源；HTML 按文字显示不执行
+2026-10-14T02:22:35.5930710Z PASS 首页显式返回恢复来源、滚动与键盘焦点；刷新后 Back/Forward 保持独立页
+2026-10-14T02:22:36.7388401Z PASS 任务中心看板完整筛选与滚动保留，详情按钮和键盘标题均进入独立页
+2026-10-14T02:22:38.2931902Z PASS 课程任务和日历入口均恢复各自来源；深链无来源返回 /tasks
+2026-10-14T02:22:38.7512122Z PASS 加载时明确 busy，重复点击只创建一个详情条目和读取，返回可取消加载
+2026-10-14T02:22:40.4020952Z PASS 部分正文和缺正文清晰提示，摘要不会冒充正文；未知任务 404 和失败重试可用
+2026-10-14T02:22:43.2071640Z PASS 375px Bob 同 ID 读取自己的不同正文；键盘打开/返回和长代码无横向溢出
+2026-10-14T02:22:45.9978408Z PASS Markdown 回退不执行 HTML、不创建外部图片或不安全链接，特殊标签提示部分内容
+2026-10-14T02:22:48.4468887Z PASS 缓存中仅有其他账号或无 snapshot 的任务不授权；用户写入和旧私有正文接口拒绝
+2026-10-14T02:22:52.2303835Z PASS 旧 admin 首页主体和最近截止入口可用；来源和完成控件不误导航
+2026-10-14T02:22:53.9674625Z PASS 旧 preview 深链不读取 admin 私有正文，任务详情 API 仍 403
+2026-10-14T02:22:56.3758779Z PASS 同 key 的真实 Bob 响应不能在旧 Alice 标签页显示，即便无 BroadcastChannel/focus 校验
+2026-10-14T02:22:58.1574792Z PASS 实际会话过期 401 在正文读取时立即清空整个工作台，无需 focus
+2026-10-14T02:22:58.1580278Z {"passed":15,"pageErrors":0,"screenshots":15,"evidence":"/home/runner/work/unnc-year1/unnc-year1/90-System/workbench/outputs/account-preview/phase3/task-details"}
+2026-10-14T02:22:58.4545398Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/task-details.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:23:08.0328669Z PASS 375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏
+2026-10-14T02:23:13.3477900Z PASS BroadcastChannel unavailable: focus 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
+2026-10-14T02:23:18.0447202Z PASS BroadcastChannel unavailable: visibilitychange 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
+2026-10-14T02:23:20.6352216Z PASS BroadcastChannel unavailable: 网络失败遮盖私有树，同账号重试保留原 PDF 输入、canvas 与焦点
+2026-10-14T02:23:24.9885792Z PASS 可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖
+2026-10-14T02:23:34.9241097Z PASS 合成 admin 身份待确认及 503 失败保留未存答题 DOM：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区
+2026-10-14T02:24:02.9153085Z PASS 身份重验 pending 即刻遮盖私有树及 PDF portal：同账号成功保持 mounted 输入焦点，跨账号 20 秒挂起在 15 秒有界暂停
+2026-10-14T02:24:03.0837299Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/session-revalidation.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:24:04.4391680Z PASS missing or invalid fragment makes no account requests
+2026-10-14T02:24:04.9220966Z PASS fragment clears immediately; new-password fields fit mobile
+2026-10-14T02:24:05.8026892Z PASS ASCII length and password confirmation validate before sending
+2026-10-14T02:24:06.5490403Z PASS reset sends one controlled POST and redirects to success
+2026-10-14T02:24:07.1640229Z PASS reset errors are generic and clear password inputs
+2026-10-14T02:24:08.5868341Z PASS 429 and 503 reserve fresh CSRF before explicit user retry
+2026-10-14T02:24:09.6514550Z PASS ordinary and preview identities never fetch account list
+2026-10-14T02:24:10.3788826Z PASS admin selection displays stable ID and requires identity confirmation
+2026-10-14T02:24:11.1153311Z PASS admin posts stable target with CSRF and shows copy-only link
+2026-10-14T02:24:11.7880509Z PASS expired admin permission disables further link generation
+2026-10-14T02:24:13.5519367Z PASS cross-tab session notices immediately clear accounts and bearer links
+2026-10-14T02:24:16.3620554Z PASS focus fallback rejects a new role or same-admin changed CSRF
+2026-10-14T02:24:17.2870823Z PASS late generated link cannot restore a page after cross-tab logout
+2026-10-14T02:24:18.1189820Z PASS late account-list response cannot restore data after cross-tab logout
+2026-10-14T02:24:18.9391054Z PASS blur during focus validation keeps data hidden until a fresh check
+2026-10-14T02:24:19.3102897Z PASS HTML escapes server error messages and CSP nonce attributes
+2026-10-14T02:24:19.3120416Z PASS 16 page behavior checks; loopback mocks only
+2026-10-14T02:24:19.4293555Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/password-reset.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:24:37.5050358Z {
+2026-10-14T02:24:37.5104554Z   "passed": 18,
+2026-10-14T02:24:37.5138834Z   "results": [
+2026-10-14T02:24:37.5168155Z     {
+2026-10-14T02:24:37.5188465Z       "name": "explicit create uses only v2 POST, CSRF and matching receipt",
+2026-10-14T02:24:37.5203899Z       "passed": true,
+2026-10-14T02:24:37.5220415Z       "writes": 1
+2026-10-14T02:24:37.5235134Z     },
+2026-10-14T02:24:37.5249707Z     {
+2026-10-14T02:24:37.5255869Z       "name": "mismatched operation receipt keeps input and never confirms saved",
+2026-10-14T02:24:37.5256814Z       "passed": true,
+2026-10-14T02:24:37.5257632Z       "writes": 2
+2026-10-14T02:24:37.5258118Z     },
+2026-10-14T02:24:37.5258649Z     {
+2026-10-14T02:24:37.5259841Z       "name": "mismatched target receipt keeps input and never confirms saved",
+2026-10-14T02:24:37.5260897Z       "passed": true,
+2026-10-14T02:24:37.5261482Z       "writes": 2
+2026-10-14T02:24:37.5262742Z     },
+2026-10-14T02:24:37.5263261Z     {
+2026-10-14T02:24:37.5264081Z       "name": "mismatched fields receipt keeps input and never confirms saved",
+2026-10-14T02:24:37.5265072Z       "passed": true,
+2026-10-14T02:24:37.5265662Z       "writes": 2
+2026-10-14T02:24:37.5266241Z     },
+2026-10-14T02:24:37.5266689Z     {
+2026-10-14T02:24:37.5267431Z       "name": "mismatched missing receipt keeps input and never confirms saved",
+2026-10-14T02:24:37.5268265Z       "passed": true,
+2026-10-14T02:24:37.5268784Z       "writes": 2
+2026-10-14T02:24:37.5269522Z     },
+2026-10-14T02:24:37.5269982Z     {
+2026-10-14T02:24:37.5270733Z       "name": "202 acceptance is not saved and original operation is reused",
+2026-10-14T02:24:37.5272032Z       "passed": true,
+2026-10-14T02:24:37.5272629Z       "writes": 2
+2026-10-14T02:24:37.5273191Z     },
+2026-10-14T02:24:37.5273686Z     {
+2026-10-14T02:24:37.5274414Z       "name": "403 failure preserves title, course and deadline",
+2026-10-14T02:24:37.5275226Z       "passed": true,
+2026-10-14T02:24:37.5275795Z       "writes": 1
+2026-10-14T02:24:37.5291861Z     },
+2026-10-14T02:24:37.5292427Z     {
+2026-10-14T02:24:37.5293540Z       "name": "503 failure preserves title, course and deadline",
+2026-10-14T02:24:37.5294297Z       "passed": true,
+2026-10-14T02:24:37.5294798Z       "writes": 1
+2026-10-14T02:24:37.5295269Z     },
+2026-10-14T02:24:37.5295747Z     {
+2026-10-14T02:24:37.5296424Z       "name": "old user without injected transport remains read-only",
+2026-10-14T02:24:37.5297151Z       "passed": true,
+2026-10-14T02:24:37.5297650Z       "writes": 0
+2026-10-14T02:24:37.5298119Z     },
+2026-10-14T02:24:37.5298583Z     {
+2026-10-14T02:24:37.5299545Z       "name": "missingCsrf cannot grant a task write",
+2026-10-14T02:24:37.5300362Z       "passed": true,
+2026-10-14T02:24:37.5301306Z       "writes": 0
+2026-10-14T02:24:37.5301858Z     },
+2026-10-14T02:24:37.5302348Z     {
+2026-10-14T02:24:37.5302955Z       "name": "invalidCsrf cannot grant a task write",
+2026-10-14T02:24:37.5303723Z       "passed": true,
+2026-10-14T02:24:37.5304311Z       "writes": 0
+2026-10-14T02:24:37.5304986Z     },
+2026-10-14T02:24:37.5305607Z     {
+2026-10-14T02:24:37.5306391Z       "name": "missingPrincipal cannot grant a task write",
+2026-10-14T02:24:37.5307269Z       "passed": true,
+2026-10-14T02:24:37.5307799Z       "writes": 0
+2026-10-14T02:24:37.5308266Z     },
+2026-10-14T02:24:37.5308723Z     {
+2026-10-14T02:24:37.5309902Z       "name": "mismatchedOwner cannot grant a task write",
+2026-10-14T02:24:37.5310617Z       "passed": true,
+2026-10-14T02:24:37.5311131Z       "writes": 0
+2026-10-14T02:24:37.5311664Z     },
+2026-10-14T02:24:37.5312155Z     {
+2026-10-14T02:24:37.5312782Z       "name": "preview cannot grant a task write",
+2026-10-14T02:24:37.5313428Z       "passed": true,
+2026-10-14T02:24:37.5314102Z       "writes": 0
+2026-10-14T02:24:37.5314654Z     },
+2026-10-14T02:24:37.5315152Z     {
+2026-10-14T02:24:37.5316160Z       "name": "storageUnavailable cannot grant a task write",
+2026-10-14T02:24:37.5317028Z       "passed": true,
+2026-10-14T02:24:37.5317767Z       "writes": 0
+2026-10-14T02:24:37.5318399Z     },
+2026-10-14T02:24:37.5318948Z     {
+2026-10-14T02:24:37.5320174Z       "name": "account and grant key changes clear the editor and never submit old input",
+2026-10-14T02:24:37.5321178Z       "passed": true,
+2026-10-14T02:24:37.5321762Z       "writes": 1
+2026-10-14T02:24:37.5322335Z     },
+2026-10-14T02:24:37.5322845Z     {
+2026-10-14T02:24:37.5323726Z       "name": "late old-account receipt never calls onChanged even when transport ignores abort",
+2026-10-14T02:24:37.5324598Z       "passed": true,
+2026-10-14T02:24:37.5325172Z       "writes": 1
+2026-10-14T02:24:37.5325689Z     },
+2026-10-14T02:24:37.5326148Z     {
+2026-10-14T02:24:37.5326927Z       "name": "late receipt decoding after grant revocation never calls onChanged",
+2026-10-14T02:24:37.5327891Z       "passed": true,
+2026-10-14T02:24:37.5328437Z       "writes": 1
+2026-10-14T02:24:37.5329352Z     }
+2026-10-14T02:24:37.5329892Z   ],
+2026-10-14T02:24:37.5330572Z   "errors": [],
+2026-10-14T02:24:37.5331172Z   "expectedHttpFailures": [
+2026-10-14T02:24:37.5333435Z     403,
+2026-10-14T02:24:37.5334022Z     503
+2026-10-14T02:24:37.5335211Z   ],
+2026-10-14T02:24:37.5335786Z   "unexpectedNetwork": []
+2026-10-14T02:24:37.5336439Z }
+2026-10-14T02:24:37.6112036Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-access-tasks-ui.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:24:54.9070649Z {
+2026-10-14T02:24:54.9169900Z   "passed": 15,
+2026-10-14T02:24:54.9181229Z   "results": [
+2026-10-14T02:24:54.9212278Z     {
+2026-10-14T02:24:54.9240214Z       "name": "default empty, zero reads including StrictMode and enabling",
+2026-10-14T02:24:54.9250320Z       "passed": true
+2026-10-14T02:24:54.9260661Z     },
+2026-10-14T02:24:54.9280099Z     {
+2026-10-14T02:24:54.9281307Z       "name": "purpose, UUID, page and explicit confirmation required",
+2026-10-14T02:24:54.9282864Z       "passed": true
+2026-10-14T02:24:54.9283471Z     },
+2026-10-14T02:24:54.9283966Z     {
+2026-10-14T02:24:54.9284887Z       "name": "failures discard previous body, hide error payload and require new confirmation",
+2026-10-14T02:24:54.9285854Z       "passed": true
+2026-10-14T02:24:54.9286388Z     },
+2026-10-14T02:24:54.9286871Z     {
+2026-10-14T02:24:54.9287592Z       "name": "late response cannot replace a newly selected resource",
+2026-10-14T02:24:54.9288373Z       "passed": true
+2026-10-14T02:24:54.9288906Z     },
+2026-10-14T02:24:54.9289739Z     {
+2026-10-14T02:24:54.9290455Z       "name": "late body decoding is fenced after selection changes",
+2026-10-14T02:24:54.9291218Z       "passed": true
+2026-10-14T02:24:54.9291726Z     },
+2026-10-14T02:24:54.9292190Z     {
+2026-10-14T02:24:54.9293067Z       "name": "permission removal, account/grant changes and transport replacement clear memory",
+2026-10-14T02:24:54.9294478Z       "passed": true
+2026-10-14T02:24:54.9294984Z     },
+2026-10-14T02:24:54.9295450Z     {
+2026-10-14T02:24:54.9296189Z       "name": "text and JSON script contents are escaped rather than executed",
+2026-10-14T02:24:54.9297028Z       "passed": true
+2026-10-14T02:24:54.9297523Z     },
+2026-10-14T02:24:54.9297968Z     {
+2026-10-14T02:24:54.9298672Z       "name": "malformed JSON and unexpected binary content fail safely",
+2026-10-14T02:24:54.9301461Z       "passed": true
+2026-10-14T02:24:54.9301964Z     },
+2026-10-14T02:24:54.9302400Z     {
+2026-10-14T02:24:54.9303228Z       "name": "PDF uses only a temporary Blob and revokes it on clear, failure and scope change",
+2026-10-14T02:24:54.9304116Z       "passed": true
+2026-10-14T02:24:54.9304623Z     },
+2026-10-14T02:24:54.9305069Z     {
+2026-10-14T02:24:54.9305842Z       "name": "unmount clears Blob and fences pending reads, reload restores empty state",
+2026-10-14T02:24:54.9306800Z       "passed": true
+2026-10-14T02:24:54.9307355Z     },
+2026-10-14T02:24:54.9307840Z     {
+2026-10-14T02:24:54.9308941Z       "name": "PNG and JPEG clean pages preview only as memory Blobs and clear safely",
+2026-10-14T02:24:54.9312624Z       "passed": true
+2026-10-14T02:24:54.9313183Z     },
+2026-10-14T02:24:54.9313655Z     {
+2026-10-14T02:24:54.9314460Z       "name": "image MIME allowlist is exact and restricted to material clean pages",
+2026-10-14T02:24:54.9315339Z       "passed": true
+2026-10-14T02:24:54.9316435Z     },
+2026-10-14T02:24:54.9316880Z     {
+2026-10-14T02:24:54.9317718Z       "name": "wrong magic and undecodable PNG or JPEG show stable failure with no garbage image",
+2026-10-14T02:24:54.9318609Z       "passed": true
+2026-10-14T02:24:54.9319360Z     },
+2026-10-14T02:24:54.9319880Z     {
+2026-10-14T02:24:54.9321282Z       "name": "image URLs revoke on authorization changes and unmount, late image response stays hidden",
+2026-10-14T02:24:54.9322338Z       "passed": true
+2026-10-14T02:24:54.9322849Z     },
+2026-10-14T02:24:54.9323348Z     {
+2026-10-14T02:24:54.9324108Z       "name": "late image decoding cannot render after a purpose or resource change",
+2026-10-14T02:24:54.9325252Z       "passed": true
+2026-10-14T02:24:54.9325781Z     }
+2026-10-14T02:24:54.9326253Z   ],
+2026-10-14T02:24:54.9326741Z   "errors": [],
+2026-10-14T02:24:54.9327427Z   "outbound": []
+2026-10-14T02:24:54.9327990Z }
+2026-10-14T02:24:55.0161483Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-access-audit-ui.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:25:14.7794156Z {
+2026-10-14T02:25:14.7823556Z   "passed": 20,
+2026-10-14T02:25:14.7839533Z   "results": [
+2026-10-14T02:25:14.7864110Z     {
+2026-10-14T02:25:14.7879872Z       "name": "default and non-owner identities cannot assign",
+2026-10-14T02:25:14.7896139Z       "passed": true
+2026-10-14T02:25:14.7909750Z     },
+2026-10-14T02:25:14.7927309Z     {
+2026-10-14T02:25:14.7939957Z       "name": "owner explicitly confirms a strict request and matched 200 receipt",
+2026-10-14T02:25:14.7959615Z       "passed": true
+2026-10-14T02:25:14.7960014Z     },
+2026-10-14T02:25:14.7989840Z     {
+2026-10-14T02:25:14.7992782Z       "name": "matched 201 revoke receipt accepts a new grant revision",
+2026-10-14T02:25:14.7994207Z       "passed": true
+2026-10-14T02:25:14.7994824Z     },
+2026-10-14T02:25:14.7995359Z     {
+2026-10-14T02:25:14.7996253Z       "name": "network failure freezes the complete request for same UUID retry",
+2026-10-14T02:25:14.7997316Z       "passed": true
+2026-10-14T02:25:14.7997975Z     },
+2026-10-14T02:25:14.7998565Z     {
+2026-10-14T02:25:14.7999797Z       "name": "async host refresh failure stays private after a matched success",
+2026-10-14T02:25:14.8000617Z       "passed": true
+2026-10-14T02:25:14.8001141Z     },
+2026-10-14T02:25:14.8001593Z     {
+2026-10-14T02:25:14.8002386Z       "name": "202, 204 and error responses do not count as confirmed or expose bodies",
+2026-10-14T02:25:14.8003216Z       "passed": true
+2026-10-14T02:25:14.8003777Z     },
+2026-10-14T02:25:14.8004737Z     {
+2026-10-14T02:25:14.8005763Z       "name": "strict receipt mismatch, malformed JSON and wrong media type retain original retry",
+2026-10-14T02:25:14.8006921Z       "passed": true
+2026-10-14T02:25:14.8007506Z     },
+2026-10-14T02:25:14.8008046Z     {
+2026-10-14T02:25:14.8010604Z       "name": "target switch fences late reply, escapes display text and starts a new UUID",
+2026-10-14T02:25:14.8011647Z       "passed": true
+2026-10-14T02:25:14.8012260Z     },
+2026-10-14T02:25:14.8012785Z     {
+2026-10-14T02:25:14.8013674Z       "name": "owner role revoked clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8014653Z       "passed": true
+2026-10-14T02:25:14.8015197Z     },
+2026-10-14T02:25:14.8015769Z     {
+2026-10-14T02:25:14.8016636Z       "name": "actor account clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8017596Z       "passed": true
+2026-10-14T02:25:14.8018137Z     },
+2026-10-14T02:25:14.8018637Z     {
+2026-10-14T02:25:14.8019854Z       "name": "actor grant revision clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8020723Z       "passed": true
+2026-10-14T02:25:14.8021547Z     },
+2026-10-14T02:25:14.8022050Z     {
+2026-10-14T02:25:14.8022872Z       "name": "target grant revision clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8023812Z       "passed": true
+2026-10-14T02:25:14.8024328Z     },
+2026-10-14T02:25:14.8024794Z     {
+2026-10-14T02:25:14.8025919Z       "name": "capability revoked clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8027067Z       "passed": true
+2026-10-14T02:25:14.8027665Z     },
+2026-10-14T02:25:14.8028209Z     {
+2026-10-14T02:25:14.8030788Z       "name": "read-only mode clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8034486Z       "passed": true
+2026-10-14T02:25:14.8035077Z     },
+2026-10-14T02:25:14.8035568Z     {
+2026-10-14T02:25:14.8036473Z       "name": "transport replaced clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8037557Z       "passed": true
+2026-10-14T02:25:14.8038219Z     },
+2026-10-14T02:25:14.8038763Z     {
+2026-10-14T02:25:14.8040145Z       "name": "success callback replaced clears pending confirmation and fences late callback",
+2026-10-14T02:25:14.8041391Z       "passed": true
+2026-10-14T02:25:14.8041921Z     },
+2026-10-14T02:25:14.8042477Z     {
+2026-10-14T02:25:14.8043147Z       "name": "missing, invalid and owner targets remain read-only",
+2026-10-14T02:25:14.8043860Z       "passed": true
+2026-10-14T02:25:14.8044391Z     },
+2026-10-14T02:25:14.8044875Z     {
+2026-10-14T02:25:14.8045580Z       "name": "late body parsing cannot confirm a changed target",
+2026-10-14T02:25:14.8046496Z       "passed": true
+2026-10-14T02:25:14.8047580Z     },
+2026-10-14T02:25:14.8048269Z     {
+2026-10-14T02:25:14.8049374Z       "name": "hash preparation locks duplicate submits and a scope change sends nothing",
+2026-10-14T02:25:14.8050378Z       "passed": true
+2026-10-14T02:25:14.8051126Z     },
+2026-10-14T02:25:14.8051668Z     {
+2026-10-14T02:25:14.8052832Z       "name": "unmount fences response and reload restores zero requests",
+2026-10-14T02:25:14.8053637Z       "passed": true
+2026-10-14T02:25:14.8054115Z     }
+2026-10-14T02:25:14.8054577Z   ],
+2026-10-14T02:25:14.8055052Z   "errors": [],
+2026-10-14T02:25:14.8055535Z   "outbound": []
+2026-10-14T02:25:14.8056655Z }
+2026-10-14T02:25:14.8771543Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-access-assignment-ui.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:25:35.9780476Z ✔ restored draft edits and zero selected tasks save with an escaped gold contributor (6351.47226ms)
+2026-10-14T02:25:36.8217760Z ✔ an invalid draft is rejected before its source or controls appear (841.036507ms)
+2026-10-14T02:25:37.6448772Z ✔ preview has no mutation controls or private intake network request (824.675107ms)
+2026-10-14T02:25:38.4489515Z ✔ legacy has no mutation controls or private intake network request (803.492852ms)
+2026-10-14T02:25:39.5387321Z ✔ a commit followed by 503 locks edits and retries the identical operation and body (1089.261233ms)
+2026-10-14T02:25:39.7170736Z ℹ tests 5
+2026-10-14T02:25:39.7172379Z ℹ suites 0
+2026-10-14T02:25:39.7173162Z ℹ pass 5
+2026-10-14T02:25:39.7173837Z ℹ fail 0
+2026-10-14T02:25:39.7174510Z ℹ cancelled 0
+2026-10-14T02:25:39.7175208Z ℹ skipped 0
+2026-10-14T02:25:39.7175844Z ℹ todo 0
+2026-10-14T02:25:39.7176571Z ℹ duration_ms 10096.332646
+2026-10-14T02:25:39.7370577Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-intake-ui.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:25:47.3953917Z ✔ browser uploads a real PDF, receives queued draft, edits and confirms exactly once, sees gold contributor, then switches isolated owner (7044.056638ms)
+2026-10-14T02:25:51.1287900Z ✔ disabled preview explains model availability without presenting a synthetic model result (3733.028808ms)
+2026-10-14T02:25:51.1297031Z ℹ tests 2
+2026-10-14T02:25:51.1297870Z ℹ suites 0
+2026-10-14T02:25:51.1298768Z ℹ pass 2
+2026-10-14T02:25:51.1307685Z ℹ fail 0
+2026-10-14T02:25:51.1308412Z ℹ cancelled 0
+2026-10-14T02:25:51.1309456Z ℹ skipped 0
+2026-10-14T02:25:51.1310564Z ℹ todo 0
+2026-10-14T02:25:51.1311354Z ℹ duration_ms 10783.740825
+2026-10-14T02:25:51.1691706Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-joint-preview.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:26:00.9757160Z ✔ P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds (9213.179871ms)
+2026-10-14T02:26:04.6973819Z ✔ owner browser resolves a trusted target and assigns only the synthetic account; ordinary account has no directory (3721.198351ms)
+2026-10-14T02:26:04.6980829Z ℹ tests 2
+2026-10-14T02:26:04.6981596Z ℹ suites 0
+2026-10-14T02:26:04.6982534Z ℹ pass 2
+2026-10-14T02:26:04.6983332Z ℹ fail 0
+2026-10-14T02:26:04.6984024Z ℹ cancelled 0
+2026-10-14T02:26:04.6984781Z ℹ skipped 0
+2026-10-14T02:26:04.6986466Z ℹ todo 0
+2026-10-14T02:26:04.6987264Z ℹ duration_ms 12941.565005
+2026-10-14T02:26:04.7397952Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage2-review-recovery.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:26:08.2775386Z STAGE6_MAINTENANCE_BROWSER_PROVENANCE {"version":"1.0","sourceRevision":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":true,"maintenanceBoundBeforeRuntime":true,"credentialsOrPaidCalls":false,"node":"v24.21.0","chromium":"154.0.8037.0","viewport":{"width":1280,"height":900},"command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-maintenance.mjs"}
+2026-10-14T02:26:23.4948444Z ✔ maintenance-bound D1: public native login, closed UI save is unwritten, reopened same operation commits once and grades once (18171.982024ms)
+2026-10-14T02:26:23.4980021Z ℹ tests 1
+2026-10-14T02:26:23.4998305Z ℹ suites 0
+2026-10-14T02:26:23.4998774Z ℹ pass 1
+2026-10-14T02:26:23.4999628Z ℹ fail 0
+2026-10-14T02:26:23.5000149Z ℹ cancelled 0
+2026-10-14T02:26:23.5000602Z ℹ skipped 0
+2026-10-14T02:26:23.5001030Z ℹ todo 0
+2026-10-14T02:26:23.5001501Z ℹ duration_ms 18179.36062
+2026-10-14T02:26:23.5601084Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage6-maintenance.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:26:28.4579616Z STAGE6_FOCUS_SCOPE_PROVENANCE {"head":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","status":"","sourceAndBuildHashCount":300,"dependencies":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"vinext":{"version":"1.0.0-beta.5","sha256":"299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"},"vite":{"version":"8.0.13","sha256":"5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"},"wrangler":{"version":"4.92.0","sha256":"b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"},"miniflare":{"version":"4.20260515.0","sha256":"c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"}},"node":"v24.21.0","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-focus-scope.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified.","beforeSnapshot":"/tmp/stage6-focus-scope-before.json","browser":"156.0.8078.4","preview":{"version":"1.0","sourceRevision":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":false,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false}}
+2026-10-14T02:26:32.2601323Z ✔ v2 confirmation gates selected-file writes; same scope/503 retain DOM, changed grants/caps and 401 clear it (6813.946554ms)
+2026-10-14T02:26:37.1733344Z ✔ actual intake draft textarea retains selection, focus, scroll and unsaved text across held same-principal validation (4907.254587ms)
+2026-10-14T02:26:37.2930693Z STAGE6_FOCUS_SCOPE_REPORT {"checks":[{"case":"file-scope","authCount":8,"v2MeCount":8,"mutations":[],"heldAfterAuth":true,"sameScopeRetained":true,"temporary503RetainedHidden":true,"grantAndCapsReset":true,"expired401Cleared":true,"terminalClear":{"nonce":"c186c268-7de1-4877-afc3-73e8aed65e6a","connected":false,"sameDocument":true,"fileCount":0,"privateTreeCount":0,"hidden":true,"gated":true,"url":"http://localhost:43971/courses"}},{"case":"actual-draft-caret","authCount":2,"v2MeCount":2,"mutations":[{"path":"/api/local/v2/intake/upload","method":"POST"}],"preserved":{"value":"SYNTHETIC_UNSAVED_SCOPE_TEXTAREA_ONLY","start":4,"end":17,"direction":"backward","focused":true,"scrollY":320}}],"errors":[],"external":[],"cancellations":[],"routeErrors":[],"bridgeFailures":[],"browser":"156.0.8078.4","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-focus-scope.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."}
+2026-10-14T02:26:37.3316011Z ℹ tests 2
+2026-10-14T02:26:37.3317981Z ℹ suites 0
+2026-10-14T02:26:37.3318468Z ℹ pass 2
+2026-10-14T02:26:37.3349649Z ℹ fail 0
+2026-10-14T02:26:37.3351767Z ℹ cancelled 0
+2026-10-14T02:26:37.3359834Z ℹ skipped 0
+2026-10-14T02:26:37.3360416Z ℹ todo 0
+2026-10-14T02:26:37.3361215Z ℹ duration_ms 13184.027085
+2026-10-14T02:26:37.3699662Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage6-focus-scope.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:26:42.2583171Z STAGE7_DRAFT_LEAVE_PROVENANCE {"head":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","status":"","sourceAndBuildHashCount":300,"dependencies":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"vinext":{"version":"1.0.0-beta.5","sha256":"299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"},"vite":{"version":"8.0.13","sha256":"5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"},"wrangler":{"version":"4.92.0","sha256":"b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"},"miniflare":{"version":"4.20260515.0","sha256":"c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"}},"node":"v24.21.0","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-draft-leave.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only root leave decisions, draft edits and file selections are covered; OS switching and real tab activation are unverified.","beforeSnapshot":"/tmp/stage7-draft-leave-before.json","browser":"156.0.8078.4","preview":{"version":"1.0","sourceRevision":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":false,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false}}
+2026-10-14T02:26:47.1597537Z ✔ root leave cancellation preserves A, unchanged content does not repeat, changed B asks a new decision (7905.74942ms)
+2026-10-14T02:26:51.8906728Z ✔ changing selected tasks changes the root leave version without saving or dropping the draft (4732.485614ms)
+2026-10-14T02:26:53.6913361Z ✔ a different file selection with identical metadata gets a new page-memory leave version (1799.069471ms)
+2026-10-14T02:26:53.8180862Z STAGE7_DRAFT_LEAVE_REPORT {"checks":[{"case":"cancel-A-change-B","dialogCount":2,"preservedB":true,"extraWrites":0}],"errors":[],"external":[],"cancellations":[],"routeErrors":[],"bridgeFailures":[],"browser":"156.0.8078.4","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-draft-leave.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only root leave decisions, draft edits and file selections are covered; OS switching and real tab activation are unverified."}
+2026-10-14T02:26:53.8557083Z ℹ tests 3
+2026-10-14T02:26:53.8558150Z ℹ suites 0
+2026-10-14T02:26:53.8558890Z ℹ pass 3
+2026-10-14T02:26:53.8559847Z ℹ fail 0
+2026-10-14T02:26:53.8560549Z ℹ cancelled 0
+2026-10-14T02:26:53.8561259Z ℹ skipped 0
+2026-10-14T02:26:53.8561947Z ℹ todo 0
+2026-10-14T02:26:53.8562662Z ℹ duration_ms 15902.808886
+2026-10-14T02:26:53.8908463Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage7-draft-leave.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:26:58.7083983Z STAGE6_WORKSPACE_RECOVERY_PROVENANCE {"head":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","status":"","sourceAndBuildHashCount":301,"dependencies":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"vinext":{"version":"1.0.0-beta.5","sha256":"299258b9286c04d544274987b8a6f8fa7b88fe03d5e69221ecb4dac308b25fcd"},"vite":{"version":"8.0.13","sha256":"5d084b8d09cedc0206adeea4096e9aaa5f9489efb919b4dc55486c5ee790a7d2"},"wrangler":{"version":"4.92.0","sha256":"b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"},"miniflare":{"version":"4.20260515.0","sha256":"c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"}},"node":"v24.21.0","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-workspace-recovery.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified.","beforeSnapshot":"/home/runner/work/unnc-year1/unnc-year1/90-System/workbench/outputs/stage6-workspace-recovery/before.json","browser":"156.0.8078.4","preview":{"version":"1.0","sourceRevision":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":false,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false}}
+2026-10-14T02:27:01.2706797Z ✔ course retry clears only its error, retains selected file and deduplicates rapid clicks (5506.026543ms)
+2026-10-14T02:27:06.0168765Z ✔ library keyboard retry preserves actual HTTP-created draft and clears its error (4744.78661ms)
+2026-10-14T02:27:09.2810727Z ✔ original descriptor keyboard retry preserves selected upload and stays within mobile viewport (3261.088396ms)
+2026-10-14T02:27:11.0740090Z ✔ 401 during a pending course retry removes private UI before held navigation (1790.059882ms)
+2026-10-14T02:27:11.1861666Z STAGE6_WORKSPACE_RECOVERY_REPORT {"checks":[{"case":"course-retry","before":{"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"}],"alerts":["课程目录读取未完成，请稍后重试。","本人课件列表读取未完成，请稍后重试。"],"file":{"same":true,"files":["SYNTHETIC_COURSE_RETRY_FILE.pdf"]},"width":{"viewport":320,"document":320}},"after":{"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"}],"alerts":["本人课件列表读取未完成，请稍后重试。"],"file":{"same":true,"files":["SYNTHETIC_COURSE_RETRY_FILE.pdf"]},"width":{"viewport":320,"document":320}}},{"case":"library-retry","state":{"same":true,"value":"SYNTHETIC_UNSAVED_LIBRARY_RECOVERY","start":4,"end":17,"direction":"backward"},"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/intake/upload","method":"POST"},{"path":"/api/local/v2/intake/status","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"}],"alerts":[]},{"case":"original-retry","before":{"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/materials/eligibility","method":"POST"},{"path":"/api/local/v2/materials/preview","method":"GET"}],"alerts":["本人原件引用读取未完成，请稍后核对。"],"file":{"same":true,"files":["SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf"]},"width":{"viewport":320,"document":320}},"after":{"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/materials/eligibility","method":"POST"},{"path":"/api/local/v2/materials/preview","method":"GET"},{"path":"/api/local/v2/materials/preview","method":"GET"},{"path":"/api/local/v2/materials/eligibility","method":"POST"}],"alerts":[],"file":{"same":true,"files":["SYNTHETIC_PREVIEW_PENDING_UPLOAD.pdf"]},"width":{"viewport":320,"document":320}},"materialVersionId":"25655756-02de-4dce-87e5-6405b6397dd3"},{"case":"pending-retry-401","clear":{"proof":{"nonce":"3e9cfd20-a005-4f1d-9968-e969eb7e190d","connected":false,"sameDocument":true,"privateTreeCount":0,"retryCount":0,"hidden":true,"gated":true,"url":"http://localhost:46553/courses"},"mainFrame":true},"reads":[{"path":"/api/local/v2/me","method":"GET"},{"path":"/api/local/v2/materials/mine","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/courses","method":"GET"},{"path":"/api/local/v2/me","method":"GET"}]}],"errors":[],"external":[],"cancellations":[],"routeErrors":[],"bridgeFailures":[],"browser":"156.0.8078.4","command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-workspace-recovery.mjs","limitations":"Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."}
+2026-10-14T02:27:11.2276097Z ℹ tests 4
+2026-10-14T02:27:11.2276935Z ℹ suites 0
+2026-10-14T02:27:11.2278748Z ℹ pass 4
+2026-10-14T02:27:11.2279908Z ℹ fail 0
+2026-10-14T02:27:11.2280564Z ℹ cancelled 0
+2026-10-14T02:27:11.2281252Z ℹ skipped 0
+2026-10-14T02:27:11.2281940Z ℹ todo 0
+2026-10-14T02:27:11.2282620Z ℹ duration_ms 16753.952668
+2026-10-14T02:27:11.2731140Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage6-workspace-recovery.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:27:12.2048771Z STAGE6_MATERIAL_RECOVERY_BROWSER_PROVENANCE {"head":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","status":"","node":"v24.21.0","chromium":"154.0.8037.0","runtime":"actual React + loopback public routes + isolated Miniflare D1","model":"synthetic only; no real-model sends","limitations":"no production, full-app build or identity-isolation audit","hashes":{"tests/browser/stage6-material-lifecycle-recovery.mjs":"b8bda6741b66f41d83bb337864901a8d5acac68911d5467fa301a873e3b858bb","app/materials/MaterialLifecyclePanel.tsx":"4d9d33f3bc518196dafc78b6997dfdbfd3233ded0540c26e985d6d04fa5bad78","lib/materials/lifecycle-client.ts":"ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6","cloud/materials/lifecycle.ts":"8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da","scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","tests/fixtures/stage4-runtime-fixture.mjs":"fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+2026-10-14T02:27:25.8762214Z ✔ D1 browser: stale withdraw 409 explicitly reads latest state, then separate user restore uses one new operation (14010.658878ms)
+2026-10-14T02:27:40.7297797Z ✔ D1 browser: stale restore 409 reconciles the new withdrawn epoch while preserving unrelated trash (14852.622595ms)
+2026-10-14T02:27:54.1314054Z ✔ D1 browser: conflict read after retention expires disables restore without replacement POST (13399.839379ms)
+2026-10-14T02:28:05.3591827Z ✔ D1 browser: verified commit with failed readback stays pending and retries the original operation exactly (11226.327733ms)
+2026-10-14T02:28:16.5712080Z ✔ D1 browser: explicit conflict recovery shows its confirmed trash row after initial trash reads fail (11210.091988ms)
+2026-10-14T02:28:16.6560344Z ℹ tests 5
+2026-10-14T02:28:16.6572951Z ℹ suites 0
+2026-10-14T02:28:16.6578423Z ℹ pass 5
+2026-10-14T02:28:16.6579217Z ℹ fail 0
+2026-10-14T02:28:16.6579887Z ℹ cancelled 0
+2026-10-14T02:28:16.6580427Z ℹ skipped 0
+2026-10-14T02:28:16.6580910Z ℹ todo 0
+2026-10-14T02:28:16.6581464Z ℹ duration_ms 64802.802343
+2026-10-14T02:28:16.7333351Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage6-material-lifecycle-recovery.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:28:17.7018059Z STAGE6_PRIVATE_RECOVERY_BROWSER_PROVENANCE {"sha":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","status":"","node":"v24.21.0","browser":"154.0.8037.0","browserPath":"/usr/bin/chromium","runtime":"actual isolated Miniflare D1","model":"disabled; synthetic source; same account only","sources":{"lib/learning/client.ts":"852e47a857ca610008d64989e14a3620b045291248974b338bec07d9acb9d130","app/learning/PrivateLearningPanel.tsx":"df729477cb25d077b1ef3ec04746df3638c2f405dcc79c1968b731850cac336c","scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","tests/fixtures/stage3-runtime-fixture.mjs":"4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f","tests/browser/stage6-private-recovery.mjs":"3d7e418c2bce6426093d4a21da4f5dfa17388fd4999e0707f7daec68bb096a5a"}}
+2026-10-14T02:28:29.4412103Z ✔ D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once (12090.920676ms)
+2026-10-14T02:28:41.3521751Z ✔ D1 UI: recovery explains archived state, retains draft through restore, and saves against latest revision (11910.41877ms)
+2026-10-14T02:28:51.8149561Z ✔ D1 UI: receipt then failed readback replays exact operation once; failed history keeps saved result (10461.663239ms)
+2026-10-14T02:29:01.1328190Z ✔ D1 UI: delayed initial history cannot overwrite the latest saved practice list (9316.724018ms)
+2026-10-14T02:29:01.2252992Z ℹ tests 4
+2026-10-14T02:29:01.2253965Z ℹ suites 0
+2026-10-14T02:29:01.2254758Z ℹ pass 4
+2026-10-14T02:29:01.2255453Z ℹ fail 0
+2026-10-14T02:29:01.2257981Z ℹ cancelled 0
+2026-10-14T02:29:01.2258738Z ℹ skipped 0
+2026-10-14T02:29:01.2259986Z ℹ todo 0
+2026-10-14T02:29:01.2260625Z ℹ duration_ms 43886.952051
+2026-10-14T02:29:01.2893034Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage6-private-recovery.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:29:06.8936633Z STAGE7_MATERIAL_INTEGRATION_PROVENANCE {"head":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","node":"v24.21.0","browser":"156.0.8078.4","preview":{"version":"1.0","sourceRevision":"7793ad4c7c5da386b3eda1d78172c15426ef0ccf","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false},"dependencyVersions":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"},"wrangler/node_modules/esbuild":{"version":"0.27.3","sha256":"24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"}},"command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-material-integration.mjs"}
+2026-10-14T02:29:21.0370287Z STAGE7_MATERIAL_INTEGRATION_RESULT {"scenarios":3,"guardedDirtyWithdrawal":true,"retainedUnknownOperation":"7a190f0d-cd3b-40b3-8731-0789adc73470","sameRetry":true,"owned409ReadHidesPreviewKeepsDraft":true,"browserStorage":{"local":[],"session":[],"databases":[]},"externalRequests":0,"pageErrors":0}
+2026-10-14T02:29:21.1923457Z ✔ material scope keeps unknown operation through cancelled switch, guards dirty withdrawal and reconciles owned 409 without a false commit (19288.875625ms)
+2026-10-14T02:29:21.1966126Z ℹ tests 1
+2026-10-14T02:29:21.1967109Z ℹ suites 0
+2026-10-14T02:29:21.1968114Z ℹ pass 1
+2026-10-14T02:29:21.1969509Z ℹ fail 0
+2026-10-14T02:29:21.1970331Z ℹ cancelled 0
+2026-10-14T02:29:21.1971493Z ℹ skipped 0
+2026-10-14T02:29:21.1972565Z ℹ todo 0
+2026-10-14T02:29:21.1974225Z ℹ duration_ms 19297.334954
+2026-10-14T02:29:21.2623892Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/stage7-material-integration.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-14T02:29:22.0072872Z ##[group]Run actions/upload-artifact@v4
+2026-10-14T02:29:22.0073183Z with:
+2026-10-14T02:29:22.0073560Z   name: regression-provenance-browser-7793ad4c7c5da386b3eda1d78172c15426ef0ccf-1
+2026-10-14T02:29:22.0074035Z   path: 90-System/workbench/outputs/regression/*
+2026-10-14T02:29:22.0074338Z   if-no-files-found: error
+2026-10-14T02:29:22.0074569Z   retention-days: 7
+2026-10-14T02:29:22.0074777Z   compression-level: 6
+2026-10-14T02:29:22.0074989Z   overwrite: false
+2026-10-14T02:29:22.0075202Z   include-hidden-files: false
+2026-10-14T02:29:22.0075429Z env:
+2026-10-14T02:29:22.0075610Z   CLOUDFLARE_DEPLOY: 1
+2026-10-14T02:29:22.0075832Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-14T02:29:22.0076113Z   WRANGLER_SEND_METRICS: false
+2026-10-14T02:29:22.0076354Z   WRANGLER_WRITE_LOGS: false
+2026-10-14T02:29:22.0076610Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-14T02:29:22.0076850Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-14T02:29:22.0077102Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-14T02:29:22.0077405Z   REGRESSION_EVIDENCE_DIR: outputs/regression
+2026-10-14T02:29:22.0077805Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38499913153-1
+2026-10-14T02:29:22.0078173Z ##[endgroup]
+2026-10-14T02:29:22.5196463Z (node:16690) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-10-14T02:29:22.5197282Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-10-14T02:29:22.5302398Z With the provided path, there will be 4 files uploaded
+2026-10-14T02:29:22.5308450Z Artifact name is valid!
+2026-10-14T02:29:22.5309711Z Root directory input is valid!
+2026-10-14T02:29:22.9581187Z Beginning upload of artifact content to blob storage
+2026-10-14T02:29:23.0154700Z (node:16690) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-10-14T02:29:23.4814539Z Uploaded bytes 136884
+2026-10-14T02:29:23.5580299Z Finished uploading artifact content to blob storage!
+2026-10-14T02:29:23.5594280Z SHA256 digest of uploaded artifact zip is b52332c24c2d1ad86e252014c2596dcd9e91de56cecb302aa2938b8c756103be
+2026-10-14T02:29:23.5595209Z Finalizing artifact upload
+2026-10-14T02:29:23.8514793Z Artifact regression-provenance-browser-7793ad4c7c5da386b3eda1d78172c15426ef0ccf-1.zip successfully finalized. Artifact ID 11866265600
+2026-10-14T02:29:23.8517760Z Artifact regression-provenance-browser-7793ad4c7c5da386b3eda1d78172c15426ef0ccf-1 has been successfully uploaded! Final size is 136884 bytes. Artifact ID is 11866265600
+2026-10-14T02:29:23.8523192Z Artifact download URL: https://github.com/provestx/unnc-year1/actions/runs/38499913153/artifacts/11866265600
+2026-10-14T02:29:23.8738780Z Post job cleanup.
+2026-10-14T02:29:24.0109536Z (node:16703) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-10-14T02:29:24.0111435Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-10-14T02:29:24.0351083Z Post job cleanup.
+2026-10-14T02:29:24.2000013Z [command]/usr/bin/git version
+2026-10-14T02:29:24.2160491Z git version 2.55.0
+2026-10-14T02:29:24.2297194Z Temporarily overriding HOME='/home/runner/work/_temp/09bf926e-98c1-4e3e-a1ca-69124337504b' before making global git config changes
+2026-10-14T02:29:24.2299593Z Adding repository directory to the temporary git global config as a safe directory
+2026-10-14T02:29:24.2359462Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/unnc-year1/unnc-year1
+2026-10-14T02:29:24.2523414Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-10-14T02:29:24.2620940Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-10-14T02:29:24.3275983Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-10-14T02:29:24.3336453Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-10-14T02:29:24.3720225Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-10-14T02:29:24.3781474Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-10-14T02:29:24.4235496Z Cleaning up orphan processes
+2026-10-14T02:29:24.4571033Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+
