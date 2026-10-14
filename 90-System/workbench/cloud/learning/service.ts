@@ -451,26 +451,18 @@ export class PrivateLearningService {
           current.job?.state === "running"
         ) {
           const next = this.next(current);
-          const notSentQuota =
+          const outcome =
             error instanceof DailyUsageError &&
-            ["USAGE_LIMIT", "DAY_CHANGED"].includes(error.code);
-          next.job!.state =
-            notSentQuota ||
-            (error instanceof LearningModelFailure &&
-              ["not_sent", "reported"].includes(error.outcome))
-              ? "failed"
-              : "unknown";
-          if (
-            notSentQuota ||
-            (error instanceof LearningModelFailure &&
-              error.outcome === "not_sent")
-          )
-            next.job!.delivery = "not_sent";
-          if (
-            error instanceof LearningModelFailure &&
-            error.outcome === "reported"
-          )
-            next.job!.delivery = "returned";
+            ["USAGE_LIMIT", "DAY_CHANGED"].includes(error.code)
+              ? "not_sent"
+              : error instanceof LearningModelFailure
+                ? error.outcome
+                : "unknown";
+          next.job!.state = ["not_sent", "reported"].includes(outcome)
+            ? "failed"
+            : "unknown";
+          if (outcome === "not_sent") next.job!.delivery = "not_sent";
+          if (outcome === "reported") next.job!.delivery = "returned";
           await this.commit(
             principal,
             "grade.failure",

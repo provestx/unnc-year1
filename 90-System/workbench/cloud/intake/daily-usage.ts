@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PracticeRemaining } from "../../lib/learning/client";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { chinaDate } from "../../lib/beijing-time.mjs";
@@ -21,13 +22,7 @@ const input = z
   .strict()
   .refine((r) => r.purpose === "practice" || r.questions === 0);
 export type DailyUsageRequest = z.infer<typeof input>;
-export type DailyUsageRemaining = {
-  day: string;
-  questions: number;
-  practiceCostMicros: number;
-  dailyCostMicros: number;
-  totalCostMicros: number;
-};
+export type DailyUsageRemaining = PracticeRemaining;
 type State = "reserved" | "sent" | "settled" | "unknown" | "not_sent";
 export type DailyUsageReceipt = {
   attemptId: string;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
+import { chinaDate } from "../../lib/beijing-time.mjs";
 import {
   D1DailyUsage,
   DailyUsageError,
@@ -61,17 +62,7 @@ export const APPROVED_PLATFORM_AI_LIMITS = {
   maxAcceptanceCostMicros: 20_000_000,
   timeZone: "Asia/Shanghai",
 } as const;
-const budgetDay = (iso: string) => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: APPROVED_PLATFORM_AI_LIMITS.timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(iso));
-  return ["year", "month", "day"]
-    .map((type) => parts.find((p) => p.type === type)!.value)
-    .join("-");
-};
+const budgetDay = (iso: string) => chinaDate(new Date(iso));
 const policySchema = z
   .object({
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
