@@ -21,6 +21,47 @@ test("browser uploads a real PDF, receives queued draft, edits and confirms exac
   t.after(() => browser.close());
   const page = await browser.newPage();
   const errors = [];
+  // Hold the genuine descriptor response so the private preview reset occurs
+  // between two badge observations; do not substitute a fixture descriptor.
+  let releaseMetadata, metadataArrived, metadataFailed, metadataFinished;
+  const metadataGate = new Promise((resolve) => {
+    releaseMetadata = resolve;
+  });
+  const metadataReady = new Promise((resolve, reject) => {
+    metadataArrived = resolve;
+    metadataFailed = reject;
+  });
+  const metadataDone = new Promise((resolve) => {
+    metadataFinished = resolve;
+  });
+  const metadataRequest = page.waitForRequest((request) =>
+    request.url().includes("/api/local/v2/materials/preview?"),
+  );
+  // Observe rejections during earlier UI waits while still awaiting the
+  // original promises below, so their failures are never converted to success.
+  void metadataRequest.catch(() => {});
+  void metadataReady.catch(() => {});
+  let heldMetadata = false;
+  await page.route("**/api/local/v2/materials/preview?*", async (route) => {
+    if (heldMetadata) return route.continue();
+    heldMetadata = true;
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      const value = await response.json();
+      assert.equal(value.contractVersion, "unnc-stage2-v1");
+      assert.ok(value.personalOriginal);
+      metadataArrived();
+      await metadataGate;
+      await route.fulfill({ response });
+    } catch (error) {
+      metadataFailed(error);
+      await route.abort();
+    } finally {
+      metadataFinished();
+    }
+  });
+  t.after(() => releaseMetadata());
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(preview.origin);
   await page.getByRole("heading", { name: "隔离预览 · Alice_Demo" }).waitFor();
@@ -49,10 +90,29 @@ test("browser uploads a real PDF, receives queued draft, edits and confirms exac
   const badge = page.locator(".material-preview-toolbar .contributor-badge");
   await badge.waitFor();
   assert.match(await badge.innerText(), /Alice_Demo/);
+  await metadataRequest;
+  await metadataReady;
+  const oldBadge = await badge.elementHandle();
+  assert.ok(oldBadge);
+  releaseMetadata();
+  await metadataDone;
+  await page.waitForFunction((element) => !element.isConnected, oldBadge);
   assert.equal(
-    await badge.evaluate((el) => getComputedStyle(el).backgroundColor),
-    "rgb(255, 243, 206)",
+    await oldBadge.evaluate((element) => element.isConnected),
+    false,
   );
+  // Re-query and read style in one DOM turn. A locator previously resolved
+  // before the descriptor remount can otherwise evaluate a detached node.
+  const color = await page.waitForFunction(() => {
+    const current = document.querySelector(
+      ".material-preview-toolbar .contributor-badge",
+    );
+    if (!current?.isConnected || !current.getClientRects().length) return false;
+    return getComputedStyle(current).backgroundColor || false;
+  });
+  assert.equal(await color.jsonValue(), "rgb(255, 243, 206)");
+  await color.dispose();
+  await oldBadge.dispose();
   assert.equal(
     await page
       .getByRole("button", { name: "净副本尚未验证", exact: true })

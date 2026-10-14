@@ -38,3 +38,9 @@ CI 仅把 `codex/stage9-production-plan` 加入原有两个回归 job 白名单�
 委派 producer 新 41-case 与 reader/broker 新 72-case 原始证据分别在 `docs/evidence/stage10-assets-delegated/index.json`（51 members，index SHA256 `e6a547efef06258ee0ffae2a042fe350ecc8479cabc7250fb6a686efa183917e`）和 `docs/evidence/stage10-command-delegated/index.json`（4 members，index SHA256 `fd8388363b7e40f317d864fc3d99ea34213b5874b3a1d590609025172a3e374c`）。root 本地原始证据 43 members 的 index SHA256 `31abdf28bb75d83a77fc4306c63f44d0794f1f0ab68cbfccf7ecc65f7ae3f71d`。原提交/最终源码字节与各自实际 SHA 分开记录，未把委派通过当作 root 整体通过。
 
 当前 shell `gh run list` 查询 Actions 返回 Forbidden，未修改凭据；现有 GitHub 连接只读查询成功。下一次开发分支 push 仅触发回归 CI，生产保护尾段条件与 hash 未改。云端完整 CI 结果需绑定实际 checkout 后另补，以上不声称完整 CI 已通过。
+
+## 首次完整 CI 与后续工程缺口
+
+`62add53fdb456a910517faf42bee2b3bffdd53aa` 已推送，draft [PR #27](https://github.com/provestx/unnc-year1/pull/27) 指向 `codex/stage2-contracts`；[38497615338](https://github.com/provestx/unnc-year1/actions/runs/38497615338) 实际 checkout / event SHA 相同。文档 3、runtime 207、122-file Node 2061 全部通过，类型/lint/格式/构建通过（lint 31 warnings / 0 errors）。浏览器 29 选择、21 执行、前 20 文件通过，第 21 joint-preview 2-case 中颜色读取 1 fail；后 8 未执行，生产 job 均 skipped，整体 CI 失败。原日志与已执行范围在 `docs/evidence/stage10-first-ci/index.json`；ZIP 下载引用本执行环境 HTTP403，未把未读 artifact 内容当作确认数据。
+
+真实 R2 候选绑定尚不能执行审批：当前命令明确只支持 select-existing-version；新增 bindings 的独立审批增量及未部署候选上传流程仍缺工程接入，现有同 binding 校验继续有效。已知固定 Worker / 桶 / restore UUID 不能代替权限范围及上传回执方案。真实备份/恢复还缺 authoritative ASSETS inventory、全写路径 native 一致性、真实 key / 存储 providers，实际数据量、真实数据保留及费用尚不能准确估计。现在不请求这些生产操作批准；A 包 US$3 / 空资源七天范围不扩展。

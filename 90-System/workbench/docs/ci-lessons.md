@@ -1,5 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-14：descriptor 重挂与脱离节点的背景色读取
+
+- Run：[38497615338](https://github.com/provestx/unnc-year1/actions/runs/38497615338)，event 与日志中的 actual checkout 均 `62add53fdb456a910517faf42bee2b3bffdd53aa`，Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。文档 3/3、runtime 207/207、Node 全回归 2061/2061 通过，类型/lint/格式/构建通过；Node lint 31 warnings / 0 errors，不能写成无 warning。
+- 浏览器 29 文件选择、21 实际执行，前 20 文件通过；第 21 `tests/browser/stage2-joint-preview.mjs` 2 场景中 1 pass / 1 fail，剩余 8 未执行。真实 failing child exitCode 1，signal/spawnError null；两个生产 job skipped。失败在第一个上传确认场景第 52 行：贡献者已可见且显示 `Alice_Demo`，但 `getComputedStyle(el).backgroundColor` 得到空字符串，严格期望 `rgb(255, 243, 206)`。
+- 受控定位：exact `62add53…` 的原完整文件本地 2/2 通过，不能证明 CI 问题消失。临时诊断副本只暂停真实 D1 metadata 200：旧 badge 原先 connected=true / color=`rgb(255, 243, 206)`；放行 descriptor 后，旧 handle connected=false / color='' / rects=0，当前节点 connected=true / color 仍为正确 RGB / rects=1。副本两完整场景 2/2，含原 Bob 隔离和确认断言；源码/config/deps 稳定，实际生成的六个 API/harness 文件有独立 hash。此实验证明同一空值的产生机制；原 CI 没有 node 轨迹，不声称取得其瞬时节点直接证据。
+- 修复：保留产品 `personalOriginal` descriptor key 与私有 eligibility/questions 的重置；测试增加真实 metadata 暂存→释放→旧节点脱离的受控覆盖，在同一 DOM 回合 query 当前连接且可见 badge 并取实际非空颜色，仍以原严格 RGB 断言判定。不会轮询到“任意最终正确值”来掩盖错误颜色，也不更改 20s 草稿/默认 30s 等待、不删除后续账号隔离/零私有任务/正文错误断言。诊断原始证据在根目录 `docs/evidence/stage11-badge-diagnostic/index.json`；修复后完整文件需新 SHA 定向验收，再运行必要 CI。
+- 原始 job 日志与准确 SHA/已执行范围在根目录 `docs/evidence/stage10-first-ci/index.json`。GitHub connector 返回 provenance artifact 下载引用，但本执行环境读取 ZIP 返回 HTTP 403，暂未核对 artifact 内 before/after/依赖内容；不将远端 metadata 或日志中的 artifact hash 冒充已经读取的完整产物。没有改凭据。
+- 下次最小检查：异步 server descriptor 会替换组件时，定位器的等待、正文读取和 computed-style 读取是分开的 DOM 观察，需定向验证元素连接及作用域。代码/测试修复必须以受控证据说明，不能用 Node 通过替代浏览器，也不能盲目重跑整套或跳过最后账号隔离步骤。修复及定向验收后再按既有授权运行必要 CI。
+
 # CI 经验记录
 
 执行要求见根目录 [AGENTS.md](../../../AGENTS.md) 基本规则第 16 条。本页保存案例及证据，同类问题更新原条目。失败类型使用“工作流未启动／依赖或环境／代码或测试／部署验证”，有多层问题时分开说明。每条包含 run、候选及实际 checkout SHA、确认与待查事实、修复、验证、下次最小检查。历史通过只在 SHA、配置、依赖适用时复用；修改影响到的验证仍须执行。

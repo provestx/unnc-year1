@@ -1,0 +1,25 @@
+TAP version 13
+# BADGE_METADATA_HELD {"at":"2026-10-14T02:05:20.985Z","status":200,"descriptorPresent":true}
+# BADGE_BEFORE_RELEASE {"connected":true,"backgroundColor":"rgb(255, 243, 206)","rects":1}
+# BADGE_AFTER_REMOUNT {"at":"2026-10-14T02:05:21.125Z","oldState":{"connected":false,"backgroundColor":"","rects":0},"currentState":{"connected":true,"backgroundColor":"rgb(255, 243, 206)","rects":1}}
+# Subtest: browser uploads a real PDF, receives queued draft, edits and confirms exactly once, sees gold contributor, then switches isolated owner
+ok 1 - browser uploads a real PDF, receives queued draft, edits and confirms exactly once, sees gold contributor, then switches isolated owner
+  ---
+  duration_ms: 7880.724901
+  type: 'test'
+  ...
+# Subtest: disabled preview explains model availability without presenting a synthetic model result
+ok 2 - disabled preview explains model availability without presenting a synthetic model result
+  ---
+  duration_ms: 3893.297549
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12576.682078

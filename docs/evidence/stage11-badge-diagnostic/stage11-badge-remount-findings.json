@@ -1,0 +1,217 @@
+{
+  "sourceSha": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "run": "https://github.com/provestx/unnc-year1/actions/runs/38497615338",
+  "worktree": "/tmp/unnc-badge-review-62add53",
+  "confirmedMechanism": "personalOriginal descriptor update changes BoundPreview key, detaching old toolbar/badge; computedStyle on old detached badge is empty while fresh connected badge remains exact gold",
+  "codeEvidence": [
+    {
+      "path": "app/materials/material-preview.tsx",
+      "line": 78,
+      "fact": "BoundPreview key includes serialized personalOriginal, intentionally resetting private eligibility/questions on descriptor updates"
+    },
+    {
+      "path": "app/stage2-workspace.tsx",
+      "line": 301,
+      "fact": "genuine material preview metadata fetched after receipt; setPersonalOriginal at323 causes descriptor transition from null to object"
+    },
+    {
+      "path": "app/stage2-workspace.css",
+      "line": 25,
+      "fact": "contributor-badge background remains #fff3ce"
+    },
+    {
+      "path": "scripts/stage2-preview.mjs",
+      "line": 241,
+      "fact": "preview principal is established once by v2/me; onChanged callback is empty, no built workbench session gate in this harness"
+    }
+  ],
+  "exactUnchangedFileRun": {
+    "result": "/tmp/stage11-badge-exact-repro-result.json",
+    "tests": 2,
+    "pass": 2,
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "raw": {
+      "path": "/tmp/stage11-badge-exact-repro.log",
+      "sha256": "b82961f44aa0eeb2c208572dcaa8661aa20c38437490d141e3509d9f5fa5bf2d"
+    },
+    "before": {
+      "path": "/tmp/stage11-badge-exact-repro-before.json",
+      "sha256": "4593950f9185883a94955c3c058aac0cda375dcfb3b9b13686fb46302feeeca1"
+    },
+    "after": {
+      "path": "/tmp/stage11-badge-exact-repro-after.json",
+      "sha256": "999676693a1fb1a28b58a57ba37e1854e0746ba216a95e2e2876d5ced0580fa7"
+    },
+    "conclusion": "single original2-case run passed; does not invalidate intermittent CI failure"
+  },
+  "controlledDiagnosticRun": {
+    "result": "/tmp/stage11-badge-remount-diagnostic-result.json",
+    "tests": 2,
+    "pass": 2,
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "raw": {
+      "path": "/tmp/stage11-badge-remount-diagnostic.log",
+      "sha256": "1e89d25ecccb15a3075d01b1306ecd0e5c1c015ab29a2eb22436d041c4085ebb"
+    },
+    "clone": {
+      "source": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+      "sourceFile": "/tmp/unnc-badge-review-62add53/90-System/workbench/tests/browser/stage2-joint-preview.mjs",
+      "sourceFileSha256": "0ff35dcf598c845ec75020741ee90623dfb47b42aa4f974292ced61e151cce07",
+      "clone": "/tmp/stage11-badge-remount-diagnostic.mjs",
+      "cloneSha256": "9074ee527b6bc574b4181c886352a96c59f1559b31f75c8b55f3d1acf2e8420e",
+      "diagnosticOnly": true,
+      "caseCount": 2,
+      "assertions": "all original assertions retained; added controlled-remount comparison",
+      "timeouts": "unchanged; original30s default and20s draft wait",
+      "scope": "genuine local D1 metadata200 held then released; no product changes"
+    },
+    "before": {
+      "path": "/tmp/stage11-badge-remount-diagnostic-before.json",
+      "sha256": "e3222ebc149e87f03d89cbf6a054ffcb1aef4b99f4f7f6e908520f730fef84cb"
+    },
+    "after": {
+      "path": "/tmp/stage11-badge-remount-diagnostic-after.json",
+      "sha256": "9174933efcebb42b49d6b39929b2f4ad32782e992b794e1c4bb6ba27349a6b0a"
+    },
+    "ordering": "hold genuine metadata200, acquire old badge handle after name/text checks, release, wait until old node disconnected, compare old vs current locator, run unchanged original strictcolor/business/isolation assertions",
+    "oldNode": {
+      "isConnected": false,
+      "backgroundColor": "",
+      "rects": 0
+    },
+    "currentNode": {
+      "isConnected": true,
+      "backgroundColor": "rgb(255, 243, 206)",
+      "rects": 1
+    },
+    "originalAssertionsAndTimeouts": "all retained; both cases executed; no filter or skip"
+  },
+  "inferenceLimit": "originalCI lacked DOM attachment trace; controlled diagnostic proves matching empty-color mechanism, not originalCI node identity directly",
+  "minimumFix": "test-only: waitForFunction queries current DOM badge and checks isConnected within same JS evaluation, returns actual nonempty computed color; then assert strict rgb(255, 243, 206); keep original30s default/20s draft wait and all later tests",
+  "mustNotChange": "keep descriptor key/private eligibility and initial-question reset semantics",
+  "environment": {
+    "node": "v24.19.0",
+    "npm": "11.9.0",
+    "chromium": {
+      "path": "/usr/bin/chromium",
+      "sha256": "2c8d32d29dc6781c35ae196ea83299d507ac88fc339301abe74672feda299779",
+      "version": "Chromium 151.0.7922.173 built on Debian GNU/Linux 13 (trixie)"
+    },
+    "scopedEsbuild": {
+      "version": "0.27.3",
+      "manifestSha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+      "binarySha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+    },
+    "workerd": {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+      "sha256": "5c42f603f6d1df7dff423ef180e5aad854f0a18f7cd35e87e527c4c4cc1e76ce",
+      "version": "workerd 2026-05-15"
+    },
+    "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "installedLockSha256": "d719890bc13c3539806a3f843c1206be767a2d510bdd8aff99c9080aae22460b",
+    "config": {
+      "previewMode": "default synthetic+D1",
+      "learning": false,
+      "lifecycle": false,
+      "ownerPreview": false,
+      "previewScriptSha256": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+      "fixtureScriptSha256": "edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e",
+      "workflowSha256": "2e6b76abac99018a32b46b398974cfe7e52480eee6c27a8763513ba94aed1516"
+    }
+  },
+  "sourcesSha256": {
+    "tests/browser/stage2-joint-preview.mjs": "0ff35dcf598c845ec75020741ee90623dfb47b42aa4f974292ced61e151cce07",
+    "app/materials/material-preview.tsx": "2003c1cb0b7788bf7e2933b7f960821548a9a14685ff40273e556cb17627f5f3",
+    "app/materials/contributor-badge.tsx": "32a53f47f4279b700cfdecc97c4041747b266ec0b134897c72e5d331a6f28048",
+    "app/stage2-workspace.tsx": "c194816f412de4f18eb455383cd72cf642fccf6ddb317b101536ede9879c3809",
+    "app/stage2-workspace.css": "b351781674ecd9e348f26c72359d5440b9bee86086d1e5bac499b296397e88a4",
+    "scripts/stage2-preview.mjs": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6"
+  },
+  "sourceAndDepsStable": true,
+  "actualGeneratedBuilds": {
+    "original": [
+      {
+        "path": "/tmp/unnc-stage2-api-qBxkmc/api.mjs",
+        "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+        "bytes": 915263,
+        "seen": "2026-10-14T02:03:32.462Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0DACWi/harness.js",
+        "sha256": "f7d7368556ad62489689887ce7d62fd6f52b930a4c9786cb510157d917fca5a1",
+        "bytes": 1062414,
+        "seen": "2026-10-14T02:03:32.463Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0DACWi/harness.css",
+        "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+        "bytes": 8770,
+        "seen": "2026-10-14T02:03:32.463Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-api-2kP5Yt/api.mjs",
+        "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+        "bytes": 915263,
+        "seen": "2026-10-14T02:03:36.489Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0YN6Y0/harness.js",
+        "sha256": "e3f242c34ff705eb648581c91b83437d35d23e549bfff01e7b03a9c105ce0be8",
+        "bytes": 1062412,
+        "seen": "2026-10-14T02:03:36.491Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0YN6Y0/harness.css",
+        "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+        "bytes": 8770,
+        "seen": "2026-10-14T02:03:36.491Z"
+      }
+    ],
+    "diagnostic": [
+      {
+        "path": "/tmp/unnc-stage2-api-RcaeVm/api.mjs",
+        "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+        "bytes": 915263,
+        "seen": "2026-10-14T02:05:21.934Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-8eejSU/harness.js",
+        "sha256": "8a6d75c75301c94cadc209b0e89c501950a45ae92ac713b5c0b2d3552f8dbd9f",
+        "bytes": 1062414,
+        "seen": "2026-10-14T02:05:21.935Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-8eejSU/harness.css",
+        "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+        "bytes": 8770,
+        "seen": "2026-10-14T02:05:21.935Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-api-vwiBMa/api.mjs",
+        "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+        "bytes": 915263,
+        "seen": "2026-10-14T02:05:25.760Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0Pw5qx/harness.js",
+        "sha256": "4e3cacfa7625f374601f22fda46299f548b2e04926faaec929ce09572eb36008",
+        "bytes": 1062412,
+        "seen": "2026-10-14T02:05:25.762Z"
+      },
+      {
+        "path": "/tmp/unnc-stage2-preview-0Pw5qx/harness.css",
+        "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+        "bytes": 8770,
+        "seen": "2026-10-14T02:05:25.762Z"
+      }
+    ]
+  },
+  "trackedEdits": false,
+  "allBrowserProcessesEnded": true,
+  "newCIOrPush": false,
+  "artifactZIPRead": false
+}

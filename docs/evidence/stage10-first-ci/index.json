@@ -1,0 +1,31 @@
+{
+  "format": "unnc-ci-evidence-index-v1",
+  "sourceRevision": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "files": [
+    {
+      "file": "browser-job.log",
+      "bytes": 133313,
+      "sha256": "f685ecbf35684957892633632167d6e0e08c2a73044a0328be32129e2d63e79b"
+    },
+    {
+      "file": "node-job.log",
+      "bytes": 335066,
+      "sha256": "0f78867786776fd410b90ed49a8bc7cab385ef82599304a0acd84afdc757d2f1"
+    },
+    {
+      "file": "summary.json",
+      "bytes": 1219,
+      "sha256": "08d5fea0f3e0a9dd76114af6290b48b4633a56313cfc71044035bc17e89102c4"
+    },
+    {
+      "file": "stage10-first-ci-jobs.json",
+      "bytes": 11080,
+      "sha256": "76ddb11a755ec675c28aa425f17d7f3eb816e63cc658a0813c9d7535080db721"
+    },
+    {
+      "file": "stage10-first-ci-artifacts.json",
+      "bytes": 2111,
+      "sha256": "9968eac2a34395fa7b9ffb7006ee21a326af13a9069d3d71b92de22801e940ad"
+    }
+  ]
+}
