@@ -298,6 +298,38 @@ test("a compatibility write failure rolls back the quota reservation and old poo
   );
   assert.equal((await f.ledger.remaining(input.principalKey)).questions, 100);
 });
+test("settlement restores the persisted binding but refuses a changed opaque hash or stored principal without releasing the hold", async (t) => {
+  const f = fixture(t),
+    input = request({ questions: 3 });
+  await f.ledger.reserve(input);
+  await f.ledger.beforeSend(input);
+  assert.deepEqual(
+    await f.ledger.settlementRequest(input.attemptId, input.requestHash),
+    input,
+  );
+  await denied(
+    f.ledger.settlementRequest(input.attemptId, "c".repeat(64)),
+    "IDEMPOTENCY_CONFLICT",
+  );
+  f.db.db
+    .prepare(
+      "UPDATE ai_daily_usage SET principal_key='legacy:preview' WHERE attempt_id=?",
+    )
+    .run(input.attemptId);
+  await denied(
+    f.ledger.settlementRequest(input.attemptId, input.requestHash),
+    "IDEMPOTENCY_CONFLICT",
+  );
+  const stored = f.db.db
+    .prepare(
+      "SELECT state,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+    )
+    .get(input.attemptId);
+  assert.deepEqual(
+    { ...stored },
+    { state: "sent", reserved_cost_micros: 100_000, charged_cost_micros: null },
+  );
+});
 test("missing and malformed old pool state never become a fabricated zero baseline", async (t) => {
   for (const value of [null, "{}", "not-json"]) {
     const f = fixture(t);
@@ -352,6 +384,7 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
   const f = fixture(t),
     intakeId = crypto.randomUUID(),
     sessionId = crypto.randomUUID();
+  let allowExecution = true;
   const guard = new code.FiniteBudgetGuard({
     policy: {
       approvalId: "platform-ai-budget",
@@ -373,6 +406,11 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
     dailyUsage: {
       ledger: f.ledger,
       async resolve(input) {
+        assert.equal(
+          allowExecution,
+          true,
+          "settling an already sent charge must not reauthorize cancelled execution",
+        );
         return {
           principalKey: `native:${aliceId}`,
           questions: input.resource ? 2 : 0,
@@ -436,6 +474,7 @@ test("FiniteBudgetGuard atomically mirrors native practice and upload into the s
   });
   await ledger.begin(start);
   await ledger.beforeSend(start);
+  allowExecution = false;
   const result = {
     ...start,
     completedAt: "2026-10-14T12:00:00Z",

@@ -434,10 +434,16 @@ export class FiniteBudgetGuard {
     const next = JSON.stringify(state);
     if (!this.options.dailyUsage)
       return store.compareAndSwap(this.policy!.approvalId, raw, next);
-    const request = await this.usage(
-      requestSchema.strip().parse(reservation),
-      reservation.requestHash,
-    );
+    const request =
+      action === "settle"
+        ? await this.options.dailyUsage.ledger.settlementRequest(
+            reservation.attemptId,
+            reservation.requestHash,
+          )
+        : await this.usage(
+            requestSchema.strip().parse(reservation),
+            reservation.requestHash,
+          );
     const compat = (store as D1BudgetStateStore).compatibility(
       this.policy!.approvalId,
       raw,
