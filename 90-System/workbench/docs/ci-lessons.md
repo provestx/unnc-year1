@@ -8,6 +8,7 @@
 - 修复：保留产品 `personalOriginal` descriptor key 与私有 eligibility/questions 的重置；测试增加真实 metadata 暂存→释放→旧节点脱离的受控覆盖，在同一 DOM 回合 query 当前连接且可见 badge 并取实际非空颜色，仍以原严格 RGB 断言判定。不会轮询到“任意最终正确值”来掩盖错误颜色，也不更改 20s 草稿/默认 30s 等待、不删除后续账号隔离/零私有任务/正文错误断言。诊断原始证据在根目录 `docs/evidence/stage11-badge-diagnostic/index.json`；修复后完整文件需新 SHA 定向验收，再运行必要 CI。
 - 原始 job 日志与准确 SHA/已执行范围在根目录 `docs/evidence/stage10-first-ci/index.json`。GitHub connector 返回 provenance artifact 下载引用，但本执行环境读取 ZIP 返回 HTTP 403，暂未核对 artifact 内 before/after/依赖内容；不将远端 metadata 或日志中的 artifact hash 冒充已经读取的完整产物。没有改凭据。
 - 下次最小检查：异步 server descriptor 会替换组件时，定位器的等待、正文读取和 computed-style 读取是分开的 DOM 观察，需定向验证元素连接及作用域。代码/测试修复必须以受控证据说明，不能用 Node 通过替代浏览器，也不能盲目重跑整套或跳过最后账号隔离步骤。修复及定向验收后再按既有授权运行必要 CI。
+- 定向验收：新冻结 `2a0ade947b93d93f9c3a5e074e30d5325169f67b`，完整原文件 2/2、fail / skip / cancel 0，actual browser child exitCode 0 / signal null / spawnError null，无 timeout；源码、配置、全部实际安装 package manifests、Node binary、scoped esbuild / workerd 与 Chromium launcher + ELF 前后稳定。实际生成六个 API/harness 文件分别记录 hash；局部 lint / format 工具 exit0。新证据在根目录 `docs/evidence/stage11-badge-fixed/index.json`，不能转写为尚未完成的新完整 CI。
 
 # CI 经验记录
 

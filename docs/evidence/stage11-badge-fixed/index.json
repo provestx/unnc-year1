@@ -1,0 +1,32 @@
+{
+  "format": "unnc-local-fixed-browser-evidence-v1",
+  "sourceRevision": "2a0ade947b93d93f9c3a5e074e30d5325169f67b",
+  "scope": "Complete two-case joint preview with controlled actual descriptor remount; actual child/source/config/installed dependency/Chromium ELF and 6 generated builds; no full CI/admission claim",
+  "files": [
+    {
+      "file": "stage11-badge-fixed-after.json",
+      "bytes": 206982,
+      "sha256": "eb478ec42034714d636d103b0ce9709983e44a4b569d2fa799a01b20b793a810"
+    },
+    {
+      "file": "stage11-badge-fixed-before.json",
+      "bytes": 206982,
+      "sha256": "843a353bc72741d3644a5c4e1c76797e579db4f9f85873d73f34d3eb5653ea0a"
+    },
+    {
+      "file": "stage11-badge-fixed-result.json",
+      "bytes": 2772,
+      "sha256": "437d15b6d05d75bfd5f3546a1affa8c7b8ea4f865b8b3b6a3fb3d6c2a07b84ae"
+    },
+    {
+      "file": "stage11-badge-fixed.log",
+      "bytes": 715,
+      "sha256": "0d36629e0d3d183cba4563da75c901296fff5bb3b206a935136a589ed5281b11"
+    },
+    {
+      "file": "stage11-badge-fixed-runner.mjs",
+      "bytes": 6606,
+      "sha256": "2d58b9f211afb69625f80b9b44d1948d36bbe53fd10fa4a0383a79b5af00d55b"
+    }
+  ]
+}
