@@ -275,9 +275,10 @@ export function createReviewedMigrationRunner({
     profiles,
     initialPlan,
     firstPhase;
-  const fenceTables = steps
-    .at(-1)
-    .definitions.filter((row) => row.type === "table")
+  const fenceIndex = steps.findIndex((step) => step.id === "0011");
+  const fenceStep = steps[fenceIndex];
+  const fenceTables = fenceStep.definitions
+    .filter((row) => row.type === "table")
     .map((row) => row.name);
   const force = (check) =>
     db
@@ -351,11 +352,9 @@ export function createReviewedMigrationRunner({
         init.input.manifestHash !== expected.manifestHash ||
         !symbol.test(init.deploymentRevision ?? "") ||
         init.deploymentRevision !== expected.deploymentRevision ||
-        steps
-          .at(-1)
-          .definitions.some((item) =>
-            approved.initialCatalog.some((row) => row.name === item.name),
-          )
+        fenceStep.definitions.some((item) =>
+          approved.initialCatalog.some((row) => row.name === item.name),
+        )
       )
         unavailable(
           "first-install approval or same-database initializer mismatch",
@@ -368,7 +367,7 @@ export function createReviewedMigrationRunner({
       if (
         present.length &&
         (present.length !== fenceTables.length ||
-          state.entries.length !== steps.length)
+          state.entries.length < fenceIndex + 1)
       )
         unavailable("existing fence forbids first-install mode");
       validateHistory(state.catalog, state.entries);
@@ -475,7 +474,7 @@ export function createReviewedMigrationRunner({
           afterSchemaHash: profile.afterHash,
           closedRevision: capturedEpoch.revision,
           ...(approved.firstInstall
-            ? { fenceState: step.id === "0011" ? "closed" : "first-install" }
+            ? { fenceState: step.id >= "0011" ? "closed" : "first-install" }
             : {}),
         })
       )
@@ -603,7 +602,7 @@ export function createReviewedMigrationRunner({
       afterSchemaHash: profile.afterHash,
       closedRevision: capturedEpoch.revision,
       ...(approved.firstInstall
-        ? { fenceState: step.id === "0011" ? "closed" : "first-install" }
+        ? { fenceState: step.id >= "0011" ? "closed" : "first-install" }
         : {}),
     };
     const missing = step.definitions.filter(

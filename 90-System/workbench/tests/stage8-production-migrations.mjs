@@ -676,7 +676,7 @@ test("recovery route preserves copied lease without lease checks and resumes the
   );
   const beforeReplay = events.length;
   const completed = await migrateRestoredStage2Schema(input);
-  assert.equal(completed.receipts.length, 6);
+  assert.equal(completed.receipts.length, 7);
   assert.equal(completed.schema.complete, true);
   assert.equal(completed.schema.fenceState, "closed");
   const initialized = await f.firstInstall.prepare(f.anchor().firstInstall);
@@ -704,11 +704,11 @@ test("recovery route preserves copied lease without lease checks and resumes the
         .prepare("SELECT count(*) n FROM workbench_migration_journal")
         .first()
     ).n,
-    6,
+    7,
   );
 });
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: complete old-table hashes retain lease, duplicates and storage types across six migrations`, async (t) => {
+  test(`${runtime}: complete old-table hashes retain lease, duplicates and storage types across registered migrations`, async (t) => {
     const f = await fixture(t, runtime);
     const ordinary =
       runtime === "SQLite" ? "_cf_application_data" : "application_data";
@@ -840,7 +840,7 @@ test("preservation reads reject missing results, schema races, truncated data, c
     );
 });
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime}: all six reviewed steps persist immutable receipts and replay committed response loss without rewriting private rows`, async (t) => {
+  test(`${runtime}: all registered reviewed steps persist immutable receipts and replay committed response loss without rewriting private rows`, async (t) => {
     const f = await fixture(t, runtime);
     const before = await protectedDigest(f.db);
     const runner = f.runner();
@@ -876,7 +876,7 @@ for (const runtime of ["SQLite", "D1"]) {
           .prepare("SELECT count(*) n FROM workbench_migration_journal")
           .first()
       ).n,
-      6,
+      7,
     );
     assert.equal(await protectedDigest(f.db), before);
     await assert.rejects(
@@ -1041,7 +1041,7 @@ test("same fixed migration ID replays the original receipt after post-commit rea
   await assert.rejects(f.runner().applyNext(), /fixed migration ID/);
 });
 
-test("formal migration entry requires reviewed ports and applies all six with shared lease checks", async (t) => {
+test("formal migration entry requires reviewed ports and applies all seven with shared lease checks", async (t) => {
   await assert.rejects(migrateStage2Schema(), /independent approval/);
   const f = await fixture(t);
   const before = await protectedDigest(f.db);
@@ -1058,10 +1058,10 @@ test("formal migration entry requires reviewed ports and applies all six with sh
       checks++;
     },
   });
-  assert.equal(checks, 6);
+  assert.equal(checks, 7);
   assert.deepEqual(
     result.receipts.map((row) => row.migrationId),
-    ["0006", "0007", "0008", "0009", "0010", "0011"],
+    ["0006", "0007", "0008", "0009", "0010", "0011", "0012"],
   );
   assert.equal(await protectedDigest(f.db), before);
 });
@@ -1095,8 +1095,7 @@ for (const failedStep of reviewedMigrationSteps()) {
       await runner.applyNext(step.id);
     }
     assert.equal(failed, true);
-    if (failedStep.id === "0011") {
-      f.firstInstall.bind();
+    if (failedStep.id >= "0011") {
       f.firstInstall.prepare = () => {
         throw Error("COMPLETED_RETRY_MUST_NOT_PREPARE_FIRST_INSTALL");
       };
@@ -1116,7 +1115,7 @@ for (const failedStep of reviewedMigrationSteps()) {
         )
         .all()
     ).results;
-    assert.equal(receipts.length, 6);
+    assert.equal(receipts.length, 7);
     assert.deepEqual(
       receipts.map((row) => row.sql_hash),
       reviewedMigrationSteps().map((row) => row.sha256),
@@ -1129,6 +1128,7 @@ for (const failedStep of reviewedMigrationSteps()) {
         "first-install",
         "first-install",
         "first-install",
+        "closed",
         "closed",
       ],
     );
@@ -1195,11 +1195,18 @@ test("first install rejects action approval changes and an installed binding ins
   );
 });
 
-test("D1 first-install raw batch creates a confirmed closed fence and preserves private rows", async (t) => {
+test("D1 first-install closes at0011 before0012 and replays under its persistent fence", async (t) => {
   const f = await fixture(t, "D1", false, true);
   const before = await protectedDigest(f.db);
-  for (const step of reviewedMigrationSteps())
+  for (const step of reviewedMigrationSteps().filter(
+    (step) => step.id <= "0011",
+  ))
     await f.runner().applyNext(step.id);
+  assert.equal((await f.runner().inspect()).fenceState, "closed");
+  assert.equal((await f.runner().inspect()).next, "0012");
+  const receipt = await f.runner().applyNext("0012");
+  assert.equal(receipt.fenceState, "closed");
+  assert.deepEqual(await f.runner().applyNext("0012"), receipt);
   assert.equal((await f.runner().inspect()).complete, true);
   assert.equal(await protectedDigest(f.db), before);
   f.firstInstall.bind();
@@ -1208,7 +1215,9 @@ test("D1 first-install raw batch creates a confirmed closed fence and preserves 
 
 test("first-install 0011 tail predicate rolls back DDL and ledger when initialization CAS is silently ignored", async (t) => {
   const f = await fixture(t, "SQLite", false, true);
-  for (const step of reviewedMigrationSteps().slice(0, -1))
+  for (const step of reviewedMigrationSteps().filter(
+    (step) => step.id < "0011",
+  ))
     await f.runner().applyNext(step.id);
   const before = migrationSchemaHash(await migrationCatalog(f.db));
   f.beforeBatch((rows) => {

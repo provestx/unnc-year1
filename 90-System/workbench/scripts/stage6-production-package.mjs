@@ -42,6 +42,11 @@ export const ORDERED_REVIEW_MIGRATIONS = Object.freeze(
       "0011-release-maintenance.sql",
       "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34",
     ],
+    [
+      "0012",
+      "0012-ai-daily-usage.sql",
+      "f4f2ab7404fe1562a6b1098db9e3c730148ed9ad29253f6bf4eb7d13e7bffd10",
+    ],
   ].map(([id, relative, sha256], index) =>
     Object.freeze({
       id,

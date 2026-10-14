@@ -57,6 +57,7 @@ test("exact fixed source CLI emits closed ordered review registration without ch
       ["0009", "0008"],
       ["0010", "0009"],
       ["0011", "0010"],
+      ["0012", "0011"],
     ],
   );
   assert.ok(
