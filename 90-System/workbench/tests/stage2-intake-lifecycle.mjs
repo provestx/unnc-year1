@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import {
   fixtureSchema,
   sqliteD1,
@@ -304,6 +305,94 @@ test("same upload operation replays stable status and changed bytes conflict, wi
       bytes: new TextEncoder().encode("%PDF-1.7\nDIFFERENT"),
     }),
     { code: "IDEMPOTENCY_CONFLICT" },
+  );
+});
+test("scan upload replay redelivers the same parse job without repeating private storage, parsing, model calls or quota", async () => {
+  const images = [screenshotPng(), screenshotPng()];
+  const jobs = [];
+  let puts = 0;
+  let parses = 0;
+  const put = storage.put.bind(storage);
+  storage.put = async (...args) => {
+    puts++;
+    return put(...args);
+  };
+  // Synthetic parser/provider isolate server replay, not PDF/image provenance.
+  const visualPages = [
+    { page: 1, unit: "page", text: source },
+    { page: 2, unit: "page", text: "" },
+  ];
+  parser.parse = async () => {
+    parses++;
+    return {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      pages: visualPages.map((page) => ({ ...page, text: "" })),
+    };
+  };
+  provider.classify = async () => {
+    calls++;
+    return { visualPages, draft: draft() };
+  };
+  service = create({
+    dispatcher: {
+      async enqueue(job) {
+        jobs.push(job);
+      },
+    },
+  });
+  const input = {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+    images,
+  };
+  const first = await service.upload(principal(), input);
+  const stored = [...storage.objects.entries()];
+  const usage = await repo.usage(aliceId, "2026-10-12");
+  assert.equal(puts, 3);
+  assert.equal(jobs.length, 1);
+  assert.equal(calls, 0);
+  assert.equal(storage.objects.size, 3);
+  assert.deepEqual(
+    { ...usage },
+    {
+      active: 1,
+      bytes: pdfBytes.length + images.reduce((n, bytes) => n + bytes.length, 0),
+    },
+  );
+  assert.deepEqual(await service.upload(principal(), input), first);
+  assert.equal(puts, 3);
+  assert.equal(jobs.length, 2);
+  assert.deepEqual(jobs[1], jobs[0]);
+  await service.process(jobs[0]);
+  await service.process(jobs[1]);
+  assert.equal(parses, 1);
+  assert.equal(calls, 0);
+  const parsed = await service.status(principal(), first.intakeId);
+  assert.equal(parsed.document.visualPageCount, 2);
+  const op = operation(parsed);
+  const completed = await service.draft(principal(), op);
+  assert.ok(completed.draft);
+  assert.deepEqual(await service.upload(principal(), input), first);
+  assert.deepEqual(
+    await service.status(principal(), first.intakeId),
+    completed,
+  );
+  assert.deepEqual(await service.draft(principal(), op), completed);
+  assert.equal(puts, 3);
+  assert.equal(jobs.length, 2);
+  assert.equal(parses, 1);
+  assert.equal(calls, 1);
+  assert.deepEqual([...storage.objects.entries()], stored);
+  assert.deepEqual(await repo.usage(aliceId, "2026-10-12"), usage);
+  assert.equal(
+    d1.db.prepare("SELECT count(*) n FROM material_intakes").get().n,
+    1,
+  );
+  assert.equal(
+    d1.db.prepare("SELECT count(*) n FROM material_originals").get().n,
+    1,
   );
 });
 test("owner active upload quota is race-safe and leaves no overflow object", async () => {
