@@ -512,8 +512,19 @@ export function createProductionBackupAggregate(
               jobs: {
                 ...jobs,
                 identity: jobIdentity,
-                capture: (gate?: BackupMutationGate) =>
-                  jobs.capture(joinedGate(gate)),
+                async capture(gate?: BackupMutationGate) {
+                  if (target) {
+                    const empty = await targetDiagnostic.capture(
+                      joinedGate(gate),
+                    );
+                    if (
+                      snapshot(empty).schema.length === 0 &&
+                      empty.tables.length === 0
+                    )
+                      return [];
+                  }
+                  return jobs.capture(joinedGate(gate));
+                },
                 restore: (
                   image: Parameters<typeof jobs.restore>[0],
                   gate: BackupMutationGate,
