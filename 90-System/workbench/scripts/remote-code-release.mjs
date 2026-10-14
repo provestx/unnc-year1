@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { loadReviewedReleaseVerifier } from "./reviewed-release-loader.mjs";
 import { prepareRetainedAssets } from "./retain-production-assets.mjs";
 import {
   readProductionReleaseState,
@@ -78,6 +79,23 @@ async function waitForMain(commit) {
     await new Promise((resolve) => setTimeout(resolve, 15000));
   }
   throw new Error("Candidate was not merged; no traffic was changed");
+}
+
+// Server composition supplies the existing opaque B loader. No CLI/env flags
+// install readers or bypass the original production lease/readback gates.
+export async function publishReviewedRetainedProduction({
+  reviewedLoader,
+  ...options
+} = {}) {
+  const reviewedBuildVerifier = await loadReviewedReleaseVerifier(
+    reviewedLoader,
+    {
+      expectedCommit: options.expectedCommit,
+      expectedVersion: options.expectedVersion,
+      stagedVersionId: options.stagedVersionId ?? null,
+    },
+  );
+  return publishRetainedProduction({ ...options, reviewedBuildVerifier });
 }
 
 export async function publishRetainedProduction({

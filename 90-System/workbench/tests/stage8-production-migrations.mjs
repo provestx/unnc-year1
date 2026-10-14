@@ -18,6 +18,8 @@ import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 import {
   migrateStage2Schema,
+  migrateRestoredStage2Schema,
+  createRestoreMigrationDatabase,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
 
@@ -179,7 +181,13 @@ const closedEpoch = {
   revision: "11111111-1111-4111-8111-111111111111",
   manifestHash: "b".repeat(64),
 };
-async function fixture(t, runtime = "SQLite", partial = false, first = false) {
+async function fixture(
+  t,
+  runtime = "SQLite",
+  partial = false,
+  first = false,
+  options = {},
+) {
   let afterBatch,
     beforeBatch,
     failRead = false;
@@ -209,7 +217,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
     t.after(() => mf.dispose());
     base = await mf.getD1Database("DB");
   }
-  const db = {
+  let db = {
     prepare: base.prepare.bind(base),
     batch: async (input) => {
       const result = await base.batch((await beforeBatch?.(input)) ?? input);
@@ -217,6 +225,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
       return result;
     },
   };
+  if (options.wrap) db = await options.wrap(db);
   for (const name of [
     "schema.sql",
     "migrations/0002-isolated-account-preview.sql",
@@ -266,7 +275,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
   let anchor = {
     schemaVersion: "unnc-reviewed-migrations-v1",
     approvalId,
-    resourceId,
+    resourceId: options.resourceId ?? resourceId,
     sourceRevision,
     baselineMigration: "0005",
     initialCatalog,
@@ -275,7 +284,10 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
       id,
       sha256,
     })),
-    closedEpoch,
+    closedEpoch: {
+      ...closedEpoch,
+      resourceId: options.resourceId ?? resourceId,
+    },
     expiresAt: 1000,
   };
   let rootReads = 0;
@@ -297,7 +309,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
         .first();
       return {
         state: row.state,
-        resourceId,
+        resourceId: options.resourceId ?? resourceId,
         revision: row.revision,
         manifestHash: row.manifest_hash,
       };
@@ -327,7 +339,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
       sourceRevision,
       deploymentRevision: "synthetic-migrations",
       resourceIds: {
-        database: resourceId,
+        database: options.resourceId ?? resourceId,
         originals: "synthetic-originals",
         clean: "synthetic-clean",
         background: "synthetic-outbox",
@@ -377,7 +389,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
     action = {
       schemaVersion: "unnc-production-admission-action-v1",
       approvalId: "synthetic-initialize",
-      resourceId,
+      resourceId: options.resourceId ?? resourceId,
       sourceRevision,
       assemblyDigest: api.productionAssemblyDigest(authority, db),
       action: "initialize",
@@ -406,6 +418,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
       },
       closedEpoch: {
         ...closedEpoch,
+        resourceId: options.resourceId ?? resourceId,
         deploymentRevision: review.deploymentRevision,
       },
     };
@@ -419,7 +432,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
       ...(await (api.hasReleaseMaintenance(db)
         ? api.maintenanceSnapshot(db)
         : initialization.read())),
-      resourceId,
+      resourceId: options.resourceId ?? resourceId,
     });
     closedFence.check = () => initialization.check;
     firstInstall.verifyPersisted = () =>
@@ -430,7 +443,7 @@ async function fixture(t, runtime = "SQLite", partial = false, first = false) {
   const runner = () =>
     createReviewedMigrationRunner({
       db,
-      resourceId,
+      resourceId: options.resourceId ?? resourceId,
       sourceRevision,
       approvalId,
       approvalRoot,
@@ -472,6 +485,228 @@ async function protectedDigest(db) {
       .results,
   ]);
 }
+const recoveryTarget = {
+  resourceId: "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
+  configuration: {
+    account_id: "b47e61f0f5f8d4c78c85f941a07ffa50",
+    d1_databases: [
+      {
+        binding: "DB",
+        database_id: "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
+        database_name: "unncstudy-restore-verification-20261013",
+      },
+    ],
+  },
+};
+function localRecoveryRequest(db, events) {
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
+  return async (url, options) => {
+    assert.ok(
+      !Object.keys(options.headers).some((key) => /authorization/i.test(key)),
+    );
+    assert.equal(options.redirect, "error");
+    assert.ok(options.signal instanceof AbortSignal);
+    events.push({ url, method: options.method });
+    if (options.method === "GET") {
+      assert.equal(url, endpoint);
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          result: {
+            uuid: recoveryTarget.resourceId,
+            name: recoveryTarget.configuration.d1_databases[0].database_name,
+          },
+        }),
+      };
+    }
+    assert.equal(url, endpoint + "/query");
+    const body = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(body), ["batch"]);
+    const result = await db.batch(
+      body.batch.map(({ sql, params }) => db.prepare(sql).bind(...params)),
+    );
+    return {
+      ok: true,
+      json: async () => JSON.parse(JSON.stringify({ success: true, result })),
+    };
+  };
+}
+test("recovery transport uses a fixed native target and one atomic batch, rejecting bare DBs, wrong identity and foreign statements", async (t) => {
+  const f = await fixture(t);
+  const events = [];
+  const request = localRecoveryRequest(f.db, events);
+  for (const invalid of [
+    undefined,
+    {},
+    { target: recoveryTarget },
+    { target: { ...recoveryTarget, resourceId }, request },
+  ])
+    await assert.rejects(
+      createRestoreMigrationDatabase(invalid),
+      /recovery-only|recovery target/,
+    );
+  assert.equal(events.length, 0);
+  for (const result of [null, { uuid: resourceId, name: "unncstudy-personal" }])
+    await assert.rejects(
+      createRestoreMigrationDatabase({
+        target: recoveryTarget,
+        request: async () => ({
+          ok: true,
+          json: async () => ({ success: true, result }),
+        }),
+      }),
+      /recovery target/,
+    );
+  const db = await createRestoreMigrationDatabase({
+    target: recoveryTarget,
+    request,
+  });
+  const count = events.length;
+  await assert.rejects(db.batch([f.db.prepare("SELECT 1")]), /recovery target/);
+  await assert.rejects(
+    migrateRestoredStage2Schema({ target: recoveryTarget, db: f.db }),
+    /recovery target/,
+  );
+  await assert.rejects(
+    migrateRestoredStage2Schema({
+      target: recoveryTarget,
+      db: { ...db },
+      resourceId: recoveryTarget.resourceId,
+    }),
+    /recovery target/,
+  );
+  await assert.rejects(
+    migrateRestoredStage2Schema({ target: recoveryTarget, db, resourceId }),
+    /recovery target/,
+  );
+  assert.equal(events.length, count);
+  await assert.rejects(
+    db.batch([
+      db.prepare("CREATE TABLE synthetic_atomic_probe(value)"),
+      db.prepare("INSERT INTO synthetic_atomic_probe VALUES(1)"),
+      db.prepare("SELECT json('synthetic-atomic-failure')"),
+    ]),
+  );
+  assert.equal(events.length, count + 1);
+  assert.ok(
+    !(await migrationCatalog(db)).some(
+      (row) => row.name === "synthetic_atomic_probe",
+    ),
+  );
+  assert.ok(Object.isFrozen(db));
+  assert.throws(() => {
+    db.batch = f.db.batch;
+  }, TypeError);
+});
+test("recovery route preserves copied lease without lease checks and resumes the approved real first-install runner after a hash-read interruption", async (t) => {
+  const events = [];
+  let raw,
+    interrupt = false;
+  const f = await fixture(t, "SQLite", false, true, {
+    resourceId: recoveryTarget.resourceId,
+    wrap: async (db) => {
+      raw = db;
+      const request = localRecoveryRequest(db, events);
+      return createRestoreMigrationDatabase({
+        target: recoveryTarget,
+        request: async (url, options) => {
+          if (
+            interrupt &&
+            options.method === "POST" &&
+            options.body.includes("json_group_array(json_array(")
+          ) {
+            const catalog = await migrationCatalog(raw);
+            if (
+              catalog.some(
+                (row) => row.name === "workbench_migration_journal",
+              ) &&
+              (
+                await raw
+                  .prepare("SELECT count(*) n FROM workbench_migration_journal")
+                  .first()
+              ).n === 3
+            ) {
+              interrupt = false;
+              throw Error("SYNTHETIC_RECOVERY_HASH_READ_INTERRUPTED");
+            }
+          }
+          return request(url, options);
+        },
+      });
+    },
+  });
+  await f.db
+    .prepare(
+      "INSERT INTO study_writer_lease VALUES('writer','expired-other-owner',1)",
+    )
+    .run();
+  f.changeAnchor({
+    ...f.anchor(),
+    initialDataSnapshot: await migrationDataSnapshot(f.db),
+  });
+  const input = {
+    target: recoveryTarget,
+    db: f.db,
+    resourceId: recoveryTarget.resourceId,
+    sourceRevision,
+    approvalId,
+    approvalRoot: f.approvalRoot,
+    closedFence: f.closedFence,
+    firstInstall: f.firstInstall,
+    now: () => 100,
+  };
+  interrupt = true;
+  await assert.rejects(
+    migrateRestoredStage2Schema(input),
+    /HASH_READ_INTERRUPTED/,
+  );
+  assert.equal(
+    (
+      await raw
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first()
+    ).n,
+    3,
+  );
+  assert.ok(
+    !(await migrationCatalog(f.db)).some(
+      (row) => row.name === "release_maintenance",
+    ),
+  );
+  const beforeReplay = events.length;
+  const completed = await migrateRestoredStage2Schema(input);
+  assert.equal(completed.receipts.length, 6);
+  assert.equal(completed.schema.complete, true);
+  assert.equal(completed.schema.fenceState, "closed");
+  const initialized = await f.firstInstall.prepare(f.anchor().firstInstall);
+  assert.deepEqual(await initialized.read(), initialized.snapshot);
+  const persisted = await f.db
+    .prepare("SELECT receipt FROM release_maintenance WHERE singleton=1")
+    .first();
+  assert.deepEqual(JSON.parse(persisted.receipt), initialized.receipt);
+  assertMigrationDataPreserved(
+    f.anchor().initialDataSnapshot,
+    completed.preservation,
+  );
+  assert.deepEqual(
+    await f.db.prepare("SELECT * FROM study_writer_lease").first(),
+    { id: "writer", owner: "expired-other-owner", expires_at: 1 },
+  );
+  assert.ok(
+    !events.slice(beforeReplay).some((event) => event.method === "GET"),
+  );
+  const replay = await migrateRestoredStage2Schema(input);
+  assert.deepEqual(replay.receipts, completed.receipts);
+  assert.equal(
+    (
+      await raw
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first()
+    ).n,
+    6,
+  );
+});
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: complete old-table hashes retain lease, duplicates and storage types across six migrations`, async (t) => {
     const f = await fixture(t, runtime);
