@@ -52,8 +52,8 @@
     },
     {
       "path": "draft-status.json",
-      "bytes": 6313,
-      "sha256": "e80cb860bc350ea799068ada86471543e6c2c66e96551c006272581718f66634"
+      "bytes": 6575,
+      "sha256": "9db412c5f492740001cbe0be353fd4ddf9b2d4a84bfae519c2c3494755fa073c"
     },
     {
       "path": "evidence-references.json",
@@ -62,13 +62,113 @@
     },
     {
       "path": "execution-audit.json",
-      "bytes": 3760,
-      "sha256": "baf6318aa77d51813052621db1a4549a42b65b41e0b427db80e4f91845cc2144"
+      "bytes": 4022,
+      "sha256": "3dfefc606b62f6f1da4f787fcc1118dfddc10a9a6b2e69838eaf09090c2af3fd"
+    },
+    {
+      "path": "g4/candidate-inputs/candidate-scope.json",
+      "bytes": 1840,
+      "sha256": "a1a693e78bb440e61119f60c758004799565cd9bf8cb26e3b5a0fd0753057d5b"
+    },
+    {
+      "path": "g4/candidate-inputs/deployment.candidate.json",
+      "bytes": 10149,
+      "sha256": "0fed0f5adf87ef9e89e3192f66d4c1199f96b43eaef945560161500166e03ed8"
+    },
+    {
+      "path": "g4/candidate-inputs/field-sources.json",
+      "bytes": 2960,
+      "sha256": "d55b6b7f430c622f29d240a14b271b94560465cb6cb5d7c346ac7e57dcd4e0c1"
+    },
+    {
+      "path": "g4/candidate-inputs/g2-input.candidate.json",
+      "bytes": 51532,
+      "sha256": "de7ead1c26fda279f6022ae3f0864f0f2cdca0c3030cabf10220511fffea2e9e"
+    },
+    {
+      "path": "g4/candidate-inputs/g3-preparation.candidate.json",
+      "bytes": 425,
+      "sha256": "357e040377bdd6b83985d2e3c9544b25397c80490b101fd5a07b3c5f72394215"
+    },
+    {
+      "path": "g4/candidate-inputs/local-preparation-checks.json",
+      "bytes": 1284,
+      "sha256": "ffd2391b8e21b33bda1737dcff554062e6141acd90ec09120dcd65ffffd1ab3a"
+    },
+    {
+      "path": "g4/candidate-inputs/model-approval.candidate.json",
+      "bytes": 1626,
+      "sha256": "865231fe7027f951f06c46c8e39fe02c571f49f874c942c0ed9c6e159c8008f0"
+    },
+    {
+      "path": "g4/candidate-inputs/model-evidence/input_bound.json",
+      "bytes": 1862,
+      "sha256": "765a1ca1aee5b967b61d308261ce8841847b1e83d902e806a27810b87f2f9a2c"
+    },
+    {
+      "path": "g4/candidate-inputs/model-evidence/settlement.json",
+      "bytes": 2722,
+      "sha256": "c8bc2dba93cd82d063856e3f0cd36589c3512effe0cf8de618df4819d341635a"
+    },
+    {
+      "path": "g4/candidate-inputs/model-evidence-facts.json",
+      "bytes": 926,
+      "sha256": "e4cf11f1cd75c6c02f770b93bc5a9b81eeea3feee2e933e4184ffe7a0e0bf976"
+    },
+    {
+      "path": "g4/candidate-inputs/official-price-check.json",
+      "bytes": 3050,
+      "sha256": "f2d9304289def9a837553dc82fa361e32c2b7652b410778f84eeb70655cd1436"
+    },
+    {
+      "path": "g4/candidate-inputs/policy.candidate.json",
+      "bytes": 415,
+      "sha256": "4c5286d9907fe98ea19317a89bc1bb858fe6a8544985d9ed74eedd50ad5f2e1d"
+    },
+    {
+      "path": "g4/candidate-inputs/templates.json",
+      "bytes": 10168,
+      "sha256": "deb11c7242d8f81096405517066cde060cba77973f0207eef82be24f752fc6e4"
+    },
+    {
+      "path": "g4/g3-output/platform-budget-state.json",
+      "bytes": 153,
+      "sha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0"
+    },
+    {
+      "path": "g4/g3-output/platform-budget-summary.json",
+      "bytes": 706,
+      "sha256": "92443be882640dd2251a0509af156a96d699cafcea7b59933a014d560a856cc5"
+    },
+    {
+      "path": "g4/g3-output/platform-budget.sql",
+      "bytes": 483,
+      "sha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4"
+    },
+    {
+      "path": "g4/generator-receipts.json",
+      "bytes": 3149,
+      "sha256": "4fc2db429e3e270f151169340b51e537a16a910851495de3c8bf700ae3b26b2a"
+    },
+    {
+      "path": "g4/status.json",
+      "bytes": 5541,
+      "sha256": "18574f81cdddc7210f98101f8a503e0507cec1f758fa7f0c80f9f08e6fc93fb7"
+    },
+    {
+      "path": "g4/templates/intake_draft.txt",
+      "bytes": 4802,
+      "sha256": "b729efa662cc36b7eb6639332a1349bac9c714b957b3a5e9bc63bea86b73c0c6"
+    },
+    {
+      "path": "g4/templates/private_learning_grade.txt",
+      "bytes": 3703,
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
     },
     {
       "path": "input-completeness.json",
-      "bytes": 5282,
-      "sha256": "22ba5dd1c8db1f071bc18557c9bfb6e506879bd3f835ea96fa095d6aed4b55f8"
+      "bytes": 5544,
+      "sha256": "86fced689cb84e38ff18e6e4cb9ff6d024da491899dfce8090f2db1a2281d96b"
     },
     {
       "path": "preparation-status.json",

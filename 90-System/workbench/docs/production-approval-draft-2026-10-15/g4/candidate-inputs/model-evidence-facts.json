@@ -1,0 +1,28 @@
+{
+  "evidenceRef": "g4-deepseek-mac-20261015",
+  "modelVersion": "DeepSeek-V4.1-Flash",
+  "priceVersion": "deepseek-cny-mac-docs-2026-10-15-v1",
+  "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+  "expiresAt": "2027-01-31T23:59:59+08:00",
+  "purposes": [
+    "intake_draft",
+    "private_learning_grade"
+  ],
+  "bound": {
+    "kind": "complete_encoder",
+    "completeAcceptedBillableInput": true,
+    "evidenceSha256": "a63b00cfec9f2e68652c7a71b503e72487fe4b5dcf7b336f872b3c0f0571778c"
+  },
+  "settlement": {
+    "currency": "CNY",
+    "peakUncachedInputMicrosPerMillion": 2000000,
+    "peakOutputMicrosPerMillion": 8000000,
+    "outputIncludesReasoning": true,
+    "roundingQuantumMicros": 1,
+    "minimumChargeMicros": 0,
+    "fixedRequestChargeMicros": 0,
+    "noOtherChargesInSupportedScope": true,
+    "evidenceSha256": "e159201459eff23b98cad256d287c142683c507a68b75cb671536528b4138a6b"
+  },
+  "maxOutputTokens": 2048
+}

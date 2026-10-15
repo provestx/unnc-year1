@@ -1,0 +1,41 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "sourceCandidatePassed": true,
+  "officialPricesMatched": true,
+  "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+  "modelCandidateSchemaPassed": true,
+  "deploymentCandidateSchemaPassed": true,
+  "policyCandidateSchemaPassed": true,
+  "modelEvidencePayloadHashesMatched": true,
+  "templateHashes": [
+    {
+      "id": "production-intake-v1",
+      "purpose": "intake_draft",
+      "sha256": "b729efa662cc36b7eb6639332a1349bac9c714b957b3a5e9bc63bea86b73c0c6"
+    },
+    {
+      "id": "production-learning-grade-v1",
+      "purpose": "private_learning_grade",
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    }
+  ],
+  "candidatePolicyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+  "policyExpiresAt": "2027-01-31T23:59:59+08:00",
+  "executionApproval": {
+    "approvedAt": null,
+    "expiresAt": null
+  },
+  "g2BlockingSchemaPaths": [
+    "modelDispatch",
+    "expiresAt"
+  ],
+  "formalG2Executed": false,
+  "formalG3Executed": false,
+  "sqlExecuted": false,
+  "modelCalls": 0,
+  "productionOperations": 0,
+  "R2Operations": 0,
+  "startedAt": "2026-10-15T14:54:54.242Z",
+  "finishedAt": "2026-10-15T14:54:54.529Z",
+  "elapsedSeconds": 0.285783292
+}

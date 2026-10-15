@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "unnc-g4-official-price-check-v1",
+  "host": "this Mac",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+  "officialSources": [
+    {
+      "name": "pricing",
+      "requestedUrl": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+      "startedAt": "2026-10-15T14:47:32.949467+00:00",
+      "finishedAt": "2026-10-15T14:47:33.169708+00:00",
+      "elapsedSeconds": 0.22025266599999999,
+      "curlExitCode": 0,
+      "responseMetadata": [
+        "200",
+        "text/html",
+        "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+      ],
+      "curlError": "",
+      "file": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/official-docs/pricing.html",
+      "bytes": 24116,
+      "sha256": "5a7b1832592387340f2fc456399b34b89b05f3fa167c2e35909e2fa4afe021e3"
+    },
+    {
+      "name": "chat-completion",
+      "requestedUrl": "https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/",
+      "startedAt": "2026-10-15T14:47:32.949670+00:00",
+      "finishedAt": "2026-10-15T14:47:33.238398+00:00",
+      "elapsedSeconds": 0.28874783400000004,
+      "curlExitCode": 0,
+      "responseMetadata": [
+        "200",
+        "text/html",
+        "https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/"
+      ],
+      "curlError": "",
+      "file": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/official-docs/chat-completion.html",
+      "bytes": 141091,
+      "sha256": "77665d74fcfb4f81b51eaae6750a704c1bdfeee598c770947444ef0b2cdebebb"
+    }
+  ],
+  "comparison": {
+    "catalogue": "cloud/pricing-offline/catalogue.mjs",
+    "catalogueVersion": "deepseek-cny-public-docs-2026-10-13-v1",
+    "model": "deepseek-flash",
+    "modelVersion": "DeepSeek-V4.1-Flash",
+    "currency": "CNY",
+    "inputPeakCacheMissMicrosPerMillion": 2000000,
+    "outputPeakMicrosPerMillion": 8000000,
+    "matchesFrozenCatalogue": true,
+    "offPeakInputCnyPerMillion": 1,
+    "offPeakOutputCnyPerMillion": 4,
+    "adoptedRates": "Conservative peak uncached input/output; do not depend on time/cache discounts."
+  },
+  "officialChargeRule": {
+    "formula": "token consumption multiplied by model unit price; charged to bonus/paid balance",
+    "roundingQuantum": "not specified on these two official pages",
+    "minimumPerRequestCharge": "not specified on these two official pages",
+    "fixedPerRequestCharge": "not specified on these two official pages",
+    "reasoningIncludedInCompletion": true,
+    "reasoningBasis": "Chat Completion usage.completion_tokens_details.reasoning_tokens is a completion-token detail; max_tokens limits generated completion."
+  },
+  "boundary": "No provider wallet-debit precision/minimum/fixed-charge promise is inferred from silence. Existing user-approved S2 uses reported usage settlement, not account-side charge receipts.",
+  "generationMayProceedBecausePricesMatch": true,
+  "modelCalls": 0,
+  "productionOperations": 0,
+  "R2Operations": 0
+}

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": "unnc-g4-usage-settlement-evidence-v1",
+  "classification": "adopted application usage-accounting profile; pending approval of this concrete candidate",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+  "scope": "Reported prompt/completion usage settlement in the existing application, using conservative peak CNY tariff. This does not certify provider wallet-debit precision, minimum debit or unrelated charges.",
+  "existingDecision": "Planning 8914268 S2: settle reported usage; do not wait for account-side settlement receipts. Missing usage retains the reservation.",
+  "officialSources": [
+    {
+      "name": "pricing",
+      "url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+      "rawHtmlSha256": "5a7b1832592387340f2fc456399b34b89b05f3fa167c2e35909e2fa4afe021e3"
+    },
+    {
+      "name": "chat-completion",
+      "url": "https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/",
+      "rawHtmlSha256": "77665d74fcfb4f81b51eaae6750a704c1bdfeee598c770947444ef0b2cdebebb"
+    }
+  ],
+  "providerDocumented": {
+    "model": "deepseek-flash",
+    "modelVersion": "DeepSeek-V4.1-Flash",
+    "currency": "CNY",
+    "peakUncachedInputMicrosPerMillion": 2000000,
+    "peakOutputMicrosPerMillion": 8000000,
+    "outputIncludesReasoning": true,
+    "feeFormula": "token consumption multiplied by unit price"
+  },
+  "applicationRulesDerivedFromFrozenCode": {
+    "roundingQuantumMicros": 1,
+    "minimumChargeMicros": 0,
+    "fixedRequestChargeMicros": 0,
+    "noOtherChargesInSupportedScope": true
+  },
+  "fieldBasis": {
+    "roundingQuantumMicros": "deepSeekUsageCostMicros uses integer ceiling of token-rate sum / 1,000,000; units are one CNY micro. At 2/8 micros per integer token the sum is already integral.",
+    "minimumChargeMicros": "Application usage formula contains no minimum charge term; zero reported tokens computes zero. This is not a provider wallet minimum assertion.",
+    "fixedRequestChargeMicros": "Application usage formula contains no fixed-request term. This is not a provider wallet fixed-charge assertion.",
+    "noOtherChargesInSupportedScope": "Only the above application usage-derived accounting profile is asserted; provider wallet rounding/minimum/fixed rules are undocumented in the two captured pages."
+  },
+  "officialRulesNotSpecified": [
+    "wallet debit rounding quantum/direction",
+    "minimum per-request wallet debit",
+    "fixed per-request wallet debit"
+  ],
+  "sourceFiles": [
+    "cloud/intake/deepseek.ts:67-96",
+    "cloud/production-model-ports.ts:108-132",
+    "cloud/model-request-proof.ts:765-786"
+  ],
+  "userApprovalGranted": false,
+  "modelCalls": 0
+}

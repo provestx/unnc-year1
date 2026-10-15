@@ -1,0 +1,73 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "userApprovalGranted": false,
+  "policyExpiresAt": {
+    "value": "2027-01-31T23:59:59+08:00",
+    "status": "user-specified proposal, pending confirmation; not an execution approval window"
+  },
+  "executionApproval": {
+    "approvedAt": null,
+    "expiresAt": null,
+    "status": "not approved; assembly/admission/migration times remain null"
+  },
+  "modelFields": {
+    "modelVersion": "fresh official price page",
+    "priceVersion": "new archive version for this Mac check",
+    "checkedAt": "actual Mac official-doc check time",
+    "expiresAt": "user proposed long policy/evidence lifetime, pending confirmation",
+    "purposes": "existing two production paths",
+    "bound": "D4 existing adopted complete_encoder inference; details and hashes in input_bound payload",
+    "settlement": "fresh official tariff/formula + existing approved application usage profile; no provider wallet precision promise"
+  },
+  "policyFields": {
+    "fixedApproved": {
+      "approvalId": "platform-ai-budget",
+      "currency": "CNY",
+      "model": "deepseek-flash",
+      "maxDailyCostMicros": 10000000,
+      "maxTotalCostMicros": 100000000,
+      "maxAcceptanceCostMicros": 20000000
+    },
+    "maxCalls": {
+      "value": 1000,
+      "basis": "no default; existing schema/state capacity ceiling; not permission for 1000 paid calls"
+    },
+    "perCallCostMicros": {
+      "value": 100000,
+      "basis": "no code default; CNY0.10 remains an UNAPPROVED PROPOSAL",
+      "userConfirmationRequired": true
+    },
+    "maxInputBytes": {
+      "value": 11444908,
+      "basis": "existing complete wire requestBytes hard ceiling"
+    },
+    "maxOutputTokens": {
+      "value": 2048,
+      "basis": "actual production ports default for intake/learning, carried into policy"
+    },
+    "scope": {
+      "proposedAcceptanceIntakeId": "f5d69d55-cf13-475a-914e-67ba9bd56354",
+      "status": "local future-acceptance placeholder, NOT an existing or authenticated job; runtime derives scopes from each authenticated job",
+      "userMustChooseRandomUuid": false
+    }
+  },
+  "policyHash": {
+    "value": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+    "status": "computed candidate hash, not an approved final hash",
+    "algorithm": "requestHash(parsedPolicy minus intakeIds/resourceScopes)",
+    "monetaryPolicy": {
+      "approvalId": "platform-ai-budget",
+      "currency": "CNY",
+      "model": "deepseek-flash",
+      "expiresAt": "2027-01-31T23:59:59+08:00",
+      "maxCalls": 1000,
+      "maxTotalCostMicros": 100000000,
+      "maxDailyCostMicros": 10000000,
+      "maxAcceptanceCostMicros": 20000000,
+      "perCallCostMicros": 100000,
+      "maxInputBytes": 11444908,
+      "maxOutputTokens": 2048
+    }
+  },
+  "evidenceValidity": "Future expiry is a proposed review lifetime, not a claim that provider prices cannot change; captured pages explicitly permit price changes."
+}

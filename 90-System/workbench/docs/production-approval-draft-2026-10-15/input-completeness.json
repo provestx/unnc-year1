@@ -122,5 +122,10 @@
     "independentComparisonPerformed": false
   },
   "productionOperations": 0,
-  "R2Operations": 0
+  "R2Operations": 0,
+  "supersededByG4": {
+    "statusFile": "g4/status.json",
+    "generatorReceipts": "g4/generator-receipts.json",
+    "meaning": "Prior statements describe the pre-G4 iteration. G4 has now run G3 successfully and G2 unsuccessfully; read the dated receipts."
+  }
 }

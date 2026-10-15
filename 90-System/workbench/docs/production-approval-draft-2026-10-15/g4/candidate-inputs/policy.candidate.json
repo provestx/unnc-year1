@@ -1,0 +1,16 @@
+{
+  "approvalId": "platform-ai-budget",
+  "currency": "CNY",
+  "model": "deepseek-flash",
+  "intakeIds": [
+    "f5d69d55-cf13-475a-914e-67ba9bd56354"
+  ],
+  "expiresAt": "2027-01-31T23:59:59+08:00",
+  "maxCalls": 1000,
+  "maxTotalCostMicros": 100000000,
+  "maxDailyCostMicros": 10000000,
+  "maxAcceptanceCostMicros": 20000000,
+  "perCallCostMicros": 100000,
+  "maxInputBytes": 11444908,
+  "maxOutputTokens": 2048
+}

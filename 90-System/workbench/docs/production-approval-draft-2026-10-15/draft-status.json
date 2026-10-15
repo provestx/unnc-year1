@@ -137,5 +137,10 @@
     "formalG3Executed": false,
     "inputCompletenessFile": "input-completeness.json",
     "executionAuditFile": "execution-audit.json"
+  },
+  "supersededByG4": {
+    "statusFile": "g4/status.json",
+    "generatorReceipts": "g4/generator-receipts.json",
+    "meaning": "Prior statements describe the pre-G4 iteration. G4 has now run G3 successfully and G2 unsuccessfully; read the dated receipts."
   }
 }

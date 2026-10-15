@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "unnc-g4-input-bound-evidence-v1",
+  "classification": "existing D4 adopted conservative inference, pending approval of this concrete candidate",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "planningRevision": "8914268f91403c75ddb95ccb9474247f980889ed",
+  "method": "complete_encoder",
+  "supportedRequest": "Exactly two messages, fixed chat completion protocol; text and PNG/JPEG inline images only; no tools, Files API or history.",
+  "textUpperTokens": "UTF-8 bytes of serialized request after removing image_url entries + 512.",
+  "textInference": "ByteLevel BPE tokens <= UTF-8 bytes; 256 framing tokens per message, two messages. The framing allowance is an inference, not a provider hard-limit promise.",
+  "imageUpperTokens": "imageCount * (1024 + 64); 64 per image is inferred framing allowance.",
+  "imagesMaximum": 8,
+  "imageBytesMaximum": 8388608,
+  "scannedPdfScope": "First 8 browser-rendered pages, as existing PNG/JPEG images.",
+  "overflowAction": "Existing code rejects observed prompt usage above quoted input upper bound and disables image recognition; no model call performed here.",
+  "sourceFiles": [
+    "cloud/production-model-ports.ts:174-178",
+    "cloud/model-request-proof.ts:731-752",
+    "cloud/intake/deepseek.ts:26-43"
+  ],
+  "sourceFileSha256": {
+    "cloud/production-model-ports.ts": "e6aee951177a394eb45d3621e0dbd8a7aff77019b4e9c11b7d801ce1ae0fd205",
+    "cloud/model-request-proof.ts": "9a17fc6d087baa8155b5aed909af1be21466e374388091fc6293e520ed9df7e1",
+    "cloud/intake/deepseek.ts": "9ea789ef2b3935ed137a7b74d4d99783f2308a822a4d3ec43386aad8d16f4ed6"
+  },
+  "historicalOfficialImageSource": "cloud/pricing-offline/catalogue.mjs image.maxTokensPerImage=1024; prior D4 already adopted. No fresh vision-page check is asserted.",
+  "userApprovalGranted": false,
+  "modelCalls": 0
+}

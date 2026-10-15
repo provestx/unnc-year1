@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "unnc-g4-formal-generator-receipt-v1",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "actions": [
+    {
+      "generator": "G3",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/scripts/prepare-platform-budget.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/candidate-inputs/deployment.candidate.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/candidate-inputs/g3-preparation.candidate.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/g3-output"
+      ],
+      "startedAt": "2026-10-15T14:55:18.268865+00:00",
+      "finishedAt": "2026-10-15T14:55:18.555035+00:00",
+      "elapsedSeconds": 0.285849125,
+      "exitCode": 0,
+      "stdout": "{\"outputDirectory\":\"/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/g3-output\",\"files\":[\"platform-budget-state.json\",\"platform-budget.sql\",\"platform-budget-summary.json\"]}\n",
+      "stderr": "",
+      "outputDirectoryExists": true,
+      "writerReached": true,
+      "sqlExecuted": false,
+      "modelCalls": 0,
+      "productionOperations": 0,
+      "R2Operations": 0,
+      "files": [
+        {
+          "path": "platform-budget-state.json",
+          "bytes": 153,
+          "sha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0"
+        },
+        {
+          "path": "platform-budget-summary.json",
+          "bytes": 706,
+          "sha256": "92443be882640dd2251a0509af156a96d699cafcea7b59933a014d560a856cc5"
+        },
+        {
+          "path": "platform-budget.sql",
+          "bytes": 483,
+          "sha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4"
+        }
+      ]
+    },
+    {
+      "generator": "G2",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/candidate-inputs/g2-input.candidate.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/g2-output"
+      ],
+      "startedAt": "2026-10-15T14:55:18.555544+00:00",
+      "finishedAt": "2026-10-15T14:55:18.753197+00:00",
+      "elapsedSeconds": 0.19765991700000002,
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Production review preparation refused; no approval granted\n",
+      "outputDirectoryExists": false,
+      "writerReached": false,
+      "sqlExecuted": false,
+      "modelCalls": 0,
+      "productionOperations": 0,
+      "R2Operations": 0
+    }
+  ],
+  "userApprovalGranted": false,
+  "executionApprovalWindow": null,
+  "policyExpiryProposal": "2027-01-31T23:59:59+08:00",
+  "clockOverride": false,
+  "databaseConnected": false,
+  "modelCalls": 0,
+  "productionOperations": 0,
+  "R2Operations": 0
+}

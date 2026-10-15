@@ -1,0 +1,128 @@
+{
+  "schemaVersion": "unnc-g4-delivery-status-v1",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "planningRevision": "8914268f91403c75ddb95ccb9474247f980889ed",
+  "status": "candidate-only-pending-user-confirmation; full G2 package not generated",
+  "userApprovalGranted": false,
+  "runtimeUploadAllowed": false,
+  "executionAllowed": false,
+  "policyExpiryProposal": "2027-01-31T23:59:59+08:00",
+  "executionApprovalWindow": {
+    "approvedAt": null,
+    "expiresAt": null
+  },
+  "priceCheck": {
+    "host": "Mac",
+    "httpStatuses": [
+      200,
+      200
+    ],
+    "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+    "peakUncachedInputCnyPerMillion": 2,
+    "peakOutputCnyPerMillion": 8,
+    "matchesFrozenCatalogue": true,
+    "modelVersion": "DeepSeek-V4.1-Flash",
+    "reasoningIsCompletionDetail": true,
+    "providerWalletRoundingMinimumFixedRules": "not specified; not fabricated",
+    "sourceArchivePrivate": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/official-docs",
+    "officialHtmlSha256": {
+      "pricing": "5a7b1832592387340f2fc456399b34b89b05f3fa167c2e35909e2fa4afe021e3",
+      "chat-completion": "77665d74fcfb4f81b51eaae6750a704c1bdfeee598c770947444ef0b2cdebebb"
+    }
+  },
+  "modelEvidence": {
+    "candidate": "candidate-inputs/model-approval.candidate.json",
+    "origin": "locally constructed from traceable current sources/previously adopted D4/S2; parsed and hashed with existing API, NOT a successful G2 output",
+    "modelSchemaPassed": true,
+    "evidenceDigest": "cb77a6160223c4b516be23ea697a2f40944705f3c93ea1b7c32cf24c10b3be8b",
+    "settlementBoundary": "1/0/0/noOther are application usage-formula rules derived from existing source and S2, not provider wallet charge guarantees; exact field sources recorded",
+    "inputBoundInference": "ByteLevel BPE<=UTF8 bytes +512 framing; images +1024+64 each, with inference clearly marked"
+  },
+  "G3": {
+    "formalCliInvoked": true,
+    "writerSucceeded": true,
+    "exitCode": 0,
+    "elapsedSeconds": 0.285849125,
+    "directory": "g3-output",
+    "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+    "deploymentSha256": "0fed0f5adf87ef9e89e3192f66d4c1199f96b43eaef945560161500166e03ed8",
+    "existingConsumption": "unknown",
+    "stateRevision": 0,
+    "reservations": [],
+    "sqlExecuted": false,
+    "sqlIsExactGeneratorOutput": true,
+    "userApprovalGranted": false,
+    "regenerationRequirement": "Bound to current candidate deployment raw bytes. Any final G2 serialization or policy/template/expiry change requires fresh G3 preparation against those exact bytes."
+  },
+  "G2": {
+    "formalCliInvoked": true,
+    "exitCode": 1,
+    "elapsedSeconds": 0.19765991700000002,
+    "stderr": "Production review preparation refused; no approval granted",
+    "writerReached": false,
+    "outputDirectoryCreated": false,
+    "knownBlockingSchemaPaths": [
+      "assembly.expiresAt",
+      "assembly.modelDispatch"
+    ],
+    "otherUnfinishedInputs": [
+      "admission/migration approval expiry remain null",
+      "modelDispatch binding/budget/evidence digests and complete production assembly modelExecution binding are not fabricated",
+      "existing seven production-scoped evidence inputs remain source/historical draft references; no live production verification was performed"
+    ],
+    "fullProductionApprovalRecordsGenerated": false
+  },
+  "userDecisionsForOneExistingS6Package": [
+    {
+      "item": "Policy/model evidence lifetime",
+      "proposal": "2027-01-31T23:59:59+08:00",
+      "status": "pending confirmation; expiry stops model grading; not an execution approval window"
+    },
+    {
+      "item": "Both full templates",
+      "files": [
+        "templates/intake_draft.txt",
+        "templates/private_learning_grade.txt"
+      ],
+      "status": "draft pending approval; intake adapted from existing SYSTEM/validators, learning drafted from real grade schema and supplied data"
+    },
+    {
+      "item": "Per-call hard cost ceiling",
+      "proposalMicros": 100000,
+      "proposalCNY": "0.10",
+      "status": "unapproved proposal; no code default exists; changes require policyHash/G3 regeneration"
+    },
+    {
+      "item": "Existing final S6 execution authorization and window",
+      "status": "not approved; approvedAt/expiresAt remain null, separate from policy lifetime"
+    }
+  ],
+  "alreadyDecidedNoRepeatQuestion": [
+    "CNY daily10/total100/acceptance20",
+    "deepseek-flash",
+    "D4 text+PNG/JPEG/scanned first8pages and adopted upper-bound inference",
+    "S2 usage settlement, no account receipt gate",
+    "daily100 questions/upload reserve3/learning pool7",
+    "D1-only backup and old Worker ASSETS rollback"
+  ],
+  "afterComparison": {
+    "networkReadSucceeded": true,
+    "afterFileProvided": false,
+    "status": "missing file, not network failure",
+    "checkedUtc": "2026-10-15T14:51:54Z",
+    "privateLocationAudit": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-after-locator/after-location-audit.json",
+    "auditSha256": "fcc3341eff8e40789837e2dbf48741514e97a341f05faa34f5e271cc7f05f48a",
+    "independentComparisonPerformed": false
+  },
+  "sourceAndSafety": {
+    "productCodeChanged": false,
+    "modelCalls": 0,
+    "productionOperations": 0,
+    "R2Operations": 0,
+    "deploymentOperations": 0,
+    "dailyRepositoryModifiedOrCommittedOrPushed": false,
+    "claudeUiFurtherAccess": false,
+    "clockOverride": false
+  },
+  "lastUpdatedUtc": "2026-10-15T14:58:25.913650+00:00"
+}

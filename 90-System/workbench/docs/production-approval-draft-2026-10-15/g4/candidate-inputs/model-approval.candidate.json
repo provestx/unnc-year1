@@ -1,0 +1,46 @@
+{
+  "schemaVersion": "unnc-reviewed-model-evidence-v1",
+  "approvalId": "production-8b8f6ed-4cc057eb-model",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "evidenceDigest": "cb77a6160223c4b516be23ea697a2f40944705f3c93ea1b7c32cf24c10b3be8b",
+  "evidence": {
+    "evidenceRef": "g4-deepseek-mac-20261015",
+    "modelVersion": "DeepSeek-V4.1-Flash",
+    "priceVersion": "deepseek-cny-mac-docs-2026-10-15-v1",
+    "checkedAt": "2026-10-15T14:51:05.400943+00:00",
+    "expiresAt": "2027-01-31T23:59:59+08:00",
+    "purposes": [
+      "intake_draft",
+      "private_learning_grade"
+    ],
+    "settlement": {
+      "currency": "CNY",
+      "peakUncachedInputMicrosPerMillion": 2000000,
+      "peakOutputMicrosPerMillion": 8000000,
+      "outputIncludesReasoning": true,
+      "roundingQuantumMicros": 1,
+      "minimumChargeMicros": 0,
+      "fixedRequestChargeMicros": 0,
+      "noOtherChargesInSupportedScope": true,
+      "evidenceSha256": "e159201459eff23b98cad256d287c142683c507a68b75cb671536528b4138a6b"
+    },
+    "maxOutputTokens": 2048,
+    "bound": {
+      "kind": "complete_encoder",
+      "completeAcceptedBillableInput": true,
+      "evidenceSha256": "a63b00cfec9f2e68652c7a71b503e72487fe4b5dcf7b336f872b3c0f0571778c"
+    }
+  },
+  "templates": [
+    {
+      "id": "production-intake-v1",
+      "purpose": "intake_draft",
+      "sha256": "b729efa662cc36b7eb6639332a1349bac9c714b957b3a5e9bc63bea86b73c0c6"
+    },
+    {
+      "id": "production-learning-grade-v1",
+      "purpose": "private_learning_grade",
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    }
+  ]
+}

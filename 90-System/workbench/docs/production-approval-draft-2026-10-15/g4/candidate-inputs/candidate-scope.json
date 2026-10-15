@@ -1,0 +1,39 @@
+{
+  "scope": {
+    "kind": "production-g4-candidate-not-approved",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "resourceIds": {
+      "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+    "deploymentRevision": "production-8b8f6ed-4cc057eb",
+    "approvedAt": null,
+    "expiresAt": null,
+    "historicalInitialDataSnapshotDigest": "9b48b568e1859f325059a21c2f7fa403d937465f8b4937d1c917e6b9019ec98f",
+    "historicalSourceAndBeforeSqlSha256": "52eb1a3b42c7dc8acef07a8f1db79c375067ac5e963719ad37994058b74a57b5",
+    "recoveryPrArchiveSha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e",
+    "model": {
+      "evidenceDigest": "cb77a6160223c4b516be23ea697a2f40944705f3c93ea1b7c32cf24c10b3be8b",
+      "templates": [
+        {
+          "id": "production-intake-v1",
+          "purpose": "intake_draft",
+          "sha256": "b729efa662cc36b7eb6639332a1349bac9c714b957b3a5e9bc63bea86b73c0c6"
+        },
+        {
+          "id": "production-learning-grade-v1",
+          "purpose": "private_learning_grade",
+          "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+        }
+      ],
+      "candidatePolicyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+      "policyExpiresAt": "2027-01-31T23:59:59+08:00"
+    },
+    "proposedAcceptanceIntakeId": "f5d69d55-cf13-475a-914e-67ba9bd56354"
+  },
+  "manifestHash": "8ea8b7fd9be60d8bcc155ec4d3850bada5fae8b76426ce568166d187ffca052c"
+}
