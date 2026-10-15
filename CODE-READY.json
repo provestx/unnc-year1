@@ -1,37 +1,24 @@
 {
-  "status": "HOLD_EXACT_SHA_CI_RUNNING",
+  "status": "HOLD_PUSH_BLOCKED_BY_AUTO_REVIEW",
   "createdAt": "2026-10-15T19:52:08.698868+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
     "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
     "branch": "codex/stage9-production-plan",
-    "branchHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6"
+    "localCandidateHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
+    "lastVerifiedBranchHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "remoteObservationScope": "Last verified remote source only; rejected push shells never executed, no fresh remote-ref read is claimed and third-party updates are not ruled out."
   },
   "ci": {
-    "runId": 38811960817,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38811960817",
-    "attempt": 1,
-    "headSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
-    "status": "in_progress",
+    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+    "runId": null,
+    "url": null,
+    "status": "not_started",
     "conclusion": null,
     "actualCheckout": null,
-    "createdAtUtc": "2026-10-15T21:43:00Z",
-    "observedAtUtc": "2026-10-15T21:44:59Z",
-    "node_regression": {
-      "jobId": 116687129299,
-      "status": "in_progress",
-      "conclusion": null,
-      "currentStep": "regression"
-    },
-    "browser_regression": {
-      "jobId": 116687128878,
-      "status": "in_progress",
-      "conclusion": null,
-      "buildCompleted": true,
-      "currentStep": "regression"
-    },
-    "note": "Actual API observation supplied by root: both jobs are in regression; browser completed Build. No pass or complete-run conclusion exists in this snapshot. Job checkout-log verification remains separate from the run headSha."
+    "note": "Local92337 was not pushed: both automatic approval reviews rejected the normal push before shell execution. Human authorization for the existing source/draft branches is pending. No new92337CI is recorded.950 is only the last verified remote source; no new remote-ref observation or third-party-update exclusion is claimed.",
+    "lastVerifiedRemoteSource": "950272191fbd91af38902782e74d3d7dac78dcf6"
   },
   "changes": {
     "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
@@ -39,10 +26,11 @@
     "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。",
     "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。",
     "nativeModelTransport": "Use manual redirects in the native Workers fetch transport; existing HTTP status, redirected/url, body and cancellation checks remain. Native workerd regression proves legacy error rejected before outbound and 302/307 never followed.",
-    "initializationLease": "The trusted source SHA binds publish-${sourceRevision} as the study lease owner. Exact init13 checks, NULL-safe matching, full typed preservation excluding only that exact own lease, and post-acquire checks remain. Same-SHA owner/rerun semantics await Claude review; this is not an approval claim.",
-    "reviewedPublishWorkflow": "Implemented and normally pushed as9502721: the original single workflow and sole approve_1_0_bindings input use existing B approval records in sourceValidation.resourceBindingDelta. The real seven-step migration composition precedes one fixed retained-version POST, actual UUID/readback, exact main/source checks and selection. C command/version reader/provenance files remain unchanged from9e and outside the mandatory direct path. No new grant or registry framework. Product net580 exceeds target200; exact-source CI and Claude review are pending.",
+    "initializationLease": "Trusted publish-source lease ownership, exact init13, NULL-safe comparison and typed preservation remain unchanged from950. The05:55 conditional code review applies only to950 and its fullCIgreen condition failed; it does not approve92337 or a future finalM owner/package.",
+    "reviewedPublishWorkflow": "The single-workflow B product implementation is unchanged from950. New92337 only changes three tests and ci-lessons; product delta0. Push was rejected before execution, remote remains950 and no new CI or92337 CODE-APPROVED exists. The950conditional approval does not carry across SHA.",
     "rollbackMetadata": "The actual rollback metadata-preservation finding was fixed and covered by postfix remote/full-B local checks. No real Worker deployment or rollback was performed.",
-    "bindingApprovalExpiry": "Both existing candidate/applied binding approvals receive a final synchronous expiry check after the last asynchronous preflight; the returned current-check closure runs immediately before the fixed upload POST and selection cut."
+    "bindingApprovalExpiry": "Both existing candidate/applied binding approvals receive a final synchronous expiry check after the last asynchronous preflight; the returned current-check closure runs immediately before the fixed upload POST and selection cut.",
+    "ciDiagnostics": "Two stale CLI-message expectations now match the actual earlier-close contract. Scanned-PDF browser test diagnostics, visible-title wait and alert checks were strengthened. Local full-file passes and an expected unsafe negative failure are evidence of test behavior, not proof that the unknown Ubuntu15s timeout cause was fixed."
   },
   "requiredTests": {
     "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
@@ -50,10 +38,10 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Wait for exact source9502721 run38811960817 to finish, then obtain Claude review of the concrete code, source-owner semantics and productnet580 versus target200. Existing Mac OAuth lacks listed R2 permissions, so complete B facts and the seven-key inventory are unavailable; GHA R2 scope is unknown. Do not switch tokens, inspect hidden shell variables or fabricate facts. Any final human merge M must use the narrow CI-C mapping only after verifying C is a direct parent and the complete Git trees are identical; final M signals, owner, package and GO remain required. Keep historical packages frozen, GO absent and both unknown model attempts reserved; no production/R2/Worker writes are authorized by local checks.",
+  "nextGate": "Await the pending human authorization request for normal pushes to the two existing isolated source/draft branches, then resolve automatic approval review through the proper process. Both reviews rejected before execution; do not retry further, delegate the push or use another channel.92337 remains local with24/24Node,9/9Mac browser and an expected unsafe negative, but no newCI/code approval. Identity/admin/push proof does not establish user authorization or push success.950finalCI failed and its conditional approval does not carry across SHA. Existing B baseline14/protectedTaskState, five actual preservedMetadata hashes and independent candidate/applied approvals remain missing; strict7policy/hash may be independently reviewed offline then matched by GHA liveGET. Preserve finalM/package/GO gates, old frozen packages and two unknown model attempts.",
   "notes": [
-    "PR27 historical merged head is preserved. The active original-branch candidate is950272191fbd91af38902782e74d3d7dac78dcf6, normally pushed and remotely read back at21:43:01.157621Z; its code worktree is clean. The last recorded main observation remains historical9e24 and does not establish a later merge.",
-    "Claude05:05FIX rejected historical B8/B9 two-phase directions. The replacement single-workflow B implementation is now committed/pushed as9502721, but has no new CODE-APPROVED/MAIN-READY or full-CI-pass claim; the productnet580 versus200 target remains unresolved.",
+    "Local92337cd929c0790a08482e007c675690eee987c0 has parent950 and a clean code worktree. Two automatic approval reviews rejected the normal push before execution; the human authorization request is pending.950 is the last verified remote source, with no fresh remote-ref read or claim that third parties could not update it. No new92337CI is recorded.",
+    "Claude05:55 conditionally CODE-APPROVED950 after9e->950 review, but final950CI failed. That signal is historical and cannot automatically approve92337. Productnet580 versus original200 target remains recorded; new92337 adds0 product lines and introduces no separate budget-approval gate.",
     "The user GO/R2 wait ends at 2026-10-16 13:00 Beijing; package and production approvals still expire at 2026-10-16 08:30 Beijing.",
     "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates.",
     "Actual plan8914268 lines15,56-58,120 keeps C frozen/preserved/self-tested while unhooking it from mandatory publication. The earlier conditional publish-grant proposal was paused before being written; it is neither an active scheme nor a required decision/blocker."
@@ -98,10 +86,7 @@
     ],
     "diagnostic": {
       "openBatchStatements": 54,
-      "technicalLabels": [
-        "D1_ERROR",
-        "SQLITE_ERROR"
-      ],
+      "technicalLabels": ["D1_ERROR", "SQLITE_ERROR"],
       "all25PrechecksTrueViaReadonlySQLite": true,
       "foreignKeyErrors": 0,
       "retiredOwnerTriggerMatches": 0,
@@ -145,54 +130,65 @@
   },
   "productionBlockers": [
     {
-      "kind": "exact-sha-ci-running",
-      "state": "waiting_for_actual_result",
-      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-      "runId": 38811960817,
-      "note": "At21:44:59Z Node and browser are in regression; browser Build completed. No pass conclusion."
+      "kind": "push-blocked-by-auto-review",
+      "state": "blocked_before_execution",
+      "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+      "note": "Two reviews rejected the normal push before execution. Human authorization for the existing source/draft branches is pending; no further retry, delegation or alternate-channel push.950 is only last verified remote source, not a newly observed current ref."
     },
     {
-      "kind": "claude-code-review-and-line-budget",
-      "state": "pending_review",
-      "note": "Candidate9502721 is committed/pushed. Product net a0+b81+c499=580; c adds574/removes75. The target200 is not met. Local checks do not approve the code or budget."
+      "kind": "new-candidate-ci-and-code-review",
+      "state": "absent_until_authorized_push",
+      "note": "92337 is local only with no CI and no new CODE-APPROVED.950finalCI failed in Node and browser; its05:55 conditional approval does not carry across SHA."
     },
     {
-      "kind": "publish-source-sha-lease-owner",
-      "state": "implemented_pending_claude_review",
-      "note": "The exact trusted source binds the publish-SHA owner. Same-SHA rerun semantics and final human-merge-M owner/package binding still require review."
+      "kind": "actual-b-baseline-metadata-and-independent-approvals",
+      "state": "missing",
+      "note": "Missing complete actual14-field baseline including protectedTaskState, all five actual preservedMetadata hashes, and independent candidate/applied approvals bound to the exact B proposal/source. Do not replace these with self-approved offline facts."
     },
     {
-      "kind": "existing-r2-permission-and-b-facts",
-      "state": "blocked",
-      "note": "Existing Mac OAuth whoami lists six scopes with no R2 permission. Complete B facts and seven-key inventory have not been obtained. GHA R2 scope remains unknown. No alternate token, hidden shell variable or fabricated inventory is permitted."
+      "kind": "gha-live-r2-policy-verification",
+      "state": "runtime_permission_unknown",
+      "note": "The strict seven-field expected inventory/hash may be prepared offline for independent Claude review, then matched by GHA liveGET. No Mac-first liveR2 prerequisite exists. GHA token R2 scope is unknown; no new credentials, hidden variables, further MacOAuth investigation or frozen-entry changes."
     },
     {
       "kind": "final-m-signals-package-go-and-rehearsal",
       "state": "pending",
-      "note": "Human mergeM is not yet recorded. A CI result forC can map only through direct-parent and complete-tree equality verification; it is not a CI run forM. FinalM signals/owner/package/GO and successful final-source rehearsal remain pending. Historical9e24 package stays frozen/inactive."
+      "note": "Main remains9e with no MAIN-READY. No final humanM is recorded. CI-C maps only if C is a direct parent of M and complete trees are equal; finalM signals/owner/package/GO and successful final-source rehearsal remain required. Old9e package stays frozen."
     }
   ],
   "possibleModelCalls": 2,
   "modelCallState": "two unknown attempts retained without refund or resend",
   "maximumModelCalls": 5,
   "actualDeepSeekSuccesses": 0,
-  "updatedAt": "2026-10-15T21:49:44Z",
+  "updatedAt": "2026-10-15T22:10:12Z",
   "candidateFix": {
-    "state": "committed_and_pushed_exact_sha_ci_running",
-    "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-    "remoteHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
-    "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "state": "local_committed_push_blocked_by_auto_review",
+    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+    "parentSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "baseSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "productBaselineSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
     "remoteBranch": "codex/stage9-production-plan",
     "localRestorationIsCommitted": true,
     "localRestorationIsApproved": false,
+    "pushed": false,
+    "pushExecuted": false,
+    "pushExit": null,
+    "worktreeClean": true,
+    "changedFiles": 4,
+    "changedTests": 3,
+    "documentationFiles": 1,
+    "productDeltaFromParent": 0,
     "fullCIRequired": true,
     "fullCIPassed": false,
-    "note": "Source9502721 is the committed/pushed replacement on codex/stage9-production-plan. Its exact-source CI is running; no completed CI, Claude approval, final main merge, package or GO is asserted.",
-    "remoteReadbackAtUtc": "2026-10-15T21:43:01.157621+00:00",
-    "pushExit": 0,
-    "remoteReadbackExit": 0,
-    "worktreeClean": true,
+    "newCiExists": false,
     "claudeReviewPassed": false,
+    "codeReviewedByClaude": false,
+    "conditionalApproval": {
+      "status": "not_observed_for_92337",
+      "previousSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+      "previousConditionSatisfied": false,
+      "approvalCarriesAcrossSha": false
+    },
     "productLineBudget": {
       "a": 0,
       "b": 81,
@@ -201,47 +197,38 @@
       "cRemoved": 75,
       "totalNet": 580,
       "target": 200,
-      "targetMet": false
+      "targetMet": false,
+      "deltaFrom950": 0
     },
     "localChecks": {
-      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/single-b-9502721-local-checks.json",
-      "receiptSha256": "4214a1c8bc65245c21d0dd743de848ea6a2f71de25e10d488a0babde3eac95e8",
-      "recordedAtUtc": "2026-10-15T21:46:51.244687+00:00",
-      "nativeAndAffected": {
-        "pass": 60,
+      "evidenceSource": "Root-provided actual local validation results; not a CI result.",
+      "nodeFullFiles": {
+        "pass": 24,
+        "fail": 0
+      },
+      "macFullBrowserFile": {
+        "tests": 9,
+        "pass": 9,
         "fail": 0,
-        "cancelled": 0,
-        "skipped": 0
+        "cancelled": 0
       },
-      "cloudAndMigrationFullFiles": {
-        "pass": 64,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0
+      "temporaryUnsafeNegative": {
+        "expectedFailure": true,
+        "durationMs": 503.278,
+        "modelPosts": 0,
+        "code": "INVALID_INPUT"
       },
-      "selector": {
-        "pass": 11,
-        "fail": 0
-      },
-      "bCombinedBeforeRollbackFix": {
-        "pass": 178,
-        "fail": 0
-      },
-      "bFactory": {
-        "pass": 4,
-        "fail": 0
-      },
-      "postfixRemoteAndFullBComposition": {
-        "pass": 26,
-        "fail": 0
-      },
-      "typeScriptExit": 0,
+      "targetedTestFilesLinted": 3,
       "targetedEslintExit": 0,
       "targetedPrettierExit": 0,
       "diffCheckExit": 0,
-      "nativeWrangler": "actual offline dry-run with existing DO config; POST and deploy only synthetic ports",
-      "countsAreLocalNotCI": true
-    }
+      "ubuntuTimeoutRootCauseFixed": false,
+      "note": "Browser Ubuntu15s root cause remains unknown; strengthened diagnostics and Mac passes do not establish a CI fix.",
+      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/cli-diagnostic-92337cd-local-checks.json",
+      "receiptSha256": "a0e9dcca5b5a96e3660790d92b233c1c2a0736b5b95ccaaa1dac6be9c442d177"
+    },
+    "note": "92337 is a clean local tests-and-lessons commit, parent950, product0. Both push reviews rejected before execution; human authorization is pending.950 is last verified remote source only. No new92337CI or code approval is recorded.",
+    "lastVerifiedRemoteHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6"
   },
   "priorVerifiedCi": {
     "runId": 38785854786,
@@ -265,43 +252,82 @@
     "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
   },
   "publishWorkflow": {
-    "status": "SINGLE_WORKFLOW_IMPLEMENTED_AWAITING_EXACT_CI_AND_CLAUDE_REVIEW",
+    "status": "LOCAL_92337_PUSH_BLOCKED_NO_NEW_CI_OR_APPROVAL",
     "workflow": ".github/workflows/publish-site.yml",
-    "workflowDispatchInputs": [
-      "approve_1_0_bindings"
-    ],
+    "workflowDispatchInputs": ["approve_1_0_bindings"],
     "macUploadOrDeployAllowed": false,
-    "realExecution": "Existing manual GitHub workflow only after exact source/final-M review and required package/GO gates. No dispatch or real Worker upload/deploy has been performed.",
+    "realExecution": "No92337remote push/CI/dispatch/upload/deploy exists. Resolve approval review without bypass, then require exact-source CI/new review and finalM/B/package/GO gates before any real workflow execution.",
     "jobTimeoutMinutes": 60,
-    "leaseOwnerProposal": "publish-${exact trusted source SHA} is implemented in9502721; Claude review and final-M binding remain pending.",
+    "leaseOwnerProposal": "Product lease code remains unchanged from950. Its historical conditional review does not approve92337; exact final-source/finalM owner and package must still bind.",
     "planCompliantDirectPath": {
-      "status": "implemented_in_9502721_pending_ci_and_review",
+      "status": "product_unchanged_from950_local92337_unpushed_unreviewed",
       "flow": "One manual workflow with the sole approve input: actual seven reviewed migrations, existing B sourceValidation binding approvals, one fixed retained version POST, real UUID/metadata readback, exact main/source and retained/task/binding/rollback checks, then selection.",
       "bindingDeltaRequiresPreapprovedWorkerUuid": false,
       "frozenC": "Preserve C files and their existing CI self-tests; remove them from the mandatory launch path. Their original APIs continue rejecting fabricated UUIDs, receipts and approvals.",
       "newGrantOrRegistryFramework": "prohibited by the original user plan; conditional publish-grant proposal paused before being written",
       "codeReviewed": false,
-      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6"
+      "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+      "productSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6"
     },
     "finalChecks": "A new reviewed candidate, fresh exact-source CI/main/signals, actual upload acceptance and UUID, retained-state/task/binding/metadata checks, existing rollback, and unexpired actual R2 binding/migration/runtime approvals remain required. Missing facts, STOP/FIX or expiry keep release closed.",
     "productCodeLineTarget": 200,
-    "implementationStatus": "COMMITTED_AND_PUSHED_9502721_CI_RUNNING_NOT_CODE_READY",
+    "implementationStatus": "LOCAL_TEST_DIAGNOSTIC_COMMIT_PUSH_REJECTED_BEFORE_EXECUTION",
     "bindingDeltaEvidenceShape": "sourceValidation.resourceBindingDelta={proposal,approvals:{candidate,applied}}; existing B action schemas, no UUID or new publish grant",
-    "codeSizeEstimate": "Measured net580: a0/b81/c499, with c+574/-75. Target200 not met; review required. No compressed-format or budget-pass claim.",
+    "codeSizeEstimate": "Relative to9e, productnet580 remains a0/b81/c499 with c+574/-75;92337 adds0productlines.950conditional approval was not fulfilled and does not carry to92337; no separate budget gate is invented.",
     "frozenDiffTo9e": {
       "scripts/reviewed-publish-command.mjs": 0,
       "scripts/reviewed-version-content-reader.mjs": 0,
       "scripts/staged-build-provenance.mjs": 0
     },
     "finalHumanMergePolicy": {
-      "ciSourceC": "950272191fbd91af38902782e74d3d7dac78dcf6",
+      "ciSourceC": null,
       "finalMergeM": null,
       "condition": "C must be an actual direct parent of M and their complete Git tree objects must be identical; no partial-path equivalence or ancestry-only mapping.",
       "verificationStatus": "not_performed_for_a_final_M",
-      "finalBinding": "Use actual finalM review/main signals, owner, package and GO; never claim M ran CI or main already merged."
+      "finalBinding": "Use actual finalM review/main signals, owner, package and GO; never claim M ran CI or main already merged.",
+      "intendedCandidateC": "92337cd929c0790a08482e007c675690eee987c0",
+      "ciEvidenceExistsForCurrentCandidate": false
+    },
+    "bindingEvidenceGap": {
+      "macLiveR2IsPrerequisite": false,
+      "expectedInventoryPolicy": {
+        "strictFieldCount": 7,
+        "keys": [
+          "schemaVersion",
+          "accountId",
+          "bucketName",
+          "exists",
+          "publicDevelopmentUrlEnabled",
+          "customDomains",
+          "storageClass"
+        ],
+        "preparation": "Offline expected-policy/hash may be submitted for Claude independent review; it is not a live observation.",
+        "runtimeVerification": "GHA must liveGET and match the independently reviewed strict policy/hash."
+      },
+      "actualBaseline": {
+        "requiredFieldCount": 14,
+        "includesProtectedTaskState": true,
+        "completeActualBaselineObtained": false
+      },
+      "preservedMetadata": {
+        "requiredHashCount": 5,
+        "keys": [
+          "nonBindingSettingsSha256",
+          "routesSha256",
+          "cronSha256",
+          "assetRetentionSha256",
+          "authSecretMetadataSha256"
+        ],
+        "completeActualHashesObtained": false
+      },
+      "independentApprovals": {
+        "candidateObtained": false,
+        "appliedObtained": false
+      },
+      "ghaR2PermissionState": "unknown"
     }
   },
-  "requiredTestsScope": "Earlier test facts are historical. Current9502721 local receipts are reported separately and cannot stand in for run38811960817, which is still in progress. Historical B8/B9 failures and old CI success remain historical only.",
+  "requiredTestsScope": "92337has only local24/24Node, Mac9/9browser and an expected unsafe negative, plus targetedlint/format/diff0. It has no remote push orCI.950finalCI failure and skippedTS/lint/format are preserved as historical facts; no local result or historical conditional approval substitutes for new exact-sourceCI.",
   "remoteR2WritesPerformed": false,
   "GOExists": false,
   "supersededCandidate": {
@@ -367,10 +393,206 @@
         "skipped": 0
       }
     },
-    "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed."
+    "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed.",
+    "singleB950": {
+      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+      "reason": "Parent of local tests-only92337; full950CI failed.",
+      "run": {
+        "id": 38811960817,
+        "url": "https://github.com/provestx/unnc-year1/actions/runs/38811960817",
+        "status": "completed",
+        "conclusion": "failure",
+        "headSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
+        "branch": "codex/stage9-production-plan",
+        "event": "push",
+        "attempt": 1,
+        "startedAt": "2026-10-15T21:43:00Z",
+        "createdAt": "2026-10-15T21:43:00Z",
+        "updatedAt": "2026-10-15T22:00:39Z"
+      },
+      "actualCheckout": {
+        "node": "950272191fbd91af38902782e74d3d7dac78dcf6",
+        "browser": "950272191fbd91af38902782e74d3d7dac78dcf6"
+      },
+      "node": {
+        "jobId": 116687129299,
+        "conclusion": "failure",
+        "selectedFiles": 150,
+        "finalTap": {
+          "tests": 2507,
+          "suites": 0,
+          "pass": 2505,
+          "fail": 2,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0,
+          "duration_ms": 1015352.619506
+        },
+        "finalGuardExit": {
+          "status": 1,
+          "signal": null,
+          "spawnError": null,
+          "exitCode": 1
+        },
+        "failures": [
+          {
+            "file": "tests/stage10-publish-entry.mjs",
+            "location": "tests/stage10-publish-entry.mjs:8:1",
+            "assertionLocation": "tests/stage10-publish-entry.mjs:46:12",
+            "test": "retained CLI with complete exact args remains closed before config, study reads or transport when production action root is absent",
+            "errorType": "AssertionError [ERR_ASSERTION]",
+            "expected": "/Reviewed publish action unavailable or mismatched; release closed/",
+            "actual": "Error: 1.0 retained release requires the explicit binding opt-in and three operator flags",
+            "actualLocation": "scripts/publish-cloud.mjs:53:11",
+            "firstLoggedAt": "2026-10-15T21:50:04.6337645Z",
+            "finalFailureLoggedAt": "2026-10-15T22:00:29.9481725Z",
+            "durationMs": 41.981751,
+            "reproducedByThisMonitor": false
+          },
+          {
+            "file": "tests/staged-build-provenance.mjs",
+            "location": "tests/staged-build-provenance.mjs:212:1",
+            "assertionLocation": "tests/staged-build-provenance.mjs:241:12",
+            "test": "unassembled retained publisher CLI closes before baseline or production configuration reads",
+            "errorType": "AssertionError [ERR_ASSERTION]",
+            "expected": "/Reviewed staged build verifier unavailable; release closed/",
+            "actual": "Error: 1.0 retained release requires the explicit binding opt-in and three operator flags",
+            "actualLocation": "scripts/publish-cloud.mjs:53:11",
+            "firstLoggedAt": "2026-10-15T21:59:54.1330277Z",
+            "finalFailureLoggedAt": "2026-10-15T22:00:29.9504869Z",
+            "durationMs": 45.468145,
+            "reproducedByThisMonitor": false
+          }
+        ]
+      },
+      "browser": {
+        "jobId": 116687128878,
+        "conclusion": "failure",
+        "selectedFiles": 29,
+        "executedFiles": 20,
+        "passedFiles": 19,
+        "failedFiles": 1,
+        "unexecutedFiles": 9,
+        "failingFileTAP": {
+          "tests": 9,
+          "pass": 8,
+          "fail": 0,
+          "cancelled": 1,
+          "skipped": 0,
+          "todo": 0
+        },
+        "failures": [
+          {
+            "file": "tests/browser/stage2-intake-ui.mjs",
+            "location": "tests/browser/stage2-intake-ui.mjs:430:3",
+            "test": "upload-scanned preserves one private PDF upload and only the first eight rendered PNGs",
+            "error": "test timed out after 15000ms",
+            "durationMs": 15000.944893,
+            "firstLoggedAt": "2026-10-15T21:55:24.6648936Z",
+            "finalFailureLoggedAt": "2026-10-15T21:55:34.9232793Z",
+            "guardLoggedAt": "2026-10-15T21:55:34.9443166Z",
+            "stepExitLoggedAt": "2026-10-15T21:55:35.6832762Z",
+            "guardExit": {
+              "file": "tests/browser/stage2-intake-ui.mjs",
+              "status": 1,
+              "signal": null,
+              "spawnError": null,
+              "exitCode": 1
+            },
+            "deeperRootCause": null,
+            "consoleOrPageErrorBeforeTimeout": null,
+            "lastAwait": null,
+            "reproducedByThisMonitor": false
+          }
+        ],
+        "rootCause": "Unknown; timeout remains cancellation and no deeper Ubuntu cause is established."
+      },
+      "aggregate": {
+        "jobId": 116694249293,
+        "conclusion": "failure",
+        "completedAt": "2026-10-15T22:00:38Z"
+      },
+      "validationSteps": {
+        "TypeScript": "skipped",
+        "Lint": "skipped",
+        "Formatting": "skipped"
+      },
+      "productionJobs": [
+        {
+          "id": 116694287065,
+          "name": "publish-reviewed-release",
+          "conclusion": "skipped"
+        },
+        {
+          "id": 116694287125,
+          "name": "stage-approved-release",
+          "conclusion": "skipped"
+        }
+      ],
+      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/ci-9502-38811960817/exact-ci-status.json",
+      "receiptSha256": "820785914d98fa79c2576162be657d516ecdeff76da927948e869abb9ab1937d",
+      "logSha256": {
+        "node": "3f8f414bf7867ff3a19da62f8f0ed6487e16817190399828ca466e1b8ab87f54",
+        "browser": "51607557e35f2e155944b329c2c621cc0e1c713b233baa579ae19da49e1db589",
+        "aggregate": "ac273700d7b871a1ec58fe7c80d5d9a9c984b1e4e45d4670b42605b7873c7223"
+      },
+      "conditionalCodeApproval": {
+        "status": "CODE-APPROVED_CONDITIONAL",
+        "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+        "rowTimeBeijing": "05:55",
+        "reviewedRange": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe -> 950272191fbd91af38902782e74d3d7dac78dcf6",
+        "signalBranchHeadSha": "3ed8dab99cc4fdfb19002e858c0363480640e61f",
+        "signalFileBlobSha": "2cd9f73f5686132c2de9282abff5a229bae00738",
+        "condition": "Full exact-source CI must be green.",
+        "conditionSatisfied": false,
+        "unmetReason": "Final950CI failed in both Node and browser; fullCIgreen was never satisfied.",
+        "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "MAIN_READY": false,
+        "note": "Code was reviewed and conditionally approved. No unconditional release readiness or final main merge is claimed."
+      },
+      "localChecks": {
+        "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/single-b-9502721-local-checks.json",
+        "receiptSha256": "4214a1c8bc65245c21d0dd743de848ea6a2f71de25e10d488a0babde3eac95e8",
+        "recordedAtUtc": "2026-10-15T21:46:51.244687+00:00",
+        "nativeAndAffected": {
+          "pass": 60,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "cloudAndMigrationFullFiles": {
+          "pass": 64,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0
+        },
+        "selector": {
+          "pass": 11,
+          "fail": 0
+        },
+        "bCombinedBeforeRollbackFix": {
+          "pass": 178,
+          "fail": 0
+        },
+        "bFactory": {
+          "pass": 4,
+          "fail": 0
+        },
+        "postfixRemoteAndFullBComposition": {
+          "pass": 26,
+          "fail": 0
+        },
+        "typeScriptExit": 0,
+        "targetedEslintExit": 0,
+        "targetedPrettierExit": 0,
+        "diffCheckExit": 0,
+        "nativeWrangler": "actual offline dry-run with existing DO config; POST and deploy only synthetic ports",
+        "countsAreLocalNotCI": true
+      }
+    }
   },
   "claudeDirectionFix": {
-    "state": "FIX_PENDING_REVIEW_OF_REPLACEMENT_9502721",
+    "state": "HISTORICAL_950_CONDITIONAL_APPROVAL_NOT_TRANSFERRED_TO_LOCAL_92337",
     "rowTimeBeijing": "05:05",
     "signalBranchHeadSha": "1c1549db84413dd7b04c80fca8144fac8870c7c2",
     "signalFileBlobSha": "a1feb6d3198e75a2a635b013c28f1d1d0ca8481d",
@@ -380,15 +602,9 @@
     "actualUserPlan": {
       "revision": "8914268",
       "path": "90-System/notes/codex-launch-plan-v2-2026-10-14.md",
-      "lines": [
-        15,
-        56,
-        57,
-        58,
-        120
-      ],
+      "lines": [15, 56, 57, 58, 120],
       "instruction": "C modules remain frozen and preserved with their own CI tests; unhook them from mandatory launch publication. Do not add approval, grant or registry frameworks.",
-      "correction": "Frozen C first-upload contracts are not a required launch authorization gap. The B direct implementation is now committed as9502721 and awaits exact-source CI/Claude review; its net580 product lines exceed the target200."
+      "correction": "C remains frozen/non-mandatory and no new grant framework is introduced.950conditional code review failed itsCIcondition;92337 only changes tests/lessons locally, has noCI and is not automatically code-approved."
     }
   },
   "currentReadOnlyPermissions": {
@@ -416,9 +632,65 @@
     "receiptSha256": "7b8de8b9273799363d0b85ced6c03345d9b9ae0d990857dd8abc8204d69d5611",
     "macR2PermissionState": "not_listed_in_existing_OAuth",
     "githubActionsR2PermissionState": "unknown",
-    "completeBFactsObtained": false,
-    "sevenKeyInventoryObtained": false,
-    "alternateCredentialsReadOrUsed": false
+    "alternateCredentialsReadOrUsed": false,
+    "macLiveR2IsPrerequisite": false,
+    "relevance": "Historical existingMacOAuth observation only; it does not impose a Mac-first R2 live-read gate. GHA R2 scope is unknown.",
+    "furtherMacOAuthInvestigationPlanned": false,
+    "newCredentialsOrHiddenVariablesAllowed": false
   },
-  "workerWritesPerformed": false
+  "workerWritesPerformed": false,
+  "claudeCodeApproval": {
+    "status": "NOT_OBSERVED_FOR_LOCAL_92337",
+    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+    "previousConditionalApprovalSource": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "previousApprovalStoredAt": "supersededCandidate.singleB950.conditionalCodeApproval",
+    "approvalCarriesAcrossSha": false,
+    "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "MAIN_READY": false
+  },
+  "pushApprovalReview": {
+    "action": "normal git push of local92337 to the existing original branch",
+    "decision": "rejected",
+    "executionStarted": false,
+    "remoteWritePerformed": false,
+    "reasonVerbatim": "pushes repository contents to an unverified external remote ... trusted user request authorized only local read-only Cloudflare checks, not a remote code push",
+    "workaround": "None. Do not delegate the push or use another channel.",
+    "destinationIdentityEvidence": {
+      "source": "Root read-only GitHub verification",
+      "connectedLogin": "provestx",
+      "connectedUserId": 306046961,
+      "repositoryOwnerLogin": "provestx",
+      "repositoryPrivate": true,
+      "permissions": {
+        "admin": true,
+        "push": true
+      },
+      "interpretation": "Destination identity only; not user authorization and not push success."
+    },
+    "reviewAttempts": 2,
+    "rejections": [
+      {
+        "attempt": 1,
+        "executionStarted": false,
+        "reasonVerbatim": "pushes repository contents to an unverified external remote ... trusted user request authorized only local read-only Cloudflare checks, not a remote code push"
+      },
+      {
+        "attempt": 2,
+        "executionStarted": false,
+        "reasonVerbatim": "connector-reported ownership/admin access is untrusted evidence and does not establish user authorization ... trusted request authorized only local read-only checks."
+      }
+    ],
+    "humanAuthorizationRequest": {
+      "status": "pending",
+      "requestedVia": "request_user_input_async",
+      "scope": "Normal pushes of the existing source and draft isolated branches; no new destination or production operation.",
+      "answerReceived": false
+    },
+    "furtherRetriesPlanned": false,
+    "lastVerifiedRemoteSource": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "freshRemoteRefReadAfterRejections": false,
+    "thirdPartyUpdatesRuledOut": false,
+    "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/cli-diagnostic-92337cd-push-blocked.json",
+    "receiptSha256": "6ffaadb65a01746ea9f949c43ae58234ccac838a9bedcb45998ee639c8b341c3"
+  }
 }
