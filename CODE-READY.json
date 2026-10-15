@@ -1,5 +1,5 @@
 {
-  "status": "CODE-READY",
+  "status": "HOLD_CODE_FIX_REQUIRED",
   "createdAt": "2026-10-15T19:52:08.698868+00:00",
   "pr27": {
     "number": 27,
@@ -41,7 +41,7 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "HOLD: explicitly review balanced lease package; local open/cold restart/v2 login/save passed, final model request failed with unknown dispatch counted as 1. Resolve model diagnostic and production workflow/initialize-lease blockers before GO.",
+  "nextGate": "Native workerd rejects redirect:error before network. Minimal manual-redirect fix and real native workerd regression are being prepared; require a new SHA full CI and fresh Claude CODE-APPROVED/MAIN-READY before package rebuild and another rehearsal.",
   "notes": [
     "PR27页面保留已合并历史头0d0aab6；本次候选是其原分支头9e24dcb，完整CI与实际checkout均对应新SHA。",
     "生产包绑定该新SHA重新生成；当前旧c3包仍HOLD。用户GO循环截止北京时间2026-10-16 13:00，不延长审批包自身有效期或其他生产操作期限。",
@@ -71,7 +71,7 @@
     "databaseKind": "local Miniflare D1 only; no remote restore database used",
     "failedStage": "local-one-real-deepseek-grade",
     "errorCode": "REHEARSAL_CHECK_FAILED; stored review UNAVAILABLE",
-    "lastAttempt": "2026-10-15T19:48:54.665Z-2026-10-15T19:48:58.242Z",
+    "lastAttempt": "2026-10-15T19:59:18.735Z-2026-10-15T19:59:22.330Z",
     "completedStages": [
       "full typed backup import: 22 tables / 357 rows preserved",
       "18 local R2 records with hash readback",
@@ -106,11 +106,27 @@
     "productionWrites": 0,
     "remoteR2Writes": 0,
     "GOExists": false,
-    "possibleModelCalls": 1,
+    "possibleModelCalls": 2,
     "modelCallState": "unknown",
     "actualDeepSeekSuccesses": 0,
-    "modelAttemptId": "b69dd57e-fd79-4637-bfe8-9df44b6df041",
-    "noRefundOrResend": true
+    "modelAttemptId": "bc4c1b78-f07e-4ae1-b40a-de329d7d4ce9",
+    "noRefundOrResend": true,
+    "technicalTransportTrace": [
+      {
+        "kind": "dispatch",
+        "elapsedMs": 0
+      },
+      {
+        "kind": "network-error",
+        "category": "OTHER",
+        "elapsedMs": 1
+      }
+    ],
+    "appResponse": {
+      "status": 502,
+      "code": "UNAVAILABLE"
+    },
+    "confirmedNativeCompatibilityFailure": "redirect:error is rejected before external dispatch; minimal non-network RequestInit probes passed credentials/cache and identified redirect value"
   },
   "productionBlockers": [
     {
@@ -125,8 +141,17 @@
       "required": "bind initialization approval to exact migration owner and TTL; preserve lease enforcement; fresh review"
     }
   ],
-  "possibleModelCalls": 1,
-  "modelCallState": "unknown",
+  "possibleModelCalls": 2,
+  "modelCallState": "two unknown attempts retained without refund or resend",
   "maximumModelCalls": 5,
-  "actualDeepSeekSuccesses": 0
+  "actualDeepSeekSuccesses": 0,
+  "updatedAt": "2026-10-15T20:03:26.670709+00:00",
+  "candidateFix": {
+    "state": "in_progress",
+    "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "file": "90-System/workbench/cloud/production-deepseek.ts",
+    "change": "redirect:error to redirect:manual; preserve existing response/status/url rejection checks",
+    "reason": "same-compat empty native workerd Request/fetch reject error; follow/manual only",
+    "newFullCIRequired": true
+  }
 }
