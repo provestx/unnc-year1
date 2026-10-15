@@ -184,6 +184,7 @@ export function createProductionReviewReaders(bucket: R2Bucket) {
         return read("admission-operations/" + id + ".json");
       },
     },
+    migration: { read: (id: string) => approved("migration", id) },
     owner: { read: (id: string) => approved("owner", id) },
     model,
     settlement: async (input: { requestHash: string }) => {

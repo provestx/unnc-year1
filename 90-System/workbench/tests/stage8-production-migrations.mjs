@@ -25,7 +25,8 @@ import {
   migrateStage2Schema,
   migrateRestoredStage2Schema,
   createRestoreMigrationDatabase,
-  createRestoreMigrationRequest,
+  createWranglerMigrationRequest,
+  createReviewedMigrationDatabase,
   compareRestoredSqlSnapshots,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
@@ -781,64 +782,250 @@ test("local SQL comparison CLI reports complete preserved old tables without bod
   assert.equal(refused.status, 1);
   assert.equal(refused.stdout, "");
 });
-test("explicit local recovery request authenticates only its exact restore routes and refuses wrong targets before token access", async () => {
-  let tokenReads = 0;
-  const env = {
-    get CLOUDFLARE_API_TOKEN() {
-      tokenReads++;
-      return "SYNTHETIC_LOCAL_ONLY";
+// Only this stub executes SQL, in disposable SQLite; Wrangler is never launched.
+function wranglerRequestFixture(t) {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  const calls = [];
+  let native = {
+      uuid: recoveryTarget.resourceId,
+      name: recoveryTarget.configuration.d1_databases[0].database_name,
+    },
+    rows = [{ success: true, results: [{ n: 1 }] }],
+    failure,
+    output;
+  const execute = async (file, args, options) => {
+    assert.equal(file, process.execPath);
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.notEqual(options.shell, true);
+    const configPath = args[args.indexOf("--config") + 1];
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(configPath, "utf8")),
+      recoveryTarget.configuration,
+    );
+    assert.equal(fs.statSync(configPath).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(path.dirname(configPath)).mode & 0o777, 0o700);
+    assert.equal(args[args.indexOf("--env-file") + 1], "/dev/null");
+    assert.ok(args.includes("--json"));
+    assert.ok(!args.includes("--file"));
+    const index = args.indexOf("d1"),
+      command = args[args.indexOf("--command") + 1];
+    assert.equal(
+      args[index + 2],
+      recoveryTarget.configuration.d1_databases[0].database_name,
+    );
+    calls.push({ verb: args[index + 1], command, configPath });
+    if (args[index + 1] === "info")
+      return { stdout: Buffer.from(JSON.stringify(native)) };
+    assert.equal(args[index + 1], "execute");
+    assert.ok(args.includes("--remote"));
+    if (failure) throw failure;
+    sql.exec("BEGIN IMMEDIATE");
+    try {
+      sql.exec(command);
+      sql.exec("COMMIT");
+    } catch {
+      sql.exec("ROLLBACK");
+      throw Object.assign(new Error("SYNTHETIC_PRIVATE_SQL_ERROR"), {
+        stderr: "SYNTHETIC_PRIVATE_STDERR",
+      });
+    }
+    return { stdout: output ?? JSON.stringify(rows) };
+  };
+  return {
+    calls,
+    sql,
+    execute,
+    request: () =>
+      createWranglerMigrationRequest({
+        target: recoveryTarget,
+        execute,
+      }),
+    native: (value) => {
+      native = value;
+    },
+    rows: (value) => {
+      rows = value;
+    },
+    failure: (value) => {
+      failure = value;
+    },
+    output: (value) => {
+      output = value;
     },
   };
-  const calls = [];
-  const fetcher = async (url, options) => {
-    assert.equal(options.headers.Authorization, "Bearer SYNTHETIC_LOCAL_ONLY");
-    calls.push({ url, method: options.method });
-    return new Response("synthetic-only");
-  };
+}
+const requestOptions = (method, body) => ({
+  method,
+  redirect: "error",
+  signal: new AbortController().signal,
+  ...(body ? { body: JSON.stringify(body) } : {}),
+});
+const recoveryEndpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
+const closedTransport = (error) => {
+  assert.match(error.message, /target mismatch|migration closed/);
+  assert.ok(!error.message.includes("SYNTHETIC_PRIVATE"));
+  assert.equal(error.cause, undefined);
+  return true;
+};
+test("Wrangler OAuth request stub uses only exact restore info/query commands and refuses selectors before executing a child", async (t) => {
+  const f = wranglerRequestFixture(t);
   assert.throws(
     () =>
-      createRestoreMigrationRequest({
+      createWranglerMigrationRequest({
         target: { ...recoveryTarget, resourceId },
-        env,
-        fetcher,
+        execute: f.execute,
       }),
     /recovery-only/,
   );
-  assert.equal(tokenReads, 0);
-  const request = createRestoreMigrationRequest({
-    target: recoveryTarget,
-    env,
-    fetcher,
+  assert.equal(f.calls.length, 0);
+  const request = f.request();
+  const info = await request(recoveryEndpoint, requestOptions("GET"));
+  assert.deepEqual((await info.json()).result, {
+    uuid: recoveryTarget.resourceId,
+    name: recoveryTarget.configuration.d1_databases[0].database_name,
   });
-  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
+  const response = await request(
+    recoveryEndpoint + "/query",
+    requestOptions("POST", {
+      batch: [{ sql: "SELECT ? AS n", params: [1] }],
+    }),
+  );
+  assert.deepEqual((await response.json()).result, [
+    { success: true, results: [{ n: 1 }] },
+  ]);
+  assert.deepEqual(
+    f.calls.map((call) => call.verb),
+    ["info", "execute"],
+  );
   for (const [url, method] of [
-    [endpoint, "GET"],
-    [endpoint + "/query", "POST"],
-  ]) {
-    const response = await request(url, {
-      method,
-      redirect: "error",
-      signal: new AbortController().signal,
+    [recoveryEndpoint.replace(recoveryTarget.resourceId, resourceId), "GET"],
+    [recoveryEndpoint + "/query", "GET"],
+    [recoveryEndpoint, "DELETE"],
+  ])
+    await assert.rejects(request(url, requestOptions(method)), closedTransport);
+  await assert.rejects(
+    request(recoveryEndpoint, {
+      ...requestOptions("GET"),
+      signal: AbortSignal.abort(),
+    }),
+    closedTransport,
+  );
+  assert.equal(f.calls.length, 2);
+  const mutable = structuredClone(recoveryTarget);
+  const pinned = createWranglerMigrationRequest({
+    target: mutable,
+    execute: f.execute,
+  });
+  mutable.configuration.d1_databases[0].database_id =
+    "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
+  const stillApproved = await pinned(recoveryEndpoint, requestOptions("GET"));
+  assert.equal(
+    (await stillApproved.json()).result.uuid,
+    recoveryTarget.resourceId,
+  );
+  assert.equal(f.calls.length, 3);
+  assert.ok(
+    f.calls.every((call) => !fs.existsSync(path.dirname(call.configPath))),
+  );
+});
+test("one Wrangler command retains guards, DDL and exact bound receipt bytes; invalid bindings/results and failed tail guards close without raw child errors", async (t) => {
+  const f = wranglerRequestFixture(t),
+    request = f.request(),
+    db = await createReviewedMigrationDatabase({
+      target: recoveryTarget,
+      request,
     });
-    assert.equal(await response.text(), "synthetic-only");
-  }
-  assert.equal(tokenReads, 4);
-  for (const [url, method] of [
-    [endpoint.replace(recoveryTarget.resourceId, resourceId), "GET"],
-    [endpoint + "/query", "GET"],
-    [endpoint, "DELETE"],
+  const value = "SYNTHETIC_'?雪\0",
+    hash = "a".repeat(64);
+  f.rows(Array.from({ length: 4 }, () => ({ success: true, results: [] })));
+  await db.batch([
+    db
+      .prepare("SELECT CASE WHEN ?=? THEN 1 ELSE json('guard-failed') END")
+      .bind(hash, hash),
+    db
+      .prepare(
+        "SELECT ? AS [null?], ? AS `number?`, '?' AS literal, 'it''s ?' AS escaped /* ? */ -- ?\n",
+      )
+      .bind(null, -2.5),
+    db.prepare("CREATE TABLE synthetic_receipt(value TEXT,hash TEXT)"),
+    db.prepare("INSERT INTO synthetic_receipt VALUES(?,?)").bind(value, hash),
+  ]);
+  assert.equal(f.calls.length, 2);
+  const command = f.calls[1].command;
+  assert.ok(command.indexOf("guard-failed") < command.indexOf("CREATE TABLE"));
+  assert.ok(command.indexOf("CREATE TABLE") < command.indexOf("INSERT INTO"));
+  assert.ok(
+    command.includes(
+      "CAST(X'" + Buffer.from(value).toString("hex") + "' AS TEXT)",
+    ),
+  );
+  assert.deepEqual(
+    { ...f.sql.prepare("SELECT * FROM synthetic_receipt").get() },
+    { value, hash },
+  );
+  const before = f.calls.length;
+  for (const item of [
+    { sql: "SELECT ?", params: [] },
+    { sql: "SELECT ?", params: [1, 2] },
+    { sql: "SELECT ?1", params: [1] },
+    { sql: "SELECT :name", params: [] },
+    { sql: "SELECT @name", params: [] },
+    { sql: "SELECT $name", params: [] },
   ])
     await assert.rejects(
-      request(url, {
-        method,
-        redirect: "error",
-        signal: new AbortController().signal,
-      }),
-      /target mismatch/,
+      request(
+        recoveryEndpoint + "/query",
+        requestOptions("POST", { batch: [item] }),
+      ),
+      closedTransport,
     );
-  assert.equal(tokenReads, 4);
-  assert.equal(calls.length, 2);
+  assert.equal(f.calls.length, before);
+  await assert.rejects(
+    db.batch([
+      db.prepare("CREATE TABLE synthetic_rolled_back(value)"),
+      db.prepare("INSERT INTO synthetic_rolled_back VALUES(1)"),
+      db.prepare("SELECT json('tail-guard-failed')"),
+    ]),
+    closedTransport,
+  );
+  assert.equal(f.calls.length, before + 1);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='synthetic_rolled_back'",
+      )
+      .get(),
+    undefined,
+  );
+  for (const rows of [
+    null,
+    [],
+    [{ success: false, results: [] }],
+    [{ success: true, results: {} }],
+  ]) {
+    f.rows(rows);
+    await assert.rejects(db.prepare("SELECT 1").all(), closedTransport);
+  }
+  f.output("SYNTHETIC_PRIVATE_BAD_JSON");
+  await assert.rejects(db.prepare("SELECT 1").all(), closedTransport);
+  f.output(undefined);
+  f.failure(
+    Object.assign(new Error("SYNTHETIC_PRIVATE_ERROR"), {
+      stdout: "SYNTHETIC_PRIVATE_BODY",
+    }),
+  );
+  await assert.rejects(db.prepare("SELECT 1").all(), closedTransport);
+  f.native({ uuid: resourceId, name: "wrong-name" });
+  await assert.rejects(
+    createReviewedMigrationDatabase({ target: recoveryTarget, request }),
+    closedTransport,
+  );
+  assert.ok(
+    f.calls.every((call) => !fs.existsSync(path.dirname(call.configPath))),
+  );
 });
+
 function localRecoveryRequest(db, events) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${recoveryTarget.configuration.account_id}/d1/database/${recoveryTarget.resourceId}`;
   return async (url, options) => {

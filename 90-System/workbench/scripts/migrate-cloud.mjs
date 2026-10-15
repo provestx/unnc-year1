@@ -3,12 +3,16 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import path from "node:path";
+import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
   identity as fileIdentity,
   reviewedGitBlob,
 } from "./reviewed-release-file-ports.mjs";
 import { ORDERED_REVIEW_MIGRATIONS } from "./stage6-production-package.mjs";
-import { d1, required } from "../../cloud-backup/cloud-api.mjs";
+import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import {
   createReviewedMigrationRunner,
@@ -20,8 +24,13 @@ import {
 
 // Pure selector validation; this grants no DB, lease, approval or execution port.
 export function validateRestoreMigrationTarget(input) {
+  return validateMigrationTarget(input);
+}
+export function validateMigrationTarget(input, production = false) {
   const { resourceId, configuration } = input ?? {};
-  const restoreId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+  const restoreId = production
+    ? "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    : "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
   const database = configuration?.d1_databases?.[0];
   if (
     resourceId !== restoreId ||
@@ -31,7 +40,10 @@ export function validateRestoreMigrationTarget(input) {
     !Array.isArray(configuration.d1_databases) ||
     configuration.d1_databases.length !== 1 ||
     database?.database_id !== restoreId ||
-    database.database_name !== "unncstudy-restore-verification-20261013" ||
+    database.database_name !==
+      (production
+        ? "unncstudy-personal"
+        : "unncstudy-restore-verification-20261013") ||
     !/^[A-Za-z_][A-Za-z0-9_]*$/.test(database.binding ?? "") ||
     Object.keys(database).sort().join(",") !==
       "binding,database_id,database_name"
@@ -47,17 +59,40 @@ export function validateRestoreMigrationTarget(input) {
   });
 }
 
-// Only the Mac operator supplies its local environment and native fetch.
-// Reuse cloud-api's authentication pattern without its production DB default.
-export function createRestoreMigrationRequest({ target, env, fetcher } = {}) {
-  const selected = validateRestoreMigrationTarget(target);
-  if (
-    !env ||
-    typeof fetcher !== "function" ||
-    (env.CLOUDFLARE_ACCOUNT_ID &&
-      env.CLOUDFLARE_ACCOUNT_ID !== selected.accountId)
-  )
-    throw new Error("Explicit Mac recovery request ports required");
+export function migrationCommand(batch) {
+  return batch
+    .map(({ sql, params = [] }) => {
+      let index = 0;
+      const command = sql.replace(
+        /'(?:''|[^'])*'|"(?:\"\"|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|(\?\d*|[@:$]\w+)|(['"\x60\[]|\/\*)/g,
+        (token, parameter, broken) => {
+          if (broken || (parameter && parameter !== "?")) restoreClosed();
+          if (!parameter) return token;
+          const value = params[index++];
+          if (value === null) return "NULL";
+          if (typeof value === "string")
+            return (
+              "CAST(X'" + Buffer.from(value).toString("hex") + "' AS TEXT)"
+            );
+          if (typeof value === "number" && Number.isFinite(value))
+            return String(value);
+          restoreClosed();
+        },
+      );
+      if (index !== params.length || Buffer.byteLength(command) > 100000)
+        restoreClosed();
+      return command;
+    })
+    .join("\n;\n");
+}
+// Wrangler owns authentication; each command gets a private, fixed target config.
+export function createWranglerMigrationRequest({
+  target,
+  production = false,
+  execute = promisify(execFile),
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
+  const configuration = JSON.stringify(target.configuration);
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
   return async (url, options = {}) => {
     if (
@@ -69,14 +104,56 @@ export function createRestoreMigrationRequest({ target, env, fetcher } = {}) {
       !(options.signal instanceof AbortSignal) ||
       options.signal.aborted
     )
-      throw new Error("Recovery request target mismatch");
-    return fetcher(url, {
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + required(env, "CLOUDFLARE_API_TOKEN"),
-      },
-    });
+      restoreClosed();
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-migration-"));
+    try {
+      const config = path.join(directory, "wrangler.json");
+      fs.writeFileSync(config, configuration, {
+        mode: 0o600,
+      });
+      const args =
+        options.method === "GET"
+          ? ["info"]
+          : [
+              "execute",
+              "--remote",
+              "--command",
+              migrationCommand(JSON.parse(options.body).batch),
+            ];
+      const { stdout } = await execute(
+        process.execPath,
+        [
+          "node_modules/wrangler/bin/wrangler.js",
+          "d1",
+          args[0],
+          selected.databaseName,
+          ...args.slice(1),
+          "--config",
+          config,
+          "--json",
+          "--env-file",
+          "/dev/null",
+        ],
+        {
+          encoding: "buffer",
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: 30000,
+          signal: options.signal,
+        },
+      );
+      const result = JSON.parse(stdout.toString());
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          result,
+        }),
+      };
+    } catch {
+      restoreClosed();
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   };
 }
 
@@ -167,7 +244,14 @@ const restoreClosed = () => {
 // Trusted server HTTP transport only, not caller JSON or an identity callback.
 // No transport, credential fallback or production default is installed here.
 export async function createRestoreMigrationDatabase({ target, request } = {}) {
-  const selected = validateRestoreMigrationTarget(target);
+  return createReviewedMigrationDatabase({ target, request });
+}
+export async function createReviewedMigrationDatabase({
+  target,
+  request,
+  production = false,
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
   if (typeof request !== "function") restoreClosed();
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
   const send = async (route, body) => {
