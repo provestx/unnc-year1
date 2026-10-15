@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 // Read-only, unregistered proposal export. The disposable preview/test caller
 // alone applies these statements; no remote DB discovery or apply CLI exists.
-export function stage3SchemaPlan(name = "0009-private-learning.sql") {
+export function stage3SchemaPlan(name = "0009-private-learning.sql", sql) {
   if (
     ![
       "0009-private-learning.sql",
@@ -12,10 +12,11 @@ export function stage3SchemaPlan(name = "0009-private-learning.sql") {
     ].includes(name)
   )
     throw new Error("Unknown unregistered proposal");
-  const sql = fs.readFileSync(
-    new URL("../cloud/migrations/" + name, import.meta.url),
-    "utf8",
-  );
+  if (sql === undefined)
+    sql = fs.readFileSync(
+      new URL("../cloud/migrations/" + name, import.meta.url),
+      "utf8",
+    );
   const withoutComments = sql.replace(/--[^\n]*/g, "");
   const triggers = [
     ...withoutComments.matchAll(/CREATE TRIGGER\b[\s\S]*?\bEND;/g),

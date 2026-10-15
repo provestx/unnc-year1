@@ -53,6 +53,37 @@ const fail = () => {
     "Reviewed release local files unavailable or mismatched; release closed",
   );
 };
+export async function reviewedGitBlob(root, revision, name, expectedHash) {
+  if (
+    typeof root !== "string" ||
+    !path.isAbsolute(root) ||
+    !/^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(
+      name ?? "",
+    ) ||
+    !commit.test(revision ?? "") ||
+    !sha.test(expectedHash ?? "")
+  )
+    fail();
+  const { stdout } = await execute(
+    "/usr/bin/git",
+    ["cat-file", "blob", revision + "^{commit}:" + name],
+    {
+      cwd: root,
+      encoding: "buffer",
+      maxBuffer: maximum,
+      timeout: 30000,
+      env: {
+        PATH: "/usr/bin:/bin",
+        GIT_NO_REPLACE_OBJECTS: "1",
+        GIT_NO_LAZY_FETCH: "1",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+      },
+    },
+  ).catch(fail);
+  if (!Buffer.isBuffer(stdout) || hash(stdout) !== expectedHash) fail();
+  return stdout;
+}
 function active(signal) {
   if (!(signal instanceof AbortSignal) || signal.aborted) fail();
 }
