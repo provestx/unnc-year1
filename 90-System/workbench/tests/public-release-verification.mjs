@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { verifyPublicRelease } from "../scripts/public-release-verification.mjs";
 
-const expectedVersion = "v0.5.12";
+const expectedVersion = "1.0";
 const expectedCommit = "ab".repeat(20);
 const oldHeaders = {
   "X-Workbench-Version": "v0.5.11",

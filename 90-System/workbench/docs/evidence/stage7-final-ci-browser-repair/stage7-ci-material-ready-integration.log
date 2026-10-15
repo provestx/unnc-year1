@@ -1,0 +1,18 @@
+TAP version 13
+# STAGE7_MATERIAL_INTEGRATION_PROVENANCE {"head":"913334a939239810ce1965b25fc554fc398065d3","node":"v24.19.0","browser":"151.0.7922.173","preview":{"version":"1.0","sourceRevision":"913334a939239810ce1965b25fc554fc398065d3","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false},"dependencyVersions":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"},"wrangler/node_modules/esbuild":{"version":"0.27.3","sha256":"24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"}},"command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-material-integration.mjs"}
+# STAGE7_MATERIAL_INTEGRATION_RESULT {"scenarios":3,"guardedDirtyWithdrawal":true,"retainedUnknownOperation":"ecce8457-3220-455c-9785-fc943a371211","sameRetry":true,"owned409ReadHidesPreviewKeepsDraft":true,"browserStorage":{"local":[],"session":[],"databases":[]},"externalRequests":0,"pageErrors":0}
+# Subtest: material scope keeps unknown operation through cancelled switch, guards dirty withdrawal and reconciles owned 409 without a false commit
+ok 1 - material scope keeps unknown operation through cancelled switch, guards dirty withdrawal and reconciles owned 409 without a false commit
+  ---
+  duration_ms: 25909.480351
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 26742.111081

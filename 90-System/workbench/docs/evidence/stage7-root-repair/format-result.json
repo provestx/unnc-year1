@@ -1,0 +1,44 @@
+{
+  "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "startedAt": "2026-10-13T05:16:52.774Z",
+  "finishedAt": "2026-10-13T05:17:21.500Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "{app,build,cloud,components,db,hooks,lib,scripts,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css}",
+    "*.{js,mjs,cjs,ts,json}"
+  ],
+  "child": {
+    "pid": 75805,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-root-final-format.log",
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-root-final-format-before.json",
+    "sha256": "1aec3a7bdba7d1c0c8d8a796a0395f97ef6c3354370a7c7e772fcc568c3ce752"
+  },
+  "after": {
+    "path": "/tmp/stage7-root-final-format-after.json",
+    "sha256": "d88dc7b078da946cd264002bdc05a1d6e90c70280fcc4b71e2ecc82c97f1b7e6"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

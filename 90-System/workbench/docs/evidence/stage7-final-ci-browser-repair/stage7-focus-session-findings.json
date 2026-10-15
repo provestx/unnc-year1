@@ -1,0 +1,42 @@
+{
+  "source": "e9096f07124a0e219bebf4312f9fac688ae4f844",
+  "preparedBuildSource": "7027c688",
+  "buildManifestSha256": "25979a58937e70288837244fda039e53c9363efdc6269f9c32ae06b734b11a05",
+  "diagnosticOnly": true,
+  "history": {
+    "originalCase": 10,
+    "waitFile": "tests/browser/course-history.mjs",
+    "waitLine": 752,
+    "cause": "helper awaits public validation screen absent during confirmed-account background verification; actual 15s validation deadline expires before helper releases held genuine auth response",
+    "rawLog": "/tmp/stage7-focus-diagnostic-history.log",
+    "rawLogSha256": "e730a93162fcb35c7b17ceea6aa33dd8873c7ee2184c290105964ba5fdc9bd5f",
+    "scope": "complete original file; first9 pass then case10 fails; no later case execution"
+  },
+  "details": {
+    "rawLog": "/tmp/stage7-focus-diagnostic-details.log",
+    "rawLogSha256": "cf85fd9d1d7c2cc5fcd6ef8654a37b3e083f60c63f06772ec19462d40ec913d0",
+    "scope": "complete14-case instrumented clone passed; timing altered, not clean acceptance or claimed root cause fix"
+  },
+  "session": {
+    "rawLog": "/tmp/stage7-focus-diagnostic-session.log",
+    "rawLogSha256": "df1088bd3313b4b8f56ed6dab587ffd0984966fe00ecd8c676604a4cf76ab8d0",
+    "scope": "complete original7-case file attempted; first3 pass then case4 fails, remaining not reached",
+    "waitFile": "tests/browser/session-revalidation.mjs",
+    "waitLine": 265,
+    "observed": "first gate addition retains original PDF input active; gate removals observed while its computed visibility still hidden; 17ms later input visible; no input focus invocation after successful same-account verification, active BODY until20s focus timeout",
+    "notEstablished": "cannot inspect private validationFocus ref; early BODY-capture hypothesis unconfirmed"
+  },
+  "rawValuesLogged": false,
+  "cookiesOrCredentialsLogged": false,
+  "trackedChanges": false,
+  "detailsOrderingProbe": {
+    "rawLog": "/tmp/stage7-focus-ordering-probe-details.log",
+    "rawLogSha256": "08a8a93dd315e186c176162d4729aa9ffc966e4e5a03af17e946df89ca86d659",
+    "clone": "/tmp/stage7-focus-ordering-probe-details.mjs",
+    "cloneSha256": "984d287458af1bb27abb6c9488ee071d15521184949cc586eed576176aa3150a",
+    "scope": "first two complete original cases; genuine v2/me response held until heading attached and two animation frames; original20s focus assertion unchanged",
+    "observed": "H1 focus while parent inert and hidden fails; release completes auth and makes title visible, active BODY remains until20s; original finally reload without injected hold also exhibits same blocked focus trajectory",
+    "interpretation": "confirmed real focus ordering race in prepared build; not an observation from original remote CI"
+  },
+  "allDiagnosticBrowsersCompleted": true
+}

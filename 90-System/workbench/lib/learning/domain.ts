@@ -1,0 +1,231 @@
+import { z } from "zod";
+import { uuid, sha256, sourceUnitSchema } from "../stage2-contracts";
+import type { InitialQuestionSet, TrustedPrincipal } from "../stage2-contracts";
+
+const revision = z.string().min(1).max(120);
+const questionId = z.string().min(1).max(120);
+export const selectionSchema = z
+  .object({
+    materialVersionId: uuid,
+    setId: uuid,
+    setRevision: revision,
+    questionIds: z.array(questionId).min(1).max(20),
+  })
+  .strict()
+  .refine((v) => new Set(v.questionIds).size === v.questionIds.length);
+export type Selection = z.infer<typeof selectionSchema>;
+export const initialSetSchema = z
+  .object({
+    setId: uuid,
+    materialVersionId: uuid,
+    revision,
+    provenance: z.enum(["existing_verified", "generated_verified"]),
+    questions: z
+      .array(
+        z
+          .object({
+            questionId,
+            prompt: z.string().min(1).max(4000),
+            sources: z
+              .array(
+                z
+                  .object({
+                    page: z.number().int().min(1).max(2000),
+                    excerptHash: sha256,
+                    unit: sourceUnitSchema.optional(),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(20),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      new Set(v.questions.map((q) => q.questionId)).size === v.questions.length,
+  );
+export type VerifiedSource = {
+  selection: Selection;
+  questions: InitialQuestionSet["questions"];
+  fingerprint: string;
+  qualificationRevision?: string;
+};
+const mutation = {
+  operationId: uuid,
+  sessionId: uuid,
+  expectedRevision: revision,
+};
+export const openSchema = z
+  .object({ operationId: uuid, source: selectionSchema })
+  .strict();
+export const saveSchema = z
+  .object({ ...mutation, questionId, answer: z.string().min(1).max(8000) })
+  .strict();
+export const mutationSchema = z.object(mutation).strict();
+export const gradeSchema = z
+  .object({
+    schemaVersion: z.literal("unnc-private-grade-v1"),
+    items: z
+      .array(
+        z
+          .object({
+            answerId: uuid,
+            questionId,
+            verdict: z.enum(["correct", "partial", "incorrect"]),
+            errorKind: z.enum(["none", "minor", "core"]),
+            feedback: z.string().min(1).max(2000),
+            nextPrompt: z.string().min(1).max(4000),
+            sources: z
+              .array(
+                z
+                  .object({
+                    page: z.number().int().min(1).max(2000),
+                    excerptHash: sha256,
+                    unit: sourceUnitSchema.optional(),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(20),
+          })
+          .strict()
+          .refine(
+            (v) =>
+              (v.verdict === "correct" && v.errorKind === "none") ||
+              (v.verdict === "partial" && v.errorKind !== "none") ||
+              (v.verdict === "incorrect" && v.errorKind === "core"),
+          ),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+export type ValidatedGrade = z.infer<typeof gradeSchema>;
+export type Answer = {
+  answerId: string;
+  questionId: string;
+  text: string;
+  savedAt: string;
+  grade: ValidatedGrade["items"][number] | null;
+};
+export type GradeJob = {
+  operationId: string;
+  attemptId: string;
+  requestHash: string;
+  state:
+    | "queued"
+    | "running"
+    | "validated"
+    | "complete"
+    | "failed"
+    | "unknown"
+    | "cancelled";
+  answerIds: readonly string[];
+  validatedGrade?: ValidatedGrade;
+  delivery?: "not_sent" | "possibly_sent" | "returned";
+};
+export type LearningSession = {
+  ownerId: string;
+  sessionId: string;
+  revision: string;
+  source: VerifiedSource;
+  answers: Answer[];
+  job: GradeJob | null;
+  state: "active" | "archived";
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+  retentionUntil: string | null;
+  // Response-only: historical verified content remains readable after an epoch change.
+  readOnly?: boolean;
+};
+export type Mastery = {
+  ownerId: string;
+  key: string;
+  revision: string;
+  materialVersionId: string;
+  setId: string;
+  questionId: string;
+  mastery: "未掌握" | "模糊" | "掌握";
+  streak: number;
+  errors: number;
+  last: string;
+  next: string;
+  nextPrompt: string;
+  sessionId: string;
+  answerId: string;
+};
+export type Receipt = {
+  status: "saved";
+  operationId: string;
+  requestHash: string;
+  sessionId: string;
+  revision: string;
+};
+export type SqlCheck = {
+  sql: string;
+  bindings: readonly (string | number | null)[];
+};
+// Checks must throw in the SAME D1 batch when the exact authenticated session,
+// grant revision or source eligibility is no longer valid. Never accept these
+// statements from HTTP input. No permissive/default guard is provided.
+export interface LearningCommitGuard {
+  checks(
+    principal: TrustedPrincipal,
+    source: VerifiedSource | null,
+  ): Promise<readonly SqlCheck[]>;
+}
+export type CommitPlan = {
+  ownerId: string;
+  route: string;
+  operationId: string;
+  requestHash: string;
+  expectedRevision: string | null;
+  session: LearningSession;
+  mastery: readonly { expectedRevision: string | null; value: Mastery }[];
+  checks: readonly SqlCheck[];
+};
+export interface LearningRepository {
+  session(ownerId: string, sessionId: string): Promise<LearningSession | null>;
+  history(
+    ownerId: string,
+    limit: number,
+  ): Promise<
+    readonly Pick<
+      LearningSession,
+      "sessionId" | "revision" | "state" | "createdAt" | "updatedAt"
+    >[]
+  >;
+  mastery(ownerId: string, key: string): Promise<Mastery | null>;
+  operation(
+    ownerId: string,
+    route: string,
+    operationId: string,
+  ): Promise<Receipt | null>;
+  commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
+}
+export class LearningError extends Error {
+  constructor(
+    readonly code:
+      | "FORBIDDEN"
+      | "NOT_FOUND"
+      | "INVALID_INPUT"
+      | "REVISION_CONFLICT"
+      | "IDEMPOTENCY_CONFLICT"
+      | "SOURCE_UNAVAILABLE"
+      | "MODEL_DISABLED"
+      | "UNSAFE_OUTPUT"
+      | "UNAVAILABLE"
+      | "GRADE_UNCERTAIN",
+    readonly status = 400,
+    readonly retryable = false,
+  ) {
+    super(code);
+    this.name = "LearningError";
+  }
+}

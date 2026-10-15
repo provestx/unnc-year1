@@ -1,0 +1,76 @@
+✔ D1: closed HTTP forms and legacy body/write routes mint no nonce, session or private body; native identity remains readable without touch (7976.432686ms)
+✔ D1: an already prepared HTTP confirmation crosses close/reopen and its original epoch aborts the actual final SQL batch (8571.468489ms)
+✔ D1: closed process and write reconciliation cannot send, enqueue or change storage; dry reconciliation is exactly read only (4226.438606ms)
+✔ D1: full real backup proof supports a mutation-free rollback dry run and exact closed/digest prechecks reject drift (11066.052031ms)
+✔ D1: committed first phase removes real owner authority, retired enrollment is SQL-blocked and immutable proof cannot be rewritten or spoofed (22025.787483ms)
+✖ D1: interrupted second phase keeps closed fence and native/private data, same manifest retry finishes and safely reopens without restoring enrollment (16814.989466ms)
+✖ D1: phase2 name collision fails atomically with no reenrollment, exact synthetic conflict removal permits the same closed manifest retry (14566.00089ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 5
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 85952.229979
+
+✖ failing tests:
+
+test at tests/stage5-release-joint.mjs:415:1
+✖ D1: interrupted second phase keeps closed fence and native/private data, same manifest retry finishes and safely reopens without restoring enrollment (16814.989466ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  Error: FORBIDDEN
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async rejects (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:26:3)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:424:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: FORBIDDEN
+        at assertIdentityScope (file:///tmp/unnc-stage2-api-yfp8uu/api.mjs:8428:13)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async transition (file:///tmp/unnc-stage2-api-yfp8uu/api.mjs:8474:29)
+        at async transition (file:///workspace/unnc-year1/90-System/workbench/tests/fixtures/stage5-runtime-fixture.mjs:177:26)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async rejects (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:26:3)
+        at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:424:3)
+        at async Test.run (node:internal/test_runner/test:1389:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:960:7),
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at tests/stage5-release-joint.mjs:455:1
+✖ D1: phase2 name collision fails atomically with no reenrollment, exact synthetic conflict removal permits the same closed manifest retry (14566.00089ms)
+  AssertionError [ERR_ASSERTION]: The validation function is expected to return "true". Received false
+  
+  Caught error:
+  
+  Error: UNAVAILABLE
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async rejects (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:26:3)
+      at async ownerIsRevoked (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:76:3)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:467:3)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: UNAVAILABLE
+        at authenticate (file:///tmp/unnc-stage2-api-ztIS2w/api.mjs:11141:13)
+        at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+        at async resolve (file:///tmp/unnc-stage2-api-ztIS2w/api.mjs:11145:22)
+        at async Object.revalidateLegacyOwner (file:///tmp/unnc-stage2-api-ztIS2w/api.mjs:11185:21)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async rejects (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:26:3)
+        at async ownerIsRevoked (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:76:3)
+        at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-release-joint.mjs:467:3)
+        at async Test.run (node:internal/test_runner/test:1389:7),
+    operator: 'rejects',
+    diff: 'simple'
+  }

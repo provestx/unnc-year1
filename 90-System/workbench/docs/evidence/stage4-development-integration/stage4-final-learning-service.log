@@ -1,0 +1,14 @@
+✔ registered UUIDs persist isolated sessions/answers/history/mastery across SQLite connections (212.788602ms)
+✔ other UUID cannot read/write/cancel/grade/archive another account session (36.183402ms)
+✔ source qualification is account-specific; revoked material still permits cancel/archive (75.064346ms)
+✔ same-batch SQL fence rejects source revoked after preflight and rolls back persistence (27.366569ms)
+✔ same-batch SQL fence rejects exact auth session revoked after preflight (32.151969ms)
+✔ revocation during idempotency receipt read prevents returning prior receipt (17.630131ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 625.144724

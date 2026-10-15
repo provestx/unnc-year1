@@ -1,0 +1,49 @@
+{
+  "developmentDiagnosticOnly": true,
+  "head": "b599459999100a10846cb9f1a6a943946f7406d1",
+  "status": "M 90-System/workbench/app/intake/IntakePanel.tsx\n M 90-System/workbench/app/page.tsx\n M 90-System/workbench/app/stage2-workspace.tsx\n M 90-System/workbench/app/tasks-view.tsx\n?? 90-System/workbench/lib/task-due-time.d.mts\n?? 90-System/workbench/lib/task-due-time.mjs\n?? 90-System/workbench/tests/browser/stage7-draft-leave.mjs\n?? 90-System/workbench/tests/stage7-calendar-timezone.mjs",
+  "node": "v24.19.0",
+  "sourceHashes": {
+    "app/tasks-view.tsx": "a19629931d931141363eb2f79a6607d3d0c0ed2a8d7ee350119f32acba48966c",
+    "lib/task-due-time.mjs": "8263e2a84fac1a976aa6aa99d162f6e33fa54626a4547cc804e32264d9615627",
+    "lib/task-due-time.d.mts": "2fd3637931612aa103a276f1c3ee0be44b7395323dab21d16ef4a9d40d966226",
+    "tests/stage7-calendar-timezone.mjs": "88ffc6f4403d4afedabe4d61810180f89cb03f09b113ff2cdc0c1c6946e54c70"
+  },
+  "lockHash": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+  "dependencies": {
+    "react": {
+      "version": "19.2.6",
+      "sha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+    },
+    "react-dom": {
+      "version": "19.2.6",
+      "sha256": "2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"
+    },
+    "wrangler/node_modules/esbuild": {
+      "version": "0.27.3",
+      "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+    }
+  },
+  "command": "node --test --test-reporter=tap tests/stage7-calendar-timezone.mjs",
+  "final": {
+    "exit": 0,
+    "count": 4,
+    "pass": 4,
+    "fail": 0,
+    "skip": 0,
+    "log": "/tmp/stage7-calendar-after-fix.log",
+    "sha256": "387aabfadc42dc9e5969cb7f7ce09a30e3caea037e5323af01ecb906263472aa"
+  },
+  "before": {
+    "exit": 1,
+    "pass": 2,
+    "fail": 1,
+    "log": "/tmp/stage7-calendar-before-fix.log",
+    "sha256": "430105b41e0d2f40eeff267b69d9f9d9cf7c5ec335dba3537a9a46307c9e41f2"
+  },
+  "originalAudit": {
+    "log": "/tmp/stage7-calendar-audit-original.log",
+    "sha256": "6bcfd2b5d5e392bf01ab623e427d81988216d1b8df5553863ac6ffc507013f22"
+  },
+  "limitations": "Actual TasksView React SSR and pure date/editor conversion through existing sitePatchValues. No browser interaction, D1/server rerun, full build or fixed clean integration acceptance."
+}

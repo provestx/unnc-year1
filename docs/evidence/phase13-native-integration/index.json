@@ -1,0 +1,514 @@
+{
+  "format": "unnc-phase13-native-integration-evidence-v1",
+  "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+  "independentSource": "66c8da4dbb6cd9a5b045648e38af4c836d7c5ee2",
+  "distinctRuntimeCases": 46,
+  "formalChecks": {
+    "native": {
+      "name": "native",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/phase13-backup-d1-verifier.mjs",
+        "tests/phase13-native-backup-guard.mjs",
+        "tests/phase13-native-client-joint.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "startedAtUtc": "2026-10-14T05:44:44.273Z",
+      "finishedAtUtc": "2026-10-14T05:46:29.734Z",
+      "elapsedSeconds": 106.062076115,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {
+        "tests": 28,
+        "suites": 0,
+        "pass": 28,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "headAfter": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/phase13-native-integration-final-native.log",
+        "realPath": "/tmp/phase13-native-integration-final-native.log",
+        "bytes": 8308,
+        "sha256": "1e0a9c80bc376cd417cd445fa6460a7d3f34212c5a3c8b9f3b43fc5c6b23a73a"
+      },
+      "before": {
+        "path": "/tmp/phase13-native-integration-final-native-before.json",
+        "realPath": "/tmp/phase13-native-integration-final-native-before.json",
+        "bytes": 131760,
+        "sha256": "9d579793435e315f14a247b7657bd3291206dac23e348e20c297ab0c3206a65c"
+      },
+      "after": {
+        "path": "/tmp/phase13-native-integration-final-native-after.json",
+        "realPath": "/tmp/phase13-native-integration-final-native-after.json",
+        "bytes": 131760,
+        "sha256": "20ac3aec9b3a6b5a0cbf3d9dde1dd28a69dd1bb792f1448eca8267055161b31a"
+      }
+    },
+    "providers": {
+      "name": "providers",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/phase12-legacy-assets-providers.mjs",
+        "tests/phase12-legacy-provider-joint.mjs",
+        "tests/phase12-production-reader-provider-joint.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "startedAtUtc": "2026-10-14T05:48:14.488Z",
+      "finishedAtUtc": "2026-10-14T05:49:33.892Z",
+      "elapsedSeconds": 79.91044789499999,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {
+        "tests": 18,
+        "suites": 0,
+        "pass": 18,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "headAfter": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/phase13-native-integration-final-providers.log",
+        "realPath": "/tmp/phase13-native-integration-final-providers.log",
+        "bytes": 5012,
+        "sha256": "6549e20d2a71fa2ea982e26136c7972a039c28b8b635e3bee194584c68dfbfbf"
+      },
+      "before": {
+        "path": "/tmp/phase13-native-integration-final-providers-before.json",
+        "realPath": "/tmp/phase13-native-integration-final-providers-before.json",
+        "bytes": 131760,
+        "sha256": "08f0075e3da24eca0b206ea0e24975a7e4c6046fea3a46b68fed60eaa09f129b"
+      },
+      "after": {
+        "path": "/tmp/phase13-native-integration-final-providers-after.json",
+        "realPath": "/tmp/phase13-native-integration-final-providers-after.json",
+        "bytes": 131760,
+        "sha256": "be3947e6a20695e6ecbc89927d651cc6c451ab50a6bce408e06d350ae98ced19"
+      }
+    },
+    "type": {
+      "name": "type",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "startedAtUtc": "2026-10-14T05:44:44.497Z",
+      "finishedAtUtc": "2026-10-14T05:45:05.861Z",
+      "elapsedSeconds": 21.932968045000003,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/phase13-native-integration-final-type.log",
+        "realPath": "/tmp/phase13-native-integration-final-type.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/phase13-native-integration-final-type-before.json",
+        "realPath": "/tmp/phase13-native-integration-final-type-before.json",
+        "bytes": 131760,
+        "sha256": "216027ede44fbbe2590728f9e2398c5310c60d2392633355111631b64f03b2a5"
+      },
+      "after": {
+        "path": "/tmp/phase13-native-integration-final-type-after.json",
+        "realPath": "/tmp/phase13-native-integration-final-type-after.json",
+        "bytes": 131760,
+        "sha256": "5397c92f1a5fd4f816c4ffc522b8163f6fd16859d149fbc4f69564f5d9910195"
+      }
+    },
+    "lint": {
+      "name": "lint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/production-backup-guard.ts",
+        "cloud/production-backup-d1-verifier.ts",
+        "cloud/production-legacy-assets-providers.ts",
+        "tests/phase12-legacy-assets-providers.mjs",
+        "tests/phase13-backup-d1-verifier.mjs",
+        "tests/phase13-native-backup-guard.mjs",
+        "tests/phase13-native-backup-guard-helper.mjs",
+        "tests/phase13-native-client-joint.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "startedAtUtc": "2026-10-14T05:44:44.401Z",
+      "finishedAtUtc": "2026-10-14T05:44:49.348Z",
+      "elapsedSeconds": 5.443589459,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/phase13-native-integration-final-lint.log",
+        "realPath": "/tmp/phase13-native-integration-final-lint.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/phase13-native-integration-final-lint-before.json",
+        "realPath": "/tmp/phase13-native-integration-final-lint-before.json",
+        "bytes": 131760,
+        "sha256": "d539311daa1d5637ae234513e6a2ca81fb42cf600771eed0a56d45525eb60dd7"
+      },
+      "after": {
+        "path": "/tmp/phase13-native-integration-final-lint-after.json",
+        "realPath": "/tmp/phase13-native-integration-final-lint-after.json",
+        "bytes": 131760,
+        "sha256": "99a720bc91312dc1a3406b66f4de7d7c13e6f9064591d006898762ab728ffd16"
+      }
+    },
+    "format": {
+      "name": "format",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/production-backup-guard.ts",
+        "cloud/production-backup-d1-verifier.ts",
+        "cloud/production-legacy-assets-providers.ts",
+        "tests/phase12-legacy-assets-providers.mjs",
+        "tests/phase13-backup-d1-verifier.mjs",
+        "tests/phase13-native-backup-guard.mjs",
+        "tests/phase13-native-backup-guard-helper.mjs",
+        "tests/phase13-native-client-joint.mjs"
+      ],
+      "cwd": "/workspace/unnc-year1/90-System/workbench",
+      "sourceRevision": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "startedAtUtc": "2026-10-14T05:44:44.426Z",
+      "finishedAtUtc": "2026-10-14T05:44:47.641Z",
+      "elapsedSeconds": 4.054310384,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "b4035010b821963e3cdbb1b3adc03ce4aec2628b",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/phase13-native-integration-final-format.log",
+        "realPath": "/tmp/phase13-native-integration-final-format.log",
+        "bytes": 66,
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+      },
+      "before": {
+        "path": "/tmp/phase13-native-integration-final-format-before.json",
+        "realPath": "/tmp/phase13-native-integration-final-format-before.json",
+        "bytes": 131760,
+        "sha256": "d7728b95c900e8d8cae0c2557cc85194bec918030ff2177b881743ba4f462faa"
+      },
+      "after": {
+        "path": "/tmp/phase13-native-integration-final-format-after.json",
+        "realPath": "/tmp/phase13-native-integration-final-format-after.json",
+        "bytes": 131760,
+        "sha256": "c3cc530e224eef04a2c78f018f0b0a80a281499a8e822ea7a8046c269f8877cf"
+      }
+    }
+  },
+  "rawArchive": {
+    "path": "raw.tar.gz",
+    "bytes": 273390,
+    "sha256": "0e2e6f7a58fdaeefe157237944c2c38cc09ce151ec881119aec5bf700c89b01a",
+    "memberCount": 40
+  },
+  "members": [
+    {
+      "sourcePath": "/tmp/phase13-library-delivery-fallback.json",
+      "tarMember": "raw/phase13-library-delivery-fallback.json",
+      "bytes": 2295,
+      "sha256": "bb3e8ac9bcfc4ee81d500afb8e6bbcef295911d57b24d865ecff89b9c806887f"
+    },
+    {
+      "sourcePath": "/tmp/phase13-library-upload.stderr",
+      "tarMember": "raw/phase13-library-upload.stderr",
+      "bytes": 70,
+      "sha256": "f8815fbe9a5d49fb41e8962cd0a809642839a39c7ef230d7dcc118ed161622cf"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-backup-guard-evidence-index.json",
+      "tarMember": "raw/phase13-native-backup-guard-evidence-index.json",
+      "bytes": 13695,
+      "sha256": "13c30a8bec8052c233aab9e1b00708f2038fbb6d1f7535bca6e6657322adc8fd"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-backup-guard-handoff.json",
+      "tarMember": "raw/phase13-native-backup-guard-handoff.json",
+      "bytes": 22973,
+      "sha256": "90265a0886a743e0eb9a44f6d2a1735da8f38b8ffdc2c11eb88f5cf664a9d870"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format-after.json",
+      "tarMember": "raw/phase13-native-integration-final-format-after.json",
+      "bytes": 131760,
+      "sha256": "c3cc530e224eef04a2c78f018f0b0a80a281499a8e822ea7a8046c269f8877cf"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format-before.json",
+      "tarMember": "raw/phase13-native-integration-final-format-before.json",
+      "bytes": 131760,
+      "sha256": "d7728b95c900e8d8cae0c2557cc85194bec918030ff2177b881743ba4f462faa"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format-result.json",
+      "tarMember": "raw/phase13-native-integration-final-format-result.json",
+      "bytes": 1835,
+      "sha256": "d73d57e54aab31103aecfbde8c3440a9e6e494d3562fd4c788a1312c229f8e28"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format-stderr.log",
+      "tarMember": "raw/phase13-native-integration-final-format-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format-stdout.log",
+      "tarMember": "raw/phase13-native-integration-final-format-stdout.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-format.log",
+      "tarMember": "raw/phase13-native-integration-final-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint-after.json",
+      "tarMember": "raw/phase13-native-integration-final-lint-after.json",
+      "bytes": 131760,
+      "sha256": "99a720bc91312dc1a3406b66f4de7d7c13e6f9064591d006898762ab728ffd16"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint-before.json",
+      "tarMember": "raw/phase13-native-integration-final-lint-before.json",
+      "bytes": 131760,
+      "sha256": "d539311daa1d5637ae234513e6a2ca81fb42cf600771eed0a56d45525eb60dd7"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint-result.json",
+      "tarMember": "raw/phase13-native-integration-final-lint-result.json",
+      "bytes": 1800,
+      "sha256": "43b79608298a7f7a772a6bfbcb88033ac1f00cf62e8d83199b98eb9ffd6878f9"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint-stderr.log",
+      "tarMember": "raw/phase13-native-integration-final-lint-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint-stdout.log",
+      "tarMember": "raw/phase13-native-integration-final-lint-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-lint.log",
+      "tarMember": "raw/phase13-native-integration-final-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native-after.json",
+      "tarMember": "raw/phase13-native-integration-final-native-after.json",
+      "bytes": 131760,
+      "sha256": "20ac3aec9b3a6b5a0cbf3d9dde1dd28a69dd1bb792f1448eca8267055161b31a"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native-before.json",
+      "tarMember": "raw/phase13-native-integration-final-native-before.json",
+      "bytes": 131760,
+      "sha256": "9d579793435e315f14a247b7657bd3291206dac23e348e20c297ab0c3206a65c"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native-result.json",
+      "tarMember": "raw/phase13-native-integration-final-native-result.json",
+      "bytes": 1729,
+      "sha256": "e51dccb7ddb8e571b2261fc35251c477d5d63720ac207d0ea14b9a18e1dc0640"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native-stderr.log",
+      "tarMember": "raw/phase13-native-integration-final-native-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native-stdout.log",
+      "tarMember": "raw/phase13-native-integration-final-native-stdout.log",
+      "bytes": 8308,
+      "sha256": "1e0a9c80bc376cd417cd445fa6460a7d3f34212c5a3c8b9f3b43fc5c6b23a73a"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-native.log",
+      "tarMember": "raw/phase13-native-integration-final-native.log",
+      "bytes": 8308,
+      "sha256": "1e0a9c80bc376cd417cd445fa6460a7d3f34212c5a3c8b9f3b43fc5c6b23a73a"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers-after.json",
+      "tarMember": "raw/phase13-native-integration-final-providers-after.json",
+      "bytes": 131760,
+      "sha256": "be3947e6a20695e6ecbc89927d651cc6c451ab50a6bce408e06d350ae98ced19"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers-before.json",
+      "tarMember": "raw/phase13-native-integration-final-providers-before.json",
+      "bytes": 131760,
+      "sha256": "08f0075e3da24eca0b206ea0e24975a7e4c6046fea3a46b68fed60eaa09f129b"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers-result.json",
+      "tarMember": "raw/phase13-native-integration-final-providers-result.json",
+      "bytes": 1774,
+      "sha256": "06961da24e3f7db14d720bdf3a065a4c2c8915bf3534eba5914a740ba8a7b0d2"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers-stderr.log",
+      "tarMember": "raw/phase13-native-integration-final-providers-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers-stdout.log",
+      "tarMember": "raw/phase13-native-integration-final-providers-stdout.log",
+      "bytes": 5012,
+      "sha256": "6549e20d2a71fa2ea982e26136c7972a039c28b8b635e3bee194584c68dfbfbf"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-providers.log",
+      "tarMember": "raw/phase13-native-integration-final-providers.log",
+      "bytes": 5012,
+      "sha256": "6549e20d2a71fa2ea982e26136c7972a039c28b8b635e3bee194584c68dfbfbf"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type-after.json",
+      "tarMember": "raw/phase13-native-integration-final-type-after.json",
+      "bytes": 131760,
+      "sha256": "5397c92f1a5fd4f816c4ffc522b8163f6fd16859d149fbc4f69564f5d9910195"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type-before.json",
+      "tarMember": "raw/phase13-native-integration-final-type-before.json",
+      "bytes": 131760,
+      "sha256": "216027ede44fbbe2590728f9e2398c5310c60d2392633355111631b64f03b2a5"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type-result.json",
+      "tarMember": "raw/phase13-native-integration-final-type-result.json",
+      "bytes": 1483,
+      "sha256": "4875f508d23b1f702285aebfb856a115afb33b8f29ab03e4bce46b15899bf11e"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type-stderr.log",
+      "tarMember": "raw/phase13-native-integration-final-type-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type-stdout.log",
+      "tarMember": "raw/phase13-native-integration-final-type-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-final-type.log",
+      "tarMember": "raw/phase13-native-integration-final-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-format-runner.log",
+      "tarMember": "raw/phase13-native-integration-format-runner.log",
+      "bytes": 1606,
+      "sha256": "ba23408a70671b6541fe2cd428979cf9955cb276fb16e0c95842ed994102496b"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-lint-runner.log",
+      "tarMember": "raw/phase13-native-integration-lint-runner.log",
+      "bytes": 1576,
+      "sha256": "9c38807f4ddb3d3936e7cb17a3a08984e7eb52a9944e2413a861d4c768d57e0d"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-native-runner.log",
+      "tarMember": "raw/phase13-native-integration-native-runner.log",
+      "bytes": 1475,
+      "sha256": "db3472e50c81a32c4755e34154bb217dcf680193b806c793bc2b560cfd57095d"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-proof-runner.mjs",
+      "tarMember": "raw/phase13-native-integration-proof-runner.mjs",
+      "bytes": 7043,
+      "sha256": "92aae5de3dcfd95e9792a0f2623e197b2c86a290766cae0312c8eb03183817cb"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-providers-runner.log",
+      "tarMember": "raw/phase13-native-integration-providers-runner.log",
+      "bytes": 1520,
+      "sha256": "87e7d233c57e13af809380c7802ecbb36d87ce540fc0cd87a84fcfa520661fa2"
+    },
+    {
+      "sourcePath": "/tmp/phase13-native-integration-type-runner.log",
+      "tarMember": "raw/phase13-native-integration-type-runner.log",
+      "bytes": 1284,
+      "sha256": "2b1f7aebaccdcd41f611351774d28ab5812862aa19f3861d638c09f2f4a87977"
+    }
+  ],
+  "boundaries": [
+    "46 actual cases and all static checks reran on the clean integrated source; no prior module test reuse is claimed as the integrated run.",
+    "Prior native handoff/index retained only for lineage; its 71 raw members are not part of this integrated archive.",
+    "Full CI38516466807 success belongs only to fe26, separately archived.",
+    "Library IDs were not created; existing screenshots have fixed-commit GitHub file delivery.",
+    "No real resource provisioning/binding, writer installation, production operation, credentials or paid calls."
+  ]
+}

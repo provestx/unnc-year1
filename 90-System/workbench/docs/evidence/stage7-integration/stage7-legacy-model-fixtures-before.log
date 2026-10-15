@@ -1,0 +1,189 @@
+✔ tests/audit-backend.mjs (243.012071ms)
+✔ explicit synthetic execution retains safe usage and sends one fixed Flash request (68.212052ms)
+✖ compatible responses without usage still grade successfully with unknown observations (2.503907ms)
+✖ a partially correct answer with a core error always counts as a substantive error (2.412952ms)
+✖ preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准 (89.150774ms)
+✖ partial drill cannot become mastered; skipped question stays in next questions; grading idempotent (63.319359ms)
+✖ all correct drill counts one parent result and one streak; all dont-know forced wrong (6.301583ms)
+✖ unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable (9.305801ms)
+✖ guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step (5.55174ms)
+✖ dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks (4.886608ms)
+✖ guided completion aggregates checks without regrading, promotion, extra streak or substantive errors (8.133611ms)
+✖ guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule (9.776623ms)
+✖ 同毫秒失败重试领取不同 claim，重复请求返回当前 grading 且不启动第二次模型 (79.462466ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 2
+ℹ fail 11
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 616.544671
+
+✖ failing tests:
+
+test at tests/audit-usage.mjs:284:1
+✖ compatible responses without usage still grade successfully with unknown observations (2.503907ms)
+  Error [IntakeError]: UNSAFE_OUTPUT
+      at unsafe (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4474:9)
+      at insist (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4477:19)
+      at modelResponseContent (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4621:3)
+      at gradeItem (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4760:26)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/audit-usage.mjs:300:18)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'UNSAFE_OUTPUT',
+    status: 422,
+    retryable: false
+  }
+
+test at tests/audit-usage.mjs:323:1
+✖ a partially correct answer with a core error always counts as a substantive error (2.412952ms)
+  Error [IntakeError]: UNSAFE_OUTPUT
+      at unsafe (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4474:9)
+      at insist (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4477:19)
+      at modelResponseContent (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4621:3)
+      at gradeItem (file:///tmp/unnc-usage-tests-uqwbbI/grader.mjs:4760:26)
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async graded (file:///workspace/unnc-year1/90-System/workbench/tests/audit-usage.mjs:342:14)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/audit-usage.mjs:362:16)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    code: 'UNSAFE_OUTPUT',
+    status: 422,
+    retryable: false
+  }
+
+test at tests/preview-account.mjs:870:1
+✖ preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准 (89.150774ms)
+  AssertionError [ERR_ASSERTION]: {"error":"UNSAFE_OUTPUT"}
+  
+  502 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/preview-account.mjs:890:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 502,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:444:1
+✖ partial drill cannot become mastered; skipped question stays in next questions; grading idempotent (63.319359ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  502 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:454:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 502,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:470:1
+✖ all correct drill counts one parent result and one streak; all dont-know forced wrong (6.301583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  502 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:483:12)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 502,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:490:1
+✖ unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable (9.305801ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  400 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:509:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:623:1
+✖ guided drill checks one subquestion, stays on it until correct, stores retries and unlocks one step (5.55174ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  502 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:630:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 502,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:751:1
+✖ dont-know, failed model or missing points never unlock next; retry keeps input and earlier checks (4.886608ms)
+  TypeError: Cannot read properties of undefined (reading '0')
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:756:23)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/recall-modes.mjs:774:1
+✖ guided completion aggregates checks without regrading, promotion, extra streak or substantive errors (8.133611ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  400 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:795:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 400,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/recall-modes.mjs:813:1
+✖ guided early finish keeps unfinished questions and unsubmitted draft, preserves original schedule (9.776623ms)
+  TypeError: Cannot read properties of undefined (reading '0')
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/recall-modes.mjs:818:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+
+test at tests/stale-grading-claim.mjs:345:1
+✖ 同毫秒失败重试领取不同 claim，重复请求返回当前 grading 且不启动第二次模型 (79.462466ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  502 !== 200
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stale-grading-claim.mjs:380:14)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 502,
+    expected: 200,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

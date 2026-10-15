@@ -1,0 +1,21 @@
+✔ real password login enrolls only provest alias as non-UUID legacy owner and preserves ordinary account identity (5712.800055ms)
+✔ legacy owner assignments use trusted target UUID and original body reads require durable dedicated audit (8053.516776ms)
+✔ withdraw revokes all valid own receipts and restore revives only its tombstone while another uploader keeps clean source (17308.723615ms)
+✔ sole-owner trash retains private bytes and denies restore at the exact thirty-day boundary (8266.553271ms)
+✔ competing HTTP withdrawals have one atomic winner and committed response loss replays its receipt (6326.868312ms)
+✔ same actual D1 batch rolls back withdrawal after last-moment exact-session revocation (5143.908431ms)
+✔ same actual D1 batch rolls back withdrawal after last-moment receipt revocation (5897.868135ms)
+✔ withdrawal during synthetic grading blocks late private grade and mastery, without resending on restore (19362.715223ms)
+✔ withdraw and restore before a delayed grade returns preserves old answers and fences ABA while a fresh session can grade (27220.011255ms)
+✔ persisted contributor deactivation anonymizes library and confirmation replays without exposing prior account ID or display (8059.922666ms)
+✔ confirmation batch rejects its revoked exact native session and rolls back all formal material and task writes (4054.684946ms)
+✔ legacy owner cannot grant a deactivated target by hand-written UUID and target lookup hides it (3089.796633ms)
+✔ material lifecycle boundary rejects CSRF, owner and receipt injection, strict query and oversized body before persistent writes (5009.905736ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 124028.386771

@@ -1,0 +1,44 @@
+{
+  "checkpoint": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "startedAt": "2026-10-13T05:52:22.024Z",
+  "finishedAt": "2026-10-13T05:53:30.732Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage7-draft-leave.mjs"
+  ],
+  "child": {
+    "pid": 81750,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 3,
+  "pass": 3,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "headAfter": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated-leave.log",
+    "sha256": "b2a8b2838ba71cc0cb603b6665762a1d4b91ad74ae1314c1fdccd8c21a5a3229",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated-leave-before.json",
+    "sha256": "7607fc06df5dbd9325de584557c3542eea858f52b526c5ff73c39c01ad8001a4"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated-leave-after.json",
+    "sha256": "6828fe4877f3552200c447d30f217fea89f5e82735b1f890cb0de02bbfe15b17"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

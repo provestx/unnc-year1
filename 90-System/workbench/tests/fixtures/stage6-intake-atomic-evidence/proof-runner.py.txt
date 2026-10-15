@@ -1,0 +1,43 @@
+import subprocess, json, hashlib, os, sys, re, time
+from pathlib import Path
+app = Path(sys.argv[1]).resolve()
+out = Path(sys.argv[2]).resolve()
+out.mkdir(parents=True, exist_ok=True)
+base = "e6015ea2a759be32b0612e08e11d4f349ea7d616"
+files = ["cloud/intake/service.ts", "cloud/intake/repository.ts", "cloud/intake/ports.ts", "lib/intake/validation.ts", "lib/intake/status.ts", "lib/intake/primitives.ts", "lib/intake/errors.ts", "lib/stage2-contracts.ts", "tests/stage2-intake-storage-helper.mjs", "tests/stage2-intake-lifecycle.mjs", "tests/stage6-intake-atomic.mjs", "package.json", "package-lock.json"]
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=app, text=True).strip()
+def snapshot():
+    return {"head": git("rev-parse", "HEAD"), "workingTree": git("status", "--porcelain"), "files": {p: digest(app/p) for p in files}}
+checks = [
+    ("fixed-sqlite", ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "tests/stage6-intake-atomic.mjs"], {"STAGE6_INTAKE_D1": "false"}),
+    ("fixed-d1", ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "tests/stage6-intake-atomic.mjs"], {"STAGE6_INTAKE_D1": "true"}),
+    ("fixed-existing-fences", ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "--test-name-pattern=owner active upload quota|draft operation replays|cancel fences a late|expired model claim", "tests/stage2-intake-lifecycle.mjs"], {}),
+    ("fixed-types", ["node", "node_modules/typescript/bin/tsc", "--noEmit", "--incremental", "false"], {}),
+    ("fixed-lint", ["node", "node_modules/eslint/bin/eslint.js", "cloud/intake/service.ts", "cloud/intake/repository.ts", "tests/stage6-intake-atomic.mjs"], {}),
+    ("fixed-format", ["node", "node_modules/prettier/bin/prettier.cjs", "--check", "cloud/intake/service.ts", "cloud/intake/repository.ts", "tests/stage6-intake-atomic.mjs"], {}),
+]
+records=[]
+for name, cmd, overrides in checks:
+    before = snapshot()
+    assert before["workingTree"] == "", before["workingTree"]
+    env = dict(os.environ)
+    env.update(overrides)
+    env["WRANGLER_SEND_METRICS"] = "false"
+    env["WRANGLER_WRITE_LOGS"] = "false"
+    env["CLOUDFLARE_CF_FETCH_ENABLED"] = "false"
+    start = time.time()
+    with (out/(name+".stdout.log")).open("wb") as stdout, (out/(name+".stderr.log")).open("wb") as stderr:
+        child = subprocess.run(cmd, cwd=app, env=env, stdout=stdout, stderr=stderr, timeout=180)
+    after = snapshot()
+    raw = (out/(name+".stdout.log")).read_text()
+    counts = {k:int(v) for k,v in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$", raw, re.M)}
+    record = {"candidateBase":base, "name":name, "command":cmd, "cwd":str(app), "environmentOverrides":{**overrides,"WRANGLER_SEND_METRICS":"false","WRANGLER_WRITE_LOGS":"false","CLOUDFLARE_CF_FETCH_ENABLED":"false"}, "before":before,"after":after,"childStatus":child.returncode if child.returncode>=0 else None,"childSignal":-child.returncode if child.returncode<0 else None,"seconds":time.time()-start,"tap":counts,"stdoutSha256":digest(out/(name+".stdout.log")),"stderrSha256":digest(out/(name+".stderr.log"))}
+    (out/(name+".json")).write_text(json.dumps(record,ensure_ascii=False,indent=2)+"\n")
+    records.append(record)
+    print(json.dumps({"name":name,"status":child.returncode,"sourceStable":before==after,"tap":counts}),flush=True)
+    if child.returncode or before != after:
+        sys.exit(1)
+(out/"fixed-results.json").write_text(json.dumps(records,ensure_ascii=False,indent=2)+"\n")

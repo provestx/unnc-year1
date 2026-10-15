@@ -1,0 +1,570 @@
+{
+  "format": "unnc-stage10-legacy-assets-producer-handoff-v1",
+  "recordedAtUtc": "2026-10-14T01:33:41.453098+00:00",
+  "worktree": "/workspace/unnc-stage10-assets",
+  "branch": "codex/stage10-legacy-assets-producer",
+  "baseSha": "6112ee8641eda611e5ef026ef419f69e1419c50a",
+  "sourceTestSha": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+  "handoffSha": "c6983a29e19ff54972dccdd61812cbb1e6993c67",
+  "clean": true,
+  "cherryPickInOrder": [
+    "f2d91701fd137d3b9bf7e539338155fb853a7313",
+    "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+    "c6983a29e19ff54972dccdd61812cbb1e6993c67"
+  ],
+  "changedFiles": [
+    "90-System/workbench/cloud/production-legacy-assets-producer.ts",
+    "90-System/workbench/docs/stage10-legacy-assets-producer.md",
+    "90-System/workbench/tests/stage10-legacy-assets-producer.mjs"
+  ],
+  "deliverables": [
+    {
+      "path": "/workspace/unnc-stage10-assets/90-System/workbench/cloud/production-legacy-assets-producer.ts",
+      "bytes": 45471,
+      "sha256": "c5e71b333cd55a57085d3e4b2853b49bfddef152eefb1825ad87065b3959ce45"
+    },
+    {
+      "path": "/workspace/unnc-stage10-assets/90-System/workbench/tests/stage10-legacy-assets-producer.mjs",
+      "bytes": 42989,
+      "sha256": "bcb58d466c51eadd6e361a77e5ebf0039d107f5a326264fa285f9d0f05bd1584"
+    },
+    {
+      "path": "/workspace/unnc-stage10-assets/90-System/workbench/docs/stage10-legacy-assets-producer.md",
+      "bytes": 6541,
+      "sha256": "27e6c0ea52976c598985239f8cd8f851c5eacb2cd05e26e8198d0a1ddc4b8a2c"
+    }
+  ],
+  "sourceTestBytesUnchangedSinceAcceptedSha": true,
+  "api": {
+    "factory": "createProductionLegacyAssetsProducer(options).withSession({snapshotSha256,operationId},async(port,session)=>...)",
+    "port": "existing LegacyAssetCoveragePort; Stage9 legacyAssetArtifactScope AEAD graph unchanged",
+    "options": [
+      "exact source/sourceVersion",
+      "independent target.reader/targetVersion/putIfAbsent",
+      "existing protected repository + AES256 crypto",
+      "closed epoch",
+      "fixed artifactRef",
+      "independent persisted operation/unique artifact-owner CAS",
+      "native consistency provider",
+      "finite limits",
+      "explicit additionalResources array"
+    ],
+    "scope": "immutable complete resource tuples/namespace evidence: own source-assets,target-assets,protected-repository,operation-store,native-fence plus caller declarations; explicit [] is ASSETS-only",
+    "session": [
+      "scope",
+      "scopeHash",
+      "run: pre/post epoch/native fence reads",
+      "check: actual native recordBytes+matching SHA",
+      "mutate: serialized fully guarded write; complete input requestHash/namespace/create-only|cas receipt"
+    ],
+    "nativeConsistency": [
+      "withExclusiveScope(scope,scopeHash,work)",
+      "session.readEvidence() durable held state/source anchor",
+      "session.mutate(input,callback) actual native exclusion/conditional authority",
+      "session.readMutation(input) independent durable bound receipt for lost acknowledgment"
+    ],
+    "operationStore": [
+      "read(operationId)",
+      "compareAndSwap(operationId,previousSha256,nextBytes)",
+      "readArtifactOwner(artifactRef)",
+      "compareAndSwapArtifactOwner(artifactRef,previousSha256,nextBytes)"
+    ],
+    "owner": "unique fixed-ref owner binds operationId,scopeHash,native sourceAnchor SHA, reserved|complete watermark; missing completed journal cannot be rebuilt; no adoption by new op",
+    "callbackBoundary": "all core+companion capture/verify/recover, target copies and final aggregate persistence+readback must remain inside callback; gate revokes before native lease release",
+    "retry": "same op/snapshot/closed epoch/entire tuple set only; read/reopen existing fixed ciphertext; no reseal/new ref, overwrite or completed-target repair"
+  },
+  "checks": {
+    "initial": {
+      "tests": {
+        "name": "tests",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "--test",
+          "--test-reporter=tap",
+          "--test-concurrency=1",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "startedAtUtc": "2026-10-14T01:29:26.433Z",
+        "finishedAtUtc": "2026-10-14T01:30:00.163Z",
+        "elapsedSeconds": 34.236830954999995,
+        "child": {
+          "status": 1,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {
+          "tests": 41,
+          "suites": 0,
+          "pass": 38,
+          "fail": 3,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-initial-tests.log",
+          "realPath": "/tmp/stage10-legacy-assets-initial-tests.log",
+          "bytes": 10057,
+          "sha256": "05d92ffa93c9935d289ca858e9ce6035a08c7cced171bf91377047a8322260ad"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-initial-tests-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-tests-before.json",
+          "bytes": 14806,
+          "sha256": "1f540660379ee0ac580a9328a9a19e18060c7d44df29de1d93a34198d9a96a2b"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-initial-tests-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-tests-after.json",
+          "bytes": 14806,
+          "sha256": "cf999a0c844764095480c8443fa5a0da45b05df23cca246029f87dcab1662df3"
+        }
+      },
+      "type": {
+        "name": "type",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "--incremental",
+          "false"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "startedAtUtc": "2026-10-14T01:29:26.581Z",
+        "finishedAtUtc": "2026-10-14T01:29:46.739Z",
+        "elapsedSeconds": 20.665899018,
+        "child": {
+          "status": 2,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-initial-type.log",
+          "realPath": "/tmp/stage10-legacy-assets-initial-type.log",
+          "bytes": 123,
+          "sha256": "06bf9648b34e7db8c9f3658225d6c9fd2ebafc434a6dda34504c2c86d6467b54"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-initial-type-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-type-before.json",
+          "bytes": 14806,
+          "sha256": "2cb1913b25e96021a864cd5682f48a334381dc35460e944ccea741171ab7c279"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-initial-type-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-type-after.json",
+          "bytes": 14806,
+          "sha256": "74f83d8a1c96fbc3eb63b4d7a7c7b55329c3a4ba618f725762b533cb163aaa08"
+        }
+      },
+      "lint": {
+        "name": "lint",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud/production-legacy-assets-producer.ts",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "startedAtUtc": "2026-10-14T01:29:26.568Z",
+        "finishedAtUtc": "2026-10-14T01:29:31.630Z",
+        "elapsedSeconds": 6.099482088,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-initial-lint.log",
+          "realPath": "/tmp/stage10-legacy-assets-initial-lint.log",
+          "bytes": 238,
+          "sha256": "61c2d35a01c614872a1acb451151b56ecf5a7135fab33deef38683eac533e7da"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-initial-lint-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-lint-before.json",
+          "bytes": 14806,
+          "sha256": "0f7c00fd8a7733535f047bd73d70ac2688d09b45c5e6e6c08a6e5882fe7f3ce2"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-initial-lint-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-lint-after.json",
+          "bytes": 14806,
+          "sha256": "47f51c3c29a31a3b8836704fc4b87e8f796df009f1c3a2d36e7c9bc771926321"
+        }
+      },
+      "format": {
+        "name": "format",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "cloud/production-legacy-assets-producer.ts",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "startedAtUtc": "2026-10-14T01:29:26.443Z",
+        "finishedAtUtc": "2026-10-14T01:29:27.778Z",
+        "elapsedSeconds": 2.4275979399999996,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f2d91701fd137d3b9bf7e539338155fb853a7313",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-initial-format.log",
+          "realPath": "/tmp/stage10-legacy-assets-initial-format.log",
+          "bytes": 66,
+          "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-initial-format-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-format-before.json",
+          "bytes": 14806,
+          "sha256": "f6e3945615059735814134e04060aa383e718ad4a0f3e893dd37b10cf5e45515"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-initial-format-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-initial-format-after.json",
+          "bytes": 14806,
+          "sha256": "e19ba29de8f53797454135d093ad82df5bf11597d5366b45800d8e40b7ef22c5"
+        }
+      }
+    },
+    "final": {
+      "tests": {
+        "name": "tests",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "--test",
+          "--test-reporter=tap",
+          "--test-concurrency=1",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "startedAtUtc": "2026-10-14T01:31:23.186Z",
+        "finishedAtUtc": "2026-10-14T01:31:55.922Z",
+        "elapsedSeconds": 33.197402855,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {
+          "tests": 41,
+          "suites": 0,
+          "pass": 41,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-final-tests.log",
+          "realPath": "/tmp/stage10-legacy-assets-final-tests.log",
+          "bytes": 7443,
+          "sha256": "4c440afa3a6845234e3bc0e99bbdc300064038aa603a31b6d5d12998f4b7f110"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-final-tests-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-tests-before.json",
+          "bytes": 14806,
+          "sha256": "816cfd2740a0373ada416cf4e8980b50757db090c3ad302c7132c118fafb3886"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-final-tests-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-tests-after.json",
+          "bytes": 14806,
+          "sha256": "2f85036454ac3aad6107559d7a8c423c92d9111179ecb31b2ab10cecce029aee"
+        }
+      },
+      "type": {
+        "name": "type",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "--incremental",
+          "false"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "startedAtUtc": "2026-10-14T01:31:23.243Z",
+        "finishedAtUtc": "2026-10-14T01:31:45.410Z",
+        "elapsedSeconds": 22.752603969000003,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-final-type.log",
+          "realPath": "/tmp/stage10-legacy-assets-final-type.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-final-type-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-type-before.json",
+          "bytes": 14806,
+          "sha256": "3b08ccc53375b940b91a9baf1cf7d77a2551d90d5b3e569088ab99827893087b"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-final-type-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-type-after.json",
+          "bytes": 14806,
+          "sha256": "3cbecaec9bcc24664238aa4fedebc4ef888387b5da63ccd4aa649988278c7c80"
+        }
+      },
+      "lint": {
+        "name": "lint",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud/production-legacy-assets-producer.ts",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "startedAtUtc": "2026-10-14T01:31:23.436Z",
+        "finishedAtUtc": "2026-10-14T01:31:27.057Z",
+        "elapsedSeconds": 4.117521045,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-final-lint.log",
+          "realPath": "/tmp/stage10-legacy-assets-final-lint.log",
+          "bytes": 238,
+          "sha256": "61c2d35a01c614872a1acb451151b56ecf5a7135fab33deef38683eac533e7da"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-final-lint-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-lint-before.json",
+          "bytes": 14806,
+          "sha256": "62f8a8c39704a74a99a501eef8301705ce414e3d9094739c64297310a2fd3e59"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-final-lint-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-lint-after.json",
+          "bytes": 14806,
+          "sha256": "bc1eaddf5466dfbad74829bf0cfb369d8a0871ffc374bb0ca0ef3b2506453e5c"
+        }
+      },
+      "format": {
+        "name": "format",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "cloud/production-legacy-assets-producer.ts",
+          "tests/stage10-legacy-assets-producer.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+        "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "startedAtUtc": "2026-10-14T01:31:23.430Z",
+        "finishedAtUtc": "2026-10-14T01:31:25.113Z",
+        "elapsedSeconds": 2.473218745,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage10-legacy-assets-final-format.log",
+          "realPath": "/tmp/stage10-legacy-assets-final-format.log",
+          "bytes": 66,
+          "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+        },
+        "before": {
+          "path": "/tmp/stage10-legacy-assets-final-format-before.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-format-before.json",
+          "bytes": 14806,
+          "sha256": "111aff58862781ac9d98b806a322dc3a36514dd41cf37b05eef9f5c9540a89a2"
+        },
+        "after": {
+          "path": "/tmp/stage10-legacy-assets-final-format-after.json",
+          "realPath": "/tmp/stage10-legacy-assets-final-format-after.json",
+          "bytes": 14806,
+          "sha256": "c4fcd5a337d7c6e4b19ae760ffa56988cdcca788fa23a2867c2f2e39763b37e8"
+        }
+      }
+    }
+  },
+  "failureFacts": [
+    "Initial clean SHA f2d917 type actualchild 2: missing snapshotSha256 parameter annotation.",
+    "Initial new tests actualchild 1: 41cases 38pass/3fail incl parent subtest failure; corrupt artifact fixture discarded HTTP metadata, alias fixture had wrong namespace and reached prefix error first.",
+    "Only parameter type and two fixture inputs changed. Every case/assertion retained; no skip. Final clean source SHA passed all four checks."
+  ],
+  "validationScope": "only new test file (19 top-level, 41 total); real disposable localhost Miniflare R2 and SQLite CAS/native receipt state; ephemeral nonextractable AES key; no old suites/full CI/build",
+  "dependencyProof": {
+    "node": "v24.19.0",
+    "packages": [
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+        "bytes": 3284,
+        "sha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e",
+        "version": "3.25.76"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+        "bytes": 4015,
+        "sha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2",
+        "version": "4.20260515.0"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+        "bytes": 6002,
+        "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d",
+        "version": "4.92.0"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+        "bytes": 3620,
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6",
+        "version": "5.9.3"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+        "bytes": 7225,
+        "sha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7",
+        "version": "9.39.4"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+        "bytes": 6425,
+        "sha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903",
+        "version": "3.9.10"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+        "bytes": 676,
+        "sha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b",
+        "version": "1.20260515.1"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+        "bytes": 1463,
+        "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+        "version": "0.27.3"
+      }
+    ],
+    "installedLock": {
+      "path": "/workspace/unnc-stage10-assets/90-System/workbench/node_modules/.package-lock.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/.package-lock.json",
+      "bytes": 453320,
+      "sha256": "d719890bc13c3539806a3f843c1206be767a2d510bdd8aff99c9080aae22460b"
+    },
+    "nativeAndModule": [
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+        "bytes": 11108536,
+        "sha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+        "bytes": 88698,
+        "sha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c"
+      },
+      {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+        "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+        "bytes": 125105376,
+        "sha256": "5c42f603f6d1df7dff423ef180e5aad854f0a18f7cd35e87e527c4c4cc1e76ce"
+      }
+    ],
+    "scope": "recorded package/config/lock/native executable hashes and git tree; shared dependencies read-only, no install; this is not a recursive hash of every node_modules byte"
+  },
+  "evidenceIndex": {
+    "path": "/tmp/stage10-legacy-assets-evidence-index.json",
+    "bytes": 9055,
+    "sha256": "6ed6258e40815c0e6fe00dcfef360b91d7d145f1bf3d4b69053cc58508679b80"
+  },
+  "recorder": {
+    "path": "/tmp/stage10-legacy-assets-proof-runner.mjs",
+    "bytes": 6914,
+    "sha256": "ea41d9da694df803adc2dd4a6495ad6fcce36b27d1e0360f308cca160dcc39c2"
+  },
+  "remainingBoundaries": [
+    "No genuine authorized all-writers native fence/generation provider installed. Explicit interface and raw/receipt checks alone do not certify D1/R2 exclusion or grant production permission.",
+    "Exact real deployment ASSETS complete list/read provider and all caller resource bindings remain root integration work; no real rows/assets/resources read or copied here.",
+    "Existing private protected repository, crypto/key, durable operation+owner journal and root aggregate providers must be explicitly bound under separately authorized real operations; no keys/provider discovery/configuration.",
+    "Root aggregate must persist and independently read actual core+companion evidence inside declared same session; JSON cannot rebuild process-owned opaque proofs. Root read-only core recover must decrypt/recapture.",
+    "Finite bounded-memory limits tested on synthetic small resources; no real Worker capacity or dataset certification.",
+    "One independent target R2 with assets/original/clean namespaces is feasible in declared tuples; source-target physical aliases forbidden. No new resource requirement imposed or provisioning performed."
+  ],
+  "forbiddenActionsNotPerformed": [
+    "production resource write/deploy",
+    "credentials access/configuration",
+    "real account/DB/assets reads or writes",
+    "paid model/resource calls",
+    "Mac control",
+    "platform-blocked audit retry",
+    "shared core/SQL/entry/workflow/lock mutation",
+    "push/PR"
+  ]
+}

@@ -1,8 +1,11 @@
+import { validStateVersion } from "./release-version.mjs";
 // Read-only production metadata guard. ASSETS binding metadata does not prove
 // retained asset bytes or routing: that requires the separate keep_assets path.
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { transientNetworkError } from "./public-release-verification.mjs";
+import { assertReviewedResourceBindingDelta } from "./reviewed-resource-binding-delta.mjs";
+import { stagedEvidenceDigest } from "./staged-build-provenance.mjs";
 
 const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
 const workerName = "unncstudy-workbench";
@@ -57,7 +60,7 @@ function hash(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function bindingDescriptors(raw) {
+export function projectProductionBindingDescriptors(raw) {
   if (!Array.isArray(raw) || !raw.length) stop("missing Worker bindings");
   const names = new Set();
   const descriptors = raw.map((binding) => {
@@ -102,6 +105,18 @@ function bindingDescriptors(raw) {
       if (binding.type !== "plain_text" || binding.text !== "true")
         stop("production account authentication is not enabled");
       safe.text = "true";
+    }
+    if (
+      ["STAGE2_ACCESS_ENABLED", "STAGE2_MAINTENANCE_ENABLED"].includes(
+        binding.name,
+      )
+    ) {
+      if (
+        binding.type !== "plain_text" ||
+        !["true", "false"].includes(binding.text)
+      )
+        stop("invalid public stage2 flag binding");
+      safe.text = binding.text;
     }
     // Unknown values, including private URLs in plain_text bindings, are hashed
     // only. Secret values are never read, included in a hash, or returned.
@@ -191,6 +206,7 @@ async function readConvergedPublicBuild({
   for (let round = 0; round < maxRounds && now() < deadline; round++) {
     const remaining = Math.floor(deadline - now());
     if (remaining <= 0) exhausted();
+    const usesTotalBudget = requestTimeoutMs >= remaining;
     const signal = AbortSignal.timeout(Math.min(requestTimeoutMs, remaining));
     let response;
     let data;
@@ -209,6 +225,9 @@ async function readConvergedPublicBuild({
         signal,
       );
     } catch (error) {
+      // This timeout was fenced by the whole remaining budget. Timer rounding
+      // must not turn its expiry into another request in a fractional window.
+      if (signal.aborted && usesTotalBudget) exhausted();
       if (!transientNetworkError(error, signal))
         stop("Public app version request failed");
     }
@@ -219,20 +238,18 @@ async function readConvergedPublicBuild({
         data = await withinSignal(() => response.json(), signal);
         bodyRead = true;
       } catch (error) {
+        if (signal.aborted && usesTotalBudget) exhausted();
         if (!transientNetworkError(error, signal))
           stop("Public app version returned invalid JSON");
       }
       const version = response.headers?.get("X-Workbench-Version");
       const commit = response.headers?.get("X-Workbench-Commit");
-      if (
-        !/^v\d+\.\d+\.\d+$/.test(version || "") ||
-        !/^[a-f0-9]{40}$/.test(commit || "")
-      )
+      if (!validStateVersion(version) || !/^[a-f0-9]{40}$/.test(commit || ""))
         stop("public app version headers are invalid");
       if (
         bodyRead &&
         (!record(data) ||
-          !/^v\d+\.\d+\.\d+$/.test(data.version || "") ||
+          !validStateVersion(data.version) ||
           !/^[a-f0-9]{40}$/.test(data.commit || ""))
       )
         stop("public app version metadata is invalid");
@@ -290,7 +307,7 @@ export async function readProductionReleaseState({
   if (
     expectedPublicBuild !== undefined &&
     (!record(expectedPublicBuild) ||
-      !/^v\d+\.\d+\.\d+$/.test(expectedPublicBuild.version || "") ||
+      !validStateVersion(expectedPublicBuild.version) ||
       !/^[a-f0-9]{40}$/.test(expectedPublicBuild.commit || "") ||
       [publicTimeoutMs, publicRetryIntervalMs, publicRequestTimeoutMs].some(
         (value) => !Number.isSafeInteger(value) || value <= 0,
@@ -344,23 +361,42 @@ export async function readProductionReleaseState({
     stop("latest Worker version is missing");
   if (latestVersionId !== (candidateVersionId ?? activeVersionId))
     stop("latest Worker version does not match the expected version");
-  const readBindings = async (id) => {
+  const readVersion = async (id) => {
     const version = await api(
       workerPath + "/versions/" + id,
       "Worker version details",
     );
     if (version?.id !== id)
       stop("Worker version details do not match the requested ID");
-    return bindingDescriptors(version?.resources?.bindings);
+    const tag = version?.annotations?.["workers/tag"];
+    const message = version?.annotations?.["workers/message"];
+    const match =
+      typeof message === "string" &&
+      message.match(
+        /^Approved code-only (1\.0|v[0-9]+\.[0-9]+\.[0-9]+) ([a-f0-9]{40})$/,
+      );
+    // Whitelist only the recognized tag/message tuple. Arbitrary annotation
+    // text (or other metadata/private fields) never reaches release logs.
+    const build =
+      match && tag === match[1] ? { versionId: id, tag, message } : null;
+    return {
+      bindings: projectProductionBindingDescriptors(
+        version?.resources?.bindings,
+      ),
+      build,
+    };
   };
-  const bindings = await readBindings(activeVersionId);
-  const settingsBindings = bindingDescriptors(settings?.bindings);
+  const activeVersion = await readVersion(activeVersionId);
+  const bindings = activeVersion.bindings;
+  const settingsBindings = projectProductionBindingDescriptors(
+    settings?.bindings,
+  );
   if (!isDeepStrictEqual(bindings, settingsBindings))
     stop("Worker settings bindings do not match the active version");
-  const candidateBindings = candidateVersionId
+  const candidateVersion = candidateVersionId
     ? candidateVersionId === activeVersionId
-      ? bindings
-      : await readBindings(candidateVersionId)
+      ? activeVersion
+      : await readVersion(candidateVersionId)
     : undefined;
   const snapshot = await api(
     `/d1/database/${databaseId}/query`,
@@ -403,7 +439,7 @@ export async function readProductionReleaseState({
         "Public app version",
       );
   if (
-    !/^v\d+\.\d+\.\d+$/.test(publicData?.version || "") ||
+    !validStateVersion(publicData?.version) ||
     !/^[a-f0-9]{40}$/.test(publicData?.commit || "")
   )
     stop("public app version metadata is invalid");
@@ -415,7 +451,12 @@ export async function readProductionReleaseState({
     latestVersionId,
     bindings,
     settingsBindings,
-    ...(candidateBindings ? { candidateBindings } : {}),
+    ...(candidateVersion
+      ? {
+          candidateBindings: candidateVersion.bindings,
+          candidateBuild: candidateVersion.build,
+        }
+      : {}),
     snapshotSha256: hash(payload),
     fileAssetsCount: Object.keys(data.fileAssets).length,
     previewAssetsCount: Object.keys(data.previewAssets).length,
@@ -441,7 +482,7 @@ function validateState(state, allowStaged = false) {
     state.fileAssetsCount < 0 ||
     !Number.isSafeInteger(state.previewAssetsCount) ||
     state.previewAssetsCount < 0 ||
-    !/^v\d+\.\d+\.\d+$/.test(state.publicVersion || "") ||
+    !validStateVersion(state.publicVersion) ||
     !/^[a-f0-9]{40}$/.test(state.publicCommit || "")
   )
     stop("saved production metadata is incomplete or inconsistent");
@@ -473,22 +514,50 @@ function validateState(state, allowStaged = false) {
   }
 }
 
-function retainedSnapshot(before, after) {
+function retainedSnapshot(before, after, preserveBindings = true) {
   for (const key of ["snapshotSha256", "fileAssetsCount", "previewAssetsCount"])
     if (before[key] !== after[key])
       stop("production snapshot or asset counts changed");
   if (
-    !isDeepStrictEqual(before.bindings, after.bindings) ||
-    !isDeepStrictEqual(before.settingsBindings, after.settingsBindings)
+    preserveBindings &&
+    (!isDeepStrictEqual(before.bindings, after.bindings) ||
+      !isDeepStrictEqual(before.settingsBindings, after.settingsBindings))
   )
     stop("production binding descriptors changed");
 }
 
-export function assertStagedRetainedState(
-  before,
-  staged,
-  { candidateVersionId } = {},
-) {
+function reviewedDelta(before, after, options, phase) {
+  const {
+    bindingDeltaProof = null,
+    bindingDeltaMetadata = null,
+    candidateCommit,
+  } = options;
+  if (bindingDeltaProof === null && bindingDeltaMetadata === null) return false;
+  if (
+    !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
+    !record(bindingDeltaMetadata)
+  )
+    stop("reviewed resource delta is incomplete");
+  for (const key of [
+    "accountId",
+    "workerName",
+    "bindings",
+    "settingsBindings",
+    ...(phase === "candidate" ? ["candidateBindings"] : []),
+  ])
+    if (!isDeepStrictEqual(after[key], bindingDeltaMetadata[key]))
+      stop("reviewed resource delta does not match the observed state");
+  assertReviewedResourceBindingDelta(bindingDeltaProof, {
+    sourceCommit: candidateCommit,
+    baselineSha256: stagedEvidenceDigest(before),
+    phase,
+    actualMetadata: bindingDeltaMetadata,
+  });
+  return true;
+}
+
+export function assertStagedRetainedState(before, staged, options = {}) {
+  const { candidateVersionId } = options;
   validateState(before);
   validateState(staged, true);
   if (
@@ -501,7 +570,8 @@ export function assertStagedRetainedState(
       "staged upload changed production or has an unexpected candidate version",
     );
   retainedSnapshot(before, staged);
-  if (!isDeepStrictEqual(before.bindings, staged.candidateBindings))
+  const delta = reviewedDelta(before, staged, options, "candidate");
+  if (!delta && !isDeepStrictEqual(before.bindings, staged.candidateBindings))
     stop("staged candidate binding descriptors changed");
   if (
     before.publicVersion !== staged.publicVersion ||
@@ -511,17 +581,15 @@ export function assertStagedRetainedState(
   return true;
 }
 
-export function assertSameRetainedState(
-  before,
-  after,
-  { candidateCommit, candidateVersion } = {},
-) {
+export function assertSameRetainedState(before, after, options = {}) {
+  const { candidateCommit, candidateVersion } = options;
   validateState(before);
   validateState(after);
-  retainedSnapshot(before, after);
+  const delta = reviewedDelta(before, after, options, "applied");
+  retainedSnapshot(before, after, !delta);
   if (
     !/^[a-f0-9]{40}$/.test(candidateCommit || "") ||
-    !/^v\d+\.\d+\.\d+$/.test(candidateVersion || "") ||
+    !validStateVersion(candidateVersion) ||
     after.publicCommit !== candidateCommit ||
     after.publicVersion !== candidateVersion
   )

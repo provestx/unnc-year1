@@ -1,0 +1,1 @@
+{"evidenceType":"offline_synthetic","passed":138,"failed":0,"outbound":{"policy":"disabled","attempted":0,"completed":0},"providerCalls":0,"realModelAcceptance":"not_run","result":"harness/ai-acceptance/evidence/offline-result.json"}

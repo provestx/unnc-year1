@@ -1,0 +1,40 @@
+TAP version 13
+# Subtest: owner active upload quota is race-safe and leaves no overflow object
+ok 1 - owner active upload quota is race-safe and leaves no overflow object
+  ---
+  duration_ms: 15.588341
+  type: 'test'
+  ...
+# Subtest: draft operation replays without model call and concurrent new operation is fenced
+ok 2 - draft operation replays without model call and concurrent new operation is fenced
+  ---
+  duration_ms: 16.53612
+  type: 'test'
+  ...
+# Subtest: cancel fences a late parser; resume revalidates bytes instead of restoring old draft
+ok 3 - cancel fences a late parser; resume revalidates bytes instead of restoring old draft
+  ---
+  duration_ms: 5.434759
+  type: 'test'
+  ...
+# Subtest: cancel fences a late model and cannot commit; stale cancel replay stays the original receipt
+ok 4 - cancel fences a late model and cannot commit; stale cancel replay stays the original receipt
+  ---
+  duration_ms: 8.361095
+  type: 'test'
+  ...
+# Subtest: expired model claim is explicitly recovered without retry or resurrection from a late result
+ok 5 - expired model claim is explicitly recovered without retry or resurrection from a late result
+  ---
+  duration_ms: 6.987673
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 334.439857

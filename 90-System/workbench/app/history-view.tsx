@@ -332,6 +332,7 @@ export function HistoryView({
         selected.focus({ preventScroll: true });
     };
     syncTabFocus();
+    window.addEventListener("workbench-session-revealed", syncTabFocus);
     const observer = new MutationObserver(() => {
       if (!document.documentElement.hasAttribute("data-workbench-revalidating"))
         // The session validator restores its saved focus synchronously first.
@@ -343,6 +344,7 @@ export function HistoryView({
     });
     return () => {
       mounted = false;
+      window.removeEventListener("workbench-session-revealed", syncTabFocus);
       observer.disconnect();
     };
   }, [tab]);

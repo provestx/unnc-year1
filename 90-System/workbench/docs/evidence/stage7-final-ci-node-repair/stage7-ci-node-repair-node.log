@@ -1,0 +1,208 @@
+TAP version 13
+# Subtest: AI draft is strict and provider stays synthetic/disabled
+ok 1 - AI draft is strict and provider stays synthetic/disabled
+  ---
+  duration_ms: 36.525722
+  type: 'test'
+  ...
+# Subtest: untrusted model authority, storage references and nested extra fields are rejected
+ok 2 - untrusted model authority, storage references and nested extra fields are rejected
+  ---
+  duration_ms: 4.41953
+  type: 'test'
+  ...
+# Subtest: malformed enums, IDs and excessive model output are rejected
+ok 3 - malformed enums, IDs and excessive model output are rejected
+  ---
+  duration_ms: 5.140696
+  type: 'test'
+  ...
+# Subtest: confirmation binds operation, intake and draft revisions, never client owner/hash
+ok 4 - confirmation binds operation, intake and draft revisions, never client owner/hash
+  ---
+  duration_ms: 2.634613
+  type: 'test'
+  ...
+# Subtest: username case is retained while original 5–15 ASCII input constraint holds
+ok 5 - username case is retained while original 5–15 ASCII input constraint holds
+  ---
+  duration_ms: 0.900429
+  type: 'test'
+  ...
+# Subtest: route matrix has no wildcard writes or shared-answer mutation
+ok 6 - route matrix has no wildcard writes or shared-answer mutation
+  ---
+  duration_ms: 1.673774
+  type: 'test'
+  ...
+# Subtest: mock A boundary supplies own UUID and denies role appointment
+ok 7 - mock A boundary supplies own UUID and denies role appointment
+  ---
+  duration_ms: 56.194447
+  type: 'test'
+  ...
+# Subtest: committed and reclaimed states cannot be resumed; failed/cancelled revalidate
+ok 8 - committed and reclaimed states cannot be resumed; failed/cancelled revalidate
+  ---
+  duration_ms: 0.166415
+  type: 'test'
+  ...
+# Subtest: current additive revision keeps v1 PDF payloads and validates the five-format source units
+ok 9 - current additive revision keeps v1 PDF payloads and validates the five-format source units
+  ---
+  duration_ms: 1.081866
+  type: 'test'
+  ...
+# Subtest: evidence explicitly labels slide/document/image units without loosening authority fields
+ok 10 - evidence explicitly labels slide/document/image units without loosening authority fields
+  ---
+  duration_ms: 20.325144
+  type: 'test'
+  ...
+# Subtest: stable task IDs accept actual A plan IDs while draft/operation identity remains UUID
+ok 11 - stable task IDs accept actual A plan IDs while draft/operation identity remains UUID
+  ---
+  duration_ms: 0.587255
+  type: 'test'
+  ...
+# Subtest: actual shared readers require exact committed uploads, reuse existing verified initial questions and reject altered clean bytes
+ok 12 - actual shared readers require exact committed uploads, reuse existing verified initial questions and reject altered clean bytes
+  ---
+  duration_ms: 6291.072156
+  type: 'test'
+  ...
+# Subtest: queue consumer acknowledges invalid/stale messages and requests bounded retry when runtime is unavailable
+ok 13 - queue consumer acknowledges invalid/stale messages and requests bounded retry when runtime is unavailable
+  ---
+  duration_ms: 338.949569
+  type: 'test'
+  ...
+# Subtest: D1: concurrent different owners confirming identical bytes create one shared version/contributor and isolated tasks
+ok 14 - D1: concurrent different owners confirming identical bytes create one shared version/contributor and isolated tasks
+  ---
+  duration_ms: 3892.786173
+  type: 'test'
+  ...
+# Subtest: D1: a winner between B receipt lookup and native A prepare returns that exact immutable receipt
+ok 15 - D1: a winner between B receipt lookup and native A prepare returns that exact immutable receipt
+  ---
+  duration_ms: 2200.497837
+  type: 'test'
+  ...
+# Subtest: SQLite: simultaneous confirmation retries and duplicate uploader yield one version and first contributor
+ok 16 - SQLite: simultaneous confirmation retries and duplicate uploader yield one version and first contributor
+  ---
+  duration_ms: 223.268266
+  type: 'test'
+  ...
+# Subtest: SQLite: cancel fences stale queue, replay stays idempotent, resume reparses and queues draft
+ok 17 - SQLite: cancel fences stale queue, replay stays idempotent, resume reparses and queues draft
+  ---
+  duration_ms: 151.819728
+  type: 'test'
+  ...
+# Subtest: SQLite: durable outbox recovers lost parse and draft delivery without creating formal tasks
+ok 18 - SQLite: durable outbox recovers lost parse and draft delivery without creating formal tasks
+  ---
+  duration_ms: 148.232794
+  type: 'test'
+  ...
+# Subtest: SQLite: public upload -> queue -> edited draft -> atomic confirmation -> own projection
+ok 19 - SQLite: public upload -> queue -> edited draft -> atomic confirmation -> own projection
+  ---
+  duration_ms: 202.703741
+  type: 'test'
+  ...
+# Subtest: SQLite: ignored A task write rolls back B version/receipt/contribution as one batch
+ok 20 - SQLite: ignored A task write rolls back B version/receipt/contribution as one batch
+  ---
+  duration_ms: 179.627968
+  type: 'test'
+  ...
+# Subtest: D1: simultaneous confirmation retries and duplicate uploader yield one version and first contributor
+ok 21 - D1: simultaneous confirmation retries and duplicate uploader yield one version and first contributor
+  ---
+  duration_ms: 3659.357037
+  type: 'test'
+  ...
+# Subtest: D1: cancel fences stale queue, replay stays idempotent, resume reparses and queues draft
+ok 22 - D1: cancel fences stale queue, replay stays idempotent, resume reparses and queues draft
+  ---
+  duration_ms: 2215.070226
+  type: 'test'
+  ...
+# Subtest: D1: durable outbox recovers lost parse and draft delivery without creating formal tasks
+ok 23 - D1: durable outbox recovers lost parse and draft delivery without creating formal tasks
+  ---
+  duration_ms: 2194.466906
+  type: 'test'
+  ...
+# Subtest: D1: public upload -> queue -> edited draft -> atomic confirmation -> own projection
+ok 24 - D1: public upload -> queue -> edited draft -> atomic confirmation -> own projection
+  ---
+  duration_ms: 2910.716518
+  type: 'test'
+  ...
+# Subtest: D1: ignored A task write rolls back B version/receipt/contribution as one batch
+ok 25 - D1: ignored A task write rolls back B version/receipt/contribution as one batch
+  ---
+  duration_ms: 2316.158303
+  type: 'test'
+  ...
+# Subtest: in-flight draft receives abort, late result cannot overwrite cancellation or populate tasks
+ok 26 - in-flight draft receives abort, late result cannot overwrite cancellation or populate tasks
+  ---
+  duration_ms: 193.228408
+  type: 'test'
+  ...
+# Subtest: default model remains disabled and public routes fail closed without explicitly registered runtime
+ok 27 - default model remains disabled and public routes fail closed without explicitly registered runtime
+  ---
+  duration_ms: 262.298642
+  type: 'test'
+  ...
+# Subtest: public Office uploads produce exact document/slide evidence; screenshots fail closed without OCR
+ok 28 - public Office uploads produce exact document/slide evidence; screenshots fail closed without OCR
+  ---
+  duration_ms: 253.948052
+  type: 'test'
+  ...
+# Subtest: model attempt recovery preserves unknown billing/reservation, refuses wrong operation and accepts one late verified settlement
+ok 29 - model attempt recovery preserves unknown billing/reservation, refuses wrong operation and accepts one late verified settlement
+  ---
+  duration_ms: 149.955953
+  type: 'test'
+  ...
+# Subtest: SQLite: P1 committed upload with lost batch response retains original, replays once and parses successfully
+ok 30 - SQLite: P1 committed upload with lost batch response retains original, replays once and parses successfully
+  ---
+  duration_ms: 1380.51267
+  type: 'test'
+  ...
+# Subtest: D1: P1 committed upload with lost batch response retains original, replays once and parses successfully
+ok 31 - D1: P1 committed upload with lost batch response retains original, replays once and parses successfully
+  ---
+  duration_ms: 2637.300694
+  type: 'test'
+  ...
+# Subtest: D1: P1 ambiguous commit/read failure preserves bytes and a later identical retry restores dispatch
+ok 32 - D1: P1 ambiguous commit/read failure preserves bytes and a later identical retry restores dispatch
+  ---
+  duration_ms: 2112.998271
+  type: 'test'
+  ...
+# Subtest: D1: P1 confirmed uncreated artifact cleanup fences a delayed create and rolls every reference back
+ok 33 - D1: P1 confirmed uncreated artifact cleanup fences a delayed create and rolls every reference back
+  ---
+  duration_ms: 2149.416462
+  type: 'test'
+  ...
+1..33
+# tests 33
+# suites 0
+# pass 33
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 28349.129365

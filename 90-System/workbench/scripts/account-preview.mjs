@@ -127,11 +127,52 @@ fs.cpSync(path.join(app, "dist/server"), serverRoot, { recursive: true });
 const config = JSON.parse(
   fs.readFileSync(path.join(app, "dist/server/wrangler.json"), "utf8"),
 );
+// This older account preview intentionally retains read-only business routes.
+// Verify its synthetic native accounts through the built Worker's real auth
+// before adapting the newer frontend's identity check; never grant capabilities
+// or assemble the production Stage 2 runtime here.
+const previewEntry = path.join(serverRoot, "account-preview-entry.mjs");
+fs.writeFileSync(
+  previewEntry,
+  `import builtWorker from ${JSON.stringify("./" + path.basename(config.main || "index.js"))};
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export default {
+  ...builtWorker,
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (env.ACCOUNT_PREVIEW === "isolated-local" &&
+        url.origin === env.ACCOUNT_PREVIEW_HTTP_ORIGIN &&
+        request.method === "GET" && url.pathname === "/api/local/v2/me") {
+      const response = await builtWorker.fetch(new Request(new URL("/auth/me", url), request), env, ctx);
+      if (!response.ok) return response;
+      const {account} = await response.json();
+      const headers = new Headers(response.headers);
+      headers.set("Content-Type", "application/json;charset=utf-8");
+      headers.set("Cache-Control", "private, no-store");
+      headers.set("Vary", "Cookie");
+      headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("X-Stage2-Model-Mode", "disabled");
+      if (account?.role !== "user" || typeof account.id !== "string" ||
+          !uuid.test(account.id) || typeof account.username !== "string" ||
+          !account.username || account.username.length > 32) {
+        return new Response(JSON.stringify({error:{code:"FORBIDDEN",retryable:false}}), {status:403,headers});
+      }
+      return new Response(JSON.stringify({
+        contractVersion:"unnc-stage2-v1",kind:"account",accountId:account.id,
+        dataOwner:account.id,username:account.username,role:"user",capabilities:[],
+        grantRevision:"isolated-local-readonly-v1"
+      }), {headers});
+    }
+    return builtWorker.fetch(request, env, ctx);
+  }
+};
+`,
+);
 for (const key of ["account_id", "routes", "triggers", "keep_vars", "services"])
   delete config[key];
 Object.assign(config, {
   name: "unnc-accounts-isolated-local",
-  main: path.join(serverRoot, path.basename(config.main || "index.js")),
+  main: previewEntry,
   workers_dev: false,
   preview_urls: false,
   assets: { binding: "ASSETS", run_worker_first: true, directory: assets },

@@ -1,0 +1,98 @@
+[
+  {
+    "name": "affected-node",
+    "command": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "args": [
+      "--test",
+      "tests/stage8-production-assembly.mjs",
+      "tests/stage8-production-migrations.mjs",
+      "tests/stage8-production-backup.mjs",
+      "tests/stage8-production-backup-adapters.mjs",
+      "tests/stage8-model-execution.mjs",
+      "tests/stage8-model-domain-bridges.mjs",
+      "tests/stage8-learning-model-ledger.mjs",
+      "tests/stage8-reviewed-model-root.mjs",
+      "tests/stage8-reviewed-release-loader.mjs",
+      "tests/stage8-reviewed-release-file-ports.mjs",
+      "tests/regression-selectors.mjs",
+      "tests/stage5-release-maintenance.mjs",
+      "tests/stage2-joint-runtime.mjs"
+    ],
+    "childPid": 141576,
+    "startedAt": "2026-10-13T13:17:32.208Z",
+    "completedAt": "2026-10-13T13:20:03.787Z",
+    "status": 0,
+    "signal": null,
+    "spawnError": null,
+    "logBytes": 25411,
+    "logSha256": "a7d6356304bf58afc0a1df40a9277ad3100ebc493735a3130c1a46a0763d609c"
+  },
+  {
+    "name": "types",
+    "command": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "args": [
+      "node_modules/typescript/bin/tsc",
+      "--noEmit"
+    ],
+    "childPid": 144631,
+    "startedAt": "2026-10-13T13:20:03.789Z",
+    "completedAt": "2026-10-13T13:20:08.287Z",
+    "status": 0,
+    "signal": null,
+    "spawnError": null,
+    "logBytes": 0,
+    "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "lint",
+    "command": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "args": [
+      "node_modules/eslint/bin/eslint.js",
+      ".",
+      "--ignore-pattern",
+      "dist",
+      "--ignore-pattern",
+      ".next"
+    ],
+    "childPid": 144638,
+    "startedAt": "2026-10-13T13:20:08.288Z",
+    "completedAt": "2026-10-13T13:20:38.443Z",
+    "status": 0,
+    "signal": null,
+    "spawnError": null,
+    "logBytes": 5069,
+    "logSha256": "983037064031ee84336171816beb59af6ce584526bcefb5b26407641f409a9ad"
+  },
+  {
+    "name": "format",
+    "command": "npm",
+    "args": [
+      "run",
+      "format:check"
+    ],
+    "childPid": 144652,
+    "startedAt": "2026-10-13T13:20:38.444Z",
+    "completedAt": "2026-10-13T13:20:50.218Z",
+    "status": 0,
+    "signal": null,
+    "spawnError": null,
+    "logBytes": 247,
+    "logSha256": "6b085500615aa68a691659f8b7c63d10d9356206db5c6e866977a46e06e8aaf9"
+  },
+  {
+    "name": "worker-build",
+    "command": "npm",
+    "args": [
+      "run",
+      "build"
+    ],
+    "childPid": 144682,
+    "startedAt": "2026-10-13T13:20:50.218Z",
+    "completedAt": "2026-10-13T13:21:09.374Z",
+    "status": 0,
+    "signal": null,
+    "spawnError": null,
+    "logBytes": 2245,
+    "logSha256": "20e3e200ab1e8615d33ee035b82cd9506e6e0cdd24405cbbc4f82edbf3a53a09"
+  }
+]

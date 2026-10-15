@@ -1,0 +1,165 @@
+TAP version 13
+# STAGE6_MATERIAL_RECOVERY_BROWSER_PROVENANCE {"head":"f4bad702a0720f67f20d64c002cb2a4b986dd73c","status":"","node":"v24.19.0","chromium":"151.0.7922.173","runtime":"actual React + loopback public routes + isolated Miniflare D1","model":"synthetic only; no real-model sends","limitations":"no production, full-app build or identity-isolation audit","hashes":{"tests/browser/stage6-material-lifecycle-recovery.mjs":"a086148dfa571dbc5d61b1bb0583eecbdc1c5e07f67f40c140b175d62a662629","app/materials/MaterialLifecyclePanel.tsx":"4d9d33f3bc518196dafc78b6997dfdbfd3233ded0540c26e985d6d04fa5bad78","lib/materials/lifecycle-client.ts":"ed98320842cb580f529919882d40efc5e9a8ecaed7c02eea1ba313767515a4f6","cloud/materials/lifecycle.ts":"8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da","scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","tests/fixtures/stage4-runtime-fixture.mjs":"fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+# Subtest: D1 browser: stale withdraw 409 explicitly reads latest state, then separate user restore uses one new operation
+not ok 1 - D1 browser: stale withdraw 409 explicitly reads latest state, then separate user restore uses one new operation
+  ---
+  duration_ms: 48147.916907
+  type: 'test'
+  location: '/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:359:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    locator.waitFor: Timeout 10000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('.material-preview a[href^="/api/local/v2/materials/original?originalId="]') to be visible[22m
+    
+  code: 'ERR_TEST_FAILURE'
+  name: 'TimeoutError'
+  stack: |-
+    upload (/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:197:25)
+    async TestContext.<anonymous> (/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:364:22)
+  ...
+# Subtest: D1 browser: stale restore 409 reconciles the new withdrawn epoch while preserving unrelated trash
+not ok 2 - D1 browser: stale restore 409 reconciles the new withdrawn epoch while preserving unrelated trash
+  ---
+  duration_ms: 51548.225
+  type: 'test'
+  location: '/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:414:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        {
+          body: null,
+          method: 'GET',
+          name: 'primary',
+          path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+        },
+    +   {
+    +     body: null,
+    +     method: 'GET',
+    +     name: 'primary',
+    +     path: '/api/local/v2/materials/mine'
+    +   }
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      name: 'primary'
+      path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+      method: 'GET'
+      body: ~
+  actual:
+    0:
+      name: 'primary'
+      path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+      method: 'GET'
+      body: ~
+    1:
+      name: 'primary'
+      path: '/api/local/v2/materials/mine'
+      method: 'GET'
+      body: ~
+  operator: 'deepStrictEqual'
+  stack: |-
+    reconcileRead (file:///workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:311:10)
+    async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:471:20)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: D1 browser: conflict read after retention expires disables restore without replacement POST
+not ok 3 - D1 browser: conflict read after retention expires disables restore without replacement POST
+  ---
+  duration_ms: 38095.570128
+  type: 'test'
+  location: '/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:505:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+    
+      [
+        {
+          body: null,
+          method: 'GET',
+          name: 'primary',
+          path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+        },
+    +   {
+    +     body: null,
+    +     method: 'GET',
+    +     name: 'primary',
+    +     path: '/api/local/v2/materials/mine'
+    +   }
+      ]
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0:
+      name: 'primary'
+      path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+      method: 'GET'
+      body: ~
+  actual:
+    0:
+      name: 'primary'
+      path: '/api/local/v2/materials/lifecycle?materialVersionId=25655756-02de-4dce-87e5-6405b6397dd3'
+      method: 'GET'
+      body: ~
+    1:
+      name: 'primary'
+      path: '/api/local/v2/materials/mine'
+      method: 'GET'
+      body: ~
+  operator: 'deepStrictEqual'
+  stack: |-
+    reconcileRead (file:///workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:311:10)
+    async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:537:20)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: D1 browser: verified commit with failed readback stays pending and retries the original operation exactly
+ok 4 - D1 browser: verified commit with failed readback stays pending and retries the original operation exactly
+  ---
+  duration_ms: 21341.585455
+  type: 'test'
+  ...
+# Subtest: D1 browser: explicit conflict recovery shows its confirmed trash row after initial trash reads fail
+not ok 5 - D1 browser: explicit conflict recovery shows its confirmed trash row after initial trash reads fail
+  ---
+  duration_ms: 29598.0227
+  type: 'test'
+  location: '/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:604:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    locator.waitFor: Timeout 10000ms exceeded.
+    Call log:
+    [2m  - waiting for getByRole('region', { name: '本人材料撤回与回收站', exact: true }).getByRole('status').filter({ hasText: '已核对最新状态' }) to be visible[22m
+    
+  code: 'ERR_TEST_FAILURE'
+  name: 'TimeoutError'
+  stack: |-
+    reconcileRead (/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:304:6)
+    async TestContext.<anonymous> (/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-material-lifecycle-recovery.mjs:627:20)
+  ...
+# STAGE7_MATERIAL_INTEGRATION_PROVENANCE {"head":"f4bad702a0720f67f20d64c002cb2a4b986dd73c","node":"v24.19.0","browser":"151.0.7922.173","preview":{"version":"1.0","sourceRevision":"f4bad702a0720f67f20d64c002cb2a4b986dd73c","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":false,"maintenanceBoundBeforeRuntime":false,"credentialsOrPaidCalls":false},"dependencyVersions":{"playwright":{"version":"1.64.0","sha256":"76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"},"react":{"version":"19.2.6","sha256":"e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"},"react-dom":{"version":"19.2.6","sha256":"2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"},"zod":{"version":"3.25.76","sha256":"70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"},"wrangler/node_modules/esbuild":{"version":"0.27.3","sha256":"24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"}},"command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-material-integration.mjs"}
+# STAGE7_MATERIAL_INTEGRATION_RESULT {"scenarios":3,"guardedDirtyWithdrawal":true,"retainedUnknownOperation":"bae9a519-2c65-4721-9aad-dbf3fdb2d9d0","sameRetry":true,"owned409ReadHidesPreviewKeepsDraft":true,"browserStorage":{"local":[],"session":[],"databases":[]},"externalRequests":0,"pageErrors":0}
+# Subtest: material scope keeps unknown operation through cancelled switch, guards dirty withdrawal and reconciles owned 409 without a false commit
+ok 6 - material scope keeps unknown operation through cancelled switch, guards dirty withdrawal and reconciles owned 409 without a false commit
+  ---
+  duration_ms: 40664.034527
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 2
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 233576.624736

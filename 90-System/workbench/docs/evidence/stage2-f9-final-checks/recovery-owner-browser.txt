@@ -1,0 +1,10 @@
+✔ P1/P2 browser: lost committed upload response preserves source, cancel/resume replaces UUIDs, first reviewed confirmation succeeds (9076.443477ms)
+✔ owner browser resolves a trusted target and assigns only the synthetic account; ordinary account has no directory (4121.089467ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14181.64102

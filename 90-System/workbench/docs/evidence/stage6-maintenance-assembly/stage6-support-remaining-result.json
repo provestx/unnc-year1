@@ -1,0 +1,51 @@
+{
+  "headBefore": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "headAfter": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "command": "node --test --test-concurrency=1 --test-name-pattern='pre-runtime open preserves|closed sustained sessions|started learning answer|late synthetic grading' tests/stage6-maintenance-http.mjs",
+  "actualNodeTestChildExitCode": 1,
+  "tests": 4,
+  "pass": 2,
+  "fail": 2,
+  "skip": 0,
+  "cancelled": 0,
+  "durationMs": 66535.201019,
+  "cleanBefore": false,
+  "cleanAfter": false,
+  "statusBefore": "M 90-System/workbench/scripts/stage2-preview.mjs\n?? 90-System/workbench/docs/stage6-authorization-and-scope.md\n?? 90-System/workbench/tests/fixtures/stage6-runtime-fixture.mjs\n?? 90-System/workbench/tests/stage6-maintenance-http.mjs",
+  "statusAfter": "M 90-System/workbench/scripts/stage2-preview.mjs\n?? 90-System/workbench/docs/stage6-authorization-and-scope.md\n?? 90-System/workbench/tests/fixtures/stage6-runtime-fixture.mjs\n?? 90-System/workbench/tests/stage6-maintenance-http.mjs",
+  "sourceSha256Before": "d97aec66438d3fc673ab3a64219014c8416b424fa07409ef17842ddd25548be7",
+  "sourceSha256After": "b37823aeb3b12e9fff8fe3690e211dbc97a296e4df525641e6defa9f23b203b4",
+  "changedSources": [
+    "scripts/stage2-preview.mjs"
+  ],
+  "dependenciesStable": true,
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "fixture": {
+    "runtime": "actual local D1 via Miniflare/workerd",
+    "origin": "http://127.0.0.1",
+    "compatibilityDate": "2026-05-15",
+    "d1Persist": false,
+    "cf": false,
+    "outboundService": "forbidden",
+    "maintenance": "pre-runtime exact isolated-development stage6-synthetic binding",
+    "syntheticAccountIds": [
+      "11111111-1111-4111-8111-111111111111",
+      "22222222-2222-4222-8222-222222222222"
+    ],
+    "registration": "actual form/CSRF/password with new UUID; open-only case",
+    "model": "synthetic source and transport only; real/paid calls forbidden"
+  },
+  "log": {
+    "path": "/tmp/stage6-support-remaining.log",
+    "sha256": "d6ad599215cc6d74302be449e68b698ad27313d5c0a307acc97b03dd22fee5f3"
+  },
+  "before": {
+    "path": "/tmp/stage6-support-remaining-before.json",
+    "sha256": "7644a2401b23a94351e383ca96629411189874dd7164494d16e10d20a33d7c2e"
+  },
+  "after": {
+    "path": "/tmp/stage6-support-remaining-after.json",
+    "sha256": "51dc4478700763b2e42e09346606bfbbc90db0cbc8e23017acf05917723bc7fc"
+  }
+}

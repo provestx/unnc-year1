@@ -1,0 +1,315 @@
+{
+  "testedSourceSha": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+  "checks": {
+    "tests": {
+      "name": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.767Z",
+      "finishedAtUtc": "2026-10-13T16:35:29.092Z",
+      "elapsedSeconds": 13.892236747,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {
+        "tests": 14,
+        "suites": 0,
+        "pass": 14,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-tests.log",
+        "realPath": "/tmp/stage9-projection-initial-tests.log",
+        "bytes": 3964,
+        "sha256": "522f943f582cb4da8de2a230ea69f4f9e7aea26f8003dc13f3b0b249b6395756"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-tests-before.json",
+        "realPath": "/tmp/stage9-projection-initial-tests-before.json",
+        "bytes": 14413,
+        "sha256": "548208c366d46cc0dfed566d596a9201b80b3489d5dab04ce98a7de6a331920f"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-tests-after.json",
+        "realPath": "/tmp/stage9-projection-initial-tests-after.json",
+        "bytes": 14413,
+        "sha256": "bea6e1bb73ad1520bd0162e4017557229e631fab24df13d7744d8054d6ce9968"
+      }
+    },
+    "type": {
+      "name": "type",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.796Z",
+      "finishedAtUtc": "2026-10-13T16:35:37.995Z",
+      "elapsedSeconds": 22.750877138,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-type.log",
+        "realPath": "/tmp/stage9-projection-initial-type.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-type-before.json",
+        "realPath": "/tmp/stage9-projection-initial-type-before.json",
+        "bytes": 14413,
+        "sha256": "9e2fb56745f0c5bc8f79e20ec70afaf53bdca68e139f47d98f1c20c8e42ebd04"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-type-after.json",
+        "realPath": "/tmp/stage9-projection-initial-type-after.json",
+        "bytes": 14413,
+        "sha256": "7f5afc8e3699ce1c845969c0c8551d747a29069b00fe4e0372d5571f513571ae"
+      }
+    },
+    "lint": {
+      "name": "lint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/production-backup-projection.ts",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.803Z",
+      "finishedAtUtc": "2026-10-13T16:35:22.800Z",
+      "elapsedSeconds": 7.483030211,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-lint.log",
+        "realPath": "/tmp/stage9-projection-initial-lint.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-lint-before.json",
+        "realPath": "/tmp/stage9-projection-initial-lint-before.json",
+        "bytes": 14413,
+        "sha256": "9985c3ce89fefbc04d459996e7ceafec5f25f408185c947b077abd612a211dc4"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-lint-after.json",
+        "realPath": "/tmp/stage9-projection-initial-lint-after.json",
+        "bytes": 14413,
+        "sha256": "efb7e661b862c9b5fa8e78f5efacb0b9954d8831fce1a3ed73b923efa71da9c4"
+      }
+    },
+    "format": {
+      "name": "format",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/production-backup-projection.ts",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.772Z",
+      "finishedAtUtc": "2026-10-13T16:35:20.604Z",
+      "elapsedSeconds": 6.248541090000001,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-format.log",
+        "realPath": "/tmp/stage9-projection-initial-format.log",
+        "bytes": 66,
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-format-before.json",
+        "realPath": "/tmp/stage9-projection-initial-format-before.json",
+        "bytes": 14413,
+        "sha256": "8472d579fc2e7221034263ce0219ce29689f0414d10dff506bd429776a8e11f2"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-format-after.json",
+        "realPath": "/tmp/stage9-projection-initial-format-after.json",
+        "bytes": 14413,
+        "sha256": "668af091376f67052fdf62ddd7f41cc058dd780336b65dc0edee46fa7835a854"
+      }
+    }
+  },
+  "artifacts": [
+    {
+      "path": "/tmp/stage9-projection-initial-format-after.json",
+      "bytes": 14413,
+      "sha256": "668af091376f67052fdf62ddd7f41cc058dd780336b65dc0edee46fa7835a854"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-format-before.json",
+      "bytes": 14413,
+      "sha256": "8472d579fc2e7221034263ce0219ce29689f0414d10dff506bd429776a8e11f2"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-format-result.json",
+      "bytes": 1531,
+      "sha256": "0b071198aaf746934276eb451000e534334bdc48cc1bb5b279cd2b96656dcd5a"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-format-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-format-stdout.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint-after.json",
+      "bytes": 14413,
+      "sha256": "efb7e661b862c9b5fa8e78f5efacb0b9954d8831fce1a3ed73b923efa71da9c4"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint-before.json",
+      "bytes": 14413,
+      "sha256": "9985c3ce89fefbc04d459996e7ceafec5f25f408185c947b077abd612a211dc4"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint-result.json",
+      "bytes": 1490,
+      "sha256": "bcb8725c42bce783356166e0efd0a1379c329cb189f748a24b9bca8fa47cf4c1"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests-after.json",
+      "bytes": 14413,
+      "sha256": "bea6e1bb73ad1520bd0162e4017557229e631fab24df13d7744d8054d6ce9968"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests-before.json",
+      "bytes": 14413,
+      "sha256": "548208c366d46cc0dfed566d596a9201b80b3489d5dab04ce98a7de6a331920f"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests-result.json",
+      "bytes": 1604,
+      "sha256": "64f8198e5eeecb416a7d363bb6ab2c707eb5d5620cfa8b7c4cd396ca91297593"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests-stdout.log",
+      "bytes": 3964,
+      "sha256": "522f943f582cb4da8de2a230ea69f4f9e7aea26f8003dc13f3b0b249b6395756"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-tests.log",
+      "bytes": 3964,
+      "sha256": "522f943f582cb4da8de2a230ea69f4f9e7aea26f8003dc13f3b0b249b6395756"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type-after.json",
+      "bytes": 14413,
+      "sha256": "7f5afc8e3699ce1c845969c0c8551d747a29069b00fe4e0372d5571f513571ae"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type-before.json",
+      "bytes": 14413,
+      "sha256": "9e2fb56745f0c5bc8f79e20ec70afaf53bdca68e139f47d98f1c20c8e42ebd04"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type-result.json",
+      "bytes": 1441,
+      "sha256": "b96d575dc8e650dc3906c1288cad95c7b285daa24696816cfbbabb656c825328"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-initial-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/tmp/stage9-projection-proof-runner.mjs",
+      "bytes": 6873,
+      "sha256": "82e231c5ee93b21c90845a0c7ba7f627a88c00015f9d05f506292acf15c1c93c"
+    }
+  ]
+}

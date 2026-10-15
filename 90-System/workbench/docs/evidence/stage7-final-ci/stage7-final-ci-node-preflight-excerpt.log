@@ -1,0 +1,129 @@
+2026-10-13T07:32:52.4003115Z [36;1mconst head=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();[0m
+2026-10-13T07:32:52.4003822Z [36;1mif(head!==process.env.GITHUB_SHA) throw Error('Event SHA differs from actual checkout');[0m
+2026-10-13T07:32:52.4004948Z [36;1mconst record={actualCheckout:head,eventSha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,event:process.env.GITHUB_EVENT_NAME,node:process.version,lockSha256:createHash('sha256').update(fs.readFileSync('package-lock.json')).digest('hex')};[0m
+2026-10-13T07:32:52.4005999Z [36;1mfs.mkdirSync('outputs/regression',{recursive:true});[0m
+2026-10-13T07:32:52.4006656Z [36;1mfs.writeFileSync('outputs/regression/checkout.json',JSON.stringify(record,null,2)+'\n');[0m
+2026-10-13T07:32:52.4007188Z [36;1mconsole.log(JSON.stringify(record));[0m
+2026-10-13T07:32:52.4007567Z [36;1mNODE[0m
+2026-10-13T07:32:52.4043070Z shell: /usr/bin/bash -e {0}
+2026-10-13T07:32:52.4043423Z env:
+2026-10-13T07:32:52.4043714Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T07:32:52.4044107Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T07:32:52.4044470Z   WRANGLER_SEND_METRICS: false
+2026-10-13T07:32:52.4046997Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38363321863-1
+2026-10-13T07:32:52.4047489Z ##[endgroup]
+2026-10-13T07:32:52.4508875Z {"actualCheckout":"31630e95fa5efa979fe771155ddd7caa5de5a85c","eventSha":"31630e95fa5efa979fe771155ddd7caa5de5a85c","ref":"refs/heads/codex/stage2-contracts","event":"push","node":"v24.21.0","lockSha256":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}
+2026-10-13T07:32:52.4565520Z ##[group]Run mkdir "$STUDY_ROOT"
+2026-10-13T07:32:52.4565913Z [36;1mmkdir "$STUDY_ROOT"[0m
+2026-10-13T07:32:52.4603425Z shell: /usr/bin/bash -e {0}
+2026-10-13T07:32:52.4603800Z env:
+2026-10-13T07:32:52.4604116Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T07:32:52.4604473Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T07:32:52.4604892Z   WRANGLER_SEND_METRICS: false
+2026-10-13T07:32:52.4605230Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T07:32:52.4605563Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T07:33:13.9450700Z   STUDY_ROOT: /home/runner/work/_temp/unnc-regression-study-38363321863-1
+2026-10-13T07:33:13.9451151Z ##[endgroup]
+2026-10-13T07:33:14.8401121Z ##[group]Run npm run test:release-runtime
+2026-10-13T07:33:14.8401879Z [36;1mnpm run test:release-runtime[0m
+2026-10-13T07:33:14.8447847Z shell: /usr/bin/bash -e {0}
+2026-10-13T07:33:14.8448412Z env:
+2026-10-13T07:33:14.8448745Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T07:33:14.8449077Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T07:33:14.8449574Z   WRANGLER_SEND_METRICS: false
+2026-10-13T07:33:14.8449917Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T07:33:14.8450253Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T07:33:14.8450598Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-13T07:33:14.8450949Z   SHARP_IGNORE_GLOBAL_LIBVIPS: 1
+2026-10-13T07:33:14.8452716Z ##[endgroup]
+2026-10-13T07:33:15.0019233Z 
+2026-10-13T07:33:15.0030289Z > unnc-workbench@1.0.0 test:release-runtime
+2026-10-13T07:33:15.0041621Z > node --test tests/local-study-website-policy.mjs tests/publish-private-assets.mjs tests/production-runtime.mjs tests/production-release-state.mjs tests/retain-production-assets.mjs tests/public-release-verification.mjs tests/remote-code-release.mjs tests/production-task-preflight.mjs tests/production-entry-verification.mjs tests/site-tasks.mjs
+2026-10-13T07:33:15.0043598Z 
+2026-10-13T07:33:15.9945082Z ✔ old full-publish and prepare commands stop before reading sources or creating state (126.401303ms)
+2026-10-13T07:33:15.9946741Z ✔ direct import policy rejects without an override (0.480659ms)
+2026-10-13T07:33:15.9965281Z ✔ code-only preserves the existing missing-asset safeguard (689.709589ms)
+2026-10-13T07:33:15.9977810Z ✔ study pushes cannot trigger a website publish while independent study schedules remain (0.501708ms)
+2026-10-13T07:33:15.9991073Z ✖ malformed staged baseline stops before production reads or build output (43.223305ms)
+2026-10-13T07:33:15.9996220Z ✖ retained deployment without a staged version and baseline cannot build, upload or read study files (41.610097ms)
+2026-10-13T07:33:16.2131099Z ✔ all production entries use GET and private assets use HEAD with no credentials or bytes (40.023832ms)
+2026-10-13T07:33:18.6537647Z test at tests/local-study-website-policy.mjs:121:1
+2026-10-13T07:33:18.6539034Z ✖ malformed staged baseline stops before production reads or build output (43.223305ms)
+2026-10-13T07:33:18.6540517Z   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /候选保留基线格式无效/. Input:
+2026-10-13T07:33:18.6541475Z   
+2026-10-13T07:33:18.6542359Z   'file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32\n' +
+2026-10-13T07:33:18.6543571Z     "  throw new Error('Reviewed staged build verifier unavailable; release closed');\n" +
+2026-10-13T07:33:18.6544375Z     '        ^\n' +
+2026-10-13T07:33:18.6544981Z     '\n' +
+2026-10-13T07:33:18.6545876Z     'Error: Reviewed staged build verifier unavailable; release closed\n' +
+2026-10-13T07:33:18.6547024Z     '    at file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32:9\n' +
+2026-10-13T07:33:18.6547990Z     '\n' +
+2026-10-13T07:33:18.6548811Z     'Node.js v24.21.0\n'
+2026-10-13T07:33:18.6549438Z   
+2026-10-13T07:33:18.6550619Z       at TestContext.<anonymous> (file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/tests/local-study-website-policy.mjs:152:12)
+2026-10-13T07:33:18.6551871Z       at Test.runInAsyncScope (node:async_hooks:227:14)
+2026-10-13T07:33:18.6552747Z       at Test.run (node:internal/test_runner/test:1402:25)
+2026-10-13T07:33:18.6553697Z       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+2026-10-13T07:33:18.6554696Z       at Test.postRun (node:internal/test_runner/test:1542:19)
+2026-10-13T07:33:18.6556489Z       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+2026-10-13T07:33:18.6557352Z     generatedMessage: true,
+2026-10-13T07:33:18.6557940Z     code: 'ERR_ASSERTION',
+2026-10-13T07:33:18.6560505Z     actual: "file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32\n  throw new Error('Reviewed staged build verifier unavailable; release closed');\n        ^\n\nError: Reviewed staged build verifier unavailable; release closed\n    at file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32:9\n\nNode.js v24.21.0\n",
+2026-10-13T07:33:18.6563719Z     expected: /候选保留基线格式无效/,
+2026-10-13T07:33:18.6564711Z     operator: 'match',
+2026-10-13T07:33:18.6565481Z     diff: 'simple'
+2026-10-13T07:33:18.6566261Z   }
+2026-10-13T07:33:18.6566624Z 
+2026-10-13T07:33:18.6567254Z test at tests/local-study-website-policy.mjs:160:1
+2026-10-13T07:33:18.6568917Z ✖ retained deployment without a staged version and baseline cannot build, upload or read study files (41.610097ms)
+2026-10-13T07:33:18.6570535Z   AssertionError [ERR_ASSERTION]: The input did not match the regular expression /缺少已核验候选版本及保留基线/. Input:
+2026-10-13T07:33:18.6571669Z   
+2026-10-13T07:33:18.6572778Z   'file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32\n' +
+2026-10-13T07:33:18.6573983Z     "  throw new Error('Reviewed staged build verifier unavailable; release closed');\n" +
+2026-10-13T07:33:18.6574857Z     '        ^\n' +
+2026-10-13T07:33:18.6577335Z     '\n' +
+2026-10-13T07:33:18.6578096Z     'Error: Reviewed staged build verifier unavailable; release closed\n' +
+2026-10-13T07:33:18.6579431Z     '    at file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32:9\n' +
+2026-10-13T07:33:18.6580375Z     '\n' +
+2026-10-13T07:33:18.6580891Z     'Node.js v24.21.0\n'
+2026-10-13T07:33:18.6581469Z   
+2026-10-13T07:33:18.6582474Z       at TestContext.<anonymous> (file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/tests/local-study-website-policy.mjs:180:12)
+2026-10-13T07:33:18.6583594Z       at Test.runInAsyncScope (node:async_hooks:227:14)
+2026-10-13T07:33:18.6584510Z       at Test.run (node:internal/test_runner/test:1402:25)
+2026-10-13T07:33:18.6585473Z       at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+2026-10-13T07:33:18.6586377Z       at Test.postRun (node:internal/test_runner/test:1542:19)
+2026-10-13T07:33:18.6588130Z       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+2026-10-13T07:33:18.6589263Z     generatedMessage: true,
+2026-10-13T07:33:18.6589868Z     code: 'ERR_ASSERTION',
+2026-10-13T07:33:18.6592225Z     actual: "file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32\n  throw new Error('Reviewed staged build verifier unavailable; release closed');\n        ^\n\nError: Reviewed staged build verifier unavailable; release closed\n    at file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/scripts/publish-cloud.mjs:32:9\n\nNode.js v24.21.0\n",
+2026-10-13T07:33:18.6595148Z     expected: /缺少已核验候选版本及保留基线/,
+2026-10-13T07:33:18.6599601Z     operator: 'match',
+2026-10-13T07:33:18.6600333Z     diff: 'simple'
+2026-10-13T07:33:18.6600867Z   }
+2026-10-13T07:33:18.6601216Z 
+2026-10-13T07:33:18.6601696Z test at tests/production-release-state.mjs:780:1
+2026-10-13T07:33:18.6602964Z ✖ native public total deadline aborts a stalled fetch even if the transport ignores its signal (16.99852ms)
+2026-10-13T07:33:18.6604065Z   AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+2026-10-13T07:33:18.6604738Z   
+2026-10-13T07:33:18.6605207Z   2 !== 1
+2026-10-13T07:33:18.6605742Z   
+2026-10-13T07:33:18.6606751Z       at TestContext.<anonymous> (file:///home/runner/work/unnc-year1/unnc-year1/90-System/workbench/tests/production-release-state.mjs:802:10)
+2026-10-13T07:33:18.6607873Z       at async Test.run (node:internal/test_runner/test:1409:7)
+2026-10-13T07:33:18.6617709Z       at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+2026-10-13T07:33:18.6619705Z     generatedMessage: true,
+2026-10-13T07:33:18.6620421Z     code: 'ERR_ASSERTION',
+2026-10-13T07:33:18.6621029Z     actual: 2,
+2026-10-13T07:33:18.6621555Z     expected: 1,
+2026-10-13T07:33:18.6622102Z     operator: 'strictEqual',
+2026-10-13T07:33:18.6622693Z     diff: 'simple'
+2026-10-13T07:33:18.6623254Z   }
+2026-10-13T07:33:18.6693219Z ##[error]Process completed with exit code 1.
+2026-10-13T07:33:18.7192255Z ##[group]Run actions/upload-artifact@v4
+2026-10-13T07:33:18.7192669Z with:
+2026-10-13T07:33:18.7193068Z   name: regression-provenance-31630e95fa5efa979fe771155ddd7caa5de5a85c-1
+2026-10-13T07:33:18.7193701Z   path: 90-System/workbench/outputs/regression/*
+2026-10-13T07:33:18.7194111Z   if-no-files-found: error
+2026-10-13T07:33:18.7194455Z   retention-days: 7
+2026-10-13T07:33:18.7195187Z   compression-level: 6
+2026-10-13T07:33:18.7195519Z   overwrite: false
+2026-10-13T07:33:18.7195828Z   include-hidden-files: false

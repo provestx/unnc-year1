@@ -1,0 +1,30 @@
+FRONTEND_LEARNING_PROVENANCE {"label":"before-settled","sha":"6b55bfe7ed7a3a352ebebf31a478291d53f6da45","status":"M 90-System/workbench/app/materials/material-preview.tsx\n M 90-System/workbench/tests/browser/stage2-materials-display.mjs\n?? 90-System/workbench/docs/evidence/frontend-usability/\n?? 90-System/workbench/tests/browser/frontend-learning-usability.mjs","node":"v24.19.0","browser":"151.0.7922.173","viewport":{"width":390,"height":844},"sources":{"app/learning/PrivateLearningPanel.tsx":"c778ff00394bea0606e733276a1a5473ad29d045f0a0e2e0411e67fd9f3bb366","app/stage2-workspace.tsx":"a936ad15ac604a115328b1b737cb54312e2a3f4c2be9d651a62250ab5688b033","app/stage2-workspace.css":"b18181b6fbd21fb0ccea5c857b9a7d38e1b1924383cff6e2c5291018a9f96226","lib/learning/client.ts":"1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03","tests/browser/frontend-learning-usability.mjs":"b4e594199739e6ef3d5d9dec94f277ceca7eb1d3183732f499e5f13c91a00960","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+HISTORY_REPLACEMENT {"dialogs":0,"reads":1,"answer":""}
+✖ private learning: cancelling a history replacement preserves unsaved text and sends no read (11541.309743ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12368.584107
+
+✖ failing tests:
+
+test at tests/browser/frontend-learning-usability.mjs:72:1
+✖ private learning: cancelling a history replacement preserves unsaved text and sends no read (11541.309743ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-frontend/90-System/workbench/tests/browser/frontend-learning-usability.mjs:84:10)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,107 @@
+.admin-assignment-view {
+  display: grid;
+  gap: 1rem;
+  max-width: 42rem;
+  padding: 1.25rem;
+  border: 1px solid #d6dce5;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #172033;
+}
+
+.admin-assignment-view h2,
+.admin-assignment-view p,
+.admin-assignment-view dl {
+  margin: 0;
+}
+
+.admin-assignment-disclosure {
+  color: #46546a;
+  line-height: 1.6;
+}
+
+.admin-assignment-target {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 0.5rem;
+  background: #f3f6fa;
+}
+
+.admin-assignment-target dt {
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+  color: #46546a;
+}
+
+.admin-assignment-target dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-assignment-view fieldset {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid #d6dce5;
+  border-radius: 0.5rem;
+}
+
+.admin-assignment-view legend {
+  padding: 0 0.375rem;
+  font-weight: 600;
+}
+
+.admin-assignment-view select,
+.admin-assignment-view button {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #aeb9c8;
+  border-radius: 0.375rem;
+  font: inherit;
+}
+
+.admin-assignment-view button {
+  background: #173e73;
+  color: #fff;
+  cursor: pointer;
+}
+
+.admin-assignment-view button:disabled,
+.admin-assignment-view select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.admin-assignment-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  line-height: 1.6;
+}
+
+.admin-assignment-confirmation input {
+  flex: none;
+  margin-top: 0.375rem;
+}
+
+.admin-assignment-action {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.admin-assignment-view [role="alert"] {
+  color: #9b251c;
+  line-height: 1.6;
+}
+
+.admin-assignment-result {
+  color: #1d6240;
+  line-height: 1.6;
+}
+
+.admin-assignment-view :focus-visible {
+  outline: 3px solid #4a82c9;
+  outline-offset: 3px;
+}

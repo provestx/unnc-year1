@@ -1,0 +1,77 @@
+--- a/90-System/workbench/lib/learning/client.ts
++++ b/90-System/workbench/lib/learning/client.ts
+@@ -1,4 +1,5 @@
+ import { z } from "zod";
++import { boundedLearningJson, LEARNING_DEFAULT_RESPONSE_MAX_BYTES, LEARNING_SESSION_RESPONSE_MAX_BYTES } from "./response-capacity";
+ import {
+   CONTRACT_VERSION,
+   sha256,
+@@ -230,38 +231,9 @@
+   return session;
+ }
+ 
+-async function boundedJson(response: Response): Promise<unknown> {
+-  const limit = 1024 * 1024;
+-  if (
+-    !response.headers.get("content-type")?.includes("application/json") ||
+-    Number(response.headers.get("content-length") || 0) > limit ||
+-    !response.body
+-  )
+-    throw invalid();
+-  const reader = response.body.getReader();
+-  const chunks: Uint8Array[] = [];
+-  let size = 0;
+-  try {
+-    for (;;) {
+-      const { done, value } = await reader.read();
+-      if (done) break;
+-      size += value.byteLength;
+-      if (size > limit) throw invalid();
+-      chunks.push(value);
+-    }
+-    const bytes = new Uint8Array(size);
+-    let offset = 0;
+-    for (const chunk of chunks) {
+-      bytes.set(chunk, offset);
+-      offset += chunk.byteLength;
+-    }
+-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+-  } catch {
+-    await reader.cancel().catch(() => {});
+-    throw invalid();
+-  } finally {
+-    reader.releaseLock();
+-  }
++async function boundedJson(response: Response, limit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES): Promise<unknown> {
++  try { return await boundedLearningJson(response, limit); }
++  catch { throw invalid(); }
+ }
+ export type LearningHistory = z.infer<typeof historyEntry>[];
+ export type LearningRoute =
+@@ -284,7 +256,7 @@
+   if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
+     throw new LearningClientError("FORBIDDEN");
+   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
+-  const request = async (path: string, body?: unknown): Promise<unknown> => {
++  const request = async (path: string, body?: unknown, responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES): Promise<unknown> => {
+     if (options.signal.aborted) throw new LearningClientError("ABORTED");
+     const response = await send("/api/local/v2/" + path, {
+       credentials: "same-origin",
+@@ -304,7 +276,7 @@
+             }),
+           }),
+     });
+-    const value = await boundedJson(response);
++    const value = await boundedJson(response, response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES);
+     if (options.signal.aborted) throw new LearningClientError("ABORTED");
+     if (!response.ok) {
+       const parsed = errorEnvelope.safeParse(value);
+@@ -350,6 +322,8 @@
+       return validatedLearningSession(
+         await request(
+           "learning/session?sessionId=" + encodeURIComponent(sessionId),
++          undefined,
++          LEARNING_SESSION_RESPONSE_MAX_BYTES,
+         ),
+         options.accountId,
+         sessionId,

@@ -1,0 +1,13 @@
+{
+  "mode": "dirty-support-only",
+  "args": [
+    "--test",
+    "--test-reporter=tap",
+    "tests/stage6-production-metadata.mjs"
+  ],
+  "status": 1,
+  "signal": null,
+  "error": null,
+  "changedSources": [],
+  "logSha256": "b14732d24eaaeadb03af770a3eebd6241c3c3b99f26e08b3319b3d16fec248f9"
+}

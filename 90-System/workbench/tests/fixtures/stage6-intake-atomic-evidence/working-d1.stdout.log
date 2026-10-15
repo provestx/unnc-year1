@@ -1,0 +1,159 @@
+TAP version 13
+# AUDIT same-draft {"results":[{"status":"fulfilled","state":"awaiting_confirmation"},{"status":"fulfilled","state":"awaiting_confirmation"}],"calls":1,"operationState":"complete"}
+# Subtest: same-operation concurrent draft returns a receipt or pending state for both callers
+ok 1 - same-operation concurrent draft returns a receipt or pending state for both callers
+  ---
+  duration_ms: 1037.155454
+  type: 'test'
+  ...
+# AUDIT same-cancel {"results":[{"status":"fulfilled","state":"cancelled"},{"status":"fulfilled","state":"cancelled"}],"current":"cancelled"}
+# Subtest: same-operation concurrent cancel returns the original cancellation receipt to both callers
+ok 2 - same-operation concurrent cancel returns the original cancellation receipt to both callers
+  ---
+  duration_ms: 3881.862949
+  type: 'test'
+  ...
+# AUDIT same-resume {"results":[{"status":"fulfilled","state":"validating"},{"status":"fulfilled","state":"validating"}],"current":"validating"}
+# Subtest: same-operation concurrent resume returns the original resume receipt to both callers
+ok 3 - same-operation concurrent resume returns the original resume receipt to both callers
+  ---
+  duration_ms: 706.920025
+  type: 'test'
+  ...
+# AUDIT capacity-resume {"before":{"active":5,"bytes":198},"after":{"active":5,"bytes":198},"errorCode":"INVALID_INPUT"}
+# Subtest: resuming a cancelled intake cannot exceed the five-active-intake bound
+ok 4 - resuming a cancelled intake cannot exceed the five-active-intake bound
+  ---
+  duration_ms: 4294.441511
+  type: 'test'
+  ...
+# Subtest: full capacity rejects a failed intake resume without changing its row or operation
+ok 5 - full capacity rejects a failed intake resume without changing its row or operation
+  ---
+  duration_ms: 830.360482
+  type: 'test'
+  ...
+# Subtest: two distinct resumes compete atomically for the last active slot
+ok 6 - two distinct resumes compete atomically for the last active slot
+  ---
+  duration_ms: 4518.927814
+  type: 'test'
+  ...
+# Subtest: resume and upload share the last slot when resume commits first
+ok 7 - resume and upload share the last slot when resume commits first
+  ---
+  duration_ms: 1062.254586
+  type: 'test'
+  ...
+# Subtest: resume and upload share the last slot when upload commits first
+not ok 8 - resume and upload share the last slot when upload commits first
+  ---
+  duration_ms: 4105.024623
+  type: 'test'
+  location: '/workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:400:3'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + 'rejected'
+    - 'fulfilled'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'fulfilled'
+  actual: 'rejected'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-intake-repair/90-System/workbench/tests/stage6-intake-atomic.mjs:415:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: identical resumes take one last slot and replay before the full-capacity refusal
+ok 9 - identical resumes take one last slot and replay before the full-capacity refusal
+  ---
+  duration_ms: 1000.96523
+  type: 'test'
+  ...
+# Subtest: a concurrent draft claim loser returns verified pending status and never calls a second provider
+ok 10 - a concurrent draft claim loser returns verified pending status and never calls a second provider
+  ---
+  duration_ms: 3568.98918
+  type: 'test'
+  ...
+# Subtest: draft replays when its first empty operation read arrives after the winner
+ok 11 - draft replays when its first empty operation read arrives after the winner
+  ---
+  duration_ms: 670.471554
+  type: 'test'
+  ...
+# Subtest: cancel replays when its first empty operation read arrives after the winner
+ok 12 - cancel replays when its first empty operation read arrives after the winner
+  ---
+  duration_ms: 3554.197315
+  type: 'test'
+  ...
+# Subtest: resume replays when its first empty operation read arrives after the winner
+ok 13 - resume replays when its first empty operation read arrives after the winner
+  ---
+  duration_ms: 967.553634
+  type: 'test'
+  ...
+# Subtest: draft keeps distinct-operation revision conflicts explicit
+ok 14 - draft keeps distinct-operation revision conflicts explicit
+  ---
+  duration_ms: 3792.165718
+  type: 'test'
+  ...
+# Subtest: draft rejects concurrent changed payload under the same operation ID
+ok 15 - draft rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 775.007548
+  type: 'test'
+  ...
+# Subtest: cancel keeps distinct-operation revision conflicts explicit
+ok 16 - cancel keeps distinct-operation revision conflicts explicit
+  ---
+  duration_ms: 3892.450014
+  type: 'test'
+  ...
+# Subtest: cancel rejects concurrent changed payload under the same operation ID
+ok 17 - cancel rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 1833.416618
+  type: 'test'
+  ...
+# Subtest: resume keeps distinct-operation revision conflicts explicit
+ok 18 - resume keeps distinct-operation revision conflicts explicit
+  ---
+  duration_ms: 3791.262837
+  type: 'test'
+  ...
+# Subtest: resume rejects concurrent changed payload under the same operation ID
+ok 19 - resume rejects concurrent changed payload under the same operation ID
+  ---
+  duration_ms: 1283.129366
+  type: 'test'
+  ...
+# Subtest: completed replay validates the stored original receipt and operation intake link
+ok 20 - completed replay validates the stored original receipt and operation intake link
+  ---
+  duration_ms: 3497.838343
+  type: 'test'
+  ...
+# Subtest: explicit 422 confirmation rejection stays before all formal writes
+ok 21 - explicit 422 confirmation rejection stays before all formal writes
+  ---
+  duration_ms: 652.155745
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 20
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 50831.963757

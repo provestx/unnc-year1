@@ -1,0 +1,988 @@
+{
+  "kind": "Only synthetic 503 mobile error layout and retry; no complete focus suite rerun and no real-tab acceptance",
+  "browser": "151.0.7922.173",
+  "sources": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "app/globals.css": "cdc7e6b0e40596a920da354b15145bd62ca9bc7508d7812e2f7022185d8ce1a7",
+    "dist/server/index.js": "1a36cd33f5344ad52b5637552ecc0e3cc247070c314bc87900847a6c62b24e3a",
+    "dist/server/BUILD_ID": "8f6f575050bca93d0cb7eecd9dbdde1144b87f3e02aa79feef3fc70fc344784d"
+  },
+  "checks": [
+    {
+      "name": "mobile-503-layout-and-retry-390",
+      "width": 390,
+      "readyDocumentWidth": 390,
+      "afterInputDocumentWidth": 402,
+      "privateControlsInitial": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "不会",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        }
+      ],
+      "privateControlsAfter300ms": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        }
+      ],
+      "layout": {
+        "overflowElements": [
+          {
+            "tag": "SECTION",
+            "className": "practice-main",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 175.796875,
+              "bottom": 838.171875,
+              "width": 386.125,
+              "height": 662.375
+            },
+            "width": "386.125px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "ASIDE",
+            "className": "practice-aside",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 864.171875,
+              "bottom": 1212.734375,
+              "width": 386.125,
+              "height": 348.5625
+            },
+            "width": "386.125px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-history-heading",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 882.171875,
+              "bottom": 911.359375,
+              "width": 386.125,
+              "height": 29.1875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "history-text-button",
+            "rect": {
+              "left": 354.109375,
+              "right": 402.125,
+              "top": 882.171875,
+              "bottom": 911.359375,
+              "width": 48.015625,
+              "height": 29.1875
+            },
+            "width": "48.0156px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "muted",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 924.359375,
+              "bottom": 945.15625,
+              "width": 386.125,
+              "height": 20.796875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-history-heading",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 955.15625,
+              "bottom": 979.15625,
+              "width": 386.125,
+              "height": 24
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "muted",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 992.15625,
+              "bottom": 1012.953125,
+              "width": 386.125,
+              "height": 20.796875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-9 px-4 py-2 has-[>svg]:px-3 history-all-button",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 1024.953125,
+              "bottom": 1060.953125,
+              "width": 386.125,
+              "height": 36
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "visible"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-rule",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 1085.953125,
+              "bottom": 1204.734375,
+              "width": 386.125,
+              "height": 118.78125
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "H3",
+            "className": "",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 1111.953125,
+              "bottom": 1134.34375,
+              "width": 386.125,
+              "height": 22.390625
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "",
+            "rect": {
+              "left": 16,
+              "right": 402.125,
+              "top": 1142.34375,
+              "bottom": 1204.734375,
+              "width": 386.125,
+              "height": 62.390625
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "h-full w-full flex-1 bg-primary transition-all",
+            "rect": {
+              "left": -307.125,
+              "right": 37,
+              "top": 237.1875,
+              "bottom": 245.1875,
+              "width": 344.125,
+              "height": 8
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "visible"
+          }
+        ],
+        "viewport": 390,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 366,
+          "top": 293.8125,
+          "bottom": 550.1875,
+          "width": 342,
+          "height": 256.375
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 350,
+            "top": 315.8125,
+            "bottom": 350.8125,
+            "width": 310,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 315.8125,
+              "bottom": 350.8125,
+              "width": 310,
+              "height": 35
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 365.8125,
+              "bottom": 442.59375,
+              "width": 310,
+              "height": 76.78125
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 457.59375,
+              "bottom": 493.59375,
+              "width": 310,
+              "height": 36
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 508.59375,
+              "bottom": 534.1875,
+              "width": 310,
+              "height": 25.59375
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          }
+        ],
+        "documentWidth": 402,
+        "panelScrollWidth": 342,
+        "panelClientWidth": 342,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "noOverflow": false,
+      "readable": true,
+      "pass": false
+    },
+    {
+      "name": "mobile-503-layout-and-retry-320",
+      "width": 320,
+      "readyDocumentWidth": 320,
+      "afterInputDocumentWidth": 402,
+      "privateControlsInitial": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "不会",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "visible",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        }
+      ],
+      "privateControlsAfter300ms": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "all",
+          "transitionDuration": "0.15s"
+        }
+      ],
+      "layout": {
+        "overflowElements": [
+          {
+            "tag": "SECTION",
+            "className": "practice-main",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 175.796875,
+              "bottom": 838.171875,
+              "width": 386.125,
+              "height": 662.375
+            },
+            "width": "386.125px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "ASIDE",
+            "className": "practice-aside",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 864.171875,
+              "bottom": 1212.734375,
+              "width": 386.125,
+              "height": 348.5625
+            },
+            "width": "386.125px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-history-heading",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 882.171875,
+              "bottom": 911.359375,
+              "width": 386.125,
+              "height": 29.1875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "history-text-button",
+            "rect": {
+              "left": 312.109375,
+              "right": 360.125,
+              "top": 882.171875,
+              "bottom": 911.359375,
+              "width": 48.015625,
+              "height": 29.1875
+            },
+            "width": "48.0156px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "muted",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 924.359375,
+              "bottom": 945.15625,
+              "width": 386.125,
+              "height": 20.796875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-history-heading",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 955.15625,
+              "bottom": 979.15625,
+              "width": 386.125,
+              "height": 24
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "muted",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 992.15625,
+              "bottom": 1012.953125,
+              "width": 386.125,
+              "height": 20.796875
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50 h-9 px-4 py-2 has-[>svg]:px-3 history-all-button",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 1024.953125,
+              "bottom": 1060.953125,
+              "width": 386.125,
+              "height": 36
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "visible"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-rule",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 1085.953125,
+              "bottom": 1204.734375,
+              "width": 386.125,
+              "height": 118.78125
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "H3",
+            "className": "",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 1111.953125,
+              "bottom": 1134.34375,
+              "width": 386.125,
+              "height": 22.390625
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "P",
+            "className": "",
+            "rect": {
+              "left": -26,
+              "right": 360.125,
+              "top": 1142.34375,
+              "bottom": 1204.734375,
+              "width": 386.125,
+              "height": 62.390625
+            },
+            "width": "386.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "question-progress",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 196.796875,
+              "bottom": 219.1875,
+              "width": 344.125,
+              "height": 22.390625
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "SPAN",
+            "className": "",
+            "rect": {
+              "left": 277.515625,
+              "right": 339.125,
+              "top": 196.796875,
+              "bottom": 219.1875,
+              "width": 61.609375,
+              "height": 22.390625
+            },
+            "width": "61.6094px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "relative h-2 w-full overflow-hidden rounded-full bg-primary/20",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 237.1875,
+              "bottom": 245.1875,
+              "width": 344.125,
+              "height": 8
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "question-body",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 280.1875,
+              "bottom": 817.171875,
+              "width": 344.125,
+              "height": 536.984375
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "eyebrow",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 280.1875,
+              "bottom": 300.984375,
+              "width": 344.125,
+              "height": 20.796875
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "H2",
+            "className": "",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 310.984375,
+              "bottom": 345.171875,
+              "width": 344.125,
+              "height": 34.1875
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "TEXTAREA",
+            "className": "flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs transition-[color,box-shadow] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:aria-invalid:ring-destructive/40 answer-input",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 373.171875,
+              "bottom": 603.171875,
+              "width": 344.125,
+              "height": 230
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "save-status",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 613.171875,
+              "bottom": 633.171875,
+              "width": 344.125,
+              "height": 20
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "question-actions",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 653.171875,
+              "bottom": 737.171875,
+              "width": 344.125,
+              "height": 84
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-4 py-2 has-[>svg]:px-3",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 653.171875,
+              "bottom": 689.171875,
+              "width": 344.125,
+              "height": 36
+            },
+            "width": "344.125px",
+            "minWidth": "auto",
+            "visibility": "visible"
+          },
+          {
+            "tag": "DIV",
+            "className": "secondary-actions",
+            "rect": {
+              "left": -5,
+              "right": 339.125,
+              "top": 760.171875,
+              "bottom": 817.171875,
+              "width": 344.125,
+              "height": 57
+            },
+            "width": "344.125px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "BUTTON",
+            "className": "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 h-9 px-4 py-2 has-[>svg]:px-3",
+            "rect": {
+              "left": 251.125,
+              "right": 339.125,
+              "top": 781.171875,
+              "bottom": 817.171875,
+              "width": 88,
+              "height": 36
+            },
+            "width": "88px",
+            "minWidth": "auto",
+            "visibility": "visible"
+          },
+          {
+            "tag": "DIV",
+            "className": "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+            "rect": {
+              "left": -42,
+              "right": 278,
+              "top": 0,
+              "bottom": 1281.921875,
+              "width": 320,
+              "height": 1281.921875
+            },
+            "width": "320px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "MAIN",
+            "className": "relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+            "rect": {
+              "left": -42,
+              "right": 278,
+              "top": 0,
+              "bottom": 1281.921875,
+              "width": 320,
+              "height": 1281.921875
+            },
+            "width": "320px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "HEADER",
+            "className": "topbar",
+            "rect": {
+              "left": -42,
+              "right": 278,
+              "top": 0,
+              "bottom": 65,
+              "width": 320,
+              "height": 65
+            },
+            "width": "320px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "MAIN",
+            "className": "workspace",
+            "rect": {
+              "left": -42,
+              "right": 278,
+              "top": 65,
+              "bottom": 1281.921875,
+              "width": 320,
+              "height": 1216.921875
+            },
+            "width": "320px",
+            "minWidth": "auto",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "page-heading",
+            "rect": {
+              "left": -26,
+              "right": 262,
+              "top": 87,
+              "bottom": 148.796875,
+              "width": 288,
+              "height": 61.796875
+            },
+            "width": "288px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "",
+            "rect": {
+              "left": -26,
+              "right": 262,
+              "top": 175.796875,
+              "bottom": 1212.734375,
+              "width": 288,
+              "height": 1036.9375
+            },
+            "width": "288px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          },
+          {
+            "tag": "DIV",
+            "className": "practice-layout",
+            "rect": {
+              "left": -26,
+              "right": 262,
+              "top": 175.796875,
+              "bottom": 1212.734375,
+              "width": 288,
+              "height": 1036.9375
+            },
+            "width": "288px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          }
+        ],
+        "viewport": 320,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 296,
+          "top": 281.015625,
+          "bottom": 562.984375,
+          "width": 272,
+          "height": 281.96875
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 280,
+            "top": 303.015625,
+            "bottom": 338.015625,
+            "width": 240,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 303.015625,
+              "bottom": 338.015625,
+              "width": 240,
+              "height": 35
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 353.015625,
+              "bottom": 455.390625,
+              "width": 240,
+              "height": 102.375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 470.390625,
+              "bottom": 506.390625,
+              "width": 240,
+              "height": 36
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 521.390625,
+              "bottom": 546.984375,
+              "width": 240,
+              "height": 25.59375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          }
+        ],
+        "documentWidth": 402,
+        "panelScrollWidth": 272,
+        "panelClientWidth": 272,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "noOverflow": false,
+      "readable": true,
+      "pass": false
+    }
+  ],
+  "errors": [],
+  "external": []
+}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Inspect mobile layout raw report and screenshots
+    at file:///workspace/unnc-focus-proof-evidence/final-css-timing-diagnostic-20261013/candidate-mobile-session-error.mjs:75:8
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.19.0

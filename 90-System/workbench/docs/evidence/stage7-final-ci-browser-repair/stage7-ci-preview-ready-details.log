@@ -1,0 +1,16 @@
+PASS 首页任务卡与标题独立详情入口，正文读取只属于当前账号，owner 参数无法越权
+PASS 身份确认晚于任务正文时保持隐藏，确认同账号后恢复标题键盘焦点
+PASS 原生正文保留层级、列表、勾选、引文、代码与来源；HTML 按文字显示不执行
+PASS 首页显式返回恢复来源、滚动与键盘焦点；刷新后 Back/Forward 保持独立页
+PASS 任务中心看板完整筛选与滚动保留，详情按钮和键盘标题均进入独立页
+PASS 课程任务和日历入口均恢复各自来源；深链无来源返回 /tasks
+PASS 加载时明确 busy，重复点击只创建一个详情条目和读取，返回可取消加载
+PASS 部分正文和缺正文清晰提示，摘要不会冒充正文；未知任务 404 和失败重试可用
+PASS 375px Bob 同 ID 读取自己的不同正文；键盘打开/返回和长代码无横向溢出
+PASS Markdown 回退不执行 HTML、不创建外部图片或不安全链接，特殊标签提示部分内容
+PASS 缓存中仅有其他账号或无 snapshot 的任务不授权；用户写入和旧私有正文接口拒绝
+PASS 旧 admin 首页主体和最近截止入口可用；来源和完成控件不误导航
+PASS 旧 preview 深链不读取 admin 私有正文，任务详情 API 仍 403
+PASS 同 key 的真实 Bob 响应不能在旧 Alice 标签页显示，即便无 BroadcastChannel/focus 校验
+PASS 实际会话过期 401 在正文读取时立即清空整个工作台，无需 focus
+{"passed":15,"pageErrors":0,"screenshots":15,"evidence":"/tmp/stage7-ci-preview-ready-details-evidence"}

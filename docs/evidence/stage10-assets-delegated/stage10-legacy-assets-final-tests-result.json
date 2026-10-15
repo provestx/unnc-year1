@@ -1,0 +1,52 @@
+{
+  "name": "tests",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage10-legacy-assets-producer.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage10-assets/90-System/workbench",
+  "sourceRevision": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+  "startedAtUtc": "2026-10-14T01:31:23.186Z",
+  "finishedAtUtc": "2026-10-14T01:31:55.922Z",
+  "elapsedSeconds": 33.197402855,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {
+    "tests": 41,
+    "suites": 0,
+    "pass": 41,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "headAfter": "ad5c0eb7c7266ebbed896aacef796c2015c5ab23",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage10-legacy-assets-final-tests.log",
+    "realPath": "/tmp/stage10-legacy-assets-final-tests.log",
+    "bytes": 7443,
+    "sha256": "4c440afa3a6845234e3bc0e99bbdc300064038aa603a31b6d5d12998f4b7f110"
+  },
+  "before": {
+    "path": "/tmp/stage10-legacy-assets-final-tests-before.json",
+    "realPath": "/tmp/stage10-legacy-assets-final-tests-before.json",
+    "bytes": 14806,
+    "sha256": "816cfd2740a0373ada416cf4e8980b50757db090c3ad302c7132c118fafb3886"
+  },
+  "after": {
+    "path": "/tmp/stage10-legacy-assets-final-tests-after.json",
+    "realPath": "/tmp/stage10-legacy-assets-final-tests-after.json",
+    "bytes": 14806,
+    "sha256": "2f85036454ac3aad6107559d7a8c423c92d9111179ecb31b2ab10cecce029aee"
+  }
+}

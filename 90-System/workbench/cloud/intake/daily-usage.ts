@@ -1,0 +1,380 @@
+import { z } from "zod";
+import type { PracticeRemaining } from "../../lib/learning/client";
+import { uuid, sha256 } from "../../lib/stage2-contracts";
+import { requestHash } from "../../lib/intake/primitives";
+import { chinaDate } from "../../lib/beijing-time.mjs";
+import {
+  parseBudgetRequest,
+  parsePlatformBudgetState,
+  encodeBudgetBinding,
+  type FiniteBudgetPolicy,
+} from "./budget";
+
+const principal = z.union([
+  z.enum(["legacy:admin", "legacy:preview"]),
+  z.string().regex(/^native:[a-f0-9-]{36}$/),
+]);
+const fields = z
+  .object({
+    principalKey: principal,
+    attemptId: uuid,
+    requestHash: sha256,
+    purpose: z.enum(["practice", "upload"]),
+    questions: z.number().int().min(0).max(1000),
+    reservedCostMicros: z.number().int().min(1).max(100_000_000),
+    budgetBinding: z.string().min(1).max(4096).optional(),
+  })
+  .strict();
+const input = fields.refine(
+  (r) => r.purpose === "practice" || r.questions === 0,
+);
+export type DailyUsageRequest = z.infer<typeof input>;
+export type DailyUsageRemaining = PracticeRemaining;
+type State = "reserved" | "sent" | "settled" | "unknown" | "not_sent";
+export type DailyUsageReceipt = Awaited<ReturnType<D1DailyUsage["reserve"]>>;
+export class DailyUsageError extends Error {
+  constructor(
+    public readonly code:
+      | "USAGE_LIMIT"
+      | "IDEMPOTENCY_CONFLICT"
+      | "ATTEMPT_REPLAY"
+      | "DAY_CHANGED"
+      | "UNAVAILABLE"
+      | "INVALID_INPUT",
+    public readonly status: number,
+    public readonly remaining?: DailyUsageRemaining,
+  ) {
+    super(code);
+  }
+}
+type Row = Omit<DailyUsageRequest, "requestHash" | "budgetBinding"> & {
+  day: string;
+  request_hash: string;
+  charged_cost_micros: number | null;
+  state: State;
+  budget_binding: string | null;
+  reserved_at: string | null;
+  sent_at: string | null;
+  settled_at: string | null;
+  result_hash: string | null;
+};
+const held =
+  "CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END";
+const spent = "CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END";
+const activeQuestions =
+  "CASE WHEN state IN ('reserved','sent','unknown','settled') THEN questions ELSE 0 END";
+const marker = "__legacy_budget_import__";
+
+// Only trusted server callers supply identity, quote and question count.
+export class D1DailyUsage {
+  constructor(
+    readonly database: D1Database,
+    private readonly options: { now?: () => Date } = {},
+  ) {}
+  private day() {
+    return chinaDate(this.options.now?.() ?? new Date());
+  }
+  private statement(sql: string, ...values: unknown[]) {
+    return this.database.prepare(sql).bind(...values);
+  }
+  private async run(statements: D1PreparedStatement[]) {
+    const result = await this.database.batch(statements);
+    if (result.some((r) => !r.success))
+      throw new DailyUsageError("UNAVAILABLE", 503);
+  }
+  private async row(id: string) {
+    return this.statement(
+      "SELECT *,attempt_id AS attemptId,principal_key AS principalKey,reserved_cost_micros AS reservedCostMicros FROM ai_daily_usage WHERE attempt_id=?",
+      id,
+    ).first<Row>();
+  }
+  async settlementRequest(attemptId: string, requestHash: string) {
+    const row = await this.row(attemptId);
+    if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
+    const request = fields.strip().parse({
+      ...row,
+      requestHash,
+      ...(row.budget_binding ? { budgetBinding: row.budget_binding } : {}),
+    });
+    await this.match(request);
+    return request;
+  }
+  async budgetAttempt(attemptId: string) {
+    await this.boot();
+    const row = await this.row(attemptId);
+    if (!row?.budget_binding || !row.reserved_at)
+      throw new DailyUsageError("UNAVAILABLE", 503);
+    return row;
+  }
+  private async boot() {
+    if (await this.row(marker)) return;
+    const old = await this.statement(
+      "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
+    ).first<{ payload: string }>();
+    if (!old) throw new DailyUsageError("UNAVAILABLE", 503);
+    const state = await parsePlatformBudgetState(old.payload);
+    const statements = await Promise.all(
+      state.reservations.map(async (r) => {
+        const request = fields.strip().parse({
+          ...r,
+          principalKey: r.ownerId ? `native:${r.ownerId}` : "legacy:admin",
+          purpose: r.resource ? "practice" : "upload",
+          questions: r.resource ? 100 : 0,
+          budgetBinding: encodeBudgetBinding(r, state.policyHash),
+        });
+        return this.statement(
+          "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,budget_binding,reserved_at,sent_at,settled_at,result_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(attempt_id) DO NOTHING",
+          request.attemptId,
+          chinaDate(new Date(r.dispatchedAt ?? r.reservedAt)),
+          request.principalKey,
+          request.purpose,
+          await requestHash(request),
+          request.questions,
+          request.reservedCostMicros,
+          r.state === "consumed"
+            ? (r.chargedCostMicros ?? r.reservedCostMicros)
+            : null,
+          r.state === "consumed"
+            ? "settled"
+            : r.state === "not_sent"
+              ? "not_sent"
+              : "unknown",
+          request.budgetBinding,
+          r.reservedAt,
+          r.dispatchedAt,
+          r.settledAt,
+          r.resultHash,
+        );
+      }),
+    );
+    statements.push(
+      this.statement(
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'1970-01-01','legacy:admin','upload',?,0,0,NULL,'imported') ON CONFLICT(attempt_id) DO NOTHING",
+        marker,
+        await requestHash(old.payload),
+      ),
+      this.statement(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget' AND payload=?) THEN 1 ELSE json('USAGE_IMPORT_CONFLICT') END AS verified",
+        old.payload,
+      ),
+    );
+    await this.run(statements);
+  }
+  async remaining(principalKey: string): Promise<DailyUsageRemaining> {
+    if (!principal.safeParse(principalKey).success)
+      throw new DailyUsageError("INVALID_INPUT", 400);
+    await this.boot();
+    const day = this.day();
+    const totals = await this.statement(
+      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(${held}+${spent}),0) t FROM ai_daily_usage`,
+      principalKey,
+      day,
+      day,
+      day,
+    ).first<{ q: number; p: number; d: number; t: number }>();
+    if (
+      !totals ||
+      Object.values(totals).some((n) => !Number.isSafeInteger(n) || n < 0)
+    )
+      throw new DailyUsageError("UNAVAILABLE", 503);
+    return {
+      day,
+      questions: Math.max(0, 100 - totals.q),
+      practiceCostMicros: Math.max(
+        0,
+        Math.min(
+          7_000_000 - totals.p,
+          10_000_000 - totals.d,
+          100_000_000 - totals.t - 3_000_000,
+        ),
+      ),
+      dailyCostMicros: Math.max(0, 10_000_000 - totals.d),
+      totalCostMicros: Math.max(0, 100_000_000 - totals.t),
+    };
+  }
+  private async match(request: DailyUsageRequest) {
+    if (!input.safeParse(request).success)
+      throw new DailyUsageError("INVALID_INPUT", 400);
+    await this.boot();
+    const row = await this.row(request.attemptId);
+    if (row && row.request_hash !== (await requestHash(request)))
+      throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
+    return row;
+  }
+  private async receipt(row: Row, replayed: boolean) {
+    return {
+      attemptId: row.attemptId,
+      day: row.day,
+      state: row.state,
+      replayed,
+      remaining: await this.remaining(row.principalKey),
+    };
+  }
+  async reserve(request: DailyUsageRequest, policy?: FiniteBudgetPolicy) {
+    const previous = await this.match(request);
+    if (previous && previous.state !== "not_sent")
+      return this.receipt(previous, true);
+    const day = this.day(),
+      hash = await requestHash(request);
+    const admission = `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
+    const values = [
+      request.questions,
+      request.principalKey,
+      day,
+      request.questions,
+      request.reservedCostMicros,
+      Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
+      day,
+      request.reservedCostMicros,
+      Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
+      request.purpose,
+      day,
+      request.reservedCostMicros,
+      request.reservedCostMicros,
+      policy?.maxCalls ?? null,
+      policy?.maxCalls ?? null,
+      policy?.maxAcceptanceCostMicros ?? null,
+      request.budgetBinding
+        ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
+            .budgetStage
+        : "standard",
+      request.reservedCostMicros,
+      policy?.maxAcceptanceCostMicros ?? null,
+    ];
+    const update = this.statement(
+      `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=? AND ${admission}`,
+      day,
+      (this.options.now?.() ?? new Date()).toISOString(),
+      request.attemptId,
+      hash,
+      ...values,
+    );
+    const statements = [
+      this.statement(
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,budget_binding,reserved_at,state) VALUES(?,?,?,?,?,?,?,?,?,'prepared') ON CONFLICT(attempt_id) DO NOTHING",
+        request.attemptId,
+        day,
+        request.principalKey,
+        request.purpose,
+        hash,
+        request.questions,
+        request.reservedCostMicros,
+        request.budgetBinding ?? null,
+        (this.options.now?.() ?? new Date()).toISOString(),
+      ),
+      update,
+      this.statement(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved') THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
+        request.attemptId,
+        hash,
+      ),
+    ];
+    try {
+      await this.run(statements);
+    } catch {
+      const row = await this.match(request);
+      if (row && row.state !== "not_sent") return this.receipt(row, true);
+      const remaining = await this.remaining(request.principalKey);
+      const decision = await this.statement(
+        `SELECT (${admission}) AS allowed`,
+        ...values,
+      ).first<{ allowed: number }>();
+      if (decision?.allowed === 0)
+        throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
+      throw new DailyUsageError("UNAVAILABLE", 503, remaining);
+    }
+    return this.receipt((await this.row(request.attemptId))!, false);
+  }
+  async beforeSend(request: DailyUsageRequest) {
+    const row = await this.match(request);
+    if (row?.state !== "reserved")
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    if (!row || row.day !== this.day())
+      throw new DailyUsageError(
+        "DAY_CHANGED",
+        409,
+        await this.remaining(request.principalKey),
+      );
+    const statements = [
+      this.statement(
+        "UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'",
+        (this.options.now?.() ?? new Date()).toISOString(),
+        request.attemptId,
+      ),
+      this.statement(
+        "SELECT CASE WHEN changes()=1 THEN 1 ELSE json('USAGE_ALREADY_SENT') END AS verified",
+      ),
+    ];
+    try {
+      await this.run(statements);
+    } catch {
+      throw new DailyUsageError(
+        "ATTEMPT_REPLAY",
+        409,
+        await this.remaining(request.principalKey),
+      );
+    }
+    return this.receipt((await this.row(request.attemptId))!, false);
+  }
+  async checkSendDay(request: DailyUsageRequest): Promise<void> {
+    const row = await this.match(request);
+    if (!row || row.day !== this.day())
+      throw new DailyUsageError("DAY_CHANGED", 409);
+    if (row.state !== "sent") throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+  }
+  async settle(
+    request: DailyUsageRequest,
+    outcome: {
+      billing: "reported" | "unknown" | "not_sent";
+      chargedCostMicros?: number;
+      resultHash?: string;
+    },
+  ) {
+    const row = await this.match(request);
+    if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
+    const cost = outcome.chargedCostMicros,
+      state = outcome.billing === "reported" ? "settled" : outcome.billing;
+    if (
+      !["reported", "unknown", "not_sent"].includes(outcome.billing) ||
+      (state === "settled" &&
+        (!Number.isSafeInteger(cost) ||
+          cost! < 0 ||
+          cost! > row.reservedCostMicros)) ||
+      (state !== "settled" && cost !== undefined) ||
+      (outcome.resultHash !== undefined &&
+        !sha256.safeParse(outcome.resultHash).success)
+    )
+      throw new DailyUsageError("INVALID_INPUT", 400);
+    if (
+      row.state === state &&
+      row.charged_cost_micros === (cost ?? null) &&
+      row.result_hash === (outcome.resultHash ?? null)
+    )
+      return this.receipt(row, true);
+    if (
+      !(row.state === "reserved" || row.state === "sent") ||
+      (state === "not_sent" && row.state !== "reserved") ||
+      (state === "settled" && row.state !== "sent")
+    )
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    await this.run([
+      this.statement(
+        "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=?,settled_at=? WHERE attempt_id=? AND state=?",
+        state,
+        cost ?? null,
+        outcome.resultHash ?? null,
+        (this.options.now?.() ?? new Date()).toISOString(),
+        row.attemptId,
+        row.state,
+      ),
+      this.statement(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ? AND result_hash IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
+        row.attemptId,
+        state,
+        cost ?? null,
+        outcome.resultHash ?? null,
+      ),
+    ]);
+    return this.receipt((await this.row(row.attemptId))!, false);
+  }
+}

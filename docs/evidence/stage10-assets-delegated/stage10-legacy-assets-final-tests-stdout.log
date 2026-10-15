@@ -1,0 +1,263 @@
+TAP version 13
+# Subtest: real R2 producer stays fenced through Stage9 owned coverage and aggregate CAS/readback
+ok 1 - real R2 producer stays fenced through Stage9 owned coverage and aggregate CAS/readback
+  ---
+  duration_ms: 4257.949287
+  type: 'test'
+  ...
+# Subtest: same operation reuses fixed owner/ciphertext and performs no repeat writes or seal
+ok 2 - same operation reuses fixed owner/ciphertext and performs no repeat writes or seal
+  ---
+  duration_ms: 2637.799475
+  type: 'test'
+  ...
+# Subtest: lost artifact, target, operation and owner acknowledgments require durable native receipts
+    # Subtest: artifact
+    ok 1 - artifact
+      ---
+      duration_ms: 1357.971874
+      type: 'test'
+      ...
+    # Subtest: target
+    ok 2 - target
+      ---
+      duration_ms: 1364.184992
+      type: 'test'
+      ...
+    # Subtest: operations
+    ok 3 - operations
+      ---
+      duration_ms: 1143.919095
+      type: 'test'
+      ...
+    # Subtest: owners
+    ok 4 - owners
+      ---
+      duration_ms: 1178.571832
+      type: 'test'
+      ...
+    1..4
+ok 3 - lost artifact, target, operation and owner acknowledgments require durable native receipts
+  ---
+  duration_ms: 5046.626177
+  type: 'test'
+  ...
+# Subtest: missing or forged native receipt cannot be rescued by matching persisted bytes
+    # Subtest: omitReceipt
+    ok 1 - omitReceipt
+      ---
+      duration_ms: 495.982315
+      type: 'test'
+      ...
+    # Subtest: invalidReceipt
+    ok 2 - invalidReceipt
+      ---
+      duration_ms: 495.762502
+      type: 'test'
+      ...
+    # Subtest: invalidRecoveredReceipt
+    ok 3 - invalidRecoveredReceipt
+      ---
+      duration_ms: 518.154417
+      type: 'test'
+      ...
+    1..3
+ok 4 - missing or forged native receipt cannot be rescued by matching persisted bytes
+  ---
+  duration_ms: 1511.292521
+  type: 'test'
+  ...
+# Subtest: actual SQLite CAS conflict does not forge progress or dispatch object copies
+ok 5 - actual SQLite CAS conflict does not forge progress or dispatch object copies
+  ---
+  duration_ms: 459.173196
+  type: 'test'
+  ...
+# Subtest: partial copy resumes same operation from opened fixed artifact without replacing prior target
+ok 6 - partial copy resumes same operation from opened fixed artifact without replacing prior target
+  ---
+  duration_ms: 1442.089751
+  type: 'test'
+  ...
+# Subtest: complete target loss or corruption fails without repair, including a changed operation ID
+    # Subtest: missing
+    ok 1 - missing
+      ---
+      duration_ms: 1227.727111
+      type: 'test'
+      ...
+    # Subtest: wrong-bytes
+    ok 2 - wrong-bytes
+      ---
+      duration_ms: 1173.562146
+      type: 'test'
+      ...
+    1..2
+ok 7 - complete target loss or corruption fails without repair, including a changed operation ID
+  ---
+  duration_ms: 2402.260414
+  type: 'test'
+  ...
+# Subtest: fixed ref ownership rejects foreign operation, changed scope and orphan ciphertext
+ok 8 - fixed ref ownership rejects foreign operation, changed scope and orphan ciphertext
+  ---
+  duration_ms: 954.170251
+  type: 'test'
+  ...
+# Subtest: complete artifact owner prevents reconstruction when the operation journal disappears
+    # Subtest: journal and target missing
+    ok 1 - journal and target missing
+      ---
+      duration_ms: 1287.986579
+      type: 'test'
+      ...
+    # Subtest: journal, target and ciphertext missing
+    ok 2 - journal, target and ciphertext missing
+      ---
+      duration_ms: 1249.352684
+      type: 'test'
+      ...
+    1..2
+ok 9 - complete artifact owner prevents reconstruction when the operation journal disappears
+  ---
+  duration_ms: 2538.320293
+  type: 'test'
+  ...
+# Subtest: open epoch, changed epoch, lost lease and changed native source anchor deny completion
+    # Subtest: open
+    ok 1 - open
+      ---
+      duration_ms: 368.197686
+      type: 'test'
+      ...
+    # Subtest: epoch
+    ok 2 - epoch
+      ---
+      duration_ms: 398.976269
+      type: 'test'
+      ...
+    # Subtest: lease
+    ok 3 - lease
+      ---
+      duration_ms: 432.135525
+      type: 'test'
+      ...
+    # Subtest: anchor
+    ok 4 - anchor
+      ---
+      duration_ms: 403.357299
+      type: 'test'
+      ...
+    1..4
+ok 10 - open epoch, changed epoch, lost lease and changed native source anchor deny completion
+  ---
+  duration_ms: 1604.31887
+  type: 'test'
+  ...
+# Subtest: resumed operation rejects changed native generation independently of unchanged version labels
+ok 11 - resumed operation rejects changed native generation independently of unchanged version labels
+  ---
+  duration_ms: 571.063388
+  type: 'test'
+  ...
+# Subtest: full inventories and actual bytes reject source drift, late objects and version drift
+    # Subtest: source-bytes
+    ok 1 - source-bytes
+      ---
+      duration_ms: 383.671494
+      type: 'test'
+      ...
+    # Subtest: late-source
+    ok 2 - late-source
+      ---
+      duration_ms: 638.61704
+      type: 'test'
+      ...
+    # Subtest: late-target
+    ok 3 - late-target
+      ---
+      duration_ms: 666.637343
+      type: 'test'
+      ...
+    # Subtest: source-version
+    ok 4 - source-version
+      ---
+      duration_ms: 319.35363
+      type: 'test'
+      ...
+    # Subtest: target-version
+    ok 5 - target-version
+      ---
+      duration_ms: 277.268181
+      type: 'test'
+      ...
+    1..5
+ok 12 - full inventories and actual bytes reject source drift, late objects and version drift
+  ---
+  duration_ms: 2287.178717
+  type: 'test'
+  ...
+# Subtest: persisted ciphertext corruption and wrong AAD are rejected before any repair or reseal
+    # Subtest: ciphertext
+    ok 1 - ciphertext
+      ---
+      duration_ms: 852.267964
+      type: 'test'
+      ...
+    # Subtest: aad
+    ok 2 - aad
+      ---
+      duration_ms: 981.384342
+      type: 'test'
+      ...
+    1..2
+ok 13 - persisted ciphertext corruption and wrong AAD are rejected before any repair or reseal
+  ---
+  duration_ms: 1834.752888
+  type: 'test'
+  ...
+# Subtest: explicit native authority, independent physical scopes and bounded capture are required
+ok 14 - explicit native authority, independent physical scopes and bounded capture are required
+  ---
+  duration_ms: 652.964397
+  type: 'test'
+  ...
+# Subtest: unrelated existing target keys are never overwritten or silently omitted
+ok 15 - unrelated existing target keys are never overwritten or silently omitted
+  ---
+  duration_ms: 541.045374
+  type: 'test'
+  ...
+# Subtest: native SQLite owner excludes a second holder across the whole root callback
+ok 16 - native SQLite owner excludes a second holder across the whole root callback
+  ---
+  duration_ms: 951.384456
+  type: 'test'
+  ...
+# Subtest: session check returns the exact durable native witness bytes and their original hash
+ok 17 - session check returns the exact durable native witness bytes and their original hash
+  ---
+  duration_ms: 767.175487
+  type: 'test'
+  ...
+# Subtest: parallel root session mutations are serialized with contiguous native receipt sequences
+ok 18 - parallel root session mutations are serialized with contiguous native receipt sequences
+  ---
+  duration_ms: 813.804978
+  type: 'test'
+  ...
+# Subtest: retained coverage ports and delayed guarded writes are revoked before native release
+ok 19 - retained coverage ports and delayed guarded writes are revoked before native release
+  ---
+  duration_ms: 300.542501
+  type: 'test'
+  ...
+1..19
+# tests 41
+# suites 0
+# pass 41
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32665.357168

@@ -1,0 +1,460 @@
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import { MaterialLifecycleService } from "./materials/lifecycle";
+import { projectContributor } from "./access/account-lifecycle";
+import { IntakeRepository, type Statement } from "./intake/repository";
+import { IntakeService } from "./intake/service";
+import { MaterialService } from "./materials/service";
+import { createD1QuestionEvidenceVerifier } from "./materials/question-evidence";
+import { createD1LearningCommitGuard } from "./learning/commit-guard";
+import { D1LearningRepository } from "./learning/repository";
+import { PrivateLearningService } from "./learning/service";
+import { D1DailyUsage } from "./intake/daily-usage";
+import type { LearningModelPort } from "./learning/ports";
+import { ownedMaterialSchema } from "../lib/materials/display";
+import { D1DraftAttemptLedger } from "./intake/ledger";
+import { createDeepSeekDraftProvider } from "./intake/deepseek";
+import { draftValidator } from "../lib/intake/validation";
+import { IntakeError } from "../lib/intake/errors";
+import { readAccountAuthority } from "./access/grants";
+import { AccessError } from "./access/grants";
+import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+} from "./access/release-maintenance";
+import { validateCourseIdentity } from "../lib/materials/courses";
+import { Stage2BoundaryError } from "./stage2-router";
+import type { Stage2Package } from "./stage2-runtime";
+import type {
+  DocumentParser,
+  ParseDispatcher,
+  PrivateStorage,
+} from "./intake/ports";
+import type { DraftProviderPort, Stage2WorkJob } from "../lib/stage2-contracts";
+import type { createStage2AccessAssembly } from "./stage2-access-assembly";
+import {
+  assertModelDomainPorts,
+  type ModelDomainPorts,
+} from "./model-domain-bridges";
+
+const reviewedModules = new WeakMap<
+  object,
+  {
+    pair: ModelDomainPorts;
+    provider: DraftProviderPort;
+    learning: PrivateLearningService;
+  }
+>();
+export function assertReviewedStage2Modules(
+  modules: Stage2Package,
+  pair: ModelDomainPorts,
+): void {
+  const witness = reviewedModules.get(modules);
+  assertModelDomainPorts(pair, "reviewed");
+  if (
+    witness?.pair !== pair ||
+    witness.provider !== modules.provider ||
+    witness.learning !== modules.learning
+  )
+    throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+}
+
+type Ports = Parameters<
+  NonNullable<
+    NonNullable<
+      Parameters<typeof createStage2AccessAssembly>[1]
+    >["createModules"]
+  >
+>[0];
+// Uses supplied bindings/adapters only. No resources/keys/live approval are
+// discovered, installed or provisioned, and no production mock is substituted.
+export function createStage2Modules(
+  db: D1Database,
+  ports: Ports,
+  options: {
+    storage: PrivateStorage;
+    parser: DocumentParser;
+    dispatcher: ParseDispatcher;
+    provider?: DraftProviderPort;
+    modelDomainPorts?: ModelDomainPorts;
+    learning?: { model?: LearningModelPort };
+    materialLifecycle?: boolean | { now?: () => Date };
+    parseTimeoutMs?: number;
+    enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
+    materialAdapters?: Pick<
+      ConstructorParameters<typeof IntakeService>[0],
+      "prepareClean" | "initialCandidates" | "initialEvidence"
+    >;
+  },
+): Stage2Package {
+  const repository = new IntakeRepository(db, {
+    materialLifecycle: Boolean(options.materialLifecycle),
+  });
+  const sourceProvider = options.provider ?? createDeepSeekDraftProvider();
+  if (options.modelDomainPorts) {
+    assertModelDomainPorts(options.modelDomainPorts, "reviewed");
+    if (
+      sourceProvider !== options.modelDomainPorts.draftProvider ||
+      options.learning?.model !== options.modelDomainPorts.learningModel
+    )
+      throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+  } else if (sourceProvider.mode === "approved_live")
+    throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+  const provider: DraftProviderPort = {
+    provider: sourceProvider.provider,
+    mode: sourceProvider.mode,
+    async classify(input) {
+      await assertMaintenanceOpen(db);
+      const value = await sourceProvider.classify(input);
+      await assertMaintenanceOpen(db);
+      return value;
+    },
+  };
+  const storage: PrivateStorage = {
+    get: (key) => options.storage.get(key),
+    async put(key, bytes) {
+      await assertMaintenanceOpen(db);
+      return options.storage.put(key, bytes);
+    },
+    async remove(key) {
+      await assertMaintenanceOpen(db);
+      return options.storage.remove(key);
+    },
+  };
+  const dispatcher: ParseDispatcher = {
+    async enqueue(job) {
+      await assertMaintenanceOpen(db);
+      return options.dispatcher.enqueue(job);
+    },
+  };
+  const sourceModel = options.learning?.model;
+  const learningModel: LearningModelPort | undefined = sourceModel && {
+    enabled: sourceModel.enabled,
+    async grade(request, signal, authorizeExecution) {
+      await assertMaintenanceOpen(db);
+      const result = await sourceModel.grade(request, signal, async () => {
+        await assertMaintenanceOpen(db);
+        await authorizeExecution?.();
+        await assertMaintenanceOpen(db);
+      });
+      await assertMaintenanceOpen(db);
+      return result;
+    },
+  };
+  const ledger = new D1DraftAttemptLedger(db);
+  const intake = new IntakeService({
+    repository,
+    storage,
+    parser: options.parser,
+    provider,
+    validator: draftValidator,
+    tasks: ports.tasks,
+    taskGate: (plan, prerequisite) => ports.tasks.gate(plan, prerequisite),
+    confirmationIdentityChecks:
+      options.materialLifecycle || hasReleaseMaintenance(db)
+        ? (principal) => ports.identity.transactionChecks(principal)
+        : undefined,
+    taskChecks: (plan) => {
+      const condition = ports.tasks.committedCondition(plan);
+      return [
+        {
+          sql: `SELECT CASE WHEN (${condition.sql}) THEN 1 ELSE json('stage2-task-not-committed') END`,
+          bindings: condition.bindings,
+        },
+      ] satisfies readonly Statement[];
+    },
+    dispatcher,
+    autoDraft: provider.mode !== "disabled",
+    parseTimeoutMs: options.parseTimeoutMs,
+    prepareClean: options.materialAdapters?.prepareClean,
+    initialCandidates: options.materialAdapters?.initialCandidates,
+    initialEvidence: options.materialAdapters?.initialEvidence,
+  });
+  const materials = new MaterialService(repository, storage, {
+    questionEvidence: options.learning
+      ? createD1QuestionEvidenceVerifier(db)
+      : options.materialAdapters?.initialEvidence,
+    auditOwner: async (id) =>
+      (await repository.contributor(id))?.accountId ?? null,
+  });
+  const sourceEnqueueWork =
+    options.enqueueWork ??
+    (async (job: Stage2WorkJob) => {
+      if (job.kind !== "parse")
+        throw new Stage2BoundaryError("UNAVAILABLE", 503);
+      await dispatcher.enqueue({
+        intakeId: job.intakeId,
+        revision: job.revision,
+        attempt: job.attempt,
+      });
+    });
+  const enqueueWork = async (job: Stage2WorkJob) => {
+    await assertMaintenanceOpen(db);
+    return sourceEnqueueWork(job);
+  };
+  const bodyReader = {
+    describe: materials.bodyReader.describe.bind(materials.bodyReader),
+    async read(target: Parameters<typeof materials.bodyReader.read>[0]) {
+      const response = await materials.bodyReader.read(target);
+      const type = response.headers.get("Content-Type")?.split(";")[0];
+      if (
+        target.kind === "material_original" &&
+        type?.startsWith("application/vnd.openxmlformats-officedocument.")
+      ) {
+        const original = await repository.original(target.resourceId);
+        const record = original
+          ? await repository.load(original.intakeId)
+          : null;
+        if (!record || record.ownerId !== target.ownerId)
+          throw new Stage2BoundaryError("NOT_FOUND", 404);
+        const parsed = await options.parser.parse(
+          new Uint8Array(await response.arrayBuffer()),
+          record.filename,
+        );
+        return Response.json({
+          sourceUnit: parsed.sourceUnit,
+          pages: parsed.pages,
+        });
+      }
+      return response;
+    },
+  };
+  async function safe<T>(work: () => Promise<T>) {
+    try {
+      await assertMaintenanceOpen(db);
+      const result = await work();
+      await assertMaintenanceOpen(db);
+      return result;
+    } catch (error) {
+      if (error instanceof IntakeError || error instanceof AccessError)
+        throw new Stage2BoundaryError(error.code, error.status);
+      throw error;
+    }
+  }
+  const modules: Stage2Package = {
+    provider,
+    ...(options.materialLifecycle
+      ? {
+          materialLifecycle: (() => {
+            const lifecycle = new MaterialLifecycleService({
+              db,
+              identity: ports.identity,
+              storage,
+              ...(typeof options.materialLifecycle === "object"
+                ? options.materialLifecycle
+                : {}),
+            });
+            const port: MaterialLifecyclePort = {
+              read: (actor, id) => safe(() => lifecycle.read(actor, id)),
+              listTrash: (actor) => safe(() => lifecycle.listTrash(actor)),
+              withdraw: (actor, input) =>
+                safe(() => lifecycle.withdraw(actor, input)),
+              restore: (actor, input) =>
+                safe(() => lifecycle.restore(actor, input)),
+            };
+            return port;
+          })(),
+        }
+      : {}),
+    projectConfirmation: async (receipt) => ({
+      ...receipt,
+      contributor: await projectContributor(db, receipt.contributor),
+    }),
+    learningModelMode: options.modelDomainPorts
+      ? "reviewed"
+      : options.learning?.model?.enabled
+        ? "synthetic"
+        : "disabled",
+    ...(options.learning
+      ? {
+          learning: new PrivateLearningService({
+            identity: ports.identity,
+            materials,
+            repository: new D1LearningRepository(db),
+            commitGuard: createD1LearningCommitGuard(db, ports.identity, {
+              materialLifecycle: Boolean(options.materialLifecycle),
+            }),
+            model: learningModel,
+            remaining: options.modelDomainPorts
+              ? (ownerId) => new D1DailyUsage(db).remaining(`native:${ownerId}`)
+              : undefined,
+          }),
+        }
+      : {}),
+    materialPreview: (actor, id) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const descriptor = await materials.personalOriginal(fresh, id);
+        await ports.identity.revalidate(actor);
+        return descriptor;
+      }),
+    materialLibrary: (actor) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        const rows = await db
+          .prepare(
+            `SELECT r.version_id,r.committed_at,json_extract(i.payload,'$.filename') filename
+        FROM material_upload_receipts r JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+        WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
+          AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
+          AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 50`,
+          )
+          .bind(fresh.accountId)
+          .all<{
+            version_id: string;
+            committed_at: string;
+            filename: string;
+          }>();
+        const items = [];
+        for (const row of rows.results) {
+          if ((await materials.eligibility(fresh, row.version_id)).eligible)
+            items.push(
+              ownedMaterialSchema.parse({
+                materialVersionId: row.version_id,
+                filename: row.filename,
+                committedAt: row.committed_at,
+                contributor: await projectContributor(
+                  db,
+                  await repository.contributor(row.version_id),
+                ),
+              }),
+            );
+        }
+        await ports.identity.revalidate(actor);
+        return items;
+      }),
+    intake: {
+      upload: (actor, input) => safe(() => intake.upload(actor, input)),
+      status: (actor, id) => safe(() => intake.status(actor, id)),
+      draft: (actor, input) => safe(() => intake.draft(actor, input)),
+      confirm: (actor, input) => safe(() => intake.confirm(actor, input)),
+      cancel: (actor, input) => safe(() => intake.cancel(actor, input)),
+      resume: (actor, input) => safe(() => intake.resume(actor, input)),
+    },
+    materials: {
+      eligibility: (actor, id) => safe(() => materials.eligibility(actor, id)),
+      original: (actor, id) =>
+        safe(async () => {
+          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          const response = await materials.original(actor, id);
+          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          return response;
+        }),
+      cleanPage: (actor, id, page) =>
+        safe(async () => {
+          const response = await materials.cleanPage(actor, id, page);
+          if (options.materialLifecycle) {
+            await ports.identity.revalidate(actor);
+            if (!(await materials.eligibility(actor, id)).eligible)
+              throw new IntakeError("UPLOAD_REQUIRED", 403);
+          }
+          return response;
+        }),
+      initialQuestions: (actor, id) =>
+        safe(async () => {
+          const result = await materials.initialQuestions(actor, id);
+          if (options.materialLifecycle) {
+            await ports.identity.revalidate(actor);
+            if (
+              (await materials.eligibility(actor, id)).initialQuestions !==
+              "ready"
+            )
+              throw new IntakeError("UPLOAD_REQUIRED", 403);
+          }
+          return result;
+        }),
+      bodyReader,
+    },
+    courses: () =>
+      safe(async () =>
+        (await repository.courses()).map(validateCourseIdentity),
+      ),
+    catalog: () =>
+      safe(async () =>
+        (await repository.courses()).map(validateCourseIdentity),
+      ),
+    background: {
+      async process(job) {
+        await assertMaintenanceOpen(db);
+        if (job.kind === "draft") {
+          const record = await repository.load(job.intakeId);
+          if (
+            !record ||
+            record.status.state !== "awaiting_confirmation" ||
+            record.status.revision !== job.revision ||
+            record.status.attempt !== job.attempt ||
+            record.status.modelJob?.state !== "queued" ||
+            record.status.modelJob.operationId !== job.operationId
+          )
+            return false;
+          const actor = await readAccountAuthority(db, record.ownerId);
+          if (!actor) return false;
+          await intake.draft(actor.principal, {
+            contractVersion: "unnc-stage2-v1",
+            operationId: job.operationId,
+            intakeId: job.intakeId,
+            expectedRevision: job.revision,
+          });
+          return true;
+        }
+        const result = await intake.process(job);
+        const record = await repository.load(job.intakeId);
+        if (record?.status.modelJob?.state === "queued")
+          await enqueueWork({
+            kind: "draft",
+            intakeId: record.status.intakeId,
+            revision: record.status.revision,
+            attempt: record.status.attempt,
+            operationId: record.status.modelJob.operationId,
+          });
+        return result;
+      },
+      async pendingJobs(intakeId?: string) {
+        const parse = (await repository.pendingJobs()).map((record) => ({
+          kind: "parse" as const,
+          intakeId: record.status.intakeId,
+          revision: record.status.revision,
+          attempt: record.status.attempt,
+        }));
+        const rows = await db
+          .prepare(
+            "SELECT payload FROM material_intakes WHERE state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='queued' AND (? IS NULL OR intake_id=?) LIMIT 100",
+          )
+          .bind(intakeId ?? null, intakeId ?? null)
+          .all<{ payload: string }>();
+        const drafts = rows.results.map((row) => {
+          const record = JSON.parse(
+            row.payload,
+          ) as import("./intake/ports").IntakeRecord;
+          return {
+            kind: "draft" as const,
+            intakeId: record.status.intakeId,
+            revision: record.status.revision,
+            attempt: record.status.attempt,
+            operationId: record.status.modelJob!.operationId,
+          };
+        });
+        return [...parse, ...drafts];
+      },
+      enqueue: enqueueWork,
+      async recoverExpiredWork(dryRun) {
+        await ledger.recoverPending(dryRun);
+        return intake.recoverExpiredWork(dryRun);
+      },
+      reclaim: (dryRun) => intake.reclaim(dryRun),
+    },
+  };
+  if (options.modelDomainPorts) {
+    if (!modules.learning) throw new Stage2BoundaryError("MODEL_DISABLED", 503);
+    Object.freeze(provider);
+    Object.freeze(learningModel);
+    reviewedModules.set(modules, {
+      pair: options.modelDomainPorts,
+      provider,
+      learning: modules.learning,
+    });
+    Object.freeze(modules);
+  }
+  return modules;
+}

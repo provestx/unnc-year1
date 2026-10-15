@@ -1,0 +1,33 @@
+✔ SQLite: genuine backup proof, zero-mutation dry run and two separately committed phases preserve native/private data (6465.858355ms)
+workerd/api/sql.c++:150: warning: SQL identifier matches reserved _cf_ prefix case-insensitively
+✖ D1: genuine backup proof, zero-mutation dry run and two separately committed phases preserve native/private data (11325.48978ms)
+✔ absent original F/D profiles are restored as physical absence using the verified activation before-state (9451.617613ms)
+✔ ignored phase2 profile write forced-ABORT rolls back names/binding, preserving already committed revocation and closed maintenance (8582.913636ms)
+✔ lost phase1 commit response recovers only exact evidence and does not repeat immutable INSERT (7585.895113ms)
+✔ competing rollback operations have one winner and a copied or cross-DB offline object grants no authority (7315.603457ms)
+✔ phase2 cannot precede phase1; same operation with changed coordinates/hash rejects and retired R cannot enroll again (7162.279258ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 58385.743024
+
+✖ failing tests:
+
+test at tests/stage5-owner-rollback.mjs:77:3
+✖ D1: genuine backup proof, zero-mutation dry run and two separately committed phases preserve native/private data (11325.48978ms)
+  Error: D1_ERROR: access to _cf_METADATA.key is prohibited: SQLITE_AUTH
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async fullDigest (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-owner-rollback.mjs:27:19)
+      at async TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/stage5-owner-rollback.mjs:83:23)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    [cause]: Error: access to _cf_METADATA.key is prohibited: SQLITE_AUTH
+        at D1DatabaseSessionAlwaysPrimary._sendOrThrow (cloudflare-internal:d1-api:140:24)
+        at async cloudflare-internal:d1-api:366:41 {
+      [cause]: undefined
+    }
+  }

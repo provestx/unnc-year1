@@ -1,0 +1,306 @@
+{
+  "format": "unnc-stage9-projection-handoff-v1",
+  "baseSha": "6264621e1251afbd532e2ec3f25b58fb18b90b74",
+  "branch": "codex/stage9-backup-projection",
+  "worktree": "/workspace/unnc-stage9-backup",
+  "testedSourceSha": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+  "headSha": "9b1f3667685f8653420d00dfc4cd5562780251ea",
+  "commitOrder": [
+    "67fc44cac1dbf52fff2a86002a062d3aba604419",
+    "9b1f3667685f8653420d00dfc4cd5562780251ea"
+  ],
+  "clean": true,
+  "pushed": false,
+  "ownedFiles": [
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup-projection.ts",
+      "sha256": "581fce88d907269e51dc73b82655d277a141781e44885ead833e10d082c7d21d",
+      "bytes": 80486,
+      "byteIdenticalToTestedCommit": true
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/tests/stage9-production-backup-projection.mjs",
+      "sha256": "e4b6e3a9fb3b295e4162e32e07823e6d6b4abff9b00e835881071ada9c22dcd6",
+      "bytes": 52349,
+      "byteIdenticalToTestedCommit": true
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/docs/stage9-production-backup-projection.md",
+      "sha256": "160eebee6693c8bb7c48fdc79afd03a987c026f148fc82f6cb8ea31abd1d621f",
+      "docsOnlyAcceptanceCommit": "9b1f3667685f8653420d00dfc4cd5562780251ea"
+    }
+  ],
+  "checks": {
+    "tests": {
+      "name": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.767Z",
+      "finishedAtUtc": "2026-10-13T16:35:29.092Z",
+      "elapsedSeconds": 13.892236747,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {
+        "tests": 14,
+        "suites": 0,
+        "pass": 14,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-tests.log",
+        "realPath": "/tmp/stage9-projection-initial-tests.log",
+        "bytes": 3964,
+        "sha256": "522f943f582cb4da8de2a230ea69f4f9e7aea26f8003dc13f3b0b249b6395756"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-tests-before.json",
+        "realPath": "/tmp/stage9-projection-initial-tests-before.json",
+        "bytes": 14413,
+        "sha256": "548208c366d46cc0dfed566d596a9201b80b3489d5dab04ce98a7de6a331920f"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-tests-after.json",
+        "realPath": "/tmp/stage9-projection-initial-tests-after.json",
+        "bytes": 14413,
+        "sha256": "bea6e1bb73ad1520bd0162e4017557229e631fab24df13d7744d8054d6ce9968"
+      }
+    },
+    "type": {
+      "name": "type",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.796Z",
+      "finishedAtUtc": "2026-10-13T16:35:37.995Z",
+      "elapsedSeconds": 22.750877138,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-type.log",
+        "realPath": "/tmp/stage9-projection-initial-type.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-type-before.json",
+        "realPath": "/tmp/stage9-projection-initial-type-before.json",
+        "bytes": 14413,
+        "sha256": "9e2fb56745f0c5bc8f79e20ec70afaf53bdca68e139f47d98f1c20c8e42ebd04"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-type-after.json",
+        "realPath": "/tmp/stage9-projection-initial-type-after.json",
+        "bytes": 14413,
+        "sha256": "7f5afc8e3699ce1c845969c0c8551d747a29069b00fe4e0372d5571f513571ae"
+      }
+    },
+    "lint": {
+      "name": "lint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/production-backup-projection.ts",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.803Z",
+      "finishedAtUtc": "2026-10-13T16:35:22.800Z",
+      "elapsedSeconds": 7.483030211,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-lint.log",
+        "realPath": "/tmp/stage9-projection-initial-lint.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-lint-before.json",
+        "realPath": "/tmp/stage9-projection-initial-lint-before.json",
+        "bytes": 14413,
+        "sha256": "9985c3ce89fefbc04d459996e7ceafec5f25f408185c947b077abd612a211dc4"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-lint-after.json",
+        "realPath": "/tmp/stage9-projection-initial-lint-after.json",
+        "bytes": 14413,
+        "sha256": "efb7e661b862c9b5fa8e78f5efacb0b9954d8831fce1a3ed73b923efa71da9c4"
+      }
+    },
+    "format": {
+      "name": "format",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/production-backup-projection.ts",
+        "tests/stage9-production-backup-projection.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage9-backup/90-System/workbench",
+      "sourceRevision": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "startedAtUtc": "2026-10-13T16:35:15.772Z",
+      "finishedAtUtc": "2026-10-13T16:35:20.604Z",
+      "elapsedSeconds": 6.248541090000001,
+      "child": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "counts": {},
+      "headAfter": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "sourcesUnchanged": true,
+      "dependenciesUnchanged": true,
+      "log": {
+        "path": "/tmp/stage9-projection-initial-format.log",
+        "realPath": "/tmp/stage9-projection-initial-format.log",
+        "bytes": 66,
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+      },
+      "before": {
+        "path": "/tmp/stage9-projection-initial-format-before.json",
+        "realPath": "/tmp/stage9-projection-initial-format-before.json",
+        "bytes": 14413,
+        "sha256": "8472d579fc2e7221034263ce0219ce29689f0414d10dff506bd429776a8e11f2"
+      },
+      "after": {
+        "path": "/tmp/stage9-projection-initial-format-after.json",
+        "realPath": "/tmp/stage9-projection-initial-format-after.json",
+        "bytes": 14413,
+        "sha256": "668af091376f67052fdf62ddd7f41cc058dd780336b65dc0edee46fa7835a854"
+      }
+    }
+  },
+  "evidenceIndex": {
+    "path": "/tmp/stage9-projection-evidence-index.json",
+    "sha256": "52f96242004289d9031b9494f4cff4c558070b95c2e0e2d7c752dc50b846eb0c",
+    "artifacts": 25
+  },
+  "api": {
+    "module": "cloud/production-backup-projection.ts",
+    "factory": "createApplicationBackupProjection({schemaProfile,limits,legacyAssets?,resolveObjectHash?})",
+    "profiles": {
+      "legacy-0005-6264621": {
+        "tables": 22,
+        "schemaObjects": 29
+      },
+      "stage8-6264621": {
+        "tables": 57,
+        "schemaObjects": 102
+      }
+    },
+    "methods": [
+      "referenceProjector(snapshot)",
+      "jobProjector({table,columns,rows})",
+      "createDurableJobsPort({db,resourceId,limits})",
+      "inspectCoverage(snapshot)",
+      "captureCoverageProof(snapshot)",
+      "verifyCoverageProof(proof,snapshot)"
+    ],
+    "exports": [
+      "applicationBackupCoverageProofSummary(proof)",
+      "legacyAssetArtifactScope(input) [async]"
+    ],
+    "bounds": [
+      "maxRows",
+      "maxBytes",
+      "maxJobs",
+      "maxNodes",
+      "maxAssetEntries"
+    ],
+    "graphFormat": "{format:'unnc-legacy-assets-protected-v1',scope,manifest,objects:[{key,bytes}]}",
+    "legacyAssetPort": [
+      "source/target: actual identity + exact version + complete physical key list + byte read",
+      "existing protected repository + AES-GCM crypto open",
+      "same original closed epoch reader",
+      "producer returning whole exact manifest and fixed persisted artifactRef"
+    ],
+    "safeEvidenceFields": [
+      "sourceResourceId/sourceVersion/sourceNamespace",
+      "targetResourceId/targetVersion/targetNamespace",
+      "snapshotSha256/manifestSha256/byteGraphSha256",
+      "closedRevision/manifestHash/deploymentRevision",
+      "repositoryNamespace",
+      "artifact: ref/repositoryResourceId/ciphertextSha256/ciphertextBytes/plaintextSha256/plaintextBytes/aadSha256/format"
+    ],
+    "noBooleanVerificationShortcut": true,
+    "sourceAndTargetPhysicalAliasRejected": true,
+    "repositoryTargetAliasRejected": true,
+    "sameSourceRepositoryAliasRequiresExplicitDisjointNamespaces": true
+  },
+  "integration": {
+    "requiresRootOnlyCherryPick": true,
+    "sharedFilesChanged": false,
+    "minimumSyntheticConfiguration": "two source R2 + one actual independent target R2(original/,clean/,assets/); core and ASSETS protected artifacts in source-originals backups/ under separate fixed refs; jobs share same-side D1 handles",
+    "targetAssetsKeyRule": "read/list use actual assets/<legacyKey> physical keys; source manifest keys remain source physical keys",
+    "standaloneCoreScope": "D1/newR2/durable-work graph only; legacy ASSETS is separate protected companion graph",
+    "rootAggregateRequirement": "retain and verify owned companion evidence plus protected artifact against original same epoch and full D1 snapshot digest together with the core protected proof; no automatic production approval",
+    "migrationLedgerSeam": "current profile accepts only frozen SQL v1; root independently owns native model-ledger v1 fix and its actual schema tests",
+    "RoutineFire": "source-bound HTTP-only forwarder, no persistent storage/SQL/alarm; D1 cloud_sync holds claims/progress; no real DO queried"
+  },
+  "remaining": [
+    "No authoritative production ASSETS byte inventory/provider or original version binding installed.",
+    "No actual protected repository/key supply/controlled content-copy/independent-target proof installed; resource approval alone does not approve copying.",
+    "Production root aggregate/epoch/permission evidence is absent; companion and core proofs both grantsProductionAdmission=false.",
+    "Actual schema must match an explicit profile; unknown/mixed partial schema refuses coverage.",
+    "Stale OriginalRefs with deleted actual bytes remain conservatively required without independently matched tombstone evidence; no invented omission.",
+    "Finite-memory bounds only, no actual Worker heap/dataset-scale certification.",
+    "Platform-blocked permission audit was not retried/rephrased/bypassed."
+  ],
+  "operations": {
+    "realCloudIO": false,
+    "realRowsOrKeysRead": false,
+    "credentialsAccessed": false,
+    "realAccountsOrRolesChanged": false,
+    "macAccess": false,
+    "deployment": false,
+    "modelOrPaidCall": false,
+    "newResource": false,
+    "oldStage8TestsRerun": false,
+    "fullCIRerun": false
+  }
+}

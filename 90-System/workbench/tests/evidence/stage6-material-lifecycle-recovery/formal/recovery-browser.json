@@ -1,0 +1,32 @@
+{
+  "name": "recovery-browser",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage6-material-lifecycle-recovery.mjs"
+  ],
+  "cwd": "/workspace/unnc-year1/90-System/workbench",
+  "started": "2026-10-13T05:04:14.789Z",
+  "ended": "2026-10-13T05:05:28.010Z",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "counts": {
+    "tests": 5,
+    "pass": 5,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "stdout": {
+    "file": "recovery-browser.stdout.log",
+    "sha256": "3541244dd258006540b9d1be93ec5cd212c5aac55eac6038ada03790e07669bf"
+  },
+  "stderr": {
+    "file": "recovery-browser.stderr.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

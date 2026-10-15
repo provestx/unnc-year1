@@ -1,0 +1,4 @@
+SYNTHETIC_SOURCE_ONLY. This is invented acceptance-test content.
+Title: An unidentified concept fragment.
+Opportunity cost is the value of the next best alternative forgone.
+No course, term, academic year, or official teaching week is identified.

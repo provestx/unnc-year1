@@ -1,0 +1,4 @@
+../../../../tmp/stage6-pr22-format/formatted/tests/stage7-ai-cost-seams.mjs 95ms
+../../../../tmp/stage6-pr22-format/formatted/tests/stage7-capture-binding.mjs 21ms
+Checking formatting...
+All matched files use Prettier code style!

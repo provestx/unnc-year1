@@ -1,0 +1,45 @@
+{
+  "checkpoint": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+  "startedAt": "2026-10-13T03:20:08.014Z",
+  "finishedAt": "2026-10-13T03:20:36.455Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage6-production-metadata.mjs",
+    "tests/preflight/stage6-production-package.mjs"
+  ],
+  "child": {
+    "pid": 60067,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 11,
+  "pass": 11,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+  "headAfter": "cc4a4ac6b7d8bb297d21c87bb144be6172925eae",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-final-metadata.log",
+    "sha256": "98275e935b03c9aeec375c19c1a154c4aa3abee25b53320681e785cb410dd202",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-final-metadata-before.json",
+    "sha256": "ce5dc07b8405b4f43581330d48472dae29a7bea986ea07cbb20bf6a2dc943ca1"
+  },
+  "after": {
+    "path": "/tmp/stage6-final-metadata-after.json",
+    "sha256": "9ace9dc385f7a660c5b0e48be4d612de6238a97945003b86151d7d05ae6e880e"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

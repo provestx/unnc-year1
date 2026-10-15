@@ -1,0 +1,214 @@
+{
+  "schemaVersion": "unnc-stage8-model-assembly-evidence-v1",
+  "baseSha": "ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a",
+  "sourceCheckpoint": "02c98e66bacfebbc58a6e899c79414814bdeeca4",
+  "branch": "codex/stage8-model-assembly",
+  "createdAtUtc": "2026-10-13T12:03:07.769666+00:00",
+  "formalChecks": {
+    "tests": {
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAndAfter": true,
+      "sourceDependencyStable": true,
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage8-model-execution.mjs"
+      ],
+      "startUtc": "2026-10-13T12:01:16.025262+00:00",
+      "endUtc": "2026-10-13T12:01:20.613134+00:00",
+      "logSha256": "7b511d985b23abcf0b31167e233a27c3a5e574f3188d11e653c63996d674ef8d"
+    },
+    "types": {
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAndAfter": true,
+      "sourceDependencyStable": true,
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "startUtc": "2026-10-13T12:01:15.997722+00:00",
+      "endUtc": "2026-10-13T12:01:33.694884+00:00",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lint": {
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAndAfter": true,
+      "sourceDependencyStable": true,
+      "command": [
+        "node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/model-request-proof.ts",
+        "cloud/model-execution.ts",
+        "tests/stage8-model-execution.mjs"
+      ],
+      "startUtc": "2026-10-13T12:01:16.026298+00:00",
+      "endUtc": "2026-10-13T12:01:20.072207+00:00",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "format": {
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAndAfter": true,
+      "sourceDependencyStable": true,
+      "command": [
+        "node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/model-request-proof.ts",
+        "cloud/model-execution.ts",
+        "tests/stage8-model-execution.mjs"
+      ],
+      "startUtc": "2026-10-13T12:01:15.998269+00:00",
+      "endUtc": "2026-10-13T12:01:17.927817+00:00",
+      "logSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    }
+  },
+  "formalTap": {
+    "tests": 12,
+    "pass": 12,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "scope": {
+    "tests": "actual disposable SQLite and Miniflare D1 with existing guard/store/ledger; all model bounds, settlement facts and transport outputs synthetic",
+    "fullCiRerun": false,
+    "browserOrBuildRerun": false,
+    "realProviderCalls": 0,
+    "realOcr": false,
+    "realAccountCurrencyOrPriceValidation": false,
+    "realPermissionAudit": false,
+    "credentialAccess": false,
+    "productionWrites": false,
+    "productionEvidenceRootRegistered": false,
+    "mainEntryOrApprovedLiveChanged": false,
+    "newSqlOrMigration": false,
+    "nodeModulesInstalledOrMutated": false
+  },
+  "supportWorkingRuns": [
+    {
+      "files": [
+        "stage8-model-working.log",
+        "stage8-model-working-types.log"
+      ],
+      "dirtyBaselineSha": "ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a",
+      "testToolExit": 0,
+      "tests": 10,
+      "typeToolExit": 2,
+      "cause": "TS18048 optional template/upstream narrowing; corrected before source checkpoint",
+      "sourceStartupFingerprintCaptured": false,
+      "notFinalAcceptance": true
+    },
+    {
+      "files": [
+        "stage8-model-working2.log",
+        "stage8-model-working2-types.log",
+        "stage8-model-working2-lint.log"
+      ],
+      "dirtyBaselineSha": "ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a",
+      "testToolExit": 0,
+      "tests": 12,
+      "typeToolExit": 0,
+      "lintToolExit": 0,
+      "sourceStartupFingerprintCaptured": false,
+      "notFinalAcceptance": true,
+      "boundary": "before final frozen-state/OCR capability fixes; final clean source must use formal checks"
+    }
+  ],
+  "rootIntegrationNeeds": {
+    "owner": "sole root coordinator",
+    "proof": "independent registered reviewed hard-bound/settlement authority; no production root exists in this increment",
+    "identity": "native trusted actor/source/operation/lifecycle revalidate port",
+    "store": "strong read/CAS execution.<account UUID>.<operation UUID>; reuse existing workbench_snapshot; bounded private payload600000 bytes target; no extra migration authored",
+    "money": "same existing approved CNY budget policy/hash/store, fixed per-call reservation >= proved max quote; actual intake/learning ledger ports",
+    "settlement": "actual request/raw capture/usage/account CNY settlement verifier, not a caller JSON claim",
+    "transport": "explicit reviewed bounded no-retry transport after authorization; no default fetch/url/key/env",
+    "source": "separate OCR purpose and private persisted receipt source capability, no synthetic->reviewed bridge"
+  },
+  "artifacts": [
+    {
+      "file": "independent-review.json",
+      "bytes": 1062,
+      "sha256": "f3cb09250596df47446ebb8aa06d35ff0d4eacb90a3b99815bc0d4ecdf8efaf8"
+    },
+    {
+      "file": "proof-runner.py.txt",
+      "bytes": 3451,
+      "sha256": "7a190f96cc39c57ccedd56eb2dcb5b0790ee285431e0369ddb0fe150db63a016"
+    },
+    {
+      "file": "stage8-model-formal-format.json",
+      "bytes": 14887,
+      "sha256": "20489d23c8a7a6ef9b9cb83858810a3772ca2c7f3c1e090313dae5662bf3b7e9"
+    },
+    {
+      "file": "stage8-model-formal-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "stage8-model-formal-lint.json",
+      "bytes": 14862,
+      "sha256": "c744fa1609037f5ed5133f0748aeb2495ab19ee38643d49fb110600447dd0910"
+    },
+    {
+      "file": "stage8-model-formal-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-model-formal-tests.json",
+      "bytes": 14827,
+      "sha256": "b2e709db9bb4e20f1b63082d6cfffc396afcf9d1f570fa51a2e8d7272f25a916"
+    },
+    {
+      "file": "stage8-model-formal-tests.log",
+      "bytes": 3170,
+      "sha256": "7b511d985b23abcf0b31167e233a27c3a5e574f3188d11e653c63996d674ef8d"
+    },
+    {
+      "file": "stage8-model-formal-types.json",
+      "bytes": 14804,
+      "sha256": "ce571c5d3ef0af6690221992b2212fbcf459c78a3369a9349386b5778c16021c"
+    },
+    {
+      "file": "stage8-model-formal-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-model-working-types.log",
+      "bytes": 356,
+      "sha256": "b80d44237295eaf328d209cc9acf2fbb0129c548b2a904b1df6b7b414e9aa26e"
+    },
+    {
+      "file": "stage8-model-working.log",
+      "bytes": 2710,
+      "sha256": "864eebff717c10dfe5f44b2cd2a7fa7964e41e3ca05055622c9d15704fbb1ab0"
+    },
+    {
+      "file": "stage8-model-working2-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-model-working2-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-model-working2.log",
+      "bytes": 3170,
+      "sha256": "34b88fe852235d6bf27ff68a8daa1b930b164b8b28e97718d30df88fe6c5fb5d"
+    }
+  ]
+}

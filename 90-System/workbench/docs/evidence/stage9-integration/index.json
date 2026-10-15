@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "stage9-integration-evidence-v1",
+  "testedSourceRevision": "350c94f254b5e4a2b76b3e6401930ca7d6d0916c",
+  "scope": "16 local cases; final inventory gap and actual v1 ledger/projection; no full CI or production admission",
+  "files": [
+    {
+      "path": "format.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "format.stdout.txt",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "lint.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "lint.stdout.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "snapshot-after.json",
+      "bytes": 134670,
+      "sha256": "23b7a9c83338654697006f240ecbd04277f0f586ef2e928c45a60403d3623f21"
+    },
+    {
+      "path": "snapshot-before.json",
+      "bytes": 134670,
+      "sha256": "23b7a9c83338654697006f240ecbd04277f0f586ef2e928c45a60403d3623f21"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 2739,
+      "sha256": "63cc46739340bc026744a07efc42c925615c82206176b4c0dd13b0a1807cab21"
+    },
+    {
+      "path": "tests.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "tests.stdout.txt",
+      "bytes": 4470,
+      "sha256": "b533eeab0ee6e72af2c9ad01a39b6b3fc95301ca05fec02604f521ca5f42eb09"
+    },
+    {
+      "path": "typecheck.stderr.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "typecheck.stdout.txt",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

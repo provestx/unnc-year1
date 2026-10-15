@@ -1,0 +1,34 @@
+{
+  "head": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "headAfter": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "statusBefore": "",
+  "statusAfter": "",
+  "command": "node --test tests/stage5-release-maintenance.mjs",
+  "commandExitCode": 0,
+  "commandExitCodeScope": "test followed by after-provenance recorder; standalone child exit was not separately captured",
+  "counts": {
+    "tests": 14,
+    "suites": 0,
+    "pass": 14,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "durationMs": 28394.862262,
+  "changedSources": [],
+  "changedDependencies": [],
+  "changedBinaries": [],
+  "newTemporaryDirectories": [],
+  "producerAndRestoredLocalD1Cleanup": "node:test after hooks completed and complete orchestrated process exited; no newly remaining stage5 module temp directory",
+  "evidence": {
+    "before": "/tmp/stage5-final-maintenance-before.json",
+    "after": "/tmp/stage5-final-maintenance-after.json",
+    "log": "/tmp/stage5-final-maintenance.log"
+  },
+  "evidenceHashes": {
+    "before": "badab1ed1cce164ee87118c8888e44d84e635a0dc098443329c132747a74b1da",
+    "after": "9739e11683a91ad258a774fcceebf7f548a00472d7ebee7bad78fa3f4d904950",
+    "log": "0ef570c27a5d7a1d6c72b0d36133dffc110c4da48b23942572fdcc28bad10e65"
+  }
+}

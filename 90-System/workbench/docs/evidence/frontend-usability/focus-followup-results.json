@@ -1,0 +1,60 @@
+{
+  "recordedAt": "2026-10-13T03:00:27.893Z",
+  "officialHead": "946882627ac8dcd87fafd05696948ec03bd5e6fe",
+  "officialStatus": "M 90-System/workbench/app/globals.css\n M 90-System/workbench/docs/frontend-focus-patch-20261013.md\n?? 90-System/workbench/docs/evidence/frontend-usability/focus-candidate-css/\n?? 90-System/workbench/docs/evidence/frontend-usability/focus-css-initial/\n?? 90-System/workbench/docs/evidence/frontend-usability/focus-css-overflow-diagnostic/\n?? 90-System/workbench/docs/evidence/frontend-usability/focus-css-timing-diagnostic/",
+  "formalEntrypointModified": false,
+  "formalEntrypointSha256": "47bd946595a95ba435948f14c3c6c722a574d1f9859a0ad11ccb0168077ef92c",
+  "proposal": {
+    "file": "focus-proposed-page.patch",
+    "pageSha256": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "baseline": "cb52db02856444de4c8d6185f16336305198d3a0",
+    "state": "detached experimental worktree with uncommitted frontend page; main-owned file awaiting coordinator application",
+    "applyCheckExit": 0
+  },
+  "sharedCss": {
+    "file": "app/globals.css",
+    "sha256": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+    "scope": [
+      "mobile error panel column",
+      "minmax(0,1fr) mobile practice track",
+      "cancel transitions/animations under private session-hidden gate"
+    ]
+  },
+  "checks": [
+    {
+      "name": "Core deterministic focus/visibility/upload/initial/error observations",
+      "pass": 7,
+      "unverified": 1,
+      "childExit": 1,
+      "reason": "Real headless tab return eventStarted=false; original assertion remains",
+      "source": "focus-candidate/candidate-focus-report.json"
+    },
+    {
+      "name": "Additional caret/editability/privacy recovery",
+      "pass": 3,
+      "fail": 0,
+      "childExit": 0,
+      "source": "focus-candidate/candidate-caret-report.json"
+    },
+    {
+      "name": "Initial CSS mobile check",
+      "pass": 0,
+      "fail": 2,
+      "childExit": 1,
+      "source": "focus-css-initial/candidate-mobile-session-error-report.json"
+    },
+    {
+      "name": "Final scoped 390/320 CSS error and recovery",
+      "pass": 2,
+      "fail": 0,
+      "childExit": 0,
+      "source": "focus-candidate-css/candidate-mobile-session-error-report.json"
+    }
+  ],
+  "finalBuildExit": 0,
+  "finalBuildSource": "focus-candidate-css/candidate-build-result.json",
+  "noFullRepeat": true,
+  "noBackendPermissionSqlBudgetChanges": true,
+  "noDeploy": true,
+  "noPaidModel": true
+}

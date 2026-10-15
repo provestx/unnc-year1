@@ -1,0 +1,12 @@
+{
+  "sourceCheckpoint": "3a7981ac33470288d829fa8d3569116be5fff0d3",
+  "onlyChangedSource": "tests/stage8-learning-model-ledger.mjs",
+  "beforeSha256": "9b3c2c90c7b60ed61b32fdb11611b554287d72c6f9e2dc40ca0f7a82883b2b63",
+  "afterSha256": "59070faea20b3eac6ecc736c4b224f7742e8705599f5e89e0483667827d994c2",
+  "normalizer": "actual Wrangler scoped esbuild transform: loader js, format esm, minifyWhitespace true",
+  "normalizedBeforeSha256": "39c1e6f888e88f7952d35b0a31c793b938d06335a9b92b4ac05090e456fb93c8",
+  "normalizedAfterSha256": "39c1e6f888e88f7952d35b0a31c793b938d06335a9b92b4ac05090e456fb93c8",
+  "normalizedCodeIdentical": true,
+  "assertionsRemoved": 0,
+  "testsSkipped": 0
+}

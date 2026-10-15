@@ -1,0 +1,69 @@
+{
+  "candidateBase": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "name": "fixed-sqlite",
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage6-intake-atomic.mjs"
+  ],
+  "cwd": "/workspace/unnc-intake-repair/90-System/workbench",
+  "environmentOverrides": {
+    "STAGE6_INTAKE_D1": "false",
+    "WRANGLER_SEND_METRICS": "false",
+    "WRANGLER_WRITE_LOGS": "false",
+    "CLOUDFLARE_CF_FETCH_ENABLED": "false"
+  },
+  "before": {
+    "head": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+    "workingTree": "",
+    "files": {
+      "cloud/intake/service.ts": "d46035c989ff2960651ed4309c48ae6d421d1a41d8f7156f9bc61160da399c26",
+      "cloud/intake/repository.ts": "9ba2aab4b3634369e55c917f3495dfab211e4c062276149770915db0982df976",
+      "cloud/intake/ports.ts": "1808ccc5cf45542d954507a12ba802d6264986609ab01b738b1d69a8f8ee5783",
+      "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "lib/intake/status.ts": "35797b48b3318159f0a445b96ed648189314fd6b96d6f4685efd70d0dedc3b3a",
+      "lib/intake/primitives.ts": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+      "lib/intake/errors.ts": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+      "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3",
+      "tests/stage2-intake-lifecycle.mjs": "3ca253a4bf20d10b0b10a860e7109a83b6a6d1cec4ca3f67cd81e3f880f5b176",
+      "tests/stage6-intake-atomic.mjs": "5b1536dbe85a48e39d409f9cfaa2f9b675c45bdf5047890cd8e90960baf907f7",
+      "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  },
+  "after": {
+    "head": "187d48af4a524b7c8a32c27bd1764b78a80182de",
+    "workingTree": "",
+    "files": {
+      "cloud/intake/service.ts": "d46035c989ff2960651ed4309c48ae6d421d1a41d8f7156f9bc61160da399c26",
+      "cloud/intake/repository.ts": "9ba2aab4b3634369e55c917f3495dfab211e4c062276149770915db0982df976",
+      "cloud/intake/ports.ts": "1808ccc5cf45542d954507a12ba802d6264986609ab01b738b1d69a8f8ee5783",
+      "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "lib/intake/status.ts": "35797b48b3318159f0a445b96ed648189314fd6b96d6f4685efd70d0dedc3b3a",
+      "lib/intake/primitives.ts": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+      "lib/intake/errors.ts": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+      "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3",
+      "tests/stage2-intake-lifecycle.mjs": "3ca253a4bf20d10b0b10a860e7109a83b6a6d1cec4ca3f67cd81e3f880f5b176",
+      "tests/stage6-intake-atomic.mjs": "5b1536dbe85a48e39d409f9cfaa2f9b675c45bdf5047890cd8e90960baf907f7",
+      "package.json": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  },
+  "childStatus": 0,
+  "childSignal": null,
+  "seconds": 0.5301518440246582,
+  "tap": {
+    "tests": 21,
+    "pass": 21,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "stdoutSha256": "03baa46188c92af1b799e7b8dbd9d99f5f28c8e362a704a3b33c794709347bc6",
+  "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

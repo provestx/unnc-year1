@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "stage10-local-integration-checks-v1",
+  "sourceRevision": "efaa84ea6ab5c0bd744a57bc1b51a5c1cdf21b47",
+  "dependencySnapshotSha256": "42ec075bb4a8f99a0d3a451024effb8b16eec951fb1f13b44c710cdfde5d5c3c",
+  "stable": true,
+  "results": [
+    {
+      "name": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage8-production-backup.mjs",
+        "tests/stage8-production-backup-adapters.mjs",
+        "tests/stage10-production-backup-aggregate.mjs",
+        "tests/stage10-publish-entry.mjs",
+        "tests/stage10-legacy-assets-producer.mjs",
+        "tests/stage10-reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs",
+        "tests/local-study-website-policy.mjs",
+        "tests/staged-build-provenance.mjs",
+        "tests/publish-private-assets.mjs",
+        "tests/cloud-migration.mjs"
+      ],
+      "startedAt": "2026-10-14T01:37:00.754Z",
+      "endedAt": "2026-10-14T01:40:21.245Z",
+      "exitCode": 1,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "683889d07b481a00f5b27e00df69b896e165bc192097c03cac6a38ee2d50f4dd",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "./node_modules/.bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "startedAt": "2026-10-14T01:37:00.785Z",
+      "endedAt": "2026-10-14T01:37:21.817Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "./node_modules/.bin/eslint",
+        "cloud/production-backup.ts",
+        "cloud/production-backup-aggregate.ts",
+        "cloud/production-legacy-assets-producer.ts",
+        "scripts/publish-cloud.mjs",
+        "scripts/reviewed-publish-command.mjs",
+        "scripts/reviewed-version-content-reader.mjs",
+        "tests/stage8-production-backup-adapters.mjs",
+        "tests/stage10-production-backup-aggregate.mjs",
+        "tests/stage10-publish-entry.mjs",
+        "tests/stage10-legacy-assets-producer.mjs",
+        "tests/stage10-reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs"
+      ],
+      "startedAt": "2026-10-14T01:37:00.795Z",
+      "endedAt": "2026-10-14T01:37:07.377Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "2a420b07414995fbab3d2be7268ee0433548b657d3ca933892c7ca53f6285d28",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "format",
+      "command": [
+        "./node_modules/.bin/prettier",
+        "--check",
+        "cloud/production-backup.ts",
+        "cloud/production-backup-aggregate.ts",
+        "cloud/production-legacy-assets-producer.ts",
+        "scripts/publish-cloud.mjs",
+        "scripts/reviewed-publish-command.mjs",
+        "scripts/reviewed-version-content-reader.mjs",
+        "tests/stage8-production-backup-adapters.mjs",
+        "tests/stage10-production-backup-aggregate.mjs",
+        "tests/stage10-publish-entry.mjs",
+        "tests/stage10-legacy-assets-producer.mjs",
+        "tests/stage10-reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs"
+      ],
+      "startedAt": "2026-10-14T01:37:00.804Z",
+      "endedAt": "2026-10-14T01:37:03.884Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "scope": "Affected backup core/adapters, durable aggregate/ASSETS and reviewed publish CLI; synthetic only; old assertions retained; no production access or independent permission audit"
+}

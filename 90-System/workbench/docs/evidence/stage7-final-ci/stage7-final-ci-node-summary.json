@@ -1,0 +1,47 @@
+{
+  "runId": 38363321863,
+  "jobId": 115182438004,
+  "candidateSha": "31630e95fa5efa979fe771155ddd7caa5de5a85c",
+  "actualCheckout": "31630e95fa5efa979fe771155ddd7caa5de5a85c",
+  "event": "push",
+  "node": "24.21.0",
+  "npm": "11.19.0",
+  "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+  "dependencyInstallation": "success",
+  "releaseDocs": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0
+  },
+  "releaseRuntime": {
+    "tests": 207,
+    "pass": 204,
+    "fail": 3,
+    "cancelled": 0,
+    "skipped": 0,
+    "exitCode": 1,
+    "elapsedMs": 3615.726638
+  },
+  "nodeRegression": "skipped",
+  "browserRegression": "skipped",
+  "failureType": "code/test",
+  "failures": [
+    {
+      "source": "tests/local-study-website-policy.mjs:152",
+      "confirmed": "stale expected error message; publish-cloud.mjs:32 closes earlier without reviewed staged verifier"
+    },
+    {
+      "source": "tests/local-study-website-policy.mjs:180",
+      "confirmed": "stale expected error message; publish-cloud.mjs:32 closes earlier without reviewed staged verifier"
+    },
+    {
+      "source": "tests/production-release-state.mjs:802",
+      "confirmed": "stalled-fetch calls actual 2, expected 1",
+      "rootCause": "unconfirmed; remaining is floored to milliseconds before AbortSignal timeout, timing-rounding seam to inspect"
+    }
+  ],
+  "fullLog": "/tmp/stage7-final-ci-node-job-115182438004.log",
+  "fullLogSha256": "c9f98f62600818e3e939fa14b0d658b5b7cd80b71a68d7541ae734f56ee51af0",
+  "observedAtUtc": "2026-10-13T07:33:47Z",
+  "observationStopped": true
+}

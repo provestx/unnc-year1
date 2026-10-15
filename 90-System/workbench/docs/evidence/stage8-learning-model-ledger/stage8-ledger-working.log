@@ -1,0 +1,76 @@
+TAP version 13
+# Subtest: SQLite: real current-job/identity checks, arbitrary reserve and v2 canonical exact result
+ok 1 - SQLite: real current-job/identity checks, arbitrary reserve and v2 canonical exact result
+  ---
+  duration_ms: 33.572911
+  type: 'test'
+  ...
+# Subtest: D1: real current-job/identity checks, arbitrary reserve and v2 canonical exact result
+ok 2 - D1: real current-job/identity checks, arbitrary reserve and v2 canonical exact result
+  ---
+  duration_ms: 1578.854113
+  type: 'test'
+  ...
+# Subtest: SQLite: lost begin/finish writes are recovered by exact readback with one row
+ok 3 - SQLite: lost begin/finish writes are recovered by exact readback with one row
+  ---
+  duration_ms: 13.078087
+  type: 'test'
+  ...
+# Subtest: D1: lost begin/finish writes are recovered by exact readback with one row
+ok 4 - D1: lost begin/finish writes are recovered by exact readback with one row
+  ---
+  duration_ms: 912.126622
+  type: 'test'
+  ...
+# Subtest: SQLite: grant/source/job change is atomically rejected before insert or dispatch
+ok 5 - SQLite: grant/source/job change is atomically rejected before insert or dispatch
+  ---
+  duration_ms: 7.328357
+  type: 'test'
+  ...
+# Subtest: D1: grant/source/job change is atomically rejected before insert or dispatch
+ok 6 - D1: grant/source/job change is atomically rejected before insert or dispatch
+  ---
+  duration_ms: 852.455661
+  type: 'test'
+  ...
+# Subtest: missing native SELECT, wrong owner, mutating or multiple statements never grant access
+ok 7 - missing native SELECT, wrong owner, mutating or multiple statements never grant access
+  ---
+  duration_ms: 4.434741
+  type: 'test'
+  ...
+# Subtest: two CAS finish writers preserve winner, unknown is terminal, strict usage/time is enforced
+ok 8 - two CAS finish writers preserve winner, unknown is terminal, strict usage/time is enforced
+  ---
+  duration_ms: 17.356159
+  type: 'test'
+  ...
+# Subtest: old v1 record and other-owner result cannot be overwritten; zero/fraction reserve rejected
+ok 9 - old v1 record and other-owner result cannot be overwritten; zero/fraction reserve rejected
+  ---
+  duration_ms: 4.855775
+  type: 'test'
+  ...
+# Subtest: SQLite: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge
+ok 10 - SQLite: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge
+  ---
+  duration_ms: 82.989666
+  type: 'test'
+  ...
+# Subtest: D1: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge
+ok 11 - D1: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge
+  ---
+  duration_ms: 910.386994
+  type: 'test'
+  ...
+1..11
+# tests 11
+# suites 0
+# pass 11
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5202.479119

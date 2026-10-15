@@ -1,0 +1,886 @@
+import { z } from "zod";
+import type { TrustedPrincipal } from "../lib/stage2-contracts";
+import { account, bytesHash, requestHash } from "../lib/intake/primitives";
+import { IntakeError } from "../lib/intake/errors";
+import type { ModelUsage } from "../lib/workbench-types";
+import { resolveVerifiedOcrSource } from "./model-execution";
+import { validateTextModelRequest } from "./production-deepseek";
+import {
+  DEEPSEEK_REQUEST_LIMITS,
+  deepSeekImageUpperTokens,
+  deepSeekUsageCostMicros,
+  screenshotContent,
+} from "./intake/deepseek";
+
+export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
+export type ModelRequestEvidence = {
+  evidenceRef: string;
+  modelVersion: string;
+  priceVersion: string;
+  checkedAt: string;
+  expiresAt: string;
+  purposes: readonly ModelPurpose[];
+  bound:
+    | {
+        kind: "hosted_complete_input";
+        inputTokens: number;
+        completeAcceptedBillableInput: true;
+        evidenceSha256: string;
+      }
+    | {
+        kind: "complete_encoder";
+        evidenceSha256: string;
+        completeAcceptedBillableInput: true;
+        countUpperTokens: (body: Uint8Array, purpose: ModelPurpose) => number;
+      };
+  settlement: {
+    currency: "CNY";
+    peakUncachedInputMicrosPerMillion: number;
+    peakOutputMicrosPerMillion: number;
+    outputIncludesReasoning: true;
+    roundingQuantumMicros: number;
+    minimumChargeMicros: number;
+    fixedRequestChargeMicros: number;
+    noOtherChargesInSupportedScope: true;
+    evidenceSha256: string;
+  };
+  maxOutputTokens: number;
+};
+export type ModelTemplate = {
+  id: string;
+  purpose: ModelPurpose;
+  text: string;
+};
+export type ReviewedModelEvidenceRoot = {
+  readonly reviewedEvidenceRoot: unique symbol;
+};
+export type ModelProofAuthority = { readonly authority: unique symbol };
+export type PreparedModelRequest = {
+  readonly requestHash: string;
+  readonly bodySha256: string;
+  readonly sourceSha256: string;
+  readonly originalSha256: string;
+  readonly inputBytes: number;
+  readonly maxOutputTokens: number;
+};
+export type ModelRequestQuote = {
+  readonly costMicros: number;
+  readonly inputUpperTokens: number;
+  readonly evidenceRef: string;
+  readonly requestHash: string;
+  readonly realm: "synthetic" | "reviewed";
+};
+export type ModelExecutionPermit = { readonly permit: unique symbol };
+export type VerifiedOcrSource = { readonly ocrSource: unique symbol };
+type Realm = "synthetic" | "reviewed";
+type AuthorityFacts = {
+  readonly realm: Realm;
+  readonly evidence: ModelRequestEvidence;
+  readonly revalidate?: () => Promise<void>;
+};
+type AuthorityState = AuthorityFacts & {
+  templates: Map<string, ModelTemplate>;
+  reviewBinding?: Readonly<{
+    approvalId: string;
+    sourceRevision: string;
+    approvalDigest: string;
+  }>;
+};
+export type RequestState = {
+  readonly authority: AuthorityFacts;
+  readonly domainBinding?: Readonly<{
+    requestHash: string;
+    sourceFingerprint: string;
+  }>;
+  actor: TrustedPrincipal;
+  actorHash: string;
+  operationId: string;
+  attemptId: string;
+  resource: { kind: "intake" | "learning_session"; id: string };
+  purpose: ModelPurpose;
+  body: string;
+  prepared: PreparedModelRequest;
+};
+const authorities = new WeakMap<object, AuthorityState>();
+const requests = new WeakMap<object, RequestState>();
+const quotes = new WeakMap<object, RequestState>();
+const permits = new WeakMap<
+  object,
+  { request: RequestState; expiresAt: number; used: boolean }
+>();
+// Empty by default. Only the independent server loader below registers roots;
+// no enum, request JSON, environment value, price snapshot or key grants one.
+const reviewedRoots = new WeakMap<object, AuthorityState>();
+export function assertModelProofAuthority(
+  authority: ModelProofAuthority,
+  realm: "synthetic" | "reviewed",
+): void {
+  if (authorities.get(authority)?.realm !== realm)
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
+export async function modelProofAuthorityBinding(
+  authority: ModelProofAuthority,
+) {
+  const state = authorities.get(authority);
+  if (!state) throw new IntakeError("MODEL_DISABLED", 503);
+  const evidence = state.evidence;
+  return Object.freeze({
+    realm: state.realm,
+    ...(state.reviewBinding ? { reviewBinding: state.reviewBinding } : {}),
+    evidenceRef: evidence.evidenceRef,
+    evidenceDigest: await requestHash({
+      ...evidence,
+      bound: {
+        kind: evidence.bound.kind,
+        evidenceSha256: evidence.bound.evidenceSha256,
+        completeAcceptedBillableInput: true,
+        ...(evidence.bound.kind === "hosted_complete_input"
+          ? { inputTokens: evidence.bound.inputTokens }
+          : {}),
+      },
+    }),
+    templates: Object.freeze(
+      await Promise.all(
+        [...state.templates.values()].map(async (template) =>
+          Object.freeze({
+            id: template.id,
+            purpose: template.purpose,
+            sha256: await bytesHash(new TextEncoder().encode(template.text)),
+          }),
+        ),
+      ),
+    ),
+  });
+}
+const encoder = new TextEncoder();
+const id = z.string().uuid();
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const purpose = z.enum(["intake_draft", "private_learning_grade", "ocr"]);
+const evidenceSchema = z
+  .object({
+    evidenceRef: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    modelVersion: z.string().min(1).max(120),
+    priceVersion: z.string().min(1).max(120),
+    checkedAt: z.string().datetime({ offset: true }),
+    expiresAt: z.string().datetime({ offset: true }),
+    purposes: z.array(purpose).min(1).max(3),
+    bound: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("hosted_complete_input"),
+          inputTokens: positive,
+          completeAcceptedBillableInput: z.literal(true),
+          evidenceSha256: hash,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("complete_encoder"),
+          evidenceSha256: hash,
+          completeAcceptedBillableInput: z.literal(true),
+          countUpperTokens: z.custom<
+            (body: Uint8Array, purpose: ModelPurpose) => number
+          >((v) => typeof v === "function"),
+        })
+        .strict(),
+    ]),
+    settlement: z
+      .object({
+        currency: z.literal("CNY"),
+        peakUncachedInputMicrosPerMillion: positive,
+        peakOutputMicrosPerMillion: positive,
+        outputIncludesReasoning: z.literal(true),
+        roundingQuantumMicros: positive,
+        minimumChargeMicros: count,
+        fixedRequestChargeMicros: count,
+        noOtherChargesInSupportedScope: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+    maxOutputTokens: positive.max(8192),
+  })
+  .strict();
+const fail = (
+  code:
+    | "MODEL_DISABLED"
+    | "INVALID_INPUT"
+    | "IDEMPOTENCY_CONFLICT" = "MODEL_DISABLED",
+): never => {
+  throw new IntakeError(
+    code,
+    code === "MODEL_DISABLED"
+      ? 503
+      : code === "IDEMPOTENCY_CONFLICT"
+        ? 409
+        : 400,
+  );
+};
+const exact = <T>(schema: z.ZodType<T>, value: unknown): T => {
+  const result = schema.safeParse(value);
+  return result.success ? result.data : fail("INVALID_INPUT");
+};
+export async function modelActorHash(actor: TrustedPrincipal): Promise<string> {
+  account(actor);
+  return requestHash({
+    accountId: actor.kind === "account" ? actor.accountId : "",
+    dataOwner: actor.dataOwner,
+    grantRevision: actor.kind === "account" ? actor.grantRevision : "",
+    role: actor.role,
+    capabilities: [...actor.capabilities].sort(),
+  });
+}
+function fresh(state: AuthorityFacts, now: number) {
+  if (
+    !Number.isSafeInteger(now) ||
+    now < Date.parse(state.evidence.checkedAt) ||
+    now >= Date.parse(state.evidence.expiresAt)
+  )
+    fail();
+}
+// Synthetic facts exercise arithmetic and orchestration, never production proof.
+export function createSyntheticModelProofAuthority(
+  evidence: ModelRequestEvidence,
+  templates: readonly ModelTemplate[],
+): ModelProofAuthority {
+  const checked = exact(evidenceSchema, evidence) as ModelRequestEvidence;
+  const map = new Map<string, ModelTemplate>();
+  for (const raw of templates) {
+    const template = exact(
+      z
+        .object({
+          id: z.string().regex(/^[a-z0-9_.:-]{1,80}$/i),
+          purpose,
+          text: z.string().min(1).max(32000),
+        })
+        .strict(),
+      raw,
+    );
+    if (map.has(template.id) || !checked.purposes.includes(template.purpose))
+      fail("INVALID_INPUT");
+    map.set(template.id, Object.freeze(template));
+  }
+  if (
+    !map.size ||
+    new Set(checked.purposes).size !== checked.purposes.length ||
+    Date.parse(checked.expiresAt) <= Date.parse(checked.checkedAt)
+  )
+    fail("INVALID_INPUT");
+  const token = Object.freeze({}) as ModelProofAuthority;
+  authorities.set(token, {
+    realm: "synthetic",
+    evidence: Object.freeze({
+      ...checked,
+      bound: Object.freeze(checked.bound),
+      settlement: Object.freeze(checked.settlement),
+      purposes: Object.freeze([...checked.purposes]),
+    }),
+    templates: map,
+  });
+  return token;
+}
+export function createReviewedModelProofAuthority(
+  root?: ReviewedModelEvidenceRoot,
+): ModelProofAuthority {
+  const state = root && reviewedRoots.get(root);
+  if (!state || state.realm !== "reviewed") return fail();
+  const token = Object.freeze({}) as ModelProofAuthority;
+  authorities.set(token, state);
+  return token;
+}
+
+export type ModelEvidenceReadRoot = {
+  read(approvalId: string): Promise<unknown>;
+  readEvidence(
+    kind: "input_bound" | "settlement",
+    digest: string,
+  ): Promise<{
+    kind: "input_bound" | "settlement";
+    digest: string;
+    approvalId: string;
+    sourceRevision: string;
+    evidenceDigest: string;
+  } | null>;
+};
+const reviewedEvidenceSchema = evidenceSchema.omit({ bound: true }).extend({
+  bound: z.discriminatedUnion("kind", [
+    z
+      .object({
+        kind: z.literal("hosted_complete_input"),
+        inputTokens: positive,
+        completeAcceptedBillableInput: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal("complete_encoder"),
+        completeAcceptedBillableInput: z.literal(true),
+        evidenceSha256: hash,
+      })
+      .strict(),
+  ]),
+});
+const modelApprovalSchema = z
+  .object({
+    schemaVersion: z.literal("unnc-reviewed-model-evidence-v1"),
+    approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
+    evidenceDigest: hash,
+    evidence: reviewedEvidenceSchema,
+    templates: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^[a-z0-9_.:-]{1,80}$/i),
+            purpose,
+            sha256: hash,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(30),
+  })
+  .strict();
+// The root and optional complete encoder are explicit trusted server read/code
+// ports. This API never discovers an account, transport, secret or approval.
+export async function loadReviewedModelEvidenceRoot({
+  approvalId,
+  sourceRevision,
+  root,
+  templates,
+  encoder,
+  now = Date.now,
+}: {
+  approvalId: string;
+  sourceRevision: string;
+  root: ModelEvidenceReadRoot;
+  templates: readonly ModelTemplate[];
+  encoder?: {
+    evidenceSha256: string;
+    countUpperTokens(body: Uint8Array, purpose: ModelPurpose): number;
+  };
+  now?: () => number;
+}): Promise<ReviewedModelEvidenceRoot> {
+  if (
+    typeof root?.read !== "function" ||
+    typeof root?.readEvidence !== "function" ||
+    typeof now !== "function"
+  )
+    return fail();
+  const parsed = modelApprovalSchema.safeParse(await root.read(approvalId));
+  if (!parsed.success) return fail();
+  const approved = structuredClone(parsed.data);
+  const approvalDigest = await requestHash(approved);
+  const supplied = structuredClone(templates);
+  const actualTemplates = await Promise.all(
+    supplied.map(async ({ id, purpose, text }) => ({
+      id,
+      purpose,
+      sha256: await bytesHash(encoderBytes(text)),
+    })),
+  );
+  if (
+    approved.approvalId !== approvalId ||
+    approved.sourceRevision !== sourceRevision ||
+    approved.evidenceDigest !== (await requestHash(approved.evidence)) ||
+    (await requestHash(actualTemplates)) !==
+      (await requestHash(approved.templates)) ||
+    (approved.evidence.bound.kind === "complete_encoder"
+      ? !encoder ||
+        encoder.evidenceSha256 !== approved.evidence.bound.evidenceSha256 ||
+        typeof encoder.countUpperTokens !== "function"
+      : !!encoder)
+  )
+    return fail();
+  const savedEncoder = encoder && Object.freeze({ ...encoder });
+  const evidence: ModelRequestEvidence = {
+    ...approved.evidence,
+    bound:
+      approved.evidence.bound.kind === "complete_encoder"
+        ? {
+            ...approved.evidence.bound,
+            countUpperTokens: savedEncoder!.countUpperTokens,
+          }
+        : approved.evidence.bound,
+  };
+  const synthetic = createSyntheticModelProofAuthority(evidence, supplied);
+  const state = authorities.get(synthetic)!;
+  authorities.delete(synthetic);
+  const revalidate = async () => {
+    fresh(state, now());
+    const current = modelApprovalSchema.safeParse(await root.read(approvalId));
+    if (
+      !current.success ||
+      (await requestHash(current.data)) !== approvalDigest
+    )
+      return fail();
+    for (const [kind, digest] of [
+      ["input_bound", evidence.bound.evidenceSha256],
+      ["settlement", evidence.settlement.evidenceSha256],
+    ] as const) {
+      const record = await root.readEvidence(kind, digest);
+      if (
+        !record ||
+        record.kind !== kind ||
+        record.digest !== digest ||
+        record.approvalId !== approvalId ||
+        record.sourceRevision !== sourceRevision ||
+        record.evidenceDigest !== approved.evidenceDigest
+      )
+        return fail();
+    }
+    const last = modelApprovalSchema.safeParse(await root.read(approvalId));
+    if (!last.success || (await requestHash(last.data)) !== approvalDigest)
+      return fail();
+    fresh(state, now());
+  };
+  await revalidate();
+  const token = Object.freeze({}) as ReviewedModelEvidenceRoot;
+  reviewedRoots.set(token, {
+    ...state,
+    realm: "reviewed",
+    revalidate,
+    reviewBinding: Object.freeze({
+      approvalId,
+      sourceRevision,
+      approvalDigest,
+    }),
+  });
+  return token;
+}
+const encoderBytes = (text: string) => new TextEncoder().encode(text);
+
+export async function revalidatePreparedModelAuthority(
+  request: PreparedModelRequest,
+): Promise<void> {
+  const state = requirePreparedModelRequest(request);
+  await state.authority.revalidate?.();
+}
+export type ModelRequestInput = {
+  domainBinding?: { requestHash: string; sourceFingerprint: string };
+  actor: TrustedPrincipal;
+  purpose: ModelPurpose;
+  operationId: string;
+  attemptId: string;
+  resource: { kind: "intake" | "learning_session"; id: string };
+  templateId: string;
+  maxOutputTokens: number;
+  source:
+    | {
+        kind: "text";
+        text: string;
+        originalSha256: string;
+        upstream?: VerifiedOcrSource;
+      }
+    | {
+        kind: "images";
+        images: readonly {
+          bytes: Uint8Array;
+          mediaType: "image/png" | "image/jpeg";
+        }[];
+        text: string;
+        originalSha256: string;
+      }
+    | {
+        kind: "image";
+        mediaType: "image/png" | "image/jpeg";
+        bytes: Uint8Array;
+        text?: string;
+        originalSha256: string;
+      };
+};
+export async function prepareModelRequest(
+  authority: ModelProofAuthority,
+  input: ModelRequestInput,
+  now = Date.now(),
+): Promise<PreparedModelRequest> {
+  const state = authorities.get(authority);
+  if (!state) return fail();
+  fresh(state, now);
+  if (
+    Object.keys(input)
+      .filter((key) => key !== "domainBinding")
+      .sort()
+      .join(",") !==
+    "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
+  )
+    fail("INVALID_INPUT");
+  exact(id, input.operationId);
+  exact(id, input.attemptId);
+  exact(
+    z.object({ kind: z.enum(["intake", "learning_session"]), id }).strict(),
+    input.resource,
+  );
+  if (
+    (input.purpose === "private_learning_grade") !==
+    (input.resource.kind === "learning_session")
+  )
+    fail("INVALID_INPUT");
+  const template = state.templates.get(input.templateId);
+  if (
+    !template ||
+    template.purpose !== input.purpose ||
+    !state.evidence.purposes.includes(input.purpose) ||
+    !Number.isSafeInteger(input.maxOutputTokens) ||
+    input.maxOutputTokens < 1 ||
+    input.maxOutputTokens > state.evidence.maxOutputTokens
+  )
+    return fail("INVALID_INPUT");
+  const domainBinding =
+    input.domainBinding &&
+    exact(
+      z.object({ requestHash: hash, sourceFingerprint: hash }).strict(),
+      input.domainBinding,
+    );
+  if (domainBinding && input.purpose !== "private_learning_grade")
+    return fail("INVALID_INPUT");
+  const originalSha256 = exact(hash, input.source.originalSha256);
+  let content: unknown,
+    sourceSha256: string,
+    upstreamHash: string | null = null;
+  if (input.source.kind === "text") {
+    if (
+      input.purpose === "ocr" ||
+      Object.keys(input.source).some(
+        (k) => !["kind", "text", "originalSha256", "upstream"].includes(k),
+      ) ||
+      typeof input.source.text !== "string" ||
+      !input.source.text.length
+    )
+      fail("INVALID_INPUT");
+    if (input.source.upstream) {
+      const upstream = resolveVerifiedOcrSource(input.source.upstream);
+      if (
+        !upstream ||
+        upstream.realm !== state.realm ||
+        upstream.text !== input.source.text ||
+        upstream.originalSha256 !== originalSha256
+      )
+        fail("INVALID_INPUT");
+      upstreamHash = upstream!.captureHash;
+    }
+    sourceSha256 = await bytesHash(encoder.encode(input.source.text));
+    content = JSON.stringify({
+      source: input.source.text,
+      originalSha256,
+      upstreamOcrCaptureSha256: upstreamHash,
+    });
+  } else {
+    const grouped = input.source.kind === "images";
+    const images =
+      input.source.kind === "images" ? input.source.images : [input.source];
+    if (
+      (grouped
+        ? input.purpose !== "intake_draft"
+        : !["ocr", "intake_draft"].includes(input.purpose)) ||
+      (!grouped && input.source.kind !== "image") ||
+      Object.keys(input.source).some(
+        (k) =>
+          !(
+            grouped
+              ? ["kind", "images", "originalSha256", "text"]
+              : ["bytes", "kind", "mediaType", "originalSha256", "text"]
+          ).includes(k),
+      ) ||
+      (input.purpose === "intake_draft" &&
+        (typeof input.source.text !== "string" || !input.source.text.length)) ||
+      (input.source.text !== undefined &&
+        (typeof input.source.text !== "string" ||
+          encoder.encode(input.source.text).length >
+            DEEPSEEK_REQUEST_LIMITS.inputBytes)) ||
+      !Array.isArray(images) ||
+      !images.length ||
+      images.length > DEEPSEEK_REQUEST_LIMITS.images
+    )
+      fail("INVALID_INPUT");
+    let totalBytes = 0;
+    if (
+      images.some(
+        (image) =>
+          !image ||
+          !(image.bytes instanceof Uint8Array) ||
+          !image.bytes.length ||
+          (totalBytes += image.bytes.length) >
+            DEEPSEEK_REQUEST_LIMITS.imageBytes ||
+          !["image/png", "image/jpeg"].includes(image.mediaType) ||
+          (grouped &&
+            Object.keys(image).some(
+              (key) => !["bytes", "mediaType"].includes(key),
+            )),
+      )
+    )
+      fail("INVALID_INPUT");
+    const shots = images.map((image) => {
+      const bytes = Uint8Array.from(image.bytes);
+      const chunks: string[] = [];
+      for (let offset = 0; offset < bytes.length; offset += 8192)
+        chunks.push(
+          String.fromCharCode(...bytes.subarray(offset, offset + 8192)),
+        );
+      return {
+        bytes,
+        mediaType: image.mediaType,
+        base64: btoa(chunks.join("")),
+      };
+    });
+    const text = JSON.stringify({
+      source: input.source.text ?? "",
+      originalSha256,
+      upstreamOcrCaptureSha256: null,
+    });
+    const parts = screenshotContent("", shots);
+    parts[0] = { type: "text", text };
+    content = input.source.text ? parts : parts.slice(1);
+    sourceSha256 = await bytesHash(
+      grouped ? encoder.encode(JSON.stringify(content)) : shots[0].bytes,
+    );
+    if (!grouped && sourceSha256 !== originalSha256) fail("INVALID_INPUT");
+  }
+  const body = JSON.stringify({
+    model: "deepseek-flash",
+    messages: [
+      { role: "system", content: template!.text },
+      { role: "user", content },
+    ],
+    thinking: { type: "disabled" },
+    response_format: { type: "json_object" },
+    max_tokens: input.maxOutputTokens,
+    stream: false,
+  });
+  const inputBytes = encoder.encode(body).length;
+  if (
+    inputBytes >
+    (input.source.kind !== "text"
+      ? DEEPSEEK_REQUEST_LIMITS.requestBytes
+      : DEEPSEEK_REQUEST_LIMITS.inputBytes)
+  )
+    fail("INVALID_INPUT");
+  const actorHash = await modelActorHash(input.actor);
+  const bodySha256 = await bytesHash(encoder.encode(body));
+  const bindingHash = await requestHash({
+    bodySha256,
+    inputBytes,
+    actorHash,
+    domainBinding: domainBinding ?? null,
+    operationId: input.operationId,
+    attemptId: input.attemptId,
+    resource: Object.freeze({ ...input.resource }),
+    purpose: input.purpose,
+    sourceSha256,
+    originalSha256,
+    upstreamHash,
+    templateId: template!.id,
+    templateSha256: await bytesHash(encoder.encode(template!.text)),
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  const prepared = Object.freeze({
+    requestHash: bindingHash,
+    bodySha256,
+    sourceSha256,
+    originalSha256,
+    inputBytes,
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  requests.set(
+    prepared,
+    Object.freeze({
+      authority: Object.freeze({
+        realm: state.realm,
+        evidence: state.evidence,
+        ...(state.revalidate ? { revalidate: state.revalidate } : {}),
+      }),
+      ...(domainBinding
+        ? { domainBinding: Object.freeze({ ...domainBinding }) }
+        : {}),
+      actor: input.actor,
+      actorHash,
+      operationId: input.operationId,
+      attemptId: input.attemptId,
+      resource: Object.freeze({ ...input.resource }),
+      purpose: input.purpose,
+      body,
+      prepared,
+    }),
+  );
+  return prepared;
+}
+export function requirePreparedModelRequest(
+  request: PreparedModelRequest,
+): RequestState {
+  return requests.get(request) ?? fail();
+}
+export function quoteModelRequest(
+  request: PreparedModelRequest,
+  now = Date.now(),
+): ModelRequestQuote {
+  const state = requirePreparedModelRequest(request);
+  fresh(state.authority, now);
+  const evidence = state.authority.evidence;
+  const wire = JSON.parse(state.body);
+  const imageCount = wire.messages.reduce(
+    (n: number, m: { content: unknown }) =>
+      n +
+      (Array.isArray(m.content)
+        ? m.content.filter((p) => p.type === "image_url").length
+        : 0),
+    0,
+  );
+  const hasImages = imageCount > 0;
+  const countBody = hasImages
+    ? encoder.encode(
+        JSON.stringify({
+          ...wire,
+          messages: wire.messages.map((m: { content: unknown }) => ({
+            ...m,
+            content: Array.isArray(m.content)
+              ? m.content.filter((p) => p.type !== "image_url")
+              : m.content,
+          })),
+        }),
+      )
+    : encoder.encode(state.body);
+  const inputTokens =
+    evidence.bound.kind === "hosted_complete_input"
+      ? evidence.bound.inputTokens
+      : evidence.bound.countUpperTokens(countBody, state.purpose) +
+        deepSeekImageUpperTokens(imageCount);
+  exact(positive, inputTokens);
+  const costMicros = quoteTokenCost(
+    evidence,
+    inputTokens,
+    request.maxOutputTokens,
+  );
+  const quote = Object.freeze({
+    costMicros,
+    inputUpperTokens: inputTokens,
+    evidenceRef: evidence.evidenceRef,
+    requestHash: request.requestHash,
+    realm: state.authority.realm,
+  });
+  quotes.set(quote, state);
+  return quote;
+}
+function quoteTokenCost(
+  evidence: ModelRequestEvidence,
+  inputTokens: number,
+  outputTokens: number,
+  minimumCost = 1,
+) {
+  const s = evidence.settlement;
+  const tokenCost =
+    (BigInt(inputTokens) * BigInt(s.peakUncachedInputMicrosPerMillion) +
+      BigInt(outputTokens) * BigInt(s.peakOutputMicrosPerMillion) +
+      BigInt(999999)) /
+    BigInt(1000000);
+  const beforeRound = tokenCost + BigInt(s.fixedRequestChargeMicros);
+  const quantum = BigInt(s.roundingQuantumMicros);
+  const rounded = ((beforeRound + quantum - BigInt(1)) / quantum) * quantum;
+  const cost =
+    rounded > BigInt(s.minimumChargeMicros)
+      ? rounded
+      : BigInt(s.minimumChargeMicros);
+  if (cost < BigInt(minimumCost) || cost > BigInt(Number.MAX_SAFE_INTEGER))
+    return fail();
+  return Number(cost);
+}
+// Financial facts only: this grants no actor, transport, UUID or execution permit.
+export async function quoteReviewedLegacyWire(
+  root: ReviewedModelEvidenceRoot,
+  raw: string,
+  maxOutputTokens: number,
+  now = Date.now(),
+  usage?: ModelUsage,
+) {
+  const state = reviewedRoots.get(root) ?? fail();
+  await state.revalidate?.();
+  fresh(state, now);
+  const wire = JSON.parse(raw);
+  validateTextModelRequest(wire);
+  exact(positive.max(8192), maxOutputTokens);
+  if (!state.evidence.purposes.includes("private_learning_grade"))
+    return fail();
+  wire.max_tokens = Math.min(
+    wire.max_tokens,
+    state.evidence.maxOutputTokens,
+    maxOutputTokens,
+  );
+  const body = JSON.stringify(wire),
+    bytes = encoder.encode(body);
+  const evidence = state.evidence;
+  const inputTokens =
+    evidence.bound.kind === "hosted_complete_input"
+      ? evidence.bound.inputTokens
+      : evidence.bound.countUpperTokens(bytes, "private_learning_grade");
+  exact(positive, inputTokens);
+  if (
+    usage &&
+    (deepSeekUsageCostMicros(usage) === null ||
+      usage.promptTokens! > inputTokens ||
+      usage.completionTokens! > wire.max_tokens)
+  )
+    return fail();
+  return {
+    body,
+    costMicros: quoteTokenCost(
+      evidence,
+      usage?.promptTokens ?? inputTokens,
+      usage?.completionTokens ?? wire.max_tokens,
+      usage ? 0 : 1,
+    ),
+  };
+}
+export function issueModelExecutionPermit(
+  quote: ModelRequestQuote,
+  expiresAt: string,
+  now = Date.now(),
+): ModelExecutionPermit {
+  const state = quotes.get(quote);
+  if (!state) return fail();
+  fresh(state.authority, now);
+  const expiry = Date.parse(expiresAt);
+  if (
+    !Number.isSafeInteger(expiry) ||
+    expiry <= now ||
+    expiry > Date.parse(state.authority.evidence.expiresAt)
+  )
+    return fail();
+  const permit = Object.freeze({}) as ModelExecutionPermit;
+  permits.set(permit, { request: state, expiresAt: expiry, used: false });
+  return permit;
+}
+export function checkModelExecutionProof(
+  request: PreparedModelRequest,
+  quote: ModelRequestQuote,
+  permit: ModelExecutionPermit,
+  realm: Realm,
+  now = Date.now(),
+  consume = false,
+): RequestState {
+  const state = requirePreparedModelRequest(request),
+    p = permits.get(permit);
+  if (
+    quotes.get(quote) !== state ||
+    !p ||
+    p.request !== state ||
+    p.used ||
+    p.expiresAt <= now ||
+    state.authority.realm !== realm
+  )
+    return fail();
+  fresh(state.authority, now);
+  if (consume) p.used = true;
+  return state;
+}
+// The consumed permit remains deadline-bound even after an asynchronous budget CAS.
+export function recheckConsumedModelPermit(
+  request: PreparedModelRequest,
+  permit: ModelExecutionPermit,
+  now = Date.now(),
+): void {
+  const state = requirePreparedModelRequest(request),
+    p = permits.get(permit);
+  if (!p || p.request !== state || !p.used || p.expiresAt <= now) return fail();
+  fresh(state.authority, now);
+}

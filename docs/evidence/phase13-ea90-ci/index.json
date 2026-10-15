@@ -1,0 +1,491 @@
+{
+  "schemaVersion": "unnc-phase13-ea90-ci-archive-v1",
+  "sourceCommit": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+  "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38511926307",
+  "runId": 38511926307,
+  "runStatus": "completed",
+  "conclusion": "success",
+  "startedAt": "2026-10-14T04:32:35Z",
+  "updatedAt": "2026-10-14T04:48:04Z",
+  "inputMemberCount": 6,
+  "totalOriginalBytes": 532220,
+  "rawArchive": {
+    "path": "raw.tar.gz",
+    "bytes": 136287,
+    "sha256": "cba9dd4bad878176caf29a67fdf6fa8f6c443ce536839042a033e139b24a0ac5",
+    "memberCount": 6,
+    "uncompressedTarBytes": 542720,
+    "determinism": {
+      "memberOrder": "lexical",
+      "tarFormat": "USTAR",
+      "mode": "0444",
+      "uid": 0,
+      "gid": 0,
+      "uname": "",
+      "gname": "",
+      "mtime": 0,
+      "gzipFilename": "",
+      "gzipMtime": 0,
+      "gzipCompressionLevel": 9
+    }
+  },
+  "members": [
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/artifacts-final.json",
+      "tarMember": "artifacts-final.json",
+      "bytes": 1766,
+      "sha256": "13ba58f2d0cdc83d0037360700112d3ade5729dbc910511c66ac095792e66eff",
+      "role": "artifact-metadata-not-zip-contents"
+    },
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/browser-job.log",
+      "tarMember": "browser-job.log",
+      "bytes": 152922,
+      "sha256": "f41380e89179833a4923c5d965d685c8ff085defbe3b8212137ccf2fc09d61e3",
+      "role": "decoded-job-stdout"
+    },
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/jobs-final.json",
+      "tarMember": "jobs-final.json",
+      "bytes": 7284,
+      "sha256": "f16da6e84a6b70f70c830dcc9537de26654316dd8ace19d4afafbd46aac09193",
+      "role": "remote-run-or-job-metadata"
+    },
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/node-job.log",
+      "tarMember": "node-job.log",
+      "bytes": 350551,
+      "sha256": "6b4b64b6d2c06fb091feb15d017bc281f940221d751b924dea4d63b6fb2447da",
+      "role": "decoded-job-stdout"
+    },
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/run-final.json",
+      "tarMember": "run-final.json",
+      "bytes": 12613,
+      "sha256": "d86eb520992a4589542d8213930c18446ecc4ca71e554d37ac2bca273320d95c",
+      "role": "remote-run-or-job-metadata"
+    },
+    {
+      "sourcePath": "/tmp/phase13-ea90-ci/summary.json",
+      "tarMember": "summary.json",
+      "bytes": 7084,
+      "sha256": "c14811c04f0135a6c57c0ed2b9e12c0afc3024e333a336fcd4f631fc79313eee",
+      "role": "coordinator-summary"
+    }
+  ],
+  "actualCheckoutRecords": [
+    {
+      "actualCheckout": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+      "eventSha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+      "ref": "refs/heads/codex/stage9-production-plan",
+      "event": "push",
+      "node": "v24.21.0",
+      "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    {
+      "actualCheckout": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+      "eventSha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+      "ref": "refs/heads/codex/stage9-production-plan",
+      "event": "push",
+      "node": "v24.21.0",
+      "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  ],
+  "ciSummary": {
+    "sourceCommit": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+    "run": 38511926307,
+    "conclusion": "success",
+    "actualCheckoutRecords": [
+      {
+        "actualCheckout": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "eventSha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      },
+      {
+        "actualCheckout": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "eventSha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      }
+    ],
+    "nodeSelected": 130,
+    "nodeTests": 2189,
+    "nodePass": 2189,
+    "nodeFail": 0,
+    "nodeCancelled": 0,
+    "nodeSkipped": 0,
+    "nodeTodo": 0,
+    "nodeChild": {
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "exitCode": 0
+    },
+    "browserSelected": 29,
+    "browserExecuted": 29,
+    "browserUnique": 29,
+    "browserChildren": [
+      {
+        "file": "tests/browser/workbench.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-refresh.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-read-timeout.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-close-confirmation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-prompt-once.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/tasks-and-archives.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/site-tasks.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/navigation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/navigation-guard.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-delete.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/privacy.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/multiuser-accounts.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/course-history.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/task-details.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/session-revalidation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/password-reset.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-tasks-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-audit-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-assignment-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-intake-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-joint-preview.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-review-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-maintenance.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-focus-scope.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage7-draft-leave.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-workspace-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-private-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage7-material-integration.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      }
+    ],
+    "browserAllSuccess": true,
+    "browserNodeFooters": [
+      "ℹ tests 5",
+      "ℹ pass 5",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 2",
+      "ℹ pass 2",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 2",
+      "ℹ pass 2",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 1",
+      "ℹ pass 1",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 2",
+      "ℹ pass 2",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 3",
+      "ℹ pass 3",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 4",
+      "ℹ pass 4",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 5",
+      "ℹ pass 5",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 4",
+      "ℹ pass 4",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0",
+      "ℹ tests 1",
+      "ℹ pass 1",
+      "ℹ fail 0",
+      "ℹ cancelled 0",
+      "ℹ skipped 0",
+      "ℹ todo 0"
+    ],
+    "lintWarnings": 31,
+    "lintErrors": 0,
+    "preview503DiagnosticEmitted": false,
+    "old503CauseResolved": false,
+    "productionTails": "skipped",
+    "artifactZipContentsRead": false,
+    "securityAuditRetried": false
+  },
+  "checkBoundaries": {
+    "docsTests": 3,
+    "runtimeTests": 207,
+    "nodeSelectedFiles": 130,
+    "nodeTests": 2189,
+    "nodePass": 2189,
+    "nodeFail": 0,
+    "nodeCancelled": 0,
+    "nodeSkipped": 0,
+    "nodeTodo": 0,
+    "browserSelectedFiles": 29,
+    "browserExecutedFiles": 29,
+    "browserUniqueFiles": 29,
+    "browserAllChildExitZero": true,
+    "browserNodeFooterFiles": 10,
+    "browserCustomReporterFiles": 19,
+    "unifiedBrowserAssertionTotal": null,
+    "customReporterSkipCount": null,
+    "lintWarnings": 31,
+    "lintErrors": 0,
+    "typeFormatWorkerBuild": "success",
+    "productionTailJobsSkipped": 2
+  },
+  "artifactMetadata": {
+    "artifacts": [
+      {
+        "id": 11870837603,
+        "name": "regression-provenance-browser-ea90b0f367e137ddb91467d3d4bdd8ebfdca8039-1",
+        "size_in_bytes": 139222,
+        "url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11870837603",
+        "archive_download_url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11870837603/zip",
+        "expired": false,
+        "created_at": "2026-10-14T04:47:55Z",
+        "expires_at": "2026-10-21T04:47:54Z",
+        "updated_at": "2026-10-14T04:47:55Z",
+        "digest": "sha256:a862cc8fa840dc7b4d875bd97753529b780536c3ceca2abba32f47babaa7afcf",
+        "workflow_run": {
+          "id": 38511926307,
+          "repository_id": 1410590664,
+          "head_repository_id": 1410590664,
+          "head_branch": "codex/stage9-production-plan",
+          "head_sha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039"
+        }
+      },
+      {
+        "id": 11870657589,
+        "name": "regression-provenance-node-ea90b0f367e137ddb91467d3d4bdd8ebfdca8039-1",
+        "size_in_bytes": 97299,
+        "url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11870657589",
+        "archive_download_url": "https://api.github.com/repos/provestx/unnc-year1/actions/artifacts/11870657589/zip",
+        "expired": false,
+        "created_at": "2026-10-14T04:45:54Z",
+        "expires_at": "2026-10-21T04:45:53Z",
+        "updated_at": "2026-10-14T04:45:54Z",
+        "digest": "sha256:8790cec218af9ed8b0cbaf848c2a56a46ece7c34270f0ab07bff0ee814712167",
+        "workflow_run": {
+          "id": 38511926307,
+          "repository_id": 1410590664,
+          "head_repository_id": 1410590664,
+          "head_branch": "codex/stage9-production-plan",
+          "head_sha": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039"
+        }
+      }
+    ]
+  },
+  "evidenceBoundaries": {
+    "completeDecodedNodeAndBrowserJobStdoutArchived": true,
+    "artifactMetadataRead": true,
+    "artifactZipContentsRead": false,
+    "artifactZipDownloadedForThisTask": false,
+    "old503CauseResolved": false,
+    "syntheticSelectorFailureOutputIsActualCIChildFailure": false,
+    "newChecksRunForArchive": false,
+    "securityAuditRetried": false,
+    "stagedOrCommittedByArchiver": false
+  },
+  "notes": [
+    "The130-file Node suite finished2189/2189; captured synthetic selector negative-path failure/signal output is not a real outer CI child failure.",
+    "All29 browser files actually executed with real child status0; ten Node-footer reporters and nineteen custom reporters cannot be summed into one assertion total or assigned custom skip0.",
+    "Previous preview503 did not recur. This successful run does not establish or fix its original cause.",
+    "Remote artifact digests are metadata only; ZIP contents were not downloaded/read. Production tail jobs skipped and existing actual approval/audit gates remain.",
+    "Only original files under the exact supplied temporary directory are archived; no new tests,formatter,CI,credential operation or unrelated/tmp traversal."
+  ]
+}

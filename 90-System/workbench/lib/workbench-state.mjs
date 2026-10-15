@@ -64,7 +64,14 @@ export function readLocation(search, pathname = "") {
   } else if (p.get("mode") === "drill") state.mode = "drill";
   for (const key of ["course", "pcourse", "hcourse", "tcourse"]) {
     const value = p.get(key);
-    if (value && /^(all|[A-Z0-9]{1,16})$/.test(value)) state[key] = value;
+    if (
+      value &&
+      (/^(all|[A-Z0-9]{1,16})$/.test(value) ||
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          value,
+        ))
+    )
+      state[key] = value;
   }
   if (/^[A-Z0-9]{1,16}$/.test(p.get("hroute") || ""))
     state.hroute = p.get("hroute");

@@ -1,0 +1,44 @@
+{
+  "name": "format",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/prettier/bin/prettier.cjs",
+    "--check",
+    "cloud/production-backup.ts",
+    "tests/stage8-production-backup.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+  "sourceRevision": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "startedAtUtc": "2026-10-13T11:59:13.932Z",
+  "finishedAtUtc": "2026-10-13T11:59:14.784Z",
+  "elapsedSeconds": 1.5915040870000003,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {},
+  "headAfter": "9c8fb8f19e80bb08bca1c9523f42670cc460d0df",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage8-backup-initial-format.log",
+    "realPath": "/tmp/stage8-backup-initial-format.log",
+    "bytes": 66,
+    "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+  },
+  "before": {
+    "path": "/tmp/stage8-backup-initial-format-before.json",
+    "realPath": "/tmp/stage8-backup-initial-format-before.json",
+    "bytes": 7624,
+    "sha256": "053ed82d1ef0c1ae7c3da097c2270a22fd100b3589f818d16ecc0941820e9eb9"
+  },
+  "after": {
+    "path": "/tmp/stage8-backup-initial-format-after.json",
+    "realPath": "/tmp/stage8-backup-initial-format-after.json",
+    "bytes": 7624,
+    "sha256": "94810861dd6d06647176ad6a33bc888ed0970c7a5917296e8e3bb21b43077c52"
+  }
+}

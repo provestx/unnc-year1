@@ -1,0 +1,24 @@
+STAGE3_BROWSER_PROVENANCE {"sha":"8ee5dd8e007c8386033ab60f7335f9c41ffd6ea6","status":"M 90-System/workbench/app/stage2-workspace.tsx\n M 90-System/workbench/cloud/access/grants.ts\n M 90-System/workbench/cloud/access/identity.ts\n M 90-System/workbench/cloud/accounts.ts\n M 90-System/workbench/cloud/intake/budget.ts\n M 90-System/workbench/cloud/intake/repository.ts\n M 90-System/workbench/cloud/stage2-access-assembly.ts\n M 90-System/workbench/cloud/stage2-modules.ts\n M 90-System/workbench/cloud/stage2-router.ts\n M 90-System/workbench/cloud/stage2-runtime.ts\n M 90-System/workbench/lib/stage2-contracts.ts\n M 90-System/workbench/scripts/stage2-preview.mjs\n M 90-System/workbench/tests/fixtures/stage2-api.mjs\n M 90-System/workbench/tests/fixtures/stage2-runtime-fixture.mjs\n?? 90-System/workbench/app/learning/\n?? 90-System/workbench/cloud/access/account-names.ts\n?? 90-System/workbench/cloud/learning/budget-bridge.ts\n?? 90-System/workbench/cloud/learning/commit-guard.ts\n?? 90-System/workbench/cloud/materials/question-evidence.ts\n?? 90-System/workbench/cloud/migrations/stage3-drafts/\n?? 90-System/workbench/lib/learning/client.ts\n?? 90-System/workbench/scripts/stage3-schema-plan.mjs\n?? 90-System/workbench/tests/browser/stage3-learning.mjs\n?? 90-System/workbench/tests/fixtures/stage3-runtime-fixture.mjs\n?? 90-System/workbench/tests/stage3-account-names.mjs\n?? 90-System/workbench/tests/stage3-integration-http.mjs\n?? 90-System/workbench/tests/stage3-learning-client.mjs","node":"v24.19.0","browser":"151.0.7922.173","browserPath":"/usr/bin/chromium","runtime":"actual isolated Miniflare D1","model":"synthetic; loopback HTTP only","sources":{"scripts/stage2-preview.mjs":"571fc27aa12911dc1139720540d50478a7c917249ff467040eedd26616a0c813","tests/fixtures/stage3-runtime-fixture.mjs":"c44e9b3f37ae60ee4efc3790f67e0fe6b6ac9becb4cfd07315acdffd134f62e7","tests/fixtures/stage2-runtime-fixture.mjs":"276ba93fbe39ecaf4cc347436cf75a45129a0d39a088c2a1b44b336dced7071f","tests/browser/stage3-learning.mjs":"062a43380b9a4967bc8fa13b8a7ff377f31fb6d8822055843de8f9a64c67b392","app/stage2-workspace.tsx":"bdc86359bdc054180dea1de194bf66900791eba94d2be3bb44a1e0698b46e677","app/learning/PrivateLearningPanel.tsx":"107457f2dafd2231ab7be9d556675b8866b527d92704efd913dc9a9b6013ea13","app/materials/material-preview.tsx":"613766d96c8c9d70bfc052565e39639059a4ab2b26c075716454cde4d736ac65","lib/learning/client.ts":"8e51a3b4dc46cd85cfeaa22a1b76815b171dcebb77890b76123417a72bfacced","cloud/stage2-router.ts":"abe95d4c6a4e5b9b7357f31c40e9bc61f24cc6a56bd4c2fcf0580231396c14b5","cloud/stage2-runtime.ts":"8f0b40c8d1b857ac988ac750390e61eca452e527291acfb13d773a1246b772ed","cloud/learning/budget-bridge.ts":"3921c2f8c775e1c559fec4915abaa91cd92f2254e41e08249473de5c104194d5","cloud/learning/commit-guard.ts":"73590585c52d1a5772058d8bcf823d0704308295256b6886ed4386f70679ae97","cloud/intake/budget.ts":"7746a0da37dcbe6de5b60bbbd90b7f14189f0937242af8ccbccf4bb338f89149","cloud/migrations/stage3-drafts/0009-private-learning.sql":"71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf","package-lock.json":"76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"}}
+✖ D1 UI: uploaded exact source opens private practice, grades, survives reload and archive/restore (27737.967827ms)
+✔ D1 UI: trusted Bob is isolated from Alice history, answers and original even after exact-version upload (24468.008523ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 53363.568694
+
+✖ failing tests:
+
+test at tests/browser/stage3-learning.mjs:219:1
+✖ D1 UI: uploaded exact source opens private practice, grades, survives reload and archive/restore (27737.967827ms)
+  locator.waitFor: Timeout 10000ms exceeded.
+  Call log:
+  [2m  - waiting for getByRole('region', { name: '我的私人练习', exact: true }).getByText(/评分：正确/) to be visible[22m
+
+      at TestContext.<anonymous> (/workspace/unnc-year1/90-System/workbench/tests/browser/stage3-learning.mjs:230:41) {
+    name: 'TimeoutError',
+    log: [ "  - waiting for getByRole('region', { name: '我的私人练习', exact: true }).getByText(/评分：正确/) to be visible" ]
+  }

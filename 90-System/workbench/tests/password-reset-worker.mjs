@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { Miniflare, NoOpLog } from "miniflare";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 import {
   hashPassword,
   verifyPassword,
@@ -108,6 +109,14 @@ beforeEach(async () => {
     const results = await DB.batch(statements.map((sql) => DB.prepare(sql)));
     assert.ok(results.every((result) => result.success === true));
   }
+  const accessResults = await DB.batch(
+    resetAccessSchema
+      .split(";")
+      .map((query) => query.trim())
+      .filter(Boolean)
+      .map((query) => DB.prepare(query)),
+  );
+  assert.ok(accessResults.every((result) => result.success === true));
   for (const account of [
     alice,
     bob,

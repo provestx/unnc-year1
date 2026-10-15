@@ -1,0 +1,695 @@
+import { z } from "zod";
+import {
+  CONTRACT_VERSION,
+  contributorSchema,
+  aiDraftSchema,
+  classificationSchema,
+  confirmationSchema,
+  intakeOperationSchema,
+  intakeStates,
+  sha256,
+  taskDraftSchema,
+  uuid,
+  intakeDocumentSchema,
+  taskIdSchema,
+  modelJobSchema,
+  type AiDraft,
+  type Confirmation,
+  type ConfirmationReceipt,
+  type CourseIdentity,
+  type ErrorCode,
+  type IntakeStatus,
+  type TrustedPrincipal,
+} from "../stage2-contracts";
+
+const revision = z.string().min(1).max(120);
+const timestamp = z.string().datetime({ offset: true });
+const stableCode = z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/);
+const errorCodes = [
+  "AUTH_REQUIRED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "INVALID_INPUT",
+  "REVISION_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+  "UPLOAD_REQUIRED",
+  "UNSAFE_OUTPUT",
+  "MODEL_DISABLED",
+  "RECLAIMED",
+  "UNAVAILABLE",
+] as const;
+const receiptSchema = z
+  .object({
+    receiptId: uuid,
+    intakeId: uuid,
+    accountId: uuid,
+    serverSha256: sha256,
+    byteLength: z
+      .number()
+      .int()
+      .positive()
+      .max(20 * 1024 * 1024),
+    originalId: uuid,
+    verifiedAt: timestamp,
+    materialVersionId: uuid.nullable(),
+    committedAt: timestamp.nullable(),
+  })
+  .strict();
+const statusSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    intakeId: uuid,
+    revision,
+    state: z.enum(intakeStates),
+    attempt: z.number().int().min(0),
+    receipt: receiptSchema.nullable(),
+    document: intakeDocumentSchema.optional(),
+    modelJob: modelJobSchema.optional(),
+    draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
+    failure: z
+      .object({ code: stableCode, retryable: z.boolean() })
+      .strict()
+      .nullable(),
+    retentionUntil: timestamp,
+  })
+  .strict();
+const confirmationReceiptSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    saved: z.literal(true),
+    operationId: uuid,
+    requestHash: sha256,
+    intakeId: uuid,
+    intakeRevision: revision,
+    materialVersionId: uuid,
+    uploadReceiptId: uuid,
+    taskIds: z.array(taskIdSchema).max(30),
+    contributor: contributorSchema.nullable(),
+    savedAt: timestamp,
+  })
+  .strict();
+const errorSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    error: z
+      .object({
+        code: z.enum(errorCodes),
+        retryable: z.boolean(),
+        requestId: z.string().min(1).max(200),
+      })
+      .strict(),
+  })
+  .strict();
+// User input may be incomplete while typing. Provider output always goes
+// through aiDraftSchema; this narrower exception is only for private edits.
+const editSchema = aiDraftSchema
+  .extend({
+    classification: classificationSchema
+      .extend({
+        title: z.string().max(200),
+        academicYear: z.string().max(9).nullable(),
+      })
+      .strict(),
+    tasks: z
+      .array(
+        taskDraftSchema
+          .extend({
+            title: z.string().max(200),
+            deadline: z
+              .object({
+                value: z.string().max(40).nullable(),
+                basis: z.enum([
+                  "source",
+                  "proposed",
+                  "none",
+                  "needs_confirmation",
+                ]),
+              })
+              .strict(),
+          })
+          .strict(),
+      )
+      .max(30),
+  })
+  .strict();
+
+export type IntakeClientCode = ErrorCode | "NETWORK_ERROR" | "INVALID_RESPONSE";
+export class IntakeClientError extends Error {
+  constructor(
+    readonly code: IntakeClientCode,
+    readonly retryable = false,
+    readonly status: number | null = null,
+  ) {
+    super(code);
+    this.name = "IntakeClientError";
+  }
+}
+const invalid = () => new IntakeClientError("INVALID_RESPONSE", true);
+const invalidInput = () => new IntakeClientError("INVALID_INPUT");
+const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+function draftIsConsistent(draft: AiDraft): boolean {
+  const year = draft.classification.academicYear;
+  if (year && Number(year.slice(5)) !== Number(year.slice(0, 4)) + 1)
+    return false;
+  const ids = new Set<string>();
+  return draft.tasks.every((task) => {
+    if (ids.has(task.draftTaskId)) return false;
+    ids.add(task.draftTaskId);
+    const { value, basis } = task.deadline;
+    return basis === "none" || basis === "needs_confirmation"
+      ? value === null
+      : value !== null;
+  });
+}
+
+export function validatedIntakeStatus(
+  value: unknown,
+  expectedIntakeId?: string,
+  expectedAccountId?: string,
+): IntakeStatus {
+  const parsed = statusSchema.safeParse(value);
+  if (!parsed.success) throw invalid();
+  const status = parsed.data;
+  if (
+    (expectedIntakeId && status.intakeId !== expectedIntakeId) ||
+    (status.receipt &&
+      (status.receipt.intakeId !== status.intakeId ||
+        (expectedAccountId && status.receipt.accountId !== expectedAccountId) ||
+        (status.receipt.materialVersionId === null) !==
+          (status.receipt.committedAt === null))) ||
+    (status.state === "committed" &&
+      (!status.receipt?.materialVersionId || !status.receipt.committedAt)) ||
+    (status.draft && !draftIsConsistent(status.draft.value))
+  )
+    throw invalid();
+  return status;
+}
+
+// Same canonical object ordering as the server. The hash binds a receipt to the
+// complete submitted body; status=committed is deliberately not a receipt.
+async function confirmationHash(input: Confirmation): Promise<string> {
+  const sorted = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(sorted)
+      : value && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([key, entry]) => [key, sorted(entry)]),
+          )
+        : value;
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(sorted(input))),
+  );
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function boundedJson(response: Response): Promise<unknown> {
+  const limit = 512 * 1024;
+  if (
+    !response.headers.get("content-type")?.includes("application/json") ||
+    Number(response.headers.get("content-length") || 0) > limit ||
+    !response.body
+  )
+    throw invalid();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        throw invalid();
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    throw invalid();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+type IntakeOperation = z.infer<typeof intakeOperationSchema>;
+export type IntakeClient = {
+  upload(input: {
+    operationId: string;
+    file: File;
+    images?: File[];
+  }): Promise<IntakeStatus>;
+  status(intakeId: string): Promise<IntakeStatus>;
+  draft(input: IntakeOperation): Promise<IntakeStatus>;
+  confirm(
+    input: Confirmation,
+    expectedUploadReceiptId: string,
+  ): Promise<ConfirmationReceipt>;
+  cancel(input: IntakeOperation): Promise<IntakeStatus>;
+  resume(input: IntakeOperation): Promise<IntakeStatus>;
+};
+
+export function createIntakeClient(
+  options: {
+    fetch?: typeof fetch;
+    csrfToken?: string;
+    accountId?: string;
+  } = {},
+): IntakeClient {
+  const fetcher = options.fetch ?? fetch;
+  if (options.accountId && !uuid.safeParse(options.accountId).success)
+    throw invalidInput();
+  const request = async (
+    path: string,
+    body?: FormData | Record<string, unknown>,
+    accepted = [200],
+  ): Promise<unknown> => {
+    const headers = new Headers({ Accept: "application/json" });
+    if (body && options.csrfToken)
+      headers.set("X-Workbench-CSRF", options.csrfToken);
+    if (body && !(body instanceof FormData))
+      headers.set("Content-Type", "application/json");
+    let response: Response;
+    try {
+      response = await fetcher("/api/local/v2/intake/" + path, {
+        method: body ? "POST" : "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        headers,
+        body:
+          body instanceof FormData
+            ? body
+            : body
+              ? JSON.stringify(body)
+              : undefined,
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch {
+      throw new IntakeClientError("NETWORK_ERROR", true);
+    }
+    const value = await boundedJson(response);
+    if (!accepted.includes(response.status)) {
+      const parsed = errorSchema.safeParse(value);
+      if (!parsed.success) throw invalid();
+      throw new IntakeClientError(
+        parsed.data.error.code,
+        parsed.data.error.retryable,
+        response.status,
+      );
+    }
+    return value;
+  };
+  const operation = async (
+    action: "draft" | "cancel" | "resume",
+    input: IntakeOperation,
+  ) => {
+    const parsed = intakeOperationSchema.safeParse(input);
+    if (!parsed.success) throw invalidInput();
+    return validatedIntakeStatus(
+      await request(action, parsed.data),
+      input.intakeId,
+      options.accountId,
+    );
+  };
+  return {
+    async upload({ operationId, file, images = [] }) {
+      if (
+        !uuid.safeParse(operationId).success ||
+        !file.name ||
+        file.name.length > 200 ||
+        file.size <= 0 ||
+        file.size > 20 * 1024 * 1024 ||
+        !/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name) ||
+        (file.type &&
+          ![
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "image/png",
+            "image/jpeg",
+          ].includes(file.type))
+      )
+        throw invalidInput();
+      if (
+        images.length > 8 ||
+        images.some((image) => image.type !== "image/png" || image.size <= 0) ||
+        images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
+      )
+        throw invalidInput();
+      const form = new FormData();
+      form.set("contractVersion", CONTRACT_VERSION);
+      form.set("operationId", operationId);
+      form.set("filename", file.name);
+      form.set("file", file);
+      images.forEach((image, index) => form.set(`image${index + 1}`, image));
+      return validatedIntakeStatus(
+        await request("upload", form, [200, 201, 202]),
+        undefined,
+        options.accountId,
+      );
+    },
+    async status(intakeId) {
+      if (!uuid.safeParse(intakeId).success) throw invalidInput();
+      return validatedIntakeStatus(
+        await request("status?intakeId=" + encodeURIComponent(intakeId)),
+        intakeId,
+        options.accountId,
+      );
+    },
+    draft: (input) => operation("draft", input),
+    cancel: (input) => operation("cancel", input),
+    resume: (input) => operation("resume", input),
+    async confirm(input, expectedUploadReceiptId) {
+      const parsed = confirmationSchema.safeParse(input);
+      if (
+        !parsed.success ||
+        !uuid.safeParse(expectedUploadReceiptId).success ||
+        !draftIsConsistent({
+          schemaVersion: CONTRACT_VERSION,
+          classification: input.classification,
+          tasks: input.tasks,
+          warnings: [],
+        })
+      )
+        throw invalidInput();
+      const expectedHash = await confirmationHash(parsed.data);
+      const value = confirmationReceiptSchema.safeParse(
+        await request("confirm", parsed.data, [200, 201]),
+      );
+      if (
+        !value.success ||
+        value.data.operationId !== input.operationId ||
+        value.data.intakeId !== input.intakeId ||
+        value.data.uploadReceiptId !== expectedUploadReceiptId ||
+        value.data.requestHash !== expectedHash ||
+        value.data.taskIds.length !== input.tasks.length ||
+        new Set(value.data.taskIds).size !== value.data.taskIds.length
+      )
+        throw invalid();
+      return value.data;
+    },
+  };
+}
+
+export function canUseIntake(
+  principal: TrustedPrincipal | null,
+  capability: "own:uploads:write" | "own:intake:confirm",
+): boolean {
+  return Boolean(
+    principal?.kind === "account" &&
+    uuid.safeParse(principal.accountId).success &&
+    principal.dataOwner === principal.accountId &&
+    Array.isArray(principal.capabilities) &&
+    principal.capabilities.includes(capability),
+  );
+}
+
+const blankDraft = (): AiDraft => ({
+  schemaVersion: CONTRACT_VERSION,
+  classification: {
+    courseId: null,
+    academicYear: null,
+    term: null,
+    officialWeek: null,
+    materialType: "other",
+    title: "",
+    confidence: "low",
+    evidence: [],
+  },
+  tasks: [],
+  warnings: [],
+});
+
+// Private in-memory state only. A controller may retain this instance across
+// navigation, but raw files, drafts and operation bodies must not be persisted
+// into URLs, browser storage or telemetry.
+export class IntakeSession {
+  current: IntakeStatus | null = null;
+  editedDraft: AiDraft | null = null;
+  receipt: ConfirmationReceipt | null = null;
+  error: IntakeClientError | null = null;
+  private pending: Confirmation | null = null;
+  private pendingReceiptId: string | null = null;
+  private draftRevision: string | null = null;
+  private evidenceBaseline: AiDraft | null = null;
+  private selected = new Set<string>();
+  private conflicted = false;
+  private confirming = false;
+  private retained: AiDraft | null = null;
+  private draftAttempt: number | null = null;
+  constructor(
+    public client: IntakeClient,
+    private readonly options: {
+      courses: readonly CourseIdentity[];
+      accountId?: string;
+      newOperationId?: () => string;
+    },
+  ) {}
+  updateInputs(client: IntakeClient, courses: readonly CourseIdentity[]): void {
+    this.client = client;
+    this.options.courses = courses;
+  }
+  get pendingConfirmation(): Confirmation | null {
+    return this.pending ? copy(this.pending) : null;
+  }
+  get hasConflict(): boolean {
+    return this.conflicted;
+  }
+  get retainedEdits(): AiDraft | null {
+    return this.retained ? copy(this.retained) : null;
+  }
+  private resetEditor(status: IntakeStatus) {
+    if (this.editedDraft) this.retained = copy(this.editedDraft);
+    this.editedDraft = copy(status.draft?.value ?? blankDraft());
+    this.evidenceBaseline = copy(this.editedDraft);
+    this.draftRevision = status.draft?.revision ?? status.revision;
+    this.draftAttempt = status.attempt;
+    this.selected = new Set(
+      this.editedDraft.tasks.map((task) => task.draftTaskId),
+    );
+  }
+  isSelected(taskId: string): boolean {
+    return this.selected.has(taskId);
+  }
+  applyStatus(value: IntakeStatus): void {
+    const status = validatedIntakeStatus(
+      value,
+      this.current?.intakeId,
+      this.options.accountId,
+    );
+    const before = this.current;
+    this.current = status;
+    if (
+      !this.pending &&
+      this.editedDraft &&
+      (status.state !== "awaiting_confirmation" ||
+        (before && status.attempt !== before.attempt) ||
+        (status.draft && status.draft.revision !== this.draftRevision))
+    ) {
+      this.retained = copy(this.editedDraft);
+      this.editedDraft = null;
+      this.evidenceBaseline = null;
+      this.draftRevision = null;
+      this.draftAttempt = null;
+      this.selected.clear();
+    }
+    if (
+      !this.editedDraft &&
+      status.state === "awaiting_confirmation" &&
+      !["queued", "running", "unknown"].includes(status.modelJob?.state ?? "")
+    ) {
+      this.resetEditor(status);
+    }
+    // A committed status could belong to another operation. Only confirm()
+    // validates the matching operation/hash/upload receipt and marks success.
+  }
+  async load(intakeId: string): Promise<IntakeStatus> {
+    const before = this.current;
+    const status = await this.client.status(intakeId);
+    // A poll started before cancel/resume must not overwrite its newer status.
+    if (this.current !== before) return this.current ?? status;
+    this.applyStatus(status);
+    return status;
+  }
+  setEditedDraft(draft: AiDraft): void {
+    if (this.pending) throw new IntakeClientError("UNAVAILABLE");
+    if (!this.editedDraft || !this.evidenceBaseline) throw invalidInput();
+    const parsed = editSchema.safeParse(draft);
+    if (!parsed.success) throw invalidInput();
+    const course = this.options.courses.find(
+      (candidate) => candidate.courseId === draft.classification.courseId,
+    );
+    if (
+      (draft.classification.courseId && !course) ||
+      (course &&
+        draft.classification.academicYear &&
+        draft.classification.academicYear !== course.academicYear) ||
+      (course &&
+        draft.classification.term &&
+        draft.classification.term !== course.term) ||
+      (draft.classification.academicYear &&
+        /^\d{4}-\d{4}$/.test(draft.classification.academicYear) &&
+        Number(draft.classification.academicYear.slice(5)) !==
+          Number(draft.classification.academicYear.slice(0, 4)) + 1)
+    )
+      throw invalidInput();
+    const evidence = (value: unknown) => JSON.stringify(value);
+    if (
+      draft.schemaVersion !== CONTRACT_VERSION ||
+      evidence(draft.classification.evidence) !==
+        evidence(this.evidenceBaseline.classification.evidence) ||
+      draft.tasks.some((task) => {
+        const original = this.evidenceBaseline!.tasks.find(
+          (candidate) => candidate.draftTaskId === task.draftTaskId,
+        );
+        return (
+          !original || evidence(task.evidence) !== evidence(original.evidence)
+        );
+      }) ||
+      new Set(draft.tasks.map((task) => task.draftTaskId)).size !==
+        draft.tasks.length
+    )
+      throw invalidInput();
+    this.editedDraft = copy(draft);
+  }
+  selectTask(taskId: string, selected: boolean): void {
+    if (
+      this.pending ||
+      !this.editedDraft?.tasks.some((task) => task.draftTaskId === taskId)
+    )
+      throw invalidInput();
+    if (selected) this.selected.add(taskId);
+    else this.selected.delete(taskId);
+  }
+  discardPendingConfirmation(): void {
+    if (!this.conflicted) throw new IntakeClientError("UNAVAILABLE");
+    const status = this.current;
+    if (!status || status.state !== "awaiting_confirmation")
+      throw new IntakeClientError("UNAVAILABLE");
+    this.pending = null;
+    this.pendingReceiptId = null;
+    this.conflicted = false;
+    this.error = null;
+    const fresh = status.draft?.value ?? blankDraft();
+    const sameEvidence =
+      JSON.stringify(this.evidenceBaseline?.classification.evidence) ===
+        JSON.stringify(fresh.classification.evidence) &&
+      JSON.stringify(
+        this.evidenceBaseline?.tasks.map((task) => ({
+          id: task.draftTaskId,
+          evidence: task.evidence,
+        })),
+      ) ===
+        JSON.stringify(
+          fresh.tasks.map((task) => ({
+            id: task.draftTaskId,
+            evidence: task.evidence,
+          })),
+        );
+    // This explicit conflict action can keep edits only against the identical
+    // source/task identity set. Otherwise retain a separate copy and rebuild.
+    if (
+      sameEvidence &&
+      this.editedDraft &&
+      this.draftAttempt === status.attempt
+    ) {
+      this.retained = copy(this.editedDraft);
+      this.evidenceBaseline = copy(fresh);
+      this.draftRevision = status.draft?.revision ?? status.revision;
+    } else this.resetEditor(status);
+  }
+  async confirm(): Promise<ConfirmationReceipt> {
+    if (this.confirming) throw new IntakeClientError("UNAVAILABLE");
+    if (this.receipt) return copy(this.receipt);
+    const status = this.current;
+    if (!this.pending) {
+      if (
+        !status ||
+        status.state !== "awaiting_confirmation" ||
+        !status.receipt ||
+        !this.editedDraft ||
+        !this.draftRevision
+      )
+        throw invalidInput();
+      const draft = aiDraftSchema.safeParse({
+        ...this.editedDraft,
+        tasks: this.editedDraft.tasks.filter((task) =>
+          this.selected.has(task.draftTaskId),
+        ),
+      });
+      if (
+        !draft.success ||
+        !draftIsConsistent(draft.data) ||
+        !draft.data.classification.courseId ||
+        !draft.data.classification.academicYear ||
+        !draft.data.classification.term ||
+        !this.options.courses.some(
+          (course) =>
+            course.courseId === draft.data.classification.courseId &&
+            course.academicYear === draft.data.classification.academicYear &&
+            course.term === draft.data.classification.term,
+        )
+      )
+        throw invalidInput();
+      const tasks = draft.data.tasks;
+      if (tasks.some((task) => task.deadline.basis === "needs_confirmation"))
+        throw invalidInput();
+      const input = confirmationSchema.safeParse({
+        contractVersion: CONTRACT_VERSION,
+        operationId: this.options.newOperationId?.() ?? crypto.randomUUID(),
+        expectedRevision: status.revision,
+        intakeId: status.intakeId,
+        draftRevision: this.draftRevision,
+        classification: draft.data.classification,
+        tasks,
+      });
+      if (!input.success) throw invalidInput();
+      this.pending = copy(input.data);
+      this.pendingReceiptId = status.receipt.receiptId;
+    }
+    this.confirming = true;
+    try {
+      const receipt = await this.client.confirm(
+        copy(this.pending),
+        this.pendingReceiptId!,
+      );
+      this.receipt = copy(receipt);
+      this.pending = null;
+      this.pendingReceiptId = null;
+      this.error = null;
+      return receipt;
+    } catch (error) {
+      this.error = error instanceof IntakeClientError ? error : invalid();
+      // A validated 422 rejects this input before confirmation commits. Keep
+      // the private editor, but allow correction with a fresh operation. Unknown
+      // replies still retain the exact request for receipt recovery.
+      if (
+        this.error.code === "INVALID_INPUT" &&
+        this.error.status === 422 &&
+        !this.error.retryable
+      ) {
+        this.pending = null;
+        this.pendingReceiptId = null;
+      }
+      this.conflicted =
+        this.error.status === 409 &&
+        ["REVISION_CONFLICT", "IDEMPOTENCY_CONFLICT"].includes(this.error.code);
+      throw this.error;
+    } finally {
+      this.confirming = false;
+    }
+  }
+}

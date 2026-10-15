@@ -1,0 +1,188 @@
+{
+  "schemaVersion": "unnc-ai-acceptance-batch-plan-v1",
+  "baseSha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "status": "blocked",
+  "runnable": false,
+  "dispatchEnabled": false,
+  "liveEnabled": false,
+  "realCallsPerformed": 0,
+  "dataScope": "manifest-synthetic-fixtures-only",
+  "manifestRef": "fixtures/manifest.json",
+  "model": "deepseek-flash",
+  "pricingEvidence": {
+    "sourcePr": 15,
+    "sourceSha": "6ff5d9ddc8312c4700accd470819a55a56c5e84b",
+    "sourceDocument": "../../docs/deepseek-cny-offline-bound.md",
+    "requestQuoteStatus": "UNPROVEN_REQUEST_BOUND",
+    "requestUpperCostMicros": null
+  },
+  "sharedBudget": {
+    "currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "dailyLimitMicros": 10000000,
+    "lifetimeLimitMicros": 100000000,
+    "acceptanceLimitMicros": 20000000,
+    "acceptanceIncludedInLifetime": true,
+    "separatePoolAllowed": false,
+    "remainingBalanceVerified": false,
+    "schedulingAllowed": false
+  },
+  "conditions": {
+    "completeBillableInputBoundVerified": false,
+    "currentPriceAndModelVerified": false,
+    "accountCnyAndSettlementVerified": false,
+    "sharedGuardVerified": false,
+    "singlePoolBeforeSendVerified": false,
+    "finiteExecutionPermitProvided": false,
+    "unknownReservationsReconciled": false,
+    "ocrSourceAdapterReviewed": false,
+    "coordinatorDispatchAllowed": false
+  },
+  "candidateLimits": {
+    "maximumExplicitRequests": 4,
+    "draftRequests": 3,
+    "ocrRequests": 1,
+    "maximumConcurrency": 1,
+    "automaticRetries": 0,
+    "automaticResume": false,
+    "timeoutMs": 15000,
+    "draftOutputTokenLimit": 1024,
+    "ocrOutputTokenLimit": 512,
+    "ocrImageCount": 1,
+    "ocrImageMaximumBytes": 1048576,
+    "ocrFormats": [
+      "image/png"
+    ],
+    "singleFixturePerDraftInput": true,
+    "stopOnUnknownBilling": true,
+    "stopOnMissingUsage": true,
+    "stopOnUnverifiedSettlement": true,
+    "serializedDraftRequestByteCandidateLimit": 8192,
+    "serializedOcrRequestByteCandidateLimit": 16384,
+    "serializedByteLimitVerified": false
+  },
+  "batches": [
+    {
+      "batchId": "minimal-quality-smoke",
+      "runnable": false,
+      "maximumExplicitRequests": 4,
+      "requiresPerRequestPermit": true,
+      "requests": [
+        {
+          "requestId": "pdf-draft",
+          "fixtureId": "pdf-syn101-lecture",
+          "operation": "draft",
+          "source": "actual-parser-extracted-pages",
+          "maxOutputTokens": 1024,
+          "upstreamOcrCaptureRequired": false,
+          "coverage": [
+            "classification",
+            "task-extraction",
+            "exact-page-evidence",
+            "source-deadline"
+          ]
+        },
+        {
+          "requestId": "mixed-pptx-draft",
+          "fixtureId": "pptx-mixed-tasks",
+          "operation": "draft",
+          "source": "actual-parser-extracted-slides",
+          "maxOutputTokens": 1024,
+          "upstreamOcrCaptureRequired": false,
+          "coverage": [
+            "duplicate-task-suppression",
+            "missing-deadline",
+            "conflicting-deadlines",
+            "exact-slide-evidence"
+          ]
+        },
+        {
+          "requestId": "printed-ocr",
+          "fixtureId": "png-printed",
+          "operation": "ocr",
+          "source": "manifest-image-fixture-bytes",
+          "maxOutputTokens": 512,
+          "upstreamOcrCaptureRequired": false,
+          "coverage": [
+            "printed-ocr",
+            "image-source-unit",
+            "ground-truth-comparison"
+          ]
+        },
+        {
+          "requestId": "printed-ocr-draft",
+          "fixtureId": "png-printed",
+          "operation": "draft",
+          "source": "verified-actual-upstream-ocr-output",
+          "requiresPassedRequest": "printed-ocr",
+          "requiresActualOcrGroundTruthPassed": true,
+          "groundTruthMayBeUsedAsDraftInput": false,
+          "maxOutputTokens": 1024,
+          "upstreamOcrCaptureRequired": true,
+          "coverage": [
+            "ocr-to-task-extraction",
+            "image-source-evidence",
+            "source-deadline"
+          ]
+        }
+      ]
+    }
+  ],
+  "offlineOnlyCases": [
+    "text-duplicate",
+    "text-missing-date",
+    "text-conflict",
+    "text-prompt-injection",
+    "text-no-task",
+    "text-unknown-classification",
+    "text-classification-conflict",
+    "docx-source-unit-parsing",
+    "nonstandard-output-rejection",
+    "initial-questions-existing-verified-test-only-hash-stub",
+    "flattened-notes-without-independent-source-blocked-no-artifact"
+  ],
+  "conditionalCostArithmetic": {
+    "status": "unverified-conditional-token-formula-only",
+    "runnableQuote": false,
+    "hardRequestGuarantee": false,
+    "inputCandidateTokens": 1048576,
+    "inputCandidateMustCoverCompleteBillableInput": true,
+    "inputCandidateBindingVerified": false,
+    "imageComponentCandidateTokensPerImage": 1024,
+    "imageComponentAddedToCompleteInputCandidate": false,
+    "inputCnyPerMillionTokens": 2,
+    "outputCnyPerMillionTokens": 8,
+    "outputTokensAcrossCandidateBatch": 3584,
+    "formulaMicros": "4 * (2 * I) + 8 * (3 * 1024 + 512)",
+    "conditionalTokenFormulaMicros": 8417280,
+    "conditionalTokenFormulaCny": 8.41728,
+    "finalSettlementUpperCostMicros": null,
+    "exceedsSharedDailyLimitAtCandidateInput": false,
+    "sameDayBatchAllowed": false,
+    "automaticMultiDaySchedulingAllowed": false,
+    "visibleCharacterCountUsedAsTokenBound": false,
+    "accountRoundingVerified": false,
+    "minimumChargeVerified": false,
+    "acceptanceBudgetSufficiencyVerified": false,
+    "sameDayBatchDenialReason": "complete-request-bound-account-settlement-and-shared-remaining-balance-unverified"
+  },
+  "coordinatorRequiredInterfaces": [
+    "reviewed-complete-request-bound-proof",
+    "finite-fixture-and-request-bound-execution-permit",
+    "single-cny-platform-pool-approval-guard",
+    "atomic-reservation-ledger-begin-before-send-dispatch-claim",
+    "unknown-preserving-settlement-recovery",
+    "reviewed-ocr-image-source-adapter",
+    "strict-synthetic-only-unnc-ai-capture-v1",
+    "signed-capture-permit-budget-dispatch-settlement-binding",
+    "actual-upstream-ocr-capture-and-extracted-source-hash-binding"
+  ],
+  "captureVerificationBoundary": {
+    "checkerNetworkAccess": false,
+    "checkerVerifiesReferenceAuthenticity": false,
+    "checkerDispatchVerified": false,
+    "checkerOutcome": "coordinator_capture_unverified",
+    "realModelAcceptance": "not_established"
+  },
+  "realCandidateEvidenceScope": "limited-four-request-quality-sample-not-all-semantic-boundaries"
+}

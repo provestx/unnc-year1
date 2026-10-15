@@ -1,0 +1,80 @@
+import type {
+  AiDraft,
+  IntakeStatus,
+  OriginalRef,
+  UploadReceipt,
+  MaterialVersion,
+  CleanManifest,
+  CourseIdentity,
+  InitialQuestionSet,
+  UploadMediaType,
+  SourceUnit,
+} from "../../lib/stage2-contracts";
+
+export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
+export type ParsedDocument = {
+  mediaType: UploadMediaType;
+  sourceUnit?: SourceUnit;
+  pages: readonly ParsedPage[];
+};
+export interface DocumentParser {
+  parse(
+    bytes: Uint8Array,
+    filename: string,
+    options?: { signal?: AbortSignal; allowEmptyPdf?: boolean },
+  ): Promise<ParsedDocument>;
+}
+export interface PrivateStorage {
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  get(key: string): Promise<Uint8Array | null>;
+  remove(key: string): Promise<void>;
+}
+export type ParseJob = { intakeId: string; revision: string; attempt: number };
+export interface ParseDispatcher {
+  enqueue(job: ParseJob): Promise<void>;
+}
+export type IntakeRecord = {
+  status: IntakeStatus;
+  ownerId: string;
+  filename: string;
+  original: OriginalRef;
+  byteLength: number;
+  images?: {
+    sha256: string;
+    byteLength: number;
+    mediaType: "image/png" | "image/jpeg";
+  }[];
+  uploadByteLength?: number;
+  pages: readonly ParsedPage[];
+  parsedRevision: string | null;
+  draft: { revision: string; value: AiDraft } | null;
+  touchedAt: string;
+  uploadedAt: string;
+  parseAttempts: number;
+  workDeadline: string | null;
+};
+export type StoredVersion = {
+  version: MaterialVersion;
+  title: string;
+  manifest: CleanManifest;
+  initial: InitialQuestionSet | null;
+};
+export type StoredOriginal = {
+  original: OriginalRef;
+  intakeId: string;
+  mediaType: string;
+  revision: string;
+};
+export type StoredReceipt = UploadReceipt & { revokedAt: string | null };
+export interface MaterialReadRepository {
+  lifecycleRevision?(
+    ownerId: string,
+    versionId: string,
+  ): Promise<string | null>;
+  originalAvailable?(ownerId: string, originalId: string): Promise<boolean>;
+  courses(): Promise<readonly CourseIdentity[]>;
+  version(id: string): Promise<StoredVersion | null>;
+  original(id: string): Promise<StoredOriginal | null>;
+  receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;
+  initialCandidates?(versionId: string): Promise<readonly unknown[]>;
+}

@@ -1,0 +1,384 @@
+{
+  "schemaVersion": "unnc-phase13-core-refusal-evidence-archive-v1",
+  "frozenSourceCommit": "279c31e733d3550d7dd4d39a859c77e6afafafe8",
+  "inputMemberCount": 24,
+  "coreMemberCount": 21,
+  "demoMemberCount": 3,
+  "totalOriginalBytes": 592542,
+  "rawArchive": {
+    "path": "raw.tar.gz",
+    "bytes": 117051,
+    "sha256": "6b259814526f8cf6db0562ee0ee86ed1c1d4ba2bd32083271ff9056c14c61c47",
+    "memberCount": 24,
+    "uncompressedTarBytes": 614400,
+    "determinism": {
+      "tarFormat": "USTAR",
+      "memberOrder": "lexical",
+      "mode": "0444",
+      "uid": 0,
+      "gid": 0,
+      "uname": "",
+      "gname": "",
+      "mtime": 0,
+      "gzipFilename": "",
+      "gzipMtime": 0,
+      "gzipCompressionLevel": 9
+    }
+  },
+  "members": [
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests-after.json",
+      "tarMember": "core/phase13-core-final-tests-after.json",
+      "bytes": 129860,
+      "sha256": "78b45b830f8a29df5f43515810e2d265d2b2963f9edb4be068118278877c8b8e",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests-before.json",
+      "tarMember": "core/phase13-core-final-tests-before.json",
+      "bytes": 129860,
+      "sha256": "54fda5fec49d61de16d1ac96c76a4a445e9954499d5515384869210eb295c46f",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests-result.json",
+      "tarMember": "core/phase13-core-final-tests-result.json",
+      "bytes": 1597,
+      "sha256": "0a0a43ef108c134f2cc45621fbd2ad1c5ee6d3b11612b2a96f9c2bcbc10bbe99",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests-stderr.log",
+      "tarMember": "core/phase13-core-final-tests-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests-stdout.log",
+      "tarMember": "core/phase13-core-final-tests-stdout.log",
+      "bytes": 9114,
+      "sha256": "b4e3d7be63897652431ab0d9ed28f5c05407137327d93f839e1f2abe6b959bd6",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-tests.log",
+      "tarMember": "core/phase13-core-final-tests.log",
+      "bytes": 9114,
+      "sha256": "b4e3d7be63897652431ab0d9ed28f5c05407137327d93f839e1f2abe6b959bd6",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type-after.json",
+      "tarMember": "core/phase13-core-final-type-after.json",
+      "bytes": 129860,
+      "sha256": "27a01b83eadf0588dce1279ddbb8a70bfa491fe85b428eaf366987d512dde439",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type-before.json",
+      "tarMember": "core/phase13-core-final-type-before.json",
+      "bytes": 129860,
+      "sha256": "6403643c0e8ddbeb076cc4ec9298356caf5e9dfe1b076ea0a0a089cb2acac4c9",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type-result.json",
+      "tarMember": "core/phase13-core-final-type-result.json",
+      "bytes": 1399,
+      "sha256": "162c2f08b3f355199d2a4a8a32d28d1308de755459e6aa9b13d46a408e5dbedd",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type-stderr.log",
+      "tarMember": "core/phase13-core-final-type-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type-stdout.log",
+      "tarMember": "core/phase13-core-final-type-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-final-type.log",
+      "tarMember": "core/phase13-core-final-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "role": "frozen279-formal-child-proof"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-format.log",
+      "tarMember": "core/phase13-core-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "role": "precommit-targeted-static-check-raw-only"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-lint.log",
+      "tarMember": "core/phase13-core-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "role": "precommit-targeted-static-check-raw-only"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-baseline.json",
+      "tarMember": "core/phase13-core-native-refusal-baseline.json",
+      "bytes": 1585,
+      "sha256": "a66a6756910cdee231389edd65692fd90119d71ce54c057c992d36088a8aa2f0",
+      "role": "initial-baseline-probe-setup-error"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-baseline.log",
+      "tarMember": "core/phase13-core-native-refusal-baseline.log",
+      "bytes": 1505,
+      "sha256": "3b2736eac13f120ecdf787b85e7899b52e629f95691deefc1d342d474e59d3b6",
+      "role": "initial-baseline-probe-setup-error"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-corrected-baseline.json",
+      "tarMember": "core/phase13-core-native-refusal-corrected-baseline.json",
+      "bytes": 1594,
+      "sha256": "ff7727d46d6aa1f1f7c2660aae2e96ff2128e21b8b08b0f98760d6f84d1a02df",
+      "role": "corrected-baseline-real-regression-probe"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-corrected-baseline.log",
+      "tarMember": "core/phase13-core-native-refusal-corrected-baseline.log",
+      "bytes": 1608,
+      "sha256": "ab193c99460c38391409beb50b6ca6d3e296fdfed663bc1464c892de9ac87008",
+      "role": "corrected-baseline-real-regression-probe"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-corrected-probe.mjs",
+      "tarMember": "core/phase13-core-native-refusal-corrected-probe.mjs",
+      "bytes": 14134,
+      "sha256": "e87902ec1c8eb9cd1a9f1afbbf6a2a6ed7294e7516cd579418e5d71c58e60809",
+      "role": "corrected-baseline-real-regression-probe"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-native-refusal-probe.mjs",
+      "tarMember": "core/phase13-core-native-refusal-probe.mjs",
+      "bytes": 14061,
+      "sha256": "575f99358e4a3786b137523e2e60f5f1f6ea36c613673c5bc121bfa58f59082c",
+      "role": "initial-baseline-probe-setup-error"
+    },
+    {
+      "sourcePath": "/tmp/phase13-core-proof-runner.mjs",
+      "tarMember": "core/phase13-core-proof-runner.mjs",
+      "bytes": 6251,
+      "sha256": "10f385b1ac0afc926ea6abbd83d16e7a72dd0dbd66e0cc3a7c31517918cb19e9",
+      "role": "proof-runner-source"
+    },
+    {
+      "sourcePath": "/tmp/phase13-visible-demo-capture-preflight.log",
+      "tarMember": "demo/phase13-visible-demo-capture-preflight.log",
+      "bytes": 1020,
+      "sha256": "46c82fb0aec2140d7032e038d08174570863e0f67a2cfb1e41f3eb8f0f2144ba",
+      "role": "synthetic-visible-demo-script-or-log"
+    },
+    {
+      "sourcePath": "/tmp/phase13-visible-demo-capture.log",
+      "tarMember": "demo/phase13-visible-demo-capture.log",
+      "bytes": 1736,
+      "sha256": "234b0feee65a0c2f1a62e79127a32ea05619cf161f82b63d2cda15c39be353c2",
+      "role": "synthetic-visible-demo-script-or-log"
+    },
+    {
+      "sourcePath": "/tmp/phase13-visible-demo-capture.mjs",
+      "tarMember": "demo/phase13-visible-demo-capture.mjs",
+      "bytes": 8318,
+      "sha256": "938c02c17f779abfe9976d71df42084aab8739ea771c42953b877456551e9250",
+      "role": "synthetic-visible-demo-script-or-log"
+    }
+  ],
+  "formalFrozenTests": {
+    "name": "tests",
+    "command": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "tests/stage8-production-backup-adapters.mjs",
+      "tests/stage8-production-backup.mjs"
+    ],
+    "cwd": "/workspace/unnc-year1/90-System/workbench",
+    "sourceRevision": "279c31e733d3550d7dd4d39a859c77e6afafafe8",
+    "startedAtUtc": "2026-10-14T05:00:39.899Z",
+    "finishedAtUtc": "2026-10-14T05:03:11.456Z",
+    "elapsedSeconds": 152.152448014,
+    "child": {
+      "status": 0,
+      "signal": null,
+      "spawnError": null
+    },
+    "counts": {
+      "tests": 37,
+      "suites": 0,
+      "pass": 37,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "headAfter": "279c31e733d3550d7dd4d39a859c77e6afafafe8",
+    "cleanBefore": true,
+    "cleanAfter": true,
+    "sourcesUnchanged": true,
+    "dependenciesUnchanged": true,
+    "log": {
+      "path": "/tmp/phase13-core-final-tests.log",
+      "realPath": "/tmp/phase13-core-final-tests.log",
+      "bytes": 9114,
+      "sha256": "b4e3d7be63897652431ab0d9ed28f5c05407137327d93f839e1f2abe6b959bd6"
+    },
+    "before": {
+      "path": "/tmp/phase13-core-final-tests-before.json",
+      "realPath": "/tmp/phase13-core-final-tests-before.json",
+      "bytes": 129860,
+      "sha256": "54fda5fec49d61de16d1ac96c76a4a445e9954499d5515384869210eb295c46f"
+    },
+    "after": {
+      "path": "/tmp/phase13-core-final-tests-after.json",
+      "realPath": "/tmp/phase13-core-final-tests-after.json",
+      "bytes": 129860,
+      "sha256": "78b45b830f8a29df5f43515810e2d265d2b2963f9edb4be068118278877c8b8e"
+    }
+  },
+  "formalFrozenType": {
+    "name": "type",
+    "command": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "node_modules/typescript/bin/tsc",
+      "--noEmit",
+      "--incremental",
+      "false"
+    ],
+    "cwd": "/workspace/unnc-year1/90-System/workbench",
+    "sourceRevision": "279c31e733d3550d7dd4d39a859c77e6afafafe8",
+    "startedAtUtc": "2026-10-14T05:00:39.862Z",
+    "finishedAtUtc": "2026-10-14T05:00:53.957Z",
+    "elapsedSeconds": 14.698041241999999,
+    "child": {
+      "status": 0,
+      "signal": null,
+      "spawnError": null
+    },
+    "counts": {},
+    "headAfter": "279c31e733d3550d7dd4d39a859c77e6afafafe8",
+    "cleanBefore": true,
+    "cleanAfter": true,
+    "sourcesUnchanged": true,
+    "dependenciesUnchanged": true,
+    "log": {
+      "path": "/tmp/phase13-core-final-type.log",
+      "realPath": "/tmp/phase13-core-final-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "before": {
+      "path": "/tmp/phase13-core-final-type-before.json",
+      "realPath": "/tmp/phase13-core-final-type-before.json",
+      "bytes": 129860,
+      "sha256": "6403643c0e8ddbeb076cc4ec9298356caf5e9dfe1b076ea0a0a089cb2acac4c9"
+    },
+    "after": {
+      "path": "/tmp/phase13-core-final-type-after.json",
+      "realPath": "/tmp/phase13-core-final-type-after.json",
+      "bytes": 129860,
+      "sha256": "27a01b83eadf0588dce1279ddbb8a70bfa491fe85b428eaf366987d512dde439"
+    }
+  },
+  "baselineProbes": {
+    "initial": {
+      "result": {
+        "diagnosticOnly": true,
+        "sourceCommit": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "before": {
+          "cloud/production-backup.ts": "46dcf6c270d9e33e8a2ce7b4a01390c3bf84b98a9659f51f2b7ce961a6744edb",
+          "cloud/production-backup-adapters.ts": "6179fbe97946f035204ee06cd1a2015d7dc33bf5794081ef4fadd08d12cfa379",
+          "tests/stage8-production-backup-adapters.mjs": "e97f2963974674c2c0df6104ecb5822b065d617a8f4323c0ea5891170105cb4e",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+          "eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+        },
+        "after": {
+          "cloud/production-backup.ts": "46dcf6c270d9e33e8a2ce7b4a01390c3bf84b98a9659f51f2b7ce961a6744edb",
+          "cloud/production-backup-adapters.ts": "6179fbe97946f035204ee06cd1a2015d7dc33bf5794081ef4fadd08d12cfa379",
+          "tests/stage8-production-backup-adapters.mjs": "e97f2963974674c2c0df6104ecb5822b065d617a8f4323c0ea5891170105cb4e",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+          "eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+        },
+        "sourceStable": true,
+        "exitCode": 1,
+        "signal": null,
+        "durationSeconds": 0.19410276412963867,
+        "rawLog": "/tmp/phase13-core-native-refusal-baseline.log",
+        "rawSha256": "3b2736eac13f120ecdf787b85e7899b52e629f95691deefc1d342d474e59d3b6"
+      },
+      "classification": "ERR_MODULE_NOT_FOUND caused by probe import/setup error, not a product regression or CI failure"
+    },
+    "corrected": {
+      "result": {
+        "diagnosticOnly": true,
+        "sourceCommit": "ea90b0f367e137ddb91467d3d4bdd8ebfdca8039",
+        "before": {
+          "cloud/production-backup.ts": "46dcf6c270d9e33e8a2ce7b4a01390c3bf84b98a9659f51f2b7ce961a6744edb",
+          "cloud/production-backup-adapters.ts": "6179fbe97946f035204ee06cd1a2015d7dc33bf5794081ef4fadd08d12cfa379",
+          "tests/stage8-production-backup-adapters.mjs": "e97f2963974674c2c0df6104ecb5822b065d617a8f4323c0ea5891170105cb4e",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+          "eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+        },
+        "after": {
+          "cloud/production-backup.ts": "46dcf6c270d9e33e8a2ce7b4a01390c3bf84b98a9659f51f2b7ce961a6744edb",
+          "cloud/production-backup-adapters.ts": "6179fbe97946f035204ee06cd1a2015d7dc33bf5794081ef4fadd08d12cfa379",
+          "tests/stage8-production-backup-adapters.mjs": "e97f2963974674c2c0df6104ecb5822b065d617a8f4323c0ea5891170105cb4e",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "tsconfig.json": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8",
+          "eslint.config.mjs": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+        },
+        "sourceStable": true,
+        "exitCode": 1,
+        "signal": null,
+        "durationSeconds": 14.747585773468018,
+        "rawLog": "/tmp/phase13-core-native-refusal-corrected-baseline.log",
+        "rawSha256": "ab193c99460c38391409beb50b6ca6d3e296fdfed663bc1464c892de9ac87008"
+      },
+      "classification": "After fixing the probe import, two added cases really failed Missing expected rejection against the old baseline; retained as regression evidence, not CI failure"
+    }
+  },
+  "precommitStaticChecks": {
+    "classification": "precommit targeted static checks with unchanged source afterwards",
+    "lint": {
+      "rawTarMember": "core/phase13-core-lint.log",
+      "actualToolExitCodeReportedByCoordinator": 0,
+      "nativePerChildMetadataCaptured": false
+    },
+    "format": {
+      "rawTarMember": "core/phase13-core-format.log",
+      "actualToolExitCodeReportedByCoordinator": 0,
+      "nativePerChildMetadataCaptured": false
+    },
+    "boundary": "Do not fabricate native per-child start/finish/signal/exit metadata or present these raw-only precommit checks as formal frozen-child records"
+  },
+  "evidenceBoundaries": {
+    "archiveOnlyNoNewTestsTypeLintOrFormatRun": true,
+    "syntheticDemoNoRealModel": true,
+    "sourceModifiedByArchiver": false,
+    "stagedOrCommittedByArchiver": false,
+    "baselineProbeFailuresAreCI": false,
+    "unrelatedTemporaryOrCredentialFilesTraversed": false
+  },
+  "notes": [
+    "All24 original input files retained byte-for-byte, including initial/corrected probe logs/JSON/script copies, final before/after snapshots, both formal child results and every raw stdout/stderr copy.",
+    "Clean frozen279 source: two complete affected files37/37 and type exit0; original child metadata and source/dependency stability are included, not recreated by rerunning.",
+    "Initial setup error and corrected genuine old-baseline rejections are separate historical observations and not overwritten.",
+    "Lint/format were actual tool exit0 before commit with unchanged source afterwards, but native per-child metadata was not captured; that limit remains explicit.",
+    "Demo capture and its preflight are synthetic only. This archive does not wait for another backup module or certify production/model/independent-audit operations."
+  ]
+}

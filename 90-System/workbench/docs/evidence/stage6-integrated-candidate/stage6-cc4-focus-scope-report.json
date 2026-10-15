@@ -1,0 +1,10 @@
+{
+  "checks": [],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-focus-scope.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}

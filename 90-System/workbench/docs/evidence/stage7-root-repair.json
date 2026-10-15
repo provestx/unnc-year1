@@ -1,0 +1,552 @@
+{
+  "schemaVersion": "unnc-stage7-root-repair-v1",
+  "sourceRevision": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "formalResults": {
+    "root_unit": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:16:52.637Z",
+      "finishedAt": "2026-10-13T05:17:11.779Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage7-calendar-timezone.mjs",
+        "tests/stage7-learning-capacity.mjs",
+        "tests/leave-prompt.mjs",
+        "tests/regression-selectors.mjs"
+      ],
+      "child": {
+        "pid": 75744,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 32,
+      "pass": 32,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-root_unit.log",
+        "sha256": "1b901534f5451def8df5f0db234ddbb05049fc15b3b90af0651abcc9706dee30",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-root_unit-before.json",
+        "sha256": "b7bfffa57e8ae61a0852a94294eb4d465451aed25cb63299681cfb1d50aea8d1"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-root_unit-after.json",
+        "sha256": "8be3ccb5e2dc08027516acbe79cc648cc1e2a105f919acd966ebb66f82dd2bf0"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "types": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:16:52.799Z",
+      "finishedAt": "2026-10-13T05:17:25.753Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "child": {
+        "pid": 75816,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-types.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-types-before.json",
+        "sha256": "9b9289df0989c473ef2a2292be74201b092ca2e29880a83351ee11daa4e7006c"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-types-after.json",
+        "sha256": "fe1092a93163a170664979924039cd30c881a442fa2c88c03009bde7efe6ee49"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "lint": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:16:52.673Z",
+      "finishedAt": "2026-10-13T05:17:00.992Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "scripts/browser-regression.mjs",
+        "tests/browser/stage7-draft-leave.mjs",
+        "tests/regression-selectors.mjs",
+        "tests/stage7-calendar-timezone.mjs",
+        "tests/stage7-learning-capacity.mjs"
+      ],
+      "child": {
+        "pid": 75768,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-lint.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-lint-before.json",
+        "sha256": "505a7ade0bb5e811971da8b1ac27e88e64770b3dfe154c508696d3b9667be013"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-lint-after.json",
+        "sha256": "bbff3589f6d8e75063f1abf762bf21f99d50039e109f82e5bd1c814288fbbd33"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "format": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:16:52.774Z",
+      "finishedAt": "2026-10-13T05:17:21.500Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "{app,build,cloud,components,db,hooks,lib,scripts,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css}",
+        "*.{js,mjs,cjs,ts,json}"
+      ],
+      "child": {
+        "pid": 75805,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-format.log",
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-format-before.json",
+        "sha256": "1aec3a7bdba7d1c0c8d8a796a0395f97ef6c3354370a7c7e772fcc568c3ce752"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-format-after.json",
+        "sha256": "d88dc7b078da946cd264002bdc05a1d6e90c70280fcc4b71e2ecc82c97f1b7e6"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "build": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:16:52.766Z",
+      "finishedAt": "2026-10-13T05:17:28.036Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "scripts/run-framework.mjs",
+        "build"
+      ],
+      "child": {
+        "pid": 75804,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": null,
+      "pass": null,
+      "fail": null,
+      "skipped": null,
+      "cancelled": null,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-build.log",
+        "sha256": "2f70d9b13d6394112d1d06152cca11afd5b1f4bb77b1d5480a312f9200f7e096",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-build-before.json",
+        "sha256": "2f08802605cfdc9171f1ecc534aa758e1f734ab5daf7e8bf1ce44a2ad098a5de"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-build-after.json",
+        "sha256": "06274e0094c0511e2bae09466f87dd464419486bfd8110663eaf672f8f1813c2"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "draft_leave": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:20:13.861Z",
+      "finishedAt": "2026-10-13T05:20:39.229Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage7-draft-leave.mjs"
+      ],
+      "child": {
+        "pid": 76744,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-draft_leave.log",
+        "sha256": "efb396527377a682aec8c67166be81029ff78e00d23498489dc8cf5f3fa841a6",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-draft_leave-before.json",
+        "sha256": "6bab88c9737ff9a8b4b240ede8b16120b746d786db05119e6ba1669c527443ac"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-draft_leave-after.json",
+        "sha256": "1cd58ab2215e378003e7461e7267f412ded638e6ea040b5fa79c12d9eeef3b05"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    },
+    "focus_scope": {
+      "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "startedAt": "2026-10-13T05:20:13.857Z",
+      "finishedAt": "2026-10-13T05:20:31.894Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-focus-scope.mjs"
+      ],
+      "child": {
+        "pid": 76743,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "skipped": 0,
+      "cancelled": 0,
+      "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "log": {
+        "path": "/tmp/stage7-root-final-focus_scope.log",
+        "sha256": "da232728c03860933b8246528b791dd11a912fd8a1ec5534e3342f6a3a268bb9",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "before": {
+        "path": "/tmp/stage7-root-final-focus_scope-before.json",
+        "sha256": "d1f2d3535c391efef4a3c5165de007942813fb37d6194fecba8c5107a90e19af"
+      },
+      "after": {
+        "path": "/tmp/stage7-root-final-focus_scope-after.json",
+        "sha256": "6f0abfd7236ca04fd68331f784ebeac0b4caa00e98dfea0b21bb2762eada6275"
+      },
+      "productionConnected": false,
+      "realModelCalls": 0
+    }
+  },
+  "artifacts": [
+    {
+      "path": "stage7-root-repair/build-after.json",
+      "bytes": 47894,
+      "sha256": "06274e0094c0511e2bae09466f87dd464419486bfd8110663eaf672f8f1813c2"
+    },
+    {
+      "path": "stage7-root-repair/build-before.json",
+      "bytes": 47894,
+      "sha256": "2f08802605cfdc9171f1ecc534aa758e1f734ab5daf7e8bf1ce44a2ad098a5de"
+    },
+    {
+      "path": "stage7-root-repair/build-result.json",
+      "bytes": 1279,
+      "sha256": "0fde116b8e7f528d638c0634aeaa68a0ae43701c5cbf5c0fe47c1f70904d7b1c"
+    },
+    {
+      "path": "stage7-root-repair/build.log",
+      "bytes": 2516,
+      "sha256": "2f70d9b13d6394112d1d06152cca11afd5b1f4bb77b1d5480a312f9200f7e096"
+    },
+    {
+      "path": "stage7-root-repair/draft_leave-after.json",
+      "bytes": 47894,
+      "sha256": "1cd58ab2215e378003e7461e7267f412ded638e6ea040b5fa79c12d9eeef3b05"
+    },
+    {
+      "path": "stage7-root-repair/draft_leave-before.json",
+      "bytes": 47894,
+      "sha256": "6bab88c9737ff9a8b4b240ede8b16120b746d786db05119e6ba1669c527443ac"
+    },
+    {
+      "path": "stage7-root-repair/draft_leave-result.json",
+      "bytes": 1349,
+      "sha256": "3d41e72f92d2e70a48781021c4515fb09a1618aebd048515d0554cab2324d77f"
+    },
+    {
+      "path": "stage7-root-repair/draft_leave.log",
+      "bytes": 3432,
+      "sha256": "efb396527377a682aec8c67166be81029ff78e00d23498489dc8cf5f3fa841a6"
+    },
+    {
+      "path": "stage7-root-repair/focus_scope-after.json",
+      "bytes": 47894,
+      "sha256": "6f0abfd7236ca04fd68331f784ebeac0b4caa00e98dfea0b21bb2762eada6275"
+    },
+    {
+      "path": "stage7-root-repair/focus_scope-before.json",
+      "bytes": 47894,
+      "sha256": "d1f2d3535c391efef4a3c5165de007942813fb37d6194fecba8c5107a90e19af"
+    },
+    {
+      "path": "stage7-root-repair/focus_scope-result.json",
+      "bytes": 1349,
+      "sha256": "0bcb745e71d6a6433fce90f55a6230a741ce283953b410e1219231a56e45bead"
+    },
+    {
+      "path": "stage7-root-repair/focus_scope.log",
+      "bytes": 3775,
+      "sha256": "da232728c03860933b8246528b791dd11a912fd8a1ec5534e3342f6a3a268bb9"
+    },
+    {
+      "path": "stage7-root-repair/format-after.json",
+      "bytes": 47894,
+      "sha256": "d88dc7b078da946cd264002bdc05a1d6e90c70280fcc4b71e2ecc82c97f1b7e6"
+    },
+    {
+      "path": "stage7-root-repair/format-before.json",
+      "bytes": 47894,
+      "sha256": "1aec3a7bdba7d1c0c8d8a796a0395f97ef6c3354370a7c7e772fcc568c3ce752"
+    },
+    {
+      "path": "stage7-root-repair/format-result.json",
+      "bytes": 1431,
+      "sha256": "0869e70d8535ac900838f911cc151a9db40dd10e18827bc9fd7b622ae198e87b"
+    },
+    {
+      "path": "stage7-root-repair/format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "stage7-root-repair/lint-after.json",
+      "bytes": 47894,
+      "sha256": "bbff3589f6d8e75063f1abf762bf21f99d50039e109f82e5bd1c814288fbbd33"
+    },
+    {
+      "path": "stage7-root-repair/lint-before.json",
+      "bytes": 47894,
+      "sha256": "505a7ade0bb5e811971da8b1ac27e88e64770b3dfe154c508696d3b9667be013"
+    },
+    {
+      "path": "stage7-root-repair/lint-result.json",
+      "bytes": 1475,
+      "sha256": "5d348775a58905f114469649e6fa2961b8da68511c11b34f1296e108b783bf46"
+    },
+    {
+      "path": "stage7-root-repair/lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "stage7-root-repair/root_unit-after.json",
+      "bytes": 47894,
+      "sha256": "8be3ccb5e2dc08027516acbe79cc648cc1e2a105f919acd966ebb66f82dd2bf0"
+    },
+    {
+      "path": "stage7-root-repair/root_unit-before.json",
+      "bytes": 47894,
+      "sha256": "b7bfffa57e8ae61a0852a94294eb4d465451aed25cb63299681cfb1d50aea8d1"
+    },
+    {
+      "path": "stage7-root-repair/root_unit-result.json",
+      "bytes": 1453,
+      "sha256": "6e52fae5bc98ed8a5c07d4e6f22c5aa0c80a29b2dae77bc96370ca56e66715f9"
+    },
+    {
+      "path": "stage7-root-repair/root_unit.log",
+      "bytes": 10549,
+      "sha256": "1b901534f5451def8df5f0db234ddbb05049fc15b3b90af0651abcc9706dee30"
+    },
+    {
+      "path": "stage7-root-repair/stage7-calendar-after-fix.log",
+      "bytes": 1214,
+      "sha256": "387aabfadc42dc9e5969cb7f7ce09a30e3caea037e5323af01ecb906263472aa"
+    },
+    {
+      "path": "stage7-root-repair/stage7-calendar-audit-original.log",
+      "bytes": 2494,
+      "sha256": "6bcfd2b5d5e392bf01ab623e427d81988216d1b8df5553863ac6ffc507013f22"
+    },
+    {
+      "path": "stage7-root-repair/stage7-calendar-before-fix.log",
+      "bytes": 1669,
+      "sha256": "430105b41e0d2f40eeff267b69d9f9d9cf7c5ec335dba3537a9a46307c9e41f2"
+    },
+    {
+      "path": "stage7-root-repair/stage7-calendar-working-proof.json",
+      "bytes": 2344,
+      "sha256": "b9b66f56ab5bf05622fc61befda2b4af84bf0ddcba0f6c091fc63080f22114ee"
+    },
+    {
+      "path": "stage7-root-repair/stage7-capacity-bootstrap-failed.log",
+      "bytes": 1961,
+      "sha256": "fdc5d3cdac1149040ceed8e4a15c6f900957766496d4b3697c0ddb75679be76e"
+    },
+    {
+      "path": "stage7-root-repair/stage7-capacity-second-support.log",
+      "bytes": 836,
+      "sha256": "a3d76f68eb5340c4556ae229016593c7b112c0b2f0885d6307959cf123113b48"
+    },
+    {
+      "path": "stage7-root-repair/stage7-draft-leave-baseline-after.json",
+      "bytes": 26010,
+      "sha256": "94bdad6709ebe6af8b26b624d4868aa42fd7c557f89e5727204bea752e4649b9"
+    },
+    {
+      "path": "stage7-root-repair/stage7-draft-leave-baseline-before.json",
+      "bytes": 26010,
+      "sha256": "94bdad6709ebe6af8b26b624d4868aa42fd7c557f89e5727204bea752e4649b9"
+    },
+    {
+      "path": "stage7-root-repair/stage7-draft-leave-baseline-repro.log",
+      "bytes": 3527,
+      "sha256": "3c9cccf20e3338ae490d90ce9e4714ce2fbdbdccc543f6be242de5d057625612"
+    },
+    {
+      "path": "stage7-root-repair/stage7-draft-leave-baseline-setup-failed.log",
+      "bytes": 2923,
+      "sha256": "22b679ef0894aa0775f15856670051610cdc6efa7161d6c2b5149bde1eb7a02b"
+    },
+    {
+      "path": "stage7-root-repair/stage7-draft-leave-baseline.mjs",
+      "bytes": 20719,
+      "sha256": "498e6b9494218b34a47aa176808439eaa6c91f4141d45a2d0fb083da6898552e"
+    },
+    {
+      "path": "stage7-root-repair/stage7-root-actual-build.json",
+      "bytes": 62927,
+      "sha256": "1a26e2c6de2570537180deae94883776cd5b2d9e0e4033149301046e79df3eed"
+    },
+    {
+      "path": "stage7-root-repair/stage7-root-prepared-build.json",
+      "bytes": 65117,
+      "sha256": "fe271a2f836a7d2768d2692383fba6eb9ad9c7d76e81ba9433671bc128cd5193"
+    },
+    {
+      "path": "stage7-root-repair/stage7-root-proof-runner.mjs",
+      "bytes": 8529,
+      "sha256": "64f50ab4c95f5228ccee2fde22c20c589c911828048a6fbbdc7cf0914bf2fd4a"
+    },
+    {
+      "path": "stage7-root-repair/types-after.json",
+      "bytes": 47894,
+      "sha256": "fe1092a93163a170664979924039cd30c881a442fa2c88c03009bde7efe6ee49"
+    },
+    {
+      "path": "stage7-root-repair/types-before.json",
+      "bytes": 47894,
+      "sha256": "9b9289df0989c473ef2a2292be74201b092ca2e29880a83351ee11daa4e7006c"
+    },
+    {
+      "path": "stage7-root-repair/types-result.json",
+      "bytes": 1322,
+      "sha256": "7f4220adc042826048f281555a208a641bf32ce71757e374dfa6992abe5b2b12"
+    },
+    {
+      "path": "stage7-root-repair/types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "capacityClientIntegrated": false,
+  "capacityReaderOnly": true,
+  "oldCapacityClientFileUnchanged": true,
+  "wireChanged": false,
+  "productionConnected": false,
+  "realModelCalls": 0,
+  "blockedPermissionAuditRetried": false,
+  "userResourceStatement": "User says R2 and Worker enabled; no independent supported read-only connector verification obtained",
+  "pendingIntegrationPrs": [
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26
+  ],
+  "baselineBoundaries": [
+    "root draft leave baseline is dirty diagnostic with unchanged e601 app/build bytes; only root-leave case actually reproduced",
+    "initial root-leave 0/3 failed in preview clean-source setup before business checks; not counted as defect",
+    "capacity first bundle named a nonexistent export; preserved setup failure, followed by actual reader/repository/client-schema stress",
+    "capacity Node schema stress is not complete client/HTTP or platform memory certification"
+  ]
+}

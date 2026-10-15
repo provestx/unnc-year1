@@ -19,7 +19,13 @@ const require = createRequire(path.join(app, "package.json")),
     "esbuild",
   );
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export * from "./cloud/handler.ts"; export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-grader-entry.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -39,11 +45,21 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest, loginDestination } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const {
+  cloudRequest,
+  sessionToken,
+  digest,
+  loginDestination,
+  bindSyntheticModelCompletion,
+} = await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
+sql.exec(
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+    "utf8",
+  ),
+);
 let queries = [],
   failure = "",
   modelInputs = [],
@@ -72,8 +88,24 @@ const db = {
           meta: { changes: Number(statement.run(...values).changes) },
         };
       },
+      rows: () => statement.all(...values),
     };
     return api;
+  },
+  // The daily usage ledger requires D1's all-or-nothing batch.
+  async batch(statements) {
+    sql.exec("BEGIN IMMEDIATE");
+    try {
+      const results = statements.map((s) => ({
+        success: true,
+        results: s.rows(),
+      }));
+      sql.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sql.exec("ROLLBACK");
+      throw error;
+    }
   },
 };
 const origin = "https://workbench.invalid",
@@ -182,24 +214,43 @@ const cookies = Object.fromEntries(
 );
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (u, options) => {
-  assert.equal(new URL(u).host, "model.invalid");
+  assert.equal(new URL(u).host, "synthetic-model.invalid");
   modelInputs.push(options.body);
   return Response.json({
+    model: "deepseek-flash",
     choices: [
       {
         finish_reason: "stop",
         message: {
           content: JSON.stringify({
             verdict: "正确",
+            core_error: false,
+            substantive: false,
+            gaps: "",
+            misconceptions: "",
             key_points: ["Synthetic concept"],
+            knowledge_point: "Synthetic concept",
             basis: "Approved knowledge",
+            uncertain: "",
             next_stem: "Explain another example.",
+            next_questions: [],
           }),
         },
       },
     ],
   });
 };
+bindSyntheticModelCompletion(env, async (body, signal) =>
+  globalThis.fetch("https://synthetic-model.invalid/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer synthetic-test-only",
+    },
+    body: JSON.stringify(body),
+    signal,
+  }),
+);
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const item = (course = "CALC", state = "answered", answer = answerMarker) => ({
   id: qid,
@@ -316,6 +367,7 @@ beforeEach(() => {
     "task_sync_state",
     "cloud_sync",
     "recall_followups",
+    "ai_daily_usage",
   ])
     sql.exec("DELETE FROM " + table);
   sql
@@ -323,6 +375,20 @@ beforeEach(() => {
       "INSERT INTO workbench_snapshot VALUES('personal',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
     )
     .run(JSON.stringify(snapshot));
+  // Explicit empty synthetic legacy budget; production missing state remains closed.
+  sql
+    .prepare(
+      "INSERT INTO workbench_snapshot VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    )
+    .run(
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: "a".repeat(64),
+        revision: 0,
+        reservations: [],
+      }),
+    );
 });
 after(() => {
   globalThis.fetch = originalFetch;

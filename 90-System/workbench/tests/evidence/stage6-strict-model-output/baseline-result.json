@@ -1,0 +1,56 @@
+{
+  "base": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "observations": [
+    {
+      "id": "intake-duplicate-inner",
+      "accepted": true
+    },
+    {
+      "id": "intake-duplicate-model",
+      "accepted": true
+    },
+    {
+      "id": "intake-extra-choice",
+      "accepted": true
+    },
+    {
+      "id": "intake-choices-object",
+      "accepted": true
+    },
+    {
+      "id": "grader-wrapped-json",
+      "accepted": true
+    },
+    {
+      "id": "grader-duplicate-verdict",
+      "accepted": true
+    },
+    {
+      "id": "grader-extra-field",
+      "accepted": true
+    },
+    {
+      "id": "grader-string-boolean",
+      "accepted": true,
+      "stringFalseBecameTrue": true
+    },
+    {
+      "id": "grader-wrong-model",
+      "accepted": true
+    },
+    {
+      "id": "grader-non-stop",
+      "accepted": true
+    },
+    {
+      "id": "grader-extra-choice",
+      "accepted": true
+    }
+  ],
+  "network": {
+    "policy": "disabled",
+    "attempted": 0,
+    "completed": 0
+  },
+  "scope": "defect reproduction, not repaired acceptance"
+}

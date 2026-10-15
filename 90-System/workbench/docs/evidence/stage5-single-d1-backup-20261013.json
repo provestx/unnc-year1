@@ -1,0 +1,104 @@
+{
+  "schemaVersion": "stage5-single-d1-backup-evidence-v1",
+  "recordedAtUtc": "2026-10-12T22:08:53.492Z",
+  "runtimeCommit": "d8afec5f2d18b82110b5493171b3b5184192889f",
+  "testedHead": "c4625e59ca42919c3bc2bae2cc72c50fe98f8cda",
+  "command": {
+    "executable": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "args": [
+      "--test",
+      "--test-reporter=tap",
+      "--test-name-pattern=^D1: complete backup bytes and actual independent restore issue an immutable read-only proof$",
+      "tests/stage5-release-maintenance.mjs"
+    ],
+    "cwd": "/workspace/unnc-year1/90-System/workbench"
+  },
+  "actualNodeTestChild": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {
+    "tests": 1,
+    "suites": 0,
+    "pass": 1,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "elapsedSeconds": 8.35897154,
+  "checks": {
+    "sameHead": true,
+    "cleanBefore": true,
+    "cleanAfter": true,
+    "sourcesUnchanged": true,
+    "dependenciesUnchanged": true,
+    "resolvedDependenciesUnchanged": true,
+    "locksUnchanged": true
+  },
+  "passed": true,
+  "newStage5ModuleTemporaryDirectories": [],
+  "logSha256": "4c38a86dff68cc46c60706364a4c29ddb2ed39481d3fa223708e18feb3c26761",
+  "scope": {
+    "singleCase": true,
+    "actualDisposableLocalD1": true,
+    "independentSecondLocalD1Restore": true,
+    "syntheticAccountsOnly": true,
+    "externalWorkerService": "forbidden",
+    "modelsCalled": false,
+    "productionReadOrWrite": false,
+    "resourcesOrCredentialsConfigured": false,
+    "previewStarted": false,
+    "wholeMaintenanceSuiteReexecuted": false
+  },
+  "original14EvidenceUnmodified": true,
+  "original14IndependentChildExitStillUnknown": true,
+  "wholeMaintenanceSuiteReexecuted": false,
+  "parentRecorderCapturedChildStatusBeforeAfterProof": true,
+  "pausedAfterEvidence": true,
+  "archives": {
+    "stage5-single-d1-backup-20261013-before.json": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013-before.json",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013-before.json",
+      "bytes": 42742,
+      "sha256": "80c36704135f81897d7cbe26971b7b43fefaeb7b88541bc98911ef95140867c6"
+    },
+    "stage5-single-d1-backup-20261013-after.json": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013-after.json",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013-after.json",
+      "bytes": 42742,
+      "sha256": "71631d9f695965657ff8becd6f54e03308ea1292da164827b1d83ade41c23441"
+    },
+    "stage5-single-d1-backup-20261013-stdout.log": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013-stdout.log",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013-stdout.log",
+      "bytes": 375,
+      "sha256": "4c38a86dff68cc46c60706364a4c29ddb2ed39481d3fa223708e18feb3c26761"
+    },
+    "stage5-single-d1-backup-20261013-stderr.log": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013-stderr.log",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "stage5-single-d1-backup-20261013.log": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013.log",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013.log",
+      "bytes": 375,
+      "sha256": "4c38a86dff68cc46c60706364a4c29ddb2ed39481d3fa223708e18feb3c26761"
+    },
+    "stage5-single-d1-backup-20261013-result.json": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-20261013-result.json",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-20261013-result.json",
+      "bytes": 3433,
+      "sha256": "94a9df7af60f62b445f324688925d95aac772f1a2d57fcd237cb17fa147c3654"
+    },
+    "stage5-single-d1-backup-runner.mjs": {
+      "sourcePath": "/tmp/stage5-single-d1-backup-runner.mjs",
+      "archivePath": "docs/evidence/stage5-single-d1-backup-20261013/stage5-single-d1-backup-runner.mjs",
+      "bytes": 6643,
+      "sha256": "55d86a53a600a0949d7f71d7ca687c5ed7307b3293c3d77290406287ba373ecc"
+    }
+  }
+}

@@ -1,0 +1,467 @@
+import {
+  bindLegacyOwnerBridge,
+  type LegacyOwnerBridge,
+} from "./access/legacy-owner";
+import { bindAccountLifecycle } from "./access/account-lifecycle";
+import {
+  assertMaintenanceOpen,
+  bindReleaseMaintenance,
+  hasProductionReleaseMaintenance,
+  maintenanceSnapshot,
+  withMaintenanceEpoch,
+} from "./access/release-maintenance";
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import { z } from "zod";
+import { createStage2AccessAssembly } from "./stage2-access-assembly";
+import { AccessError } from "./access/grants";
+import { accessErrorResponse } from "./access/identity";
+import {
+  isolatedAccountMode,
+  emptyAccountData,
+  type AccountEnv,
+} from "./accounts";
+import {
+  uuid,
+  type CourseIdentity,
+  type IntakePort,
+  type MaterialPort,
+  type TrustedPrincipal,
+  type DraftProviderPort,
+  stage2WorkJobSchema,
+  type Stage2WorkJob,
+} from "../lib/stage2-contracts";
+import type { Data } from "../lib/workbench-types";
+import type { PrivateLearningService } from "./learning/service";
+import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
+import { bindAccountNamePolicy } from "./access/account-names";
+import type { createIdentityNamePolicy } from "../lib/access/identity-names";
+import {
+  productionAssemblyReview,
+  assertReviewedProductionModelPorts,
+  type ProductionAssemblyAuthority,
+} from "./production-authority";
+import {
+  assertReviewedProductionAdmissionState,
+  type ReviewedProductionAdmissionState,
+} from "./production-admission";
+import { assertReviewedStage2Modules } from "./stage2-modules";
+import type { ModelDomainPorts } from "./model-domain-bridges";
+import {
+  productionOwnerOperationBinding,
+  type ProductionOwnerOperationAuthority,
+} from "./production-owner-operations";
+
+export type Stage2Package = {
+  intake: IntakePort;
+  materialLifecycle?: MaterialLifecyclePort;
+  projectConfirmation?: (
+    receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+  ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
+  materials: MaterialPort;
+  learning?: PrivateLearningService;
+  learningModelMode?: "disabled" | "synthetic" | "reviewed";
+  materialLibrary?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly OwnedMaterial[]>;
+  materialPreview?: (
+    principal: TrustedPrincipal,
+    versionId: string,
+  ) => Promise<PersonalOriginal | null>;
+  courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  provider: DraftProviderPort;
+  catalog: () => Promise<readonly CourseIdentity[]>;
+  background: {
+    process(job: Stage2WorkJob): Promise<boolean>;
+    pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
+    enqueue(job: Stage2WorkJob): Promise<void>;
+    recoverExpiredWork(dryRun: boolean): Promise<unknown>;
+    reclaim(dryRun: boolean): Promise<unknown>;
+  };
+};
+export type Stage2Runtime = ReturnType<typeof createStage2Runtime>;
+const runtimes = new WeakMap<AccountEnv, Stage2Runtime>();
+const productionRuntimes = new WeakMap<
+  object,
+  { env: AccountEnv; authority: ProductionAssemblyAuthority }
+>();
+const jobSchema = z
+  .object({
+    intakeId: uuid,
+    revision: z.string().min(1).max(120),
+    attempt: z.number().int().min(0).max(1000000),
+  })
+  .strict();
+function assertProductionBinding(
+  env: AccountEnv,
+  authority: ProductionAssemblyAuthority,
+) {
+  productionAssemblyReview(authority, env.DB);
+  if (!hasProductionReleaseMaintenance(env.DB, authority))
+    throw new AccessError("UNAVAILABLE", 503, true);
+}
+export function stage2Runtime(env: AccountEnv) {
+  const runtime =
+    env.STAGE2_ACCESS_ENABLED === "true" ? runtimes.get(env) : undefined;
+  const production = runtime && productionRuntimes.get(runtime);
+  if (production) {
+    try {
+      assertProductionBinding(env, production.authority);
+    } catch {
+      return undefined;
+    }
+  }
+  return runtime;
+}
+
+// Explicit server construction only; nothing is provisioned and no provider
+// key/live model is discovered from the environment. No default mock exists.
+export function createStage2Runtime(
+  env: AccountEnv,
+  options: Omit<
+    NonNullable<Parameters<typeof createStage2AccessAssembly>[1]>,
+    "createModules"
+  > & {
+    productionAuthority?: ProductionAssemblyAuthority;
+    productionModelPorts?: ModelDomainPorts;
+    productionOwnerAuthority?: ProductionOwnerOperationAuthority;
+    productionBackground?: "queue" | "durable_outbox";
+    namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
+    legacyOwnerBridge?: LegacyOwnerBridge;
+    accountLifecycle?: { syntheticAccountIds: readonly string[] };
+    releaseMaintenance?: Parameters<typeof bindReleaseMaintenance>[1];
+    createModules: (
+      ports: Parameters<
+        NonNullable<
+          NonNullable<
+            Parameters<typeof createStage2AccessAssembly>[1]
+          >["createModules"]
+        >
+      >[0],
+    ) => Stage2Package;
+  },
+) {
+  options = Object.freeze({ ...options });
+  if (env.STAGE2_ACCESS_ENABLED !== "true")
+    throw new AccessError("UNAVAILABLE", 503, true);
+  if (!isolatedAccountMode(env) && !options.productionAuthority)
+    throw new AccessError("UNAVAILABLE", 503, true);
+  if (options.productionAuthority) {
+    assertProductionBinding(env, options.productionAuthority);
+    const review = productionAssemblyReview(
+      options.productionAuthority,
+      env.DB,
+    );
+    if (review.modelDispatch !== "disabled")
+      assertReviewedProductionModelPorts(
+        options.productionAuthority,
+        env.DB,
+        options.productionModelPorts,
+      );
+    else if (options.productionModelPorts)
+      throw new AccessError("MODEL_DISABLED", 503);
+  }
+  if (options.productionModelPorts && !options.productionAuthority)
+    throw new AccessError("MODEL_DISABLED", 503);
+  if (options.productionOwnerAuthority) {
+    if (!options.productionAuthority) throw new AccessError("UNAVAILABLE", 503);
+    const owner = productionOwnerOperationBinding(
+      env.DB,
+      options.productionOwnerAuthority,
+    ).record;
+    const review = productionAssemblyReview(
+      options.productionAuthority,
+      env.DB,
+    );
+    if (
+      owner.assemblyApprovalId !== review.approvalId ||
+      owner.sourceRevision !== review.sourceRevision
+    )
+      throw new AccessError("UNAVAILABLE", 503);
+  }
+  if (
+    options.productionAuthority &&
+    (options.releaseMaintenance ||
+      options.legacyOwnerBridge ||
+      options.accountLifecycle)
+  )
+    throw new AccessError("UNAVAILABLE", 503, true);
+  if (
+    options.productionBackground &&
+    (!options.productionAuthority ||
+      productionAssemblyReview(options.productionAuthority, env.DB)
+        .backgroundKind !== options.productionBackground)
+  )
+    throw new AccessError("UNAVAILABLE", 503, true);
+  if (
+    options.legacyOwnerBridge ||
+    options.accountLifecycle ||
+    options.releaseMaintenance
+  ) {
+    const origin = new URL(
+      env.ACCOUNT_PREVIEW_HTTP_ORIGIN ?? "https://invalid.invalid",
+    );
+    if (
+      !options.productionAuthority &&
+      (!isolatedAccountMode(env) ||
+        !["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname))
+    )
+      throw new AccessError("UNAVAILABLE", 503);
+  }
+  if (options.legacyOwnerBridge)
+    bindLegacyOwnerBridge(env.DB, options.legacyOwnerBridge);
+  if (options.accountLifecycle)
+    bindAccountLifecycle(env.DB, options.accountLifecycle.syntheticAccountIds);
+  if (options.releaseMaintenance)
+    bindReleaseMaintenance(env.DB, options.releaseMaintenance);
+  if (options.namePolicy) bindAccountNamePolicy(env.DB, options.namePolicy);
+  let modules: Stage2Package;
+  const loadOwn =
+    options.readOwnData ??
+    (async (accountId: string) => {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(accountId)
+        .first<{ payload: string }>();
+      const own = row ? (JSON.parse(row.payload) as Data) : emptyAccountData();
+      if (!Array.isArray(own.tasks) || !Array.isArray(own.courses))
+        throw new AccessError("UNAVAILABLE", 503, true);
+      const catalog = await modules.catalog();
+      for (const course of catalog) {
+        if (!uuid.safeParse(course.courseId).success)
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!own.courses.some((existing) => existing.id === course.courseId))
+          own.courses.push({
+            id: course.courseId,
+            name: course.name,
+            code: course.code,
+            semester: course.term,
+            dir: "",
+            notion: null,
+            files: [],
+            questions: 0,
+            due: 0,
+            mastery: {},
+          });
+      }
+      return own;
+    });
+  const access = createStage2AccessAssembly(env, {
+    ...options,
+    readOwnData: loadOwn,
+    createModules(ports) {
+      modules = options.createModules(ports);
+      if (options.productionAuthority && options.productionModelPorts) {
+        assertReviewedProductionModelPorts(
+          options.productionAuthority,
+          env.DB,
+          options.productionModelPorts,
+        );
+        assertReviewedStage2Modules(modules, options.productionModelPorts);
+      } else if (
+        modules.provider.mode === "approved_live" ||
+        modules.learningModelMode === "reviewed"
+      )
+        throw new AccessError("MODEL_DISABLED", 503);
+      if (
+        modules.provider.mode === "synthetic" ||
+        modules.learningModelMode === "synthetic"
+      ) {
+        const origin = env.ACCOUNT_PREVIEW_HTTP_ORIGIN
+          ? new URL(env.ACCOUNT_PREVIEW_HTTP_ORIGIN)
+          : null;
+        if (
+          !isolatedAccountMode(env) ||
+          !origin ||
+          !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)
+        )
+          throw new AccessError("UNAVAILABLE", 503, true);
+      }
+      return modules;
+    },
+  });
+  const runtime = {
+    access,
+    async request(
+      request: Request,
+      waitUntil?: (work: Promise<unknown>) => void,
+    ) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      if (
+        (modules.provider.mode === "synthetic" ||
+          modules.learningModelMode === "synthetic") &&
+        new URL(request.url).origin !== env.ACCOUNT_PREVIEW_HTTP_ORIGIN
+      )
+        return accessErrorResponse(new AccessError("FORBIDDEN", 403));
+      const response = await withMaintenanceEpoch(env.DB, () =>
+        access.request(request),
+      );
+      if (!response) return null;
+      if (
+        waitUntil &&
+        response.ok &&
+        request.method === "POST" &&
+        /^\/api\/local\/v2\/intake\/(upload|resume)$/.test(
+          new URL(request.url).pathname,
+        )
+      ) {
+        const work = response
+          .clone()
+          .json()
+          .then(async (status) => {
+            const parsed = jobSchema.strip().safeParse(status);
+            if (!parsed.success) return;
+            await runtime.process({ kind: "parse", ...parsed.data });
+            const draft = (
+              await modules.background.pendingJobs(parsed.data.intakeId)
+            ).find(
+              (job) =>
+                job.kind === "draft" && job.intakeId === parsed.data.intakeId,
+            );
+            if (draft) await runtime.process(draft);
+          })
+          .catch(() => undefined);
+        try {
+          waitUntil(work);
+        } catch {
+          /* The committed outbox remains recoverable. */
+        }
+      }
+      const headers = new Headers(response.headers);
+      headers.set("X-Stage2-Model-Mode", modules.provider.mode);
+      return new Response(response.body, { status: response.status, headers });
+    },
+    async project(request: Request): Promise<Data | null> {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      if (env.STAGE2_ACCESS_ENABLED !== "true") return null;
+      const actor = await access.identity.resolve(request);
+      if (!actor || actor.kind !== "account") return null;
+      return access.projectOwnData(actor);
+    },
+    async process(raw: unknown) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        await assertMaintenanceOpen(env.DB);
+        const legacy = jobSchema.safeParse(raw);
+        const job = stage2WorkJobSchema.safeParse(
+          legacy.success ? { kind: "parse", ...legacy.data } : raw,
+        );
+        if (!job.success) throw new AccessError("INVALID_INPUT", 422);
+        return modules.background.process(job.data);
+      });
+    },
+    async reconcile(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        await modules.background.recoverExpiredWork(dryRun);
+        const jobs = await modules.background.pendingJobs();
+        if (!dryRun)
+          for (const job of jobs.slice(0, 100)) {
+            await assertMaintenanceOpen(env.DB);
+            if (options.productionBackground === "durable_outbox")
+              await modules.background.process(stage2WorkJobSchema.parse(job));
+            else
+              await modules.background.enqueue(stage2WorkJobSchema.parse(job));
+          }
+        return modules.background.reclaim(dryRun);
+      });
+    },
+  };
+  if (options.productionAuthority)
+    productionRuntimes.set(runtime, {
+      env,
+      authority: options.productionAuthority,
+    });
+  else runtimes.set(env, runtime);
+  return runtime;
+}
+
+export async function commitReviewedProductionRuntime(
+  env: AccountEnv,
+  runtime: Stage2Runtime,
+  admissionState?: ReviewedProductionAdmissionState,
+): Promise<void> {
+  const production = productionRuntimes.get(runtime);
+  if (
+    !production ||
+    production.env !== env ||
+    !hasProductionReleaseMaintenance(env.DB, production.authority)
+  )
+    throw new AccessError("UNAVAILABLE", 503, true);
+  const review = productionAssemblyReview(production.authority, env.DB);
+  const snapshot = await maintenanceSnapshot(env.DB);
+  if (admissionState)
+    assertReviewedProductionAdmissionState(
+      admissionState,
+      env.DB,
+      production.authority,
+      snapshot,
+    );
+  else if (
+    snapshot.state !== "closed" ||
+    snapshot.revision !== review.initialClosedRevision ||
+    snapshot.manifestHash !== review.manifestHash ||
+    snapshot.deploymentRevision !== review.deploymentRevision
+  )
+    throw new AccessError("UNAVAILABLE", 503, true);
+  assertProductionBinding(env, production.authority);
+  if (stage2Runtime(env)) throw new AccessError("UNAVAILABLE", 503, true);
+  runtimes.set(env, runtime);
+}
+
+export async function reconcileScheduledStage2(
+  env: AccountEnv & { STAGE2_MAINTENANCE_ENABLED?: string },
+) {
+  const runtime = stage2Runtime(env);
+  if (!runtime) return;
+  const production = productionRuntimes.get(runtime);
+  const dryRun = production
+    ? (await maintenanceSnapshot(env.DB)).state !== "open"
+    : env.STAGE2_MAINTENANCE_ENABLED !== "true";
+  return runtime.reconcile(dryRun);
+}
+
+export async function stage2PublicRequest(
+  request: Request,
+  env: AccountEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
+): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  if (!path.startsWith("/api/local/v2/")) return null;
+  const runtime = stage2Runtime(env);
+  if (!runtime)
+    return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+  return runtime.request(request, waitUntil);
+}
+export async function consumeStage2ParseBatch(
+  batch: Pick<MessageBatch<unknown>, "messages">,
+  env: AccountEnv,
+) {
+  const runtime = stage2Runtime(env);
+  for (const message of batch.messages) {
+    if (
+      !jobSchema.safeParse(message.body).success &&
+      !stage2WorkJobSchema.safeParse(message.body).success
+    ) {
+      message.ack();
+      continue;
+    }
+    try {
+      if (!runtime) throw new AccessError("UNAVAILABLE", 503, true);
+      await runtime.process(message.body);
+      // false means stale/cancelled/already-processed; it must not be retried.
+      message.ack();
+    } catch {
+      message.retry({ delaySeconds: 60 });
+    }
+  }
+}

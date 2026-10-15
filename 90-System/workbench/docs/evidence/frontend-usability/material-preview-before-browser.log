@@ -1,0 +1,46 @@
+✖ usability: a temporary eligibility failure can be retried with the keyboard without reloading (978.337236ms)
+✖ usability: repeated initial question clicks share one request and a pending read is cancelled when the preview changes (514.188916ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4035.739921
+
+✖ failing tests:
+
+test at tests/browser/stage2-materials-display.mjs:316:1
+✖ usability: a temporary eligibility failure can be retried with the keyboard without reloading (978.337236ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-frontend/90-System/workbench/tests/browser/stage2-materials-display.mjs:332:14)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at tests/browser/stage2-materials-display.mjs:348:1
+✖ usability: repeated initial question clicks share one request and a pending read is cancelled when the preview changes (514.188916ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (file:///workspace/unnc-frontend/90-System/workbench/tests/browser/stage2-materials-display.mjs:376:14)
+      at async Test.run (node:internal/test_runner/test:1389:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:960:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

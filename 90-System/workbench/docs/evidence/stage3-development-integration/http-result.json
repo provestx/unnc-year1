@@ -1,0 +1,33 @@
+{
+  "command": "node --test --test-concurrency=1 tests/stage3-integration-http.mjs",
+  "commit": "0d186668ed8589a24e370c43e1114bd0a2aa1882",
+  "tests": 10,
+  "pass": 10,
+  "fail": 0,
+  "cancelled": 0,
+  "skipped": 0,
+  "exitCode": 0,
+  "durationMs": 85255.303661,
+  "headBefore": "0d186668ed8589a24e370c43e1114bd0a2aa1882",
+  "headAfter": "0d186668ed8589a24e370c43e1114bd0a2aa1882",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourceSha256Before": "d8493ac1651fcd8d282b29fc1c4039dd04c3e6bf00eed55921b318f66fa7023c",
+  "sourceSha256After": "d8493ac1651fcd8d282b29fc1c4039dd04c3e6bf00eed55921b318f66fa7023c",
+  "changedSources": [],
+  "dependenciesStable": true,
+  "node": "v24.19.0",
+  "npm": "11.9.0",
+  "log": {
+    "path": "/tmp/stage3-joint-http-final.log",
+    "sha256": "a3178084afa43e22b2fd3bb94ea8283ebf5aa1534a1644b95891214a172a7e81"
+  },
+  "beforeSnapshot": {
+    "path": "/tmp/stage3-joint-http-final-before.json",
+    "sha256": "47248469faef1142655107f3c9aae49d740654a7f3f71768a16b12471f118918"
+  },
+  "afterSnapshot": {
+    "path": "/tmp/stage3-joint-http-final-after.json",
+    "sha256": "c1065e93380a09718736e92546123ff08c10825ef2421ee7155e80a51a0e1b6d"
+  }
+}

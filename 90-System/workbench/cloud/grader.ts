@@ -1,4 +1,5 @@
 import { chinaDate } from "../lib/beijing-time.mjs";
+import { z } from "zod";
 import type {
   Item,
   Question,
@@ -10,14 +11,21 @@ import {
   validSubquestions,
 } from "../lib/recall.mjs";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
+import { assertModelCompletionEnabled, modelCompletion } from "./model-egress";
+import {
+  modelResponseContent,
+  parseStrictModelJson,
+  readModelResponse,
+} from "./model-response";
+export { bindSyntheticModelCompletion } from "./model-egress";
 export type GraderEnv = {
   GRADER_API_KEY?: string;
   GRADER_BASE_URL?: string;
   GRADER_MODEL?: string;
   GRADER_REASONING?: string;
 };
-export const graderModel = (env: GraderEnv) =>
-  env.GRADER_MODEL || "deepseek-v4-pro";
+export const graderModel: (env: GraderEnv) => "deepseek-flash" = () =>
+  "deepseek-flash";
 // 规则摘自 UNNC-Year1/AGENTS.md“Active recall 与答案检查”第 4、7、12 条；掌握度与复习日期由下方代码按第 6 条计算，不交给模型。
 const SYSTEM = `你是 UNNC 学习系统的主动回忆题批改助手。批改一道题，只输出一个 json 对象。
 
@@ -35,9 +43,33 @@ const SYSTEM = `你是 UNNC 学习系统的主动回忆题批改助手。批改�
 
 json 格式示例：
 {"verdict":"部分正确","core_error":false,"substantive":false,"gaps":"缺少……","misconceptions":"","key_points":["……","……","……"],"knowledge_point":"……","basis":"revision 第 3 节……","uncertain":"","next_stem":"1. ……？2. ……？","next_questions":["……？","……？"]}`;
-const VERDICTS: Verdict[] = ["正确", "部分正确", "错误"];
-const text = (v: unknown, max = 1200) =>
-  typeof v === "string" ? v.trim().slice(0, max) : "";
+// Preserve the existing mapper's limits and empty key-points behavior. Reject
+// bad fields instead of coercing, filtering or silently truncating them.
+const gradeSchema = z
+  .object({
+    verdict: z.enum(["正确", "部分正确", "错误"]),
+    core_error: z.boolean(),
+    substantive: z.boolean(),
+    gaps: z.string().max(1200),
+    misconceptions: z.string().max(1200),
+    key_points: z
+      .array(
+        z
+          .string()
+          .max(300)
+          .refine((s) => s.trim().length > 0),
+      )
+      .max(8),
+    knowledge_point: z.string().max(80),
+    basis: z.string().max(300),
+    uncertain: z.string().max(500),
+    next_stem: z.string().max(600),
+    next_questions: z
+      .array(z.string())
+      .max(10)
+      .refine((v) => v.length === 0 || validSubquestions(v)),
+  })
+  .strict();
 export { chinaDate };
 const addDays = (day: string, n: number) =>
   chinaDate(new Date(Date.parse(day + "T12:00:00+08:00") + n * 86400000));
@@ -90,15 +122,6 @@ export function unchanged(item: Item, prev: Question | undefined): ReviewItem {
     next: prev?.next || "",
   };
 }
-function parse(content: string) {
-  try {
-    return JSON.parse(content);
-  } catch {
-    const m = content.match(/\{[\s\S]*\}/);
-    if (m) return JSON.parse(m[0]);
-    throw new Error("批改结果不是有效 JSON");
-  }
-}
 export async function gradeItem(
   env: GraderEnv,
   item: Item,
@@ -109,6 +132,7 @@ export async function gradeItem(
   drill = false,
   step = false,
 ): Promise<ReviewItem> {
+  assertModelCompletionEnabled(env);
   const dontKnow = item.answer.trim() === "不会" || !item.answer.trim();
   // 同一课程的固定资料置前，变化的题目与回答置后，扩大可复用的请求前缀。
   const scope = step
@@ -117,51 +141,35 @@ export async function gradeItem(
       ? "本轮是精细追问：只评定标为【已回答】的小问；【跳过/未答】的小问不构成已回答部分的错误或实质性错误，未完成部分由程序另行保留。全部已回答小问正确时 verdict 写正确，但不宣称完整原题重新检测通过。没有作答的要点仍可出现在 next_questions 中，已答对部分不得重复。\n\n"
       : "";
   const user = `${scope}课程：${item.course}（${courseName}）\n\n课程整理笔记（revision.md，判定依据）：\n<<<\n${revision.slice(0, 60000)}\n>>>\n\n以下是本次作答信息：\n题号：${item.id}\n本次题干：${item.question}\n上次题目掌握度：${prev?.mastery || "未知"}（连续正确 ${prev?.streak || 0} 次）\n\n学生原始回答（原样）：\n<<<\n${item.answer}\n>>>\n\n请按规则输出 json。`;
-  const r = await fetch(
-    (env.GRADER_BASE_URL || "https://api.deepseek.com").replace(/\/$/, "") +
-      "/chat/completions",
+  const signal = AbortSignal.timeout(150000);
+  const r = await modelCompletion(
+    env,
     {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + env.GRADER_API_KEY,
-      },
-      body: JSON.stringify({
-        model: graderModel(env),
-        messages: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: user },
-        ],
-        response_format: { type: "json_object" },
-        reasoning_effort: env.GRADER_REASONING || "high",
-      }),
-      signal: AbortSignal.timeout(150000),
+      model: graderModel(env),
+      messages: [
+        { role: "system", content: SYSTEM },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_object" },
+      thinking: { type: "disabled" },
+      max_tokens: 8192,
+      stream: false,
     },
+    signal,
   );
-  if (!r.ok)
-    throw new Error(
-      `批改服务返回 ${r.status}：${(await r.text()).slice(0, 200)}`,
-    );
-  const body = (await r.json()) as {
-    model?: string;
-    usage?: unknown;
-    choices?: {
-      finish_reason?: string;
-      message?: { content?: string | null };
-    }[];
-  };
-  const choice = body.choices?.[0];
-  if (choice?.finish_reason === "length") throw new Error("批改结果被截断");
-  const g = parse(choice?.message?.content || "");
-  const verdict: Verdict = dontKnow
-    ? "错误"
-    : VERDICTS.includes(g.verdict)
-      ? g.verdict
-      : (() => {
-          throw new Error("批改结果缺少有效判定");
-        })();
-  const coreError = verdict === "错误" || !!g.core_error;
-  const nextStem = text(g.next_stem, 600);
+  if (!r.ok) {
+    void r.body?.cancel().catch(() => undefined);
+    throw new Error(`批改服务返回 ${r.status}，请稍后重试`);
+  }
+  const body = await readModelResponse(r, signal);
+  const parsed = gradeSchema.safeParse(
+    parseStrictModelJson(modelResponseContent(body, graderModel(env))),
+  );
+  if (!parsed.success) throw new Error("批改结果不符合有效格式");
+  const g = parsed.data;
+  const verdict: Verdict = dontKnow ? "错误" : g.verdict;
+  const coreError = verdict === "错误" || g.core_error;
+  const nextStem = g.next_stem.trim();
   let nextQuestions: string[] = [];
   if (verdict !== "正确") {
     if (validSubquestions(g.next_questions))
@@ -179,23 +187,18 @@ export async function gradeItem(
     // always counts as substantive even if the model's own flag says otherwise.
     substantive:
       verdict === "错误" ||
-      (verdict === "部分正确" && (coreError || !!g.substantive)),
-    gaps: text(g.gaps),
-    misconceptions: text(g.misconceptions),
-    keyPoints: Array.isArray(g.key_points)
-      ? g.key_points
-          .map((p: unknown) => text(p, 300))
-          .filter(Boolean)
-          .slice(0, 8)
-      : [],
-    knowledgePoint: text(g.knowledge_point, 80),
-    basis: text(g.basis, 300),
-    uncertain: text(g.uncertain, 500),
+      (verdict === "部分正确" && (coreError || g.substantive)),
+    gaps: g.gaps.trim(),
+    misconceptions: g.misconceptions.trim(),
+    keyPoints: g.key_points.map((p) => p.trim()),
+    knowledgePoint: g.knowledge_point.trim(),
+    basis: g.basis.trim(),
+    uncertain: g.uncertain.trim(),
     nextStem,
     nextQuestions,
     nextQuestionsSource: nextStem,
     masteryBefore: prev?.mastery || "",
-    usage: reportedModelUsage(body, env.GRADER_BASE_URL),
+    usage: reportedModelUsage(body),
     ...schedule(prev, verdict, coreError, today),
   };
 }

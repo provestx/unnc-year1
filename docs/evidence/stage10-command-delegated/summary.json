@@ -1,0 +1,328 @@
+{
+  "schemaVersion": "unnc-stage10-reviewed-command-local-evidence-v1",
+  "baseCommit": "6112ee8641eda611e5ef026ef419f69e1419c50a",
+  "sourceCommit": "a4d40ebb69f482af0b2a5d2a0339322083964988",
+  "before": {
+    "head": "a4d40ebb69f482af0b2a5d2a0339322083964988",
+    "status": "",
+    "inputs": {
+      "scripts/reviewed-version-content-reader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-version-content-reader.mjs",
+        "bytes": 3254,
+        "sha256": "3f0bfd9581eaf750bcc1435a73eb7dda153e851cefb9f9015e3d9061cea084db"
+      },
+      "scripts/reviewed-publish-command.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-publish-command.mjs",
+        "bytes": 10044,
+        "sha256": "c461f6785883053aca4fab29ca807f309628bb77d1b3db6a1f9172e46ea76cf2"
+      },
+      "tests/stage10-reviewed-version-content-reader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/tests/stage10-reviewed-version-content-reader.mjs",
+        "bytes": 6437,
+        "sha256": "51122d166b06c5c0a3e4048c93786724e623fcc52de7ba890deca5bbe4bc71bb"
+      },
+      "tests/stage10-reviewed-publish-command.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/tests/stage10-reviewed-publish-command.mjs",
+        "bytes": 21115,
+        "sha256": "4544e1101c4ee3d8ae464fc266c21f5f179d4e01515f92859c19e9bffebe5ba0"
+      },
+      "docs/stage10-reviewed-publish-command.md": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/docs/stage10-reviewed-publish-command.md",
+        "bytes": 4800,
+        "sha256": "9c8e398b417c3a028b4304d87aca85961c4cd3c6dd8b7c3bb322946e8eaccb1f"
+      },
+      "scripts/reviewed-release-loader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-release-loader.mjs",
+        "bytes": 15829,
+        "sha256": "3fa66470df4ff66fdfb50aae8e85ad2dc751d08be132bc82c6d5da1ada5360f7"
+      },
+      "scripts/staged-build-provenance.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/staged-build-provenance.mjs",
+        "bytes": 10499,
+        "sha256": "c792f6a49781b5936a2ba927daf810bb089a740a23c9a494c45f77d97a70f00a"
+      },
+      "scripts/release-version.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/release-version.mjs",
+        "bytes": 402,
+        "sha256": "06e20c09e84a5e8f8eea3242d8e7eed55c7c693e0591f1ad2a7465f3eb714949"
+      },
+      "scripts/remote-code-release.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/remote-code-release.mjs",
+        "bytes": 10797,
+        "sha256": "6d9614733b24e3dbb15ba0082f63115ce56b31379726ea80f13a8409275ccf10"
+      },
+      "package.json": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/package.json",
+        "bytes": 4314,
+        "sha256": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b"
+      },
+      "package-lock.json": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/package-lock.json",
+        "bytes": 572585,
+        "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      },
+      "eslint.config.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/eslint.config.mjs",
+        "bytes": 995,
+        "sha256": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+      },
+      ".prettierignore": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/.prettierignore",
+        "bytes": 546,
+        "sha256": "67fbcd4718be3b3c596d0831669ec5376bb1580383fd18e383fb8475dddb563c"
+      }
+    },
+    "nodeBinary": {
+      "path": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "bytes": 125989464,
+      "sha256": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"
+    },
+    "nodeVersion": "v24.19.0",
+    "npmVersion": "11.9.0",
+    "nodeModulesRealPath": "/workspace/unnc-year1/90-System/workbench/node_modules",
+    "installedPackages": {
+      "eslint": {
+        "version": "9.39.4",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+        "bytes": 7225,
+        "sha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+      },
+      "eslint-config-next": {
+        "version": "16.3.4",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint-config-next/package.json",
+        "bytes": 1734,
+        "sha256": "08a71f4b5fd988e7f64e7f9d82ade69e6180785da2a6ed9655bffd912f124d03"
+      },
+      "prettier": {
+        "version": "3.9.10",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+        "bytes": 6425,
+        "sha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+      },
+      "wrangler": {
+        "version": "4.92.0",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+        "bytes": 6002,
+        "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+      },
+      "react": {
+        "version": "19.2.6",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/react/package.json",
+        "bytes": 1248,
+        "sha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+      },
+      "wranglerCli": {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/wrangler-dist/cli.js",
+        "bytes": 12595865,
+        "sha256": "fc1aa72afc91906759a3555e76e6dae1b13504f71dec6d3bbfa0fe24c351ebd7"
+      }
+    }
+  },
+  "after": {
+    "head": "a4d40ebb69f482af0b2a5d2a0339322083964988",
+    "status": "",
+    "inputs": {
+      "scripts/reviewed-version-content-reader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-version-content-reader.mjs",
+        "bytes": 3254,
+        "sha256": "3f0bfd9581eaf750bcc1435a73eb7dda153e851cefb9f9015e3d9061cea084db"
+      },
+      "scripts/reviewed-publish-command.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-publish-command.mjs",
+        "bytes": 10044,
+        "sha256": "c461f6785883053aca4fab29ca807f309628bb77d1b3db6a1f9172e46ea76cf2"
+      },
+      "tests/stage10-reviewed-version-content-reader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/tests/stage10-reviewed-version-content-reader.mjs",
+        "bytes": 6437,
+        "sha256": "51122d166b06c5c0a3e4048c93786724e623fcc52de7ba890deca5bbe4bc71bb"
+      },
+      "tests/stage10-reviewed-publish-command.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/tests/stage10-reviewed-publish-command.mjs",
+        "bytes": 21115,
+        "sha256": "4544e1101c4ee3d8ae464fc266c21f5f179d4e01515f92859c19e9bffebe5ba0"
+      },
+      "docs/stage10-reviewed-publish-command.md": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/docs/stage10-reviewed-publish-command.md",
+        "bytes": 4800,
+        "sha256": "9c8e398b417c3a028b4304d87aca85961c4cd3c6dd8b7c3bb322946e8eaccb1f"
+      },
+      "scripts/reviewed-release-loader.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/reviewed-release-loader.mjs",
+        "bytes": 15829,
+        "sha256": "3fa66470df4ff66fdfb50aae8e85ad2dc751d08be132bc82c6d5da1ada5360f7"
+      },
+      "scripts/staged-build-provenance.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/staged-build-provenance.mjs",
+        "bytes": 10499,
+        "sha256": "c792f6a49781b5936a2ba927daf810bb089a740a23c9a494c45f77d97a70f00a"
+      },
+      "scripts/release-version.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/release-version.mjs",
+        "bytes": 402,
+        "sha256": "06e20c09e84a5e8f8eea3242d8e7eed55c7c693e0591f1ad2a7465f3eb714949"
+      },
+      "scripts/remote-code-release.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/scripts/remote-code-release.mjs",
+        "bytes": 10797,
+        "sha256": "6d9614733b24e3dbb15ba0082f63115ce56b31379726ea80f13a8409275ccf10"
+      },
+      "package.json": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/package.json",
+        "bytes": 4314,
+        "sha256": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b"
+      },
+      "package-lock.json": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/package-lock.json",
+        "bytes": 572585,
+        "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      },
+      "eslint.config.mjs": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/eslint.config.mjs",
+        "bytes": 995,
+        "sha256": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+      },
+      ".prettierignore": {
+        "path": "/workspace/unnc-stage10-reviewed-command/90-System/workbench/.prettierignore",
+        "bytes": 546,
+        "sha256": "67fbcd4718be3b3c596d0831669ec5376bb1580383fd18e383fb8475dddb563c"
+      }
+    },
+    "nodeBinary": {
+      "path": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "bytes": 125989464,
+      "sha256": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"
+    },
+    "nodeVersion": "v24.19.0",
+    "npmVersion": "11.9.0",
+    "nodeModulesRealPath": "/workspace/unnc-year1/90-System/workbench/node_modules",
+    "installedPackages": {
+      "eslint": {
+        "version": "9.39.4",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+        "bytes": 7225,
+        "sha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7"
+      },
+      "eslint-config-next": {
+        "version": "16.3.4",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint-config-next/package.json",
+        "bytes": 1734,
+        "sha256": "08a71f4b5fd988e7f64e7f9d82ade69e6180785da2a6ed9655bffd912f124d03"
+      },
+      "prettier": {
+        "version": "3.9.10",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+        "bytes": 6425,
+        "sha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903"
+      },
+      "wrangler": {
+        "version": "4.92.0",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+        "bytes": 6002,
+        "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d"
+      },
+      "react": {
+        "version": "19.2.6",
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/react/package.json",
+        "bytes": 1248,
+        "sha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+      },
+      "wranglerCli": {
+        "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/wrangler-dist/cli.js",
+        "bytes": 12595865,
+        "sha256": "fc1aa72afc91906759a3555e76e6dae1b13504f71dec6d3bbfa0fe24c351ebd7"
+      }
+    }
+  },
+  "unchanged": true,
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "checks": [
+    {
+      "check": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "tests/stage10-reviewed-version-content-reader.mjs",
+        "tests/stage10-reviewed-publish-command.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage10-reviewed-command/90-System/workbench",
+      "startedAt": "2026-10-14T01:33:04.303004+00:00",
+      "finishedAt": "2026-10-14T01:33:04.699625+00:00",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "timedOut": false,
+      "timeoutMs": 60000,
+      "elapsedMs": 397,
+      "rawLog": {
+        "path": "/tmp/stage10-reviewed-command-final/tests.log",
+        "bytes": 14214,
+        "sha256": "8d8aa1d29ca6c113cc938460f7e2721a91902db9d16447a16a055e5ac82a0b27"
+      },
+      "counts": {
+        "tests": 72,
+        "suites": 0,
+        "pass": 72,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "check": "eslint",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "scripts/reviewed-version-content-reader.mjs",
+        "scripts/reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs",
+        "tests/stage10-reviewed-publish-command.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage10-reviewed-command/90-System/workbench",
+      "startedAt": "2026-10-14T01:33:04.701416+00:00",
+      "finishedAt": "2026-10-14T01:33:06.779970+00:00",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "timedOut": false,
+      "timeoutMs": 60000,
+      "elapsedMs": 2079,
+      "rawLog": {
+        "path": "/tmp/stage10-reviewed-command-final/eslint.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "check": "prettier",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "scripts/reviewed-version-content-reader.mjs",
+        "scripts/reviewed-publish-command.mjs",
+        "tests/stage10-reviewed-version-content-reader.mjs",
+        "tests/stage10-reviewed-publish-command.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage10-reviewed-command/90-System/workbench",
+      "startedAt": "2026-10-14T01:33:06.780167+00:00",
+      "finishedAt": "2026-10-14T01:33:07.124435+00:00",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "timedOut": false,
+      "timeoutMs": 60000,
+      "elapsedMs": 344,
+      "rawLog": {
+        "path": "/tmp/stage10-reviewed-command-final/prettier.log",
+        "bytes": 66,
+        "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+      }
+    }
+  ],
+  "scope": "Only two new synthetic test files and four new mjs lint/format targets; no old suite/full CI/build/production request/credential read/audit retry/deployment",
+  "productionApproval": "Not granted by synthetic tests or digests; default production registry remains empty outside explicitly registered synthetic test process"
+}

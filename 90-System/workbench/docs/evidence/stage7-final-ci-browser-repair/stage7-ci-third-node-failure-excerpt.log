@@ -1,0 +1,149 @@
+2026-10-13T08:19:32.5802184Z ✔ rule and guide changes retain exact immutable originals in dated snapshots (0.860052ms)
+2026-10-13T08:19:32.5894157Z ℹ tests 3
+2026-10-13T08:19:32.5901022Z ℹ suites 0
+2026-10-13T08:19:32.5902313Z ℹ pass 3
+2026-10-13T08:19:32.5902859Z ℹ fail 0
+2026-10-13T08:19:32.5903308Z ℹ cancelled 0
+2026-10-13T08:19:32.5903835Z ℹ skipped 0
+2026-10-13T08:19:32.5904339Z ℹ todo 0
+2026-10-13T08:19:32.5905386Z ℹ duration_ms 79.489318
+2026-10-13T08:19:32.6044163Z ##[group]Run timeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+2026-10-13T08:19:32.6044948Z [36;1mtimeout --signal=TERM --kill-after=15s 8m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund[0m
+2026-10-13T08:19:32.6080335Z shell: /usr/bin/bash -e {0}
+2026-10-13T08:19:32.6080617Z env:
+2026-10-13T08:19:32.6080928Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T08:19:32.6081182Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T08:19:32.6081458Z   WRANGLER_SEND_METRICS: false
+2026-10-13T08:19:32.6081868Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T08:19:32.6082143Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T08:19:32.6082456Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-13T08:19:54.1444662Z ✔ provided owner scopes fail closed when missing, invalid, or backed by another owner's saved state (4.113313ms)
+2026-10-13T08:19:54.1520393Z ℹ tests 207
+2026-10-13T08:19:54.1520850Z ℹ suites 0
+2026-10-13T08:19:54.1522338Z ℹ pass 207
+2026-10-13T08:19:54.1522677Z ℹ fail 0
+2026-10-13T08:19:54.1522956Z ℹ cancelled 0
+2026-10-13T08:19:54.1523303Z ℹ skipped 0
+2026-10-13T08:19:54.1523599Z ℹ todo 0
+2026-10-13T08:19:54.1523925Z ℹ duration_ms 2622.733263
+2026-10-13T08:19:54.1697418Z ##[group]Run node scripts/node-regression.mjs
+2026-10-13T08:19:54.1697953Z [36;1mnode scripts/node-regression.mjs[0m
+2026-10-13T08:19:54.1747968Z shell: /usr/bin/bash -e {0}
+2026-10-13T08:19:54.1748319Z env:
+2026-10-13T08:19:54.1748595Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T08:19:54.1749010Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T08:19:54.1749377Z   WRANGLER_SEND_METRICS: false
+2026-10-13T08:19:54.1749755Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T08:19:54.1750082Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T08:19:54.1750383Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-13T08:21:46.4103682Z NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+2026-10-13T08:21:46.4105227Z NODE_REGRESSION_RESULT {"status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+2026-10-13T08:21:46.4115562Z BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs"]
+2026-10-13T08:21:46.4127916Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":"SIGTERM","spawnError":null,"exitCode":1}
+2026-10-13T08:21:46.4128783Z NODE_REGRESSION_SELECTED ["tests/preflight/placeholder.mjs","tests/root-pass.mjs"]
+2026-10-13T08:21:46.4129658Z NODE_REGRESSION_RESULT {"status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+2026-10-13T08:21:46.4135124Z BROWSER_REGRESSION_SELECTED ["tests/browser/workbench.mjs","tests/browser/practice-refresh.mjs","tests/browser/practice-read-timeout.mjs","tests/browser/practice-close-confirmation.mjs","tests/browser/practice-prompt-once.mjs","tests/browser/tasks-and-archives.mjs","tests/browser/site-tasks.mjs","tests/browser/navigation.mjs","tests/browser/navigation-guard.mjs","tests/browser/practice-delete.mjs","tests/browser/privacy.mjs","tests/browser/multiuser-accounts.mjs","tests/browser/course-history.mjs","tests/browser/task-details.mjs","tests/browser/session-revalidation.mjs","tests/browser/password-reset.mjs","tests/browser/stage2-access-tasks-ui.mjs","tests/browser/stage2-access-audit-ui.mjs","tests/browser/stage2-access-assignment-ui.mjs","tests/browser/stage2-intake-ui.mjs","tests/browser/stage2-joint-preview.mjs","tests/browser/stage2-review-recovery.mjs","tests/browser/stage6-maintenance.mjs","tests/browser/stage6-focus-scope.mjs","tests/browser/stage7-draft-leave.mjs","tests/browser/stage6-workspace-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-private-recovery.mjs","tests/browser/stage7-material-integration.mjs"]
+2026-10-13T08:21:46.4140519Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":null,"signal":null,"spawnError":{"code":"ETIMEDOUT","message":"SYNTHETIC_SPAWN_FAILURE"},"exitCode":1}
+2026-10-13T08:21:46.4213108Z ✔ Node selection includes existing root tests and both nested preflight files (2.498365ms)
+2026-10-13T08:21:46.4224620Z ✔ actual Node CLI executes the previously omitted production-package failure sentinel and fails (138.228386ms)
+2026-10-13T08:21:46.4225797Z ✔ browser selection preserves all previous files and includes integrated recovery flows (3.348954ms)
+2026-10-13T08:21:46.4227563Z ✔ regression provenance rejects an event SHA that differs from actual checkout (2.373178ms)
+2026-10-13T08:21:46.4241271Z ✔ actual browser CLI executes stage6-maintenance failure sentinel and propagates its exit (494.280411ms)
+2026-10-13T08:21:46.4243021Z ✔ actual browser CLI executes stage6-focus-scope failure sentinel and propagates its exit (518.043931ms)
+2026-10-13T08:21:46.4243811Z ✔ missing browser seam cannot disappear silently (26.777027ms)
+2026-10-13T08:21:46.4244491Z ✔ both runners turn a child signal or spawn error into failure (5.906208ms)
+2026-10-13T08:21:46.4245355Z ✔ candidate regression push and dispatch can validate without changing old release authorization (1.018563ms)
+2026-10-13T08:21:46.4246198Z ✔ publish-site diff is solely the authorized Node selector call (2.60216ms)
+2026-10-13T08:28:47.4354689Z ✔ day 3–7 tasks produce the nearest deadline; optional/checked/completed do not (0.271643ms)
+2026-10-13T08:28:47.4376197Z ℹ tests 1749
+2026-10-13T08:28:47.4376590Z ℹ suites 0
+2026-10-13T08:28:47.4377022Z ℹ pass 1749
+2026-10-13T08:28:47.4377347Z ℹ fail 0
+2026-10-13T08:28:47.4377665Z ℹ cancelled 0
+2026-10-13T08:28:47.4377977Z ℹ skipped 0
+2026-10-13T08:28:47.4378280Z ℹ todo 0
+2026-10-13T08:28:47.4378624Z ℹ duration_ms 532925.551681
+2026-10-13T08:28:47.4484430Z NODE_REGRESSION_RESULT {"status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-13T08:28:47.6496406Z ##[group]Run npm exec tsc -- --noEmit
+2026-10-13T08:28:47.6496764Z [36;1mnpm exec tsc -- --noEmit[0m
+2026-10-13T08:28:47.6529570Z shell: /usr/bin/bash -e {0}
+2026-10-13T08:28:47.6529952Z env:
+2026-10-13T08:28:47.6530119Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T08:28:47.6530304Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T08:28:47.6530507Z   WRANGLER_SEND_METRICS: false
+2026-10-13T08:28:47.6530702Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T08:28:47.6530890Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T08:28:47.6531083Z   NPM_CONFIG_FETCH_TIMEOUT: 30000
+2026-10-13T08:29:13.8466642Z 
+2026-10-13T08:29:13.8467102Z ✖ 30 problems (0 errors, 30 warnings)
+2026-10-13T08:29:13.8467310Z 
+2026-10-13T08:29:13.9939581Z ##[group]Run npm run format:check
+2026-10-13T08:29:13.9939831Z [36;1mnpm run format:check[0m
+2026-10-13T08:29:13.9972410Z shell: /usr/bin/bash -e {0}
+2026-10-13T08:29:13.9972615Z env:
+2026-10-13T08:29:13.9972779Z   CLOUDFLARE_DEPLOY: 1
+2026-10-13T08:29:13.9972955Z   CLOUDFLARE_CF_FETCH_ENABLED: false
+2026-10-13T08:29:13.9973156Z   WRANGLER_SEND_METRICS: false
+2026-10-13T08:29:13.9973360Z   WRANGLER_WRITE_LOGS: false
+2026-10-13T08:29:13.9973549Z   NPM_CONFIG_FETCH_RETRIES: 0
+2026-10-13T08:30:49.7530335Z }
+2026-10-13T08:30:49.8550013Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/workbench.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-13T08:30:54.6987576Z PASS 点击当前草稿保留900ms防抖期新输入并照常自动保存
+2026-10-13T08:30:58.0973305Z PASS 保存失败后点击当前草稿保留输入和失败状态，重试保存成功
+2026-10-13T08:30:59.7963632Z PASS 无手动入账入口，后台入账后报告和右侧记录收敛且重复读取不回退
+2026-10-13T08:31:01.9109054Z PASS 刷新服务端状态时保留正在编辑的草稿，重复读取不丢输入
+2026-10-13T08:31:04.1295589Z PASS 保存成功后同页与跨页导航零确认，返回练习仍显示已保存答案
+2026-10-13T08:31:05.8967647Z PASS 已提交和只读读取不误拦导航，读取期间不能生成新小问
+2026-10-13T08:31:10.6219238Z PASS 更换另一轮真正未保存答案只确认一次，取消保持答案和轮次
+2026-10-13T08:31:12.3027483Z PASS 课程和掌握追问模式切换保留两套内存答案，同页点击零确认且无持久化
+2026-10-13T08:31:14.7050802Z PASS 503同账号会话暂停后恢复仍保留未保存答案和离开确认
+2026-10-13T08:31:17.1589651Z PASS 375px preview点击当前内存草稿保留输入，刷新清空且无持久化
+2026-10-13T08:31:17.1855301Z }
+2026-10-13T08:31:17.2511225Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-refresh.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-13T08:31:23.2980366Z PASS 完整 GET 15 秒超时恢复全部控件，保留现有已保存回答
+2026-10-13T08:31:26.6407502Z PASS 读取失败只显示明确重试，点击后完整读取成功且无自动重试
+2026-10-13T08:31:32.6892858Z PASS 同候选同回答延续已批准的超时读取，换候选不能复用，改答案才重新确认
+2026-10-13T08:31:35.9452908Z PASS 响应正文挂起也超时，旧正文迟到不能覆盖重试结果
+2026-10-13T08:31:39.9961023Z PASS 课程和页面切换后读取超时仍恢复编辑且不重复确认
+2026-10-13T08:31:44.8322738Z PASS 读取期间已提示的脏答案导航不重复确认，超时保留回答，实际修改后再次保护
+2026-10-13T08:31:49.8397697Z PASS 练习记录继续另一轮取消旧读，旧正文迟到不覆盖新轮次
+2026-10-13T08:31:49.8473444Z {
+2026-10-13T08:31:49.8476401Z   "checks": 7,
+2026-10-13T08:31:49.8476794Z   "passed": 7,
+2026-10-13T08:31:49.8684180Z }
+2026-10-13T08:31:50.0314390Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-read-timeout.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-13T08:31:55.0406997Z PASS legacy 未存答案关闭仅一次确认；取消保留，接受返回原模式
+2026-10-13T08:31:56.1250097Z PASS legacy 保存处理中拒绝关闭，无丢弃确认且保留答案
+2026-10-13T08:32:00.0394356Z PASS mastery 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案
+2026-10-13T08:32:04.0563293Z PASS drill 与 legacy 双脏槽替换合并一次确认，取消无 GET 且保留两槽答案
+2026-10-13T08:32:04.0653872Z {
+2026-10-13T08:32:04.0677420Z   "checks": 4,
+2026-10-13T08:32:04.0737107Z   "passed": 4,
+2026-10-13T08:32:04.0756989Z   "pageErrors": 0,
+2026-10-13T08:32:04.0757380Z   "externalRequests": 0,
+2026-10-13T08:32:04.0757862Z   "syntheticReadFixtures": true,
+2026-10-13T08:32:04.0765289Z }
+2026-10-13T08:32:04.1603396Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-close-confirmation.mjs","status":0,"signal":null,"spawnError":null,"exitCode":0}
+2026-10-13T08:32:08.1424195Z PASS preview截图按钮：导出零弹框，返回列表取消后再返回仅一框且回答可重开
+2026-10-13T08:32:09.2156550Z PASS preview选择好返回后各页面继续切换不重复提示，已完成回答仍在内存
+2026-10-13T08:32:10.3480292Z PASS preview同脏答案跨页面只提示一次，实际修改后再次提示并保留取消输入
+2026-10-13T08:32:11.5999078Z PASS 掌握和追问双槽一次提示同时确认，改一个槽只新增一次且另一答案保留
+2026-10-13T08:32:14.1440907Z PASS admin保存失败/重试请求和焦点回读不重置同内容提示，修改才重新提示
+2026-10-13T08:32:16.4832448Z PASS 旧稿破坏性关闭取消后同内容再点不弹且不清稿，修改后可明确接受
+2026-10-13T08:32:18.7850490Z PASS 安全导航的一次提示不能授权换轮丢弃，取消后新内容才重新确认替换
+2026-10-13T08:32:20.0175690Z PASS preview追问同答案检查、失败重试和新增attempt不重新允许提示
+2026-10-13T08:32:21.1755936Z PASS preview追问未提交草稿在掌握完成返回列表后仍可继续，不能被begin覆盖
+2026-10-13T08:32:29.9005772Z FAIL 普通账号合成UI保持练习禁用，不出现离开提示或练习写请求 locator.waitFor: Timeout 8000ms exceeded.
+2026-10-13T08:32:29.9870025Z Retained isolated Worker log: /tmp/unnc-browser-failures/unnc-browser-eW0Tgs-worker.log
+2026-10-13T08:32:30.2839477Z BROWSER_REGRESSION_RESULT {"file":"tests/browser/practice-prompt-once.mjs","status":1,"signal":null,"spawnError":null,"exitCode":1}
+2026-10-13T08:32:30.7989832Z ##[error]Process completed with exit code 1.
+2026-10-13T08:32:30.8047063Z ##[group]Run actions/upload-artifact@v4
+2026-10-13T08:32:30.8047296Z with:
+2026-10-13T08:32:30.8047548Z   name: regression-provenance-b2266063d92130583b148bd34bd48c15842de49e-1
+2026-10-13T08:32:30.8047875Z   path: 90-System/workbench/outputs/regression/*
+2026-10-13T08:32:30.8048112Z   if-no-files-found: error
+2026-10-13T08:32:30.8048299Z   retention-days: 7
+2026-10-13T08:32:30.8048470Z   compression-level: 6
+2026-10-13T08:32:30.8048644Z   overwrite: false
+2026-10-13T08:32:30.8048819Z   include-hidden-files: false
+2026-10-13T08:32:30.8049004Z env:

@@ -1,0 +1,25 @@
+✔ SQLite: real current-job/identity checks, arbitrary reserve and frozen v1 canonical exact result (124.315427ms)
+✔ D1: real current-job/identity checks, arbitrary reserve and frozen v1 canonical exact result (2126.936735ms)
+✔ SQLite: frozen migration rejects incompatible payload version before any record exists (8.225744ms)
+✔ D1: frozen migration rejects incompatible payload version before any record exists (783.01776ms)
+✔ SQLite: lost begin/finish writes are recovered by exact readback with one row (12.775151ms)
+✔ D1: lost begin/finish writes are recovered by exact readback with one row (876.908619ms)
+✔ SQLite: grant/source/job change is atomically rejected before insert or dispatch (4.945233ms)
+✔ D1: grant/source/job change is atomically rejected before insert or dispatch (818.907925ms)
+✔ missing native SELECT, wrong owner, mutating or multiple statements never grant access (4.964731ms)
+✔ two CAS finish writers preserve winner, unknown is terminal, strict usage/time is enforced (15.017141ms)
+✔ unsupported legacy shape and other-owner result cannot be overwritten; zero/fraction reserve rejected (6.119855ms)
+✔ SQLite: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge (55.080974ms)
+✔ D1: frozen domain bridge -> actual reviewed learning ledger -> validated grade and one replayed charge (1055.850026ms)
+✔ proposal preserves existing resources and does not enable or deploy (613.144474ms)
+✔ config drift and generic hosting buckets reject before proposal (332.612489ms)
+✔ missing or aliased bindings reject without storage/model calls (388.522065ms)
+✔ named registration still requires exact independent resource and evidence records (369.978682ms)
+ℹ tests 17
+ℹ suites 0
+ℹ pass 17
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6987.375279

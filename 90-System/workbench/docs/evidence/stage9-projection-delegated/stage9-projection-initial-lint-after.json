@@ -1,0 +1,280 @@
+{
+  "recordedAtUtc": "2026-10-13T16:35:22.803Z",
+  "head": "67fc44cac1dbf52fff2a86002a062d3aba604419",
+  "tree": "fd466d3e165e2bc93b94d518efed5f90ea52a459",
+  "status": "",
+  "node": "v24.19.0",
+  "nodeExecutable": {
+    "path": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "realPath": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "bytes": 125989464,
+    "sha256": "bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12"
+  },
+  "sources": [
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup-projection.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup-projection.ts",
+      "bytes": 80486,
+      "sha256": "581fce88d907269e51dc73b82655d277a141781e44885ead833e10d082c7d21d"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/tests/stage9-production-backup-projection.mjs",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/tests/stage9-production-backup-projection.mjs",
+      "bytes": 52349,
+      "sha256": "e4b6e3a9fb3b295e4162e32e07823e6d6b4abff9b00e835881071ada9c22dcd6"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup.ts",
+      "bytes": 47194,
+      "sha256": "65c6393c23977699358c900df2bd9c7a2b96c8347933871242d675364575fdf7"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup-adapters.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/production-backup-adapters.ts",
+      "bytes": 37268,
+      "sha256": "6179fbe97946f035204ee06cd1a2015d7dc33bf5794081ef4fadd08d12cfa379"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/tests/stage2-intake-storage-helper.mjs",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/tests/stage2-intake-storage-helper.mjs",
+      "bytes": 7373,
+      "sha256": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/scripts/production-migration-ledger.mjs",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/scripts/production-migration-ledger.mjs",
+      "bytes": 16240,
+      "sha256": "3b124d8c691f9bdb1cdcbbc7d9c0ea51efec159e00527ac26f70b02a1449aa46"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/scripts/stage3-schema-plan.mjs",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/scripts/stage3-schema-plan.mjs",
+      "bytes": 1311,
+      "sha256": "014c2dce2e01b501d362d626d79d4f3ce7b05f1cf8bdda8b9a749023b8ecb925"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/intake/budget.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/intake/budget.ts",
+      "bytes": 21771,
+      "sha256": "1cc2ee44235550ff1877e6bbdbcb0d5dae025fbc34ce6f25c1da97f7cfb0cc7c"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/learning/model-ledger.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/learning/model-ledger.ts",
+      "bytes": 13839,
+      "sha256": "dc9c515fe24f71e51e9f1e4310be98d5819a51a32d8fde6b260c424207895de5"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/routine-fire.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/routine-fire.ts",
+      "bytes": 1155,
+      "sha256": "1eafdf14dbf55c2c00ed2c3d7d4e8c8a2a3c51b7a0e2bc6b6fcb463741e2c7c3"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/schema.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/schema.sql",
+      "bytes": 2598,
+      "sha256": "27e4c75c25e035ac1c76bc26b43102a11b4f31b16d00e2e2a745c26d9c75acad"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0001-task-sync-and-practice-archives.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0001-task-sync-and-practice-archives.sql",
+      "bytes": 1377,
+      "sha256": "89e04694ef674363e3df0549660af64e2da071968a33730c0a80b8a9ab8e619a"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0002-isolated-account-preview.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0002-isolated-account-preview.sql",
+      "bytes": 1577,
+      "sha256": "28e347362b087d5f14fc4f742942b94ebb0c23a735fbe04b6e3583007f807487"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0003-owner-task-content.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0003-owner-task-content.sql",
+      "bytes": 463,
+      "sha256": "71e42449e4e1d793f31b313bbf0e644fc4f686281b1370e9732205da87fc9cff"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0004-student-email.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0004-student-email.sql",
+      "bytes": 215,
+      "sha256": "930e73bb8f57990e7500e03da66b1fe1421ac4ff88ae50301a429e816d99fde0"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0005-password-reset.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/0005-password-reset.sql",
+      "bytes": 611,
+      "sha256": "843daf2edae4548b49b590249054d3e0e52e9c44b90a06ad0f6e644484fcbd24"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0006-stage2-identity-audit.sql",
+      "bytes": 2901,
+      "sha256": "9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0007-stage2-materials.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0007-stage2-materials.sql",
+      "bytes": 3921,
+      "sha256": "f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage2-drafts/0008-stage2-intake-sharing.sql",
+      "bytes": 3392,
+      "sha256": "a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0009-private-learning.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0009-private-learning.sql",
+      "bytes": 5753,
+      "sha256": "71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0010-owner-material-lifecycle.sql",
+      "bytes": 6389,
+      "sha256": "a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0011-release-maintenance.sql",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/cloud/migrations/stage3-drafts/0011-release-maintenance.sql",
+      "bytes": 4600,
+      "sha256": "5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/lib/access/release-maintenance.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/lib/access/release-maintenance.ts",
+      "bytes": 4448,
+      "sha256": "eaf4ecda903cd2c27e5887dc9840c6d5c2dd93cafc5e72ffc87e433852df2b68"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/lib/stage2-contracts.ts",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/lib/stage2-contracts.ts",
+      "bytes": 22373,
+      "sha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/package.json",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/package.json",
+      "bytes": 4314,
+      "sha256": "fc35c1fc5013a612a8bbc4dee28ac7c349aba238f99288eab1a6280ed7d0a92b"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/package-lock.json",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/package-lock.json",
+      "bytes": 572585,
+      "sha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/tsconfig.json",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/tsconfig.json",
+      "bytes": 730,
+      "sha256": "fcd4ed2fdfde8ea5e0e63db1a9e33a7794e9a042af25a8c54baa6fd54c4cebe8"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/90-System/workbench/eslint.config.mjs",
+      "realPath": "/workspace/unnc-stage9-backup/90-System/workbench/eslint.config.mjs",
+      "bytes": 995,
+      "sha256": "31e6464f2943460d784818818892a76011e18c913c9dfef903c3ef43b5509af1"
+    },
+    {
+      "path": "/workspace/unnc-stage9-backup/AGENTS.md",
+      "realPath": "/workspace/unnc-stage9-backup/AGENTS.md",
+      "bytes": 62758,
+      "sha256": "af5f1575aa8f11bfc146b8b07fadecc31313c448e08a2b17783752465bb43557"
+    }
+  ],
+  "packages": [
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/zod/package.json",
+      "bytes": 3284,
+      "sha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e",
+      "version": "3.25.76"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/miniflare/package.json",
+      "bytes": 4015,
+      "sha256": "c3b5ee81d42c56d71e1fd448b134d38ee2d7e14f6418f1ab26d0cba400e163b2",
+      "version": "4.20260515.0"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/package.json",
+      "bytes": 6002,
+      "sha256": "b659402d435053012c1843c226a701964abbeb4ce8a9a560d57c5be0ced4916d",
+      "version": "4.92.0"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/typescript/package.json",
+      "bytes": 3620,
+      "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6",
+      "version": "5.9.3"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/eslint/package.json",
+      "bytes": 7225,
+      "sha256": "80a7caf2adf34963e47b32a1e75157de6d6814c3ae5a9d90358ddd9364833fe7",
+      "version": "9.39.4"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/prettier/package.json",
+      "bytes": 6425,
+      "sha256": "8cb38508278b3e618eb0fc3df5425c48db1f66202b58cfd430f84bb9dc6a9903",
+      "version": "3.9.10"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/workerd/package.json",
+      "bytes": 676,
+      "sha256": "db07f3fbd0cb0f43a9502f22aede4f96170469287066788d98a5e555a562431b",
+      "version": "1.20260515.1"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/package.json",
+      "bytes": 1463,
+      "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9",
+      "version": "0.27.3"
+    }
+  ],
+  "nativeAndModule": [
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/@esbuild/linux-x64/bin/esbuild",
+      "bytes": 11108536,
+      "sha256": "fd49340cbb5f7ca3ce6f313db78d056de21f07338135ec8dfad63294a304fd2c"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js",
+      "bytes": 88698,
+      "sha256": "b090fe57c79c677256a242703ea07bb2191eced357bece2f9a25539443da070c"
+    },
+    {
+      "path": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+      "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/@cloudflare/workerd-linux-64/bin/workerd",
+      "bytes": 125105376,
+      "sha256": "5c42f603f6d1df7dff423ef180e5aad854f0a18f7cd35e87e527c4c4cc1e76ce"
+    }
+  ],
+  "installedLock": {
+    "path": "/workspace/unnc-stage9-backup/90-System/workbench/node_modules/.package-lock.json",
+    "realPath": "/workspace/unnc-year1/90-System/workbench/node_modules/.package-lock.json",
+    "bytes": 453320,
+    "sha256": "d719890bc13c3539806a3f843c1206be767a2d510bdd8aff99c9080aae22460b"
+  },
+  "environment": {
+    "CF_FETCH": "false",
+    "WRANGLER_SEND_METRICS": "false",
+    "WRANGLER_LOG": "false",
+    "NODE_TEST_CONTEXT": "removed before child",
+    "externalResources": "forbidden"
+  }
+}

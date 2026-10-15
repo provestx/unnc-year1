@@ -38,6 +38,10 @@ import {
   archivePracticeWithReadback,
 } from "@/lib/practice-archive.mjs";
 import { aggregateModelUsage } from "@/lib/model-usage.mjs";
+import {
+  practiceRemainingSchema,
+  type PracticeRemaining,
+} from "@/lib/learning/client";
 import type {
   Data,
   Session,
@@ -569,6 +573,14 @@ function AvailablePracticeView({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [grading, setGrading] = useState(false);
+  const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
+  const modelAttempts = useRef(new Map<string, string>());
+  function modelOperationId(route: string, value: Session, answer?: string) {
+    const key = JSON.stringify([route, value.id, value.items, answer]);
+    if (!modelAttempts.current.has(key))
+      modelAttempts.current.set(key, crypto.randomUUID());
+    return modelAttempts.current.get(key)!;
+  }
   const cloud = data.storageMode === "cloud";
   // preview：练习只存在本组件内存，刷新或退出即清空；不读取也不显示 admin 的练习记录。
   const preview = data.userRole === "preview";
@@ -762,6 +774,14 @@ function AvailablePracticeView({
       const value = (await r.json()) as T;
       if (!lifecycle.current.current(ticket))
         throw new DOMException("练习已归档", "AbortError");
+      const observed = practiceRemainingSchema.safeParse(
+        (value as { remaining?: unknown } | null)?.remaining,
+      );
+      if (observed.success) setRemaining(observed.data);
+      if (!r.ok && (value as { code?: string })?.code === "USAGE_LIMIT")
+        throw new Error(
+          "今日批改额度不足，此轮未发送。作答已保留，北京时间次日可再试。",
+        );
       return { response: r, value };
     } finally {
       controllers.current.delete(controller);
@@ -1334,6 +1354,7 @@ function AvailablePracticeView({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            operationId: modelOperationId("grade", s),
             mode: s.mode,
             label: s.label,
             items: s.items,
@@ -1354,7 +1375,10 @@ function AvailablePracticeView({
         >(ticket, "/api/local/sessions/grade", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: s.id }),
+          body: JSON.stringify({
+            id: s.id,
+            operationId: modelOperationId("grade", s),
+          }),
         });
         if (r.status === 202) {
           setSession({ ...s, review });
@@ -1425,7 +1449,10 @@ function AvailablePracticeView({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(input),
+          body: JSON.stringify({
+            ...input,
+            operationId: modelOperationId("drill-answer", draft, value),
+          }),
         },
       );
       if (!r.ok) throw new Error(result.error || "批改失败，可以重试");
@@ -1585,6 +1612,12 @@ function AvailablePracticeView({
   return (
     <div className="practice-layout">
       <section className="practice-main">
+        <p>内测阶段管理员可以查看你的作答，用于改进</p>
+        <p role="status">
+          {remaining
+            ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+            : "每日最多批改 100 题，剩余额度在批改后更新。"}
+        </p>
         {loadingSessionId && (
           <p role="status">
             <RefreshCw className="spin" size={16} />

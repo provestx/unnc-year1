@@ -576,18 +576,47 @@ try {
     async ({ page, dialogs, writes }) => {
       // Frontend identity projection only; real registered-account authentication
       // and server isolation remain covered by multiuser-accounts.mjs.
+      const accountId = "33333333-3333-4333-8333-333333333333",
+        username = "Prompt_User_1";
+      let trustedIdentityChecks = 0;
       await login(page, "admin");
       await page.route("**/auth/me", async (route) => {
         const response = await route.fetch(),
           value = await response.json();
-        value.account.role = "user";
-        value.account.username = "synthetic_user_prompt";
+        value.account = {
+          ...value.account,
+          id: accountId,
+          role: "user",
+          username,
+        };
         value.accountPreview = true;
         await route.fulfill({ response, json: value });
+      });
+      await page.route("**/api/local/v2/me", async (route) => {
+        assert.equal(route.request().method(), "GET");
+        trustedIdentityChecks += 1;
+        await route.fulfill({
+          json: {
+            contractVersion: "unnc-stage2-v1",
+            kind: "account",
+            accountId,
+            dataOwner: accountId,
+            username,
+            role: "user",
+            capabilities: [],
+            grantRevision: "synthetic-prompt-readonly-1",
+          },
+        });
       });
       await page.route("**/api/local/data", async (route) => {
         const response = await route.fetch(),
           value = await response.json();
+        value.account = {
+          ...value.account,
+          id: accountId,
+          role: "user",
+          username,
+        };
         value.userRole = "user";
         value.accountPreview = true;
         await route.fulfill({ response, json: value });
@@ -595,6 +624,10 @@ try {
       writes.length = 0;
       await page.reload();
       await page.getByText("我的课程空间", { exact: true }).first().waitFor();
+      await page
+        .locator(".account-preview-banner")
+        .getByText(username, { exact: true })
+        .waitFor();
       await page.goto(worker.url + "/practice/mastery");
       await page
         .getByRole("heading", { name: "回忆练习与批改暂未开放", exact: true })
@@ -608,6 +641,10 @@ try {
       assert.equal(await documentProtected(page), false);
       assert.equal(dialogs.length, 0);
       assert.deepEqual(writes, []);
+      assert.ok(
+        trustedIdentityChecks > 0,
+        "trusted user identity must be checked",
+      );
     },
   );
   assert.deepEqual(errors, []);

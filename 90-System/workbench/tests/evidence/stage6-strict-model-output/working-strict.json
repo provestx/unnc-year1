@@ -1,0 +1,39 @@
+{
+  "label": "working-strict",
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage6-strict-model-output.mjs"
+  ],
+  "startedAt": "2026-10-13T05:01:22.574Z",
+  "finishedAt": "2026-10-13T05:01:23.453Z",
+  "status": 1,
+  "signal": null,
+  "error": null,
+  "before": {
+    "head": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+    "status": "M cloud/followups.ts\n M cloud/grader.ts\n M cloud/intake/deepseek.ts\n?? cloud/model-response.ts\n?? tests/stage6-strict-model-output.mjs",
+    "source": {
+      "cloud/intake/deepseek.ts": "a2e0d1c5e64205d414adccd307466dc544377a9b270755f7101dd8a7706f4021",
+      "cloud/grader.ts": "965a87116c15664eedf0e6bc8d638844d24cdbc8201ad389aa84e85aed2e58b9",
+      "cloud/followups.ts": "81355e133f4a85c1992e464906431bc1ce02ad77b9bc347ba0cb255664f07bc3",
+      "cloud/model-response.ts": "99d422c9104f7f1adf9c6a8358f9da076ede2d9c1fa655b73a29ba23bdd9feda",
+      "tests/stage6-strict-model-output.mjs": "35ce77b10084d0ef11145fca25f7381a29bec8e28e85a73ae0b5fd29c3b863ba",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  },
+  "after": {
+    "head": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+    "status": "M cloud/followups.ts\n M cloud/grader.ts\n M cloud/intake/deepseek.ts\n?? cloud/model-response.ts\n?? tests/stage6-strict-model-output.mjs",
+    "source": {
+      "cloud/intake/deepseek.ts": "a2e0d1c5e64205d414adccd307466dc544377a9b270755f7101dd8a7706f4021",
+      "cloud/grader.ts": "965a87116c15664eedf0e6bc8d638844d24cdbc8201ad389aa84e85aed2e58b9",
+      "cloud/followups.ts": "81355e133f4a85c1992e464906431bc1ce02ad77b9bc347ba0cb255664f07bc3",
+      "cloud/model-response.ts": "99d422c9104f7f1adf9c6a8358f9da076ede2d9c1fa655b73a29ba23bdd9feda",
+      "tests/stage6-strict-model-output.mjs": "35ce77b10084d0ef11145fca25f7381a29bec8e28e85a73ae0b5fd29c3b863ba",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  }
+}

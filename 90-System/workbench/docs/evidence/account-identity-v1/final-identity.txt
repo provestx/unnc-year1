@@ -1,0 +1,45 @@
+✔ ASCII login case folding preserves unsupported Unicode instead of making aliases (1.157033ms)
+✔ ordinary registration remains exactly 5–15 ASCII letters, digits and underscores (1.278895ms)
+✔ display exception requires the supplied exact stable ID and unchanged ASCII login (0.919099ms)
+✔ bindings reject guessed/non-UUID IDs, duplicates, and caller mutation (0.667955ms)
+✔ plan frees provest by renaming the verified ordinary ID; destiny stays stored as ASCII (3.464421ms)
+✔ missing profiles retain the old fallback until the planned ordinary profile is saved (1.923455ms)
+✔ unknown provest/provestx occupants and duplicate snapshots conflict without guessing IDs (0.427227ms)
+✔ stale CAS and a later profile failure roll the synthetic rename back completely (4.495596ms)
+✔ racing target occupation trips the real NOCASE UNIQUE constraint and preserves both identities (2.131625ms)
+✔ stale profiles and silent final-login alterations abort the whole prototype transaction (2.066588ms)
+✔ actual draft DDL rejects stored Unicode and Secret-to-UUID owner assignment (1.457621ms)
+✔ names confer no owner authority; trusted singleton alone still selects the one UUID owner (2.710857ms)
+✔ SQLite login lookup uses ASCII NOCASE and never strips or folds Unicode spellings (2.093428ms)
+✔ Miniflare revalidate and task prepare never touch an idle but valid session (524.079085ms)
+✔ Miniflare assignment persists exact receipt, two grants and audit; simultaneous retry yields one (3500.158085ms)
+✔ Miniflare old reset ticket stays invalid after promotion and demotion (1096.881353ms)
+✔ Miniflare ignored ticket delete aborts authority, audit and gate changes (3352.882911ms)
+✔ Miniflare audit IGNORE rolls back gate and all authority changes (338.121466ms)
+✔ Miniflare state IGNORE rolls back gate and all authority changes (3330.122281ms)
+✔ Miniflare grant IGNORE rolls back gate and all authority changes (312.975117ms)
+✔ privilege transitions permanently revoke pre-promotion reset tickets (1058.72559ms)
+✔ ignored ticket revocation and missing ticket schema cannot change grants (7.990963ms)
+✔ UUID principal preserves display, default own capabilities, no inferred staff and no token (3.962363ms)
+✔ request hashing sorts object keys recursively while preserving array order (0.623729ms)
+✔ authorization rejects forged route capabilities and unknown encodings before body reads (3.79272ms)
+✔ POST Origin, CSRF and declared body limits fail before reading body (7.252663ms)
+✔ confirmation accepts thirty schema-valid long tasks before body reading (13.501151ms)
+✔ confirmation retains a 2MiB pre-body ceiling and other JSON routes remain 64KiB (6.450549ms)
+✔ missing grants schema or corrupt profile fails closed; revoked session cannot revalidate (2.533133ms)
+✔ platform owner alone assigns; grant+audit+receipt commit once and replay checks durable audit (8.103711ms)
+✔ audit failure rolls back authority+operation, and stale target revision produces no gate (10.544757ms)
+✔ grant revocation is effective for an already resolved principal on its next authorization (9.762923ms)
+✔ concurrent same operation replays one receipt; competing stale operations cannot both win (7.316944ms)
+✔ historical access requires mapped actor plus exact writer source and verified time window (5.442416ms)
+✔ legacy admin and preview never become a v2 UUID owner or get v2 writes (9.175487ms)
+✔ username canonicalization stays ASCII and corrupt mismatched profiles are rejected (8.719448ms)
+✔ flagged registration atomically saves display; case-insensitive login and duplicate remain compatible (1091.614702ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14134.593419

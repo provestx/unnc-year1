@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "case": "actual-draft-caret",
+      "authCount": 2,
+      "v2MeCount": 2,
+      "mutations": [
+        {
+          "path": "/api/local/v2/intake/upload",
+          "method": "POST"
+        }
+      ],
+      "preserved": {
+        "value": "SYNTHETIC_UNSAVED_SCOPE_TEXTAREA_ONLY",
+        "start": 4,
+        "end": 17,
+        "direction": "backward",
+        "focused": true,
+        "scrollY": 320
+      }
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-focus-scope.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}

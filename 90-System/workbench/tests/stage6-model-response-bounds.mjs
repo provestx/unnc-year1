@@ -1,0 +1,259 @@
+// Offline helper evidence only: no business schemas, handlers or model transport.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { denyNetwork } from "../harness/ai-acceptance/deny-network.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-response-bounds-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const bundle = path.join(temp, "response.mjs");
+await build({
+  stdin: {
+    contents: 'export * from "./cloud/model-response.ts";',
+    resolveDir: app,
+    sourcefile: "synthetic-response-bounds.ts",
+    loader: "ts",
+  },
+  outfile: bundle,
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const { parseStrictModelJson, readModelResponse, modelResponseContent } =
+  await import(pathToFileURL(bundle));
+const network = denyNetwork();
+after(() => {
+  fs.rmSync(temp, { recursive: true, force: true });
+  assert.equal(network.attempted, 0, "helper test attempted network egress");
+  assert.equal(network.completed, 0);
+});
+
+const unsafe = (error) => error.code === "UNSAFE_OUTPUT";
+const model = "deepseek-flash";
+const content = '{"synthetic":true}';
+const envelope = () => ({
+  model,
+  choices: [{ finish_reason: "stop", message: { content } }],
+});
+const signal = () => new AbortController().signal;
+function nested(depth) {
+  let value = 0;
+  // The outermost object is depth zero; the leaf is at the named depth.
+  for (let level = 0; level < depth; level++) value = { value };
+  return value;
+}
+function chunksResponse(chunks) {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    }),
+  );
+}
+function unopenedResponse(contentLength) {
+  const calls = { pull: 0, cancel: 0 };
+  const response = new Response(
+    new ReadableStream(
+      {
+        pull() {
+          calls.pull++;
+          return new Promise(() => {});
+        },
+        cancel() {
+          calls.cancel++;
+          return new Promise(() => {});
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+    { headers: { "content-length": contentLength } },
+  );
+  return { response, calls };
+}
+async function settlesWithin(promise) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("local response operation did not settle")),
+          250,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("scanner: rejects duplicate keys after decoding escaped quotes", () => {
+  const raw = String.raw`{"key\"":1,"key\u0022":2}`;
+  assert.throws(() => parseStrictModelJson(raw), unsafe);
+});
+
+test("scanner: rejects duplicate keys after decoding escaped backslashes", () => {
+  const raw = String.raw`{"key\\":1,"key\u005c":2}`;
+  assert.throws(() => parseStrictModelJson(raw), unsafe);
+});
+
+test("scanner: preserves legal quotes, backslashes and bracket text", () => {
+  const expected = {
+    'key"\\': 'Text "quote" \\ {brace} [array] (round) 汉字\n',
+  };
+  assert.deepEqual(parseStrictModelJson(JSON.stringify(expected)), expected);
+});
+
+test("scanner: accepts a leaf at depth eight with root at zero", () => {
+  const expected = nested(8);
+  assert.deepEqual(parseStrictModelJson(JSON.stringify(expected)), expected);
+});
+
+test("scanner: rejects a leaf at depth nine with root at zero", () => {
+  assert.throws(() => parseStrictModelJson(JSON.stringify(nested(9))), unsafe);
+});
+
+test("scanner: accepts exactly six thousand value nodes", () => {
+  // Root + array + 5998 null leaves = 6000; member names are not value nodes.
+  const expected = { items: Array(5998).fill(null) };
+  assert.deepEqual(parseStrictModelJson(JSON.stringify(expected)), expected);
+});
+
+test("scanner: rejects six thousand and one value nodes", () => {
+  const raw = JSON.stringify({ items: Array(5999).fill(null) });
+  assert.throws(() => parseStrictModelJson(raw), unsafe);
+});
+
+test("scanner: accepts finite JSON numbers and rejects overflow or invalid grammar", () => {
+  const raw = '{"zero":-0,"fraction":-1.25,"exponent":1e+20}';
+  const parsed = parseStrictModelJson(raw);
+  assert.equal(Object.is(parsed.zero, -0), true);
+  assert.equal(parsed.fraction, -1.25);
+  assert.equal(parsed.exponent, 1e20);
+  for (const number of ["1e400", "-1e400", "NaN", "Infinity", "01", "+1", "1."])
+    assert.throws(() => parseStrictModelJson(`{"number":${number}}`), unsafe);
+});
+
+test("scanner: enforces the 128000 UTF-8 byte boundary", () => {
+  const limit = 128_000;
+  const overhead = Buffer.byteLength(JSON.stringify({ text: "" }), "utf8");
+  const payloadBytes = limit - overhead;
+  const text =
+    "界".repeat(Math.floor(payloadBytes / 3)) + "x".repeat(payloadBytes % 3);
+  const raw = JSON.stringify({ text });
+  assert.equal(Buffer.byteLength(raw, "utf8"), limit);
+  assert.equal(parseStrictModelJson(raw).text, text);
+  assert.throws(() => parseStrictModelJson(raw + " "), unsafe);
+});
+
+test("reader: preserves UTF-8 characters split across byte chunks", async () => {
+  const expected = { text: '汉🙂 "quote" \\ {bracket}' };
+  const bytes = new TextEncoder().encode(JSON.stringify(expected));
+  const chunks = Array.from(bytes, (byte) => Uint8Array.of(byte));
+  assert.deepEqual(
+    await readModelResponse(chunksResponse(chunks), signal()),
+    expected,
+  );
+});
+
+test("reader: rejects malformed UTF-8 across byte chunks", async () => {
+  const prefix = new TextEncoder().encode('{"text":"');
+  const suffix = new TextEncoder().encode('"}');
+  const response = chunksResponse([prefix, Uint8Array.of(0xc3), suffix]);
+  await assert.rejects(readModelResponse(response, signal()), unsafe);
+});
+
+test("reader: rejects invalid content length and cancels without reading", async () => {
+  const { response, calls } = unopenedResponse("not-a-number");
+  await assert.rejects(
+    settlesWithin(readModelResponse(response, signal())),
+    unsafe,
+  );
+  assert.deepEqual(calls, { pull: 0, cancel: 1 });
+});
+
+test("reader: rejects declared oversized content and cancels without reading", async () => {
+  const { response, calls } = unopenedResponse("256001");
+  await assert.rejects(
+    settlesWithin(readModelResponse(response, signal())),
+    unsafe,
+  );
+  assert.deepEqual(calls, { pull: 0, cancel: 1 });
+});
+
+test("reader: abort ends a stalled read even when cancellation never settles", async () => {
+  const { response, calls } = unopenedResponse("1");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15);
+  try {
+    await assert.rejects(
+      settlesWithin(readModelResponse(response, controller.signal)),
+      (error) => error.code === "UNAVAILABLE",
+    );
+    assert.deepEqual(calls, { pull: 1, cancel: 1 });
+    assert.equal(response.body.locked, false);
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+test("envelope: rejects an unknown root field", () => {
+  const body = { ...envelope(), extra: true };
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: rejects an unknown choice field", () => {
+  const body = envelope();
+  body.choices[0].extra = true;
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: rejects an unknown message field", () => {
+  const body = envelope();
+  body.choices[0].message.extra = true;
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: rejects nonempty reasoning with thinking disabled", () => {
+  const body = envelope();
+  body.choices[0].message.reasoning_content = "Synthetic reasoning.";
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: rejects nonempty tool calls", () => {
+  const body = envelope();
+  body.choices[0].message.tool_calls = [
+    { id: "synthetic", type: "function", function: { name: "synthetic" } },
+  ];
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: accepts optional metadata and empty reasoning/tool alternatives", () => {
+  assert.equal(modelResponseContent(envelope(), model), content);
+  const body = envelope();
+  Object.assign(body, {
+    id: "synthetic-only",
+    object: "chat.completion",
+    created: 1,
+    system_fingerprint: "synthetic-only",
+  });
+  Object.assign(body.choices[0], { index: 0, logprobs: null });
+  Object.assign(body.choices[0].message, {
+    role: "assistant",
+    reasoning_content: "",
+    tool_calls: [],
+  });
+  assert.equal(modelResponseContent(body, model), content);
+  body.choices[0].message.reasoning_content = null;
+  assert.equal(modelResponseContent(body, model), content);
+});

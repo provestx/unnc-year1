@@ -1,0 +1,120 @@
+{
+  "implementationSha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+  "baseline": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+  "sourceState": "Runtime and committed targeted test files clean; evidence/report/focus diagnostic untracked",
+  "checks": [
+    {
+      "scope": "intake focused browser",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "pass": 8,
+      "fail": 0,
+      "log": "intake-after.txt"
+    },
+    {
+      "scope": "material preview focused browser",
+      "sha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+      "sourceEquivalentTo": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "pass": 8,
+      "fail": 0,
+      "log": "material-preview-final-browser.log"
+    },
+    {
+      "scope": "existing intake browser",
+      "sha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+      "sourceState": "working tree",
+      "childStatus": 0,
+      "pass": 5,
+      "fail": 0,
+      "log": "intake-existing-ui.txt"
+    },
+    {
+      "scope": "learning focused browser initial final-code attempt",
+      "sha": "6b55bfe7ed7a3a352ebebf31a478291d53f6da45",
+      "sourceState": "working tree; runtime hashes match committed-source-fingerprints",
+      "childStatus": 1,
+      "pass": 3,
+      "fail": 1,
+      "limitation": "Test-only session-read counter included prior save read; retained without rewriting",
+      "log": "final-working-learning.tap"
+    },
+    {
+      "scope": "learning replacement only after counter fix",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "pass": 1,
+      "fail": 0,
+      "log": "committed-learning-replacement.tap"
+    },
+    {
+      "scope": "existing lost answer reply only",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "pass": 1,
+      "fail": 0,
+      "log": "committed-learning-existing-retry.tap"
+    },
+    {
+      "scope": "TypeScript nonincremental",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "log": "final-types.log"
+    },
+    {
+      "scope": "Changed source ESLint",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "log": "final-lint.log"
+    },
+    {
+      "scope": "Changed source Prettier check",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "log": "final-format.log"
+    },
+    {
+      "scope": "Focus diagnostic ESLint/format",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "logs": [
+        "final-focus-lint.log",
+        "final-focus-format.log"
+      ]
+    },
+    {
+      "scope": "Cloud Worker/server/RSC/client/SSR build",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 0,
+      "studyRoot": "/tmp/unnc-frontend-empty-study",
+      "CLOUDFLARE_DEPLOY": "1",
+      "log": "final-cloud-build.log",
+      "buildHash": "668299b96f6d63461cbc4f97518c07c31785d77106edd720799abba8f726dac3"
+    },
+    {
+      "scope": "Unfixed focus UI diagnostic",
+      "sha": "a5c0df936afa21bb8d63ed6e5f2d059c2bb7b7f2",
+      "childStatus": 1,
+      "violations": 5,
+      "normalObservations": 2,
+      "unverified": 1,
+      "notAcceptance": true,
+      "buildProvenance": "Copied earlier isolated cloud build; exact page chunk hash in report",
+      "log": "before-focus-command.log"
+    }
+  ],
+  "noFullJointRegression": true,
+  "noDeploy": true,
+  "noMainMerge": true,
+  "noLiveModelCalls": true,
+  "exceptions": [
+    {
+      "action": "first default build",
+      "detail": "STUDY_ROOT omitted; build/quotes-plugin.mjs reads repository 金句.md. No quote body output/model request. Rebuilt with empty study root; this first build not accepted as synthetic evidence."
+    },
+    {
+      "action": "first direct npm ci",
+      "detail": "Failed at default cache write; repeated original lock install with /tmp cache succeeded. No dependency manifests modified."
+    }
+  ]
+}

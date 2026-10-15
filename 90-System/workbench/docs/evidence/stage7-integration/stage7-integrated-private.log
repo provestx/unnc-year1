@@ -1,0 +1,51 @@
+TAP version 13
+# STAGE6_PRIVATE_RECOVERY_BROWSER_PROVENANCE {"sha":"f4bad702a0720f67f20d64c002cb2a4b986dd73c","status":"","node":"v24.19.0","browser":"151.0.7922.173","browserPath":"/usr/bin/chromium","runtime":"actual isolated Miniflare D1","model":"disabled; synthetic source; same account only","sources":{"lib/learning/client.ts":"852e47a857ca610008d64989e14a3620b045291248974b338bec07d9acb9d130","app/learning/PrivateLearningPanel.tsx":"df729477cb25d077b1ef3ec04746df3638c2f405dcc79c1968b731850cac336c","scripts/stage2-preview.mjs":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","tests/fixtures/stage3-runtime-fixture.mjs":"4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f","tests/browser/stage6-private-recovery.mjs":"4ab72fd5e796f931904faf1707abee5473b684f4a688be3de9ffcaccf8c4e0cc"}}
+# Subtest: D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once
+ok 1 - D1 UI: stale answer 409 preserves draft, recovery retries GET only, and double save commits once
+  ---
+  duration_ms: 68793.469837
+  type: 'test'
+  ...
+# Subtest: D1 UI: recovery explains archived state, retains draft through restore, and saves against latest revision
+not ok 2 - D1 UI: recovery explains archived state, retains draft through restore, and saves against latest revision
+  ---
+  duration_ms: 29186.555613
+  type: 'test'
+  location: '/workspace/unnc-year1/90-System/workbench/tests/browser/stage6-private-recovery.mjs:317:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-year1/90-System/workbench/tests/browser/stage6-private-recovery.mjs:360:12)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: D1 UI: receipt then failed readback replays exact operation once; failed history keeps saved result
+ok 3 - D1 UI: receipt then failed readback replays exact operation once; failed history keeps saved result
+  ---
+  duration_ms: 25805.472459
+  type: 'test'
+  ...
+# Subtest: D1 UI: delayed initial history cannot overwrite the latest saved practice list
+ok 4 - D1 UI: delayed initial history cannot overwrite the latest saved practice list
+  ---
+  duration_ms: 21516.185744
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 3
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 149063.174651

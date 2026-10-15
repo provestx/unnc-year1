@@ -1,0 +1,10 @@
+✔ SQLite: stage5 lifecycle hardening bounds fast app time and rolls back ignored operation before same-ID retry (271.206905ms)
+✔ D1: stage5 lifecycle hardening bounds fast app time and rolls back ignored operation before same-ID retry (4532.792595ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5230.065862

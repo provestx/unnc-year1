@@ -1,0 +1,83 @@
+{
+  "checks": [
+    {
+      "case": "courses-recovered-stale-alert",
+      "failed": {
+        "url": "http://localhost:35893/courses",
+        "reads": [
+          {
+            "path": "/api/local/v2/me",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/materials/mine",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/courses",
+            "method": "GET"
+          }
+        ],
+        "alerts": [
+          "课程目录读取未完成，请稍后重试。"
+        ],
+        "buttons": [
+          "上传并读取"
+        ],
+        "draft": {
+          "same": true,
+          "value": [
+            "SYNTHETIC_COURSE_RECOVERY.pdf"
+          ]
+        },
+        "courseAvailable": 1
+      },
+      "recovered": {
+        "url": "http://localhost:35893/courses",
+        "reads": [
+          {
+            "path": "/api/local/v2/me",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/materials/mine",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/courses",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/me",
+            "method": "GET"
+          },
+          {
+            "path": "/api/local/v2/courses",
+            "method": "GET"
+          }
+        ],
+        "alerts": [
+          "课程目录读取未完成，请稍后重试。"
+        ],
+        "buttons": [
+          "上传并读取"
+        ],
+        "draft": {
+          "same": true,
+          "value": [
+            "SYNTHETIC_COURSE_RECOVERY.pdf"
+          ]
+        },
+        "courseAvailable": 0
+      }
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "routeErrors": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 /tmp/unnc-stage6-workspace-reads-audit.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}

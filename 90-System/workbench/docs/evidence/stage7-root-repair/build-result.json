@@ -1,0 +1,42 @@
+{
+  "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "startedAt": "2026-10-13T05:16:52.766Z",
+  "finishedAt": "2026-10-13T05:17:28.036Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "scripts/run-framework.mjs",
+    "build"
+  ],
+  "child": {
+    "pid": 75804,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-root-final-build.log",
+    "sha256": "2f70d9b13d6394112d1d06152cca11afd5b1f4bb77b1d5480a312f9200f7e096",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-root-final-build-before.json",
+    "sha256": "2f08802605cfdc9171f1ecc534aa758e1f734ab5daf7e8bf1ce44a2ad098a5de"
+  },
+  "after": {
+    "path": "/tmp/stage7-root-final-build-after.json",
+    "sha256": "06274e0094c0511e2bae09466f87dd464419486bfd8110663eaf672f8f1813c2"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

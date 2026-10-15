@@ -1,0 +1,211 @@
+TAP version 13
+# Subtest: D1 enumeration captures unknown tables, full canonical rows, BLOBs and schema objects
+ok 1 - D1 enumeration captures unknown tables, full canonical rows, BLOBs and schema objects
+  ---
+  duration_ms: 3080.067038
+  type: 'test'
+  ...
+# Subtest: R2 capture follows actual pagination and includes unreferenced bytes and private metadata
+ok 2 - R2 capture follows actual pagination and includes unreferenced bytes and private metadata
+  ---
+  duration_ms: 1425.977288
+  type: 'test'
+  ...
+# Subtest: adapter constructors reject unsafe configuration and prefix escapes before IO
+ok 3 - adapter constructors reject unsafe configuration and prefix escapes before IO
+  ---
+  duration_ms: 999.160723
+  type: 'test'
+  ...
+# Subtest: D1 and durable outbox limits reject incomplete capture and a revoked gate prevents restoration
+ok 4 - D1 and durable outbox limits reject incomplete capture and a revoked gate prevents restoration
+  ---
+  duration_ms: 1764.628123
+  type: 'test'
+  ...
+# Subtest: R2 invalid cursors, reported bytes, private metadata and bounded pagination fail closed
+ok 5 - R2 invalid cursors, reported bytes, private metadata and bounded pagination fail closed
+  ---
+  duration_ms: 1738.443066
+  type: 'test'
+  ...
+# Subtest: a nonextractable AES-256-GCM key authenticates bytes and AAD with configured size bounds
+ok 6 - a nonextractable AES-256-GCM key authenticates bytes and AAD with configured size bounds
+  ---
+  duration_ms: 860.010789
+  type: 'test'
+  ...
+# Subtest: protected R2 artifacts preserve exact metadata and fixed refs cannot overwrite content
+ok 7 - protected R2 artifacts preserve exact metadata and fixed refs cannot overwrite content
+  ---
+  duration_ms: 1450.17505
+  type: 'test'
+  ...
+# Subtest: artifact corruption, missing metadata and decimal/byte limits cannot be accepted
+ok 8 - artifact corruption, missing metadata and decimal/byte limits cannot be accepted
+  ---
+  duration_ms: 1090.404685
+  type: 'test'
+  ...
+# Subtest: protected proof comes from persisted ciphertext, independent decryption and actual D1/R2 restore
+not ok 9 - protected proof comes from persisted ciphertext, independent decryption and actual D1/R2 restore
+  ---
+  duration_ms: 1362.771236
+  type: 'test'
+  location: '/workspace/unnc-stage8-backup/90-System/workbench/tests/stage8-production-backup-adapters.mjs:834:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot assign to read only property 'put' of object '#<Object>'"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/unnc-stage8-backup/90-System/workbench/tests/stage8-production-backup-adapters.mjs:877:34)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+# Subtest: a lost artifact put response is reconciled at the same fixed ref without resealing
+ok 10 - a lost artifact put response is reconciled at the same fixed ref without resealing
+  ---
+  duration_ms: 12602.501085
+  type: 'test'
+  ...
+# Subtest: a dropped artifact write and corrupt or metadata-free rereads cannot start restore
+ok 11 - a dropped artifact write and corrupt or metadata-free rereads cannot start restore
+  ---
+  duration_ms: 16751.743111
+  type: 'test'
+  ...
+# Subtest: restore rejects altered decrypted bytes instead of falling back to the captured graph
+ok 12 - restore rejects altered decrypted bytes instead of falling back to the captured graph
+  ---
+  duration_ms: 3887.595566
+  type: 'test'
+  ...
+# Subtest: protected limits stop before artifact persistence or target writes
+ok 13 - protected limits stop before artifact persistence or target writes
+  ---
+  duration_ms: 9504.435028
+  type: 'test'
+  ...
+# Subtest: protected admission rejects missing ports and unproven, overlapping or target artifact resources
+ok 14 - protected admission rejects missing ports and unproven, overlapping or target artifact resources
+  ---
+  duration_ms: 912.961796
+  type: 'test'
+  ...
+# Subtest: protected verification rereads the artifact and actual restored metadata and durable rows
+ok 15 - protected verification rereads the artifact and actual restored metadata and durable rows
+  ---
+  duration_ms: 21401.103273
+  type: 'test'
+  ...
+# Subtest: a failed invocation retains one artifact; scope replay fails and a matching retry reuses ciphertext
+ok 16 - a failed invocation retains one artifact; scope replay fails and a matching retry reuses ciphertext
+  ---
+  duration_ms: 31370.582871
+  type: 'test'
+  ...
+# Subtest: closed epoch drift during sealing or decryption prevents protected target mutations
+ok 17 - closed epoch drift during sealing or decryption prevents protected target mutations
+  ---
+  duration_ms: 4993.206994
+  type: 'test'
+  ...
+# Subtest: independent actual D1/R2 restore preserves full schema, BLOB rows, all objects, references and uncertain durable outbox
+ok 18 - independent actual D1/R2 restore preserves full schema, BLOB rows, all objects, references and uncertain durable outbox
+  ---
+  duration_ms: 4803.230971
+  type: 'test'
+  ...
+# Subtest: explicit absent R2 and durable outbox require no bucket or Queue subscription
+ok 19 - explicit absent R2 and durable outbox require no bucket or Queue subscription
+  ---
+  duration_ms: 1938.150749
+  type: 'test'
+  ...
+# Subtest: physical resource IDs, cross-role handles and non-string identities fail before IO
+ok 20 - physical resource IDs, cross-role handles and non-string identities fail before IO
+  ---
+  duration_ms: 1040.477771
+  type: 'test'
+  ...
+# Subtest: missing controlled ports and non-string source revision fail without capture
+ok 21 - missing controlled ports and non-string source revision fail without capture
+  ---
+  duration_ms: 666.910271
+  type: 'test'
+  ...
+# Subtest: same-side D1 outbox is allowed, but unnamespaced shared R2 and aliased Queue handles are refused
+ok 22 - same-side D1 outbox is allowed, but unnamespaced shared R2 and aliased Queue handles are refused
+  ---
+  duration_ms: 1358.862413
+  type: 'test'
+  ...
+# Subtest: open start and source-read closed revision drift issue no proof or restore
+ok 23 - open start and source-read closed revision drift issue no proof or restore
+  ---
+  duration_ms: 1413.042362
+  type: 'test'
+  ...
+# Subtest: epoch drift at an actual restore mutation boundary stops the next write and preserves partial failure
+ok 24 - epoch drift at an actual restore mutation boundary stops the next write and preserves partial failure
+  ---
+  duration_ms: 1454.432045
+  type: 'test'
+  ...
+# Subtest: a failed adapter revokes retained gate even if the source stays at the same closed epoch
+ok 25 - a failed adapter revokes retained gate even if the source stays at the same closed epoch
+  ---
+  duration_ms: 1771.202129
+  type: 'test'
+  ...
+# Subtest: target object-byte corruption invalidates actual independent readback
+ok 26 - target object-byte corruption invalidates actual independent readback
+  ---
+  duration_ms: 2419.494173
+  type: 'test'
+  ...
+# Subtest: source drift after restoration but before proof is rejected
+ok 27 - source drift after restoration but before proof is rejected
+  ---
+  duration_ms: 1856.578861
+  type: 'test'
+  ...
+# Subtest: row drift and invalid outbox row references cannot produce complete proof
+ok 28 - row drift and invalid outbox row references cannot produce complete proof
+  ---
+  duration_ms: 3421.761033
+  type: 'test'
+  ...
+# Subtest: a missing actual source object rejects database references before target writes
+ok 29 - a missing actual source object rejects database references before target writes
+  ---
+  duration_ms: 4059.672185
+  type: 'test'
+  ...
+# Subtest: a database capture omitting a schema table is incomplete before any restoration
+ok 30 - a database capture omitting a schema table is incomplete before any restoration
+  ---
+  duration_ms: 1267.33006
+  type: 'test'
+  ...
+# Subtest: verification checks current independent rows, objects and epoch instead of a saved boolean
+ok 31 - verification checks current independent rows, objects and epoch instead of a saved boolean
+  ---
+  duration_ms: 4598.815342
+  type: 'test'
+  ...
+# Subtest: target already containing any schema is refused without overwriting it
+ok 32 - target already containing any schema is refused without overwriting it
+  ---
+  duration_ms: 1048.820709
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 31
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 149523.550489

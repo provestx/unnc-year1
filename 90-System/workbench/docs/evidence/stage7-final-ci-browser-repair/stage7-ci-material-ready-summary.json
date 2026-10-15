@@ -1,0 +1,212 @@
+{
+  "checkpoint": "913334a939239810ce1965b25fc554fc398065d3",
+  "scope": "two complete targeted material browser files; not full GitHub CI",
+  "preparedBuildFiles": 85,
+  "preparedBuildHash": "cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502",
+  "helper": {
+    "path": "/tmp/stage7-ci-material-ready-proof-runner.mjs",
+    "sha256": "87f31e87ae1add83db06932edb2d2705579f4baf9b67d655f761eac7f517294b"
+  },
+  "filesPassed": 2,
+  "tapTestsPassed": 6,
+  "tapTestsTotal": 6,
+  "integrationScenariosConfirmed": 3,
+  "lanes": [
+    {
+      "lane": "recovery",
+      "checkpoint": "913334a939239810ce1965b25fc554fc398065d3",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage6-material-lifecycle-recovery.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 113789,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "childStillAlive": false,
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "headBefore": "913334a939239810ce1965b25fc554fc398065d3",
+      "headAfter": "913334a939239810ce1965b25fc554fc398065d3",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502",
+      "startedAt": "2026-10-13T09:42:20.675Z",
+      "finishedAt": "2026-10-13T09:43:43.975Z",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-material-ready-recovery.log",
+        "sha256": "d59a08d8fbcf6802ed6908b83fd5b0ef21b2577bac24b9dbd78a5150c4854703",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-material-ready-recovery-result.json",
+        "sha256": "df16f10589af11444e3f62ac977b86d6d29bb10d83fc0b14bd29b7396f9a79df"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-material-ready-recovery-before.json",
+        "sha256": "3f1223ca9156effca71f3187bfbe7f7e77bd7a442933dbccfdf86485c77805a9"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-material-ready-recovery-after.json",
+        "sha256": "10f3b33467af99846bdf00d8b86321db7c45030cf303cc1826848e1aa2f942f2"
+      }
+    },
+    {
+      "lane": "integration",
+      "checkpoint": "913334a939239810ce1965b25fc554fc398065d3",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/browser/stage7-material-integration.mjs"
+      ],
+      "timeoutMs": 180000,
+      "laneEnvironment": {
+        "CLOUDFLARE_DEPLOY": "1",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+        "WRANGLER_SEND_METRICS": "false",
+        "WRANGLER_WRITE_LOGS": "false",
+        "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+        "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+        "NODE_TEST_CONTEXT": "removed",
+        "SESSION_REVALIDATION_CASE": "removed; full file",
+        "BROWSER_CHECK_MATCH": "removed; full file"
+      },
+      "child": {
+        "pid": 115260,
+        "status": 0,
+        "signal": null,
+        "spawnError": null
+      },
+      "childStillAlive": false,
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "headBefore": "913334a939239810ce1965b25fc554fc398065d3",
+      "headAfter": "913334a939239810ce1965b25fc554fc398065d3",
+      "cleanBefore": true,
+      "cleanAfter": true,
+      "changedSources": [],
+      "dependenciesStable": true,
+      "buildsStable": true,
+      "buildFiles": 85,
+      "buildHash": "cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502",
+      "startedAt": "2026-10-13T09:44:02.444Z",
+      "finishedAt": "2026-10-13T09:44:29.736Z",
+      "rawLog": {
+        "path": "/tmp/stage7-ci-material-ready-integration.log",
+        "sha256": "0a59b7421739c55472eef56e23b10f24bab3f66537c2cdeaa2adf4e8936827f0",
+        "capture": "raw stdout then raw stderr; stream order not interleaved"
+      },
+      "result": {
+        "path": "/tmp/stage7-ci-material-ready-integration-result.json",
+        "sha256": "0e615ba31941b53085ff4d2325dc2b01612ef48cffa589b9cd5d7e38ba221acf"
+      },
+      "before": {
+        "path": "/tmp/stage7-ci-material-ready-integration-before.json",
+        "sha256": "5c7ac92b90a602a23f6b0cd16109a26af93e45f174e4830a81841972e54b7418"
+      },
+      "after": {
+        "path": "/tmp/stage7-ci-material-ready-integration-after.json",
+        "sha256": "c344ebd9e8fad250c4abad33ccdbe3ce72cbbe2eed03e223e1d8048ef379f34c"
+      },
+      "scenarioResult": {
+        "scenarios": 3,
+        "guardedDirtyWithdrawal": true,
+        "retainedUnknownOperation": "ecce8457-3220-455c-9785-fc943a371211",
+        "sameRetry": true,
+        "owned409ReadHidesPreviewKeepsDraft": true,
+        "browserStorage": {
+          "local": [],
+          "session": [],
+          "databases": []
+        },
+        "externalRequests": 0,
+        "pageErrors": 0
+      },
+      "scenarioProvenance": {
+        "head": "913334a939239810ce1965b25fc554fc398065d3",
+        "node": "v24.19.0",
+        "browser": "151.0.7922.173",
+        "preview": {
+          "version": "1.0",
+          "sourceRevision": "913334a939239810ce1965b25fc554fc398065d3",
+          "sourceDirty": false,
+          "previewScriptSha256": "82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6",
+          "host": "127.0.0.1",
+          "runtime": "D1",
+          "mode": "synthetic",
+          "learning": true,
+          "lifecycle": true,
+          "maintenance": false,
+          "maintenanceBoundBeforeRuntime": false,
+          "credentialsOrPaidCalls": false
+        },
+        "dependencyVersions": {
+          "playwright": {
+            "version": "1.64.0",
+            "sha256": "76e7341a52a4dd154553c3514926a5f824da4374d000e88d9ac3c14ee6eadf84"
+          },
+          "react": {
+            "version": "19.2.6",
+            "sha256": "e631b6ac066fa758d9b36f226d96e8fc05425d1e8993ffcc99c6de2d6aa7268c"
+          },
+          "react-dom": {
+            "version": "19.2.6",
+            "sha256": "2c195b9bfa1b4f7dee5dd6f955c0fbb716e83c3e9c2e7a80b5e19c5a18507718"
+          },
+          "zod": {
+            "version": "3.25.76",
+            "sha256": "70eedbe34fd52385a4ae2f3e5759b19682189f0118ea73a6e7c32c677f61668e"
+          },
+          "wrangler/node_modules/esbuild": {
+            "version": "0.27.3",
+            "sha256": "24655ca1d9c91fe7517a99ec27bf1125b46efae71b54a55125d2a930b6ad61f9"
+          }
+        },
+        "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage7-material-integration.mjs"
+      }
+    }
+  ],
+  "chromiumActualElfPostVerification": {
+    "path": "/tmp/stage7-ci-material-ready-chromium-elf-post.json",
+    "sha256": "c748ad4951f50a353e1f5ef6bd7b38853e6aa2b1f370aea067d4905167597df9"
+  },
+  "chromiumEvidenceBoundary": "Original lane before/after chromium snapshots bind /usr/bin/chromium shell launcher only. Actual Chromium ELF is bound by the separate post-verification snapshot; no before/after ELF claim.",
+  "originalHrefIntermittentTimeout": {
+    "budgetMs": 10000,
+    "status": "root cause remains unconfirmed; this passing run does not close the existing acceptance gate"
+  },
+  "sourceEdits": 0,
+  "rebuilds": 0,
+  "ciTriggered": false,
+  "productionConnected": false,
+  "realModelCalls": 0
+}

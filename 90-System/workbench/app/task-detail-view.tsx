@@ -206,10 +206,12 @@ export function TaskDetailView({
   taskId,
   data,
   onBack,
+  readyForFocus = true,
 }: {
   taskId: string;
   data: Data;
   onBack: () => boolean;
+  readyForFocus?: boolean;
 }) {
   const preview = data.userRole === "preview",
     expectedOwner =
@@ -222,6 +224,7 @@ export function TaskDetailView({
     }>({ id: "" }),
     [retry, setRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement | null>(null);
+  const focusedDetail = useRef<TaskDetail | null>(null);
   useEffect(() => {
     if (preview) return;
     const controller = new AbortController(),
@@ -286,9 +289,11 @@ export function TaskDetailView({
     error = value.id === taskId ? value.error : undefined,
     loading = !preview && !detail && !error;
   useEffect(() => {
-    if (!detail) return;
+    if (!detail || !readyForFocus || focusedDetail.current === detail) return;
     const frame = requestAnimationFrame(() => {
       heading.current?.focus({ preventScroll: true });
+      if (document.activeElement !== heading.current) return;
+      focusedDetail.current = detail;
       const scrollY = window.history.state?.workbenchScrollY;
       window.scrollTo({
         top:
@@ -297,7 +302,7 @@ export function TaskDetailView({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [detail]);
+  }, [detail, readyForFocus]);
   const sourceView =
       typeof window !== "undefined"
         ? window.history.state?.workbenchTaskSource?.location?.view

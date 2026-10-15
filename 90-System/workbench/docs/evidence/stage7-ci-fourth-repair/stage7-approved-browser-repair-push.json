@@ -1,0 +1,12 @@
+{
+  "candidate": "7ef94808f9cf266deeff35c3f40228ff4d2c3641",
+  "previousRemote": "b2266063d92130583b148bd34bd48c15842de49e",
+  "approval": "Explicit user push approval relayed by parent thread 01a1247d-f164-71b1-a11f-a1f9b9ed50d8 for this full candidate SHA",
+  "startedAtUtc": "2026-10-13T10:04:39.421174+00:00",
+  "finishedAtUtc": "2026-10-13T10:04:41.155684+00:00",
+  "exitCode": 0,
+  "stdout": "",
+  "stderr": "To https://github.com/provestx/unnc-year1.git\n   b226606..7ef9480  HEAD -> codex/stage2-contracts\n",
+  "dispatchUsed": false,
+  "forceUsed": false
+}

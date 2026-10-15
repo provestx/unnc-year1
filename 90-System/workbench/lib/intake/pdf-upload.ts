@@ -1,0 +1,62 @@
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { IntakeClientError } from "./client";
+import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
+
+export async function preparePdfUpload(file: File): Promise<File[]> {
+  if (!/\.pdf$/i.test(file.name)) return [];
+  try {
+    const images: File[] = [];
+    let bytes = 0;
+    await new PdfDocumentParser({
+      loadPdfJs: async () => {
+        // @ts-expect-error pdfjs's side-effect worker has no declarations.
+        await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+        return (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfJsAdapter;
+      },
+      onScannedPdf: async (value, signal) => {
+        const pdf = value as PDFDocumentProxy;
+        for (let number = 1; number <= Math.min(8, pdf.numPages); number++) {
+          if (signal.aborted) throw new Error();
+          const page = await pdf.getPage(number);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({
+            scale: Math.min(2, 1440 / Math.max(base.width, base.height)),
+          });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          if (
+            !canvas.width ||
+            !canvas.height ||
+            canvas.width * canvas.height > 40_000_000
+          )
+            throw new Error();
+          const task = page.render({ canvas, viewport, background: "#fff" });
+          const cancel = () => task.cancel();
+          signal.addEventListener("abort", cancel, { once: true });
+          try {
+            await task.promise;
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, "image/png"),
+            );
+            if (
+              !blob ||
+              signal.aborted ||
+              (bytes += blob.size) > 8 * 1024 * 1024
+            )
+              throw new Error();
+            images.push(
+              new File([blob], `page-${number}.png`, { type: "image/png" }),
+            );
+          } finally {
+            signal.removeEventListener("abort", cancel);
+            canvas.width = canvas.height = 0;
+          }
+        }
+      },
+    }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
+    return images;
+  } catch {
+    throw new IntakeClientError("INVALID_INPUT");
+  }
+}

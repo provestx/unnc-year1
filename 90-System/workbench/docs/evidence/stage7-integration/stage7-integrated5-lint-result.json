@@ -1,0 +1,42 @@
+{
+  "checkpoint": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+  "startedAt": "2026-10-13T06:23:27.738Z",
+  "finishedAt": "2026-10-13T06:23:32.997Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "tests/browser/stage6-material-lifecycle-recovery.mjs"
+  ],
+  "child": {
+    "pid": 88855,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+  "headAfter": "4512a4ea29585a88a3cc7bf882adb3c600c57c6c",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated5-lint.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated5-lint-before.json",
+    "sha256": "b69db8f6c65c731ed63343408e9f5f8e3b69f4fac646df04016b70e962ec59a6"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated5-lint-after.json",
+    "sha256": "63c430849f9ef687eec0e32965bca51bba5286fe03f3bbe7ec41ea11a71e4f76"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

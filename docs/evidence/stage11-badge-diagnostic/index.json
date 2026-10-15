@@ -1,0 +1,72 @@
+{
+  "format": "unnc-diagnostic-evidence-index-v1",
+  "sourceRevision": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "scope": "Original complete file 2/2 and controlled real-descriptor remount clone 2/2; no production changes; CI had no node trace",
+  "files": [
+    {
+      "file": "stage11-badge-exact-repro-after.json",
+      "bytes": 80564,
+      "sha256": "999676693a1fb1a28b58a57ba37e1854e0746ba216a95e2e2876d5ced0580fa7"
+    },
+    {
+      "file": "stage11-badge-exact-repro-before.json",
+      "bytes": 80564,
+      "sha256": "4593950f9185883a94955c3c058aac0cda375dcfb3b9b13686fb46302feeeca1"
+    },
+    {
+      "file": "stage11-badge-exact-repro-result.json",
+      "bytes": 2790,
+      "sha256": "3e438d8c290068fb34bb47db19ef18dfb766b0bb48628d95ac6314948948cf8a"
+    },
+    {
+      "file": "stage11-badge-exact-repro.log",
+      "bytes": 714,
+      "sha256": "b82961f44aa0eeb2c208572dcaa8661aa20c38437490d141e3509d9f5fa5bf2d"
+    },
+    {
+      "file": "stage11-badge-proof-runner.mjs",
+      "bytes": 6160,
+      "sha256": "3e1aa917601614d98653eff3b36c1cd7854c025ed498192f29f89cb324f7b9ab"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic-after.json",
+      "bytes": 80564,
+      "sha256": "9174933efcebb42b49d6b39929b2f4ad32782e992b794e1c4bb6ba27349a6b0a"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic-before.json",
+      "bytes": 80564,
+      "sha256": "e3222ebc149e87f03d89cbf6a054ffcb1aef4b99f4f7f6e908520f730fef84cb"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic-clone.json",
+      "bytes": 680,
+      "sha256": "0d0c490a12a792f4cdd3c2af6e34a4733097e95c781264b791d0d43b412beb02"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic-result.json",
+      "bytes": 3554,
+      "sha256": "2efeeb873e188184c1476fa618b68c9ea2c691d05d2b4f5e783a0576d53a58f6"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic-runner.mjs",
+      "bytes": 6283,
+      "sha256": "35cb1dcbfd7f848afbb28f040e1dae711e3a46c0e485262f1f0bdb4a799d05fa"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic.log",
+      "bytes": 1101,
+      "sha256": "1e89d25ecccb15a3075d01b1306ecd0e5c1c015ab29a2eb22436d041c4085ebb"
+    },
+    {
+      "file": "stage11-badge-remount-diagnostic.mjs",
+      "bytes": 6490,
+      "sha256": "9074ee527b6bc574b4181c886352a96c59f1559b31f75c8b55f3d1acf2e8420e"
+    },
+    {
+      "file": "stage11-badge-remount-findings.json",
+      "bytes": 9528,
+      "sha256": "7122d3e47a2a062eb0ebd0657e741e423e830575b96819a05cfe0e354324e99d"
+    }
+  ]
+}

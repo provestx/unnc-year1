@@ -1,0 +1,21 @@
+{
+  "name": "mobile-session-error-run",
+  "command": [
+    "node",
+    "/workspace/unnc-focus-proof-evidence/final-css-20261013/candidate-mobile-session-error.mjs"
+  ],
+  "cwd": "/workspace/unnc-focus-proof/90-System/workbench",
+  "environment": {
+    "STUDY_ROOT": "/tmp/unnc-frontend-empty-study",
+    "CLOUDFLARE_DEPLOY": "1",
+    "WRANGLER_SEND_METRICS": "false",
+    "WRANGLER_WRITE_LOGS": "false",
+    "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+    "FRONTEND_EVIDENCE_DIR": "/workspace/unnc-focus-proof-evidence/final-css-20261013",
+    "FRONTEND_RUN_LABEL": "candidate"
+  },
+  "startedAt": "2026-10-13T02:51:28.262778+00:00",
+  "endedAt": "2026-10-13T02:51:35.679266+00:00",
+  "exitCode": 1,
+  "log": "/workspace/unnc-focus-proof-evidence/final-css-20261013/candidate-mobile-session-error-run.log"
+}

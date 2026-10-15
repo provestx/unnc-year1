@@ -1,0 +1,542 @@
+{
+  "schemaVersion": "unnc-stage7-ci-browser-finite-findings-v1",
+  "generatedAtUtc": "2026-10-13T09:47:26.781244+00:00",
+  "scope": {
+    "readOnlyExistingEvidence": true,
+    "repositoryWrites": false,
+    "newTestsRunByThisTask": false,
+    "newCiTriggered": false,
+    "permissionAuditPerformed": false,
+    "productionOperations": false
+  },
+  "priorTargetSelection": {
+    "source": "f4bad702a0720f67f20d64c002cb2a4b986dd73c",
+    "seamsTestItems": 57,
+    "seamsFileCount": 10,
+    "seamsCommand": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "tests/stage3-learning-client.mjs",
+      "tests/stage6-private-recovery.mjs",
+      "tests/stage6-material-lifecycle-recovery.mjs",
+      "tests/stage6-flow-confirmation-rejection.mjs",
+      "tests/stage7-learning-capacity.mjs",
+      "tests/stage7-learning-capacity-http.mjs",
+      "tests/stage7-r2-binding.mjs",
+      "tests/stage7-ai-cost-seams.mjs",
+      "tests/stage7-learning-usage-observation.mjs",
+      "tests/regression-selectors.mjs"
+    ],
+    "legacyTestItems": 15,
+    "legacyFileCount": 5,
+    "legacyCommand": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+      "--test",
+      "--test-reporter=tap",
+      "--test-concurrency=1",
+      "--test-name-pattern=explicit synthetic execution|compatible responses without usage|a partially correct|preview 本页模型批改|partial drill|all correct drill|unstructured source generation|guided drill checks|dont-know, failed model|guided completion|guided early finish|同毫秒失败重试领取|迟到的(成功|失败)批改保留新 claim|preview lists/downloads/models share",
+      "tests/audit-usage.mjs",
+      "tests/preview-account.mjs",
+      "tests/recall-modes.mjs",
+      "tests/stale-grading-claim.mjs",
+      "tests/audit-backend.mjs"
+    ],
+    "uniqueIntegrationBrowserFileCount": 5,
+    "uniqueIntegrationBrowserFiles": [
+      "tests/browser/stage6-material-lifecycle-recovery.mjs",
+      "tests/browser/stage6-private-recovery.mjs",
+      "tests/browser/stage6-workspace-recovery.mjs",
+      "tests/browser/stage7-draft-leave.mjs",
+      "tests/browser/stage7-material-integration.mjs"
+    ],
+    "missingOldConsumers": [
+      "tests/local-study-website-policy.mjs",
+      "tests/production-release-state.mjs",
+      "tests/stage2-contracts.mjs",
+      "tests/stage2-joint-runtime.mjs",
+      "tests/stage2-review-recovery.mjs",
+      "tests/browser/practice-prompt-once.mjs",
+      "scripts/account-preview.mjs direct consumers"
+    ],
+    "evidence": {
+      "path": "/workspace/unnc-year1/90-System/workbench/docs/evidence/stage7-integration.json",
+      "sha256": "22efecd0393bed980b5a568139aac39d53e33644cc7192fe3389566ef1a31771"
+    }
+  },
+  "approvedCiSequence": [
+    {
+      "runId": 38363321863,
+      "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38363321863",
+      "approvedCandidateAndActualCheckout": "31630e95fa5efa979fe771155ddd7caa5de5a85c",
+      "event": "approved single push",
+      "failedStep": "Release script preflight",
+      "result": {
+        "tests": 207,
+        "pass": 204,
+        "fail": 3,
+        "cancelled": 0,
+        "skipped": 0,
+        "exitCode": 1,
+        "elapsedMs": 3615.726638
+      },
+      "confirmedLaterCauses": [
+        "默认发布入口的 reviewed loader 关闭点早于两个旧 CLI 基线错误期望。",
+        "总剩余预算 signal abort 后仍可进入重试；本地确定性边界探针复现旧行为，CI 精确浮点时钟未记录。"
+      ],
+      "repairSource": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+      "repairBoundary": "修正关闭期望及总预算中止；保留副作用、calls===1、短请求重试和 body 超时断言；完整十文件 runtime 207/207。",
+      "notExecuted": [
+        "full Node",
+        "types/lint/format/build",
+        "browser"
+      ],
+      "evidence": [
+        {
+          "path": "/tmp/stage7-final-ci-node-summary.json",
+          "sha256": "0a3418db71b226fe2e351b95b839e3ff0f7d4ffc15dd112aa37aa037aa7d9535"
+        },
+        {
+          "path": "/tmp/stage7-final-ci-node-job-115182438004.log",
+          "sha256": "c9f98f62600818e3e939fa14b0d658b5b7cd80b71a68d7541ae734f56ee51af0"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/stage7-final-ci-repair.md",
+          "sha256": "096ab221bd22dc68ef2e608d9d1e0eacedd119bf10a448d07c688a2680dc2603"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/evidence/stage7-final-ci.json",
+          "sha256": "13ec03b28fe5475016cc60b06fe6324d059628b5e64900944fd28085816fbeab"
+        }
+      ]
+    },
+    {
+      "runId": 38365714390,
+      "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38365714390",
+      "approvedCandidateAndActualCheckout": "7d173237edabbda5098093d86017151cf62fe965",
+      "event": "approved single push",
+      "releaseRuntime": {
+        "tests": 207,
+        "pass": 207,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "durationMs": 2965.711493
+      },
+      "failedStep": "Node regression",
+      "nodeFiles": 105,
+      "node": {
+        "selectedFileCount": 105,
+        "tests": 1749,
+        "pass": 1745,
+        "fail": 4,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 702058.797686,
+        "runnerResult": {
+          "status": 1,
+          "signal": null,
+          "spawnError": null,
+          "exitCode": 1
+        }
+      },
+      "confirmedLaterCauses": [
+        "契约 additive revision 6 与旧测试期望 4 不一致。",
+        "SQLite/D1 两项 outbox 使用默认 dryRun=true 的 reconcile()，正确不派发。",
+        "故障注入匹配旧 SELECT 字段前缀，新增 intake_id 后未触发，实际 200 不证明恢复代码缺陷。"
+      ],
+      "repairSource": "8759a91d6f8ce212ccb7a0324559d14d3993ec05",
+      "repairBoundary": "只修三个旧测试：精确 revision、显式 reconcile(false)、匹配 operation 表查询并断言故障确实注入；完整三文件 33/33，本轮后续步骤未执行。",
+      "evidence": [
+        {
+          "path": "/tmp/stage7-ci-retry-node-summary.json",
+          "sha256": "21b31c61c432b80d3345857231bff6f20292b42fe001f8c9e75be2fe4e6398c3"
+        },
+        {
+          "path": "/tmp/stage7-ci-retry-node-job-115190229605.log",
+          "sha256": "6ec4603e8d5fd54333ac0522bb2db42d7d7e5a7a7a6cb5d335c7de698900ba68"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/stage7-final-ci-node-repair.md",
+          "sha256": "f86be78c942b25ed9045dc175b3fcd2c05d389cb871c04cccda66f666e29aa15"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/evidence/stage7-final-ci-node-repair.json",
+          "sha256": "07cd01297d8e515bd36381ec75e03031dc36693fdfb8a317034e1b87f62fd90b"
+        }
+      ]
+    },
+    {
+      "runId": 38368460901,
+      "runUrl": "https://github.com/provestx/unnc-year1/actions/runs/38368460901",
+      "approvedCandidateAndActualCheckout": "b2266063d92130583b148bd34bd48c15842de49e",
+      "event": "approved single push",
+      "releaseDocs": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0
+      },
+      "releaseRuntime": {
+        "tests": 207,
+        "pass": 207,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "durationMs": 2622.733263
+      },
+      "node": {
+        "selectedFileCount": 105,
+        "tests": 1749,
+        "pass": 1749,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "durationMs": 532925.551681,
+        "runnerResult": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null,
+          "exitCode": 0
+        }
+      },
+      "failedStep": "Browser regression",
+      "browserBoundary": {
+        "selectedFiles": 29,
+        "executedFiles": 5,
+        "passedFiles": 4,
+        "failedFiles": 1,
+        "notExecutedFiles": 24,
+        "failedFile": "tests/browser/practice-prompt-once.mjs",
+        "failedFilePassed": 9,
+        "failedFileTotal": 10,
+        "actualExitCode": 1,
+        "actualSignal": null,
+        "actualSpawnError": null
+      },
+      "confirmedLaterCause": "普通账号纯 UI 合成场景将旧 admin role 改为 user，却保留非 UUID legacy:admin，且未匹配新增 /api/local/v2/me；未确认身份按门禁隐藏。不是重复文字使 first() 选错，也未证实由 Node/浏览器版本差异引起。",
+      "initialRepairSource": "7027c6886d72caea37891bf686147766097d31c1",
+      "repairBoundary": "三处合成身份使用同一 UUID，补严格无 capability 的只读 v2 身份及真实校验/banner 断言；原十场景、禁写、无离开保护和 8000ms 预算保留。随后有限前置继续发现工具入口及真实焦点/遮盖缺口。",
+      "evidence": [
+        {
+          "path": "/tmp/stage7-ci-third-node-summary.json",
+          "sha256": "019b92ef11ba03e8125378e0b55f6c42aadb9626f49831d32ea2627dc8d016be"
+        },
+        {
+          "path": "/tmp/stage7-ci-third-node-job-115199213838.log",
+          "sha256": "3054554682bb38f6d3763119d65824148918465375064c681a2f9a11260164bc"
+        },
+        {
+          "path": "/tmp/stage7-ci-third-node-jobs-final.json",
+          "sha256": "3cabb89f3f1f9d41db44fa0a471c9511a06c9868711fab9734c561de609141cf"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/ci-lessons.md",
+          "sha256": "51d69b57d89e5319e3ab8015f51c00efeb3ac2a7a272d5c9ca319486f01d3670"
+        }
+      ]
+    }
+  ],
+  "finiteFindings": [
+    {
+      "id": "F1",
+      "fact": "57/57 为十文件测试项；15/15 为五文件带 name-pattern 的模型定向项，均不是全套旧消费者验证。",
+      "minimumCheck": "控制流/共享 DTO/默认参数/SQL 投影变化时，将旧消费者、故障模拟及断言列入最小受影响清单，再执行完整受影响文件。"
+    },
+    {
+      "id": "F2",
+      "fact": "原阶段7集成浏览器选择仅五个新恢复文件，未覆盖旧 prompt 普通账号或 account-preview 工具入口。",
+      "minimumCheck": "身份/auth/data/v2 DTO 一致性与实际工具入口须同时验证；确保校验真实发生，保留旧文字可见、禁写与离开保护断言。"
+    },
+    {
+      "id": "F3",
+      "fact": "account-preview 仍启动新版前端而未安装 Stage2 runtime，已复现 auth/data 200、v2/me 503 与 hidden。",
+      "repairBoundary": "只为隔离本地预览生成只读兼容 wrapper，沿原 Worker /auth/me 的 cookie/D1 认证确认普通 UUID 用户，空 capabilities、disabled model mode；旧 admin 不转 UUID，未知路径与写请求仍拒绝，不改生产门禁。"
+    },
+    {
+      "id": "F4",
+      "fact": "有限诊断发现真实焦点排序问题：标题聚焦发生在 inert/hidden 中；同账号 PDF 遮盖解除时尚 hidden，之后可见而未恢复聚焦。诊断 clone 改变时序，不是原远端失败，也不算 clean 验收。",
+      "minimumCheck": "保留原焦点断言，按验证就绪/可见性恢复；保留销毁、新验证和用户新焦点对恢复的取消语义。",
+      "evidence": [
+        {
+          "path": "/tmp/stage7-focus-session-findings.json",
+          "sha256": "857080e336f121ff7c443735ef26794a7adcf5baa06478fb7aacf2c2523d2ea3"
+        }
+      ]
+    },
+    {
+      "id": "F5",
+      "fact": "history 旧公共 pending screen 等待并非应删除的前置。d4 完整 session 第6项确认已验证账号重查仍必须遮盖私有内容并显示公共状态。",
+      "supersededInterpretation": "早期将 history 第10项归为后台验证只有 sr-only 状态造成的旧测试前置漂移，这个产品解释不完整，现已撤回；原始诊断观察及日志保留。",
+      "d4Boundary": {
+        "source": "d4d4c3edd73be19fa7183325a3c9f66368d78e1c",
+        "sessionPassed": 5,
+        "sessionTotal": 7,
+        "failedCase": 6,
+        "case7": "not executed"
+      },
+      "repairAt913": "validate 始终 setHidden；任何 sessionPending 显示公共 WorkbenchLoadingScreen；history 恢复原公共 screen wait 并增加 html gate wait，保留原隐私/零写/草稿和 20s/15s/180s 预算。",
+      "evidence": [
+        {
+          "path": "/tmp/stage7-ci-preview-final-summary.json",
+          "sha256": "be3ae60a608abcfd8eafa31b57e565810a0d06b6018976dce15b78b85b7fdf58"
+        },
+        {
+          "path": "/tmp/stage7-ci-preview-final-session.log",
+          "sha256": "54c30013f59b5ef207eef4ec6e43eee505b476cbc122ea706b8da96937c4295c"
+        },
+        {
+          "path": "/workspace/unnc-year1/90-System/workbench/docs/ci-lessons.md",
+          "sha256": "51d69b57d89e5319e3ab8015f51c00efeb3ac2a7a272d5c9ca319486f01d3670"
+        }
+      ]
+    },
+    {
+      "id": "F6",
+      "fact": "运行版本与构建环境确有差异，但不是本次 identity/遮盖失败的已确认原因。",
+      "differences": {
+        "localNode": "24.19.0",
+        "ciNode": "24.21.0",
+        "localNpm": "11.9.0",
+        "ciNpm": "11.19.0",
+        "sharedPackageLockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+        "localChromiumRecorded": "151.0.7922.173 at /usr/bin/chromium",
+        "ciDownloadedChrome": "156.0.8078.4; actual execution path not independently recovered from stdout",
+        "ciInstalledProvenanceContents": "not retrieved in this analysis",
+        "oldLocalBuildManifestCfFetchMetricsLogs": "null/inherited; does not independently prove effective child configuration",
+        "ciJobCfFetchMetricsLogs": "explicit false"
+      },
+      "minimumCheck": "记录有效 child 配置及实际源码/依赖/构建 hash；同锁文件或已下载浏览器不等于所有执行字节相同，也不能替代因果证据。"
+    },
+    {
+      "id": "F7",
+      "fact": "913 本地受影响验收是精确源码/构建的定向证据，不是新远端全套 CI。",
+      "minimumCheck": "保留完整 helper 消费者与原断言；部分结果、诊断 clone、旧 SHA pass、未执行文件及 runner 模拟 signal 不升级为完整验收。"
+    }
+  ],
+  "latestDirectlyReadLocalAcceptance": {
+    "source": "913334a939239810ce1965b25fc554fc398065d3",
+    "scope": "four complete direct account-preview helper consumers; not full GitHub CI",
+    "preparedBuildSource": "913334a939239810ce1965b25fc554fc398065d3",
+    "preparedBuildFiles": 85,
+    "preparedBuildHash": "cadab9759c47c4c5505089a32a381458a7801f3537e1e5023dc522191250d502",
+    "filesPassed": 4,
+    "checksPassed": 44,
+    "checksTotal": 44,
+    "lanes": [
+      {
+        "lane": "session",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "tests/browser/session-revalidation.mjs"
+        ],
+        "pass": 7,
+        "total": 7,
+        "child": {
+          "pid": 109121,
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "configuration": {
+          "CLOUDFLARE_DEPLOY": "1",
+          "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+          "WRANGLER_SEND_METRICS": "false",
+          "WRANGLER_WRITE_LOGS": "false",
+          "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+          "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+          "NODE_TEST_CONTEXT": "removed",
+          "SESSION_REVALIDATION_CASE": "removed; full file",
+          "BROWSER_CHECK_MATCH": "removed; full file"
+        },
+        "evidence": [
+          {
+            "path": "/tmp/stage7-ci-preview-ready-session.log",
+            "sha256": "38fa60d9c510fdf4feab0affef055fbf782a16180281fac67a3a9cf6fc80ed84"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-session-result.json",
+            "sha256": "5a5e3bc42b3048720e190025ef8e5c4756f49a5e778fd9d38e102c47505beb3a"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-session-before.json",
+            "sha256": "e981f8428c756b514c1ee1c8339d44bf27a1ec2e5de61788cc39da46b57409a9"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-session-after.json",
+            "sha256": "29e1f9e9bc1118d9aa54ca9b04d3c6b0670bb858f783791574a6c11c15c75ac1"
+          }
+        ]
+      },
+      {
+        "lane": "details",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "tests/browser/task-details.mjs"
+        ],
+        "pass": 15,
+        "total": 15,
+        "child": {
+          "pid": 110860,
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "configuration": {
+          "CLOUDFLARE_DEPLOY": "1",
+          "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+          "WRANGLER_SEND_METRICS": "false",
+          "WRANGLER_WRITE_LOGS": "false",
+          "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+          "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+          "NODE_TEST_CONTEXT": "removed",
+          "SESSION_REVALIDATION_CASE": "removed; full file",
+          "BROWSER_CHECK_MATCH": "removed; full file"
+        },
+        "evidence": [
+          {
+            "path": "/tmp/stage7-ci-preview-ready-details.log",
+            "sha256": "76d0f84cf8447b98a3881c1387f2d3d2323073a679926680be0729b32db96cfb"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-details-result.json",
+            "sha256": "2e6ab1c84d5270720e46c4cdabe7af499e3e6d24c00bb30410e16b524156a1d5"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-details-before.json",
+            "sha256": "41ac870428e749f6c7ab541ba0920d218ce0478ef48a596acdb2dd5fd3026dc3"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-details-after.json",
+            "sha256": "a6068a74c889b0d6469ea6268e6465911020019c929b2fce1fc1133782d8644a"
+          }
+        ]
+      },
+      {
+        "lane": "history",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "tests/browser/course-history.mjs"
+        ],
+        "pass": 14,
+        "total": 14,
+        "child": {
+          "pid": 111626,
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "configuration": {
+          "CLOUDFLARE_DEPLOY": "1",
+          "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+          "WRANGLER_SEND_METRICS": "false",
+          "WRANGLER_WRITE_LOGS": "false",
+          "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+          "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+          "NODE_TEST_CONTEXT": "removed",
+          "SESSION_REVALIDATION_CASE": "removed; full file",
+          "BROWSER_CHECK_MATCH": "removed; full file"
+        },
+        "evidence": [
+          {
+            "path": "/tmp/stage7-ci-preview-ready-history.log",
+            "sha256": "9054df7ae6dcb6c0e5e22cacd3745057552782a57fcaf0ff314a8be663876126"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-history-result.json",
+            "sha256": "fee9230542e9f5bcc3b246e0d6cacaca2056f86786562a06b3f749959c9d74d9"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-history-before.json",
+            "sha256": "9acddeb98ca8032a45d1b6d9a6ea241924494f3a45615a021cb2985cdc192196"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-history-after.json",
+            "sha256": "3198d05b8382b230c545f6e93b053527681380fa821b3f19f28e458e26e7ff0d"
+          }
+        ]
+      },
+      {
+        "lane": "site",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "tests/browser/site-tasks.mjs"
+        ],
+        "pass": 8,
+        "total": 8,
+        "child": {
+          "pid": 112176,
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "configuration": {
+          "CLOUDFLARE_DEPLOY": "1",
+          "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+          "WRANGLER_SEND_METRICS": "false",
+          "WRANGLER_WRITE_LOGS": "false",
+          "STUDY_ROOT": "/tmp/unnc-stage7-ci-browser-repair-empty-study",
+          "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+          "NODE_TEST_CONTEXT": "removed",
+          "SESSION_REVALIDATION_CASE": "removed; full file",
+          "BROWSER_CHECK_MATCH": "removed; full file"
+        },
+        "evidence": [
+          {
+            "path": "/tmp/stage7-ci-preview-ready-site.log",
+            "sha256": "a51331bde26038bbefd52d3abb4f3c1b46d033c8f1b6d543a162f7afa434e247"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-site-result.json",
+            "sha256": "90a8b1c86a6b4c8f7dfb9878623b62a1cb3c8a869a11ca5ed574d8e509455fcc"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-site-before.json",
+            "sha256": "7f9ea13e502790a80c40dcdfcc9d662113bae5c938911a0ee9b637cc71b83499"
+          },
+          {
+            "path": "/tmp/stage7-ci-preview-ready-site-after.json",
+            "sha256": "425106cb9556cb54b88308aa4c4b1f86d7364a3b13f7e127de08c09b6153d8cc"
+          }
+        ]
+      }
+    ],
+    "summary": {
+      "path": "/tmp/stage7-ci-preview-ready-summary.json",
+      "sha256": "8d4593ac5040191318cee0c092e8968b28cc870112011f8190482a4397eeb92c"
+    },
+    "newCiTriggered": false,
+    "productionConnected": false,
+    "realModelCalls": 0
+  },
+  "coordinatorReportedAdditionalCurrentAcceptance": {
+    "source": "913334a939239810ce1965b25fc554fc398065d3",
+    "evidenceSource": "Parent coordinator terminal notification in this task; overall evidence index is to be archived by coordinator. This material independently read only the four-consumer 44-check subset.",
+    "completeBrowserFiles": 8,
+    "browserChecksPassed": 99,
+    "browserChecksTotal": 99,
+    "perFileChecks": {
+      "accounts": 20,
+      "prompt": 10,
+      "navigation": 12,
+      "navigationGuard": 13,
+      "session": 7,
+      "details": 15,
+      "history": 14,
+      "siteTasks": 8
+    },
+    "completeMaterialFiles": 2,
+    "materialTapTestsPassed": 6,
+    "materialTapTestsTotal": 6,
+    "materialIntegrationScenarios": 3
+  },
+  "remainingBoundary": {
+    "newFullRemoteCiAt913": "not executed; approval still required",
+    "priorRemoteThirdCi": "failure, not superseded by local targeted passes",
+    "unexecutedThirdCiBrowserFiles": 24,
+    "productionRelease": "not performed by this task",
+    "noFinalCiRequestMadeByThisTask": true
+  }
+}

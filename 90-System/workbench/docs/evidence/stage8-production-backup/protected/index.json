@@ -1,0 +1,877 @@
+{
+  "schemaVersion": "unnc-stage8-protected-backup-evidence-v1",
+  "recordedAtUtc": "2026-10-13T13:14:42.361143+00:00",
+  "precedingDeliveryRevision": "f574e7398cc8bfafaf2dc2cc69898b1cfe4f754d",
+  "initialSourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+  "testedSourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+  "branch": "codex/stage8-backup-assembly",
+  "checks": {
+    "initial": {
+      "tests": {
+        "name": "tests",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "--test",
+          "--test-reporter=tap",
+          "--test-concurrency=1",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:00:27.469Z",
+        "finishedAtUtc": "2026-10-13T13:02:57.069Z",
+        "elapsedSeconds": 150.019937869,
+        "child": {
+          "status": 1,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {
+          "tests": 32,
+          "suites": 0,
+          "pass": 31,
+          "fail": 1,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-initial-tests.log",
+          "realPath": "/tmp/stage8-protected-initial-tests.log",
+          "bytes": 8465,
+          "sha256": "50e76bc272b681e66570189179fe2ff349f5fdb5f8abcf1e78a28e8a17f57256"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-initial-tests-before.json",
+          "realPath": "/tmp/stage8-protected-initial-tests-before.json",
+          "bytes": 8297,
+          "sha256": "bdd225e6716387001f8265e34adbba329068ff7fa887b906d3096d1430f5c714"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-initial-tests-after.json",
+          "realPath": "/tmp/stage8-protected-initial-tests-after.json",
+          "bytes": 8297,
+          "sha256": "9e2310fe39c4fb85872e1c39f19e2414b8b1f7cc428d66860baee93c827f64d1"
+        }
+      },
+      "type": {
+        "name": "type",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "--incremental",
+          "false"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:00:27.461Z",
+        "finishedAtUtc": "2026-10-13T13:00:45.387Z",
+        "elapsedSeconds": 18.394316088,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-initial-type.log",
+          "realPath": "/tmp/stage8-protected-initial-type.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-initial-type-before.json",
+          "realPath": "/tmp/stage8-protected-initial-type-before.json",
+          "bytes": 8297,
+          "sha256": "ea7caa62c57aea408711a7b71138f61b98802aa794e1f6547045f443d89be5ce"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-initial-type-after.json",
+          "realPath": "/tmp/stage8-protected-initial-type-after.json",
+          "bytes": 8297,
+          "sha256": "7ee1f2ad50ba88fc02242bf35376fe3d533d930f7a5c0faf7f33db5530bb45c0"
+        }
+      },
+      "lint": {
+        "name": "lint",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud/production-backup.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:00:27.461Z",
+        "finishedAtUtc": "2026-10-13T13:00:31.061Z",
+        "elapsedSeconds": 4.1253790630000005,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-initial-lint.log",
+          "realPath": "/tmp/stage8-protected-initial-lint.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-initial-lint-before.json",
+          "realPath": "/tmp/stage8-protected-initial-lint-before.json",
+          "bytes": 8297,
+          "sha256": "5c81501fe87de1a47ce73ab44e54b632ea24637cc5fa9fdc1a36ee83e95b443d"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-initial-lint-after.json",
+          "realPath": "/tmp/stage8-protected-initial-lint-after.json",
+          "bytes": 8297,
+          "sha256": "fea114b01c2ba06614d386da81b71bfb5b23e089cf20fcc8700d495ee8c9a1be"
+        }
+      },
+      "format": {
+        "name": "format",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "cloud/production-backup.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:00:27.476Z",
+        "finishedAtUtc": "2026-10-13T13:00:29.185Z",
+        "elapsedSeconds": 2.360729149,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-initial-format.log",
+          "realPath": "/tmp/stage8-protected-initial-format.log",
+          "bytes": 66,
+          "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-initial-format-before.json",
+          "realPath": "/tmp/stage8-protected-initial-format-before.json",
+          "bytes": 8297,
+          "sha256": "fc10579bc406ac71319ec2412e01a7d99c8f766a96aec211f32a45f76a4480a0"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-initial-format-after.json",
+          "realPath": "/tmp/stage8-protected-initial-format-after.json",
+          "bytes": 8297,
+          "sha256": "a55d86a3c1156e0a32526369f0b11e5973b2f6b61a0a89439e4bf43dcfde0354"
+        }
+      }
+    },
+    "scope-corrected": {
+      "lint": {
+        "name": "lint",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud/production-backup.ts",
+          "cloud/production-backup-adapters.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:02:46.186Z",
+        "finishedAtUtc": "2026-10-13T13:02:49.476Z",
+        "elapsedSeconds": 3.698151046,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-lint.log",
+          "realPath": "/tmp/stage8-protected-final-lint.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-lint-before.json",
+          "realPath": "/tmp/stage8-protected-final-lint-before.json",
+          "bytes": 8297,
+          "sha256": "a416f3d5eb81e9c98f9f99d2b9cb389df493f0f3258b85f64c3621e26bbfdc92"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-lint-after.json",
+          "realPath": "/tmp/stage8-protected-final-lint-after.json",
+          "bytes": 8297,
+          "sha256": "e44299f05189e7d8cebd20374e19bdeaf58cdd82e68545bb46c677f5ad4f44a3"
+        }
+      },
+      "format": {
+        "name": "format",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "cloud/production-backup.ts",
+          "cloud/production-backup-adapters.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "startedAtUtc": "2026-10-13T13:02:46.004Z",
+        "finishedAtUtc": "2026-10-13T13:02:47.911Z",
+        "elapsedSeconds": 2.4170142290000003,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "f0e957d97edd39cfde77843b8ac1e284ad6e546c",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-format.log",
+          "realPath": "/tmp/stage8-protected-final-format.log",
+          "bytes": 66,
+          "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-format-before.json",
+          "realPath": "/tmp/stage8-protected-final-format-before.json",
+          "bytes": 8297,
+          "sha256": "cf6c89dfe303b7691eb1262b798aadaf4c40de5791fa8c0ea8eeb9d1d5da2166"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-format-after.json",
+          "realPath": "/tmp/stage8-protected-final-format-after.json",
+          "bytes": 8297,
+          "sha256": "35e89d4dd9946cd5a4ace7be95e3ca347cc47826e23e2256bcec467b3a3ad611"
+        }
+      }
+    },
+    "final": {
+      "tests": {
+        "name": "tests",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "--test",
+          "--test-reporter=tap",
+          "--test-concurrency=1",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "startedAtUtc": "2026-10-13T13:08:57.230Z",
+        "finishedAtUtc": "2026-10-13T13:12:08.670Z",
+        "elapsedSeconds": 192.003978327,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {
+          "tests": 32,
+          "suites": 0,
+          "pass": 32,
+          "fail": 0,
+          "cancelled": 0,
+          "skipped": 0,
+          "todo": 0
+        },
+        "headAfter": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-tests.log",
+          "realPath": "/tmp/stage8-protected-final-tests.log",
+          "bytes": 7906,
+          "sha256": "80a492ef3b7e30becc249ed24ae6b8f2f31ef0186950e9549be3073754162233"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-tests-before.json",
+          "realPath": "/tmp/stage8-protected-final-tests-before.json",
+          "bytes": 8297,
+          "sha256": "0bd19744e96a85bbdc472faba6b52e2caaee53769b92d87995270b47f4dc34ff"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-tests-after.json",
+          "realPath": "/tmp/stage8-protected-final-tests-after.json",
+          "bytes": 8297,
+          "sha256": "951c0332a8bf5a38f2cc2d4415175c012a53a4d5475bf935c0debf0cf09cde17"
+        }
+      },
+      "type": {
+        "name": "type",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/typescript/bin/tsc",
+          "--noEmit",
+          "--incremental",
+          "false"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "startedAtUtc": "2026-10-13T13:08:57.253Z",
+        "finishedAtUtc": "2026-10-13T13:09:20.448Z",
+        "elapsedSeconds": 24.079737272000003,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-type.log",
+          "realPath": "/tmp/stage8-protected-final-type.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-type-before.json",
+          "realPath": "/tmp/stage8-protected-final-type-before.json",
+          "bytes": 8297,
+          "sha256": "0c07319f1ee162d992bbabe624bb15fece9254f8fe4300873b821d0d332e20b6"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-type-after.json",
+          "realPath": "/tmp/stage8-protected-final-type-after.json",
+          "bytes": 8297,
+          "sha256": "cb1a65455de74d11d7f1ed320ad4f0c4fb4236f72f08195be1755ca9cc3d7a7e"
+        }
+      },
+      "lint": {
+        "name": "lint",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/eslint/bin/eslint.js",
+          "cloud/production-backup.ts",
+          "cloud/production-backup-adapters.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "startedAtUtc": "2026-10-13T13:08:57.770Z",
+        "finishedAtUtc": "2026-10-13T13:09:06.994Z",
+        "elapsedSeconds": 9.777218545,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-lint.log",
+          "realPath": "/tmp/stage8-protected-final-lint.log",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-lint-before.json",
+          "realPath": "/tmp/stage8-protected-final-lint-before.json",
+          "bytes": 8297,
+          "sha256": "dbfbfbdb057aa7835bf539bb78134e3b86e708117cdd7f8d778991e744a2c69f"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-lint-after.json",
+          "realPath": "/tmp/stage8-protected-final-lint-after.json",
+          "bytes": 8297,
+          "sha256": "4ac71eb19bd7c546e9fb7534d32573a45df637c70b4bdff35e41ae46708deafe"
+        }
+      },
+      "format": {
+        "name": "format",
+        "command": [
+          "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+          "node_modules/prettier/bin/prettier.cjs",
+          "--check",
+          "cloud/production-backup.ts",
+          "cloud/production-backup-adapters.ts",
+          "tests/stage8-production-backup.mjs",
+          "tests/stage8-production-backup-adapters.mjs"
+        ],
+        "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+        "sourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "startedAtUtc": "2026-10-13T13:08:57.611Z",
+        "finishedAtUtc": "2026-10-13T13:09:01.526Z",
+        "elapsedSeconds": 4.4881849250000005,
+        "child": {
+          "status": 0,
+          "signal": null,
+          "spawnError": null
+        },
+        "counts": {},
+        "headAfter": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+        "cleanBefore": true,
+        "cleanAfter": true,
+        "sourcesUnchanged": true,
+        "dependenciesUnchanged": true,
+        "log": {
+          "path": "/tmp/stage8-protected-final-format.log",
+          "realPath": "/tmp/stage8-protected-final-format.log",
+          "bytes": 66,
+          "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+        },
+        "before": {
+          "path": "/tmp/stage8-protected-final-format-before.json",
+          "realPath": "/tmp/stage8-protected-final-format-before.json",
+          "bytes": 8297,
+          "sha256": "8d815bc1f4e931ce1c1bdbf2a510cdbb4427374738e954448928b640bfc58350"
+        },
+        "after": {
+          "path": "/tmp/stage8-protected-final-format-after.json",
+          "realPath": "/tmp/stage8-protected-final-format-after.json",
+          "bytes": 8297,
+          "sha256": "4810b5d25919c1557c34737d8f62cd6848e80d239006d0683f4cb747a298179c"
+        }
+      }
+    }
+  },
+  "acceptance": {
+    "tests": 32,
+    "pass": 32,
+    "fail": 0,
+    "skip": 0,
+    "cancel": 0,
+    "originalOrchestrationCases": 15,
+    "newActualAdaptersAndProtectedArtifactCases": 17,
+    "actualSourceAndSeparateTargetMiniflareD1R2": true,
+    "protectedCiphertextStoredInExistingSourceBucketReviewedNonoverlapPrefix": true,
+    "ephemeralNonextractableAES256GCMKeyOnly": true,
+    "independentRestoreFromArtifactRereadAndDecryption": true,
+    "protectedProofPersisted": true,
+    "productionAdmissionGranted": false,
+    "fullCiReexecuted": false
+  },
+  "failureAndRepair": {
+    "type": "test fixture before backup execution",
+    "initialCase": "protected proof comes from persisted ciphertext, independent decryption and actual D1/R2 restore",
+    "initialError": "Cannot assign to read only property put of object",
+    "initialLocation": "tests/stage8-production-backup-adapters.mjs:877",
+    "initialLogSha256": "50e76bc272b681e66570189179fe2ff349f5fdb5f8abcf1e78a28e8a17f57256",
+    "repair": "Replace target.originals with explicit wrapper object preserving original six assertions and immutable adapter; no production module change, no skip, no timeout extension",
+    "testRepairRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+    "productionModuleBytesSameAsInitial": true
+  },
+  "checkScopeCorrection": {
+    "initialLintAndFormat": "recorded exact three-file selection omitted new production-backup-adapters.ts",
+    "scopeCorrected": "same clean initial SHA explicitly checked all four TS/MJS files; preserved original paths after recording by moving outputs to scope-corrected filenames, original proof paths remain execution provenance",
+    "final": "all four files checked at testedSourceRevision"
+  },
+  "api": {
+    "memoryFactory": "createProductionBackupCoordinator: retained compatibility, protectedArtifactPersisted=false",
+    "protectedFactory": "createProtectedProductionBackupCoordinator({epoch,source,target,artifact:{ref,repository,crypto,limits}}): missing artifact ports refuses",
+    "adapterConstructors": [
+      "createD1BackupPort",
+      "createDurableOutboxBackupPort",
+      "createR2BackupStoragePort",
+      "createR2ProtectedArtifactRepository",
+      "createWebCryptoBackupSealer"
+    ],
+    "defaultCoreLimits": {
+      "maxTables": 256,
+      "maxRows": 100000,
+      "maxObjects": 10000,
+      "maxJobs": 100000,
+      "maxDatabaseBytes": 33554432,
+      "maxObjectBytes": 20971520,
+      "maxGraphBytes": 67108864,
+      "maxArtifactBytes": 67109888
+    }
+  },
+  "runtimeBoundaries": [
+    "Bounded memory capture plus binary graph and encrypted/opened copies; no production Worker heap or actual dataset scale certification",
+    "Mandatory complete schema-aware referenceProjector/jobProjector and finite limits for actual supplied D1 handle; unknown normal application tables and all namespace R2 objects included, unsupported values or structures rejected rather than silently omitted",
+    "Source/target physical IDs and handles cannot alias; protected repository cannot share target resources; shared source R2 permitted only same physical resource and reviewed disjoint namespaces",
+    "Nonextractable CryptoKey and protected repository supplied explicitly by trusted server assembly, no key discovery/export/configuration or permission grants",
+    "Production handles/resource identities/private policies/projectors/key supply/closed fence and independent restore targets have not been connected or remotely verified",
+    "Permission audit 01a13366-a4ac-7078-b6df-3b2a6dd230c8 stayed blocked without retry or alternate route"
+  ],
+  "independentReadonlyReview": {
+    "scope": "two new runtime modules and specified test; no commands/network/mutations",
+    "confirmedFinding": "frame count must have allocation bound before block slices",
+    "fixedBeforeInitialSourceFreeze": "count <= 1 + maxTables + maxObjects + maxJobs before allocating frames",
+    "result": "no remaining confirmed executable protected-ref/epoch/alias/AAD/proof bypass; no unauthenticated AEAD exploit claimed"
+  },
+  "boundaries": {
+    "actualCloudIO": false,
+    "productionAccountsOrFilesTouched": false,
+    "credentialsReadWrittenTransferred": false,
+    "realKeysProvidedOrExported": false,
+    "macControlled": false,
+    "modelsCalled": 0,
+    "paidResourcesAdded": 0,
+    "sharedSourceMigrationsContractsLocksWorkflowsChanged": false,
+    "dependenciesInstalledOrChanged": false,
+    "pushed": false
+  },
+  "artifacts": [
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests.log",
+      "bytes": 8465,
+      "sha256": "50e76bc272b681e66570189179fe2ff349f5fdb5f8abcf1e78a28e8a17f57256"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests-stdout.log",
+      "bytes": 8465,
+      "sha256": "50e76bc272b681e66570189179fe2ff349f5fdb5f8abcf1e78a28e8a17f57256"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests-before.json",
+      "bytes": 8297,
+      "sha256": "bdd225e6716387001f8265e34adbba329068ff7fa887b906d3096d1430f5c714"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests-after.json",
+      "bytes": 8297,
+      "sha256": "9e2310fe39c4fb85872e1c39f19e2414b8b1f7cc428d66860baee93c827f64d1"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-tests-result.json",
+      "bytes": 1637,
+      "sha256": "f57b6835e12cdb925566456a35ab17811bdaef417b39515868a5404f52baae71"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type-before.json",
+      "bytes": 8297,
+      "sha256": "ea7caa62c57aea408711a7b71138f61b98802aa794e1f6547045f443d89be5ce"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type-after.json",
+      "bytes": 8297,
+      "sha256": "7ee1f2ad50ba88fc02242bf35376fe3d533d930f7a5c0faf7f33db5530bb45c0"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-type-result.json",
+      "bytes": 1433,
+      "sha256": "9f0be055a72b59380502163e668984c67aaefbce9eed58623af298e50a244681"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint-before.json",
+      "bytes": 8297,
+      "sha256": "5c81501fe87de1a47ce73ab44e54b632ea24637cc5fa9fdc1a36ee83e95b443d"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint-after.json",
+      "bytes": 8297,
+      "sha256": "fea114b01c2ba06614d386da81b71bfb5b23e089cf20fcc8700d495ee8c9a1be"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-lint-result.json",
+      "bytes": 1518,
+      "sha256": "f3756df48c4f7cce920171c0ae4c67e4f09200621f6942b8ea6a0afcb338ec70"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format-stdout.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format-before.json",
+      "bytes": 8297,
+      "sha256": "fc10579bc406ac71319ec2412e01a7d99c8f766a96aec211f32a45f76a4480a0"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format-after.json",
+      "bytes": 8297,
+      "sha256": "a55d86a3c1156e0a32526369f0b11e5973b2f6b61a0a89439e4bf43dcfde0354"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-initial-format-result.json",
+      "bytes": 1546,
+      "sha256": "cb46768b73ddf92ad22e4dcbb4330d6a430d8d4cc86bf5a33ae9ef85b53333d7"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint-before.json",
+      "bytes": 8297,
+      "sha256": "a416f3d5eb81e9c98f9f99d2b9cb389df493f0f3258b85f64c3621e26bbfdc92"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint-after.json",
+      "bytes": 8297,
+      "sha256": "e44299f05189e7d8cebd20374e19bdeaf58cdd82e68545bb46c677f5ad4f44a3"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-lint-result.json",
+      "bytes": 1542,
+      "sha256": "b21c955b930a9d1aff248838119252c44ab64bc23011c71674eb130d9a031d20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format-stdout.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format-before.json",
+      "bytes": 8297,
+      "sha256": "cf6c89dfe303b7691eb1262b798aadaf4c40de5791fa8c0ea8eeb9d1d5da2166"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format-after.json",
+      "bytes": 8297,
+      "sha256": "35e89d4dd9946cd5a4ace7be95e3ca347cc47826e23e2256bcec467b3a3ad611"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-scope-corrected-format-result.json",
+      "bytes": 1584,
+      "sha256": "7b5e0ffc57b0b401e8e2346d9a7ff5f79e55c793c754bd7747f1d7012af68eab"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests.log",
+      "bytes": 7906,
+      "sha256": "80a492ef3b7e30becc249ed24ae6b8f2f31ef0186950e9549be3073754162233"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests-stdout.log",
+      "bytes": 7906,
+      "sha256": "80a492ef3b7e30becc249ed24ae6b8f2f31ef0186950e9549be3073754162233"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests-before.json",
+      "bytes": 8297,
+      "sha256": "0bd19744e96a85bbdc472faba6b52e2caaee53769b92d87995270b47f4dc34ff"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests-after.json",
+      "bytes": 8297,
+      "sha256": "951c0332a8bf5a38f2cc2d4415175c012a53a4d5475bf935c0debf0cf09cde17"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-tests-result.json",
+      "bytes": 1625,
+      "sha256": "66f46c29ba2fa992ea20e8dbfa4d2b492698cfd881f8d5c4e94a2b76f04694ed"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type-before.json",
+      "bytes": 8297,
+      "sha256": "0c07319f1ee162d992bbabe624bb15fece9254f8fe4300873b821d0d332e20b6"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type-after.json",
+      "bytes": 8297,
+      "sha256": "cb1a65455de74d11d7f1ed320ad4f0c4fb4236f72f08195be1755ca9cc3d7a7e"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-type-result.json",
+      "bytes": 1427,
+      "sha256": "552e1c674cd54ce3d60f4aade7e9cf041c64a240e8e91506d3f1ace2c12bf3c6"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint-stdout.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint-before.json",
+      "bytes": 8297,
+      "sha256": "dbfbfbdb057aa7835bf539bb78134e3b86e708117cdd7f8d778991e744a2c69f"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint-after.json",
+      "bytes": 8297,
+      "sha256": "4ac71eb19bd7c546e9fb7534d32573a45df637c70b4bdff35e41ae46708deafe"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-lint-result.json",
+      "bytes": 1542,
+      "sha256": "5132a9fdc4e2f99f2c362b4a4f88ab0906964ebe1cf851f6bc7c10af792cef62"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format-stdout.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format-stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format-before.json",
+      "bytes": 8297,
+      "sha256": "8d815bc1f4e931ce1c1bdbf2a510cdbb4427374738e954448928b640bfc58350"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format-after.json",
+      "bytes": 8297,
+      "sha256": "4810b5d25919c1557c34737d8f62cd6848e80d239006d0683f4cb747a298179c"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/stage8-protected-final-format-result.json",
+      "bytes": 1584,
+      "sha256": "799a18ecb140c0713ed1ce257c3b3732eb0fceae8e376c152b5b25c76e44b626"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/initial-runner.mjs.txt",
+      "bytes": 6115,
+      "sha256": "d275b2e169caf536877bd34a56c9c1361ff17eca789a75ed8c991026a85be7cf"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/final-runner.mjs.txt",
+      "bytes": 6193,
+      "sha256": "32d62ad557315417fd76f85b27c434d2d3b913589e9c903e2f65e99732a19578"
+    },
+    {
+      "path": "docs/evidence/stage8-production-backup/protected/archive-collector.py.txt",
+      "bytes": 6963,
+      "sha256": "905aef1e8d20ad5f29b980515a502d2ea0711cdc2b85248b7e6b151fa60d89d3"
+    }
+  ],
+  "archiveBytes": 233787
+}

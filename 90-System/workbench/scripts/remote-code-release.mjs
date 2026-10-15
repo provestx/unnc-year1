@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { loadReviewedReleaseVerifier } from "./reviewed-release-loader.mjs";
 import { prepareRetainedAssets } from "./retain-production-assets.mjs";
 import {
   readProductionReleaseState,
@@ -13,6 +14,11 @@ import {
   readProductionTaskState,
   assertProductionTaskStateUnchanged,
 } from "./production-task-preflight.mjs";
+import {
+  bindReviewedStagedBuild,
+  verifyReviewedStagedBuild,
+  assertReviewedStagedBuildCurrent,
+} from "./staged-build-provenance.mjs";
 
 function command(args, { capture = false } = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -75,6 +81,23 @@ async function waitForMain(commit) {
   throw new Error("Candidate was not merged; no traffic was changed");
 }
 
+// Server composition supplies the existing opaque B loader. No CLI/env flags
+// install readers or bypass the original production lease/readback gates.
+export async function publishReviewedRetainedProduction({
+  reviewedLoader,
+  ...options
+} = {}) {
+  const reviewedBuildVerifier = await loadReviewedReleaseVerifier(
+    reviewedLoader,
+    {
+      expectedCommit: options.expectedCommit,
+      expectedVersion: options.expectedVersion,
+      stagedVersionId: options.stagedVersionId ?? null,
+    },
+  );
+  return publishRetainedProduction({ ...options, reviewedBuildVerifier });
+}
+
 export async function publishRetainedProduction({
   build,
   patchConfig,
@@ -85,7 +108,15 @@ export async function publishRetainedProduction({
   stageOnly = false,
   stagedBaseline = null,
   stagedVersionId = null,
+  reviewedBuildVerifier = null,
 }) {
+  // No credential, lease, production body, upload or file read precedes this
+  // server-owned gate. The accepted upload must already have independent review.
+  const buildBinding = bindReviewedStagedBuild(reviewedBuildVerifier, {
+    expectedCommit,
+    expectedVersion,
+    stagedVersionId,
+  });
   if (
     (stagedBaseline === null) !== (stagedVersionId === null) ||
     (stagedVersionId !== null &&
@@ -162,6 +193,13 @@ export async function publishRetainedProduction({
     );
   const staged = await readProductionReleaseState({ candidateVersionId });
   assertStagedRetainedState(before, staged, { candidateVersionId });
+  const stagedBuildProof = await verifyReviewedStagedBuild(
+    buildBinding,
+    staged,
+    {
+      candidateVersionId,
+    },
+  );
   assertProductionTaskStateUnchanged(
     before.protectedTaskState,
     await readProductionTaskState(),
@@ -175,6 +213,9 @@ export async function publishRetainedProduction({
       }),
   );
   if (stageOnly) {
+    assertReviewedStagedBuildCurrent(buildBinding, stagedBuildProof, {
+      candidateVersionId,
+    });
     if (process.env.GITHUB_OUTPUT)
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -202,10 +243,18 @@ export async function publishRetainedProduction({
   await assertLease();
   const fresh = await readProductionReleaseState({ candidateVersionId });
   assertStagedRetainedState(before, fresh, { candidateVersionId });
+  const freshBuildProof = await verifyReviewedStagedBuild(buildBinding, fresh, {
+    candidateVersionId,
+  });
   assertProductionTaskStateUnchanged(
     before.protectedTaskState,
     await readProductionTaskState(),
   );
+  // The final async task read may consume the remaining approval lifetime.
+  // Recheck synchronously immediately before selecting any traffic.
+  assertReviewedStagedBuildCurrent(buildBinding, freshBuildProof, {
+    candidateVersionId,
+  });
   command([
     "node_modules/wrangler/bin/wrangler.js",
     "versions",

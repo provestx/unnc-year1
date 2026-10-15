@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 import {
   hashPassword,
   verifyPassword,
@@ -85,6 +86,7 @@ function fixture(options = {}, migrated = true) {
     ...(migrated ? ["0005-password-reset.sql"] : []),
   ])
     sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  sql.exec(resetAccessSchema);
   sql
     .prepare(
       "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,?)",

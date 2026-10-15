@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { parseChangelogVersion } from "../build/version-plugin.mjs";
+import {
+  parseChangelogVersion,
+  displayProductVersion,
+} from "../build/version-plugin.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   root = path.resolve(app, "../..");
@@ -17,8 +20,8 @@ test("current release has an explicit published or candidate documentation state
   const match = docs.readme.match(/<!-- workbench-status: (\{[^\n]+\}) -->/);
   assert.ok(match, "README must separate deployed and development status");
   const state = JSON.parse(match[1]);
-  const current = parseChangelogVersion(
-    read("90-System/workbench/CHANGELOG.md"),
+  const current = displayProductVersion(
+    parseChangelogVersion(read("90-System/workbench/CHANGELOG.md")),
   );
   assert.match(state.published, /^v\d+\.\d+(?:\.\d+)?$/);
   assert.ok(
@@ -27,7 +30,7 @@ test("current release has an explicit published or candidate documentation state
   );
   assert.ok(docs.readme.includes(state.published));
   assert.ok(
-    state.candidate === null || /^v\d+\.\d+(?:\.\d+)?$/.test(state.candidate),
+    state.candidate === null || /^v?\d+\.\d+(?:\.\d+)?$/.test(state.candidate),
   );
   assert.equal(
     state.notion,

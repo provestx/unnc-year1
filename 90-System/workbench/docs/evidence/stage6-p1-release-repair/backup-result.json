@@ -1,0 +1,45 @@
+{
+  "checkpoint": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "startedAt": "2026-10-13T04:32:35.218Z",
+  "finishedAt": "2026-10-13T04:32:37.766Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "--test-name-pattern=^(SQLite: backup registration|SQLite: complete backup bytes)",
+    "tests/stage5-release-maintenance.mjs"
+  ],
+  "child": {
+    "pid": 71389,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 4,
+  "pass": 4,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "headAfter": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-p1-final-backup.log",
+    "sha256": "211f15fe322a4f9a636861ab0b986bdc452201fe9a55555adedfe2537628341b",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-p1-final-backup-before.json",
+    "sha256": "b99c3f4f00d5d1ae099129cc5e8bb9de1cec69ea63cdb3a428c37534007da672"
+  },
+  "after": {
+    "path": "/tmp/stage6-p1-final-backup-after.json",
+    "sha256": "1a90bf5701e7fc0e5614ca97e173547122c22049e0662d954712e41e0731ac2d"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

@@ -1,0 +1,732 @@
+import { z } from "zod";
+import { sha256, uuid } from "../../lib/stage2-contracts";
+import { requestHash } from "../../lib/intake/primitives";
+import { IntakeError } from "../../lib/intake/errors";
+import { chinaDate } from "../../lib/beijing-time.mjs";
+import {
+  D1DailyUsage,
+  DailyUsageError,
+  type DailyUsageRequest,
+} from "./daily-usage";
+import {
+  DEEPSEEK_MODEL,
+  DEEPSEEK_REQUEST_LIMITS,
+  deepSeekUsageCostMicros,
+  type ApprovalRequest,
+  type DraftAttemptLedger,
+  type DraftAttemptResult,
+  type DraftAttemptStart,
+  type LiveApproval,
+} from "./deepseek";
+
+const positive = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const resourceScope = z
+  .object({ kind: z.literal("learning_session"), id: uuid })
+  .strict();
+type ResourceScope = z.infer<typeof resourceScope>;
+export type ResourceApprovalRequest = Omit<ApprovalRequest, "intakeId"> & {
+  resource: ResourceScope;
+  ownerId: string;
+  payloadHash: string;
+  sourceFingerprint: string;
+};
+export type PlatformBudgetAttemptStart = Omit<DraftAttemptStart, "intakeId"> & {
+  resource: ResourceScope;
+  ownerId: string;
+  payloadHash: string;
+  sourceFingerprint: string;
+};
+export type PlatformBudgetAttemptResult = PlatformBudgetAttemptStart &
+  Omit<DraftAttemptResult, keyof DraftAttemptStart>;
+export interface PlatformBudgetLedger {
+  begin(input: PlatformBudgetAttemptStart): Promise<void>;
+  beforeSend?(input: PlatformBudgetAttemptStart): Promise<void>;
+  finish(input: PlatformBudgetAttemptResult): Promise<void>;
+}
+type BudgetStart = Omit<DraftAttemptStart, "intakeId"> & {
+  intakeId?: string;
+  resource?: ResourceScope;
+  ownerId?: string;
+  payloadHash?: string;
+  sourceFingerprint?: string;
+};
+type BudgetResult = BudgetStart &
+  Omit<DraftAttemptResult, keyof DraftAttemptStart>;
+// User-approved monetary ceilings, not a configured policy or permission to
+// send data. Every AI entry must share one platform policy/store key.
+export const APPROVED_PLATFORM_AI_LIMITS = {
+  approvalId: "platform-ai-budget",
+  currency: "CNY",
+  maxDailyCostMicros: 10_000_000,
+  maxTotalCostMicros: 100_000_000,
+  maxAcceptanceCostMicros: 20_000_000,
+  timeZone: "Asia/Shanghai",
+} as const;
+const budgetDay = (iso: string) => chinaDate(new Date(iso));
+const policySchema = z
+  .object({
+    approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
+    currency: z.enum(["CNY", "XTS"]),
+    model: z.literal(DEEPSEEK_MODEL),
+    intakeIds: z.array(uuid).max(1000),
+    resourceScopes: z.array(resourceScope).min(1).max(1000).optional(),
+    expiresAt: z.string().datetime({ offset: true }),
+    maxCalls: positive.max(1000),
+    maxTotalCostMicros: positive,
+    maxDailyCostMicros: positive.optional(),
+    maxAcceptanceCostMicros: positive.optional(),
+    perCallCostMicros: positive,
+    maxInputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
+    maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
+  })
+  .strict();
+export type FiniteBudgetPolicy = z.infer<typeof policySchema>;
+const requestSchema = z
+  .object({
+    attemptId: uuid,
+    intakeId: uuid.optional(),
+    resource: resourceScope.optional(),
+    ownerId: uuid.optional(),
+    payloadHash: sha256.optional(),
+    sourceFingerprint: sha256.optional(),
+    operationId: uuid.optional(),
+    budgetStage: z.enum(["acceptance", "standard"]).default("standard"),
+    model: z.literal(DEEPSEEK_MODEL),
+    inputBytes: positive.max(DEEPSEEK_REQUEST_LIMITS.requestBytes),
+    maxOutputTokens: positive.max(DEEPSEEK_REQUEST_LIMITS.outputTokens),
+  })
+  .strict();
+const validResource = (r: z.infer<typeof requestSchema>) => {
+  return r.resource
+    ? !r.intakeId && !!r.ownerId && !!r.payloadHash && !!r.sourceFingerprint
+    : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
+};
+const bindingSchema = z
+  .object({ request: requestSchema, policyHash: sha256 })
+  .strict();
+export const parseBudgetRequest = (r: unknown) =>
+  requestSchema.strip().parse(r);
+export const encodeBudgetBinding = (r: unknown, policyHash: string) =>
+  JSON.stringify({ request: parseBudgetRequest(r), policyHash });
+const reservationSchema = requestSchema
+  .extend({
+    requestHash: sha256,
+    reservedCostMicros: positive,
+    reservedAt: z.string().datetime({ offset: true }),
+    dispatchedAt: z.string().datetime({ offset: true }).nullable(),
+    settledAt: z.string().datetime({ offset: true }).nullable(),
+    state: z.enum(["reserved", "unknown", "consumed", "not_sent"]),
+    resultHash: sha256.nullable(),
+    chargedCostMicros: z
+      .number()
+      .int()
+      .min(0)
+      .max(Number.MAX_SAFE_INTEGER)
+      .optional(),
+  })
+  .strict()
+  .superRefine(async (reservation) => {
+    const {
+      requestHash: digest,
+      reservedCostMicros,
+      state,
+      resultHash,
+      chargedCostMicros,
+      reservedAt,
+      dispatchedAt,
+      settledAt,
+      ...r
+    } = reservation;
+    if (
+      (chargedCostMicros !== undefined &&
+        (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
+      !validResource(r) ||
+      digest !== (await requestHash(r)) ||
+      !Number.isFinite(Date.parse(reservedAt)) ||
+      (state === "reserved") !== (resultHash === null) ||
+      (state === "reserved") !== (settledAt === null) ||
+      (dispatchedAt !== null &&
+        Date.parse(dispatchedAt) < Date.parse(reservedAt)) ||
+      (settledAt !== null &&
+        Date.parse(settledAt) <
+          Math.max(
+            Date.parse(reservedAt),
+            Date.parse(dispatchedAt ?? reservedAt),
+          )) ||
+      (state === "not_sent" && dispatchedAt !== null)
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+  });
+const stateSchema = z
+  .object({
+    schemaVersion: z.literal("platform-ai-budget-v2"),
+    policyHash: sha256,
+    revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    reservations: z.array(reservationSchema).max(1000),
+  })
+  .strict()
+  .refine(
+    (s) =>
+      new Set(s.reservations.map((r) => r.attemptId)).size ===
+      s.reservations.length,
+  );
+type BudgetState = z.infer<typeof stateSchema>;
+export const parsePlatformBudgetState = async (raw: string) => {
+  try {
+    if (raw.length > 1_000_000) throw new IntakeError("UNAVAILABLE", 503);
+    return await stateSchema.parseAsync(JSON.parse(raw));
+  } catch {
+    throw new DailyUsageError("UNAVAILABLE", 503);
+  }
+};
+const budgetCost = (r: BudgetState["reservations"][number]) =>
+  BigInt(
+    r.state === "not_sent"
+      ? 0
+      : r.state === "consumed"
+        ? (r.chargedCostMicros ?? r.reservedCostMicros)
+        : r.reservedCostMicros,
+  );
+
+export interface BudgetStateStore {
+  read(approvalId: string): Promise<string | null>;
+  compareAndSwap(
+    approvalId: string,
+    previous: string | null,
+    next: string,
+  ): Promise<boolean>;
+}
+
+// Existing supplied D1 only, separate private keys, no schema/resource creation.
+const d1Stores = new WeakMap<object, D1Database>();
+const guardBindings = new WeakMap<
+  object,
+  {
+    policy: FiniteBudgetPolicy | null;
+    policyHash: Promise<string> | null;
+    store?: BudgetStateStore;
+  }
+>();
+export function assertBudgetStoreDatabase(
+  store: BudgetStateStore,
+  database: D1Database,
+): void {
+  if (d1Stores.get(store) !== database)
+    throw new IntakeError("MODEL_DISABLED", 503);
+}
+export async function platformBudgetGuardBinding(
+  guard: FiniteBudgetGuard,
+  database: D1Database,
+) {
+  const binding = guardBindings.get(guard);
+  if (
+    !binding?.policy ||
+    binding.policy.currency !== "CNY" ||
+    binding.policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
+    !binding.store ||
+    !binding.policyHash
+  )
+    throw new IntakeError("MODEL_DISABLED", 503);
+  assertBudgetStoreDatabase(binding.store, database);
+  return Object.freeze({
+    approvalId: binding.policy.approvalId,
+    currency: binding.policy.currency,
+    poolKey: `stage2-budget:${binding.policy.approvalId}`,
+    policyHash: await binding.policyHash,
+    scopeDigest: await requestHash(binding.policy),
+  });
+}
+export class D1BudgetStateStore implements BudgetStateStore {
+  constructor(private readonly db: D1Database) {
+    d1Stores.set(this, db);
+  }
+  private key(id: string) {
+    if (!/^[a-z0-9_.:-]{1,120}$/i.test(id))
+      throw new IntakeError("INVALID_INPUT");
+    return `stage2-budget:${id}`;
+  }
+  async read(id: string): Promise<string | null> {
+    const row = await this.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(this.key(id))
+      .first<{ payload: string }>();
+    return row?.payload ?? null;
+  }
+  prepareCompareAndSwap(id: string, previous: string | null, next: string) {
+    return previous === null
+      ? this.db
+          .prepare(
+            "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+          )
+          .bind(this.key(id), next)
+      : this.db
+          .prepare(
+            "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+          )
+          .bind(next, this.key(id), previous);
+  }
+  async compareAndSwap(id: string, previous: string | null, next: string) {
+    const result = await this.prepareCompareAndSwap(id, previous, next).run();
+    if (!result.success || ![0, 1].includes(result.meta.changes))
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return result.meta.changes === 1;
+  }
+}
+
+// This is a money reservation, not live authorization or price proof. CNY and
+// XTS policies can both be tested offline; neither can enable a transport.
+export class FiniteBudgetGuard {
+  private readonly policy: FiniteBudgetPolicy | null;
+  private readonly policyHash: Promise<string> | null;
+  constructor(
+    private readonly options: {
+      policy?: FiniteBudgetPolicy;
+      store?: BudgetStateStore;
+      now?: () => Date;
+      dailyUsage?: {
+        ledger: D1DailyUsage;
+        resolve: (
+          input: ApprovalRequest | ResourceApprovalRequest,
+        ) => Promise<{ principalKey: string; questions: number }>;
+      };
+    } = {},
+  ) {
+    options = Object.freeze({ ...options });
+    this.options = options;
+    this.policy = options.policy ? policySchema.parse(options.policy) : null;
+    if (
+      options.dailyUsage &&
+      (this.policy?.currency !== "CNY" ||
+        d1Stores.get(options.store!) !== options.dailyUsage.ledger.database)
+    )
+      throw new IntakeError("MODEL_DISABLED", 503);
+    if (this.policy) {
+      this.policy.intakeIds = Object.freeze([
+        ...this.policy.intakeIds,
+      ]) as string[];
+      if (this.policy.resourceScopes)
+        this.policy.resourceScopes = Object.freeze(
+          this.policy.resourceScopes.map((scope) =>
+            Object.freeze({ ...scope }),
+          ),
+        ) as ResourceScope[];
+      Object.freeze(this.policy);
+    }
+    if (
+      this.policy &&
+      (this.policy.perCallCostMicros > this.policy.maxTotalCostMicros ||
+        new Set(this.policy.intakeIds).size !== this.policy.intakeIds.length ||
+        (!this.policy.intakeIds.length &&
+          !this.policy.resourceScopes?.length) ||
+        (this.policy.resourceScopes &&
+          new Set(this.policy.resourceScopes.map((r) => r.kind + ":" + r.id))
+            .size !== this.policy.resourceScopes.length) ||
+        (this.policy.currency === "CNY" &&
+          (this.policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
+            !this.policy.maxDailyCostMicros ||
+            !this.policy.maxAcceptanceCostMicros ||
+            this.policy.maxDailyCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros ||
+            this.policy.maxTotalCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros ||
+            this.policy.maxAcceptanceCostMicros >
+              APPROVED_PLATFORM_AI_LIMITS.maxAcceptanceCostMicros)))
+    )
+      throw new IntakeError("INVALID_INPUT");
+    // Per-request data scopes may differ by account/AI adapter, but money must
+    // use the same policy hash and singleton key. Scopes never mint new credit.
+    const monetaryPolicy = this.policy ? { ...this.policy } : null;
+    if (monetaryPolicy)
+      delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).intakeIds;
+    if (monetaryPolicy)
+      delete (monetaryPolicy as Partial<FiniteBudgetPolicy>).resourceScopes;
+    this.policyHash = monetaryPolicy ? requestHash(monetaryPolicy) : null;
+    guardBindings.set(this, {
+      policy: this.policy,
+      policyHash: this.policyHash,
+      store: options.store,
+    });
+  }
+  private now() {
+    return (this.options.now?.() ?? new Date()).toISOString();
+  }
+  private dailyCost(state: BudgetState, now: string) {
+    const day = budgetDay(now);
+    return state.reservations.reduce((total, r) => {
+      // In-flight/unknown usage holds every current day. Once settled, charge
+      // every touched Beijing date, including dispatch and delayed settlement.
+      // This deliberately over-reserves a cross-midnight request, never loses
+      // its actual send/completion day or relies on a caller's timestamps.
+      const held =
+        r.state !== "not_sent" &&
+        (["reserved", "unknown"].includes(r.state) ||
+          (budgetDay(r.reservedAt) <= day && day <= budgetDay(r.settledAt!)));
+      return total + (held ? budgetCost(r) : BigInt(0));
+    }, BigInt(0));
+  }
+  private async read(attemptId?: string) {
+    const policy = this.policy;
+    if (!policy || !this.options.store)
+      throw new IntakeError("MODEL_DISABLED", 503);
+    const hash = (await this.policyHash)!;
+    const raw = this.options.dailyUsage
+      ? null
+      : await this.options.store.read(policy.approvalId);
+    let state: BudgetState =
+      raw === null
+        ? {
+            schemaVersion: "platform-ai-budget-v2",
+            policyHash: hash,
+            revision: 0,
+            reservations: [],
+          }
+        : await parsePlatformBudgetState(raw);
+    if (this.options.dailyUsage) {
+      const row = await this.options.dailyUsage.ledger.budgetAttempt(
+        attemptId!,
+      );
+      let binding: z.infer<typeof bindingSchema>;
+      try {
+        binding = bindingSchema.parse(JSON.parse(row.budget_binding!));
+      } catch {
+        throw new IntakeError("UNAVAILABLE", 503);
+      }
+      const r = binding.request;
+      const digest = await requestHash(r);
+      await this.options.dailyUsage.ledger.settlementRequest(
+        row.attemptId,
+        digest,
+      );
+      state = await stateSchema.parseAsync({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: binding.policyHash,
+        revision: 0,
+        reservations: [
+          {
+            ...r,
+            requestHash: digest,
+            reservedCostMicros: row.reservedCostMicros,
+            reservedAt: row.reserved_at!,
+            dispatchedAt: row.sent_at,
+            settledAt: row.settled_at,
+            state:
+              row.state === "settled"
+                ? "consumed"
+                : row.state === "sent"
+                  ? "reserved"
+                  : row.state,
+            resultHash: row.result_hash,
+            ...(row.charged_cost_micros !== null
+              ? { chargedCostMicros: row.charged_cost_micros }
+              : {}),
+          },
+        ],
+      });
+    }
+    if (
+      state.policyHash !== hash ||
+      state.reservations.length > policy.maxCalls ||
+      state.reservations.reduce(
+        (total, r) => total + budgetCost(r),
+        BigInt(0),
+      ) > BigInt(policy.maxTotalCostMicros) ||
+      state.reservations.some(
+        (r) =>
+          r.reservedCostMicros !== policy.perCallCostMicros ||
+          r.inputBytes > policy.maxInputBytes ||
+          r.maxOutputTokens > policy.maxOutputTokens,
+      )
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    return { raw, state };
+  }
+  approveRequest = async (
+    input: ApprovalRequest,
+  ): Promise<LiveApproval | null> => this.approve(input);
+  approveResourceRequest = async (
+    input: ResourceApprovalRequest,
+  ): Promise<LiveApproval | null> => this.approve(input);
+  private async usage(
+    input: z.infer<typeof requestSchema>,
+    digest: string,
+  ): Promise<DailyUsageRequest> {
+    return {
+      ...(await this.options.dailyUsage!.resolve(
+        input as ApprovalRequest | ResourceApprovalRequest,
+      )),
+      attemptId: input.attemptId,
+      requestHash: digest,
+      purpose: input.resource ? "practice" : "upload",
+      reservedCostMicros: this.policy!.perCallCostMicros,
+      budgetBinding: encodeBudgetBinding(input, (await this.policyHash)!),
+    };
+  }
+  private async write(
+    raw: string | null,
+    state: BudgetState,
+    reservation: BudgetState["reservations"][number],
+    action: "reserve" | "beforeSend" | "settle",
+    billing?: BudgetResult["billing"],
+  ) {
+    if (!this.options.dailyUsage)
+      return this.options.store!.compareAndSwap(
+        this.policy!.approvalId,
+        raw,
+        JSON.stringify(state),
+      );
+    const request =
+      action === "settle"
+        ? await this.options.dailyUsage.ledger.settlementRequest(
+            reservation.attemptId,
+            reservation.requestHash,
+          )
+        : await this.usage(
+            parseBudgetRequest(reservation),
+            reservation.requestHash,
+          );
+    const ledger = this.options.dailyUsage.ledger;
+    if (action === "settle")
+      await ledger.settle(request, {
+        billing: billing!,
+        ...(reservation.chargedCostMicros !== undefined
+          ? { chargedCostMicros: reservation.chargedCostMicros }
+          : {}),
+        resultHash: reservation.resultHash!,
+      });
+    else await ledger[action](request);
+    return true;
+  }
+  private async approve(
+    input: ApprovalRequest | ResourceApprovalRequest,
+  ): Promise<LiveApproval | null> {
+    const policy = this.policy;
+    const now = this.now();
+    const parsed = requestSchema.safeParse(input);
+    if (
+      !policy ||
+      !this.options.store ||
+      !parsed.success ||
+      Date.parse(policy.expiresAt) <= Date.parse(now) ||
+      !validResource(parsed.data) ||
+      (parsed.data.resource
+        ? !policy.resourceScopes?.some(
+            (r) =>
+              r.kind === parsed.data.resource!.kind &&
+              r.id === parsed.data.resource!.id,
+          )
+        : !policy.intakeIds.includes(parsed.data.intakeId!)) ||
+      parsed.data.inputBytes > policy.maxInputBytes ||
+      parsed.data.maxOutputTokens > policy.maxOutputTokens
+    )
+      return null;
+    const digest = await requestHash(parsed.data);
+    if (this.options.dailyUsage) {
+      const receipt = await this.options.dailyUsage.ledger.reserve(
+        await this.usage(parsed.data, digest),
+        policy,
+      );
+      if (receipt.state !== "reserved") return null;
+      return this.approval();
+    }
+    for (let tries = 0; tries < 8; tries++) {
+      const { raw, state } = await this.read();
+      const previous = state.reservations.find(
+        (r) => r.attemptId === parsed.data.attemptId,
+      );
+      if (previous && previous.requestHash !== digest)
+        throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+      if (!previous) {
+        const held = state.reservations.reduce(
+          (total, r) => total + budgetCost(r),
+          BigInt(0),
+        );
+        const daily = this.dailyCost(state, now);
+        const acceptance = state.reservations.reduce(
+          (total, r) =>
+            total +
+            (r.state !== "not_sent" && r.budgetStage === "acceptance"
+              ? budgetCost(r)
+              : BigInt(0)),
+          BigInt(0),
+        );
+        if (
+          state.reservations.length >= policy.maxCalls ||
+          state.revision === Number.MAX_SAFE_INTEGER ||
+          held + BigInt(policy.perCallCostMicros) >
+            BigInt(policy.maxTotalCostMicros) ||
+          (policy.maxDailyCostMicros !== undefined &&
+            daily + BigInt(policy.perCallCostMicros) >
+              BigInt(policy.maxDailyCostMicros)) ||
+          (parsed.data.budgetStage === "acceptance" &&
+            policy.maxAcceptanceCostMicros !== undefined &&
+            acceptance + BigInt(policy.perCallCostMicros) >
+              BigInt(policy.maxAcceptanceCostMicros))
+        )
+          return null;
+        state.reservations.push({
+          ...parsed.data,
+          requestHash: digest,
+          reservedCostMicros: policy.perCallCostMicros,
+          reservedAt: now,
+          dispatchedAt: null,
+          settledAt: null,
+          state: "reserved",
+          resultHash: null,
+        });
+        state.revision++;
+        if (
+          !(await this.write(raw, state, state.reservations.at(-1)!, "reserve"))
+        )
+          continue;
+      } else if (previous.state !== "reserved") return null;
+      return this.approval();
+    }
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  private approval(): LiveApproval {
+    return {
+      approved: true,
+      currency: this.policy!.currency,
+      approvalId: this.policy!.approvalId,
+      reservedCostMicros: this.policy!.perCallCostMicros,
+      expiresAt: this.policy!.expiresAt,
+    };
+  }
+  private matching(state: BudgetState, input: BudgetStart) {
+    const reservation = state.reservations.find(
+      (r) => r.attemptId === input.attemptId,
+    );
+    if (
+      !reservation ||
+      input.approvalId !== this.policy?.approvalId ||
+      reservation.intakeId !== input.intakeId ||
+      reservation.resource?.kind !== input.resource?.kind ||
+      reservation.resource?.id !== input.resource?.id ||
+      reservation.ownerId !== input.ownerId ||
+      reservation.payloadHash !== input.payloadHash ||
+      reservation.sourceFingerprint !== input.sourceFingerprint ||
+      reservation.operationId !== input.operationId ||
+      reservation.reservedCostMicros !== input.reservedCostMicros ||
+      input.provider !== "deepseek" ||
+      input.model !== DEEPSEEK_MODEL
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    return reservation;
+  }
+  private async settle(input: BudgetResult) {
+    const digest = await requestHash(input);
+    for (let tries = 0; tries < 8; tries++) {
+      const { raw, state } = await this.read(input.attemptId);
+      const reservation = this.matching(state, input);
+      if (reservation.resultHash !== null) {
+        if (reservation.resultHash !== digest)
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+        return;
+      }
+      if (
+        !["not_sent", "reported", "unknown"].includes(input.billing) ||
+        state.revision === Number.MAX_SAFE_INTEGER ||
+        (input.billing === "not_sent" && reservation.dispatchedAt !== null)
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      const now = this.now();
+      if (
+        Date.parse(now) <
+        Math.max(
+          Date.parse(reservation.reservedAt),
+          Date.parse(reservation.dispatchedAt ?? reservation.reservedAt),
+        )
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      reservation.state =
+        input.billing === "reported" ? "consumed" : input.billing;
+      if (input.billing === "reported" && this.policy!.currency === "CNY") {
+        const cost = deepSeekUsageCostMicros(input.usage);
+        if (cost === null || cost > reservation.reservedCostMicros)
+          throw new IntakeError("UNAVAILABLE", 503);
+        reservation.chargedCostMicros = cost;
+      }
+      reservation.resultHash = digest;
+      reservation.settledAt = now;
+      state.revision++;
+      if (await this.write(raw, state, reservation, "settle", input.billing))
+        return;
+    }
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  private async dispatch(input: BudgetStart) {
+    for (let tries = 0; tries < 8; tries++) {
+      const { raw, state } = await this.read(input.attemptId);
+      const reservation = this.matching(state, input);
+      const now = this.now();
+      if (
+        reservation.state !== "reserved" ||
+        reservation.dispatchedAt !== null ||
+        Date.parse(now) < Date.parse(reservation.reservedAt) ||
+        Date.parse(this.policy!.expiresAt) <= Date.parse(now) ||
+        state.revision === Number.MAX_SAFE_INTEGER ||
+        (!this.options.dailyUsage &&
+          this.policy!.maxDailyCostMicros !== undefined &&
+          this.dailyCost(state, now) > BigInt(this.policy!.maxDailyCostMicros))
+      )
+        throw new IntakeError("MODEL_DISABLED", 503);
+      reservation.dispatchedAt = now;
+      state.revision++;
+      if (await this.write(raw, state, reservation, "beforeSend")) return;
+    }
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  wrapLedger(ledger: DraftAttemptLedger): DraftAttemptLedger {
+    return this.wrap<DraftAttemptStart, DraftAttemptResult>(ledger);
+  }
+  wrapResourceLedger(ledger: PlatformBudgetLedger): PlatformBudgetLedger {
+    return this.wrap<PlatformBudgetAttemptStart, PlatformBudgetAttemptResult>(
+      ledger,
+    );
+  }
+  private wrap<S extends BudgetStart, R extends BudgetResult>(ledger: {
+    begin(input: S): Promise<void>;
+    beforeSend?(input: S): Promise<void>;
+    finish(input: R): Promise<void>;
+  }) {
+    return {
+      begin: async (input: S) => {
+        const { state } = await this.read(input.attemptId);
+        const reservation = this.matching(state, input);
+        if (
+          reservation.state !== "reserved" ||
+          reservation.dispatchedAt !== null
+        )
+          throw new IntakeError("UNAVAILABLE", 503);
+        await ledger.begin(input);
+      },
+      beforeSend: async (input: S) => {
+        // Runs after the potentially delayed audit begin and immediately
+        // before dispatch. A reservation remains held throughout the gap.
+        await ledger.beforeSend?.(input);
+        await this.dispatch(input);
+      },
+      finish: async (input: R) => {
+        const { state } = await this.read(input.attemptId);
+        const reservation = this.matching(state, input);
+        if (
+          reservation.resultHash !== null &&
+          reservation.resultHash !== (await requestHash(input))
+        )
+          throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+        if (
+          input.billing === "not_sent" &&
+          (reservation.dispatchedAt !== null ||
+            input.usage !== null ||
+            input.providerRequestId !== null ||
+            !["failed", "timeout"].includes(input.outcome))
+        )
+          throw new IntakeError("UNAVAILABLE", 503);
+        // If either write fails, the reservation remains conservative. Retrying
+        // this identical settlement is safe, never a new provider request.
+        await ledger.finish(input);
+        await this.settle(input);
+      },
+    };
+  }
+}

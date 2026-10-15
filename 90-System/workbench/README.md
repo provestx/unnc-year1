@@ -1,14 +1,17 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
-# UNNC 学习工作台 · v0.5.13 已上线
+# UNNC 学习工作台 · 1.0 开发候选
 
-<!-- workbench-status: {"published":"v0.5.13","candidate":null,"notion":"disabled"} -->
+<!-- workbench-status: {"published":"v0.5.13","candidate":"1.0","notion":"disabled"} -->
 
 云端入口是 `https://unncstudy.online`，电脑离线时仍可阅读和练习。桌面与手机使用同一网站。v0.5.13 让网站任务独立保存，并改进发布验收；本地到 Notion 的既有流程继续保留。
+
+当前大更新候选为 **1.0**（package `1.0.0`），尚未发布。契约、隔离运行、按 SHA 区分的验证及后续审批边界见 [1.0 开发验证记录](docs/stage2-1.0-validation.md)。在本目录运行 `node scripts/stage2-preview.mjs` 可启动一次性合成预览；终端中的 loopback 地址只可在运行机器访问，不是可转发给用户的线上链接。`STAGE2_PREVIEW_OWNER=true` 额外启用合成平台 owner 演示；没有真实账号权限变更。
 
 | 环境或功能 | 当前状态 |
 |---|---|
 | 正式网站 | v0.5.13 / `0253f5106e8957aedf013c3d57788352908371a2`，2026-10-12 19:10（北京时间）验收；[完整 CI](https://github.com/provestx/unnc-year1/actions/runs/38239091934)／[部署验收](https://github.com/provestx/unnc-year1/actions/runs/38239091934/job/114782409047)成功；生产资料保留，网站 Notion 任务连接未启用 |
+| 1.0 开发候选 | 开发分支隔离预览，package 1.0.0；真实模型 disabled，迁移/生产绑定未执行，正式线上版本保留 |
 | v0.5.2 | 普通账号同时登录改为排队（每实例最多同时 3 个密码计算），新密码参数每次约 16 MB，旧参数登录时自动升级；登录页遇到人数较多自动重试，见 CHANGELOG |
 | v0.5.3 | 管理员核实身份后给普通账号本人签发一次性改密链接，另有隐蔽输入的本机工具；原子撤销旧会话，保护指定账号，发布核对完整提交号 |
 | v0.5.4 | 重置列表易读性检查已通过，发布在数据库保护检查处停止；改动合入 v0.5.5 |

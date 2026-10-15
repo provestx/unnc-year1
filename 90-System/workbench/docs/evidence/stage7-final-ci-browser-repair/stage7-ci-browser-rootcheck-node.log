@@ -1,0 +1,130 @@
+TAP version 13
+# Subtest: approved migration is additive and replay preserves sessions, reviews, queues and trash
+ok 1 - approved migration is additive and replay preserves sessions, reviews, queues and trash
+  ---
+  duration_ms: 9.028563
+  type: 'test'
+  ...
+# Subtest: changed migration is rejected before any query; lease loss stops before DDL
+ok 2 - changed migration is rejected before any query; lease loss stops before DDL
+  ---
+  duration_ms: 2.481408
+  type: 'test'
+  ...
+# Subtest: publishing schema has no destructive statements and migration stays the reviewed file
+ok 3 - publishing schema has no destructive statements and migration stays the reviewed file
+  ---
+  duration_ms: 0.832689
+  type: 'test'
+  ...
+# Subtest: incompatible existing trash is preserved and stops deployment instead of modifying it
+ok 4 - incompatible existing trash is preserved and stops deployment instead of modifying it
+  ---
+  duration_ms: 2.097722
+  type: 'test'
+  ...
+# Subtest: account migrations create 8 tables and 1 index; first execution and populated replay preserve every existing table content hash
+ok 5 - account migrations create 8 tables and 1 index; first execution and populated replay preserve every existing table content hash
+  ---
+  duration_ms: 46.821987
+  type: 'test'
+  ...
+# Subtest: old account rows upgrade with NULL email and unchanged original columns; populated email replay has no writes or schema changes
+ok 6 - old account rows upgrade with NULL email and unchanged original columns; populated email replay has no writes or schema changes
+  ---
+  duration_ms: 23.235542
+  type: 'test'
+  ...
+# Subtest: malformed email columns or weakened original account constraints stop before any CREATE or ALTER and preserve all rows
+ok 7 - malformed email columns or weakened original account constraints stop before any CREATE or ALTER and preserve all rows
+  ---
+  duration_ms: 29.39543
+  type: 'test'
+  ...
+# Subtest: lease loss immediately before the email ALTER prevents that SQL and preserves the old five-column account
+ok 8 - lease loss immediately before the email ALTER prevents that SQL and preserves the old five-column account
+  ---
+  duration_ms: 5.633585
+  type: 'test'
+  ...
+# Subtest: email ALTER errors stop deployment; applied ALTER acknowledgment or lease loss can recover without a duplicate ALTER
+ok 9 - email ALTER errors stop deployment; applied ALTER acknowledgment or lease loss can recover without a duplicate ALTER
+  ---
+  duration_ms: 58.410683
+  type: 'test'
+  ...
+# Subtest: post-ALTER email metadata must confirm type, nullability and default before deployment can continue
+ok 10 - post-ALTER email metadata must confirm type, nullability and default before deployment can continue
+  ---
+  duration_ms: 37.259525
+  type: 'test'
+  ...
+# Subtest: any account migration hash change is rejected before any lease or database call
+ok 11 - any account migration hash change is rejected before any lease or database call
+  ---
+  duration_ms: 2.23176
+  type: 'test'
+  ...
+# Subtest: account migration validates role checks, session ownership, case-insensitive uniqueness, JSON constraints and foreign keys in real SQLite
+ok 12 - account migration validates role checks, session ownership, case-insensitive uniqueness, JSON constraints and foreign keys in real SQLite
+  ---
+  duration_ms: 11.366328
+  type: 'test'
+  ...
+# Subtest: incompatible account columns or omitted CHECK, UNIQUE, FK and JSON constraints stop before account DDL and retain existing rows
+ok 13 - incompatible account columns or omitted CHECK, UNIQUE, FK and JSON constraints stop before account DDL and retain existing rows
+  ---
+  duration_ms: 24.124257
+  type: 'test'
+  ...
+# Subtest: incompatible named index and table-name view collisions stop without changing stored account or legacy rows
+ok 14 - incompatible named index and table-name view collisions stop without changing stored account or legacy rows
+  ---
+  duration_ms: 7.243425
+  type: 'test'
+  ...
+# Subtest: account migration asserts the shared lease before every SQL and stops a partial migration without touching original rows
+ok 15 - account migration asserts the shared lease before every SQL and stops a partial migration without touching original rows
+  ---
+  duration_ms: 20.670799
+  type: 'test'
+  ...
+# Subtest: missing readback metadata and reduced original row counts both stop account deployment
+ok 16 - missing readback metadata and reduced original row counts both stop account deployment
+  ---
+  duration_ms: 11.185644
+  type: 'test'
+  ...
+# Subtest: single-table account counts preserve every row on first execution and replay when a provider rejects compound SQL
+ok 17 - single-table account counts preserve every row on first execution and replay when a provider rejects compound SQL
+  ---
+  duration_ms: 29.963773
+  type: 'test'
+  ...
+# Subtest: lease loss during protected-table counts stops before the next read or account DDL
+ok 18 - lease loss during protected-table counts stops before the next read or account DDL
+  ---
+  duration_ms: 4.917131
+  type: 'test'
+  ...
+# Subtest: failed or invalid single-table counts stop account DDL and name the protected table without altering data
+ok 19 - failed or invalid single-table counts stop account DDL and name the protected table without altering data
+  ---
+  duration_ms: 18.099607
+  type: 'test'
+  ...
+# Subtest: every migration is applied by the production migrator and the isolated account preview
+ok 20 - every migration is applied by the production migrator and the isolated account preview
+  ---
+  duration_ms: 1.075977
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 497.832082

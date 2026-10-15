@@ -1,0 +1,85 @@
+{
+  "checkedAt": "2026-10-13T11:59:35.232971+00:00",
+  "results": [
+    {
+      "label": "tests",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage8-reviewed-release-loader.mjs",
+        "tests/staged-build-provenance.mjs",
+        "tests/remote-code-release.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:28.434739+00:00",
+      "finishedAt": "2026-10-13T11:59:30.167092+00:00",
+      "durationMs": 2179.136,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "3f409a633fcd1e096e231d7fadcb8747b9cf172714af27371657edf3aa9f64bd",
+      "rawLogBytes": 21491,
+      "counts": {
+        "tests": 95,
+        "pass": 95,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      }
+    },
+    {
+      "label": "lint",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "scripts/reviewed-release-loader.mjs",
+        "tests/stage8-reviewed-release-loader.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:31.155175+00:00",
+      "finishedAt": "2026-10-13T11:59:33.973858+00:00",
+      "durationMs": 3084.699,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rawLogBytes": 0,
+      "counts": {}
+    },
+    {
+      "label": "format",
+      "sourceCommit": "ce42089c09dc4cad8ebfe8ddfd97998e1a019aa9",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "scripts/reviewed-release-loader.mjs",
+        "tests/stage8-reviewed-release-loader.mjs"
+      ],
+      "cwd": "/workspace/unnc-stage8-proof/90-System/workbench",
+      "startedAt": "2026-10-13T11:59:34.476577+00:00",
+      "finishedAt": "2026-10-13T11:59:34.949002+00:00",
+      "durationMs": 755.834,
+      "timeoutMs": 120000,
+      "timedOut": false,
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stable": true,
+      "rawLogSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "rawLogBytes": 66,
+      "counts": {}
+    }
+  ]
+}

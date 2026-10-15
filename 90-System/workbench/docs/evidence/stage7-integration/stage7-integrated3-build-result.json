@@ -1,0 +1,42 @@
+{
+  "checkpoint": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+  "startedAt": "2026-10-13T06:07:43.170Z",
+  "finishedAt": "2026-10-13T06:08:38.423Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "scripts/run-framework.mjs",
+    "build"
+  ],
+  "child": {
+    "pid": 86063,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+  "headAfter": "bb9bdc138d52f6db140c328efa0558e00b94d331",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated3-build.log",
+    "sha256": "215575140957d6dd4971d923d970afb97b1f8829c08b674b8130f3c648ba8afa",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated3-build-before.json",
+    "sha256": "a239edbb773857f32e3040ccf713ac11df3056269990337c717563768f2f31d5"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated3-build-after.json",
+    "sha256": "bb7b9b6c2afda53cba7169299c4e9bb9efe8945d57191361d63606b4f9e2e026"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

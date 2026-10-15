@@ -1,0 +1,53 @@
+{
+  "checkpoint": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "startedAt": "2026-10-13T04:34:42.011Z",
+  "finishedAt": "2026-10-13T04:34:42.764Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "90-System/workbench/scripts/browser-regression.mjs",
+    "90-System/workbench/scripts/node-regression.mjs",
+    "90-System/workbench/scripts/production-release-state.mjs",
+    "90-System/workbench/scripts/publish-cloud.mjs",
+    "90-System/workbench/scripts/remote-code-release.mjs",
+    "90-System/workbench/scripts/staged-build-provenance.mjs",
+    "90-System/workbench/tests/fixtures/staged-build-provenance.mjs",
+    "90-System/workbench/tests/preflight/stage5-release-preflight-readonly.mjs",
+    "90-System/workbench/tests/production-release-state.mjs",
+    "90-System/workbench/tests/regression-selectors.mjs",
+    "90-System/workbench/tests/remote-code-release.mjs",
+    "90-System/workbench/tests/staged-build-provenance.mjs"
+  ],
+  "child": {
+    "pid": 72071,
+    "status": 2,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "headAfter": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage6-p1-final-lint.log",
+    "sha256": "e53338d1831082d373287b4f23633337093c622214c7d598bb165b75d5bb1e9a",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage6-p1-final-lint-before.json",
+    "sha256": "80df6a6655096765488beee9d3b8ef0cf2834f45da24d50cc51c16c32a851334"
+  },
+  "after": {
+    "path": "/tmp/stage6-p1-final-lint-after.json",
+    "sha256": "e8b539bb06d9ef39a9e32545704a40152e2a171912cddc138348244aab383054"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

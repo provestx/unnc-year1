@@ -1,0 +1,530 @@
+import { z } from "zod";
+import {
+  CONTRACT_VERSION,
+  sha256,
+  uuid,
+  type InitialQuestionSet,
+  type TrustedPrincipal,
+} from "../stage2-contracts";
+import {
+  gradeSchema,
+  initialSetSchema,
+  mutationSchema,
+  openSchema,
+  saveSchema,
+  selectionSchema,
+  type LearningSession,
+  type Mastery,
+  type Receipt,
+  type Selection,
+} from "./domain";
+import { canonical, requestHash } from "../intake/primitives";
+import {
+  boundedLearningJson,
+  LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+  LEARNING_SESSION_RESPONSE_MAX_BYTES,
+} from "./response-capacity";
+
+const timestamp = z.string().datetime({ offset: true });
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((value) => {
+    const parsed = Date.parse(value + "T00:00:00.000Z");
+    return (
+      Number.isFinite(parsed) &&
+      new Date(parsed).toISOString().slice(0, 10) === value
+    );
+  });
+const questionId = z.string().min(1).max(120);
+const sessionSchema = z
+  .object({
+    ownerId: uuid,
+    sessionId: uuid,
+    revision: uuid,
+    source: z
+      .object({
+        selection: selectionSchema,
+        questions: initialSetSchema.innerType().shape.questions.max(20),
+        fingerprint: sha256,
+        qualificationRevision: uuid.optional(),
+      })
+      .strict(),
+    answers: z
+      .array(
+        z
+          .object({
+            answerId: uuid,
+            questionId,
+            text: z.string().min(1).max(8000),
+            savedAt: timestamp,
+            grade: gradeSchema.shape.items.element.nullable(),
+          })
+          .strict(),
+      )
+      .max(100),
+    job: z
+      .object({
+        operationId: uuid,
+        attemptId: uuid,
+        requestHash: sha256,
+        state: z.enum([
+          "queued",
+          "running",
+          "validated",
+          "complete",
+          "failed",
+          "unknown",
+          "cancelled",
+        ]),
+        answerIds: z.array(uuid).min(1).max(20),
+        validatedGrade: gradeSchema.optional(),
+        delivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
+      })
+      .strict()
+      .nullable(),
+    state: z.enum(["active", "archived"]),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    archivedAt: timestamp.nullable(),
+    retentionUntil: timestamp.nullable(),
+    readOnly: z.boolean().optional(),
+  })
+  .strict();
+const receiptSchema = z
+  .object({
+    status: z.literal("saved"),
+    operationId: uuid,
+    requestHash: sha256,
+    sessionId: uuid,
+    revision: uuid,
+  })
+  .strict();
+const historyEntry = z
+  .object({
+    sessionId: uuid,
+    revision: uuid,
+    state: z.enum(["active", "archived"]),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  })
+  .strict();
+const masterySchema = z
+  .object({
+    ownerId: uuid,
+    key: z.string().min(1).max(400),
+    revision: uuid,
+    materialVersionId: uuid,
+    setId: uuid,
+    questionId,
+    mastery: z.enum(["未掌握", "模糊", "掌握"]),
+    streak: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    errors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    last: day,
+    next: day,
+    nextPrompt: z.string().min(1).max(4000),
+    sessionId: uuid,
+    answerId: uuid,
+  })
+  .strict();
+export const practiceRemainingSchema = z
+  .object({
+    day,
+    questions: z.number().int().min(0).max(100),
+    practiceCostMicros: z.number().int().min(0).max(100_000_000),
+    dailyCostMicros: z.number().int().min(0).max(10_000_000),
+    totalCostMicros: z.number().int().min(0).max(100_000_000),
+  })
+  .strict();
+export type PracticeRemaining = z.infer<typeof practiceRemainingSchema>;
+const envelope = {
+  contractVersion: z.literal(CONTRACT_VERSION),
+  remaining: practiceRemainingSchema.nullable().optional(),
+};
+const receiptEnvelope = z
+  .object({ ...envelope, receipt: receiptSchema })
+  .strict();
+const errorEnvelope = z
+  .object({
+    ...envelope,
+    error: z
+      .object({
+        code: z.enum([
+          "AUTH_REQUIRED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "INVALID_INPUT",
+          "REVISION_CONFLICT",
+          "IDEMPOTENCY_CONFLICT",
+          "SOURCE_UNAVAILABLE",
+          "UPLOAD_REQUIRED",
+          "MODEL_DISABLED",
+          "UNSAFE_OUTPUT",
+          "UNAVAILABLE",
+          "GRADE_UNCERTAIN",
+          "USAGE_LIMIT",
+          "ATTEMPT_REPLAY",
+          "DAY_CHANGED",
+        ]),
+        retryable: z.boolean(),
+        requestId: uuid,
+      })
+      .strict(),
+  })
+  .strict();
+
+export class LearningClientError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status?: number,
+    readonly retryable?: boolean,
+  ) {
+    super(code);
+    this.name = "LearningClientError";
+  }
+}
+// Only request() creates this after validating an actual HTTP error envelope.
+// A fetch/network exception carrying the same public error fields is unknown.
+class LearningResponseError extends LearningClientError {}
+const invalid = () => new LearningClientError("INVALID_RESPONSE");
+export function canUsePrivateLearning(principal: TrustedPrincipal): boolean {
+  return (
+    principal.kind === "account" &&
+    uuid.safeParse(principal.accountId).success &&
+    principal.dataOwner === principal.accountId &&
+    principal.capabilities.includes("own:learning:read") &&
+    principal.capabilities.includes("own:learning:write")
+  );
+}
+
+// No response is rendered before both its schema and authenticated ownership
+// have been checked. Private answer text is rendered by React as escaped text.
+export function validatedLearningSession(
+  value: unknown,
+  accountId: string,
+  expectedSessionId: string,
+): LearningSession {
+  const parsed = z.object({ ...envelope, session: sessionSchema }).strict();
+  const result = parsed.safeParse(value);
+  if (!result.success) throw invalid();
+  const session = result.data.session;
+  const questions = new Map(
+    session.source.questions.map((q) => [q.questionId, q]),
+  );
+  const answers = new Map(session.answers.map((a) => [a.answerId, a]));
+  const validGrade = (item: z.infer<typeof gradeSchema>["items"][number]) => {
+    const answer = answers.get(item.answerId);
+    const question = questions.get(item.questionId);
+    return (
+      answer?.questionId === item.questionId &&
+      !!question &&
+      item.sources.every((s) =>
+        question.sources.some((q) => canonical(q) === canonical(s)),
+      )
+    );
+  };
+  if (
+    session.ownerId !== accountId ||
+    session.sessionId !== expectedSessionId ||
+    questions.size !== session.source.questions.length ||
+    questions.size !== session.source.selection.questionIds.length ||
+    session.source.selection.questionIds.some((id) => !questions.has(id)) ||
+    answers.size !== session.answers.length ||
+    session.answers.some(
+      (a) =>
+        !questions.has(a.questionId) ||
+        (a.grade && (!validGrade(a.grade) || a.grade.answerId !== a.answerId)),
+    ) ||
+    (session.job &&
+      (new Set(session.job.answerIds).size !== session.job.answerIds.length ||
+        session.job.answerIds.some((id) => !answers.has(id)) ||
+        (session.job.validatedGrade &&
+          (session.job.validatedGrade.items.length !==
+            session.job.answerIds.length ||
+            new Set(
+              session.job.validatedGrade.items.map((item) => item.answerId),
+            ).size !== session.job.answerIds.length ||
+            session.job.validatedGrade.items.some(
+              (item) =>
+                !session.job!.answerIds.includes(item.answerId) ||
+                !validGrade(item),
+            ))))) ||
+    (session.state === "active" &&
+      (session.archivedAt !== null || session.retentionUntil !== null)) ||
+    (session.state === "archived" &&
+      (!session.archivedAt || !session.retentionUntil))
+  )
+    throw invalid();
+  return session;
+}
+
+async function boundedJson(
+  response: Response,
+  limit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+): Promise<unknown> {
+  try {
+    return await boundedLearningJson(response, limit);
+  } catch {
+    throw invalid();
+  }
+}
+export type LearningHistory = z.infer<typeof historyEntry>[];
+export type LearningRoute =
+  "open" | "answer" | "grade" | "cancel" | "archive" | "restore";
+type Open = z.infer<typeof openSchema>;
+type Save = z.infer<typeof saveSchema>;
+type Mutation = z.infer<typeof mutationSchema>;
+export type LearningMutationInput =
+  | Omit<Open, "operationId">
+  | Omit<Save, "operationId">
+  | Omit<Mutation, "operationId">;
+type Payload = Open | Save | Mutation;
+
+export function createLearningClient(options: {
+  accountId: string;
+  csrfToken: string;
+  signal: AbortSignal;
+  fetch?: typeof fetch;
+  onRemaining?: (remaining: PracticeRemaining | null) => void;
+}) {
+  if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
+    throw new LearningClientError("FORBIDDEN");
+  const send = options.fetch ?? globalThis.fetch.bind(globalThis);
+  const request = async (
+    path: string,
+    body?: unknown,
+    responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+  ): Promise<unknown> => {
+    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    const response = await send("/api/local/v2/" + path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      signal: options.signal,
+      ...(body === undefined
+        ? {}
+        : {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Workbench-CSRF": options.csrfToken,
+            },
+            body: JSON.stringify({
+              contractVersion: CONTRACT_VERSION,
+              ...(body as object),
+            }),
+          }),
+    });
+    const value = await boundedJson(
+      response,
+      response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+    );
+    if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    const remaining = practiceRemainingSchema
+      .nullable()
+      .safeParse((value as { remaining?: unknown } | null)?.remaining);
+    if (remaining.success) options.onRemaining?.(remaining.data);
+    if (!response.ok) {
+      const parsed = errorEnvelope.safeParse(value);
+      throw parsed.success
+        ? new LearningResponseError(
+            parsed.data.error.code,
+            response.status,
+            parsed.data.error.retryable,
+          )
+        : invalid();
+    }
+    return value;
+  };
+  return {
+    async initial(
+      materialVersionId: string,
+    ): Promise<InitialQuestionSet | null> {
+      uuid.parse(materialVersionId);
+      const value = await request(
+        "materials/initial-questions?materialVersionId=" +
+          encodeURIComponent(materialVersionId),
+      );
+      if (value === null) return null;
+      const parsed = initialSetSchema.safeParse(value);
+      if (
+        !parsed.success ||
+        parsed.data.materialVersionId !== materialVersionId
+      )
+        throw invalid();
+      return parsed.data;
+    },
+    async history(): Promise<LearningHistory> {
+      const parsed = z
+        .object({ ...envelope, history: z.array(historyEntry).max(100) })
+        .strict()
+        .safeParse(await request("learning/history"));
+      if (
+        !parsed.success ||
+        new Set(parsed.data.history.map((s) => s.sessionId)).size !==
+          parsed.data.history.length
+      )
+        throw invalid();
+      return parsed.data.history;
+    },
+    async session(sessionId: string): Promise<LearningSession> {
+      uuid.parse(sessionId);
+      return validatedLearningSession(
+        await request(
+          "learning/session?sessionId=" + encodeURIComponent(sessionId),
+          undefined,
+          LEARNING_SESSION_RESPONSE_MAX_BYTES,
+        ),
+        options.accountId,
+        sessionId,
+      );
+    },
+    async mastery(source: Selection): Promise<(Mastery | null)[]> {
+      const selection = selectionSchema.parse(source);
+      const parsed = z
+        .object({
+          ...envelope,
+          mastery: z.array(masterySchema.nullable()).max(20),
+        })
+        .strict()
+        .safeParse(await request("learning/mastery", { source: selection }));
+      if (
+        !parsed.success ||
+        parsed.data.mastery.length !== selection.questionIds.length ||
+        parsed.data.mastery.some(
+          (m, i) =>
+            m &&
+            (m.ownerId !== options.accountId ||
+              m.materialVersionId !== selection.materialVersionId ||
+              m.setId !== selection.setId ||
+              m.questionId !== selection.questionIds[i]),
+        )
+      )
+        throw invalid();
+      return parsed.data.mastery;
+    },
+    async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
+      const schema =
+        route === "open"
+          ? openSchema
+          : route === "answer"
+            ? saveSchema
+            : mutationSchema;
+      const input = schema.parse(payload);
+      const hash = await requestHash(input);
+      const parsed = receiptEnvelope.safeParse(
+        await request("learning/" + route, input),
+      );
+      if (
+        !parsed.success ||
+        parsed.data.receipt.operationId !== input.operationId ||
+        parsed.data.receipt.requestHash !== hash ||
+        ("sessionId" in input &&
+          parsed.data.receipt.sessionId !== input.sessionId)
+      )
+        throw invalid();
+      return parsed.data.receipt;
+    },
+  };
+}
+type Client = ReturnType<typeof createLearningClient>;
+
+// In-memory only. A missing/invalid reply retains the exact operation and body.
+// A proven answer revision rejection permits GET-only recovery, never automatic
+// resubmission. Both paths require an owned current session before clearing.
+export class LearningMutationQueue {
+  private pending: {
+    route: LearningRoute;
+    payload: Payload;
+    receipt?: Receipt;
+    conflict?: boolean;
+  } | null = null;
+  private inFlight = false;
+  constructor(private readonly client: Client) {}
+  get hasPending() {
+    return this.pending !== null;
+  }
+  get hasConflict() {
+    return this.pending?.conflict === true;
+  }
+  perform(route: LearningRoute, input: LearningMutationInput) {
+    if (this.pending || this.inFlight)
+      throw new LearningClientError("PENDING_OPERATION");
+    const schema =
+      route === "open"
+        ? openSchema
+        : route === "answer"
+          ? saveSchema
+          : mutationSchema;
+    this.pending = {
+      route,
+      payload: schema.parse({
+        ...structuredClone(input),
+        operationId: crypto.randomUUID(),
+      }),
+    };
+    return this.retry();
+  }
+  async retry(): Promise<{ receipt: Receipt; session: LearningSession }> {
+    if (!this.pending || this.inFlight)
+      throw new LearningClientError("PENDING_OPERATION");
+    if (this.pending.conflict)
+      throw new LearningClientError("CONFLICT_REQUIRES_REFRESH");
+    this.inFlight = true;
+    const pending = this.pending;
+    try {
+      let receipt: Receipt;
+      try {
+        receipt = await this.client.mutate(
+          pending.route,
+          structuredClone(pending.payload),
+        );
+      } catch (error) {
+        // Only the answer POST's strictly validated, definite revision rejection
+        // proves no write. A receipt already seen, GET error, unknown delivery or
+        // other route/code cannot authorize abandoning the original operation.
+        if (
+          pending.route === "answer" &&
+          !pending.receipt &&
+          error instanceof LearningResponseError &&
+          error.code === "REVISION_CONFLICT" &&
+          error.status === 409 &&
+          error.retryable === false
+        )
+          pending.conflict = true;
+        throw error;
+      }
+      pending.receipt = receipt;
+      const session = await this.client.session(receipt.sessionId);
+      if (
+        "source" in pending.payload &&
+        canonical(session.source.selection) !==
+          canonical(pending.payload.source)
+      )
+        throw invalid();
+      this.pending = null;
+      return { receipt, session };
+    } finally {
+      this.inFlight = false;
+    }
+  }
+  async recoverConflict(): Promise<LearningSession> {
+    if (!this.pending?.conflict || this.inFlight)
+      throw new LearningClientError("PENDING_OPERATION");
+    const pending = this.pending;
+    if (pending.route !== "answer" || !("questionId" in pending.payload))
+      throw invalid();
+    this.inFlight = true;
+    try {
+      const session = await this.client.session(pending.payload.sessionId);
+      // The retained draft must never silently become an answer to another
+      // question. Archived/read-only state is returned for the UI to explain.
+      const questionId = pending.payload.questionId;
+      if (!session.source.questions.some((q) => q.questionId === questionId))
+        throw invalid();
+      this.pending = null;
+      return session;
+    } finally {
+      this.inFlight = false;
+    }
+  }
+}

@@ -1,0 +1,808 @@
+// Synthetic complete-bound/settlement facts only; actual disposable SQLite/D1.
+// No production proof, provider transport, credentials or real material.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { Miniflare, NoOpLog } from "miniflare";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage8-model-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents:
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "api.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
+let externalFetchAttempts = 0;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = () => {
+  externalFetchAttempts++;
+  throw new Error("OUTBOUND_DISABLED");
+};
+after(() => {
+  globalThis.fetch = originalFetch;
+  assert.equal(externalFetchAttempts, 0);
+});
+
+const epoch = Date.parse("2026-10-13T12:00:00Z");
+const actor = () => {
+  const accountId = crypto.randomUUID();
+  return {
+    kind: "account",
+    accountId,
+    dataOwner: accountId,
+    username: "SyntheticUser",
+    role: "user",
+    capabilities: ["own:uploads:write", "own:learning:grade"],
+    grantRevision: "synthetic-1",
+  };
+};
+const evidence = () => ({
+  evidenceRef: "synthetic-not-production",
+  modelVersion: "SYNTHETIC-MODEL",
+  priceVersion: "SYNTHETIC-PRICE",
+  checkedAt: "2026-10-13T11:00:00Z",
+  expiresAt: "2026-10-13T14:00:00Z",
+  purposes: ["intake_draft", "private_learning_grade", "ocr"],
+  bound: {
+    kind: "hosted_complete_input",
+    inputTokens: 1000,
+    completeAcceptedBillableInput: true,
+    evidenceSha256: "a".repeat(64),
+  },
+  settlement: {
+    currency: "CNY",
+    peakUncachedInputMicrosPerMillion: 2000000,
+    peakOutputMicrosPerMillion: 8000000,
+    outputIncludesReasoning: true,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+    noOtherChargesInSupportedScope: true,
+    evidenceSha256: "b".repeat(64),
+  },
+  maxOutputTokens: 64,
+});
+const templates = ["intake_draft", "private_learning_grade", "ocr"].map(
+  (purpose) => ({
+    id: purpose,
+    purpose,
+    text: "SYNTHETIC: return one JSON object from the supplied data.",
+  }),
+);
+const authority = () =>
+  api.createSyntheticModelProofAuthority(evidence(), templates);
+const input = (overrides = {}) => ({
+  actor: actor(),
+  purpose: "intake_draft",
+  operationId: crypto.randomUUID(),
+  attemptId: crypto.randomUUID(),
+  resource: { kind: "intake", id: crypto.randomUUID() },
+  templateId: "intake_draft",
+  maxOutputTokens: 64,
+  source: {
+    kind: "text",
+    text: "Synthetic lecture; prepare chapter two.",
+    originalSha256: "c".repeat(64),
+  },
+  ...overrides,
+});
+const response = (
+  body = { text: "Synthetic verified output." },
+  usage = { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002 },
+) =>
+  new Response(
+    JSON.stringify({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: { role: "assistant", content: JSON.stringify(body) },
+        },
+      ],
+      ...(usage ? { usage } : {}),
+    }),
+    { headers: { "x-request-id": "synthetic-request" } },
+  );
+const rejected = (code) => (error) => {
+  assert.equal(error.code, code);
+  return true;
+};
+
+async function fixture(t, runtime = "SQLite") {
+  let db;
+  if (runtime === "D1") {
+    let egress = 0;
+    const mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('synthetic')}}",
+      compatibilityDate: "2026-05-15",
+      host: "127.0.0.1",
+      port: 0,
+      inspectorPort: 0,
+      cf: false,
+      log: new NoOpLog(),
+      d1Databases: { DB: "stage8-model-synthetic" },
+      d1Persist: false,
+      outboundService: () => {
+        egress++;
+        throw new Error("OUTBOUND_DISABLED");
+      },
+    });
+    t.after(async () => {
+      await mf.dispose();
+      assert.equal(egress, 0);
+    });
+    db = await mf.getD1Database("DB");
+  } else {
+    const sql = new DatabaseSync(":memory:");
+    t.after(() => sql.close());
+    db = sqliteDriver(sql);
+  }
+  for (const ddl of [
+    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    "CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,state TEXT NOT NULL,payload TEXT NOT NULL)",
+    "CREATE TABLE material_model_calls(attempt_id TEXT PRIMARY KEY,intake_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
+    "CREATE TABLE synthetic_learning_calls(attempt_id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+  ])
+    await db.prepare(ddl).run();
+  const store = new api.D1BudgetStateStore(db);
+  const intakeLedger = new api.D1DraftAttemptLedger(db);
+  const learningLedger = {
+    async begin(start) {
+      await db
+        .prepare("INSERT INTO synthetic_learning_calls VALUES(?,?)")
+        .bind(start.attemptId, JSON.stringify(start))
+        .run();
+    },
+    async finish(result) {
+      await db
+        .prepare(
+          "UPDATE synthetic_learning_calls SET payload=? WHERE attempt_id=?",
+        )
+        .bind(JSON.stringify(result), result.attemptId)
+        .run();
+    },
+  };
+  let clock = epoch,
+    sends = 0;
+  const requests = [];
+  async function prepare(raw = input(), a = authority()) {
+    if (raw.resource.kind === "intake")
+      await db
+        .prepare(
+          "INSERT INTO material_intakes VALUES(?,'awaiting_confirmation',?)",
+        )
+        .bind(
+          raw.resource.id,
+          JSON.stringify({
+            workDeadline: "2030-01-01T00:00:00Z",
+            status: { modelJob: { operationId: raw.operationId } },
+          }),
+        )
+        .run();
+    const prepared = await api.prepareModelRequest(a, raw, clock),
+      quote = api.quoteModelRequest(prepared, clock),
+      permit = api.issueModelExecutionPermit(
+        quote,
+        new Date(clock + 60000).toISOString(),
+        clock,
+      );
+    requests.push(raw);
+    return { raw, prepared, quote, permit };
+  }
+  function guard(customStore = store) {
+    const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
+    assert.equal(timeZone, "Asia/Shanghai");
+    return new api.FiniteBudgetGuard({
+      policy: {
+        ...limits,
+        model: "deepseek-flash",
+        intakeIds: requests
+          .filter((r) => r.resource.kind === "intake")
+          .map((r) => r.resource.id),
+        ...(requests.some((r) => r.resource.kind === "learning_session")
+          ? {
+              resourceScopes: requests
+                .filter((r) => r.resource.kind === "learning_session")
+                .map((r) => ({ kind: "learning_session", id: r.resource.id })),
+            }
+          : {}),
+        expiresAt: "2026-10-13T14:00:00Z",
+        maxCalls: 1000,
+        perCallCostMicros: 1000000,
+        maxInputBytes: 256000,
+        maxOutputTokens: 64,
+      },
+      store: customStore,
+      now: () => new Date(clock),
+    });
+  }
+  function executor(overrides = {}, production = false) {
+    const options = {
+      store,
+      guard: guard(),
+      intakeLedger,
+      learningLedger,
+      now: () => clock,
+      revalidate: async () => {},
+      validateOutput: async (output) => {
+        assert.deepEqual(Object.keys(output), ["text"]);
+        assert.equal(typeof output.text, "string");
+        return output;
+      },
+      transport: async () => {
+        sends++;
+        return response();
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 2016,
+        settlementRef: "synthetic-settlement",
+      }),
+      ...overrides,
+    };
+    return (
+      production ? api.createModelExecutor : api.createSyntheticModelExecutor
+    )(options);
+  }
+  return {
+    db,
+    store,
+    intakeLedger,
+    learningLedger,
+    prepare,
+    guard,
+    executor,
+    sends: () => sends,
+    clock: () => clock,
+    setClock: (n) => {
+      clock = n;
+    },
+    async pool() {
+      return JSON.parse(await store.read("platform-ai-budget"));
+    },
+  };
+}
+const execute = (runner, r) => runner.execute(r.prepared, r.quote, r.permit);
+
+test("missing independent review root, JSON clones and synthetic facts cannot enable production", async (t) => {
+  assert.throws(
+    () => api.createReviewedModelProofAuthority(),
+    rejected("MODEL_DISABLED"),
+  );
+  assert.throws(
+    () => api.createReviewedModelProofAuthority({ reviewedEvidenceRoot: true }),
+    rejected("MODEL_DISABLED"),
+  );
+  const f = await fixture(t),
+    r = await f.prepare();
+  await assert.rejects(
+    execute(f.executor({}, true), r),
+    rejected("MODEL_DISABLED"),
+  );
+  await assert.rejects(
+    f.executor().execute({ ...r.prepared }, r.quote, r.permit),
+    rejected("MODEL_DISABLED"),
+  );
+  await assert.rejects(
+    f
+      .executor()
+      .execute(r.prepared, { ...r.quote, realm: "reviewed" }, r.permit),
+    rejected("MODEL_DISABLED"),
+  );
+  await assert.rejects(
+    f.executor().execute(r.prepared, r.quote, {}),
+    rejected("MODEL_DISABLED"),
+  );
+  const state = api.requirePreparedModelRequest(r.prepared);
+  assert.throws(() => {
+    state.authority.realm = "reviewed";
+  }, TypeError);
+  assert.throws(() => {
+    state.body = "unbound altered body";
+  }, TypeError);
+  assert.throws(() => {
+    state.resource.id = crypto.randomUUID();
+  }, TypeError);
+  assert.throws(() => {
+    state.authority.evidence.bound.inputTokens = 1;
+  }, TypeError);
+  assert.equal(state.authority.templates, undefined);
+  await assert.rejects(
+    execute(f.executor({ transport: undefined }), r),
+    rejected("MODEL_DISABLED"),
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(await f.store.read("platform-ai-budget"), null);
+});
+test("full body/template/actor/source/purpose binding, unsupported fields and exact settlement rounding", async () => {
+  const a = authority(),
+    raw = input(),
+    r = await api.prepareModelRequest(a, raw, epoch);
+  for (const delta of [
+    { source: { ...raw.source, text: "Changed text." } },
+    { actor: { ...raw.actor, grantRevision: "changed" } },
+    { maxOutputTokens: 63 },
+  ])
+    assert.notEqual(
+      (await api.prepareModelRequest(a, { ...raw, ...delta }, epoch))
+        .requestHash,
+      r.requestHash,
+    );
+  for (const extra of [
+    { files: ["private.pdf"] },
+    { tools: [] },
+    { history: [] },
+  ])
+    await assert.rejects(
+      api.prepareModelRequest(a, { ...raw, ...extra }, epoch),
+      rejected("INVALID_INPUT"),
+    );
+  await assert.rejects(
+    api.prepareModelRequest(
+      a,
+      { ...raw, source: { ...raw.source, upstream: {} } },
+      epoch,
+    ),
+    rejected("INVALID_INPUT"),
+  );
+  assert.throws(
+    () =>
+      api.createSyntheticModelProofAuthority(
+        {
+          ...evidence(),
+          bound: { kind: "hosted_complete_input", inputTokens: 1024 },
+        },
+        templates,
+      ),
+    rejected("INVALID_INPUT"),
+  );
+  const e = evidence();
+  Object.assign(e.settlement, {
+    minimumChargeMicros: 3000,
+    roundingQuantumMicros: 100,
+    fixedRequestChargeMicros: 5,
+  });
+  const p = await api.prepareModelRequest(
+    api.createSyntheticModelProofAuthority(e, templates),
+    raw,
+    epoch,
+  );
+  assert.equal(api.quoteModelRequest(p, epoch).costMicros, 3000);
+  assert.throws(
+    () => api.quoteModelRequest(p, Date.parse(e.expiresAt)),
+    rejected("MODEL_DISABLED"),
+  );
+});
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: actual guard/ledger, concurrent once-only dispatch and replay across executor restart`, async (t) => {
+    const f = await fixture(t, runtime),
+      r = await f.prepare();
+    const results = await Promise.allSettled([
+      execute(f.executor(), r),
+      execute(f.executor(), r),
+    ]);
+    assert.equal(results.filter((v) => v.status === "fulfilled").length, 1);
+    assert.equal(f.sends(), 1);
+    const winner = results.find((v) => v.status === "fulfilled").value;
+    assert.deepEqual(await execute(f.executor(), r), winner);
+    assert.equal(f.sends(), 1);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 1);
+    assert.equal(pool.reservations[0].state, "consumed");
+    assert.ok(pool.reservations[0].dispatchedAt);
+    const changed = await api.prepareModelRequest(
+      authority(),
+      { ...r.raw, source: { ...r.raw.source, text: "different body" } },
+      f.clock(),
+    );
+    await assert.rejects(
+      f
+        .executor()
+        .execute(changed, api.quoteModelRequest(changed, f.clock()), r.permit),
+      rejected("IDEMPOTENCY_CONFLICT"),
+    );
+    assert.equal(f.sends(), 1);
+  });
+test("actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  let lost = false;
+  const store = {
+    read: (k) => f.store.read(k),
+    async compareAndSwap(k, before, after) {
+      const ok = await f.store.compareAndSwap(k, before, after);
+      if (
+        k === "platform-ai-budget" &&
+        JSON.parse(after).reservations.some((v) => v.dispatchedAt) &&
+        !lost
+      ) {
+        lost = true;
+        throw new Error("LOST_DISPATCH_ACK");
+      }
+      return ok;
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ guard: f.guard(store) }), r),
+    /LOST_DISPATCH_ACK/,
+  );
+  await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
+  assert.equal(f.sends(), 0);
+  const pool = await f.pool();
+  assert.ok(pool.reservations[0].dispatchedAt);
+  assert.equal(pool.reservations[0].state, "reserved");
+});
+test("lost settlement acknowledgment restores exact result without provider resend", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  let lost = false;
+  const store = {
+    read: (k) => f.store.read(k),
+    async compareAndSwap(k, before, after) {
+      const ok = await f.store.compareAndSwap(k, before, after);
+      if (
+        k === "platform-ai-budget" &&
+        JSON.parse(after).reservations.some((v) => v.state === "consumed") &&
+        !lost
+      ) {
+        lost = true;
+        throw new Error("LOST_SETTLE_ACK");
+      }
+      return ok;
+    },
+  };
+  await assert.rejects(
+    execute(f.executor({ guard: f.guard(store) }), r),
+    /LOST_SETTLE_ACK/,
+  );
+  const persisted = (
+    await f.db.prepare("SELECT payload FROM material_model_calls").first()
+  ).payload;
+  const receipt = await execute(f.executor(), r);
+  assert.equal(receipt.output.text, "Synthetic verified output.");
+  assert.equal(
+    (await f.db.prepare("SELECT payload FROM material_model_calls").first())
+      .payload,
+    persisted,
+  );
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+});
+
+test("reserve/begin/capture/finish/complete failures preserve the fixed attempt without resend", async (t) => {
+  for (const phase of ["reserve", "begin", "capture", "finish", "complete"]) {
+    const f = await fixture(t),
+      r = await f.prepare();
+    let failed = false;
+    const budgetStore = {
+      read: (k) => f.store.read(k),
+      async compareAndSwap(k, before, after) {
+        const ok = await f.store.compareAndSwap(k, before, after);
+        if (phase === "reserve" && k === "platform-ai-budget" && !failed) {
+          failed = true;
+          throw new Error("LOST_RESERVE_ACK");
+        }
+        return ok;
+      },
+    };
+    const executionStore = {
+      read: (k) => f.store.read(k),
+      async compareAndSwap(k, before, after) {
+        const next = JSON.parse(after);
+        if (phase === "capture" && next.state === "captured" && !failed) {
+          failed = true;
+          return false;
+        }
+        const ok = await f.store.compareAndSwap(k, before, after);
+        if (phase === "complete" && next.state === "complete" && !failed) {
+          failed = true;
+          throw new Error("LOST_COMPLETE_ACK");
+        }
+        return ok;
+      },
+    };
+    const ledger = {
+      async begin(start) {
+        await f.intakeLedger.begin(start);
+        if (phase === "begin" && !failed) {
+          failed = true;
+          throw new Error("LOST_BEGIN_ACK");
+        }
+      },
+      async finish(result) {
+        if (phase === "finish" && !failed) {
+          failed = true;
+          throw new Error("FINISH_FAILED");
+        }
+        await f.intakeLedger.finish(result);
+      },
+    };
+    await assert.rejects(
+      execute(
+        f.executor({
+          store: executionStore,
+          guard: f.guard(budgetStore),
+          intakeLedger: ledger,
+        }),
+        r,
+      ),
+    );
+    if (["finish", "complete"].includes(phase))
+      assert.equal(
+        (await execute(f.executor(), r)).output.text,
+        "Synthetic verified output.",
+      );
+    else
+      await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
+    assert.equal(
+      f.sends(),
+      ["capture", "finish", "complete"].includes(phase) ? 1 : 0,
+    );
+    assert.equal((await f.pool()).reservations.length, 1);
+  }
+});
+
+test("corrupted stored output or excess billable input is never displayed", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  await execute(f.executor(), r);
+  const key = `execution.${r.raw.actor.accountId}.${r.raw.operationId}`;
+  const raw = await f.store.read(key),
+    record = JSON.parse(raw);
+  record.receipt.output.text = "tampered persisted output";
+  assert.equal(
+    await f.store.compareAndSwap(key, raw, JSON.stringify(record)),
+    true,
+  );
+  await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
+  assert.equal(f.sends(), 1);
+  const g = await fixture(t),
+    excessive = await g.prepare();
+  await assert.rejects(
+    execute(
+      g.executor({
+        transport: async () =>
+          response(undefined, {
+            prompt_tokens: 1001,
+            completion_tokens: 2,
+            total_tokens: 1003,
+          }),
+      }),
+      excessive,
+    ),
+    rejected("UNAVAILABLE"),
+  );
+  assert.equal((await g.pool()).reservations[0].state, "unknown");
+  assert.equal(await g.store.read("deepseek.images-disabled"), null);
+});
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: OCR input above its quoted bound persists the image stop; new image requests cannot reserve or send, while text still executes`, async (t) => {
+    const f = await fixture(t, runtime);
+    const bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+    const originalSha256 = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      (v) => v.toString(16).padStart(2, "0"),
+    ).join("");
+    const imageInput = () =>
+      input({
+        purpose: "ocr",
+        templateId: "ocr",
+        source: {
+          kind: "image",
+          mediaType: "image/png",
+          bytes,
+          originalSha256,
+        },
+      });
+    const first = await f.prepare(imageInput());
+    let imageSends = 0;
+    await assert.rejects(
+      execute(
+        f.executor({
+          transport: async (body) => {
+            imageSends++;
+            assert.ok(Array.isArray(JSON.parse(body).messages[1].content));
+            return response(undefined, {
+              prompt_tokens: first.quote.inputUpperTokens + 1,
+              completion_tokens: 2,
+              total_tokens: first.quote.inputUpperTokens + 3,
+            });
+          },
+        }),
+        first,
+      ),
+      rejected("UNAVAILABLE"),
+    );
+    assert.equal(imageSends, 1);
+    const stopped = await f.store.read("deepseek.images-disabled");
+    assert.deepEqual(JSON.parse(stopped), {
+      requestHash: first.prepared.requestHash,
+      promptTokens: first.quote.inputUpperTokens + 1,
+      inputUpperTokens: first.quote.inputUpperTokens,
+      observedAt: new Date(f.clock()).toISOString(),
+    });
+    const reserved = await f.pool();
+    assert.equal(reserved.reservations.length, 1);
+    assert.equal(reserved.reservations[0].state, "unknown");
+    assert.equal(reserved.reservations[0].reservedCostMicros, 1000000);
+    const next = await f.prepare(imageInput());
+    assert.notEqual(next.prepared.requestHash, first.prepared.requestHash);
+    await assert.rejects(
+      execute(
+        f.executor({
+          transport: async () => {
+            imageSends++;
+            throw Error("DISABLED_IMAGE_MUST_NOT_SEND");
+          },
+        }),
+        next,
+      ),
+      rejected("MODEL_DISABLED"),
+    );
+    assert.equal(imageSends, 1);
+    assert.deepEqual(await f.pool(), reserved);
+    assert.equal(
+      await f.store.read(
+        `execution.${next.raw.actor.accountId}.${next.raw.operationId}`,
+      ),
+      null,
+    );
+    const text = await f.prepare();
+    const result = await execute(f.executor(), text);
+    assert.equal(result.output.text, "Synthetic verified output.");
+    assert.equal(f.sends(), 1);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 2);
+    assert.equal(pool.reservations[1].state, "consumed");
+    assert.equal(await f.store.read("deepseek.images-disabled"), stopped);
+  });
+test("late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport", async (t) => {
+  for (const condition of ["grant", "permit"]) {
+    const f = await fixture(t),
+      r = await f.prepare();
+    let checks = 0;
+    const revalidate = async () => {
+      checks++;
+      if (checks === 3) {
+        if (condition === "grant") throw new Error("SOURCE_REVOKED");
+        f.setClock(f.clock() + 60000);
+      }
+    };
+    await assert.rejects(execute(f.executor({ revalidate }), r));
+    assert.equal(f.sends(), 0);
+    assert.ok((await f.pool()).reservations[0].dispatchedAt);
+    assert.equal((await f.pool()).reservations[0].state, "reserved");
+    await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
+  }
+});
+test("unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send", async (t) => {
+  for (const condition of [
+    "transport_loss",
+    "usage",
+    "settlement",
+    "duplicate_json",
+  ]) {
+    const f = await fixture(t),
+      r = await f.prepare();
+    let calls = 0;
+    const transport = async () => {
+      calls++;
+      if (condition === "transport_loss") throw new Error("LOST_RESPONSE");
+      if (condition === "duplicate_json")
+        return new Response(
+          '{"model":"deepseek-flash","model":"wrong","choices":[]}',
+        );
+      return response(undefined, condition === "usage" ? null : undefined);
+    };
+    await assert.rejects(
+      execute(
+        f.executor({
+          transport,
+          ...(condition === "settlement"
+            ? { verifySettlement: async () => null }
+            : {}),
+        }),
+        r,
+      ),
+      rejected("UNAVAILABLE"),
+    );
+    assert.equal((await f.pool()).reservations[0].state, "unknown");
+    f.setClock(Date.parse("2026-10-13T16:00:01Z"));
+    await assert.rejects(
+      execute(f.executor({ transport }), r),
+      rejected("UNAVAILABLE"),
+    );
+    assert.equal(calls, 1);
+    assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
+  }
+});
+test("intake and genuine learning resource share one actual pool without inventing intake IDs", async (t) => {
+  const f = await fixture(t),
+    upload = await f.prepare(),
+    learning = await f.prepare(
+      input({
+        purpose: "private_learning_grade",
+        templateId: "private_learning_grade",
+        resource: { kind: "learning_session", id: crypto.randomUUID() },
+      }),
+    );
+  await execute(f.executor(), upload);
+  await execute(f.executor(), learning);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 2);
+  assert.equal(pool.reservations[1].resource.kind, "learning_session");
+  assert.equal(pool.reservations[1].intakeId, undefined);
+});
+test("OCR source comes from actual synthetic returned text/capture bytes, rejects cloned receipt and modified source", async (t) => {
+  const f = await fixture(t),
+    bytes = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+  const originalSha256 = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    (v) => v.toString(16).padStart(2, "0"),
+  ).join("");
+  const ocr = await f.prepare(
+    input({
+      purpose: "ocr",
+      templateId: "ocr",
+      source: { kind: "image", mediaType: "image/png", bytes, originalSha256 },
+    }),
+  );
+  const receipt = await execute(f.executor(), ocr);
+  assert.throws(
+    () => api.ocrSourceFromReceipt(structuredClone(receipt)),
+    rejected("MODEL_DISABLED"),
+  );
+  const upstream = api.ocrSourceFromReceipt(receipt);
+  assert.equal(api.bindVerifiedOcrSource, undefined);
+  assert.equal(api.resolveVerifiedOcrSource(upstream).realm, "synthetic");
+  assert.throws(() => {
+    api.resolveVerifiedOcrSource(upstream).realm = "reviewed";
+  }, TypeError);
+  assert.equal(api.resolveVerifiedOcrSource({}), null);
+  receipt.output.text = "forged afterward";
+  const draft = input({
+    source: {
+      kind: "text",
+      text: "Synthetic verified output.",
+      originalSha256,
+      upstream,
+    },
+  });
+  await api.prepareModelRequest(authority(), draft, f.clock());
+  await assert.rejects(
+    api.prepareModelRequest(
+      authority(),
+      { ...draft, source: { ...draft.source, text: "oracle substituted" } },
+      f.clock(),
+    ),
+    rejected("INVALID_INPUT"),
+  );
+  await assert.rejects(
+    api.prepareModelRequest(
+      authority(),
+      { ...draft, source: { ...draft.source, originalSha256: "e".repeat(64) } },
+      f.clock(),
+    ),
+    rejected("INVALID_INPUT"),
+  );
+});

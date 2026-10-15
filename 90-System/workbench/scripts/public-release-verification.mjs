@@ -1,7 +1,5 @@
-const versionPattern = /^v\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
+import { validReleaseVersion as validVersion } from "./release-version.mjs";
 const commitPattern = /^[a-f0-9]{40}$/;
-const validVersion = (value) =>
-  typeof value === "string" && versionPattern.test(value);
 const validCommit = (value) =>
   typeof value === "string" && commitPattern.test(value);
 const transientCodes = new Set([

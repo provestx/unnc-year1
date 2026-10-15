@@ -1,0 +1,232 @@
+import { accountLifecycleChecks } from "./access/account-lifecycle";
+import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
+import { emptyAccountData, type AccountEnv } from "./accounts";
+import {
+  createIdentityPort,
+  stage2Route,
+  accessErrorResponse,
+} from "./access/identity";
+import { isLegacyOwnerPrincipal } from "../lib/stage2-contracts";
+import {
+  createLegacyOwnerGrantManager,
+  LegacyOwnerError,
+} from "./access/legacy-owner";
+import { createGrantManager, AccessError } from "./access/grants";
+import { createAdminTargetLookup } from "./access/account-directory";
+import { createTaskConfirmationPort } from "./access/task-confirmation";
+import { createAdminAuditPort, handleAdminBodyRequest } from "./access/audit";
+import {
+  createBodyReaderRegistry,
+  createMappedLegacyBodyReader,
+  type LegacyBodyMapPort,
+} from "./access/body-readers";
+import { createNativeLearningBodyReader } from "./access/native-learning-body-reader";
+import { overlaySiteTasks } from "./site-tasks";
+import {
+  stage2Request,
+  Stage2BoundaryError,
+  type Stage2Adapters,
+} from "./stage2-router";
+import type {
+  BodyReaderPort,
+  CourseIdentity,
+  IntakePort,
+  MaterialPort,
+  TrustedPrincipal,
+  TaskAtomicConfirmationPort,
+} from "../lib/stage2-contracts";
+import type { Data } from "../lib/workbench-types";
+import type { PrivateLearningService } from "./learning/service";
+import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
+
+// Integrator-owned assembly of actual A ports. Not registered in production.
+// B ports must be injected explicitly; there is no synthetic/live fallback.
+export function createStage2AccessAssembly(
+  env: AccountEnv,
+  options: {
+    legacyRole?: NonNullable<
+      Parameters<typeof createIdentityPort>[1]
+    >["legacyRole"];
+    readOwnData?: (accountId: string) => Promise<Data>;
+    legacyBodyMaps?: LegacyBodyMapPort;
+    materialBodyReader?: BodyReaderPort;
+    intake?: IntakePort;
+    materialLifecycle?: MaterialLifecyclePort;
+    projectConfirmation?: (
+      receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+    ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
+    materials?: MaterialPort;
+    learning?: PrivateLearningService;
+    materialLibrary?: (
+      principal: TrustedPrincipal,
+    ) => Promise<readonly OwnedMaterial[]>;
+    materialPreview?: (
+      principal: TrustedPrincipal,
+      versionId: string,
+    ) => Promise<PersonalOriginal | null>;
+    courses?: (
+      principal: TrustedPrincipal,
+    ) => Promise<readonly CourseIdentity[]>;
+    createModules?: (ports: {
+      identity: ReturnType<typeof createIdentityPort>;
+      tasks: ReturnType<typeof createTaskConfirmationPort>;
+    }) => {
+      intake?: IntakePort;
+      materialLifecycle?: MaterialLifecyclePort;
+      projectConfirmation?: (
+        receipt: import("../lib/stage2-contracts").ConfirmationReceipt,
+      ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
+      materials?: MaterialPort;
+      learning?: PrivateLearningService;
+      materialLibrary?: (
+        principal: TrustedPrincipal,
+      ) => Promise<readonly OwnedMaterial[]>;
+      materialPreview?: (
+        principal: TrustedPrincipal,
+        versionId: string,
+      ) => Promise<PersonalOriginal | null>;
+      courses?: (
+        principal: TrustedPrincipal,
+      ) => Promise<readonly CourseIdentity[]>;
+    };
+  } = {},
+) {
+  const identity = createIdentityPort(env, { legacyRole: options.legacyRole });
+  const load =
+    options.readOwnData ??
+    (async (accountId: string) => {
+      const row = await env.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(accountId)
+        .first<{ payload: string }>();
+      if (!row) return emptyAccountData();
+      try {
+        const data = JSON.parse(row.payload);
+        if (!data || !Array.isArray(data.tasks) || !Array.isArray(data.courses))
+          throw new Error("invalid own projection");
+        return data as Data;
+      } catch {
+        throw new AccessError("UNAVAILABLE", 503, true);
+      }
+    });
+  const tasks: ReturnType<typeof createTaskConfirmationPort> &
+    TaskAtomicConfirmationPort = createTaskConfirmationPort(env, identity, {
+    readOwnData: load,
+  });
+  const modules = options.createModules?.({ identity, tasks });
+  const intake = options.intake ?? modules?.intake;
+  const materials = options.materials ?? modules?.materials;
+  const courses = options.courses ?? modules?.courses;
+  const grants = createGrantManager(env.DB, identity);
+  const audit = createAdminAuditPort({ db: env.DB, identity });
+  const registrations: Parameters<
+    typeof createBodyReaderRegistry
+  >[0][number][] = [];
+  const legacyReader = options.legacyBodyMaps
+    ? createMappedLegacyBodyReader(env.DB, options.legacyBodyMaps)
+    : undefined;
+  if (legacyReader)
+    registrations.push({
+      kinds: ["task_body"],
+      reader: legacyReader,
+    });
+  if (options.learning ?? modules?.learning)
+    registrations.push({
+      kinds: ["practice_body"],
+      reader: createNativeLearningBodyReader(env.DB, legacyReader),
+    });
+  else if (legacyReader)
+    registrations.push({ kinds: ["practice_body"], reader: legacyReader });
+  const materialReader = options.materialBodyReader ?? materials?.bodyReader;
+  if (materialReader)
+    registrations.push({
+      kinds: ["material_original", "material_clean_page"],
+      reader: materialReader,
+    });
+  const reader = createBodyReaderRegistry(registrations);
+  async function remap<T>(callback: () => Promise<T>): Promise<T> {
+    try {
+      return await callback();
+    } catch (error) {
+      if (error instanceof AccessError || error instanceof LegacyOwnerError)
+        throw new Stage2BoundaryError(error.code, error.status);
+      throw error;
+    }
+  }
+  const adapters: Stage2Adapters = {
+    lookupAdminTarget: (principal, username) =>
+      remap(() =>
+        createAdminTargetLookup(env.DB, identity)(principal, username),
+      ),
+    identity: {
+      resolve: (request) => remap(() => identity.resolve(request)),
+      authorize: (principal, route) =>
+        remap(() => identity.authorize(principal, route)),
+      taskScope: (principal) => remap(() => identity.taskScope(principal)),
+    },
+    mutationGuard: (request, principal) =>
+      remap(() => identity.authorize(principal, stage2Route(request))),
+    assignAdmin: (principal, input) =>
+      remap(() =>
+        isLegacyOwnerPrincipal(principal)
+          ? createLegacyOwnerGrantManager(env.DB, identity, {
+              targetChecks: async (id) => {
+                try {
+                  return await accountLifecycleChecks(env.DB, id);
+                } catch (error) {
+                  if (error instanceof AccessError)
+                    throw new LegacyOwnerError(
+                      error.code as "FORBIDDEN" | "UNAVAILABLE",
+                      error.status,
+                      error.retryable,
+                    );
+                  throw error;
+                }
+              },
+            }).assign(principal, input)
+          : grants.assign(principal, input),
+      ),
+    saveTask: (principal, input) =>
+      remap(async () => {
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw new AccessError("INVALID_INPUT", 422);
+        return tasks.save(principal, input as Record<string, unknown>);
+      }),
+    intake,
+    materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,
+    projectConfirmation:
+      options.projectConfirmation ?? modules?.projectConfirmation,
+    materials,
+    courses,
+    learning: options.learning ?? modules?.learning,
+    materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
+    materialPreview: options.materialPreview ?? modules?.materialPreview,
+  };
+  return {
+    identity,
+    tasks,
+    grants,
+    audit,
+    reader,
+    async request(request: Request) {
+      const path = new URL(request.url).pathname;
+      if (!path.startsWith("/api/local/v2/")) return null;
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+      // Dedicated A handler persists pre-body denial audits, including invalid
+      // method/query/CSRF. The generic skeleton must not bypass those events.
+      if (path === "/api/local/v2/admin/body")
+        return handleAdminBodyRequest(request, identity, audit, reader);
+      return stage2Request(request, adapters);
+    },
+    async projectOwnData(principal: TrustedPrincipal): Promise<Data> {
+      if (env.STAGE2_ACCESS_ENABLED !== "true")
+        throw new AccessError("UNAVAILABLE", 503, true);
+      const actor = await identity.revalidate(principal);
+      const own = await load(actor.accountId);
+      await overlaySiteTasks(env, own, await identity.taskScope(actor));
+      return own;
+    },
+  };
+}

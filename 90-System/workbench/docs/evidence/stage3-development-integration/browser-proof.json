@@ -1,0 +1,18 @@
+{
+  "expectedSha": "0d186668ed8589a24e370c43e1114bd0a2aa1882",
+  "sameHead": true,
+  "expectedHead": true,
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sameHashes": true,
+  "sameVersions": true,
+  "checkedFiles": 136,
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage3-learning.mjs",
+  "result": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0,
+    "skipped": 0
+  },
+  "logSha256": "d9afc51e7c61c9cf38788160ac8a502fc00cdfe354c145dee5eb85802f76ce26"
+}

@@ -1,8 +1,456 @@
 // Approved additive migration only. Never exports private records or reads secrets.
 import fs from "node:fs";
 import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { createRequire } from "node:module";
+import {
+  identity as fileIdentity,
+  reviewedGitBlob,
+} from "./reviewed-release-file-ports.mjs";
+import { ORDERED_REVIEW_MIGRATIONS } from "./stage6-production-package.mjs";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import {
+  createReviewedMigrationRunner,
+  migrationDataSnapshot,
+  assertMigrationDataPreserved,
+  migrationDigest,
+  reviewedMigrationSteps,
+} from "./production-migration-ledger.mjs";
+export const migrationWranglerPath = createRequire(import.meta.url).resolve(
+  "wrangler/bin/wrangler.js",
+);
+
+// Pure selector validation; this grants no DB, lease, approval or execution port.
+export function validateRestoreMigrationTarget(input) {
+  return validateMigrationTarget(input);
+}
+export function validateMigrationTarget(input, production = false) {
+  const { resourceId, configuration } = input ?? {};
+  const restoreId = production
+    ? "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    : "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
+  const database = configuration?.d1_databases?.[0];
+  if (
+    resourceId !== restoreId ||
+    Object.keys(input).sort().join(",") !== "configuration,resourceId" ||
+    configuration?.account_id !== "b47e61f0f5f8d4c78c85f941a07ffa50" ||
+    Object.keys(configuration).sort().join(",") !== "account_id,d1_databases" ||
+    !Array.isArray(configuration.d1_databases) ||
+    configuration.d1_databases.length !== 1 ||
+    database?.database_id !== restoreId ||
+    database.database_name !==
+      (production
+        ? "unncstudy-personal"
+        : "unncstudy-restore-verification-20261013") ||
+    !/^[A-Za-z_][A-Za-z0-9_]*$/.test(database.binding ?? "") ||
+    Object.keys(database).sort().join(",") !==
+      "binding,database_id,database_name"
+  )
+    throw new Error(
+      "Restore migration requires explicit recovery-only DB/config targets",
+    );
+  return Object.freeze({
+    resourceId,
+    accountId: configuration.account_id,
+    databaseName: database.database_name,
+    binding: database.binding,
+  });
+}
+
+export function migrationCommand(batch) {
+  return batch
+    .map(({ sql, params = [] }) => {
+      let index = 0;
+      const command = sql.replace(
+        /'(?:''|[^'])*'|"(?:\"\"|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\/|(\?\d*|[@:$]\w+)|(['"\x60\[]|\/\*)/g,
+        (token, parameter, broken) => {
+          if (broken || (parameter && parameter !== "?")) restoreClosed();
+          if (!parameter) return token;
+          const value = params[index++];
+          if (value === null) return "NULL";
+          if (typeof value === "string")
+            return (
+              "CAST(X'" + Buffer.from(value).toString("hex") + "' AS TEXT)"
+            );
+          if (typeof value === "number" && Number.isFinite(value))
+            return String(value);
+          restoreClosed();
+        },
+      );
+      if (index !== params.length || Buffer.byteLength(command) > 100000)
+        restoreClosed();
+      return command.replace(/;\s*$/, "") + "\n;";
+    })
+    .join("\n");
+}
+// Wrangler owns authentication; each command gets a private, fixed target config.
+export function createWranglerMigrationRequest({
+  target,
+  production = false,
+  execute = promisify(execFile),
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
+  const configuration = JSON.stringify(target.configuration);
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  return async (url, options = {}) => {
+    if (
+      !(
+        (url === endpoint && options.method === "GET") ||
+        (url === endpoint + "/query" && options.method === "POST")
+      ) ||
+      options.redirect !== "error" ||
+      !(options.signal instanceof AbortSignal) ||
+      options.signal.aborted
+    )
+      restoreClosed();
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-migration-"));
+    try {
+      const config = path.join(directory, "wrangler.json");
+      fs.writeFileSync(config, configuration, {
+        mode: 0o600,
+      });
+      const args =
+        options.method === "GET"
+          ? ["info"]
+          : [
+              "execute",
+              "--remote",
+              "--command",
+              migrationCommand(JSON.parse(options.body).batch),
+            ];
+      const { stdout } = await execute(
+        process.execPath,
+        [
+          migrationWranglerPath,
+          "d1",
+          args[0],
+          selected.databaseName,
+          ...args.slice(1),
+          "--config",
+          config,
+          "--json",
+          "--env-file",
+          "/dev/null",
+        ],
+        {
+          encoding: "buffer",
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: 30000,
+          signal: options.signal,
+        },
+      );
+      const result = JSON.parse(stdout.toString());
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          result,
+        }),
+      };
+    } catch {
+      restoreClosed();
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  };
+}
+
+// Local exported SQL only; target selection is not a remote identity receipt.
+export async function compareRestoredSqlSnapshots({ target, files } = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  if (!Array.isArray(files) || ![2, 3].includes(files.length))
+    throw new Error("Source and restored SQL snapshots required");
+  const snapshots = [];
+  for (const file of files) {
+    const handle = fs.openSync(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW,
+    );
+    const sql = new DatabaseSync(":memory:");
+    try {
+      const stat = fs.fstatSync(handle);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.mode & 0o077 ||
+        stat.size > 16 * 1024 * 1024
+      )
+        throw new Error("Private complete SQL export required");
+      const bytes = fs.readFileSync(handle);
+      if (
+        bytes.length !== stat.size ||
+        migrationDigest(fileIdentity(stat)) !==
+          migrationDigest(fileIdentity(fs.fstatSync(handle)))
+      )
+        throw new Error("SQL export changed during read");
+      sql.exec(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (sql.prepare("PRAGMA foreign_key_check").all().length)
+        throw new Error("Restored SQL foreign keys differ");
+      const prepare = (query) => ({
+        all: async () => ({ success: true, results: sql.prepare(query).all() }),
+      });
+      const db = {
+        prepare,
+        // Synchronous reads of a private, immutable in-memory import only.
+        batch: (statements) =>
+          Promise.all(statements.map((item) => item.all())),
+      };
+      const snapshot = await migrationDataSnapshot(db);
+      if (snapshots.length)
+        assertMigrationDataPreserved(snapshots[0].snapshot, snapshot);
+      snapshots.push({
+        sqlSha256: createHash("sha256").update(bytes).digest("hex"),
+        snapshot,
+      });
+    } finally {
+      sql.close();
+      fs.closeSync(handle);
+    }
+  }
+  return { declaredTarget: selected, snapshots };
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const [action, config, ...files] = process.argv.slice(2);
+    if (action !== "compare-restored-sql")
+      throw new Error("Comparison command required");
+    const configuration = JSON.parse(fs.readFileSync(config, "utf8"));
+    const target = {
+      resourceId: configuration?.d1_databases?.[0]?.database_id,
+      configuration,
+    };
+    console.log(
+      JSON.stringify(await compareRestoredSqlSnapshots({ target, files })),
+    );
+  } catch {
+    console.error(
+      "Restored SQL comparison unavailable or mismatched; migration closed",
+    );
+    process.exitCode = 1;
+  }
+}
+
+const restoreDatabases = new WeakMap(),
+  restoreStatements = new WeakMap();
+const restoreClosed = () => {
+  throw new Error("Native recovery target unavailable; migration closed");
+};
+// Trusted server HTTP transport only, not caller JSON or an identity callback.
+// No transport, credential fallback or production default is installed here.
+export async function createRestoreMigrationDatabase({ target, request } = {}) {
+  return createReviewedMigrationDatabase({ target, request });
+}
+export async function createReviewedMigrationDatabase({
+  target,
+  request,
+  production = false,
+} = {}) {
+  const selected = validateMigrationTarget(target, production);
+  if (typeof request !== "function") restoreClosed();
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${selected.accountId}/d1/database/${selected.resourceId}`;
+  const send = async (route, body) => {
+    const response = await request(endpoint + route, {
+      method: body ? "POST" : "GET",
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: { "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    if (!response?.ok || typeof response.json !== "function") restoreClosed();
+    const value = await response.json();
+    if (value?.success !== true) restoreClosed();
+    return value.result;
+  };
+  const native = await send("");
+  if (
+    native?.uuid !== selected.resourceId ||
+    native.name !== selected.databaseName
+  )
+    restoreClosed();
+  let database;
+  const query = async (statements) => {
+    const batch = statements.map((statement) => {
+      const saved = restoreStatements.get(statement);
+      if (!saved || saved.database !== database) restoreClosed();
+      return { sql: saved.sql, params: saved.params };
+    });
+    const result = await send("/query", { batch });
+    if (
+      !Array.isArray(result) ||
+      result.length !== batch.length ||
+      result.some((row) => row?.success !== true || !Array.isArray(row.results))
+    )
+      restoreClosed();
+    return result;
+  };
+  const prepare = (sql, params = []) => {
+    if (
+      typeof sql !== "string" ||
+      !sql ||
+      !params.every(
+        (item) =>
+          item === null ||
+          typeof item === "string" ||
+          (typeof item === "number" && Number.isFinite(item)),
+      )
+    )
+      restoreClosed();
+    const statement = Object.freeze({
+      bind: (...values) => prepare(sql, values),
+      all: async () => (await query([statement]))[0],
+      run: async () => (await query([statement]))[0],
+      first: async (column) => {
+        const row = (await query([statement]))[0].results[0] ?? null;
+        return row && column ? row[column] : row;
+      },
+    });
+    restoreStatements.set(statement, {
+      database,
+      sql,
+      params: Object.freeze([...params]),
+    });
+    return statement;
+  };
+  database = Object.freeze({ prepare, batch: query });
+  restoreDatabases.set(database, { selected, prepare, batch: query });
+  return database;
+}
+
+export function createRestoreGitApprovalRoot({
+  target,
+  gitReview,
+  sourceRevision,
+  approvalId,
+  now = Date.now,
+}) {
+  const selected = validateRestoreMigrationTarget(target);
+  const { root, revision, path, sha256 } = structuredClone(gitReview ?? {});
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
+    !/^[A-Za-z0-9:._-]{1,200}$/.test(approvalId ?? "") ||
+    typeof now !== "function"
+  )
+    restoreClosed();
+  return {
+    async read(id) {
+      const anchor = JSON.parse(
+        (await reviewedGitBlob(root, revision, path, sha256)).toString("utf8"),
+      );
+      const time = now();
+      if (
+        id !== approvalId ||
+        anchor.approvalId !== id ||
+        anchor.sourceRevision !== sourceRevision ||
+        anchor.resourceId !== selected.resourceId ||
+        anchor.databaseName !== selected.databaseName ||
+        anchor.action !== "restore-migrations-0006-0012" ||
+        !Number.isSafeInteger(anchor.approvedAt) ||
+        !Number.isSafeInteger(anchor.expiresAt) ||
+        !Number.isSafeInteger(time) ||
+        anchor.approvedAt > time ||
+        anchor.expiresAt <= time ||
+        anchor.expiresAt <= anchor.approvedAt ||
+        anchor.expiresAt - anchor.approvedAt > 7200000
+      )
+        restoreClosed();
+      return anchor;
+    },
+  };
+}
+// Recovery replaces the lease contract, retaining independent review and the
+// existing atomic first-install/closed-fence runner. Production remains below.
+export async function migrateRestoredStage2Schema({
+  target,
+  gitReview,
+  ...reviewed
+} = {}) {
+  const selected = validateRestoreMigrationTarget(target);
+  const bound = restoreDatabases.get(reviewed.db);
+  const check = () => {
+    if (
+      !bound ||
+      migrationDigest(bound.selected) !== migrationDigest(selected) ||
+      reviewed.resourceId !== selected.resourceId ||
+      reviewed.db.prepare !== bound.prepare ||
+      reviewed.db.batch !== bound.batch
+    )
+      restoreClosed();
+  };
+  check();
+  if (gitReview !== undefined) {
+    const { root } = gitReview ?? {};
+    reviewed.approvalRoot = createRestoreGitApprovalRoot({
+      target,
+      gitReview,
+      ...reviewed,
+    });
+    await reviewed.approvalRoot.read(reviewed.approvalId);
+    const sql = new Map();
+    for (const item of ORDERED_REVIEW_MIGRATIONS)
+      sql.set(
+        item.path,
+        (
+          await reviewedGitBlob(
+            root,
+            reviewed.sourceRevision,
+            "90-System/workbench/" + item.path,
+            item.sha256,
+          )
+        ).toString("utf8"),
+      );
+    reviewed.readReviewedSql = (item) => sql.get(item.path);
+  }
+  const runner = createReviewedMigrationRunner(reviewed);
+  await runner.inspect();
+  const anchor = await reviewed.approvalRoot.read(reviewed.approvalId);
+  const before = anchor?.initialDataSnapshot;
+  assertMigrationDataPreserved(
+    before,
+    await migrationDataSnapshot(reviewed.db),
+  );
+  const receipts = [];
+  for (const step of reviewedMigrationSteps(reviewed.readReviewedSql)) {
+    check();
+    receipts.push(await runner.applyNext(step.id));
+    assertMigrationDataPreserved(
+      before,
+      await migrationDataSnapshot(reviewed.db),
+    );
+  }
+  check();
+  const preservation = await migrationDataSnapshot(reviewed.db);
+  assertMigrationDataPreserved(before, preservation);
+  return {
+    receipts,
+    schema: await runner.inspect(),
+    preservation,
+  };
+}
+
+// Only independently reviewed DB/root/fence ports can execute the formal 0006–0011 steps.
+export async function migrateStage2Schema({
+  assertLease = () => lease("assert", process.env.UNNC_LEASE_OWNER),
+  ...reviewed
+} = {}) {
+  const runner = createReviewedMigrationRunner(reviewed);
+  await runner.inspect();
+  const receipts = [];
+  for (const step of reviewedMigrationSteps()) {
+    await assertLease();
+    receipts.push(await runner.applyNext(step.id));
+  }
+  return { receipts, schema: await runner.inspect() };
+}
 
 const migrationFile = new URL(
   "../cloud/migrations/0001-task-sync-and-practice-archives.sql",

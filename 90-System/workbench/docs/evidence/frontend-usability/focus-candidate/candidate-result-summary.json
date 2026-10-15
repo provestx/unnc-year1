@@ -1,0 +1,160 @@
+{
+  "kind": "provisional isolated candidate review evidence; not delivered official functionality",
+  "endedAt": "2026-10-13T02:48:47.747648+00:00",
+  "sha": "cb52db02856444de4c8d6185f16336305198d3a0",
+  "status": "M 90-System/workbench/app/page.tsx",
+  "sourceHashes": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "hooks/use-stage2-access.ts": "60dc94579bd62f9a47f19d31d4fd037a06933baab5e52f413936362fec79269c",
+    "components/workbench-loading-screen.tsx": "d3b5e9d9880fdeb65feb007b33c1d95b63fbb261582f59e7f4aa665493172aba",
+    "tests/browser/frontend-focus-usability.mjs": "87999e3368f67f8b7c43f7b15620bff2592efcd38a77a630e2af07c487f326fc",
+    "dist/server/index.js": "bda63aff795902633d9def3c2b88f1cc97baee9535e9f9a85e2c665c1beaed1c",
+    "dist/server/BUILD_ID": "ad01a10d6315337b2fd17cc868207c44ebeb1b986fc845a68d064793f7277909"
+  },
+  "builtPageChunks": {
+    "page-C6IbT7Xn.js": "7e607814cc047e622d96a9ea1cd7c261fe7f928b374f55eb668c91160c891572"
+  },
+  "rawExitCodes": {
+    "build": 0,
+    "typecheck": 0,
+    "page-lint": 0,
+    "focus-run": 1,
+    "caret-run": 0
+  },
+  "deterministicChecks": {
+    "passed": 7,
+    "total": 7,
+    "indices": [
+      0,
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+    ]
+  },
+  "realTab": {
+    "verified": false,
+    "raw": {
+      "name": "real-browser-tab-return",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible"
+          },
+          {
+            "name": "focus",
+            "visibility": "visible"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible"
+          },
+          {
+            "name": "blur",
+            "visibility": "visible"
+          },
+          {
+            "name": "focus",
+            "visibility": "visible"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible"
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible"
+          },
+          {
+            "name": "focus",
+            "visibility": "visible"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible"
+          },
+          {
+            "name": "blur",
+            "visibility": "visible"
+          },
+          {
+            "name": "focus",
+            "visibility": "visible"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden"
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible"
+          }
+        ]
+      },
+      "eventStarted": false,
+      "pass": false
+    }
+  },
+  "caretChecks": {
+    "passed": 3,
+    "total": 3
+  },
+  "uploadFilenamePreserved": true,
+  "knownMobileErrorReadabilityIssue": "503 .session-unconfirmed uses horizontal .error-box; heading and login link rendered one Chinese character per row; screenshot candidate-caret-503-honest-error.png",
+  "external": [],
+  "browserErrors": [],
+  "bridgeFailures": [],
+  "scope": "No commit/push/deploy/main merge; only page.tsx dirty in detached proof; backend/auth/SQL/routes/budgets/dependencies unchanged; fixture is synthetic and loopback-only",
+  "limitations": [
+    "Synthetic blur/focus and visibilitychange pairs are deterministic browser evidence only, not OS switching acceptance",
+    "Headless real tab probe eventStarted false is unverified and raw script exits 1",
+    "Independent user UI uses explicit synthetic auth/data/v2 bridge, not authentication integration acceptance",
+    "Initial-load check waits for completion but only asserts loading screen DOM identity, not exactly-once completion count"
+  ]
+}

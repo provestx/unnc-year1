@@ -1,0 +1,10 @@
+{
+  "candidate": "7d173237edabbda5098093d86017151cf62fe965",
+  "approval": "User: publish, after exact-candidate final-CI approval question; production gates retained",
+  "startedAtUtc": "2026-10-13T07:54:36.826270+00:00",
+  "finishedAtUtc": "2026-10-13T07:54:38.372744+00:00",
+  "exitCode": 0,
+  "stdout": "To https://github.com/provestx/unnc-year1.git\n \t7d173237edabbda5098093d86017151cf62fe965:refs/heads/codex/stage2-contracts\t31630e9..7d17323\nDone\n",
+  "stderr": "",
+  "dispatchUsed": false
+}

@@ -1,0 +1,737 @@
+// Real HTTP adapter + existing executor/budget/ledgers, synthetic offline facts.
+// No live key, provider network or production identity.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-phase15-deepseek-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents: [
+      "production-deepseek",
+      "production-model-ports",
+      "model-request-proof",
+      "model-execution",
+      "intake/budget",
+      "intake/ledger",
+      "intake/deepseek",
+      "learning/model-ledger",
+    ]
+      .map((name) => `export * from "./cloud/${name}.ts";`)
+      .join(""),
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "api.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
+let externalAttempts = 0;
+const originalFetch = globalThis.fetch;
+globalThis.fetch = () => {
+  externalAttempts++;
+  throw new Error("OUTBOUND_DISABLED");
+};
+after(() => {
+  globalThis.fetch = originalFetch;
+  assert.equal(externalAttempts, 0);
+});
+const epoch = Date.parse("2026-10-14T12:00:00Z");
+const evidence = {
+  evidenceRef: "synthetic-http-not-production",
+  modelVersion: "SYNTHETIC-MODEL",
+  priceVersion: "SYNTHETIC-PRICE",
+  checkedAt: "2026-10-14T11:00:00Z",
+  expiresAt: "2026-10-14T14:00:00Z",
+  purposes: ["intake_draft", "private_learning_grade"],
+  bound: {
+    kind: "hosted_complete_input",
+    inputTokens: 1000,
+    completeAcceptedBillableInput: true,
+    evidenceSha256: "a".repeat(64),
+  },
+  settlement: {
+    currency: "CNY",
+    peakUncachedInputMicrosPerMillion: 2000000,
+    peakOutputMicrosPerMillion: 8000000,
+    outputIncludesReasoning: true,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+    noOtherChargesInSupportedScope: true,
+    evidenceSha256: "b".repeat(64),
+  },
+  maxOutputTokens: 64,
+};
+const response = (extra = {}) =>
+  Response.json(
+    {
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: JSON.stringify({ text: "Synthetic validated output." }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 2, total_tokens: 1002 },
+      ...extra,
+    },
+    { headers: { "x-request-id": "synthetic-http-response" } },
+  );
+const rejected = (code) => (error) => {
+  assert.equal(error.code, code);
+  return true;
+};
+async function fixture(t, kind = "intake") {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec("PRAGMA foreign_keys=ON");
+  sql.exec(`
+    CREATE TABLE auth_users(id TEXT PRIMARY KEY, username TEXT NOT NULL);
+    CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,state TEXT NOT NULL,payload TEXT NOT NULL);
+    CREATE TABLE material_model_calls(attempt_id TEXT PRIMARY KEY,intake_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL);
+  `);
+  sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/0009-private-learning.sql",
+      ),
+      "utf8",
+    ),
+  );
+  const db = sqliteDriver(sql);
+  const accountId = crypto.randomUUID();
+  const actor = {
+    kind: "account",
+    accountId,
+    dataOwner: accountId,
+    username: "SyntheticUser",
+    role: "user",
+    capabilities: ["own:uploads:write", "own:learning:grade"],
+    grantRevision: "synthetic-1",
+  };
+  sql
+    .prepare("INSERT INTO auth_users VALUES(?,?)")
+    .run(accountId, actor.username);
+  const raw = {
+    actor,
+    purpose: kind === "intake" ? "intake_draft" : "private_learning_grade",
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    resource: { kind, id: crypto.randomUUID() },
+    templateId: kind,
+    maxOutputTokens: 64,
+    source: {
+      kind: "text",
+      text: "Synthetic source or private answer only.",
+      originalSha256: "c".repeat(64),
+    },
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    {
+      id: kind,
+      purpose: raw.purpose,
+      text: "SYNTHETIC: return one JSON object from the supplied text.",
+    },
+  ]);
+  const prepared = await api.prepareModelRequest(authority, raw, epoch);
+  const quote = api.quoteModelRequest(prepared, epoch);
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(epoch + 60000).toISOString(),
+    epoch,
+  );
+  if (kind === "intake") {
+    sql
+      .prepare(
+        "INSERT INTO material_intakes VALUES(?,'awaiting_confirmation',?)",
+      )
+      .run(
+        raw.resource.id,
+        JSON.stringify({
+          workDeadline: "2030-01-01T00:00:00Z",
+          status: { modelJob: { operationId: raw.operationId } },
+        }),
+      );
+  } else {
+    const revision = crypto.randomUUID();
+    const time = new Date(epoch).toISOString();
+    sql
+      .prepare(
+        "INSERT INTO private_learning_sessions VALUES(?,?,?,'active',?,?,?)",
+      )
+      .run(
+        accountId,
+        raw.resource.id,
+        revision,
+        time,
+        time,
+        JSON.stringify({
+          ownerId: accountId,
+          sessionId: raw.resource.id,
+          revision,
+          state: "active",
+          createdAt: time,
+          updatedAt: time,
+          source: { fingerprint: prepared.sourceSha256 },
+          job: {
+            state: "running",
+            attemptId: raw.attemptId,
+            operationId: raw.operationId,
+            requestHash: prepared.requestHash,
+          },
+        }),
+      );
+  }
+  const store = new api.D1BudgetStateStore(db);
+  const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
+  assert.equal(timeZone, "Asia/Shanghai");
+  const guard = new api.FiniteBudgetGuard({
+    store,
+    now: () => new Date(epoch),
+    policy: {
+      ...limits,
+      model: "deepseek-flash",
+      intakeIds: kind === "intake" ? [raw.resource.id] : [],
+      ...(kind === "learning_session"
+        ? { resourceScopes: [raw.resource] }
+        : {}),
+      expiresAt: "2026-10-14T14:00:00Z",
+      maxCalls: 10,
+      perCallCostMicros: 1000000,
+      maxInputBytes: 256000,
+      maxOutputTokens: 64,
+    },
+  });
+  const intakeLedger = new api.D1DraftAttemptLedger(db);
+  const learningLedger = api.createReviewedLearningModelLedger({
+    database: db,
+    transactionChecks: async (start) => [
+      {
+        sql: "SELECT COUNT(*)=1 FROM auth_users WHERE id=?",
+        bindings: [start.ownerId],
+      },
+    ],
+  });
+  const executor = (transport, override = {}) =>
+    api.createSyntheticModelExecutor({
+      store,
+      guard,
+      intakeLedger,
+      learningLedger,
+      now: () => epoch,
+      revalidate: async () => {},
+      validateOutput: async (output) => {
+        assert.deepEqual(Object.keys(output), ["text"]);
+        assert.equal(typeof output.text, "string");
+        return output;
+      },
+      transport,
+      verifySettlement: api.createProductionModelSettlementVerifier(
+        async () => {
+          throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
+        },
+      ),
+      ...override,
+    });
+  return {
+    raw,
+    body: api.requirePreparedModelRequest(prepared).body,
+    execute: (transport, override) =>
+      executor(transport, override).execute(prepared, quote, permit),
+    pool: async () => JSON.parse(await store.read("platform-ai-budget")),
+    call: () =>
+      sql
+        .prepare(
+          `SELECT state,payload FROM ${kind === "intake" ? "material_model_calls" : "private_learning_model_calls"} WHERE attempt_id=?`,
+        )
+        .get(raw.attemptId),
+  };
+}
+
+for (const kind of ["intake", "learning_session"]) {
+  test(`${kind}: fixed endpoint sends quoted bytes once through actual executor, budget and native ledger`, async (t) => {
+    const f = await fixture(t, kind);
+    let reads = 0,
+      sends = 0;
+    const env = {
+      get GRADER_API_KEY() {
+        reads++;
+        return "synthetic-secret-only";
+      },
+      get GRADER_MODEL() {
+        throw new Error("MODEL_SECRET_MUST_NOT_BE_READ");
+      },
+      get GRADER_BASE_URL() {
+        throw new Error("URL_MUST_NOT_BE_READ");
+      },
+    };
+    const transport = api.createProductionDeepSeekTransport(env, {
+      fetch: async (url, init) => {
+        sends++;
+        assert.equal(url, "https://api.deepseek.com/chat/completions");
+        assert.equal(init.method, "POST");
+        assert.equal(init.redirect, "error");
+        assert.equal(init.credentials, "omit");
+        assert.equal(
+          init.headers.Authorization,
+          "Bearer synthetic-secret-only",
+        );
+        assert.equal(init.body, f.body);
+        assert.ok(init.signal instanceof AbortSignal);
+        const wire = JSON.parse(init.body);
+        assert.equal(wire.model, "deepseek-flash");
+        assert.deepEqual(wire.thinking, { type: "disabled" });
+        assert.deepEqual(wire.response_format, { type: "json_object" });
+        assert.equal(wire.stream, false);
+        return response();
+      },
+    });
+    assert.equal(reads, 0);
+    const first = await f.execute(transport);
+    const repeated = await f.execute(transport);
+    assert.deepEqual(repeated, first);
+    assert.equal(first.output.text, "Synthetic validated output.");
+    assert.equal(sends, 1);
+    assert.equal(reads, 1);
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 1);
+    assert.equal(pool.reservations[0].state, "consumed");
+    assert.equal(pool.reservations[0].reservedCostMicros, 1000000);
+    assert.equal(pool.reservations[0].chargedCostMicros, 2016);
+    assert.equal(f.call().state, "complete");
+  });
+  test(`${kind}: valid response usage settles before rejecting truncated or invalid output, and replay never resends`, async (t) => {
+    for (const choice of [
+      { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
+      { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
+      {
+        finish_reason: "stop",
+        message: { content: JSON.stringify({ ownerId: "PRIVATE_BAD_OUTPUT" }) },
+      },
+    ]) {
+      const f = await fixture(t, kind);
+      let sends = 0;
+      const transport = api.createProductionDeepSeekTransport(
+        { GRADER_API_KEY: "synthetic-secret-only" },
+        {
+          fetch: async () => {
+            sends++;
+            return response({ choices: [choice] });
+          },
+        },
+      );
+      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+      await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+      assert.equal(sends, 1);
+      const pool = await f.pool();
+      assert.equal(pool.reservations[0].state, "consumed");
+      assert.equal(pool.reservations[0].chargedCostMicros, 2016);
+      const payload = JSON.parse(f.call().payload);
+      const result = kind === "intake" ? payload : payload.result;
+      assert.equal(result.billing, "reported");
+      assert.equal(result.usage.totalTokens, 1002);
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.code, "UNAVAILABLE");
+      assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+    }
+  });
+}
+
+test("strict wire rejects unsupported provider/fields/invalid image content/duplicates and text/output overflow before key or fetch", async (t) => {
+  const f = await fixture(t);
+  let reads = 0,
+    sends = 0;
+  const transport = api.createProductionDeepSeekTransport(
+    {
+      get GRADER_API_KEY() {
+        reads++;
+        return "synthetic-secret-only";
+      },
+    },
+    {
+      fetch: async () => {
+        sends++;
+        return response();
+      },
+    },
+  );
+  const wire = JSON.parse(f.body);
+  const invalid = [
+    { ...wire, model: "other-provider" },
+    { ...wire, tools: [] },
+    { ...wire, stream: true },
+    { ...wire, thinking: { type: "enabled" } },
+    { ...wire, response_format: { type: "text" } },
+    { ...wire, max_tokens: 8193 },
+    { ...wire, max_tokens: 0 },
+    {
+      ...wire,
+      messages: [
+        wire.messages[0],
+        {
+          role: "user",
+          content: [
+            {
+              type: "image_url",
+              image_url: { url: "data:image/png;base64,SYNTHETIC" },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      ...wire,
+      messages: [...wire.messages, { role: "assistant", content: "extra" }],
+    },
+    {
+      ...wire,
+      messages: [
+        wire.messages[0],
+        {
+          role: "user",
+          content:
+            '{"source":"one","source":"two","originalSha256":"' +
+            "c".repeat(64) +
+            '","upstreamOcrCaptureSha256":null}',
+        },
+      ],
+    },
+    {
+      ...wire,
+      messages: [
+        { role: "system", content: "汉".repeat(90000) },
+        wire.messages[1],
+      ],
+    },
+  ].map(JSON.stringify);
+  invalid.push(f.body.replace('"model":', '"model":"deepseek-flash","model":'));
+  for (const body of invalid)
+    await assert.rejects(
+      transport(body, new AbortController().signal),
+      rejected("INVALID_INPUT"),
+    );
+  assert.equal(reads, 0);
+  assert.equal(sends, 0);
+});
+
+test("transport accepts ordered PNG/JPEG inline arrays through the 8 MiB boundary and rejects image/count/request overflow before key or fetch", async (t) => {
+  const f = await fixture(t);
+  const wire = JSON.parse(f.body);
+  let reads = 0,
+    sends = 0;
+  const transport = api.createProductionDeepSeekTransport(
+    {
+      get GRADER_API_KEY() {
+        reads++;
+        return "synthetic-secret-only";
+      },
+    },
+    {
+      fetch: async (_url, init) => {
+        sends++;
+        const content = JSON.parse(init.body).messages[1].content;
+        assert.equal(content[0].type, "text");
+        assert.equal(content[0].text, wire.messages[1].content);
+        assert.ok(content.slice(1).every((part) => part.type === "image_url"));
+        return response();
+      },
+    },
+  );
+  const image = (mediaType, bytes) => {
+    const buffer = Buffer.alloc(bytes);
+    buffer.set(
+      mediaType === "image/png"
+        ? Buffer.from("\x89PNG\r\n\x1a\n", "latin1")
+        : Buffer.from("\xff\xd8\xff", "latin1"),
+    );
+    return { mediaType, base64: buffer.toString("base64") };
+  };
+  const png = image("image/png", 16);
+  const jpeg = image("image/jpeg", 16);
+  const body = (content) =>
+    JSON.stringify({
+      ...wire,
+      messages: [wire.messages[0], { role: "user", content }],
+    });
+  for (const images of [
+    [png, jpeg],
+    Array.from({ length: 8 }, () => png),
+    [image("image/png", 8 * 1024 * 1024)],
+  ]) {
+    await transport(
+      body(api.screenshotContent(wire.messages[1].content, images)),
+      new AbortController().signal,
+    );
+  }
+  assert.equal(reads, 3);
+  assert.equal(sends, 3);
+  const inline = (shot) => ({
+    type: "image_url",
+    image_url: { url: `data:${shot.mediaType};base64,${shot.base64}` },
+  });
+  const text = { type: "text", text: wire.messages[1].content };
+  for (const content of [
+    [text, ...Array.from({ length: 9 }, () => inline(png))],
+    [text, inline(image("image/png", 8 * 1024 * 1024 + 1))],
+    [text, inline({ ...png, mediaType: "image/gif" })],
+    [text, inline({ ...png, mediaType: "image/webp" })],
+    [text, inline({ ...jpeg, mediaType: "image/png" })],
+    [
+      text,
+      {
+        type: "image_url",
+        image_url: { url: "https://synthetic.invalid/image" },
+      },
+    ],
+    [inline(png), text],
+    [text, { ...inline(png), extra: true }],
+  ]) {
+    await assert.rejects(
+      transport(body(content), new AbortController().signal),
+      rejected("INVALID_INPUT"),
+    );
+  }
+  await assert.rejects(
+    transport(
+      f.body + " ".repeat(api.DEEPSEEK_REQUEST_LIMITS.requestBytes),
+      new AbortController().signal,
+    ),
+    rejected("INVALID_INPUT"),
+  );
+  assert.equal(reads, 3);
+  assert.equal(sends, 3);
+});
+
+test("HTTP classification keeps only the original status and retryability while cancelling unread error bodies", async (t) => {
+  const f = await fixture(t);
+  for (const status of [400, 401, 402, 403, 408, 422, 429, 500, 503]) {
+    let bodyReads = 0,
+      cancellations = 0;
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async () =>
+          new Response(
+            new ReadableStream(
+              {
+                pull() {
+                  bodyReads++;
+                  throw Error("PRIVATE_PROVIDER_ERROR_MUST_NOT_BE_READ");
+                },
+                cancel() {
+                  cancellations++;
+                },
+              },
+              { highWaterMark: 0 },
+            ),
+            { status },
+          ),
+      },
+    );
+    await assert.rejects(
+      transport(f.body, new AbortController().signal),
+      (error) => {
+        assert.equal(error.code, "UNAVAILABLE");
+        assert.equal(error.message, "UNAVAILABLE");
+        assert.equal(error.status, status);
+        assert.equal(error.retryable, status === 429 || status >= 500);
+        assert.equal(error.cause, undefined);
+        assert.ok(!JSON.stringify(error).includes("PRIVATE"));
+        return true;
+      },
+    );
+    assert.equal(bodyReads, 0);
+    assert.equal(cancellations, 1);
+  }
+});
+
+test("already cancelled request never reads secret or invokes fetch", async (t) => {
+  const f = await fixture(t);
+  const transport = api.createProductionDeepSeekTransport(
+    {
+      get GRADER_API_KEY() {
+        throw new Error("SECRET_MUST_NOT_BE_READ");
+      },
+    },
+    {
+      fetch: async () => {
+        throw new Error("FETCH_MUST_NOT_RUN");
+      },
+    },
+  );
+  await assert.rejects(
+    transport(f.body, AbortSignal.abort("synthetic-cancel")),
+    rejected("UNAVAILABLE"),
+  );
+});
+
+test("missing/malformed/throwing secret is disabled without leaking its value", async (t) => {
+  const f = await fixture(t);
+  let sends = 0;
+  for (const env of [
+    {},
+    { GRADER_API_KEY: "synthetic\r\nheader" },
+    {
+      get GRADER_API_KEY() {
+        throw new Error("SENSITIVE-SECRET-SOURCE");
+      },
+    },
+  ]) {
+    const transport = api.createProductionDeepSeekTransport(env, {
+      fetch: async () => {
+        sends++;
+        return response();
+      },
+    });
+    await assert.rejects(
+      transport(f.body, new AbortController().signal),
+      (error) => {
+        assert.equal(error.code, "MODEL_DISABLED");
+        assert.equal(error.message, "MODEL_DISABLED");
+        assert.equal(error.cause, undefined);
+        return true;
+      },
+    );
+  }
+  assert.equal(sends, 0);
+});
+
+test("HTTP/redirect/response overflow/transport loss becomes durable unknown with one dispatch and no replay", async (t) => {
+  for (const scenario of ["http", "redirect", "overflow", "loss"]) {
+    const f = await fixture(t);
+    let sends = 0,
+      cancelled = 0;
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async () => {
+          sends++;
+          if (scenario === "loss") throw new Error("SENSITIVE-SECRET/BODY");
+          return new Response(
+            new ReadableStream({
+              cancel() {
+                cancelled++;
+              },
+            }),
+            {
+              status:
+                scenario === "http" ? 429 : scenario === "redirect" ? 302 : 200,
+              headers:
+                scenario === "overflow"
+                  ? { "content-length": "256001" }
+                  : { Location: "https://untrusted.invalid" },
+            },
+          );
+        },
+      },
+    );
+    await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+    await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+    assert.equal(sends, 1);
+    assert.equal(cancelled, scenario === "loss" ? 0 : 1);
+    assert.equal((await f.pool()).reservations[0].state, "unknown");
+    assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
+    assert.equal(JSON.parse(f.call().payload).billing, "unknown");
+    assert.equal(
+      JSON.parse(f.call().payload).providerHttpStatus,
+      scenario === "http" ? 429 : scenario === "redirect" ? 302 : undefined,
+    );
+  }
+});
+
+test("executor deadline aborts noncooperative fetch and cancels late body without retry", async (t) => {
+  const f = await fixture(t);
+  let sends = 0,
+    cancelled = 0,
+    resolveFetch;
+  const transport = api.createProductionDeepSeekTransport(
+    { GRADER_API_KEY: "synthetic-secret-only" },
+    {
+      fetch: async () => {
+        sends++;
+        return new Promise((resolve) => {
+          resolveFetch = resolve;
+        });
+      },
+    },
+  );
+  // Keep the synthetic child alive; AbortSignal.timeout itself is unref'ed.
+  const timer = setTimeout(() => {}, 1000);
+  try {
+    await assert.rejects(
+      f.execute(transport, { timeoutMs: 25 }),
+      rejected("UNAVAILABLE"),
+    );
+    resolveFetch(
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled++;
+          },
+        }),
+      ),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+    assert.equal(sends, 1);
+    assert.equal(cancelled, 1);
+    assert.equal((await f.pool()).reservations[0].state, "unknown");
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+test("valid HTTP without response usage stays unknown and never resends or reads account settlement", async (t) => {
+  const f = await fixture(t, "learning_session");
+  let sends = 0,
+    settlements = 0;
+  const transport = api.createProductionDeepSeekTransport(
+    { GRADER_API_KEY: "synthetic-secret-only" },
+    {
+      fetch: async () => {
+        sends++;
+        return response({ usage: undefined });
+      },
+    },
+  );
+  const verifySettlement = api.createProductionModelSettlementVerifier(
+    async () => {
+      settlements++;
+      throw Error("ACCOUNT_SETTLEMENT_MUST_NOT_BE_READ");
+    },
+  );
+  await assert.rejects(
+    f.execute(transport, { verifySettlement }),
+    rejected("UNAVAILABLE"),
+  );
+  await assert.rejects(
+    f.execute(transport, { verifySettlement }),
+    rejected("UNAVAILABLE"),
+  );
+  assert.equal(sends, 1);
+  assert.equal(settlements, 0);
+  assert.equal((await f.pool()).reservations[0].state, "unknown");
+  assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
+  assert.equal(f.call().state, "unknown");
+  assert.equal(JSON.parse(f.call().payload).result.billing, "unknown");
+});

@@ -1,0 +1,46 @@
+{
+  "checkpoint": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "startedAt": "2026-10-13T05:16:52.673Z",
+  "finishedAt": "2026-10-13T05:17:00.992Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "scripts/browser-regression.mjs",
+    "tests/browser/stage7-draft-leave.mjs",
+    "tests/regression-selectors.mjs",
+    "tests/stage7-calendar-timezone.mjs",
+    "tests/stage7-learning-capacity.mjs"
+  ],
+  "child": {
+    "pid": 75768,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "headAfter": "f9398d600bcb565b6e2578ab11fbfd3eb6e0d77e",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-root-final-lint.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-root-final-lint-before.json",
+    "sha256": "505a7ade0bb5e811971da8b1ac27e88e64770b3dfe154c508696d3b9667be013"
+  },
+  "after": {
+    "path": "/tmp/stage7-root-final-lint-after.json",
+    "sha256": "bbff3589f6d8e75063f1abf762bf21f99d50039e109f82e5bd1c814288fbbd33"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

@@ -1,0 +1,543 @@
+{
+  "schemaVersion": "unnc-stage6-mobile-a11y-v1",
+  "recordedAt": "2026-10-13T04:14:14.575558+00:00",
+  "candidateSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "candidateApplicationSha": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "handoffSha": "0f5c662545e45b969a6b8dc49576714299077af0",
+  "patchApplicationSha": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+  "testOnlySha": "1385ca6f2ec99d1919257108b47cf23e0216a416",
+  "branch": "codex/stage6-mobile-a11y",
+  "baseBranch": "codex/stage2-contracts",
+  "productionExecution": false,
+  "productionObserved": false,
+  "realModelCalls": 0,
+  "deployed": false,
+  "releaseReady": false,
+  "newChecks": [
+    {
+      "name": "candidate-five",
+      "sha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "tests": 5,
+      "pass": 4,
+      "fail": 1,
+      "skip": 0,
+      "cancel": 0,
+      "observedToolExitCode": 1,
+      "childSignal": "not separately captured",
+      "artifact": "candidate/audit.tap"
+    },
+    {
+      "name": "browser-history-back",
+      "sha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "observedToolExitCode": 0,
+      "artifact": "browser-back/audit.tap"
+    },
+    {
+      "name": "initial-read-probe",
+      "sha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "tests": 2,
+      "pass": 0,
+      "fail": 2,
+      "observedToolExitCode": 1,
+      "artifact": "read-initial-probe/audit.tap",
+      "limitation": "First probe attempted editing with empty exactCourses and hit INVALID_INPUT before its stale-alert assertion. Its before/after reads arrays share one mutable reference. Retained as diagnostic; do not infer original request counts or successful editing."
+    },
+    {
+      "name": "corrected-course-stale-alert",
+      "sha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "tests": 1,
+      "pass": 0,
+      "fail": 1,
+      "skip": 0,
+      "cancel": 0,
+      "observedToolExitCode": 1,
+      "artifact": "read-corrected-course/audit.tap",
+      "limitation": "Selected file used instead of impossible catalog-less edit; snapshots clone read arrays. No library case rerun."
+    },
+    {
+      "name": "fixed-three-read-paths",
+      "sha": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "child": {
+        "pid": 3092,
+        "status": 0,
+        "signal": null,
+        "error": null
+      },
+      "artifact": "fix-three/recovery.tap"
+    },
+    {
+      "name": "pending-retry-401",
+      "sha": "1385ca6f2ec99d1919257108b47cf23e0216a416",
+      "tests": 1,
+      "pass": 1,
+      "fail": 0,
+      "skip": 0,
+      "cancel": 0,
+      "child": {
+        "pid": 3497,
+        "status": 0,
+        "signal": null,
+        "error": null
+      },
+      "artifact": "fix-pending-401/recovery.tap",
+      "applicationBuildReusedFrom": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+      "limitation": "Only test changed; first three cases not rerun at 1385. No full4/4 claim."
+    }
+  ],
+  "validation": {
+    "candidateBuild": {
+      "source": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+      "observedToolExitCode": 0,
+      "studyRoot": "empty synthetic directory"
+    },
+    "patchedBuild": {
+      "source": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+      "observedToolExitCode": 0,
+      "studyRoot": "empty synthetic directory"
+    },
+    "patchedNonIncrementalTypes": {
+      "source": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+      "observedToolExitCode": 0
+    },
+    "patchedLintFormat": {
+      "source": "f8e00a44553fef8fdd91d634c19ed6741b9e46ed",
+      "observedToolExitCode": 0
+    },
+    "added401TestLint": {
+      "source": "1385ca6f2ec99d1919257108b47cf23e0216a416",
+      "observedToolExitCode": 0
+    }
+  },
+  "findings": [
+    {
+      "id": "MOBILE-01",
+      "severity": "P2",
+      "status": "coordinator-required",
+      "sourceLines": [
+        "app/page.tsx:286",
+        "app/stage2-workspace.tsx:104",
+        "app/intake/IntakePanel.tsx:208",
+        "lib/leave-prompt.mjs:7"
+      ],
+      "trigger": "Cancel leave while draft A exists, edit draft B, attempt leave again",
+      "observed": "Only one confirm; B retained; URL stays courses. This is a blocked new choice, not data loss. PR17 already identified the callback seam."
+    },
+    {
+      "id": "MOBILE-02",
+      "severity": "P2",
+      "status": "local-patch-draft",
+      "sourceLines": [
+        "app/stage2-workspace.tsx:119",
+        "app/stage2-workspace.tsx:152",
+        "app/stage2-workspace.tsx:185",
+        "app/stage2-workspace.tsx:247"
+      ],
+      "trigger": "Transient course/library/original descriptor read failure",
+      "observed": "No explicit retries; courses recover on focus but stale error remains; library does not reread on focus",
+      "patch": "Separate read errors, keyboard retries, synchronous locks and per-read success clear in Stage2Workspace. Original descriptor failure inferred in baseline source and verified against fixed actual UI, not separately reproduced on baseline."
+    }
+  ],
+  "limitations": [
+    "Headless actual Chromium built React UI, configured 320/390/1280 viewports; no physical mobile touch or virtual keyboard acceptance.",
+    "Synthetic native auth/data/v2 bridge and disposable local Worker/D1. No public auth integration or production security acceptance.",
+    "Blur/focus manually dispatched; existing real-tab probe unverified. No real OS/app switching claim.",
+    "A real browser history.back traversal was exercised; it was not a dispatched popstate event.",
+    "No screen-reader hardware/assistive-technology or full WCAG certification. Accessible roles/names, focus, keyboard and overflow were observed.",
+    "Root callback MOBILE-01 remains unfixed in this branch for coordinator integration.",
+    "First three patch tests and the later401 test have distinct fixed sources; historical PR17 and stage6 reuse is not new acceptance.",
+    "Build warning page chunk >500KiB; no mobile performance benchmark or slowdown inferred.",
+    "Raw stdout then stderr retained for spawned patch runs; no true interleaved stream ordering claimed."
+  ],
+  "artifacts": [
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back/after.json",
+      "bytes": 25683,
+      "sha256": "6c7abdc50da7739c8307a25e23339c7a1fff2bc1b4e51dfffcd86d988aa28836"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back/audit.tap",
+      "bytes": 3526,
+      "sha256": "313a4377ac119fc4a6fe0c50caa352d5c82341331cffc8950feb521bba0cfee2"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back/back-cancel-keeps-file.png",
+      "bytes": 145872,
+      "sha256": "f8248c558b3970e466cb106122690cec55df244398766a0be56e8943e39af90f"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back/before.json",
+      "bytes": 25683,
+      "sha256": "6c7abdc50da7739c8307a25e23339c7a1fff2bc1b4e51dfffcd86d988aa28836"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back/report.json",
+      "bytes": 1714,
+      "sha256": "bf05847a3e1e66540bbbb5195e6aa24e6aca88338e2f7c32595c9020412750b7"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/browser-back-audit.mjs",
+      "bytes": 17650,
+      "sha256": "5febdff90233c0bf13d636bc9f79b649cda05a3d102fb98a70e168e289a28777"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/after.json",
+      "bytes": 25677,
+      "sha256": "2fc6bcfc1866ecf0775bff40493e088e2693027d33f3d711d5c0271a2771a1a2"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/audit.tap",
+      "bytes": 19814,
+      "sha256": "59bbcc56ba85b97f9fdf015fdbbdbf9c0152d4fa89fb6ad9948e560579b94c51"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/before.json",
+      "bytes": 25677,
+      "sha256": "2fc6bcfc1866ecf0775bff40493e088e2693027d33f3d711d5c0271a2771a1a2"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/build.log",
+      "bytes": 1618,
+      "sha256": "6cc817afc44e64f225e306f51b70887fb284431bc902aadf7f9b17fd1160b144"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/candidate-mobile-session-error-report.json.reused.json",
+      "bytes": 10445,
+      "sha256": "ea3dd11a7f1a250f414377a235a450c1dcf4fdfdaa7b0a146867d7b439f90932"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/description-name.aria.txt",
+      "bytes": 4631,
+      "sha256": "39d42984bfe82f7ccc1257e71e449585a0cc877ca72cb7c20006768967d7febe"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/description-name.png",
+      "bytes": 204442,
+      "sha256": "687292f2fdd67b0ee5c98b27b1678edbefb271b34f10c6570ed53f6b86e8cd7b"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/edited-after-cancel.aria.txt",
+      "bytes": 4767,
+      "sha256": "a19a669d8f07ecb33927d44801d1704850da005d8f399a9487cf2b4451390317"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/edited-after-cancel.png",
+      "bytes": 214806,
+      "sha256": "1248bf1c61442ba6fb7c4d3dbe855f03f431ece5b821eca0a6a8ffaf62cfbb91"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/final-source-build-check.json",
+      "bytes": 3327,
+      "sha256": "be0dc9a7a426068b30b5e61990cf5195bffc0d306e90a7162caa5e99aebe3d47"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/fix-format-wrong-cwd-attempt.log",
+      "bytes": 787,
+      "sha256": "f14f88baa24948c891e0fd78758439a5e5f881fa46f18aad54ba407f6254a66a"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/fix-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/fix-lint-wrong-cwd-attempt.log",
+      "bytes": 782,
+      "sha256": "62758e38e1f4e349a5e53ded1e4bf963bf41605291257bea4479674d83a9dc38"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/fix-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/fix-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-error-320.aria.txt",
+      "bytes": 337,
+      "sha256": "c6033874cee83405bd5a8cdb51a120f1c8ee7e54d78e4a9f4aaf273442b1c357"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-error-320.png",
+      "bytes": 30935,
+      "sha256": "582247a9ea3b202513affbf378c90086df049ff32c6d7b4b69d0526b686e21b5"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-error-390.aria.txt",
+      "bytes": 337,
+      "sha256": "c6033874cee83405bd5a8cdb51a120f1c8ee7e54d78e4a9f4aaf273442b1c357"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-error-390.png",
+      "bytes": 31799,
+      "sha256": "5eff7b05307e52a0b7694d7c6ef3334232655f17c3addf7dd45bf0c2d5137167"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-recovered-320.aria.txt",
+      "bytes": 4181,
+      "sha256": "54f819b9a983932eb490b55ea08c9a15529c2de8900eab2a5f85142566a8f7a3"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-recovered-320.png",
+      "bytes": 155337,
+      "sha256": "e5591ef1fb65ae02968603c6ee24d2438bff7d3bc8867c7f006a3e52f68863e2"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-recovered-390.aria.txt",
+      "bytes": 4181,
+      "sha256": "aa90b426f1e0c4052563f7becbd4fa3d790c12d291c706ee5ab53f637f7661a9"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/mobile-recovered-390.png",
+      "bytes": 158103,
+      "sha256": "0a890377684186f09977f77dec5a982b030f1f4a0e16ec0743e3e01a118df9d5"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/report.json",
+      "bytes": 27213,
+      "sha256": "babcd1110207f86fadeba69ae1331e29914dc393c43bac1d25c86cd9697b8945"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/reuse-check.json",
+      "bytes": 2888,
+      "sha256": "594c06089dd4b59a4fac493ed8bfdff0b68364e775254db6ef33c3f0372fb5ee"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/sidebar-503.aria.txt",
+      "bytes": 337,
+      "sha256": "c6033874cee83405bd5a8cdb51a120f1c8ee7e54d78e4a9f4aaf273442b1c357"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/sidebar-503.png",
+      "bytes": 26228,
+      "sha256": "f91dc724f50e1b8e9451aeaf0d2df8329da056ef9e07907ff9956ccc3ac0ac86"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/stage6-8f-focus-scope-report.json.reused.json",
+      "bytes": 951,
+      "sha256": "6485a51d1b3c070c773198fa3ecaa99df8647d8a9fabc199083cf5b325e50de1"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate/stage6-focus-scope-report.json.reused.json",
+      "bytes": 1122,
+      "sha256": "119f919b49b0483c8740f7aa628a4c02af6423216a1b3aaebd4c3d3f24a4f5ea"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/candidate-audit.mjs",
+      "bytes": 23048,
+      "sha256": "a2ccb47a65dfeaec2ae2d5237e494d939d22927ed59464b07d8ec6123404e571"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/course-read-corrected-audit.mjs",
+      "bytes": 19584,
+      "sha256": "e23f34b4807a6ccaf431e1273871d8d2d21f9151d9250e20519b9c236be12a20"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/after.json",
+      "bytes": 25806,
+      "sha256": "fed6a6e15f982675fff0fe11cbeb52e0a31fbdabcb43976e2b581dc24430c992"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/before.json",
+      "bytes": 25806,
+      "sha256": "fed6a6e15f982675fff0fe11cbeb52e0a31fbdabcb43976e2b581dc24430c992"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/pending-retry-401-login.aria.txt",
+      "bytes": 271,
+      "sha256": "9ecf3f795391cce9a66a416eaa17dd1566b372f2df11d37ea6c0c316bf876fd7"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/pending-retry-401-login.png",
+      "bytes": 21073,
+      "sha256": "e9f20a6b8a5a543c5136175874b1ad71fb4c92355b4a62cfd66ebba69bccc63c"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/recovery-result.json",
+      "bytes": 549,
+      "sha256": "e46598724a765af4c9c47ab01abb40d2b3e9a6b7ef357d3fb01997e3f0ac4ffb"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/recovery.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/recovery.tap",
+      "bytes": 3285,
+      "sha256": "e95f730607cf73d1d36d13baa0ec2d8dc30b29f8c4ceffa9fbd6e4a0da9e0f21"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401/report.json",
+      "bytes": 1436,
+      "sha256": "191453ff0228e8a680dcabb92eda33b1a2e7efb9c4cda718fbca0a7a02096dd6"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-pending-401-runner.mjs",
+      "bytes": 1179,
+      "sha256": "b8fe2f037c524d48db20b27825e74521c8bf31f17cd2f0375234220ef406822f"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/401-test-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/after.json",
+      "bytes": 25806,
+      "sha256": "9981c731402014c4a874a9eaa6d4eed668c10f210bbda6e1f3753a44ea1b86e5"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/before.json",
+      "bytes": 25806,
+      "sha256": "9981c731402014c4a874a9eaa6d4eed668c10f210bbda6e1f3753a44ea1b86e5"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/build.log",
+      "bytes": 1618,
+      "sha256": "b092bd5dfd4d947c879f90b7065f44f62e22307c20e0ea6b91b72baf92f2451c"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/course-recovered-library-still-failed.aria.txt",
+      "bytes": 1656,
+      "sha256": "9c6c04e810f30533523f427ec02e9ba0fa079b9f97a4198226fa86dec8c81dc2"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/course-recovered-library-still-failed.png",
+      "bytes": 102709,
+      "sha256": "43262d6e0049a0ed87a173e66a50c14e5eb1317282c3c395de489af1034e8d89"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/library-keyboard-recovered-draft.aria.txt",
+      "bytes": 4010,
+      "sha256": "7b87bab56b28aed3607bdfd072e68aa8723de59fdb388d58243c21a9ee585160"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/library-keyboard-recovered-draft.png",
+      "bytes": 160566,
+      "sha256": "57a901059b3b17b1b45a74244731527948765cff4f6b286139297079777d2609"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/original-keyboard-recovered-file.aria.txt",
+      "bytes": 2435,
+      "sha256": "dbaf5f172ec26dd07c2defebce92c1a2d1473ef25c286fbefba01f1dc3fe0629"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/original-keyboard-recovered-file.png",
+      "bytes": 121459,
+      "sha256": "432dbbb70a7e37985478853596a823247687e89178b7cc47bd9242cfe72385df"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/recovery-result.json",
+      "bytes": 510,
+      "sha256": "7ffd303377879a7fe64f197a81ae138a5eacc39dc1631ae849bc450d0f66879a"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/recovery.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/recovery.tap",
+      "bytes": 5652,
+      "sha256": "6f21c0e86b6c464e0771e4096d0d14b80801c1ae811e585d4dec7055470af7ad"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/report.json",
+      "bytes": 4941,
+      "sha256": "77dd29a64d7041e0d65c922f16b499c6463875caddeabd5f191b9c5189e36fff"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three/types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/fix-three-runner.mjs",
+      "bytes": 1149,
+      "sha256": "bcc58cf8ae0838cdfa773eb26c2b3349883ead8c7c98f20c359d404a0ac1b748"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-corrected-course/after.json",
+      "bytes": 25686,
+      "sha256": "8ecddd49240da8ac97922790ab427199f82be210477117269b623f82f8ecb4b8"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-corrected-course/audit.tap",
+      "bytes": 4330,
+      "sha256": "5b320656e68659bb125957014e4001c0f4af8fd6adb0a6fd34c6847888f880e9"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-corrected-course/before.json",
+      "bytes": 25686,
+      "sha256": "8ecddd49240da8ac97922790ab427199f82be210477117269b623f82f8ecb4b8"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-corrected-course/courses-recovered-stale-alert.png",
+      "bytes": 100841,
+      "sha256": "5fab700c3a28025aad15b774c63db7caf2a59fc5f992d05aae110658b50f8a70"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-corrected-course/report.json",
+      "bytes": 2231,
+      "sha256": "f440c7b88875e002eea85c020e7b0f641c1a6c779abc47234b5757f0d0e67d44"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/after.json",
+      "bytes": 25686,
+      "sha256": "8ecddd49240da8ac97922790ab427199f82be210477117269b623f82f8ecb4b8"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/audit.tap",
+      "bytes": 7137,
+      "sha256": "c1ddc440c0289e1bb1f1ea79e6ca37d39b7982ded14ebc1cc78b2367df2d92bf"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/before.json",
+      "bytes": 25686,
+      "sha256": "8ecddd49240da8ac97922790ab427199f82be210477117269b623f82f8ecb4b8"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/courses-recovered-stale-alert.png",
+      "bytes": 172794,
+      "sha256": "a0e91fa1ea5566df5fb6d690e84af194a8292a2aa1c5c3ecdd86d7707b3380c8"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/initial-probe.mjs",
+      "bytes": 19426,
+      "sha256": "02118f5a0caee7b9b67d6bc40d03ed3b9d4b6587eb50d260e29343f5a6865e37"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/library-no-retry.png",
+      "bytes": 163298,
+      "sha256": "835bf49a320c72d6e28636d013c543b06f85d67e11f91e574b09968fbb799182"
+    },
+    {
+      "path": "docs/evidence/stage6-mobile-a11y/read-initial-probe/report.json",
+      "bytes": 5827,
+      "sha256": "772c4fad8566b8b5a73c4bdada04d65e1d7d4decb6ed8a65e091326520a9ff1c"
+    }
+  ]
+}

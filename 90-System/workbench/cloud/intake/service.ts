@@ -1,0 +1,1333 @@
+import { z } from "zod";
+import { createHash } from "node:crypto";
+import {
+  CONTRACT_VERSION,
+  INTAKE_TRANSITIONS,
+  confirmationSchema,
+  intakeOperationSchema,
+  uuid,
+  sha256,
+  uploadMediaSchema,
+  sourceUnitSchema,
+  intakeDocumentSchema,
+  taskIdSchema,
+  type Confirmation,
+  type ConfirmationReceipt,
+  type DraftProviderPort,
+  type DraftValidationPort,
+  type IntakePort,
+  type IntakeStatus,
+  type Operation,
+  type TaskConfirmationPort,
+  type TaskWritePlan,
+  type TrustedPrincipal,
+  type MaterialVersion,
+  type TaskGatePredicate,
+} from "../../lib/stage2-contracts";
+import {
+  account,
+  bytesHash,
+  requestHash,
+  visualImageRef,
+  validId,
+} from "../../lib/intake/primitives";
+import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
+import { inspectDocument } from "../../lib/intake/parsing";
+import {
+  validateSelection,
+  validateVisualDraft,
+} from "../../lib/intake/validation";
+import { validatedStatus } from "../../lib/intake/status";
+import {
+  validateCleanManifest,
+  type CleaningResult,
+} from "../../lib/materials/cleaning";
+import {
+  selectVerifiedInitialQuestions,
+  type QuestionEvidenceVerifier,
+} from "../materials/service";
+import {
+  IntakeRepository,
+  type IntakeOperation,
+  type Statement,
+} from "./repository";
+import type {
+  DocumentParser,
+  IntakeRecord,
+  ParseDispatcher,
+  ParseJob,
+  PrivateStorage,
+  StoredReceipt,
+  StoredVersion,
+} from "./ports";
+
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_PAGES = 2000;
+const versionSchema = z
+  .object({
+    materialId: uuid,
+    materialVersionId: uuid,
+    courseId: uuid,
+    serverSha256: sha256,
+    canonicalSha256: sha256.nullable(),
+    byteLength: z.number().int().min(1).max(MAX_BYTES),
+    mediaType: uploadMediaSchema,
+    sourceUnit: sourceUnitSchema.optional(),
+    pageCount: z.number().int().min(1).max(MAX_PAGES),
+    revision: z.string().min(1).max(120),
+  })
+  .strict();
+const uploadSchema = z
+  .object({
+    operationId: z.string().uuid(),
+    filename: z
+      .string()
+      .min(1)
+      .max(200)
+      .regex(/^[^\x00-\x1f\x7f/\\]+\.(pdf|pptx|docx|png|jpe?g)$/i),
+    bytes: z.instanceof(Uint8Array),
+    images: z.array(z.instanceof(Uint8Array)).min(1).max(8).optional(),
+  })
+  .strict();
+const routes = {
+  upload: "/intake/upload",
+  draft: "/intake/draft",
+  confirm: "/intake/confirm",
+  cancel: "/intake/cancel",
+  resume: "/intake/resume",
+} as const;
+type Options = {
+  repository: IntakeRepository;
+  storage: PrivateStorage;
+  parser: DocumentParser;
+  provider: DraftProviderPort;
+  validator: DraftValidationPort;
+  tasks: TaskConfirmationPort;
+  // A's SQL postconditions run inside the SAME batch, before contribution is
+  // committed. verify() after the batch is an additional readback, not rollback.
+  taskChecks?: (plan: TaskWritePlan) => readonly Statement[];
+  confirmationIdentityChecks?: (
+    principal: TrustedPrincipal,
+  ) => Promise<readonly Statement[]>;
+  taskGate?: (
+    plan: TaskWritePlan,
+    prerequisite: TaskGatePredicate,
+  ) => Statement;
+  dispatcher?: ParseDispatcher;
+  autoDraft?: boolean;
+  now?: () => Date;
+  parseTimeoutMs?: number;
+  maxAttempts?: number;
+  // Server-only audited/verified source adapter. Upload bytes and model output
+  // cannot supply this authority. Absent adapter means every page is blocked.
+  prepareClean?: (
+    version: MaterialVersion,
+    record: Readonly<IntakeRecord>,
+  ) => Promise<CleaningResult>;
+  // Explicit, reviewed mapping from a legacy source to this exact version.
+  // A matching filename/course alone is never sufficient evidence.
+  initialCandidates?: (version: MaterialVersion) => Promise<readonly unknown[]>;
+  initialEvidence?: QuestionEvidenceVerifier;
+};
+const clone = <T>(value: T): T => structuredClone(value);
+export class IntakeService implements IntakePort {
+  private readonly controllers = new Map<string, AbortController>();
+  private readonly now: () => Date;
+  private readonly timeoutMs: number;
+  constructor(private readonly options: Options) {
+    this.now = options.now || (() => new Date());
+    this.timeoutMs = Math.max(
+      10,
+      Math.min(options.parseTimeoutMs || 120000, 120000),
+    );
+  }
+  private timestamp() {
+    return this.now().toISOString();
+  }
+  private unexpired(record: IntakeRecord) {
+    if (this.now().getTime() >= Date.parse(record.status.retentionUntil))
+      throw new IntakeError("RECLAIMED", 409);
+  }
+  private async own(
+    principal: TrustedPrincipal,
+    id: string,
+  ): Promise<IntakeRecord> {
+    const ownerId = account(principal);
+    validId(id);
+    const r = await this.options.repository.load(id);
+    if (
+      !r ||
+      r.ownerId !== ownerId ||
+      r.original.ownerId !== ownerId ||
+      r.status.intakeId !== id
+    )
+      throw new IntakeError("NOT_FOUND", 404);
+    r.status = validatedStatus(r.status, ownerId, id);
+    this.validateOriginalLink(r);
+    return r;
+  }
+  private validateOriginalLink(record: IntakeRecord): void {
+    if (
+      !uuid.safeParse(record.ownerId).success ||
+      !uuid.safeParse(record.original.originalId).success ||
+      record.original.ownerId !== record.ownerId ||
+      record.original.privateStorageKey !==
+        `original/${record.ownerId}/${record.original.originalId}` ||
+      !sha256.safeParse(record.original.serverSha256).success ||
+      !Number.isInteger(record.byteLength) ||
+      record.byteLength < 1 ||
+      record.byteLength > MAX_BYTES
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    const receipt = record.status.receipt;
+    if (
+      receipt &&
+      (receipt.originalId !== record.original.originalId ||
+        receipt.serverSha256 !== record.original.serverSha256 ||
+        receipt.byteLength !== record.byteLength)
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+  }
+  private op(
+    owner: string,
+    route: string,
+    id: string,
+    hash: string,
+    receipt: unknown,
+    state: IntakeOperation["state"] = "complete",
+  ): IntakeOperation {
+    return {
+      actorId: owner,
+      route,
+      operationId: id,
+      requestHash: hash,
+      state,
+      receipt,
+      intakeId:
+        receipt && typeof receipt === "object" && "intakeId" in receipt
+          ? String(receipt.intakeId)
+          : null,
+    };
+  }
+  private async replay(
+    owner: string,
+    route: string,
+    id: string,
+    hash: string,
+  ): Promise<IntakeOperation | null> {
+    const found = await this.options.repository.operation(owner, route, id);
+    if (found && found.requestHash !== hash)
+      throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+    return found;
+  }
+  private async replayStatus(
+    principal: TrustedPrincipal,
+    owner: string,
+    route: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    allowPending = false,
+  ): Promise<IntakeStatus | null> {
+    let op = await this.replay(owner, route, input.operationId, hash);
+    if (!op) return null;
+    if (op.intakeId !== input.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    const current = await this.own(principal, input.intakeId);
+    if (allowPending && op.state === "pending") {
+      const job = current.status.modelJob;
+      if (
+        current.workDeadline &&
+        current.status.state === "awaiting_confirmation" &&
+        job?.operationId === input.operationId &&
+        job.state === "running" &&
+        job.revision === current.status.revision &&
+        job.attempt === current.status.attempt
+      )
+        return clone(current.status);
+      // Completion/cancellation may have won between the operation and row
+      // reads. Only its completed, exact operation receipt can be replayed.
+      op = await this.replay(owner, route, input.operationId, hash);
+      if (!op) return null;
+      if (op.intakeId !== input.intakeId)
+        throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+    if (op.state !== "complete") return null;
+    const status = validatedStatus(op.receipt, owner, input.intakeId);
+    this.validateOriginalLink({ ...current, status });
+    return clone(status);
+  }
+  private async replayConflict(
+    principal: TrustedPrincipal,
+    owner: string,
+    route: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    allowPending = false,
+  ): Promise<IntakeStatus> {
+    const status = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+      allowPending,
+    );
+    if (status) return status;
+    throw new IntakeError("REVISION_CONFLICT", 409);
+  }
+  private next(
+    previous: IntakeRecord,
+    state = previous.status.state,
+  ): IntakeRecord {
+    if (
+      state !== previous.status.state &&
+      !INTAKE_TRANSITIONS[previous.status.state].includes(state)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const r = clone(previous);
+    r.status.state = state;
+    r.status.revision = crypto.randomUUID();
+    r.touchedAt = this.timestamp();
+    return r;
+  }
+  private async dispatch(record: IntakeRecord): Promise<void> {
+    // The row is a durable outbox even when a dispatcher is unavailable.
+    try {
+      await this.options.dispatcher?.enqueue({
+        intakeId: record.status.intakeId,
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      });
+    } catch {
+      /* A retrying dispatcher may query pendingJobs; never fake parsing success. */
+    }
+  }
+  private async recoveredUpload(
+    op: IntakeOperation,
+    owner: string,
+    serverHash: string,
+    byteLength: number,
+  ): Promise<IntakeStatus> {
+    const recovered = validatedStatus(op.receipt, owner);
+    const stored = await this.options.repository.load(recovered.intakeId);
+    if (
+      !stored ||
+      stored.ownerId !== owner ||
+      stored.original.serverSha256 !== serverHash ||
+      stored.byteLength !== byteLength
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    if (["staged", "validating"].includes(stored.status.state))
+      await this.dispatch(stored);
+    return recovered;
+  }
+  async upload(
+    principal: TrustedPrincipal,
+    raw: Parameters<IntakePort["upload"]>[1],
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write");
+    const parsed = uploadSchema.safeParse(raw);
+    if (!parsed.success) throw new IntakeError("INVALID_INPUT");
+    const input = { ...parsed.data, bytes: Uint8Array.from(parsed.data.bytes) };
+    if (!input.bytes.length || input.bytes.length > MAX_BYTES)
+      throw new IntakeError("INVALID_INPUT", 413);
+    const uploadByteLength =
+      input.bytes.length +
+      (input.images ?? []).reduce((n, bytes) => n + bytes.length, 0);
+    if (
+      uploadByteLength > MAX_BYTES ||
+      uploadByteLength - input.bytes.length > 8 * 1024 * 1024
+    )
+      throw new IntakeError("INVALID_INPUT", 413);
+    input.images = input.images?.map((bytes) => Uint8Array.from(bytes));
+    const images = await Promise.all(
+      (input.images ?? []).map(async (bytes) => ({
+        sha256: await bytesHash(bytes),
+        byteLength: bytes.length,
+        mediaType: inspectDocument(
+          bytes,
+          bytes[0] === 137 ? "image.png" : "image.jpg",
+        ).mediaType as "image/png" | "image/jpeg",
+      })),
+    );
+    const serverHash = await bytesHash(input.bytes);
+    const hash = await requestHash({
+      contractVersion: CONTRACT_VERSION,
+      operationId: input.operationId,
+      filename: input.filename,
+      serverSha256: serverHash,
+      byteLength: input.bytes.length,
+      ...(images.length ? { images } : {}),
+    });
+    const old = await this.replay(
+      owner,
+      routes.upload,
+      input.operationId,
+      hash,
+    );
+    if (old?.state === "complete")
+      return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
+    const inspected = inspectDocument(input.bytes, input.filename);
+    if (images.length && inspected.mediaType !== "application/pdf")
+      throw new IntakeError("INVALID_INPUT");
+    const sourceUnit =
+      inspected.mediaType === "application/pdf"
+        ? "page"
+        : inspected.mediaType.includes("presentationml")
+          ? "slide"
+          : inspected.mediaType.includes("wordprocessingml")
+            ? "document"
+            : "image";
+    const usage = await this.options.repository.usage(
+      owner,
+      this.timestamp().slice(0, 10),
+    );
+    if (usage.active >= 5 || usage.bytes + uploadByteLength > 100 * 1024 * 1024)
+      throw new IntakeError("INVALID_INPUT", 413);
+    const id = crypto.randomUUID(),
+      originalId = crypto.randomUUID(),
+      stamp = this.timestamp();
+    const status: IntakeStatus = {
+      contractVersion: CONTRACT_VERSION,
+      intakeId: id,
+      revision: crypto.randomUUID(),
+      state: "staged",
+      attempt: 0,
+      receipt: null,
+      document: { mediaType: inspected.mediaType, sourceUnit, unitCount: null },
+      draft: null,
+      failure: null,
+      retentionUntil: new Date(
+        this.now().getTime() + 7 * 86400000,
+      ).toISOString(),
+    };
+    const record: IntakeRecord = {
+      status,
+      ownerId: owner,
+      filename: input.filename,
+      original: {
+        originalId,
+        ownerId: owner,
+        serverSha256: serverHash,
+        privateStorageKey: `original/${owner}/${originalId}`,
+      },
+      byteLength: input.bytes.length,
+      ...(images.length ? { images, uploadByteLength } : {}),
+      pages: [],
+      parsedRevision: null,
+      draft: null,
+      touchedAt: stamp,
+      uploadedAt: stamp,
+      parseAttempts: 0,
+      workDeadline: null,
+    };
+    // Index the object intent BEFORE writing bytes, including a nullable intake
+    // link. A put/DB failure leaves a durable cleanup record, never an orphan.
+    await this.options.repository.stageArtifact(record);
+    try {
+      for (const [index, bytes] of (input.images ?? []).entries()) {
+        const ref = visualImageRef(owner, id, index + 1);
+        await this.options.repository.stageCleanArtifact(record, ref);
+        await this.options.storage.put(ref, bytes);
+      }
+      await this.options.storage.put(
+        record.original.privateStorageKey,
+        input.bytes,
+      );
+      await this.options.repository.create(
+        record,
+        this.op(owner, routes.upload, input.operationId, hash, status),
+      );
+    } catch {
+      // A rejected response does not prove D1 rolled back. Read the operation
+      // first; unavailable/ambiguous state keeps bytes and durable intent.
+      let replay: IntakeOperation | null;
+      try {
+        replay = await this.replay(
+          owner,
+          routes.upload,
+          input.operationId,
+          hash,
+        );
+      } catch (error) {
+        if (
+          error instanceof IntakeError &&
+          error.code === "IDEMPOTENCY_CONFLICT"
+        )
+          throw error;
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      }
+      try {
+        if (await this.options.repository.claimUncreatedUpload(record)) {
+          await this.options.storage.remove(record.original.privateStorageKey);
+          await this.options.repository.markArtifactReclaimed(originalId);
+        }
+      } catch {
+        /* Uncertain claim/read/delete keeps durable intent for maintenance. */
+      }
+      if (replay?.state === "complete") {
+        return this.recoveredUpload(
+          replay,
+          owner,
+          serverHash,
+          input.bytes.length,
+        );
+      }
+      const currentUsage = await this.options.repository.usage(
+        owner,
+        this.timestamp().slice(0, 10),
+      );
+      if (
+        currentUsage.active >= 5 ||
+        currentUsage.bytes + uploadByteLength > 100 * 1024 * 1024
+      )
+        throw new IntakeError("INVALID_INPUT", 413);
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
+    await this.dispatch(record);
+    return clone(status);
+  }
+  // The integrator can feed the authenticated multipart file stream here. The
+  // hash is updated as bytes arrive; the bounded byte-array port remains v1.
+  async uploadStream(
+    principal: TrustedPrincipal,
+    input: {
+      operationId: string;
+      filename: string;
+      stream: ReadableStream<Uint8Array>;
+    },
+  ): Promise<IntakeStatus> {
+    account(principal, "own:uploads:write");
+    validId(input.operationId);
+    if (!uploadSchema.shape.filename.safeParse(input.filename).success)
+      throw new IntakeError("INVALID_INPUT");
+    const reader = input.stream.getReader(),
+      chunks: Uint8Array[] = [],
+      digest = createHash("sha256");
+    let size = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > MAX_BYTES) throw new IntakeError("INVALID_INPUT", 413);
+        digest.update(chunk.value);
+        chunks.push(chunk.value);
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    if (digest.digest("hex") !== (await bytesHash(bytes)))
+      throw new IntakeError("INVALID_INPUT");
+    return this.upload(principal, {
+      operationId: input.operationId,
+      filename: input.filename,
+      bytes,
+    });
+  }
+  async status(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<IntakeStatus> {
+    return clone((await this.own(principal, intakeId)).status);
+  }
+
+  // Server dispatcher entry, never a user-supplied parse result. No production
+  // queue is provisioned here; integration must persist and deliver these jobs.
+  async process(job: ParseJob): Promise<boolean> {
+    let previous = await this.options.repository.load(validId(job.intakeId));
+    if (
+      !previous ||
+      previous.status.revision !== job.revision ||
+      previous.status.attempt !== job.attempt ||
+      !["staged", "validating"].includes(previous.status.state)
+    )
+      return false;
+    if (this.now().getTime() >= Date.parse(previous.status.retentionUntil))
+      return false;
+    this.validateOriginalLink(previous);
+    const original = await this.options.repository.original(
+      previous.original.originalId,
+    );
+    if (
+      !original ||
+      original.intakeId !== previous.status.intakeId ||
+      original.original.ownerId !== previous.ownerId ||
+      original.original.privateStorageKey !==
+        previous.original.privateStorageKey ||
+      original.original.serverSha256 !== previous.original.serverSha256
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    if (previous.parseAttempts >= (this.options.maxAttempts || 3))
+      return this.fail(previous, new IntakeError("UNAVAILABLE", 503, false));
+    if (previous.status.state === "staged") {
+      const validating = this.next(previous, "validating");
+      validating.status.attempt += 1;
+      validating.workDeadline = new Date(
+        this.now().getTime() + this.timeoutMs,
+      ).toISOString();
+      if (!(await this.options.repository.change(previous, validating)))
+        return false;
+      previous = validating;
+    }
+    const controller = new AbortController();
+    this.controllers.set(job.intakeId, controller);
+    try {
+      const bytes = await this.options.storage.get(
+        previous.original.privateStorageKey,
+      );
+      if (
+        !bytes ||
+        bytes.length !== previous.byteLength ||
+        bytes.length > MAX_BYTES ||
+        (await bytesHash(bytes)) !== previous.original.serverSha256
+      )
+        throw new IntakeError("INVALID_INPUT", 422);
+      const parsing = this.next(previous, "parsing");
+      parsing.parseAttempts += 1;
+      if (!(await this.options.repository.change(previous, parsing)))
+        return false;
+      previous = parsing;
+      const document = await this.withTimeout(
+        this.options.parser.parse(bytes, previous.filename, {
+          signal: controller.signal,
+          allowEmptyPdf: Boolean(previous.images?.length),
+        }),
+        controller,
+      );
+      if (
+        !uploadMediaSchema.safeParse(document.mediaType).success ||
+        document.mediaType !==
+          (previous.status.document?.mediaType ?? "application/pdf") ||
+        !document.pages.length ||
+        document.pages.length > MAX_PAGES ||
+        !document.pages.every(
+          (p, i) =>
+            p.page === i + 1 &&
+            typeof p.text === "string" &&
+            p.text.length <= 50000,
+        ) ||
+        document.pages.reduce((n, p) => n + p.text.length, 0) > 250000
+      )
+        throw new IntakeError("INVALID_INPUT");
+      const ready = this.next(previous, "awaiting_confirmation");
+      if (
+        previous.images &&
+        (document.mediaType !== "application/pdf" ||
+          previous.images.length !== Math.min(document.pages.length, 8) ||
+          document.pages.some((p) => p.text.trim()))
+      )
+        throw new IntakeError("INVALID_INPUT");
+      const metadata = intakeDocumentSchema.parse({
+        mediaType: document.mediaType,
+        sourceUnit: document.sourceUnit ?? "page",
+        unitCount: document.pages.length,
+        ...(previous.images ? { visualPageCount: previous.images.length } : {}),
+      });
+      ready.status.document = metadata;
+      ready.pages = clone(document.pages);
+      ready.parsedRevision = ready.status.revision;
+      ready.workDeadline = null;
+      ready.status.receipt = {
+        receiptId: crypto.randomUUID(),
+        intakeId: ready.status.intakeId,
+        accountId: ready.ownerId,
+        serverSha256: ready.original.serverSha256,
+        byteLength: ready.byteLength,
+        originalId: ready.original.originalId,
+        verifiedAt: this.timestamp(),
+        materialVersionId: null,
+        committedAt: null,
+      };
+      if (this.options.autoDraft)
+        ready.status.modelJob = {
+          operationId: crypto.randomUUID(),
+          state: "queued",
+          revision: ready.status.revision,
+          attempt: ready.status.attempt,
+        };
+      return this.options.repository.change(previous, ready);
+    } catch (error) {
+      return this.fail(previous, error);
+    } finally {
+      controller.abort();
+      if (this.controllers.get(job.intakeId) === controller)
+        this.controllers.delete(job.intakeId);
+    }
+  }
+  private async withTimeout<T>(
+    work: Promise<T>,
+    controller?: AbortController,
+  ): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => {
+            controller?.abort();
+            reject(new IntakeError("UNAVAILABLE", 503, true));
+          }, this.timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  private async fail(previous: IntakeRecord, error: unknown): Promise<boolean> {
+    logIntakeFailure("intake_background", error, previous.status.intakeId);
+    const next = this.next(
+      previous,
+      previous.status.state === "awaiting_confirmation"
+        ? "awaiting_confirmation"
+        : "failed",
+    );
+    next.workDeadline = null;
+    const safe =
+      error instanceof IntakeError
+        ? error
+        : new IntakeError("UNAVAILABLE", 503, true);
+    next.status.failure = { code: safe.code, retryable: safe.retryable };
+    if (next.status.modelJob?.state === "running")
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state:
+          this.options.provider.mode === "approved_live" ? "unknown" : "failed",
+        revision: next.status.revision,
+      };
+    next.status.draft = null;
+    next.draft = null;
+    return this.options.repository.change(previous, next);
+  }
+  private parseOperation(input: Operation & { intakeId: string }) {
+    const parsed = intakeOperationSchema.safeParse(input);
+    if (!parsed.success) throw new IntakeError("INVALID_INPUT");
+    return parsed.data;
+  }
+  async draft(
+    principal: TrustedPrincipal,
+    raw: Operation & { intakeId: string },
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"),
+      input = this.parseOperation(raw),
+      hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      routes.draft,
+      input,
+      hash,
+      true,
+    );
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    this.unexpired(previous);
+    if (
+      previous.workDeadline ||
+      previous.status.modelJob?.state === "unknown" ||
+      previous.status.revision !== input.expectedRevision ||
+      previous.status.state !== "awaiting_confirmation" ||
+      !previous.parsedRevision ||
+      !previous.status.receipt
+    )
+      return this.replayConflict(
+        principal,
+        owner,
+        routes.draft,
+        input,
+        hash,
+        true,
+      );
+    const working = this.next(previous);
+    working.status.attempt += 1;
+    working.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    working.status.failure = null;
+    working.status.modelJob = {
+      operationId: input.operationId,
+      state: "running",
+      revision: working.status.revision,
+      attempt: working.status.attempt,
+    };
+    if (
+      !(await this.options.repository.change(previous, working, {
+        ...this.op(
+          owner,
+          routes.draft,
+          input.operationId,
+          hash,
+          null,
+          "pending",
+        ),
+        intakeId: input.intakeId,
+      }))
+    )
+      return this.replayConflict(
+        principal,
+        owner,
+        routes.draft,
+        input,
+        hash,
+        true,
+      );
+    const next = this.next(working);
+    const controller = new AbortController();
+    this.controllers.set(input.intakeId, controller);
+    try {
+      if (
+        this.options.provider.provider !== "deepseek" ||
+        this.options.provider.mode === "disabled"
+      )
+        throw new IntakeError("MODEL_DISABLED", 503);
+      const context = {
+        intakeId: input.intakeId,
+        extractedPages: working.pages,
+        document: working.status.document,
+        courses: await this.options.repository.courses(),
+        signal: controller.signal,
+        operationId: input.operationId,
+      };
+      const rawDraft = await this.withTimeout(
+        this.options.provider.classify(context),
+        controller,
+      );
+      const visual =
+        rawDraft &&
+        typeof rawDraft === "object" &&
+        Object.hasOwn(rawDraft, "visualPages")
+          ? await validateVisualDraft(rawDraft, context)
+          : null;
+      if (visual)
+        next.pages = working.pages.map(
+          (page, index) => visual.visualPages[index] ?? page,
+        );
+      const draft = await this.options.validator.validate(
+        visual?.draft ?? rawDraft,
+        visual ? { ...context, extractedPages: next.pages } : context,
+      );
+      next.draft = { revision: crypto.randomUUID(), value: draft };
+      next.status.draft = clone(next.draft);
+      next.workDeadline = null;
+      next.status.modelJob = {
+        ...working.status.modelJob,
+        state: "complete",
+        revision: next.status.revision,
+      };
+    } catch (error) {
+      const safe =
+        error instanceof IntakeError
+          ? error
+          : new IntakeError("UNSAFE_OUTPUT", 422);
+      next.status.failure = { code: safe.code, retryable: safe.retryable };
+      next.status.draft = null;
+      next.draft = null;
+      next.workDeadline = null;
+      next.status.modelJob = {
+        ...working.status.modelJob,
+        state:
+          this.options.provider.mode === "approved_live" &&
+          safe.code === "UNAVAILABLE"
+            ? "unknown"
+            : "failed",
+        revision: next.status.revision,
+      };
+    } finally {
+      controller.abort();
+      if (this.controllers.get(input.intakeId) === controller)
+        this.controllers.delete(input.intakeId);
+    }
+    const op = this.op(
+      owner,
+      routes.draft,
+      input.operationId,
+      hash,
+      next.status,
+    );
+    if (!(await this.options.repository.change(working, next, op)))
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
+  }
+  async confirm(
+    principal: TrustedPrincipal,
+    raw: Confirmation,
+  ): Promise<ConfirmationReceipt> {
+    const owner = account(principal, "own:intake:confirm"),
+      parsed = confirmationSchema.safeParse(raw);
+    if (!parsed.success) throw new IntakeError("INVALID_INPUT");
+    const input = parsed.data,
+      hash = await requestHash(input),
+      replay = await this.replay(
+        owner,
+        routes.confirm,
+        input.operationId,
+        hash,
+      );
+    if (replay?.state === "complete") {
+      const value = replay.receipt as ConfirmationReceipt;
+      if (
+        !value ||
+        value.operationId !== input.operationId ||
+        value.requestHash !== hash ||
+        value.intakeId !== input.intakeId ||
+        !value.saved
+      )
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      return clone(value);
+    }
+    const previous = await this.own(principal, input.intakeId);
+    this.unexpired(previous);
+    if (
+      previous.status.state !== "awaiting_confirmation" ||
+      previous.workDeadline ||
+      previous.status.revision !== input.expectedRevision ||
+      input.draftRevision !==
+        (previous.draft?.revision || previous.status.revision) ||
+      !previous.status.receipt ||
+      !previous.parsedRevision
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const context = {
+      intakeId: input.intakeId,
+      extractedPages: previous.pages,
+      document: previous.status.document,
+      courses: await this.options.repository.courses(),
+    };
+    const selection = await validateSelection(
+      { classification: input.classification, tasks: input.tasks },
+      context,
+      previous.draft?.value,
+    );
+    const courseId = selection.classification.courseId!;
+    const existing = await this.options.repository.findVersion(
+      courseId,
+      previous.original.serverSha256,
+    );
+    if (existing) {
+      if (
+        !versionSchema.safeParse(existing.version).success ||
+        existing.version.courseId !== courseId ||
+        existing.version.serverSha256 !== previous.original.serverSha256 ||
+        existing.version.mediaType !==
+          (previous.status.document?.mediaType ?? "application/pdf") ||
+        (existing.version.sourceUnit ?? "page") !==
+          (previous.status.document?.sourceUnit ?? "page") ||
+        existing.version.byteLength !== previous.byteLength ||
+        existing.version.pageCount !== previous.pages.length
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+      const manifest = validateCleanManifest(
+        existing.manifest,
+        existing.version,
+      );
+      if (
+        existing.version.canonicalSha256 !== null &&
+        manifest.state !== "ready"
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
+    }
+    const versionId =
+      existing?.version.materialVersionId ||
+      (await this.versionId(courseId, previous.original.serverSha256));
+    const stored: StoredVersion = existing || {
+      version: {
+        materialId: versionId,
+        materialVersionId: versionId,
+        courseId,
+        serverSha256: previous.original.serverSha256,
+        canonicalSha256: null,
+        byteLength: previous.byteLength,
+        mediaType: previous.status.document?.mediaType ?? "application/pdf",
+        sourceUnit: previous.status.document?.sourceUnit ?? "page",
+        pageCount: previous.pages.length,
+        revision: crypto.randomUUID(),
+      },
+      title: selection.classification.title,
+      manifest: {
+        materialVersionId: versionId,
+        revision: "",
+        sanitizerVersion: "blocked-unverified-v1",
+        state: "failed",
+        pages: previous.pages.map((p) => ({
+          page: p.page,
+          state: "blocked",
+          cleanRef: null,
+          reason: "NO_VERIFIED_CLEAN_SOURCE",
+        })),
+      },
+      initial: null,
+    };
+    if (!existing) stored.manifest.revision = stored.version.revision;
+    if (!existing && this.options.prepareClean) {
+      const rawResult = await this.withTimeout(
+        this.options.prepareClean(clone(stored.version), clone(previous)),
+      );
+      const result = clone(rawResult);
+      if (
+        !Array.isArray(result.artifacts) ||
+        result.artifacts.some(
+          (a) =>
+            !(a.bytes instanceof Uint8Array) ||
+            !a.bytes.byteLength ||
+            a.bytes.byteLength > MAX_BYTES,
+        )
+      )
+        throw new IntakeError("UNSAFE_OUTPUT");
+      const manifest = validateCleanManifest(result.manifest, stored.version);
+      const verified = manifest.pages.filter((p) => p.state === "verified");
+      if (
+        result.artifacts.length !== verified.length ||
+        result.artifacts.reduce((sum, a) => sum + a.bytes.byteLength, 0) >
+          40 * 1024 * 1024
+      )
+        throw new IntakeError("UNSAFE_OUTPUT");
+      for (const page of verified) {
+        const artifact = result.artifacts.find((a) => a.page === page.page);
+        const cleanBytes = artifact ? Uint8Array.from(artifact.bytes) : null;
+        if (
+          !artifact ||
+          !cleanBytes ||
+          artifact.cleanRef !== page.cleanRef ||
+          (await bytesHash(cleanBytes)) !== artifact.sha256 ||
+          !page.cleanRef.endsWith("/" + artifact.sha256)
+        )
+          throw new IntakeError("UNSAFE_OUTPUT");
+        await this.options.repository.stageCleanArtifact(
+          previous,
+          page.cleanRef,
+        );
+        await this.options.storage.put(page.cleanRef, cleanBytes);
+      }
+      stored.manifest = clone(manifest);
+      if (manifest.state === "ready")
+        stored.version.canonicalSha256 = await requestHash(
+          result.artifacts
+            .slice()
+            .sort((a, b) => a.page - b.page)
+            .map((a) => ({ page: a.page, sha256: a.sha256 })),
+        );
+    }
+    // Look up exact-version, explicitly mapped candidates before considering any
+    // generation. No model or legacy-folder import is triggered for missing sets.
+    const candidates = this.options.initialCandidates
+      ? await this.withTimeout(
+          this.options.initialCandidates(clone(stored.version)),
+        )
+      : await this.options.repository.initialCandidates(versionId);
+    if (!existing && this.options.initialEvidence)
+      stored.initial = await selectVerifiedInitialQuestions(
+        candidates,
+        stored.version,
+        stored.manifest,
+        this.options.initialEvidence,
+      );
+    let plan: TaskWritePlan;
+    try {
+      plan = await this.options.tasks.prepare(
+        principal,
+        input.operationId,
+        hash,
+        selection.tasks,
+        courseId,
+        versionId,
+      );
+    } catch (error) {
+      // The first receipt read can precede a concurrent winner while native A
+      // prepare sees its already-created task IDs. Read the same operation's
+      // durable receipt; never retry a write or return another operation.
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? error.code
+          : null;
+      if (code === "IDEMPOTENCY_CONFLICT" || code === "REVISION_CONFLICT") {
+        const completed = await this.replay(
+          owner,
+          routes.confirm,
+          input.operationId,
+          hash,
+        );
+        if (completed?.state === "complete") {
+          const receipt = completed.receipt as ConfirmationReceipt;
+          if (
+            receipt?.saved &&
+            receipt.operationId === input.operationId &&
+            receipt.requestHash === hash &&
+            receipt.intakeId === input.intakeId
+          )
+            return clone(receipt);
+        }
+      }
+      throw error;
+    }
+    if (
+      plan.ownerId !== owner ||
+      plan.operationId !== input.operationId ||
+      plan.requestHash !== hash ||
+      new Set(plan.taskIds).size !== plan.taskIds.length ||
+      plan.taskIds.length !== selection.tasks.length ||
+      !plan.taskIds.every(
+        (id, index) =>
+          taskIdSchema.safeParse(id).success &&
+          (uuid.safeParse(id).success ||
+            id ===
+              `site_${input.operationId.toLowerCase()}_${selection.tasks[index].draftTaskId.toLowerCase()}`),
+      )
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    this.unexpired(previous);
+    const next = this.next(previous, "committed"),
+      stamp = this.timestamp();
+    next.workDeadline = null;
+    const receipt: StoredReceipt = {
+      ...previous.status.receipt,
+      materialVersionId: versionId,
+      committedAt: stamp,
+      revokedAt: null,
+    };
+    next.status.receipt = { ...receipt };
+    delete (next.status.receipt as Partial<StoredReceipt>).revokedAt;
+    const confirmation: ConfirmationReceipt = {
+      contractVersion: CONTRACT_VERSION,
+      saved: true,
+      operationId: input.operationId,
+      requestHash: hash,
+      intakeId: input.intakeId,
+      intakeRevision: next.status.revision,
+      materialVersionId: versionId,
+      uploadReceiptId: receipt.receiptId,
+      taskIds: plan.taskIds,
+      contributor: null,
+      savedAt: stamp,
+    };
+    const result = await this.options.repository.confirm({
+      previous,
+      next,
+      version: stored,
+      receipt,
+      confirmation,
+      operation: this.op(
+        owner,
+        routes.confirm,
+        input.operationId,
+        hash,
+        null,
+        "pending",
+      ),
+      taskPlan: plan,
+      taskChecks: this.options.taskChecks?.(plan) || [],
+      identityChecks:
+        (await this.options.confirmationIdentityChecks?.(principal)) ?? [],
+      taskGate: this.options.taskGate,
+      displayName: principal.username,
+    });
+    // A concurrent same-operation loser has a speculative next task revision.
+    // Its batch was rolled back and the repository read the winning receipt.
+    // Rechecking the loser's plan would reject an already committed operation.
+    if (result.intakeRevision === next.status.revision)
+      await this.options.tasks.verify(plan);
+    return clone(result);
+  }
+  private async versionId(course: string, hash: string): Promise<string> {
+    const digest = await requestHash({
+      namespace: "unnc-stage2-material-version",
+      course,
+      hash,
+    });
+    return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  }
+  async cancel(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus> {
+    return this.control(principal, input, "cancelled", routes.cancel);
+  }
+  async resume(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus> {
+    return this.control(principal, input, "validating", routes.resume);
+  }
+  private async control(
+    principal: TrustedPrincipal,
+    raw: Operation & { intakeId: string },
+    target: "cancelled" | "validating",
+    route: string,
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"),
+      input = this.parseOperation(raw),
+      hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+    );
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    if (previous.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, route, input, hash);
+    if (target === "validating") {
+      if (!["failed", "cancelled"].includes(previous.status.state))
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      if (
+        this.now().getTime() >= Date.parse(previous.status.retentionUntil) ||
+        !(await this.options.storage.get(previous.original.privateStorageKey))
+      )
+        throw new IntakeError("RECLAIMED", 409);
+    }
+    const next = this.next(previous, target);
+    next.status.attempt += 1;
+    next.status.failure = null;
+    next.status.draft = null;
+    next.draft = null;
+    if (target === "cancelled" && next.status.modelJob)
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state:
+          next.status.modelJob.state === "unknown" ||
+          (this.options.provider.mode === "approved_live" &&
+            next.status.modelJob.state === "running")
+            ? "unknown"
+            : "cancelled",
+        revision: next.status.revision,
+      };
+    next.workDeadline =
+      target === "validating"
+        ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
+        : null;
+    if (target === "validating") {
+      if (next.status.document) next.status.document.unitCount = null;
+      if (next.status.modelJob?.state === "unknown")
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      delete next.status.modelJob;
+      next.pages = [];
+      next.parsedRevision = null;
+      next.status.receipt = null;
+    }
+    if (
+      !(await this.options.repository.change(
+        previous,
+        next,
+        this.op(owner, route, input.operationId, hash, next.status),
+      ))
+    )
+      return this.replayConflict(principal, owner, route, input, hash);
+    if (target === "cancelled") {
+      this.controllers.get(input.intakeId)?.abort();
+    }
+    if (target === "validating") await this.dispatch(next);
+    return clone(next.status);
+  }
+  // Maintenance is opt-in and invoked only by the integration's approved runner.
+  // dryRun defaults true; it never deletes production/user objects implicitly.
+  async reclaim(dryRun = true): Promise<readonly string[]> {
+    const affected: string[] = [];
+    for (let previous of await this.options.repository.due(this.timestamp())) {
+      if (
+        ["validating", "parsing"].includes(previous.status.state) ||
+        previous.workDeadline
+      ) {
+        if (
+          !previous.workDeadline ||
+          Date.parse(previous.workDeadline) > this.now().getTime()
+        )
+          continue;
+        if (dryRun) {
+          affected.push(previous.status.intakeId);
+          continue;
+        }
+        await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
+        const reread = await this.options.repository.load(
+          previous.status.intakeId,
+        );
+        if (!reread) continue;
+        previous = reread;
+      }
+      if (
+        !INTAKE_TRANSITIONS[previous.status.state].includes(
+          "reclaim_pending",
+        ) &&
+        previous.status.state !== "reclaim_pending"
+      )
+        continue;
+      affected.push(previous.status.intakeId);
+      if (dryRun) continue;
+      const pending =
+        previous.status.state === "reclaim_pending"
+          ? clone(previous)
+          : this.next(previous, "reclaim_pending");
+      if (previous.status.state !== "reclaim_pending")
+        pending.status.attempt += 1;
+      pending.status.draft = null;
+      pending.draft = null;
+      pending.pages = [];
+      pending.parsedRevision = null;
+      if (
+        previous.status.state !== "reclaim_pending" &&
+        !(await this.options.repository.change(previous, pending))
+      )
+        continue;
+      try {
+        if (
+          await this.options.repository.hasFormalReference(
+            pending.original.originalId,
+          )
+        )
+          continue;
+        // Only indexed private temporary keys; no bucket-wide or shared delete.
+        for (const artifact of await this.options.repository.temporaryArtifacts(
+          pending.status.intakeId,
+        )) {
+          await this.options.storage.remove(artifact.privateRef);
+          await this.options.repository.markArtifactReclaimed(
+            artifact.artifactId,
+          );
+        }
+        const reclaimed = this.next(pending, "reclaimed");
+        reclaimed.status.receipt = null;
+        reclaimed.workDeadline = null;
+        await this.options.repository.change(pending, reclaimed);
+      } catch {
+        /* keep reclaim_pending and the tombstone for explicit retry */
+      }
+    }
+    for (const orphan of await this.options.repository.orphanArtifacts(
+      this.timestamp(),
+    )) {
+      affected.push(orphan.artifactId);
+      if (dryRun) continue;
+      try {
+        if (
+          !(await this.options.repository.claimOrphanArtifact(
+            orphan.artifactId,
+            orphan.privateRef,
+            this.timestamp(),
+          ))
+        )
+          continue;
+        await this.options.storage.remove(orphan.privateRef);
+        await this.options.repository.markArtifactReclaimed(orphan.artifactId);
+      } catch {
+        /* indexed intent stays retryable */
+      }
+    }
+    return affected;
+  }
+  async recoverExpiredWork(dryRun = true): Promise<readonly string[]> {
+    const records = await this.options.repository.expiredWork(this.timestamp());
+    if (!dryRun)
+      for (const record of records)
+        await this.fail(record, new IntakeError("UNAVAILABLE", 503, true));
+    // This settles the old operation with an unknown/failure status; never calls
+    // a model or automatically resends a possibly billed request.
+    return records.map((record) => record.status.intakeId);
+  }
+}

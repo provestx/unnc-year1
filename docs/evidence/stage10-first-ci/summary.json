@@ -1,0 +1,33 @@
+{
+  "runId": 38497615338,
+  "url": "https://github.com/provestx/unnc-year1/actions/runs/38497615338",
+  "actualCheckout": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "node": "v24.21.0",
+  "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+  "nodeSelectedFiles": 122,
+  "nodeTests": 2061,
+  "nodePass": 2061,
+  "nodeFail": 0,
+  "browserSelectedFiles": 29,
+  "browserExecutedFiles": 21,
+  "browserPassedFiles": 20,
+  "browserFailedFiles": [
+    "tests/browser/stage2-joint-preview.mjs"
+  ],
+  "browserUnexecutedFiles": 8,
+  "firstFailure": {
+    "line": 52,
+    "actual": "",
+    "expected": "rgb(255, 243, 206)",
+    "name": "browser uploads a real PDF, receives queued draft, edits and confirms exactly once, sees gold contributor, then switches isolated owner"
+  },
+  "actualBrowserChild": {
+    "exitCode": 1,
+    "signal": null,
+    "spawnError": null
+  },
+  "productionJobs": "skipped",
+  "artifactContentsRead": false,
+  "artifactDownloadAttempt": "Existing GitHub connector returned file reference; execution-environment download returned HTTP403; no credentials changed",
+  "rootCauseStatus": "Descriptor-driven preview remount is a hypothesis pending controlled reproduction"
+}

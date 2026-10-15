@@ -555,6 +555,20 @@ h1 {
   justify-content: space-between;
   gap: 15px;
 }
+.session-unconfirmed {
+  width: 100%;
+  max-width: 32rem;
+  flex-direction: column;
+  align-items: stretch;
+}
+html[data-workbench-session-hidden] body > :not(#workbench-session-validation),
+html[data-workbench-session-hidden]
+  body
+  > :not(#workbench-session-validation)
+  * {
+  transition: none !important;
+  animation: none !important;
+}
 .empty-line {
   padding: 20px 0;
   color: #718187;
@@ -1198,7 +1212,7 @@ h1 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .practice-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .practice-aside {
     max-width: none;

@@ -1,0 +1,641 @@
+{
+  "schemaVersion": "unnc-stage6-flow-audit-v1",
+  "candidateRevision": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "applicationBuildRevision": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "handoffRevision": "0f5c662545e45b969a6b8dc49576714299077af0",
+  "patchRevision": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+  "branch": "codex/stage6-flow-audit",
+  "productionExecuted": false,
+  "realModelCalls": 0,
+  "paidResourceChanges": 0,
+  "newBuildOrBrowserAcceptance": false,
+  "sources": {
+    "lib/intake/client.ts": {
+      "candidateSha256": "0b955ad5d4239fe203aa43ab49da2a39a3304562d1e93090d03e4139e9bc5f31",
+      "currentSha256": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+      "matchesCandidate": false
+    },
+    "cloud/intake/service.ts": {
+      "candidateSha256": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+      "currentSha256": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+      "matchesCandidate": true
+    },
+    "cloud/intake/repository.ts": {
+      "candidateSha256": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+      "currentSha256": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+      "matchesCandidate": true
+    },
+    "lib/intake/validation.ts": {
+      "candidateSha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "currentSha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "matchesCandidate": true
+    },
+    "lib/stage2-contracts.ts": {
+      "candidateSha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "currentSha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "matchesCandidate": true
+    },
+    "app/intake/IntakePanel.tsx": {
+      "candidateSha256": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+      "currentSha256": "a7b9296ff51dd381376c1e489221037257233c25d4329370f837aa93151a5c00",
+      "matchesCandidate": true
+    },
+    "lib/learning/client.ts": {
+      "candidateSha256": "1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03",
+      "currentSha256": "1c23c7d6ee59cbfa1550c4305f7aa297fd1ae0db8009833dcc78f7b5563c5f03",
+      "matchesCandidate": true
+    },
+    "cloud/learning/service.ts": {
+      "candidateSha256": "dd33ee0ad3a26847d7977ecc74c55d363b33218ae517a0e63a2a58953313e94f",
+      "currentSha256": "dd33ee0ad3a26847d7977ecc74c55d363b33218ae517a0e63a2a58953313e94f",
+      "matchesCandidate": true
+    },
+    "cloud/learning/repository.ts": {
+      "candidateSha256": "42e948a9358828f08c80343f430ab486aa2fda3145de0295b5412d62a6afacc1",
+      "currentSha256": "42e948a9358828f08c80343f430ab486aa2fda3145de0295b5412d62a6afacc1",
+      "matchesCandidate": true
+    },
+    "app/learning/PrivateLearningPanel.tsx": {
+      "candidateSha256": "58a4366d85bcfc47769843e1febb101ab2ad3560a4afb0b252b210fd075fc198",
+      "currentSha256": "58a4366d85bcfc47769843e1febb101ab2ad3560a4afb0b252b210fd075fc198",
+      "matchesCandidate": true
+    },
+    "lib/materials/lifecycle-client.ts": {
+      "candidateSha256": "fc33b167668a93d8d573bf3ddb0f5c2884d76621fc29b52b5046d7a37a5b698f",
+      "currentSha256": "fc33b167668a93d8d573bf3ddb0f5c2884d76621fc29b52b5046d7a37a5b698f",
+      "matchesCandidate": true
+    },
+    "cloud/materials/lifecycle.ts": {
+      "candidateSha256": "8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da",
+      "currentSha256": "8fb2f38c2dfc7a28339d3a6b2f97702ce881cfa424491395d41e6b48728aa4da",
+      "matchesCandidate": true
+    },
+    "app/materials/MaterialLifecyclePanel.tsx": {
+      "candidateSha256": "fc812fc717d43ba0a1249151934e56c46afcdde9613ec588fb5d0b6bd64bdd8a",
+      "currentSha256": "fc812fc717d43ba0a1249151934e56c46afcdde9613ec588fb5d0b6bd64bdd8a",
+      "matchesCandidate": true
+    },
+    "app/stage2-workspace.tsx": {
+      "candidateSha256": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "currentSha256": "8b0f33cda2103aa7a73363f51aaceda672385dbe776f6f8534b48a616cd9ef5a",
+      "matchesCandidate": true
+    },
+    "cloud/access/task-confirmation.ts": {
+      "candidateSha256": "6ec15956bc507bb39b5cc0ab64574a6c17342efa8ecb90a10494ec7c551e68ff",
+      "currentSha256": "6ec15956bc507bb39b5cc0ab64574a6c17342efa8ecb90a10494ec7c551e68ff",
+      "matchesCandidate": true
+    },
+    "cloud/site-tasks.ts": {
+      "candidateSha256": "5c1daeb50963a035290ac05f4ffdb9685f63c518e662f8855ac18b823bab51e7",
+      "currentSha256": "5c1daeb50963a035290ac05f4ffdb9685f63c518e662f8855ac18b823bab51e7",
+      "matchesCandidate": true
+    },
+    "app/tasks-view.tsx": {
+      "candidateSha256": "8036a4103d521cf31a119c27ee7a3e42cbede84c59223fe544ad842e0ea9b650",
+      "currentSha256": "8036a4103d521cf31a119c27ee7a3e42cbede84c59223fe544ad842e0ea9b650",
+      "matchesCandidate": true
+    },
+    "package-lock.json": {
+      "candidateSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "currentSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+      "matchesCandidate": true
+    }
+  },
+  "installedDependencies": {
+    "@noble/hashes": "2.4.0",
+    "miniflare": "4.20260515.0",
+    "workerd": "1.20260515.1",
+    "wrangler": "4.92.0",
+    "typescript": "5.9.3",
+    "prettier": "3.9.10",
+    "eslint": "9.39.4",
+    "playwright": "1.64.0"
+  },
+  "install": {
+    "command": "npm ci --cache /tmp/unnc-flow-npm-cache --no-audit --no-fund",
+    "packages": 792,
+    "exitCode": 0,
+    "lockModified": false,
+    "firstReuseAttempt": "setup failed, old main dependencies lacked candidate @noble/hashes; raw error retained"
+  },
+  "fixedChecks": [
+    {
+      "name": "confirmation-fixed",
+      "startedAt": "2026-10-13T04:04:31.898Z",
+      "endedAt": "2026-10-13T04:04:34.143Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage6-flow-confirmation-rejection.mjs"
+      ],
+      "cwd": "/workspace/flow-verification/90-System/workbench",
+      "node": "v24.19.0",
+      "before": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "after": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "tap": {
+        "tests": 2,
+        "pass": 2,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "note": "stdout and stderr captured separately; no interleaved order claimed"
+    },
+    {
+      "name": "recovery-fixed",
+      "startedAt": "2026-10-13T04:04:32.832Z",
+      "endedAt": "2026-10-13T04:04:32.999Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "--test-name-pattern=lost confirmation response|invalid confirmation response|409 refresh",
+        "tests/stage2-intake-client.mjs"
+      ],
+      "cwd": "/workspace/flow-verification/90-System/workbench",
+      "node": "v24.19.0",
+      "before": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "after": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "tap": {
+        "tests": 3,
+        "pass": 3,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "note": "stdout and stderr captured separately; no interleaved order claimed"
+    },
+    {
+      "name": "types-fixed",
+      "startedAt": "2026-10-13T04:04:44.185Z",
+      "endedAt": "2026-10-13T04:04:52.745Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "cwd": "/workspace/flow-verification/90-System/workbench",
+      "node": "v24.19.0",
+      "before": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "after": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "tap": {
+        "tests": 0,
+        "pass": 0,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "note": "stdout and stderr captured separately; no interleaved order claimed"
+    },
+    {
+      "name": "lint-fixed",
+      "startedAt": "2026-10-13T04:04:44.182Z",
+      "endedAt": "2026-10-13T04:04:45.609Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/eslint/bin/eslint.js",
+        "lib/intake/client.ts",
+        "tests/stage6-flow-confirmation-rejection.mjs"
+      ],
+      "cwd": "/workspace/flow-verification/90-System/workbench",
+      "node": "v24.19.0",
+      "before": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "after": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "tap": {
+        "tests": 0,
+        "pass": 0,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "note": "stdout and stderr captured separately; no interleaved order claimed"
+    },
+    {
+      "name": "format-fixed",
+      "startedAt": "2026-10-13T04:04:44.190Z",
+      "endedAt": "2026-10-13T04:04:44.492Z",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "lib/intake/client.ts",
+        "tests/stage6-flow-confirmation-rejection.mjs"
+      ],
+      "cwd": "/workspace/flow-verification/90-System/workbench",
+      "node": "v24.19.0",
+      "before": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "after": {
+        "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+        "status": "",
+        "sources": {
+          "lib/intake/client.ts": "1286561c6c97e18dc0d9c1382a73cfcaf30ae907e965d92e5b0af59cfdf8290d",
+          "tests/stage6-flow-confirmation-rejection.mjs": "f2ebcd199be52293a9514639f631cac55905c50a9e3c716a844f10fc598b7dc0",
+          "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+          "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+          "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+          "lib/intake/validation.ts": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+          "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+          "node_modules/.package-lock.json": "7850802b7828e306a176937963ea19d23e08e590a058dd8e2e10ac8f944c8c96"
+        }
+      },
+      "status": 0,
+      "signal": null,
+      "error": null,
+      "tap": {
+        "tests": 0,
+        "pass": 0,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "note": "stdout and stderr captured separately; no interleaved order claimed"
+    }
+  ],
+  "diagnostics": {
+    "intakeSQLite": {
+      "pass": 0,
+      "fail": 4,
+      "exitCode": 1,
+      "meaning": "expected invariant failures demonstrate two defects"
+    },
+    "intakeD1": {
+      "pass": 0,
+      "fail": 4,
+      "exitCode": 1,
+      "meaning": "expected invariant failures demonstrate two defects"
+    },
+    "learningSQLite": {
+      "pass": 2,
+      "fail": 0,
+      "exitCode": 0,
+      "meaning": "assertions prove two defects still exist, not repaired behavior"
+    },
+    "materialD1": {
+      "pass": 1,
+      "fail": 0,
+      "exitCode": 0,
+      "meaning": "assertion proves terminal conflict still locks queue, not repaired behavior"
+    },
+    "calendarD1ReactSSR": {
+      "pass": 1,
+      "fail": 0,
+      "exitCode": 0,
+      "meaning": "assertion proves timezone misgrouping still exists; not browser/fix acceptance",
+      "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b"
+    }
+  },
+  "limitations": [
+    "Subaudit diagnostic trees were dirty; relevant source bytes matched fixed candidate.",
+    "Intake races used a read-only barrier to fix a legal two-old-reads-before-CAS schedule, not HTTP/browser acceptance.",
+    "Moved intake/learning scripts were syntax/path/lint checked but not rerun; original script/log hash limits remain in reports.",
+    "Root prepatch failure was a working-tree targeted regression; postpatch checks ran clean exact 9c96be7 checkout.",
+    "Existing metadata, HTTP, parsing, identity, budget, UI and lifecycle suites remain evidence at their original SHA; they were not rerun or added to new test totals.",
+    "No production acceptance or global integrated CI is claimed.",
+    "Calendar source and HTML reflect actual React SSR + isolated D1; no browser or task editor timezone acceptance.",
+    "Full git diff --cached --check reports original TAP blank-line whitespace in confirmation-before.log and both intake expected-fail logs. Raw bytes preserved. Non-log changes pass whitespace check."
+  ],
+  "artifacts": {
+    "docs/evidence/stage6-flow-audit/calendar-result.json": {
+      "bytes": 6618,
+      "sha256": "24ff7f56b08f888aedc67647224b8198fd4ecdaa32cc525c947139d62503d2f4"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-after-working.log": {
+      "bytes": 623,
+      "sha256": "f4a861e5786d83d8f85391920a60348dd3d89e9c17332334da6d3ab9a72f596a"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-before.log": {
+      "bytes": 6399,
+      "sha256": "ce194bc22c692bc45e40539380bd910081ebbdb5f6a06a5166a8eac80f5da644"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-fixed.json": {
+      "bytes": 2541,
+      "sha256": "56ab628e6024481033892eca32ad802c324a849a2095fa8a4994a628d293d605"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-fixed.stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-fixed.stdout.log": {
+      "bytes": 623,
+      "sha256": "b4533b5589266cb18d1852da8f9d0f644e68cba20fc7188601eee1eeb9a8d9c7"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-recovery-regression-working.log": {
+      "bytes": 825,
+      "sha256": "86ec7ce5db3eeb44b532d4e87d438f085da8ded42e76f1bd2edd81fb38899be5"
+    },
+    "docs/evidence/stage6-flow-audit/confirmation-setup-failed.log": {
+      "bytes": 6179,
+      "sha256": "907813091ce48d56a0b22ad98dac070f7108e90c39ac7f992d0ed91d100b1084"
+    },
+    "docs/evidence/stage6-flow-audit/format-fixed.json": {
+      "bytes": 2555,
+      "sha256": "1bd44c004d2d832963e26bb84b1e9157b6c45ec839902417f4637dab45e3aeed"
+    },
+    "docs/evidence/stage6-flow-audit/format-fixed.stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/format-fixed.stdout.log": {
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    "docs/evidence/stage6-flow-audit/intake-d1-diagnostic-expected-fail.log": {
+      "bytes": 4152,
+      "sha256": "6b845f06689b9b6e5faf3912c3265e42f8379b3d952a3d955702502539cb1ce7"
+    },
+    "docs/evidence/stage6-flow-audit/intake-findings.md": {
+      "bytes": 9374,
+      "sha256": "4208a9f6208b483bc6fd0437e455a43e1727e44fc0b3df908fe0eca6fdeab395"
+    },
+    "docs/evidence/stage6-flow-audit/intake-sqlite-diagnostic-expected-fail.log": {
+      "bytes": 3789,
+      "sha256": "27a0eadfbba97ce018d94fbc21b8ae47c56f0914f9e5688dcb0a17baad0f680f"
+    },
+    "docs/evidence/stage6-flow-audit/learning-repro.tap": {
+      "bytes": 783,
+      "sha256": "96cfddbdb0817590d1d2a6f1c5dac11ff4fb908a5b3b9922e7aea9f0567c9f6c"
+    },
+    "docs/evidence/stage6-flow-audit/learning-source-hashes.json": {
+      "bytes": 5579,
+      "sha256": "1e0f32f7583c7556c4a650ec161e910f310da2bb858d04aeb78f3f4ef58576f5"
+    },
+    "docs/evidence/stage6-flow-audit/lint-fixed.json": {
+      "bytes": 2533,
+      "sha256": "47e9ab671b500e590cd3f68bd17006d21849a68b55ed2bc6d495ed01d7df35a0"
+    },
+    "docs/evidence/stage6-flow-audit/lint-fixed.stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/lint-fixed.stdout.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/material-result.json": {
+      "bytes": 5234,
+      "sha256": "cdad4135cfeb7f9ae1bfbb347570bee824e5751a6c41b9b2d5eb48c1b44638e1"
+    },
+    "docs/evidence/stage6-flow-audit/private-learning-findings.md": {
+      "bytes": 8171,
+      "sha256": "7fac6adc57fb4f49cc27940d01a61ce22cc4de7795c5efeb01a1eaa85b38a409"
+    },
+    "docs/evidence/stage6-flow-audit/proof-runner-executed.mjs.txt": {
+      "bytes": 2091,
+      "sha256": "88dc061bcb5f945458ae2d87f178fa7858fc080f376fdbe146473482e71f73ce"
+    },
+    "docs/evidence/stage6-flow-audit/proof-runner.mjs": {
+      "bytes": 2435,
+      "sha256": "1975b8eff98116b81ee664aa81a8c8e233071e1a2cca8e73f6f26596a295a4c2"
+    },
+    "docs/evidence/stage6-flow-audit/recovery-fixed.json": {
+      "bytes": 2619,
+      "sha256": "12d1aa7f7dcfc9c9ae6f82e5c657314c342ac5ccf018ddbd434bbadde3c2af75"
+    },
+    "docs/evidence/stage6-flow-audit/recovery-fixed.stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/recovery-fixed.stdout.log": {
+      "bytes": 824,
+      "sha256": "1bcd2525043d4de996f9cd494c713a72ebf7519ae6457cc699105a3c1265f278"
+    },
+    "docs/evidence/stage6-flow-audit/repro-calendar-executed.mjs.txt": {
+      "bytes": 5883,
+      "sha256": "7474f1fcc878309449c2d09bb14ceb386a311f92f7517901c41731c9615edebf"
+    },
+    "docs/evidence/stage6-flow-audit/repro-calendar-november.html": {
+      "bytes": 8187,
+      "sha256": "5e83911f217d0c24fa7c2fa3c3c62e62e40ed71616b31211bb3cc9f3c4bcfd5c"
+    },
+    "docs/evidence/stage6-flow-audit/repro-calendar-october.html": {
+      "bytes": 11118,
+      "sha256": "9fb081bc7eb2968e27d1ec632b7627f1ae4938b3ae28a96269d9704d8ed20711"
+    },
+    "docs/evidence/stage6-flow-audit/repro-calendar.log": {
+      "bytes": 2494,
+      "sha256": "6bcfd2b5d5e392bf01ab623e427d81988216d1b8df5553863ac6ffc507013f22"
+    },
+    "docs/evidence/stage6-flow-audit/repro-calendar.mjs": {
+      "bytes": 6534,
+      "sha256": "faecf8223beb82de0fa0816109dd810e31fa1f6dbc1db5b5fea8686926006935"
+    },
+    "docs/evidence/stage6-flow-audit/repro-intake-run-source.mjs.txt": {
+      "bytes": 7128,
+      "sha256": "b113a3aa40ac90987e7c6d36ec2744279f720e7f16f090b66d9bd41456250657"
+    },
+    "docs/evidence/stage6-flow-audit/repro-intake.mjs": {
+      "bytes": 7821,
+      "sha256": "53a82631b7da3ce016d61cf623a3908c639903e79733f874fec848ab940bfd79"
+    },
+    "docs/evidence/stage6-flow-audit/repro-learning.mjs": {
+      "bytes": 7479,
+      "sha256": "9f05c31f4eeea3b3964fb89da762d3ea434762f0f24d32ca02675a846168add5"
+    },
+    "docs/evidence/stage6-flow-audit/repro-material.log": {
+      "bytes": 1699,
+      "sha256": "b6ed60e2f5e8620f65691c99fa31d698eb7328a6f009955d1dae11f868728f11"
+    },
+    "docs/evidence/stage6-flow-audit/repro-material.mjs": {
+      "bytes": 6519,
+      "sha256": "7ab014d654c5ec19f7a1569909b9ac54812facf9ae014f1507f06097021b8bbe"
+    },
+    "docs/evidence/stage6-flow-audit/types-fixed.json": {
+      "bytes": 2502,
+      "sha256": "6b5f61c360bda68ceae3c2737561eff9f27cefb160fd7641ee9fa77e499d706f"
+    },
+    "docs/evidence/stage6-flow-audit/types-fixed.stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/types-fixed.stdout.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "docs/evidence/stage6-flow-audit/types-working.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "findings": [
+    {
+      "id": "F-CONFIRM-422",
+      "severity": "P2",
+      "patchIncluded": true
+    },
+    {
+      "id": "F-INTAKE-1",
+      "severity": "P2",
+      "patchIncluded": false
+    },
+    {
+      "id": "F-INTAKE-2",
+      "severity": "P2",
+      "patchIncluded": false
+    },
+    {
+      "id": "L-FLOW-01",
+      "severity": "P2",
+      "patchIncluded": false
+    },
+    {
+      "id": "L-FLOW-02",
+      "severity": "P2",
+      "patchIncluded": false
+    },
+    {
+      "id": "FLOW-MATERIAL-409",
+      "severity": "P2",
+      "patchIncluded": false
+    },
+    {
+      "id": "FLOW-CALENDAR-TIMEZONE",
+      "severity": "P2",
+      "patchIncluded": false
+    }
+  ],
+  "archiveStaticChecks": {
+    "explicitDocsIgnoreOverride": true,
+    "diagnosticBusinessRerunAfterRootFormatting": false,
+    "nodeSyntaxChecked": true,
+    "eslintNoIgnoreExitCode": 0,
+    "prettierIgnorePathDevNullExitCode": 0
+  },
+  "report": {
+    "path": "docs/stage6-flow-audit.md",
+    "sha256": "1267386b73d1c9c213ecf368250f84eeee0e603e29fb2898a04f148e929014bb"
+  }
+}

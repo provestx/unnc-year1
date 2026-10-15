@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "stage10-local-integration-checks-v1",
+  "sourceRevision": "357f660557561de2244d7966ecb4f23637f1ef44",
+  "dependencySnapshotSha256": "d84322170942f84fa881162a348fef581e29f30c906df1b94ba4889ffa0d6dc4",
+  "stable": true,
+  "results": [
+    {
+      "name": "tests",
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:40:51.242Z",
+      "endedAt": "2026-10-14T01:41:03.518Z",
+      "exitCode": 1,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "645e4639743d3adfac4696567368830e8edc25b21df55d3c956612feb764f458",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "lint",
+      "command": [
+        "./node_modules/.bin/eslint",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:40:51.255Z",
+      "endedAt": "2026-10-14T01:40:53.327Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "format",
+      "command": [
+        "./node_modules/.bin/prettier",
+        "--check",
+        "tests/stage10-production-backup-aggregate.mjs"
+      ],
+      "startedAt": "2026-10-14T01:40:51.261Z",
+      "endedAt": "2026-10-14T01:40:51.602Z",
+      "exitCode": 0,
+      "signal": null,
+      "spawnError": null,
+      "stdoutSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "scope": "Aggregate metadata fixture correction only; unchanged prior checks retained at their SHA; synthetic only; no production access or independent permission audit"
+}

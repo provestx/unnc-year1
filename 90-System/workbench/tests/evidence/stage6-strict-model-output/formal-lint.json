@@ -1,0 +1,47 @@
+{
+  "label": "formal-lint",
+  "command": [
+    "node",
+    "node_modules/eslint/bin/eslint.js",
+    "cloud/model-response.ts",
+    "cloud/intake/deepseek.ts",
+    "cloud/grader.ts",
+    "cloud/followups.ts",
+    "tests/stage6-strict-model-output.mjs",
+    "tests/stage6-strict-model-output-d1.mjs",
+    "tests/stage6-model-response-bounds.mjs"
+  ],
+  "startedAt": "2026-10-13T05:09:10.481Z",
+  "finishedAt": "2026-10-13T05:09:12.113Z",
+  "status": 0,
+  "signal": null,
+  "error": null,
+  "before": {
+    "head": "ffffd281fc347d7a4302ab685201034ade0bc727",
+    "status": "",
+    "source": {
+      "cloud/intake/deepseek.ts": "98572faf4c14f6472de688a34dc009c7ecfa13fcfd05405dd5989ccce129a80e",
+      "cloud/grader.ts": "965a87116c15664eedf0e6bc8d638844d24cdbc8201ad389aa84e85aed2e58b9",
+      "cloud/followups.ts": "81355e133f4a85c1992e464906431bc1ce02ad77b9bc347ba0cb255664f07bc3",
+      "cloud/model-response.ts": "99d422c9104f7f1adf9c6a8358f9da076ede2d9c1fa655b73a29ba23bdd9feda",
+      "tests/stage6-strict-model-output.mjs": "0d1cd1cc29753d3585399cfcf90b2d116dd8d3c83822cc9d005e1dc85a48cbba",
+      "tests/stage6-strict-model-output-d1.mjs": "69937a112f414ad459b03b62a3568914c3a07b704cafddcc01c1b930683cb16b",
+      "tests/stage6-model-response-bounds.mjs": "4b7c0d2ad410d1230266ed77c1be786ab61af16e3d0b0d4702a60e7429515b9a",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  },
+  "after": {
+    "head": "ffffd281fc347d7a4302ab685201034ade0bc727",
+    "status": "",
+    "source": {
+      "cloud/intake/deepseek.ts": "98572faf4c14f6472de688a34dc009c7ecfa13fcfd05405dd5989ccce129a80e",
+      "cloud/grader.ts": "965a87116c15664eedf0e6bc8d638844d24cdbc8201ad389aa84e85aed2e58b9",
+      "cloud/followups.ts": "81355e133f4a85c1992e464906431bc1ce02ad77b9bc347ba0cb255664f07bc3",
+      "cloud/model-response.ts": "99d422c9104f7f1adf9c6a8358f9da076ede2d9c1fa655b73a29ba23bdd9feda",
+      "tests/stage6-strict-model-output.mjs": "0d1cd1cc29753d3585399cfcf90b2d116dd8d3c83822cc9d005e1dc85a48cbba",
+      "tests/stage6-strict-model-output-d1.mjs": "69937a112f414ad459b03b62a3568914c3a07b704cafddcc01c1b930683cb16b",
+      "tests/stage6-model-response-bounds.mjs": "4b7c0d2ad410d1230266ed77c1be786ab61af16e3d0b0d4702a60e7429515b9a",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    }
+  }
+}

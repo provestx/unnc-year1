@@ -1,0 +1,980 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  CONTRACT_VERSION,
+  uuid,
+  type AiDraft,
+  type Classification,
+  type ConfirmationReceipt,
+  type CourseIdentity,
+  type IntakeStatus,
+  type TaskDraft,
+  type TrustedPrincipal,
+} from "../../lib/stage2-contracts";
+import {
+  canUseIntake,
+  createIntakeClient,
+  IntakeClientError,
+  IntakeSession,
+  type IntakeClient,
+} from "../../lib/intake/client";
+import "./intake.css";
+import { preparePdfUpload } from "../../lib/intake/pdf-upload";
+
+export type IntakePanelProps = {
+  principal: TrustedPrincipal | null;
+  exactCourses: readonly CourseIdentity[];
+  intakeId?: string | null;
+  csrfToken?: string;
+  client?: IntakeClient;
+  onIntakeIdChange?: (intakeId: string) => void;
+  onCommitted?: (receipt: ConfirmationReceipt) => void;
+  onProtectionChange?: (
+    protectedContents: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
+};
+
+const stateLabels: Record<IntakeStatus["state"], string> = {
+  staged: "文件已暂存",
+  validating: "正在验证文件",
+  parsing: "正在读取文件",
+  awaiting_confirmation: "等待你确认",
+  committed: "此上传已入库",
+  failed: "处理失败",
+  cancelled: "已取消",
+  reclaim_pending: "暂存文件等待回收",
+  reclaimed: "暂存文件已回收",
+};
+const typeLabels: Record<Classification["materialType"], string> = {
+  "course-guide": "课程指南",
+  lecture: "课件",
+  seminar: "研讨课",
+  tutorial: "辅导课",
+  reading: "阅读资料",
+  "my-notes": "我的笔记",
+  transcript: "课堂转录",
+  "coursework-brief": "作业要求",
+  rubric: "评分标准",
+  exam: "考试资料",
+  "formula-sheet": "公式表",
+  other: "其他",
+};
+const taskKinds: Record<TaskDraft["kind"], string> = {
+  assignment: "作业",
+  quiz: "测验",
+  exam: "考试",
+  preparation: "准备",
+  administrative: "行政事务",
+  event: "活动",
+  other: "其他",
+};
+const terms: Record<NonNullable<Classification["term"]>, string> = {
+  semester_1: "第一学期",
+  semester_2: "第二学期",
+  summer: "暑期",
+  other: "其他学期",
+};
+const errors: Record<string, string> = {
+  AUTH_REQUIRED: "请重新登录后再操作。",
+  FORBIDDEN: "当前账号没有这项操作权限。",
+  NOT_FOUND: "无法读取此上传。",
+  INVALID_INPUT: "请核对文件格式、分类和所选任务的截止时间。",
+  REVISION_CONFLICT: "上传状态已变化。你的编辑仍在，请读取最新状态后重新核对。",
+  IDEMPOTENCY_CONFLICT:
+    "本次操作与已有记录不一致。你的编辑仍在，请读取最新状态后重新核对。",
+  UNSAFE_OUTPUT: "草稿未通过内容验证。可以先人工确认资料分类。",
+  MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
+  RECLAIMED: "暂存文件已回收，请重新上传。",
+  UNAVAILABLE: "服务暂时不可用，请稍后重试。",
+  NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",
+  INVALID_RESPONSE:
+    "响应未通过验证，结果尚未确认。请保留本页并重试同一次操作。",
+  UPLOAD_REQUIRED: "请先完成该版本的文件上传。",
+};
+const safeError = (error: unknown) =>
+  error instanceof IntakeClientError
+    ? error
+    : new IntakeClientError("UNAVAILABLE");
+
+// The host owns identity resolution and route assembly. A changed identity or
+// intake remounts the private memory state rather than reusing another account's
+// draft. This component never grants server permissions.
+export function IntakePanel(props: IntakePanelProps) {
+  const principal = props.principal;
+  const identity =
+    principal?.kind === "account"
+      ? principal.accountId + ":" + principal.grantRevision
+      : (principal?.kind ?? "unauthenticated");
+  const [freshUpload, setFreshUpload] = useState({ identity: "", sequence: 0 });
+  const sequence = freshUpload.identity === identity ? freshUpload.sequence : 0;
+  return (
+    <OwnedIntakePanel
+      key={identity + ":" + (props.intakeId ?? "new") + ":" + sequence}
+      {...props}
+      focusUpload={sequence > 0}
+      onStartNew={
+        props.intakeId
+          ? undefined
+          : () => setFreshUpload({ identity, sequence: sequence + 1 })
+      }
+    />
+  );
+}
+
+function OwnedIntakePanel({
+  principal,
+  exactCourses,
+  intakeId,
+  csrfToken,
+  client: providedClient,
+  onIntakeIdChange,
+  onCommitted,
+  onProtectionChange,
+  onStartNew,
+  focusUpload,
+}: IntakePanelProps & { onStartNew?: () => void; focusUpload?: boolean }) {
+  const accountId =
+    principal?.kind === "account" &&
+    uuid.safeParse(principal.accountId).success &&
+    principal.dataOwner === principal.accountId
+      ? principal.accountId
+      : undefined;
+  const canUpload = canUseIntake(principal, "own:uploads:write");
+  const canConfirm = canUseIntake(principal, "own:intake:confirm");
+  const client = useMemo(
+    () => providedClient ?? createIntakeClient({ csrfToken, accountId }),
+    [providedClient, csrfToken, accountId],
+  );
+  const [session] = useState(
+    () => new IntakeSession(client, { courses: exactCourses, accountId }),
+  );
+  const [, render] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<IntakeClientError | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
+  const [protectionId] = useState(() => crypto.randomUUID());
+  const protectionVersion = useRef(0);
+  const previousProtectedContent = useRef<string | null>(null);
+  const [pendingUpload, setPendingUpload] = useState<{
+    operationId: string;
+    file: File;
+    images?: File[];
+  } | null>(null);
+  const [pendingOperation, setPendingOperation] = useState<{
+    action: "draft" | "cancel" | "resume";
+    input: Parameters<IntakeClient["cancel"]>[0];
+  } | null>(null);
+  const inProgress = useRef(false);
+  const alive = useRef(true);
+  const [refreshedConflict, setRefreshedConflict] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const status = session.current;
+  const draft = session.editedDraft;
+  const pending = session.pendingConfirmation;
+  const protectedContents = Boolean(
+    file ||
+    draft ||
+    pending ||
+    pendingUpload ||
+    pendingOperation ||
+    session.retainedEdits,
+  );
+  // Exact editor/selection/operation changes are tracked inside this private
+  // component. The host receives only a page-memory instance/version token.
+  // A File has no useful JSON representation and metadata is not its identity.
+  const protectedContent = JSON.stringify({
+    draft,
+    selectedTasks: draft?.tasks
+      .filter((task) => session.isSelected(task.draftTaskId))
+      .map((task) => task.draftTaskId),
+    retainedEdits: session.retainedEdits,
+    fileSelectionVersion: file ? fileSelectionVersion : null,
+    pendingUpload: pendingUpload?.operationId ?? null,
+    pendingOperation,
+    pendingConfirmation: pending,
+  });
+  const editable =
+    canConfirm &&
+    !busy &&
+    !pending &&
+    !pendingOperation &&
+    !session.receipt &&
+    !["queued", "running", "unknown"].includes(status?.modelJob?.state ?? "") &&
+    status?.state === "awaiting_confirmation";
+  const canStartNew = Boolean(
+    onStartNew &&
+    canUpload &&
+    status &&
+    !busy &&
+    !pending &&
+    !pendingUpload &&
+    !pendingOperation &&
+    (session.receipt ||
+      (["cancelled", "failed"].includes(status.state) &&
+        !["queued", "running", "unknown"].includes(
+          status.modelJob?.state ?? "",
+        ))),
+  );
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    session.updateInputs(client, exactCourses);
+  }, [session, client, exactCourses]);
+  useLayoutEffect(() => {
+    if (previousProtectedContent.current !== protectedContent) {
+      previousProtectedContent.current = protectedContent;
+      protectionVersion.current += 1;
+    }
+    const active = protectedContents && !session.receipt;
+    onProtectionChange?.(
+      active,
+      active
+        ? [{ id: protectionId, content: String(protectionVersion.current) }]
+        : [],
+    );
+  }, [
+    onProtectionChange,
+    protectedContents,
+    protectedContent,
+    protectionId,
+    session.receipt,
+  ]);
+  useLayoutEffect(
+    () => () => onProtectionChange?.(false, []),
+    [onProtectionChange],
+  );
+  useEffect(() => {
+    if (!intakeId || !accountId) return;
+    let active = true;
+    void session.load(intakeId).then(
+      () => {
+        if (active) render((value) => value + 1);
+      },
+      (failure: unknown) => {
+        if (active) setError(safeError(failure));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [intakeId, accountId, session]);
+  useEffect(() => {
+    if (
+      !status ||
+      busy ||
+      (!["staged", "validating", "parsing"].includes(status.state) &&
+        !["queued", "running"].includes(status.modelJob?.state ?? ""))
+    )
+      return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void session.load(status.intakeId).then(
+        () => {
+          if (active) render((value) => value + 1);
+        },
+        (failure: unknown) => {
+          if (active) setError(safeError(failure));
+        },
+      );
+    }, 2000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [status, busy, session]);
+
+  const run = async (action: () => Promise<void>) => {
+    if (inProgress.current) return;
+    inProgress.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (failure) {
+      if (alive.current) setError(safeError(failure));
+    } finally {
+      inProgress.current = false;
+      if (alive.current) {
+        setBusy(false);
+        render((value) => value + 1);
+      }
+    }
+  };
+  const edit = (change: (next: AiDraft) => void) => {
+    if (!draft || !editable) return;
+    const next = structuredClone(draft);
+    change(next);
+    try {
+      session.setEditedDraft(next);
+      setError(null);
+      render((value) => value + 1);
+    } catch (failure) {
+      setError(safeError(failure));
+    }
+  };
+  const performOperation = (action: "draft" | "cancel" | "resume") =>
+    run(async () => {
+      if (
+        !status ||
+        !canUpload ||
+        pending ||
+        (pendingOperation && pendingOperation.action !== action)
+      )
+        return;
+      if (
+        action === "resume" &&
+        !pendingOperation &&
+        Date.parse(status.retentionUntil) <= Date.now()
+      )
+        throw new IntakeClientError("RECLAIMED");
+      const operation = pendingOperation ?? {
+        action,
+        input: {
+          contractVersion: CONTRACT_VERSION,
+          operationId: crypto.randomUUID(),
+          expectedRevision: status.revision,
+          intakeId: status.intakeId,
+        },
+      };
+      setPendingOperation(operation);
+      try {
+        const next = await client[action](operation.input);
+        if (!alive.current) return;
+        session.applyStatus(next);
+        setPendingOperation(null);
+      } catch (failure) {
+        if (
+          alive.current &&
+          failure instanceof IntakeClientError &&
+          !failure.retryable &&
+          !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
+            failure.code,
+          )
+        )
+          setPendingOperation(null);
+        throw failure;
+      }
+    });
+  const refresh = () =>
+    run(async () => {
+      if (!status) return;
+      await session.load(status.intakeId);
+      setRefreshedConflict(session.hasConflict);
+    });
+  const confirm = () =>
+    run(async () => {
+      if (!canConfirm || pendingOperation) return;
+      const receipt = await session.confirm();
+      if (alive.current) onCommitted?.(receipt);
+    });
+
+  return (
+    <section className="intake-panel" aria-labelledby="intake-title">
+      <header className="intake-header">
+        <div>
+          <h2 id="intake-title">上传资料</h2>
+          <p>先读取和整理，核对分类与待办后再入库。</p>
+        </div>
+        {status && (
+          <span className="intake-state" role="status">
+            {session.receipt
+              ? stateLabels.committed
+              : status.modelJob?.state === "queued"
+                ? "草稿等待处理"
+                : status.modelJob?.state === "running"
+                  ? "正在整理草稿"
+                  : stateLabels[status.state]}
+          </span>
+        )}
+      </header>
+
+      {!canUpload && (
+        <p className="intake-notice">
+          当前账号不能上传或确认新资料。请使用已获得上传权限的正式账号。
+        </p>
+      )}
+      {canUpload && exactCourses.length === 0 && (
+        <p className="intake-notice">
+          课程目录尚未准备好。文件可以先暂存，选择已有课程后才能确认入库。
+        </p>
+      )}
+      {!status && canUpload && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              if (!file) throw new IntakeClientError("INVALID_INPUT");
+              const upload = pendingUpload ?? {
+                operationId: crypto.randomUUID(),
+                file,
+                images: await preparePdfUpload(file),
+              };
+              if (!alive.current) return;
+              setPendingUpload(upload);
+              let next: IntakeStatus;
+              try {
+                next = await client.upload(upload);
+              } catch (failure) {
+                if (
+                  failure instanceof IntakeClientError &&
+                  failure.code === "INVALID_INPUT"
+                )
+                  setPendingUpload(null);
+                throw failure;
+              }
+              if (!alive.current) return;
+              session.applyStatus(next);
+              setPendingUpload(null);
+              setFile(null);
+              if (fileInput.current) fileInput.current.value = "";
+              onIntakeIdChange?.(next.intakeId);
+            });
+          }}
+        >
+          <label className="intake-file">
+            <span>选择课件或截图</span>
+            <input
+              ref={fileInput}
+              autoFocus={focusUpload}
+              type="file"
+              accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
+              disabled={busy || Boolean(pendingUpload)}
+              onChange={(event) => {
+                setFileSelectionVersion((value) => value + 1);
+                setFile(event.target.files?.[0] ?? null);
+              }}
+            />
+          </label>
+          <p className="intake-help">
+            支持文字及扫描 PDF、PPTX、DOCX（最多 20 MiB），PNG/JPEG
+            截图和照片最多 8 MiB。扫描 PDF 只识别前 8 页。图片内容会发送给
+            DeepSeek 识别，请核对文字、分类和截止后再确认保存。
+            所有者（owner）和管理员（admin）可按审计规则查看资料正文。
+            不要上传含他人信息、成绩或证件的图片；原件保持私有，净化未验证的内容不会共享。
+          </p>
+          <button type="submit" disabled={busy || !file}>
+            {pendingUpload
+              ? "重试同一次上传"
+              : busy
+                ? "正在上传…"
+                : "上传并读取"}
+          </button>
+        </form>
+      )}
+
+      {error && (
+        <p className="intake-error" role="alert">
+          {errors[error.code] ?? "处理未完成，请稍后重试。"}{" "}
+          <span className="intake-error-code">{error.code}</span>
+        </p>
+      )}
+
+      {status && (
+        <>
+          <div className="intake-status-detail">
+            <p>
+              {session.receipt || status.state === "committed" ? (
+                "资料已转为正式保存。"
+              ) : (
+                <>
+                  暂存保留至{" "}
+                  <time dateTime={status.retentionUntil}>
+                    {status.retentionUntil}
+                  </time>
+                  ，确认后正式保存。
+                </>
+              )}
+            </p>
+            {status.failure && (
+              <p>
+                {errors[status.failure.code] ??
+                  "文件处理未完成，可以读取最新状态或重新处理。"}{" "}
+                <span className="intake-error-code">{status.failure.code}</span>
+              </p>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void refresh()}
+            >
+              读取最新状态
+            </button>
+          </div>
+          {session.retainedEdits && (
+            <details className="intake-notice">
+              <summary>上一轮编辑副本（只读）</summary>
+              <p>
+                已保留旧编辑。新解析或新草稿需要重新核对；旧任务编号和依据不会自动套入。
+              </p>
+              <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
+            </details>
+          )}
+
+          {draft && status.state === "awaiting_confirmation" && (
+            <div className="intake-draft">
+              <h3>{status.draft ? "核对整理草稿" : "人工确认资料分类"}</h3>
+              {status.draft &&
+                status.document?.visualPageCount !== undefined &&
+                (status.document.unitCount ?? 0) >
+                  status.document.visualPageCount && (
+                  <p className="intake-notice">
+                    只识别了前8页。请核对识别内容；其余页面尚未识别。
+                  </p>
+                )}
+              <p className="intake-help">
+                {status.draft
+                  ? "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
+                  : "自动草稿暂不可用。可以先保存资料；没有可核验任务来源时不新增待办。"}
+              </p>
+              <fieldset disabled={!editable}>
+                <legend>资料分类</legend>
+                <div className="intake-fields">
+                  <label>
+                    课程
+                    <select
+                      value={draft.classification.courseId ?? ""}
+                      onChange={(event) =>
+                        edit((next) => {
+                          const course = exactCourses.find(
+                            (item) => item.courseId === event.target.value,
+                          );
+                          next.classification.courseId =
+                            course?.courseId ?? null;
+                          if (course) {
+                            next.classification.academicYear =
+                              course.academicYear;
+                            next.classification.term = course.term;
+                          }
+                        })
+                      }
+                    >
+                      <option value="">请选择课程</option>
+                      {exactCourses.map((course) => (
+                        <option key={course.courseId} value={course.courseId}>
+                          {course.code} · {course.name} · {course.academicYear}{" "}
+                          {terms[course.term]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    学年
+                    <input
+                      value={draft.classification.academicYear ?? ""}
+                      placeholder="2026-2027"
+                      maxLength={9}
+                      onChange={(event) =>
+                        edit((next) => {
+                          next.classification.academicYear =
+                            event.target.value || null;
+                          if (
+                            exactCourses.find(
+                              (course) =>
+                                course.courseId ===
+                                next.classification.courseId,
+                            )?.academicYear !== next.classification.academicYear
+                          )
+                            next.classification.courseId = null;
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    学期
+                    <select
+                      value={draft.classification.term ?? ""}
+                      onChange={(event) =>
+                        edit((next) => {
+                          next.classification.term = (event.target.value ||
+                            null) as Classification["term"];
+                          if (
+                            exactCourses.find(
+                              (course) =>
+                                course.courseId ===
+                                next.classification.courseId,
+                            )?.term !== next.classification.term
+                          )
+                            next.classification.courseId = null;
+                        })
+                      }
+                    >
+                      <option value="">请选择学期</option>
+                      {Object.entries(terms).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    资料类型
+                    <select
+                      value={draft.classification.materialType}
+                      onChange={(event) =>
+                        edit((next) => {
+                          next.classification.materialType = event.target
+                            .value as Classification["materialType"];
+                        })
+                      }
+                    >
+                      {Object.entries(typeLabels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    官方教学周（跨周可留空）
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={draft.classification.officialWeek ?? ""}
+                      onChange={(event) =>
+                        edit((next) => {
+                          next.classification.officialWeek = event.target.value
+                            ? Number(event.target.value)
+                            : null;
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="intake-wide">
+                    资料标题
+                    <input
+                      value={draft.classification.title}
+                      maxLength={200}
+                      onChange={(event) =>
+                        edit((next) => {
+                          next.classification.title = event.target.value;
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </fieldset>
+              {draft.classification.evidence.length > 0 && (
+                <Evidence evidence={draft.classification.evidence} />
+              )}
+              {draft.warnings.length > 0 && (
+                <ul className="intake-warnings">
+                  {draft.warnings.map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
+                </ul>
+              )}
+
+              <h3>
+                待办（
+                {
+                  draft.tasks.filter((task) =>
+                    session.isSelected(task.draftTaskId),
+                  ).length
+                }{" "}
+                项已选择）
+              </h3>
+              {draft.tasks.length === 0 && (
+                <p className="intake-help">本次只保存资料，不新增待办。</p>
+              )}
+              {draft.tasks.map((task, index) => (
+                <fieldset
+                  key={task.draftTaskId}
+                  className="intake-task"
+                  disabled={!editable}
+                >
+                  <legend>
+                    <label className="intake-selection">
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        checked={session.isSelected(task.draftTaskId)}
+                        onChange={(event) => {
+                          if (!editable) return;
+                          session.selectTask(
+                            task.draftTaskId,
+                            event.target.checked,
+                          );
+                          render((value) => value + 1);
+                        }}
+                      />
+                      保存待办 {index + 1}
+                    </label>
+                  </legend>
+                  <div className="intake-fields">
+                    <label className="intake-wide">
+                      待办标题
+                      <input
+                        value={task.title}
+                        maxLength={200}
+                        onChange={(event) =>
+                          edit((next) => {
+                            next.tasks[index].title = event.target.value;
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      类型
+                      <select
+                        value={task.kind}
+                        onChange={(event) =>
+                          edit((next) => {
+                            next.tasks[index].kind = event.target
+                              .value as TaskDraft["kind"];
+                          })
+                        }
+                      >
+                        {Object.entries(taskKinds).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      截止性质
+                      <select
+                        value={task.deadline.basis}
+                        onChange={(event) =>
+                          edit((next) => {
+                            const basis = event.target
+                              .value as TaskDraft["deadline"]["basis"];
+                            next.tasks[index].deadline.basis = basis;
+                            if (
+                              basis === "none" ||
+                              basis === "needs_confirmation"
+                            )
+                              next.tasks[index].deadline.value = null;
+                          })
+                        }
+                      >
+                        {status.draft?.value.tasks[index]?.deadline.basis ===
+                          "source" && (
+                          <option value="source">材料中的截止</option>
+                        )}
+                        <option value="proposed">我的计划</option>
+                        <option value="none">无截止</option>
+                        <option value="needs_confirmation">尚待确认</option>
+                      </select>
+                    </label>
+                    <label className="intake-wide">
+                      截止时间（含时区，例如 2026-10-20T18:00:00+08:00）
+                      <input
+                        type="text"
+                        value={task.deadline.value ?? ""}
+                        maxLength={40}
+                        disabled={
+                          task.deadline.basis === "none" ||
+                          task.deadline.basis === "needs_confirmation"
+                        }
+                        placeholder="YYYY-MM-DDTHH:mm:ss+08:00"
+                        onChange={(event) =>
+                          edit((next) => {
+                            next.tasks[index].deadline = {
+                              basis: "proposed",
+                              value: event.target.value || null,
+                            };
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="intake-wide">
+                      说明
+                      <textarea
+                        value={task.body}
+                        maxLength={4000}
+                        rows={3}
+                        onChange={(event) =>
+                          edit((next) => {
+                            next.tasks[index].body = event.target.value;
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <Evidence evidence={task.evidence} />
+                </fieldset>
+              ))}
+            </div>
+          )}
+
+          {pending && (
+            <p className="intake-notice">
+              本次确认尚无匹配回执。编辑已暂时锁定，重试会提交相同的操作和内容。
+              {status.state === "committed" &&
+                "服务端显示已入库，仍需核对本次回执。"}
+            </p>
+          )}
+          {pendingOperation && (
+            <p className="intake-notice">
+              本次处理尚无有效回执。请重试同一次操作，核对完成后再上传其他资料。
+            </p>
+          )}
+          {session.hasConflict && (
+            <div className="intake-notice">
+              <p>请先读取最新状态，核对后再用保留的编辑重新确认。</p>
+              <button
+                type="button"
+                disabled={
+                  busy ||
+                  !refreshedConflict ||
+                  status.state !== "awaiting_confirmation"
+                }
+                onClick={() => {
+                  session.discardPendingConfirmation();
+                  setRefreshedConflict(false);
+                  setError(null);
+                  render((value) => value + 1);
+                }}
+              >
+                保留编辑，重新核对
+              </button>
+            </div>
+          )}
+
+          {!session.receipt && (
+            <div className="intake-actions">
+              {pendingOperation && (
+                <button
+                  type="button"
+                  disabled={busy || !canUpload}
+                  onClick={() => void performOperation(pendingOperation.action)}
+                >
+                  {busy
+                    ? "正在处理…"
+                    : pendingOperation.action === "cancel"
+                      ? "重试同一次取消"
+                      : pendingOperation.action === "resume"
+                        ? "重试同一次恢复"
+                        : "重试同一次整理"}
+                </button>
+              )}
+              {!pendingOperation &&
+                (status.state === "awaiting_confirmation" || pending) && (
+                  <button
+                    type="button"
+                    className="intake-primary"
+                    disabled={busy || !canConfirm || session.hasConflict}
+                    onClick={() => void confirm()}
+                  >
+                    {busy
+                      ? "正在处理…"
+                      : pending
+                        ? "重试同一次确认"
+                        : "确认保存资料与所选待办"}
+                  </button>
+                )}
+              {!pendingOperation &&
+                status.state === "awaiting_confirmation" &&
+                !status.draft && (
+                  <button
+                    type="button"
+                    disabled={
+                      busy ||
+                      !canUpload ||
+                      Boolean(pending) ||
+                      ["queued", "running", "unknown"].includes(
+                        status.modelJob?.state ?? "",
+                      )
+                    }
+                    onClick={() => void performOperation("draft")}
+                  >
+                    尝试自动整理
+                  </button>
+                )}
+              {!pendingOperation &&
+                [
+                  "staged",
+                  "validating",
+                  "parsing",
+                  "awaiting_confirmation",
+                  "failed",
+                ].includes(status.state) && (
+                  <button
+                    type="button"
+                    disabled={busy || !canUpload || Boolean(pending)}
+                    onClick={() => void performOperation("cancel")}
+                  >
+                    取消处理
+                  </button>
+                )}
+              {!pendingOperation &&
+                ["failed", "cancelled"].includes(status.state) && (
+                  <button
+                    type="button"
+                    disabled={busy || !canUpload || Boolean(pending)}
+                    onClick={() => void performOperation("resume")}
+                  >
+                    重新验证并恢复
+                  </button>
+                )}
+            </div>
+          )}
+
+          {session.receipt && (
+            <div className="intake-success" role="status">
+              <strong>已确认保存到网站</strong>
+              <p>资料与 {session.receipt.taskIds.length} 项待办已保存。</p>
+              {session.receipt.contributor && (
+                <span className="intake-contributor">
+                  首位贡献者 ·{" "}
+                  {"deleted" in session.receipt.contributor
+                    ? "匿名"
+                    : session.receipt.contributor.displayName}
+                </span>
+              )}
+            </div>
+          )}
+          {status.state === "committed" && !session.receipt && !pending && (
+            <p className="intake-help">
+              当前上传已入库。此状态记录不替代其他操作的确认回执。
+            </p>
+          )}
+          {canStartNew && (
+            <div className="intake-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!inProgress.current) onStartNew?.();
+                }}
+              >
+                上传另一份资料
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Evidence({ evidence }: { evidence: Classification["evidence"] }) {
+  return (
+    <details className="intake-evidence">
+      <summary>查看材料依据</summary>
+      {evidence.map((source, index) => (
+        <blockquote key={index}>
+          <span>
+            {source.unit === "slide"
+              ? `第 ${source.page} 张幻灯片`
+              : source.unit === "document"
+                ? `文档 ${source.page}`
+                : source.unit === "image"
+                  ? `图像 ${source.page}`
+                  : `第 ${source.page} 页`}
+          </span>
+          <p>{source.excerpt}</p>
+        </blockquote>
+      ))}
+    </details>
+  );
+}

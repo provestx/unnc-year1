@@ -1,0 +1,246 @@
+{
+  "kind": "Only synthetic 503 mobile error layout and retry; no complete focus suite rerun and no real-tab acceptance",
+  "browser": "151.0.7922.173",
+  "sources": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "app/globals.css": "cdc7e6b0e40596a920da354b15145bd62ca9bc7508d7812e2f7022185d8ce1a7",
+    "dist/server/index.js": "1a36cd33f5344ad52b5637552ecc0e3cc247070c314bc87900847a6c62b24e3a",
+    "dist/server/BUILD_ID": "8f6f575050bca93d0cb7eecd9dbdde1144b87f3e02aa79feef3fc70fc344784d"
+  },
+  "checks": [
+    {
+      "name": "mobile-503-layout-and-retry-390",
+      "width": 390,
+      "layout": {
+        "viewport": 390,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 366,
+          "top": 293.8125,
+          "bottom": 550.1875,
+          "width": 342,
+          "height": 256.375
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 350,
+            "top": 315.8125,
+            "bottom": 350.8125,
+            "width": 310,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 315.8125,
+              "bottom": 350.8125,
+              "width": 310,
+              "height": 35
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 365.8125,
+              "bottom": 442.59375,
+              "width": 310,
+              "height": 76.78125
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 457.59375,
+              "bottom": 493.59375,
+              "width": 310,
+              "height": 36
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 508.59375,
+              "bottom": 534.1875,
+              "width": 310,
+              "height": 25.59375
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          }
+        ],
+        "documentWidth": 402,
+        "panelScrollWidth": 342,
+        "panelClientWidth": 342,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "noOverflow": false,
+      "readable": true,
+      "pass": false
+    },
+    {
+      "name": "mobile-503-layout-and-retry-320",
+      "width": 320,
+      "layout": {
+        "viewport": 320,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 296,
+          "top": 281.015625,
+          "bottom": 562.984375,
+          "width": 272,
+          "height": 281.96875
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 280,
+            "top": 303.015625,
+            "bottom": 338.015625,
+            "width": 240,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 303.015625,
+              "bottom": 338.015625,
+              "width": 240,
+              "height": 35
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 353.015625,
+              "bottom": 455.390625,
+              "width": 240,
+              "height": 102.375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 470.390625,
+              "bottom": 506.390625,
+              "width": 240,
+              "height": 36
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 521.390625,
+              "bottom": 546.984375,
+              "width": 240,
+              "height": 25.59375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          }
+        ],
+        "documentWidth": 402,
+        "panelScrollWidth": 272,
+        "panelClientWidth": 272,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "noOverflow": false,
+      "readable": true,
+      "pass": false
+    }
+  ],
+  "errors": [],
+  "external": []
+}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Inspect mobile layout raw report and screenshots
+    at file:///workspace/unnc-focus-proof-evidence/final-css-20261013/candidate-mobile-session-error.mjs:70:8
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: false,
+  expected: true,
+  operator: '==',
+  diff: 'simple'
+}
+
+Node.js v24.19.0

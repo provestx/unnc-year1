@@ -1,0 +1,70 @@
+TAP version 13
+# Subtest: missing independent review root, JSON clones and synthetic facts cannot enable production
+ok 1 - missing independent review root, JSON clones and synthetic facts cannot enable production
+  ---
+  duration_ms: 20.539117
+  type: 'test'
+  ...
+# Subtest: full body/template/actor/source/purpose binding, unsupported fields and exact settlement rounding
+ok 2 - full body/template/actor/source/purpose binding, unsupported fields and exact settlement rounding
+  ---
+  duration_ms: 14.564445
+  type: 'test'
+  ...
+# Subtest: SQLite: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+ok 3 - SQLite: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+  ---
+  duration_ms: 42.247719
+  type: 'test'
+  ...
+# Subtest: D1: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+ok 4 - D1: actual guard/ledger, concurrent once-only dispatch and replay across executor restart
+  ---
+  duration_ms: 702.072868
+  type: 'test'
+  ...
+# Subtest: actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt
+ok 5 - actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt
+  ---
+  duration_ms: 8.80101
+  type: 'test'
+  ...
+# Subtest: lost settlement acknowledgment restores exact result without provider resend
+ok 6 - lost settlement acknowledgment restores exact result without provider resend
+  ---
+  duration_ms: 11.929977
+  type: 'test'
+  ...
+# Subtest: late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport
+ok 7 - late grant/source invalidation or permit expiry after dispatch keeps reserved money and zero transport
+  ---
+  duration_ms: 13.016185
+  type: 'test'
+  ...
+# Subtest: unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send
+ok 8 - unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send
+  ---
+  duration_ms: 45.123099
+  type: 'test'
+  ...
+# Subtest: intake and genuine learning resource share one actual pool without inventing intake IDs
+ok 9 - intake and genuine learning resource share one actual pool without inventing intake IDs
+  ---
+  duration_ms: 22.519004
+  type: 'test'
+  ...
+# Subtest: OCR source comes from actual synthetic returned text/capture bytes, rejects cloned receipt and modified source
+ok 10 - OCR source comes from actual synthetic returned text/capture bytes, rejects cloned receipt and modified source
+  ---
+  duration_ms: 8.001805
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1378.173938

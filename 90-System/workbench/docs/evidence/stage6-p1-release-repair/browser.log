@@ -1,0 +1,17 @@
+TAP version 13
+# STAGE6_MAINTENANCE_BROWSER_PROVENANCE {"version":"1.0","sourceRevision":"e6015ea2a759be32b0612e08e11d4f349ea7d616","sourceDirty":false,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":true,"maintenanceBoundBeforeRuntime":true,"credentialsOrPaidCalls":false,"node":"v24.19.0","chromium":"151.0.7922.173","viewport":{"width":1280,"height":900},"command":"node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-maintenance.mjs"}
+# Subtest: maintenance-bound D1: public native login, closed UI save is unwritten, reopened same operation commits once and grades once
+ok 1 - maintenance-bound D1: public native login, closed UI save is unwritten, reopened same operation commits once and grades once
+  ---
+  duration_ms: 31190.003867
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 32037.049677

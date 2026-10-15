@@ -1,0 +1,589 @@
+import { z } from "zod";
+import {
+  uuid,
+  sha256,
+  intakeDocumentSchema,
+  sourceUnitSchema,
+  type DraftProviderPort,
+  type TrustedPrincipal,
+} from "../lib/stage2-contracts";
+import { account, requestHash } from "../lib/intake/primitives";
+import { IntakeError } from "../lib/intake/errors";
+import {
+  validateDraftInput,
+  validateVisualDraft,
+  draftValidator,
+  type DraftInput,
+} from "../lib/intake/validation";
+import {
+  selectionSchema,
+  initialSetSchema,
+  gradeSchema,
+  LearningError,
+  type ValidatedGrade,
+} from "../lib/learning/domain";
+import { strictGradeValidator } from "../lib/learning/validation";
+import { learningModelHash } from "./learning/model";
+import { learningSourceFingerprint } from "./learning/source";
+import type {
+  LearningModelPort,
+  LearningModelRequest,
+  LearningGradeValidatorPort,
+  LearningEgressPort,
+} from "./learning/ports";
+import {
+  assertModelProofAuthority,
+  modelProofAuthorityBinding,
+  prepareModelRequest,
+  quoteModelRequest,
+  issueModelExecutionPermit,
+  type ModelProofAuthority,
+  type PreparedModelRequest,
+  type VerifiedOcrSource,
+} from "./model-request-proof";
+import {
+  createModelExecutor,
+  createSyntheticModelExecutor,
+  assertModelExecutor,
+  modelExecutorBinding,
+  resolveVerifiedOcrSource,
+  type ModelExecutionOptions,
+  type ModelExecutor,
+} from "./model-execution";
+
+export type IntakeModelContext = {
+  actor: TrustedPrincipal;
+  operationId: string;
+  attemptId: string;
+  originalSha256: string;
+  upstreamOcr?: VerifiedOcrSource;
+  image?: { bytes: Uint8Array; mediaType: "image/png" | "image/jpeg" };
+  images?: readonly {
+    bytes: Uint8Array;
+    mediaType: "image/png" | "image/jpeg";
+  }[];
+  imagesSha256?: string;
+};
+export type ModelDomainBridgeOptions = {
+  authority: ModelProofAuthority;
+  execution: Omit<ModelExecutionOptions, "validateOutput" | "revalidate">;
+  revalidatePrepared: ModelExecutionOptions["revalidate"];
+  // Must resolve an authentic persisted server job/owner, not input.username.
+  resolveIntake(input: DraftInput): Promise<IntakeModelContext>;
+  authorizeIntake(
+    context: IntakeModelContext,
+    input: DraftInput,
+  ): Promise<void>;
+  learningEgress: LearningEgressPort;
+  learningValidator: LearningGradeValidatorPort;
+  templates: { intake: string; learning: string };
+  outputTokens: { intake: number; learning: number };
+  maxDomainBytes: number;
+  permitTtlMs: number;
+};
+export type ModelDomainPorts = Readonly<{
+  draftProvider: DraftProviderPort;
+  learningModel: LearningModelPort;
+  executor: ModelExecutor;
+}>;
+type DomainContext =
+  | {
+      kind: "intake";
+      input: DraftInput;
+      resolved: IntakeModelContext;
+      actorHash: string;
+    }
+  | {
+      kind: "learning";
+      input: LearningModelRequest;
+      authorize: () => Promise<void>;
+      signal?: AbortSignal;
+      actorHash: string;
+    };
+const ports = new WeakMap<
+  object,
+  {
+    realm: "synthetic" | "reviewed";
+    executor: ModelExecutor;
+    draftProvider: DraftProviderPort;
+    learningModel: LearningModelPort;
+    authority: ModelProofAuthority;
+    contexts: WeakMap<PreparedModelRequest, DomainContext>;
+    config: Readonly<{
+      templates: ModelDomainBridgeOptions["templates"];
+      outputTokens: ModelDomainBridgeOptions["outputTokens"];
+      maxDomainBytes: number;
+      permitTtlMs: number;
+    }>;
+  }
+>();
+const courses = z
+  .array(
+    z
+      .object({
+        courseId: uuid,
+        academicYear: z.string().regex(/^\d{4}-\d{4}$/),
+        term: z.enum(["semester_1", "semester_2", "summer", "other"]),
+        name: z.string().min(1).max(200),
+        code: z.string().min(1).max(50),
+        aliases: z
+          .array(
+            z
+              .object({
+                source: z.enum(["legacy", "display"]),
+                value: z.string().max(200),
+              })
+              .strict(),
+          )
+          .max(100),
+      })
+      .strict(),
+  )
+  .max(200);
+const intakeSchema = z
+  .object({
+    intakeId: uuid,
+    extractedPages: z
+      .array(
+        z
+          .object({
+            page: z.number().int().min(1).max(2000),
+            text: z.string(),
+            unit: sourceUnitSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(2000),
+    document: intakeDocumentSchema.optional(),
+    courses,
+    operationId: uuid,
+  })
+  .strict();
+const sourceSchema = z
+  .object({
+    selection: selectionSchema,
+    questions: initialSetSchema.innerType().shape.questions,
+    fingerprint: sha256,
+    qualificationRevision: uuid.optional(),
+  })
+  .strict();
+const learningSchema = z
+  .object({
+    sessionId: uuid,
+    operationId: uuid,
+    attemptId: uuid,
+    requestHash: sha256,
+    source: sourceSchema,
+    answers: z
+      .array(
+        z
+          .object({
+            answerId: uuid,
+            questionId: z.string().min(1).max(120),
+            text: z.string().min(1).max(8000),
+            savedAt: z.string().datetime({ offset: true }),
+            grade: gradeSchema.shape.items.element.nullable(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new IntakeError("INVALID_INPUT");
+  return parsed.data;
+}
+function dataRecord(raw: object, keys: readonly string[]): void {
+  if (
+    !raw ||
+    Object.getPrototypeOf(raw) !== Object.prototype ||
+    Object.keys(raw).some((key) => !keys.includes(key)) ||
+    Object.values(Object.getOwnPropertyDescriptors(raw)).some(
+      (p) => p.get || p.set,
+    )
+  )
+    throw new IntakeError("INVALID_INPUT");
+}
+function bridge(
+  rawOptions: ModelDomainBridgeOptions,
+  realm: "synthetic" | "reviewed",
+): ModelDomainPorts {
+  const options: ModelDomainBridgeOptions = Object.freeze({
+    ...rawOptions,
+    templates: Object.freeze({ ...rawOptions.templates }),
+    outputTokens: Object.freeze({ ...rawOptions.outputTokens }),
+    execution: Object.freeze({ ...rawOptions.execution }),
+    learningEgress: Object.freeze({
+      authorize: rawOptions.learningEgress.authorize.bind(
+        rawOptions.learningEgress,
+      ),
+    }),
+    learningValidator: Object.freeze({
+      validate: rawOptions.learningValidator.validate.bind(
+        rawOptions.learningValidator,
+      ),
+    }),
+  });
+  assertModelProofAuthority(options.authority, realm);
+  if (
+    !Number.isSafeInteger(options.maxDomainBytes) ||
+    options.maxDomainBytes < 1 ||
+    options.maxDomainBytes > 256000 ||
+    !Number.isSafeInteger(options.permitTtlMs) ||
+    options.permitTtlMs < 1 ||
+    options.permitTtlMs > 150000 ||
+    ![options.outputTokens.intake, options.outputTokens.learning].every(
+      (n) => Number.isSafeInteger(n) && n >= 1 && n <= 8192,
+    )
+  )
+    throw new IntakeError("MODEL_DISABLED", 503);
+  const now = options.execution.now ?? Date.now;
+  const contexts = new WeakMap<PreparedModelRequest, DomainContext>();
+  const bounded = (value: unknown): string => {
+    const text = JSON.stringify(value);
+    if (new TextEncoder().encode(text).length > options.maxDomainBytes)
+      throw new IntakeError("INVALID_INPUT");
+    return text;
+  };
+  const contextFor = (request: PreparedModelRequest): DomainContext => {
+    const context = contexts.get(request);
+    if (!context) throw new IntakeError("MODEL_DISABLED", 503);
+    return context;
+  };
+  const executor = (
+    realm === "reviewed" ? createModelExecutor : createSyntheticModelExecutor
+  )({
+    ...options.execution,
+    async revalidate(prepared, actor) {
+      const context = contextFor(prepared);
+      if ((await requestHash(actor)) !== context.actorHash)
+        throw new IntakeError("FORBIDDEN", 403);
+      await options.revalidatePrepared(prepared, actor);
+      if (context.kind === "intake") {
+        if (context.input.signal?.aborted)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        const { signal, ...wire } = context.input;
+        await options.authorizeIntake(
+          { ...context.resolved },
+          { ...structuredClone(wire), signal },
+        );
+      } else {
+        if (context.signal?.aborted)
+          throw new LearningError("GRADE_UNCERTAIN", 503);
+        await context.authorize();
+        const { actor, ...wire } = context.input;
+        await options.learningEgress.authorize({
+          ...structuredClone(wire),
+          actor,
+        });
+      }
+    },
+    async validateOutput(output, prepared) {
+      const context = contextFor(prepared);
+      if (context.kind === "intake")
+        return context.resolved.image || context.resolved.images
+          ? validateVisualDraft(output, context.input)
+          : draftValidator.validate(output, context.input);
+      const strict = await strictGradeValidator.validate(output, context.input);
+      const semantic = await options.learningValidator.validate(
+        strict,
+        context.input,
+      );
+      return strictGradeValidator.validate(semantic, context.input);
+    },
+  });
+  assertModelExecutor(executor, realm, true);
+  const send = async (prepared: PreparedModelRequest, signal?: AbortSignal) => {
+    assertModelExecutor(executor, realm);
+    const quote = quoteModelRequest(prepared, now());
+    if (quote.realm !== realm) throw new IntakeError("MODEL_DISABLED", 503);
+    const permit = issueModelExecutionPermit(
+      quote,
+      new Date(now() + options.permitTtlMs).toISOString(),
+      now(),
+    );
+    return executor.execute(prepared, quote, permit, { signal });
+  };
+  const draftProvider: DraftProviderPort = Object.freeze({
+    provider: "deepseek" as const,
+    mode:
+      realm === "reviewed"
+        ? ("approved_live" as const)
+        : ("synthetic" as const),
+    async classify(raw: DraftInput) {
+      dataRecord(raw, [
+        "intakeId",
+        "extractedPages",
+        "document",
+        "courses",
+        "signal",
+        "operationId",
+      ]);
+      const { signal, ...wire } = raw;
+      const input = parse(intakeSchema, wire);
+      validateDraftInput(input);
+      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+      const resolved = Object.freeze({
+        ...(await options.resolveIntake(structuredClone(input))),
+      });
+      account(resolved.actor, "own:uploads:write");
+      if (
+        !uuid.safeParse(resolved.attemptId).success ||
+        resolved.operationId !== input.operationId ||
+        !sha256.safeParse(resolved.originalSha256).success
+      )
+        throw new IntakeError("FORBIDDEN", 403);
+      const actorHash = await requestHash(resolved.actor);
+      const text = bounded({
+        domain: "unnc-intake-model-v1",
+        actorHash,
+        ...input,
+      });
+      const upstream =
+        resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
+      if (input.document?.visualPageCount !== undefined && !resolved.images)
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        input.document?.sourceUnit === "image" &&
+        !resolved.image &&
+        (!upstream ||
+          upstream.realm !== realm ||
+          input.extractedPages.length !== 1 ||
+          input.extractedPages[0].text !== upstream.text ||
+          resolved.originalSha256 !== upstream.originalSha256)
+      )
+        throw new IntakeError("INVALID_INPUT");
+      if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        resolved.images &&
+        (resolved.image ||
+          resolved.upstreamOcr ||
+          input.document?.mediaType !== "application/pdf" ||
+          input.document.visualPageCount !== resolved.images.length ||
+          input.document.visualPageCount !==
+            Math.min(input.document.unitCount ?? 0, 8) ||
+          input.extractedPages.some((page) => page.text.trim()))
+      )
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        resolved.image &&
+        (input.document?.sourceUnit !== "image" ||
+          input.document.mediaType !== resolved.image.mediaType ||
+          upstream)
+      )
+        throw new IntakeError("INVALID_INPUT");
+      // Domain metadata must be serialized too; the OCR token proves the actual
+      // extracted page, while its immutable capture hash is bound in this body.
+      const sourceText = upstream
+        ? bounded({
+            domain: "unnc-intake-model-v1",
+            actorHash,
+            ...input,
+            upstreamOcrCaptureSha256: upstream.captureHash,
+          })
+        : text;
+      const prepared = await prepareModelRequest(
+        options.authority,
+        {
+          actor: resolved.actor,
+          purpose: "intake_draft",
+          operationId: resolved.operationId,
+          attemptId: resolved.attemptId,
+          resource: { kind: "intake", id: input.intakeId },
+          templateId: options.templates.intake,
+          maxOutputTokens: options.outputTokens.intake,
+          source:
+            resolved.image || resolved.images
+              ? {
+                  ...(resolved.image
+                    ? { kind: "image" as const, ...resolved.image }
+                    : { kind: "images" as const, images: resolved.images! }),
+                  text:
+                    sourceText +
+                    (resolved.images
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Recognition requires user review.`
+                      : '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Recognition requires user review.'),
+                  originalSha256: resolved.originalSha256,
+                }
+              : {
+                  kind: "text",
+                  text: sourceText,
+                  originalSha256: resolved.originalSha256,
+                },
+        },
+        now(),
+      );
+      contexts.set(prepared, {
+        kind: "intake",
+        input: { ...input, signal },
+        resolved,
+        actorHash,
+      });
+      const receipt = await send(prepared, signal);
+      return resolved.image || resolved.images
+        ? validateVisualDraft(receipt.output, input)
+        : draftValidator.validate(receipt.output, input);
+    },
+  });
+  const learningModel: LearningModelPort = Object.freeze({
+    enabled: true,
+    async grade(
+      raw: LearningModelRequest,
+      signal?: AbortSignal,
+      authorizeExecution?: () => Promise<void>,
+    ): Promise<ValidatedGrade> {
+      dataRecord(raw, [
+        "actor",
+        "sessionId",
+        "operationId",
+        "attemptId",
+        "requestHash",
+        "source",
+        "answers",
+      ]);
+      account(raw.actor, "own:learning:grade");
+      if (!authorizeExecution || signal?.aborted)
+        throw new LearningError("UNAVAILABLE", 503);
+      const { actor, ...wire } = raw;
+      const parsed = parse(learningSchema, wire);
+      const input: LearningModelRequest = { ...parsed, actor };
+      if (
+        (await learningModelHash(input)) !== input.requestHash ||
+        (await learningSourceFingerprint(
+          input.source.selection,
+          input.source.questions,
+          input.source.qualificationRevision ?? null,
+        )) !== input.source.fingerprint ||
+        new Set(input.answers.map((a) => a.answerId)).size !==
+          input.answers.length ||
+        input.answers.some(
+          (a) =>
+            !input.source.questions.some((q) => q.questionId === a.questionId),
+        )
+      )
+        throw new LearningError("INVALID_INPUT", 400);
+      const actorHash = await requestHash(actor);
+      const text = bounded({
+        domain: "unnc-learning-model-v1",
+        actorHash,
+        ...parsed,
+      });
+      const prepared = await prepareModelRequest(
+        options.authority,
+        {
+          actor,
+          purpose: "private_learning_grade",
+          domainBinding: {
+            requestHash: input.requestHash,
+            sourceFingerprint: input.source.fingerprint,
+          },
+          operationId: input.operationId,
+          attemptId: input.attemptId,
+          resource: { kind: "learning_session", id: input.sessionId },
+          templateId: options.templates.learning,
+          maxOutputTokens: options.outputTokens.learning,
+          source: {
+            kind: "text",
+            text,
+            originalSha256: input.source.fingerprint,
+          },
+        },
+        now(),
+      );
+      contexts.set(prepared, {
+        kind: "learning",
+        input,
+        authorize: authorizeExecution,
+        signal,
+        actorHash,
+      });
+      const receipt = await send(prepared, signal);
+      return strictGradeValidator.validate(receipt.output, input);
+    },
+  });
+  const pair = Object.freeze({ draftProvider, learningModel, executor });
+  ports.set(pair, {
+    realm,
+    executor,
+    draftProvider,
+    learningModel,
+    authority: options.authority,
+    contexts,
+    config: Object.freeze({
+      templates: Object.freeze({ ...options.templates }),
+      outputTokens: Object.freeze({ ...options.outputTokens }),
+      maxDomainBytes: options.maxDomainBytes,
+      permitTtlMs: options.permitTtlMs,
+    }),
+  });
+  return pair;
+}
+export const createModelDomainBridges = (options: ModelDomainBridgeOptions) =>
+  bridge(options, "reviewed");
+export const createSyntheticModelDomainBridges = (
+  options: ModelDomainBridgeOptions,
+) => bridge(options, "synthetic");
+export function assertModelDomainPorts(
+  pair: ModelDomainPorts,
+  realm: "reviewed" | "synthetic",
+): void {
+  const registered = ports.get(pair);
+  if (
+    !registered ||
+    registered.realm !== realm ||
+    registered.executor !== pair.executor ||
+    registered.draftProvider !== pair.draftProvider ||
+    registered.learningModel !== pair.learningModel
+  )
+    throw new IntakeError("MODEL_DISABLED", 503);
+  assertModelExecutor(pair.executor, realm, true);
+}
+export async function modelDomainPortsBinding(pair: ModelDomainPorts) {
+  const registered = ports.get(pair);
+  if (!registered) throw new IntakeError("MODEL_DISABLED", 503);
+  assertModelDomainPorts(pair, registered.realm);
+  const authority = await modelProofAuthorityBinding(registered.authority);
+  const executor = modelExecutorBinding(registered.executor);
+  const { instanceId, ...configuration } = executor;
+  const facts = {
+    version: "unnc-model-domain-ports-v1",
+    realm: registered.realm,
+    authority,
+    executor: Object.freeze(configuration),
+    config: registered.config,
+  };
+  return Object.freeze({
+    digest: await requestHash(facts),
+    executorInstanceId: instanceId,
+    facts: Object.freeze(facts),
+  });
+}
+export function modelDomainRequestContext(
+  pair: ModelDomainPorts,
+  prepared: PreparedModelRequest,
+) {
+  const registered = ports.get(pair);
+  if (!registered) throw new IntakeError("MODEL_DISABLED", 503);
+  assertModelDomainPorts(pair, registered.realm);
+  const context = registered.contexts.get(prepared);
+  if (!context) throw new IntakeError("MODEL_DISABLED", 503);
+  if (context.kind === "intake") {
+    const { signal, ...wire } = context.input;
+    return {
+      kind: "intake" as const,
+      input: { ...structuredClone(wire), signal },
+      resolved: { ...context.resolved },
+      actorHash: context.actorHash,
+    };
+  }
+  const { actor, ...wire } = context.input;
+  return {
+    kind: "learning" as const,
+    input: { ...structuredClone(wire), actor },
+    actorHash: context.actorHash,
+  };
+}

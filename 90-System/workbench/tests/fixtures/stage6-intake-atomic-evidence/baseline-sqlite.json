@@ -1,0 +1,34 @@
+{
+  "command": [
+    "node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "--test-name-pattern=same-operation concurrent|resuming a cancelled intake",
+    "tests/stage6-intake-atomic.mjs"
+  ],
+  "environment": {
+    "STAGE6_INTAKE_D1": "false"
+  },
+  "candidate": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "head": "e6015ea2a759be32b0612e08e11d4f349ea7d616",
+  "workingTree": "?? tests/stage6-intake-atomic.mjs\n",
+  "before": {
+    "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+    "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+    "tests/stage6-intake-atomic.mjs": "f3b232627857532085928fe47449f71be0c624c763e8f3f381cdaf6ab9a6fa4a",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3"
+  },
+  "after": {
+    "cloud/intake/service.ts": "632a46b27b2b2458ee0056f18e7560d1ae705300713c210f1aacca287a757606",
+    "cloud/intake/repository.ts": "b8183c3f7a25e6a12df7880ba3db16c6caac2efae2fa9489b3692eada0926ca7",
+    "tests/stage6-intake-atomic.mjs": "f3b232627857532085928fe47449f71be0c624c763e8f3f381cdaf6ab9a6fa4a",
+    "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86",
+    "tests/stage2-intake-storage-helper.mjs": "85330195a7ff807301fa2bf8651f0248b9604b65dc8f73fa843a6d5dcbbbf3e3"
+  },
+  "exitCode": 1,
+  "stdoutSha256": "10f683663c7aa63e9385dc8fa839fff68374059458960bfe4b965b77402ba44d",
+  "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "purpose": "expected-failure diagnosis, not repair acceptance"
+}

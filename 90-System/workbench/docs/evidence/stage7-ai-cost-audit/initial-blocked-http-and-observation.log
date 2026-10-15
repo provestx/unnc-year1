@@ -1,0 +1,132 @@
+TAP version 13
+# ✘ [ERROR] Could not resolve "@noble/hashes/utils.js"
+#     cloud/accounts.ts:2:27:
+#       2 │ import { hexToBytes } from "@noble/hashes/utils.js";
+#         ╵                            ~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/utils.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# ✘ [ERROR] Could not resolve "@noble/hashes/scrypt.js"
+#     cloud/account-crypto.mjs:1:28:
+#       1 │ import { scryptAsync } from "@noble/hashes/scrypt.js";
+#         ╵                             ~~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/scrypt.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# ✘ [ERROR] Could not resolve "@noble/hashes/utils.js"
+#     cloud/account-crypto.mjs:2:39:
+#       2 │ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+#         ╵                                        ~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/utils.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# Subtest: actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+not ok 1 - actual D1 learning reservation and rehydrated intake guard share the ten-yuan pool across midnight
+  ---
+  duration_ms: 29.66629
+  type: 'test'
+  location: '/workspace/ai-cost-audit/90-System/workbench/tests/stage7-ai-cost-seams.mjs:60:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Build failed with 3 errors:
+    cloud/account-crypto.mjs:1:28: ERROR: Could not resolve "@noble/hashes/scrypt.js"
+    cloud/account-crypto.mjs:2:39: ERROR: Could not resolve "@noble/hashes/utils.js"
+    cloud/accounts.ts:2:27: ERROR: Could not resolve "@noble/hashes/utils.js"
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    failureErrorWithLog (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:1467:15)
+    /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:926:25
+    runOnEndCallbacks (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:1307:45)
+    buildResponseToResult (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:924:7)
+    /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:951:16
+    responseCallbacks.<computed> (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:603:9)
+    handleIncomingPacket (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:658:12)
+    Socket.readFromStdout (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:581:7)
+    Socket.emit (node:events:509:28)
+    addChunk (node:internal/streams/readable:563:12)
+  ...
+# ✘ [ERROR] Could not resolve "@noble/hashes/utils.js"
+#     cloud/accounts.ts:2:27:
+#       2 │ import { hexToBytes } from "@noble/hashes/utils.js";
+#         ╵                            ~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/utils.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# ✘ [ERROR] Could not resolve "@noble/hashes/scrypt.js"
+#     cloud/account-crypto.mjs:1:28:
+#       1 │ import { scryptAsync } from "@noble/hashes/scrypt.js";
+#         ╵                             ~~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/scrypt.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# ✘ [ERROR] Could not resolve "@noble/hashes/utils.js"
+#     cloud/account-crypto.mjs:2:39:
+#       2 │ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+#         ╵                                        ~~~~~~~~~~~~~~~~~~~~~~~~
+#   You can mark the path "@noble/hashes/utils.js" as external to exclude it from the bundle, which will remove this error and leave the unresolved path in the bundle.
+# Subtest: candidate observation: valid grade without usage completes while actual D1 financial state remains unknown
+not ok 2 - candidate observation: valid grade without usage completes while actual D1 financial state remains unknown
+  ---
+  duration_ms: 29.096204
+  type: 'test'
+  location: '/workspace/ai-cost-audit/90-System/workbench/tests/stage7-ai-cost-seams.mjs:101:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Build failed with 3 errors:
+    cloud/account-crypto.mjs:1:28: ERROR: Could not resolve "@noble/hashes/scrypt.js"
+    cloud/account-crypto.mjs:2:39: ERROR: Could not resolve "@noble/hashes/utils.js"
+    cloud/accounts.ts:2:27: ERROR: Could not resolve "@noble/hashes/utils.js"
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    failureErrorWithLog (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:1467:15)
+    /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:926:25
+    runOnEndCallbacks (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:1307:45)
+    buildResponseToResult (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:924:7)
+    /workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:951:16
+    responseCallbacks.<computed> (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:603:9)
+    handleIncomingPacket (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:658:12)
+    Socket.readFromStdout (/workspace/unnc-year1/90-System/workbench/node_modules/wrangler/node_modules/esbuild/lib/main.js:581:7)
+    Socket.emit (node:events:509:28)
+    addChunk (node:internal/streams/readable:563:12)
+  ...
+# Subtest: candidate observation: legacy grader rejects unbound credentials but bound synthetic response bypasses strict schema and usage
+not ok 3 - candidate observation: legacy grader rejects unbound credentials but bound synthetic response bypasses strict schema and usage
+  ---
+  duration_ms: 11.636195
+  type: 'test'
+  location: '/workspace/ai-cost-audit/90-System/workbench/tests/stage7-ai-cost-seams.mjs:128:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + {
+    +   cacheHitTokens: null,
+    +   cacheMissTokens: null,
+    +   completionTokens: null,
+    +   model: 'UNEXPECTED_MODEL',
+    +   promptTokens: null,
+    +   provider: 'deepseek',
+    +   reasoningTokens: null,
+    +   totalTokens: null
+    + }
+    - null
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: ~
+  actual:
+    provider: 'deepseek'
+    model: 'UNEXPECTED_MODEL'
+    promptTokens: ~
+    completionTokens: ~
+    totalTokens: ~
+    cacheHitTokens: ~
+    cacheMissTokens: ~
+    reasoningTokens: ~
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///workspace/ai-cost-audit/90-System/workbench/tests/stage7-ai-cost-seams.mjs:146:10)
+    process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    async Test.run (node:internal/test_runner/test:1389:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:960:7)
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 0
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 398.913579

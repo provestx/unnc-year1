@@ -1,0 +1,7 @@
+PASS 375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏
+PASS BroadcastChannel unavailable: focus 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
+PASS BroadcastChannel unavailable: visibilitychange 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
+PASS BroadcastChannel unavailable: 网络失败遮盖私有树，同账号重试保留原 PDF 输入、canvas 与焦点
+PASS 可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖
+PASS 合成 admin 身份待确认及 503 失败保留未存答题 DOM：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区
+PASS 身份重验 pending 即刻遮盖私有树及 PDF portal：同账号成功保持 mounted 输入焦点，跨账号 20 秒挂起在 15 秒有界暂停

@@ -1,0 +1,53 @@
+{
+  "name": "tests",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/stage8-production-backup.mjs",
+    "tests/stage8-production-backup-adapters.mjs"
+  ],
+  "cwd": "/workspace/unnc-stage8-backup/90-System/workbench",
+  "sourceRevision": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+  "startedAtUtc": "2026-10-13T13:08:57.230Z",
+  "finishedAtUtc": "2026-10-13T13:12:08.670Z",
+  "elapsedSeconds": 192.003978327,
+  "child": {
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "counts": {
+    "tests": 32,
+    "suites": 0,
+    "pass": 32,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "headAfter": "0d941aa57228d0622b4da9b54b9f7224296d0083",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourcesUnchanged": true,
+  "dependenciesUnchanged": true,
+  "log": {
+    "path": "/tmp/stage8-protected-final-tests.log",
+    "realPath": "/tmp/stage8-protected-final-tests.log",
+    "bytes": 7906,
+    "sha256": "80a492ef3b7e30becc249ed24ae6b8f2f31ef0186950e9549be3073754162233"
+  },
+  "before": {
+    "path": "/tmp/stage8-protected-final-tests-before.json",
+    "realPath": "/tmp/stage8-protected-final-tests-before.json",
+    "bytes": 8297,
+    "sha256": "0bd19744e96a85bbdc472faba6b52e2caaee53769b92d87995270b47f4dc34ff"
+  },
+  "after": {
+    "path": "/tmp/stage8-protected-final-tests-after.json",
+    "realPath": "/tmp/stage8-protected-final-tests-after.json",
+    "bytes": 8297,
+    "sha256": "951c0332a8bf5a38f2cc2d4415175c012a53a4d5475bf935c0debf0cf09cde17"
+  }
+}

@@ -11,6 +11,12 @@ import {
 import type { Data, Task } from "@/lib/workbench-types";
 import { equal } from "@/lib/tasks.mjs";
 import { sitePatchValues } from "@/lib/site-tasks.mjs";
+import {
+  taskDuePresentation,
+  taskDateInput,
+  taskDateKind,
+  taskDateFromEditor,
+} from "@/lib/task-due-time.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
 import "./tasks.css";
 import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
@@ -21,6 +27,12 @@ import {
   locationDefaults,
 } from "@/lib/workbench-state.mjs";
 import { ListPagination } from "./list-pagination";
+import type { Capability } from "../lib/stage2-contracts";
+export type Stage2TaskAccess = {
+  accountId: string;
+  capabilities: readonly Capability[];
+  saveTask: (input: TaskSaveInput, signal: AbortSignal) => Promise<Response>;
+};
 const taskStatus = (task: Task) =>
   task.savedAt
     ? "已保存到网站"
@@ -57,7 +69,6 @@ const blank: Form = {
   type: "事务",
   optional: false,
 };
-const dateInput = (v: string | null | undefined) => (v || "").replace(" ", "T");
 export function TasksView({
   data,
   onChanged,
@@ -67,6 +78,7 @@ export function TasksView({
   onConfirmLeave,
   location,
   navigate,
+  stage2Access,
 }: {
   data: Data;
   onChanged: () => void;
@@ -87,18 +99,26 @@ export function TasksView({
     replace?: boolean,
     check?: boolean,
   ) => boolean;
+  stage2Access?: Stage2TaskAccess;
 }) {
+  // A display hint only. The injected v2 transport still authenticates and
+  // authorizes every mutation on the server; old callers receive no new path.
+  const stage2Write =
+    data.userRole !== "preview" &&
+    stage2Access?.accountId === data.account?.id &&
+    stage2Access?.capabilities.includes("own:tasks:write") === true;
   const accountPreview =
-      data.accountPreview === true || data.userRole === "user",
+      !stage2Write &&
+      (data.accountPreview === true || data.userRole === "user"),
     preview =
       data.userRole === "preview" ||
       accountPreview ||
-      data.previewDisabled?.includes("tasks-write") === true,
+      (!stage2Write && data.previewDisabled?.includes("tasks-write") === true),
     ready =
       data.storageMode === "cloud" &&
       data.taskSync?.authority === "website" &&
       data.taskSync.schemaReady,
-    canWrite = !preview && data.userRole === "admin" && ready;
+    canWrite = !preview && (stage2Write || data.userRole === "admin") && ready;
   const mode = location.tview,
     filter = location.tcourse,
     q = location.tq;
@@ -111,10 +131,21 @@ export function TasksView({
     [attempted, setAttempted] = useState(false),
     [uncertain, setUncertain] = useState(false);
   const busyRef = useRef(false),
+    liveRef = useRef(true),
+    requestsRef = useRef(new Set<AbortController>()),
     attempts = useRef(new Map<string, string>()),
     editorAttempt = useRef<{ fingerprint: string; opId: string } | null>(null),
     editorId = useRef(""),
     [initialForm, setInitialForm] = useState<Form>(blank);
+  useLayoutEffect(() => {
+    liveRef.current = true;
+    const requests = requestsRef.current;
+    return () => {
+      liveRef.current = false;
+      for (const request of requests) request.abort();
+      requests.clear();
+    };
+  }, []);
   const dirty = show && !equal(form, initialForm),
     protectedEditor = show && (dirty || busy || attempted),
     editorContent = JSON.stringify(form);
@@ -183,9 +214,14 @@ export function TasksView({
       (location.tshow === "all" ||
         (location.tshow === "done") === !!t.completed),
   );
+  const dueViews = new Map(
+    tasks.map((task) => [task, taskDuePresentation(task.due)]),
+  );
   const monthTasks = tasks
-      .filter((t) => t.due?.startsWith(month))
-      .sort((a, b) => (a.due || "").localeCompare(b.due || "")),
+      .filter((t) => dueViews.get(t)?.month === month)
+      .sort((a, b) =>
+        dueViews.get(a)!.sortKey.localeCompare(dueViews.get(b)!.sortKey),
+      ),
     pageTasks = mode === "calendar" ? monthTasks : tasks;
   const page = clampPage(location.tpage, Math.ceil(pageTasks.length / 12)),
     paged = pageTasks.slice((page - 1) * 12, page * 12);
@@ -200,14 +236,10 @@ export function TasksView({
     const next = t
       ? {
           title: t.title,
-          due: dateInput(t.due),
-          start: dateInput(t.start),
-          dueKind: t.due ? (t.due.length === 10 ? "date" : "time") : "none",
-          startKind: t.start
-            ? t.start.length === 10
-              ? "date"
-              : "time"
-            : "none",
+          due: taskDateInput(t.due),
+          start: taskDateInput(t.start),
+          dueKind: taskDateKind(t.due),
+          startKind: taskDateKind(t.start),
           courseId: t.courseIds?.[0] || t.courses?.[0] || t.course || "",
           type: t.type,
           optional: t.optional,
@@ -225,13 +257,16 @@ export function TasksView({
     if (!canWrite) throw new SaveError("此账号暂未开放任务修改。");
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), 25000);
+    requestsRef.current.add(controller);
     try {
-      const r = await fetch("/api/local/tasks/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      const r = stage2Write
+        ? await stage2Access!.saveTask(body, controller.signal)
+        : await fetch("/api/local/tasks/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
       let d: {
         error?: string;
         saved?: boolean;
@@ -246,12 +281,23 @@ export function TasksView({
           true,
         );
       }
+      if (!liveRef.current)
+        throw new SaveError(
+          "账号或任务页面已改变，本次响应不再用于当前页面。",
+          true,
+        );
       if (!d || typeof d !== "object" || Array.isArray(d))
         throw new SaveError(
           "保存响应无法确认，请保持本次内容并重试保存。",
           true,
         );
-      if (!r.ok) throw new SaveError(d.error || "保存失败", r.status >= 500);
+      if (!r.ok)
+        throw new SaveError(
+          typeof d.error === "string"
+            ? d.error
+            : "保存失败，请核对权限或刷新后重试。",
+          r.status >= 500,
+        );
       const task = confirmedSiteTask(r.status, d, body);
       if (!task)
         throw new SaveError(
@@ -260,6 +306,7 @@ export function TasksView({
         );
       return task;
     } finally {
+      requestsRef.current.delete(controller);
       clearTimeout(timer);
     }
   }
@@ -270,16 +317,10 @@ export function TasksView({
     setError("");
     setSuccess("");
     try {
-      const date = (v: string, k: string) =>
-        k === "none"
-          ? null
-          : k === "date"
-            ? v.slice(0, 10)
-            : v.replace("T", " ");
       const values = {
         title: form.title,
-        due: date(form.due, form.dueKind),
-        start: date(form.start, form.startKind),
+        due: taskDateFromEditor(form.due, form.dueKind, editing?.due),
+        start: taskDateFromEditor(form.start, form.startKind, editing?.start),
         courseIds:
           editing && form.courseId === initialForm.courseId
             ? editing.courseIds || (form.courseId ? [form.courseId] : [])
@@ -432,11 +473,13 @@ export function TasksView({
           <span className="task-sync-status">{taskStatus(t)}</span>
         </div>
         <p>
-          {t.due ? `${t.due} ${t.due.length === 10 ? "全天" : ""}` : "无截止"} ·{" "}
+          {t.due ? dueViews.get(t)?.display || t.due : "无截止"} ·{" "}
           {(t.courses || []).join(" / ") || t.course || "未关联课程"} ·{" "}
           {t.completed ? "已完成" : "未完成"}
         </p>
-        {t.start && <p>开始：{t.start}</p>}
+        {t.start && (
+          <p>开始：{taskDuePresentation(t.start)?.display || t.start}</p>
+        )}
         {t.savedAt && (
           <p>
             网站保存：
@@ -483,12 +526,10 @@ export function TasksView({
       </article>
     );
   }
-  const first = new Date(month + "-01T12:00:00+08:00"),
-    days = new Date(
-      Number(month.slice(0, 4)),
-      Number(month.slice(5)),
-      0,
-    ).getDate(),
+  const first = new Date(month + "-01T12:00:00Z"),
+    last = new Date(first);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const days = last.getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
   return (
     <section className="tasks-view">
@@ -628,8 +669,8 @@ export function TasksView({
               return (
                 <div className="calendar-day" key={date}>
                   <strong>{i + 1}</strong>
-                  {tasks
-                    .filter((t) => t.due?.slice(0, 10) === date)
+                  {monthTasks
+                    .filter((t) => dueViews.get(t)?.date === date)
                     .map((t) => (
                       <button
                         className={
@@ -643,7 +684,9 @@ export function TasksView({
                         onClick={() => openDetail(t)}
                       >
                         <span>
-                          {t.due?.length === 10 ? "全天" : t.due?.slice(11)}
+                          {dueViews.get(t)?.allDay
+                            ? "全天"
+                            : dueViews.get(t)?.time}
                         </span>
                         {t.title}
                         <small>
@@ -656,15 +699,20 @@ export function TasksView({
             })}
           </div>
           <div className="task-agenda" aria-label="本月任务议程">
-            {[...new Set(paged.map((t) => t.due!.slice(0, 10)))].map((date) => (
-              <div className="task-agenda-day" key={date}>
-                <h3>
-                  {date.slice(5)} · 本页{" "}
-                  {paged.filter((t) => t.due?.startsWith(date)).length} 项
-                </h3>
-                {paged.filter((t) => t.due?.startsWith(date)).map(card)}
-              </div>
-            ))}
+            {[...new Set(paged.map((t) => dueViews.get(t)!.date))].map(
+              (date) => (
+                <div className="task-agenda-day" key={date}>
+                  <h3>
+                    {date.slice(5)} · 本页{" "}
+                    {paged.filter((t) => dueViews.get(t)?.date === date).length}{" "}
+                    项
+                  </h3>
+                  {paged
+                    .filter((t) => dueViews.get(t)?.date === date)
+                    .map(card)}
+                </div>
+              ),
+            )}
             {!monthTasks.length && <p>本月没有匹配的截止任务。</p>}
             <ListPagination
               page={page}

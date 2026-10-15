@@ -1,0 +1,31 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
+const app = "/workspace/unnc-year1/90-System/workbench";
+const out = "/tmp/unnc-material-recovery-evidence/formal";
+fs.mkdirSync(out,{recursive:true});
+const expected = process.argv[2];
+delete process.env.UNNC_MATERIAL_LIFECYCLE_CLIENT_SOURCE;
+const hash = file => createHash("sha256").update(fs.readFileSync(path.join(app,file))).digest("hex");
+const sources = ["lib/materials/lifecycle-client.ts","app/materials/MaterialLifecyclePanel.tsx","tests/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs","lib/materials/lifecycle.ts","cloud/materials/lifecycle.ts","cloud/stage2-router.ts","app/stage2-workspace.tsx","tests/stage4-material-lifecycle-client.mjs","tests/browser/stage4-lifecycle.mjs","tests/fixtures/stage4-runtime-fixture.mjs","scripts/stage2-preview.mjs","package-lock.json"];
+const git = args => execFileSync("git",args,{cwd:app,encoding:"utf8"}).trim();
+function snapshot(){return {head:git(["rev-parse","HEAD"]),status:git(["status","--porcelain"]),sources:Object.fromEntries(sources.map(f=>[f,hash(f)])),node:process.version,dependencies:Object.fromEntries(["zod","wrangler","miniflare","prettier","typescript","playwright","@noble/hashes"].map(p=>[p,JSON.parse(fs.readFileSync(path.join(app,"node_modules",p,"package.json"),"utf8")).version])),lockSha256:hash("package-lock.json")};}
+const before=snapshot();
+if(before.head!==expected || before.status) throw Error("Formal checks require exact clean source SHA");
+const checks=[
+["recovery-node",["--test","--test-reporter=tap","--test-concurrency=1","tests/stage6-material-lifecycle-recovery.mjs"]],
+["existing-client",["--test","--test-reporter=tap","--test-name-pattern=lost response|confirmed old receipt|failed or mismatched|one in-flight","tests/stage4-material-lifecycle-client.mjs"]],
+["recovery-browser",["--test","--test-reporter=tap","--test-concurrency=1","tests/browser/stage6-material-lifecycle-recovery.mjs"]],
+["existing-browser",["--test","--test-reporter=tap","--test-name-pattern=lost committed withdraw reply","tests/browser/stage4-lifecycle.mjs"]],
+["types",["node_modules/typescript/bin/tsc","--noEmit","--incremental","false"]],
+["lint",["node_modules/eslint/bin/eslint.js","lib/materials/lifecycle-client.ts","app/materials/MaterialLifecyclePanel.tsx","tests/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs"]],
+["format",["node_modules/prettier/bin/prettier.cjs","--check","lib/materials/lifecycle-client.ts","app/materials/MaterialLifecyclePanel.tsx","tests/stage6-material-lifecycle-recovery.mjs","tests/browser/stage6-material-lifecycle-recovery.mjs"]]
+];
+async function run([name,args]){const started=new Date().toISOString();const stdout=fs.openSync(path.join(out,name+".stdout.log"),"w");const stderr=fs.openSync(path.join(out,name+".stderr.log"),"w");return new Promise(resolve=>{const child=spawn(process.execPath,args,{cwd:app,env:{...process.env,CLOUDFLARE_CF_FETCH_ENABLED:"false",WRANGLER_SEND_METRICS:"false",WRANGLER_WRITE_LOGS:"false"},stdio:["ignore",stdout,stderr]});let error=null;child.on("error",e=>{error=e.message;});child.on("close",(status,signal)=>{fs.closeSync(stdout);fs.closeSync(stderr);const output=fs.readFileSync(path.join(out,name+".stdout.log"),"utf8");const counts=Object.fromEntries([...output.matchAll(/^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$/gm)].map(m=>[m[1],Number(m[2])]));const result={name,command:[process.execPath,...args],cwd:app,started,ended:new Date().toISOString(),status,signal,error,counts,stdout:{file:name+".stdout.log",sha256:createHash("sha256").update(fs.readFileSync(path.join(out,name+".stdout.log"))).digest("hex")},stderr:{file:name+".stderr.log",sha256:createHash("sha256").update(fs.readFileSync(path.join(out,name+".stderr.log"))).digest("hex")}};fs.writeFileSync(path.join(out,name+".json"),JSON.stringify(result,null,2)+"\n");console.log(JSON.stringify({name,status,signal,error,counts}));resolve(result);});});}
+// Independent checks use disposable fixtures and do not edit source artifacts.
+const results = await Promise.all(checks.map(run));
+const after = snapshot();
+const stable = JSON.stringify(before)===JSON.stringify(after);
+fs.writeFileSync(path.join(out,"result.json"),JSON.stringify({sourceRevision:expected,before,after,stable,results,limits:{models:"no real model calls; fixture learning disabled or synthetic only",production:false,fullAppBuild:false,fullCI:false,mac:false}},null,2)+"\n");
+if(!stable || results.some(r=>r.status!==0 || r.signal || r.error)) process.exitCode=1;

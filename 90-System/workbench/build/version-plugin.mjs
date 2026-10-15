@@ -45,12 +45,15 @@ export function getChangelogFilePath() {
   return path.resolve(process.cwd(), "CHANGELOG.md");
 }
 
+export function displayProductVersion(version) {
+  return /^v?1\.0(?:\.0)?$/.test(version) ? "1.0" : version;
+}
 export function readCurrentVersion(fallback = "v0.1") {
   try {
     const file = getChangelogFilePath();
     if (fs.existsSync(file)) {
       const text = fs.readFileSync(file, "utf8");
-      return parseChangelogVersion(text, fallback);
+      return displayProductVersion(parseChangelogVersion(text, fallback));
     }
   } catch {}
   return fallback;

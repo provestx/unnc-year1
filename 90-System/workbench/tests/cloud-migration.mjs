@@ -7,6 +7,7 @@ import {
   migrateTaskSchema,
   migrateAccountSchema,
 } from "../scripts/migrate-cloud.mjs";
+import { ORDERED_REVIEW_MIGRATIONS } from "../scripts/stage6-production-package.mjs";
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(
@@ -97,12 +98,24 @@ test("publishing schema has no destructive statements and migration stays the re
     "utf8",
   );
   assert.doesNotMatch(schema, /\b(?:DROP|DELETE|TRUNCATE|ALTER)\b/i);
-  assert.match(
-    fs.readFileSync(
-      new URL("../scripts/publish-cloud.mjs", import.meta.url),
-      "utf8",
-    ),
-    /migrateBeforeDeploy\(\);\s*wrangler\('deploy'/,
+  const publish = fs.readFileSync(
+    new URL("../scripts/publish-cloud.mjs", import.meta.url),
+    "utf8",
+  );
+  const branches = publish
+    .slice(publish.indexOf("\nif (codeOnly) {"))
+    .split("\n} else {");
+  assert.equal(branches.length, 2, "check both code-only and full publication");
+  for (const branch of branches)
+    assert.match(
+      branch,
+      /await migrateBeforeDeploy\(\{\s*reviewedStage2: await reviewedStage2ForPublish\(\),\s*\}\);\s*wrangler\('deploy', '--config', 'dist\/server\/wrangler\.json'\);/,
+      "each deployment must immediately follow migration with reviewed ports",
+    );
+  assert.equal(
+    [...publish.matchAll(/\bawait migrateBeforeDeploy\(/g)].length,
+    2,
+    "no additional migration call may omit the reviewed ports",
   );
 });
 test("incompatible existing trash is preserved and stops deployment instead of modifying it", async () => {
@@ -1004,7 +1017,7 @@ test("failed or invalid single-table counts stop account DDL and name the protec
   }
 });
 
-test("every migration is applied by the production migrator and the isolated account preview", () => {
+test("every migration has one migrator; the read-only account preview loads only 0001-0005", () => {
   const dir = new URL("../cloud/migrations/", import.meta.url),
     files = fs.readdirSync(dir).filter((f) => /^\d{4}-.+\.sql$/.test(f)),
     read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8"),
@@ -1012,7 +1025,25 @@ test("every migration is applied by the production migrator and the isolated acc
     preview = read("../scripts/account-preview.mjs"),
     schema = read("../cloud/schema.sql");
   assert.ok(files.length >= 5);
+  const reviewed = ORDERED_REVIEW_MIGRATIONS.map((m) =>
+    m.path.split("/").at(-1),
+  );
+  assert.ok(migrator.includes("reviewedMigrationSteps()"));
   for (const file of files) {
+    if (Number(file.slice(0, 4)) >= 6) {
+      // 0006+ run only through the reviewed, hash-pinned ledger. The isolated
+      // account preview is read-only, grants no capabilities and never
+      // assembles the Stage 2 runtime, so it must not load these tables.
+      assert.ok(
+        reviewed.includes(file),
+        `${file} must be a reviewed migration`,
+      );
+      assert.ok(
+        !preview.includes(file),
+        `account-preview.mjs must not load ${file}`,
+      );
+      continue;
+    }
     assert.ok(migrator.includes(file), `migrate-cloud.mjs must apply ${file}`);
     if (file.startsWith("0001-")) {
       // 0001 tables ship in schema.sql, which the preview loads first.

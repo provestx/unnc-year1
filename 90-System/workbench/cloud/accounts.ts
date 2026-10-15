@@ -34,6 +34,25 @@ import {
   renderResetErrorPage,
 } from "./password-reset-pages";
 import type { Data } from "../lib/workbench-types";
+import {
+  assertMaintenanceOpen,
+  hasReleaseMaintenance,
+  maintenanceSnapshot,
+} from "./access/release-maintenance";
+import {
+  accountLifecycleEnabled,
+  accountLifecycleState,
+} from "./access/account-lifecycle";
+import {
+  readLegacyOwnerBinding,
+  resolveLegacyOwnerLogin,
+  legacyOwnerBindingChecks,
+} from "./access/legacy-owner";
+import { normalizeUsername } from "../lib/access/username";
+import {
+  accountDisplayNames,
+  accountRegistrationNames,
+} from "./access/account-names";
 import { historyApi, HistoryInputError } from "../lib/history.mjs";
 import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
 import {
@@ -52,6 +71,7 @@ export type AccountEnv = {
   LOGIN_PASSWORD_HASH?: string;
   PREVIEW_PASSWORD_HASH?: string;
   SESSION_SECRET?: string;
+  STAGE2_ACCESS_ENABLED?: string;
 };
 export type Identity = {
   id: string;
@@ -59,6 +79,7 @@ export type Identity = {
   role: "user" | "admin" | "preview";
   token: string;
   legacy: boolean;
+  usernameNormalized?: string;
 };
 type Helpers = {
   legacyRole: (r: Request, s: string) => Promise<"admin" | "preview" | null>;
@@ -207,6 +228,12 @@ function equalToken(a: string, b: string) {
 }
 export async function csrfToken(identity: Identity) {
   return tokenHash("csrf:" + identity.token);
+}
+export async function validAccountCsrf(request: Request, identity: Identity) {
+  return equalToken(
+    request.headers.get("X-Workbench-CSRF") || "",
+    await csrfToken(identity),
+  );
 }
 export async function mutationOrigin(request: Request) {
   if (!sameOrigin(request))
@@ -360,7 +387,7 @@ async function authPage(
     ).bind(await tokenHash(token), now + FORM_TTL),
   ]);
   return new Response(
-    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。" : "进入你的课程空间，资料由账号独立保存。"}</p>${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}><p class="hint" id="usernameHint">${register ? "5–15 位字母、数字或下划线；用户名不区分大小写" : "admin / preview 保留既有认证方式。"}</p>${register ? '<label for="studentEmail">学生邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="studentEmailHint"><p class="hint" id="studentEmailHint">填写你的学生邮箱</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;const label=button.textContent;const restore=message=>{submitted=false;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label;status.textContent=message;};const send=async attempt=>{let response;try{response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'text/html'},credentials:'same-origin'});}catch{HTMLFormElement.prototype.submit.call(form);return;}if(response.headers.get('X-Workbench-Busy')==='1'){if(attempt<3){status.textContent='登录人数较多，正在排队重试（'+(attempt+1)+'/3）…';await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));return send(attempt+1);}restore('登录人数较多，请稍后再点一次。');return;}if(response.redirected){window.location.replace(response.url);return;}const page=new DOMParser().parseFromString(await response.text(),'text/html');document.replaceChild(document.adoptNode(page.documentElement),document.documentElement);};${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';if(window.fetch&&window.DOMParser){event.preventDefault();send(0);}});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
+    `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${register ? "注册" : "登录"} · UNNC 学习工作台</title><style>*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f1f5f2;color:#203b35;font:16px system-ui}main{width:min(440px,calc(100% - 32px));margin:24px auto;background:#fff;padding:clamp(24px,6vw,40px);border:1px solid #dce6df;border-radius:22px;box-shadow:0 16px 55px #284c3510}small{font-size:11px;letter-spacing:2px;color:#74857d}h1{font-size:28px;line-height:1.3;margin-bottom:12px}p{line-height:1.7;color:#63776e;font-size:14px}.notice{padding:12px 14px;background:#f2f7f4;border-radius:10px;font-size:13px}label{display:block;margin:22px 0 8px;font-size:14px}input,button{width:100%;padding:13px 12px;border-radius:9px;font:inherit}input{border:1px solid #cbd8ce}input:focus{outline:2px solid #477e65;outline-offset:2px}button{margin-top:24px;border:0;background:#203b35;color:#fff;cursor:pointer;min-height:48px}a{color:#315f49}footer{margin-top:22px;text-align:center;font-size:14px}.hint{font-size:12px;margin:8px 0 0}</style></head><body><main><small>UNNC · YOUR STUDY SPACE</small><h1>${register ? "创建你的学习账号" : "登录学习工作台"}</h1><p>${register ? "内测注册。每个人拥有独立的课程空间。内测阶段管理员可以查看你的作答，用于改进" : "进入你的课程空间，资料由账号独立保存。"}</p>${isolatedAccountMode(env) ? '<p class="notice">未发布的隔离预览</p>' : ""}<form method="post" action="${escape(authHref(register ? "/auth/register" : "/auth/login", destination))}"><input type="hidden" name="csrfToken" value="${token}"><input type="hidden" name="returnTo" value="${escape(destination)}"><label for="username">用户名</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="usernameHint" required ${register ? 'minlength="5" pattern="[A-Za-z0-9_]{5,15}"' : 'maxlength="32"'}><p class="hint" id="usernameHint">${register ? "5–15 位字母、数字或下划线；用户名不区分大小写" : "admin / preview 保留既有认证方式。"}</p>${register ? '<label for="studentEmail">学生邮箱</label><input id="studentEmail" name="studentEmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required aria-describedby="studentEmailHint"><p class="hint" id="studentEmailHint">填写你的学生邮箱</p>' : ""}<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="${register ? "new-password" : "current-password"}" ${register ? 'aria-describedby="passwordHint"' : ""} required ${register ? 'minlength="8"' : 'maxlength="256"'}>${register ? '<p class="hint" id="passwordHint">至少 8 个字符</p><label for="confirmPassword">确认密码</label><input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>' : ""}${register ? '<label for="registrationPassword">内测注册密码</label><input id="registrationPassword" name="registrationPassword" type="password" autocomplete="off" required>' : ""}<button>${register ? "创建账号并进入" : "进入工作台"}</button><p id="formStatus" role="status" aria-live="polite"></p></form><footer><a href="${escape(authHref(register ? "/auth/login" : "/auth/register", destination))}">${register ? "已有账号？返回登录" : "还没有账号？内测注册"}</a></footer></main><script nonce="${pageNonce}">(()=>{const form=document.querySelector('form'),button=form.querySelector('button'),status=document.getElementById('formStatus');let submitted=false;const label=button.textContent;const restore=message=>{submitted=false;form.removeAttribute('aria-busy');button.disabled=false;button.textContent=label;status.textContent=message;};const send=async attempt=>{let response;try{response=await fetch(form.action,{method:'POST',body:new URLSearchParams(new FormData(form)),headers:{Accept:'text/html'},credentials:'same-origin'});}catch{HTMLFormElement.prototype.submit.call(form);return;}if(response.headers.get('X-Workbench-Busy')==='1'){if(attempt<3){status.textContent='登录人数较多，正在排队重试（'+(attempt+1)+'/3）…';await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));return send(attempt+1);}restore('登录人数较多，请稍后再点一次。');return;}if(response.redirected){window.location.replace(response.url);return;}const page=new DOMParser().parseFromString(await response.text(),'text/html');document.replaceChild(document.adoptNode(page.documentElement),document.documentElement);};${registrationValidation}form.addEventListener('submit',event=>{${register ? "validateFields();if(fields.some(input=>input.dataset.composing)||!form.checkValidity()){event.preventDefault();form.reportValidity();return;}" : ""}if(submitted){event.preventDefault();return;}submitted=true;form.setAttribute('aria-busy','true');button.disabled=true;button.textContent='${register ? "正在创建账号…" : "正在登录…"}';status.textContent='正在验证，请稍候。';if(window.fetch&&window.DOMParser){event.preventDefault();send(0);}});window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});})();</script></body></html>`,
     {
       headers: {
         "Content-Type": "text/html;charset=utf-8",
@@ -405,6 +432,7 @@ async function issueSession(
     id: string | null;
     role: Identity["role"];
     verifiedHash?: string;
+    enrollLegacyOwner?: boolean;
   },
   request: Request,
   helpers: Helpers,
@@ -421,7 +449,7 @@ async function issueSession(
   const insert =
     identity.role === "user"
       ? env.DB.prepare(
-          "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) SELECT ?,id,'user',?,?,? FROM auth_users WHERE id=? AND role='user' AND password_hash=?",
+          `INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) SELECT ?,id,'user',?,?,? FROM auth_users WHERE id=? AND role='user' AND password_hash=?${accountLifecycleEnabled(env.DB) ? " AND NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=auth_users.id AND state!='active')" : ""}`,
         ).bind(digest, now, now, now + TTL, identity.id, identity.verifiedHash)
       : env.DB.prepare(
           "INSERT INTO auth_sessions(token_hash,user_id,role,created_at,last_seen_at,expires_at) VALUES(?,?,?,?,?,?)",
@@ -429,9 +457,31 @@ async function issueSession(
   // Reauthentication rotates/revokes the previous browser session atomically.
   // Put insertion first and guard cleanup: a lost CAS returns no cookie and
   // also preserves any previous valid browser session.
+  const legacyBinding =
+    identity.role === "admin" && identity.enrollLegacyOwner
+      ? await readLegacyOwnerBinding(env.DB)
+      : null;
+  const legacyChecks = legacyBinding
+    ? legacyOwnerBindingChecks(env.DB, legacyBinding)
+    : [];
   const operations = [
     ...create,
+    ...legacyChecks.map((check) =>
+      env.DB.prepare(
+        `SELECT CASE WHEN (${check.sql})=1 THEN 1 ELSE json('legacy-login-binding-conflict') END`,
+      ).bind(...check.bindings),
+    ),
     insert,
+    ...(legacyBinding
+      ? [
+          env.DB.prepare(
+            "INSERT INTO legacy_owner_sessions(token_hash,binding_revision,created_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=? AND user_id IS NULL AND role='admin')",
+          ).bind(digest, legacyBinding.bindingRevision, now, digest),
+          env.DB.prepare(
+            "SELECT CASE WHEN EXISTS(SELECT 1 FROM legacy_owner_sessions WHERE token_hash=? AND binding_revision=?) THEN 1 ELSE json('legacy-login-not-enrolled') END",
+          ).bind(digest, legacyBinding.bindingRevision),
+        ]
+      : []),
     env.DB.prepare(
       "DELETE FROM auth_sessions WHERE (expires_at<=? OR last_seen_at<=?) AND EXISTS(SELECT 1 FROM auth_sessions WHERE token_hash=?)",
     ).bind(now, now - IDLE, digest),
@@ -455,7 +505,7 @@ async function issueSession(
   const result = await env.DB.batch(operations);
   if (result.some((r) => r.success !== true))
     throw new AuthError("账号服务暂时不可用", 503);
-  if (Number(result[create.length]?.meta?.changes) !== 1)
+  if (Number(result[create.length + legacyChecks.length]?.meta?.changes) !== 1)
     throw new AuthError("用户名或密码不正确", 401);
   return token;
 }
@@ -463,6 +513,7 @@ async function identify(
   env: AccountEnv,
   request: Request,
   helpers: Helpers,
+  options: { touchSession?: boolean } = {},
 ): Promise<Identity | null> {
   const token = cookie(request, cookiePolicy(env, request).session);
   if (!token) return null;
@@ -496,15 +547,41 @@ async function identify(
         : row.user_id !== null)
     )
       return null;
-    if (row.last_seen_at < now - 60000)
+    if (
+      options.touchSession !== false &&
+      (!hasReleaseMaintenance(env.DB) ||
+        (await maintenanceSnapshot(env.DB)).state === "open") &&
+      row.last_seen_at < now - 60000
+    )
       await env.DB.prepare(
         "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
       )
         .bind(now, await tokenHash(token), now)
         .run();
+    if (
+      row.role === "user" &&
+      (await accountLifecycleState(env.DB, row.user_id!)).state !== "active"
+    )
+      return null;
+    const legacyBinding =
+      row.role === "admin" ? await readLegacyOwnerBinding(env.DB) : null;
+    let username = legacyBinding ? "Provest" : row.username || row.role;
+    if (row.role === "user" && env.STAGE2_ACCESS_ENABLED === "true") {
+      const profile = await env.DB.prepare(
+        "SELECT display_username FROM account_profiles WHERE user_id=?",
+      )
+        .bind(row.user_id)
+        .first<{ display_username: string }>();
+      username = accountDisplayNames(env.DB, {
+        accountId: row.user_id!,
+        usernameNormalized: username,
+        usernameDisplay: profile?.display_username ?? null,
+      }).usernameDisplay!;
+    }
     return {
       id: row.user_id || "legacy:" + row.role,
-      username: row.username || row.role,
+      username,
+      usernameNormalized: legacyBinding ? "provest" : row.username || row.role,
       role: row.role,
       token,
       legacy: false,
@@ -522,6 +599,19 @@ async function identify(
   )
     return null;
   return { id: "legacy:" + role, username: role, role, token, legacy: true };
+}
+export function resolveAccountIdentity(
+  env: AccountEnv,
+  request: Request,
+  legacyRole: Helpers["legacyRole"],
+  options: { touchSession?: boolean } = {},
+) {
+  return identify(
+    env,
+    request,
+    { legacyRole, destination: () => "/" },
+    options,
+  );
 }
 function resetJson(data: unknown, status = 200) {
   const response = accountJson(data, status);
@@ -680,6 +770,8 @@ export async function accountAuth(
       }),
     };
   try {
+    if (path !== "/auth/me" && !safeShell(path))
+      await assertMaintenanceOpen(env.DB);
     if (path === "/auth/reset" || path === "/auth/reset/success") {
       // Tokens belong only in the URL fragment and POST body. Never echo query
       // strings into errors, redirects, assets or retry links.
@@ -752,10 +844,15 @@ export async function accountAuth(
       const form = await formBody(request);
       if (form.has("returnTo"))
         destination = helpers.destination(form.get("returnTo"), url.origin);
-      const username = (form.get("username") || "").trim().toLowerCase(),
+      const username = normalizeUsername(form.get("username") || ""),
         password = form.get("password") || "",
         register = path.endsWith("register"),
-        legacyRole = username === "admin" || username === "preview";
+        legacyAlias =
+          !register && username === "provest"
+            ? await resolveLegacyOwnerLogin(env.DB, username)
+            : null,
+        verifierName = legacyAlias ?? username,
+        legacyRole = verifierName === "admin" || verifierName === "preview";
       const loginUser =
         register || legacyRole || username.length > 32
           ? null
@@ -773,7 +870,7 @@ export async function accountAuth(
         // so others' wrong guesses can never lock out the correct password.
         const legacyOk =
           legacyRole && !register
-            ? await legacyPasswordMatches(env, username, password)
+            ? await legacyPasswordMatches(env, verifierName, password)
             : false;
         await reserve(
           env,
@@ -785,7 +882,7 @@ export async function accountAuth(
               : legacyRole
                 ? "login-admin"
                 : "login",
-          username.slice(0, 64),
+          (legacyRole ? verifierName : username).slice(0, 64),
         );
         if (
           username.length > 32 ||
@@ -797,6 +894,7 @@ export async function accountAuth(
           id: string | null;
           role: Identity["role"];
           verifiedHash?: string;
+          enrollLegacyOwner?: boolean;
         };
         const create: D1PreparedStatement[] = [];
         if (register) {
@@ -828,6 +926,13 @@ export async function accountAuth(
             )
           )
             throw new AuthError("用户名格式无效或已保留");
+          if (env.STAGE2_ACCESS_ENABLED === "true") {
+            try {
+              accountRegistrationNames(env.DB, form.get("username") || "");
+            } catch {
+              throw new AuthError("用户名格式无效或已保留");
+            }
+          }
           const studentEmail = (form.get("studentEmail") || "").trim();
           if (!validStudentEmail(studentEmail))
             throw new AuthError("请输入有效的学生邮箱");
@@ -855,10 +960,25 @@ export async function accountAuth(
               "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?)",
             ).bind(id, JSON.stringify(emptyAccountData())),
           );
+          if (env.STAGE2_ACCESS_ENABLED === "true")
+            create.push(
+              env.DB.prepare(
+                "INSERT INTO account_profiles(user_id,display_username) VALUES(?,?)",
+              ).bind(
+                id,
+                accountRegistrationNames(env.DB, form.get("username") || "")
+                  .usernameDisplay,
+              ),
+            );
           identity = { id, role: "user", verifiedHash: hash };
-        } else if (username === "admin" || username === "preview") {
+        } else if (verifierName === "admin" || verifierName === "preview") {
           if (!legacyOk) throw new AuthError("用户名或密码不正确", 401);
-          identity = { id: null, role: username };
+          identity = {
+            id: null,
+            role: verifierName,
+            enrollLegacyOwner:
+              legacyAlias === "admin" && username === "provest",
+          };
         } else {
           const user = loginUser;
           // Unknown identities still pay the same KDF cost; no cheap timing oracle.
@@ -939,6 +1059,13 @@ export async function accountAuth(
                   id: identity.id,
                   username: identity.username,
                   role: identity.role,
+                  ...(env.STAGE2_ACCESS_ENABLED === "true"
+                    ? {
+                        usernameNormalized:
+                          identity.usernameNormalized ?? identity.username,
+                        usernameDisplay: identity.username,
+                      }
+                    : {}),
                 },
                 csrfToken: await csrfToken(identity),
                 accountPreview: identity.role === "user",

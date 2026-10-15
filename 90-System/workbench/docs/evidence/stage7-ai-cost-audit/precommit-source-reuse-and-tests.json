@@ -1,0 +1,307 @@
+{
+  "schemaVersion": "stage7-pricing-harness-audit-v1",
+  "candidateSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "applicationSha": "8fbc417a2677023458b413c7c09378c437a155d5",
+  "handoffSha": "0f5c662545e45b969a6b8dc49576714299077af0",
+  "upstream": {
+    "pricing": "6ff5d9ddc8312c4700accd470819a55a56c5e84b",
+    "harness": "139b2ab6dc43d0f5acb80c40e416f92db397cf71"
+  },
+  "executionHeadSha": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "sourceTreeState": "uncommitted-scoped-harness-fix",
+  "node": "v24.19.0",
+  "pricingSources": [
+    {
+      "path": "cloud/pricing-offline/arithmetic.mjs",
+      "upstreamSha256": "d1b1fd35d08efdeb1b41a4051ae6151067a2cc8d0c3933b9877581ad774ad7f1",
+      "candidateSha256": "d1b1fd35d08efdeb1b41a4051ae6151067a2cc8d0c3933b9877581ad774ad7f1",
+      "workspaceSha256": "d1b1fd35d08efdeb1b41a4051ae6151067a2cc8d0c3933b9877581ad774ad7f1",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "cloud/pricing-offline/catalogue.mjs",
+      "upstreamSha256": "e2879366278efac76eeb9bf5cd9d032d18fa8471616b91ebc4ac935e3b45de2e",
+      "candidateSha256": "e2879366278efac76eeb9bf5cd9d032d18fa8471616b91ebc4ac935e3b45de2e",
+      "workspaceSha256": "e2879366278efac76eeb9bf5cd9d032d18fa8471616b91ebc4ac935e3b45de2e",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "cloud/pricing-offline/deepseek-cny.mjs",
+      "upstreamSha256": "779099813da89a562d57eba20cd1886ea149aaa52edb3bf393b1f4ebed47370f",
+      "candidateSha256": "779099813da89a562d57eba20cd1886ea149aaa52edb3bf393b1f4ebed47370f",
+      "workspaceSha256": "779099813da89a562d57eba20cd1886ea149aaa52edb3bf393b1f4ebed47370f",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "cloud/pricing-offline/deepseek-cny.d.mts",
+      "upstreamSha256": "8e2781d79a3c9832ebcc09135261da6ba9efe47b4ca3b97a89288ee4b414d386",
+      "candidateSha256": "8e2781d79a3c9832ebcc09135261da6ba9efe47b4ca3b97a89288ee4b414d386",
+      "workspaceSha256": "8e2781d79a3c9832ebcc09135261da6ba9efe47b4ca3b97a89288ee4b414d386",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "docs/deepseek-cny-offline-bound.md",
+      "upstreamSha256": "1ac709229fe5f8184907891128ed2fb914b6b477df94fb8b895c433d00cc5926",
+      "candidateSha256": "1ac709229fe5f8184907891128ed2fb914b6b477df94fb8b895c433d00cc5926",
+      "workspaceSha256": "1ac709229fe5f8184907891128ed2fb914b6b477df94fb8b895c433d00cc5926",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "tests/deepseek-cny-offline-bound.mjs",
+      "upstreamSha256": "313843227f0a125b975968e3613398edb920990620b4f98664e78baa53efbf53",
+      "candidateSha256": "313843227f0a125b975968e3613398edb920990620b4f98664e78baa53efbf53",
+      "workspaceSha256": "313843227f0a125b975968e3613398edb920990620b4f98664e78baa53efbf53",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "tests/deepseek-cny-offline-types.mts",
+      "upstreamSha256": "601587977db5d698726723fa22381c1e672826387248321abc947cc31109f8e3",
+      "candidateSha256": "601587977db5d698726723fa22381c1e672826387248321abc947cc31109f8e3",
+      "workspaceSha256": "601587977db5d698726723fa22381c1e672826387248321abc947cc31109f8e3",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    }
+  ],
+  "harnessProductionSources": [
+    {
+      "path": "cloud/intake/deepseek.ts",
+      "upstreamSha256": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+      "candidateSha256": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+      "workspaceSha256": "73618e4a4cde03e8804a9fdcbe272d0db2905c7de4d2005da06b4484e7a8619f",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "cloud/materials/service.ts",
+      "upstreamSha256": "f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8",
+      "candidateSha256": "f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8",
+      "workspaceSha256": "f495388f3be2abbbefc7aaf2d6802b4f79c5cb79267ee88072e293bd7a89c6e8",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "cloud/model-pricing.ts",
+      "upstreamSha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+      "candidateSha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+      "workspaceSha256": "6cb3e24f0b5a543f169c02347e45a0a4cbc0c68c0bd5a81f7ba319b38455de46",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/intake/errors.ts",
+      "upstreamSha256": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+      "candidateSha256": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+      "workspaceSha256": "856983a0d3973970b9cdcc48568a3466c7980f81495ad852636c854c55fefccd",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/intake/parsing.ts",
+      "upstreamSha256": "70314ca8d3b720d98be9010fb0537e3549fa691bb178202a74e783036802b6fd",
+      "candidateSha256": "70314ca8d3b720d98be9010fb0537e3549fa691bb178202a74e783036802b6fd",
+      "workspaceSha256": "70314ca8d3b720d98be9010fb0537e3549fa691bb178202a74e783036802b6fd",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/intake/primitives.ts",
+      "upstreamSha256": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+      "candidateSha256": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+      "workspaceSha256": "af2c5c785e2f4f5f6f7b985fafb27630d04e679d9a05c03df93ac87f44c00402",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/intake/validation.ts",
+      "upstreamSha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "candidateSha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "workspaceSha256": "48ae11679ba368feca3dffd484ee30da185941c79558a531f10150ad91956729",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/materials/cleaning.ts",
+      "upstreamSha256": "594fdf98d59a2e2fa1f963d6a35ca7856fa0cafbdc400303e6c7ee64f1df08fb",
+      "candidateSha256": "594fdf98d59a2e2fa1f963d6a35ca7856fa0cafbdc400303e6c7ee64f1df08fb",
+      "workspaceSha256": "594fdf98d59a2e2fa1f963d6a35ca7856fa0cafbdc400303e6c7ee64f1df08fb",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/materials/courses.ts",
+      "upstreamSha256": "2d03c542b44e762f8fc02b143acc6d305c2eb398b5b337151892c288f8993361",
+      "candidateSha256": "2d03c542b44e762f8fc02b143acc6d305c2eb398b5b337151892c288f8993361",
+      "workspaceSha256": "2d03c542b44e762f8fc02b143acc6d305c2eb398b5b337151892c288f8993361",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/model-usage.mjs",
+      "upstreamSha256": "5dfbc1d09154fc7c774e0e8407445eb6ca324a7c111cdf7d15fcaca03057509b",
+      "candidateSha256": "5dfbc1d09154fc7c774e0e8407445eb6ca324a7c111cdf7d15fcaca03057509b",
+      "workspaceSha256": "5dfbc1d09154fc7c774e0e8407445eb6ca324a7c111cdf7d15fcaca03057509b",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "lib/stage2-contracts.ts",
+      "upstreamSha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "candidateSha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "workspaceSha256": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    }
+  ],
+  "harnessImplementationSources": [
+    {
+      "path": "harness/ai-acceptance/batch-plan.json",
+      "upstreamSha256": "e63255ddc501a5566bdfe82611471b193183e459e6a39ce6384751e26e4331ad",
+      "candidateSha256": "e63255ddc501a5566bdfe82611471b193183e459e6a39ce6384751e26e4331ad",
+      "workspaceSha256": "e63255ddc501a5566bdfe82611471b193183e459e6a39ce6384751e26e4331ad",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/captures.mjs",
+      "upstreamSha256": "6c70ada7ce93b3c0caf2e9cba5c560c2c9e6e550b71f29a4da5976e3713db209",
+      "candidateSha256": "6c70ada7ce93b3c0caf2e9cba5c560c2c9e6e550b71f29a4da5976e3713db209",
+      "workspaceSha256": "2ddaf793634c991c2e011a20f740f5edc05cd8ea61d91685f9a0c24eef354bf2",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": false
+    },
+    {
+      "path": "harness/ai-acceptance/checks.mjs",
+      "upstreamSha256": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+      "candidateSha256": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+      "workspaceSha256": "eefb7067b83c8f560607852befbe47d1ebd83c129139569c7e4b6c5d50a42dd3",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/deny-network.mjs",
+      "upstreamSha256": "2f450f94cc7640f25c0b5a19722e09824215d463aae93fc51accf9f24d8b59ec",
+      "candidateSha256": "2f450f94cc7640f25c0b5a19722e09824215d463aae93fc51accf9f24d8b59ec",
+      "workspaceSha256": "2f450f94cc7640f25c0b5a19722e09824215d463aae93fc51accf9f24d8b59ec",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/fixtures/generate.mjs",
+      "upstreamSha256": "db125ad3edf1ce0db11dd0ef74264ff82f605ac25ccc8a7ad6cb56024453e4f7",
+      "candidateSha256": "db125ad3edf1ce0db11dd0ef74264ff82f605ac25ccc8a7ad6cb56024453e4f7",
+      "workspaceSha256": "db125ad3edf1ce0db11dd0ef74264ff82f605ac25ccc8a7ad6cb56024453e4f7",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/fixtures/manifest.json",
+      "upstreamSha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+      "candidateSha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+      "workspaceSha256": "40a7dc3133504557d6a30ba86e80df451973f72b70a7981ee9f5289c369fab12",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/load-production.mjs",
+      "upstreamSha256": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+      "candidateSha256": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+      "workspaceSha256": "e8b8049101287b0d9a18c21f41baf2400d04b193a40f25852555107c52bf0e0a",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/result.schema.json",
+      "upstreamSha256": "3c9a4dadf1aa065216e88c47bca3e75f4db0ed8a16c0a5dfef7126cf91bdd4e5",
+      "candidateSha256": "3c9a4dadf1aa065216e88c47bca3e75f4db0ed8a16c0a5dfef7126cf91bdd4e5",
+      "workspaceSha256": "3c9a4dadf1aa065216e88c47bca3e75f4db0ed8a16c0a5dfef7126cf91bdd4e5",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/run-offline.mjs",
+      "upstreamSha256": "ab959874fe95c5b4a3d0937f68362eec693b29e96bc44025a45f82c6a76fb276",
+      "candidateSha256": "ab959874fe95c5b4a3d0937f68362eec693b29e96bc44025a45f82c6a76fb276",
+      "workspaceSha256": "ab959874fe95c5b4a3d0937f68362eec693b29e96bc44025a45f82c6a76fb276",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/suite-data.mjs",
+      "upstreamSha256": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+      "candidateSha256": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+      "workspaceSha256": "11951c2cdd9e534667d040135046ec6fa8c958124124121363580322b5524ea8",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    },
+    {
+      "path": "harness/ai-acceptance/validate-capture.mjs",
+      "upstreamSha256": "8b7a022e2cee1ef941f01d0b0d9830904af6452c5300a2b0db5a94a4b09faeca",
+      "candidateSha256": "8b7a022e2cee1ef941f01d0b0d9830904af6452c5300a2b0db5a94a4b09faeca",
+      "workspaceSha256": "8b7a022e2cee1ef941f01d0b0d9830904af6452c5300a2b0db5a94a4b09faeca",
+      "candidateMatchesUpstream": true,
+      "workspaceMatchesCandidate": true
+    }
+  ],
+  "originalEvidence": {
+    "runtimeCommit": "7f07bbe738b50f78653c55125ea026285c453311",
+    "passed": 138,
+    "failed": 0,
+    "evidenceType": "offline_synthetic",
+    "reusedOnly": true,
+    "rerun": false
+  },
+  "tests": {
+    "targetedRegression": {
+      "command": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node --test tests/stage7-capture-binding.mjs",
+      "exitCode": 0,
+      "signal": null,
+      "stdout": "/tmp/pricing-harness-audit/capture-binding-regression.stdout.log",
+      "stderr": "/tmp/pricing-harness-audit/capture-binding-regression.stderr.log",
+      "stdoutSha256": "b380f82695004722fef02375181ddd422007fcaec9705b74d3e7ca981a7c55c0",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "targetedLint": {
+      "command": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node node_modules/eslint/bin/eslint.js harness/ai-acceptance/captures.mjs tests/stage7-capture-binding.mjs",
+      "exitCode": 0,
+      "signal": null,
+      "stdout": "/tmp/pricing-harness-audit/capture-binding-lint.stdout.log",
+      "stderr": "/tmp/pricing-harness-audit/capture-binding-lint.stderr.log",
+      "stdoutSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "changedSources": [
+    {
+      "path": "harness/ai-acceptance/captures.mjs",
+      "workspaceSha256": "2ddaf793634c991c2e011a20f740f5edc05cd8ea61d91685f9a0c24eef354bf2"
+    },
+    {
+      "path": "tests/stage7-capture-binding.mjs",
+      "workspaceSha256": "0a829c740c62b606124db26656b4a0fdf8d1bf312318010a4f786ea27ed4a542"
+    }
+  ],
+  "formatter": {
+    "status": "blocked",
+    "reason": "node_modules/prettier is absent; no dependency install attempted"
+  },
+  "scope": {
+    "syntheticOnly": true,
+    "realOutboundDisabled": true,
+    "providerCalls": 0,
+    "realModelAcceptance": "not_run",
+    "productionWrites": 0,
+    "credentialReads": 0,
+    "deployments": 0,
+    "pricing11Rerun": false,
+    "harness138Rerun": false,
+    "officialPricesResearchedAgain": false,
+    "commitCreated": false,
+    "pushed": false
+  }
+}

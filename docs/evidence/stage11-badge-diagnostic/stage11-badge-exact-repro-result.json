@@ -1,0 +1,85 @@
+{
+  "expectedSource": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "tests/browser/stage2-joint-preview.mjs"
+  ],
+  "startedAt": "2026-10-14T02:03:21.694Z",
+  "finishedAt": "2026-10-14T02:03:36.625Z",
+  "exitCode": 0,
+  "signal": null,
+  "spawnError": null,
+  "timedOut": false,
+  "tests": 2,
+  "pass": 2,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "headAfter": "62add53fdb456a910517faf42bee2b3bffdd53aa",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "sourceStable": true,
+  "depsStable": true,
+  "generatedBuilds": [
+    {
+      "path": "/tmp/unnc-stage2-api-qBxkmc/api.mjs",
+      "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+      "bytes": 915263,
+      "seen": "2026-10-14T02:03:32.462Z"
+    },
+    {
+      "path": "/tmp/unnc-stage2-preview-0DACWi/harness.js",
+      "sha256": "f7d7368556ad62489689887ce7d62fd6f52b930a4c9786cb510157d917fca5a1",
+      "bytes": 1062414,
+      "seen": "2026-10-14T02:03:32.463Z"
+    },
+    {
+      "path": "/tmp/unnc-stage2-preview-0DACWi/harness.css",
+      "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+      "bytes": 8770,
+      "seen": "2026-10-14T02:03:32.463Z"
+    },
+    {
+      "path": "/tmp/unnc-stage2-api-2kP5Yt/api.mjs",
+      "sha256": "eb25626acf257e0b617199cc64f788887de0eaf9a05d71bc9528511bdf462938",
+      "bytes": 915263,
+      "seen": "2026-10-14T02:03:36.489Z"
+    },
+    {
+      "path": "/tmp/unnc-stage2-preview-0YN6Y0/harness.js",
+      "sha256": "e3f242c34ff705eb648581c91b83437d35d23e549bfff01e7b03a9c105ce0be8",
+      "bytes": 1062412,
+      "seen": "2026-10-14T02:03:36.491Z"
+    },
+    {
+      "path": "/tmp/unnc-stage2-preview-0YN6Y0/harness.css",
+      "sha256": "584ba07cfc781a8ae6be39c02b523109436ff4e2126e03550562167549e39989",
+      "bytes": 8770,
+      "seen": "2026-10-14T02:03:36.491Z"
+    }
+  ],
+  "environment": {
+    "CHROMIUM_EXECUTABLE": "/usr/bin/chromium",
+    "WRANGLER_SEND_METRICS": "false",
+    "WRANGLER_WRITE_LOGS": "false",
+    "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+    "NODE_TEST_CONTEXT": "removed",
+    "credentials": "not inherited"
+  },
+  "rawLog": {
+    "path": "/tmp/stage11-badge-exact-repro.log",
+    "sha256": "b82961f44aa0eeb2c208572dcaa8661aa20c38437490d141e3509d9f5fa5bf2d"
+  },
+  "before": {
+    "path": "/tmp/stage11-badge-exact-repro-before.json",
+    "sha256": "4593950f9185883a94955c3c058aac0cda375dcfb3b9b13686fb46302feeeca1"
+  },
+  "after": {
+    "path": "/tmp/stage11-badge-exact-repro-after.json",
+    "sha256": "999676693a1fb1a28b58a57ba37e1854e0746ba216a95e2e2876d5ced0580fa7"
+  }
+}

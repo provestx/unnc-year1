@@ -1,0 +1,45 @@
+{
+  "checkpoint": "c15e2f749f3572216122165df22323a9072bc0a0",
+  "startedAt": "2026-10-13T06:15:58.950Z",
+  "finishedAt": "2026-10-13T06:16:17.053Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "--test",
+    "--test-reporter=tap",
+    "--test-concurrency=1",
+    "--test-name-pattern=stale withdraw 409",
+    "tests/browser/stage6-material-lifecycle-recovery.mjs"
+  ],
+  "child": {
+    "pid": 88210,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": 1,
+  "pass": 1,
+  "fail": 0,
+  "skipped": 0,
+  "cancelled": 0,
+  "headBefore": "c15e2f749f3572216122165df22323a9072bc0a0",
+  "headAfter": "c15e2f749f3572216122165df22323a9072bc0a0",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-integrated4-materials.log",
+    "sha256": "7e65094d90e91f007b4f8cee3fd89e4415a5d779fd14dbb24212a9ccb2392952",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-integrated4-materials-before.json",
+    "sha256": "d0c8f168012594b64cdcb78d054737cdbf390ac5b6b150040ae9f13afdb8f90d"
+  },
+  "after": {
+    "path": "/tmp/stage7-integrated4-materials-after.json",
+    "sha256": "c0f6eddcb885b62b73af42495a2ab9be5bb43a9635ff3c835e04f073f070b03a"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

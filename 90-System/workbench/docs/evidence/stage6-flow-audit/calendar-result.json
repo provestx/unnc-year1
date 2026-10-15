@@ -1,0 +1,131 @@
+{
+  "finding": {
+    "id": "FLOW-CALENDAR-TIMEZONE",
+    "severity": "P2",
+    "trigger": "User confirms an accepted offset/UTC deadline that crosses the Beijing calendar day/month boundary.",
+    "sources": [
+      {
+        "file": "cloud/access/task-confirmation.ts",
+        "line": 206,
+        "behavior": "Stores the accepted ISO deadline unchanged as due; preserving the instant is correct."
+      },
+      {
+        "file": "cloud/site-tasks.ts",
+        "line": 179,
+        "behavior": "projected spreads due unchanged; public personal-data response keeps the UTC value."
+      },
+      {
+        "file": "app/tasks-view.tsx",
+        "line": 213,
+        "behavior": "Filters month by raw ISO prefix."
+      },
+      {
+        "file": "app/tasks-view.tsx",
+        "line": 658,
+        "behavior": "Promises Beijing calendar dates."
+      },
+      {
+        "file": "app/tasks-view.tsx",
+        "line": 673,
+        "behavior": "Groups calendar cells by raw YYYY-MM-DD slice."
+      },
+      {
+        "file": "app/tasks-view.tsx",
+        "line": 687,
+        "behavior": "Displays raw time suffix including Z."
+      },
+      {
+        "file": "app/tasks-view.tsx",
+        "line": 700,
+        "behavior": "Groups agenda by raw deadline date."
+      }
+    ],
+    "actual": "2026-10-31T18:00:00Z is displayed on October 31 at 18:00:00Z and absent in the November calendar/agenda.",
+    "expected": "Asia/Shanghai November 1 at 02:00; November calendar and agenda contain the task.",
+    "impact": "The calendar contradicts its advertised Beijing timezone and can put a confirmed deadline in the prior day/month.",
+    "patchSuggestion": "Derive Beijing day/month/time for presentation from timestamp offsets, and use the same projection for calendar filtering, cell grouping and agenda display. Preserve the original stored instant and treat date-only deadlines as calendar dates. Coordinator owns shared view/contract changes."
+  },
+  "candidate": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+  "executedHead": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+  "provenance": {
+    "head": "9c96be7685d58f1450328bfd1284aeeaa2535e9b",
+    "status": "?? 90-System/workbench/docs/evidence/stage6-flow-audit.json\n?? 90-System/workbench/docs/evidence/stage6-flow-audit/\n?? 90-System/workbench/docs/stage6-flow-audit.md",
+    "node": "v24.19.0",
+    "candidate": "4670e1d72f2a7ee6c6452e1d889c8d2b6c472b05",
+    "sources": {
+      "cloud/access/task-confirmation.ts": "6ec15956bc507bb39b5cc0ab64574a6c17342efa8ecb90a10494ec7c551e68ff",
+      "cloud/site-tasks.ts": "5c1daeb50963a035290ac05f4ffdb9685f63c518e662f8855ac18b823bab51e7",
+      "cloud/accounts.ts": "00a57d08259f96955b9d2b6f62858f94d8ebf15bfbf36780655b9473d6addbd3",
+      "cloud/handler.ts": "72cea583fbc87f130dbbfbfaad54c0bb11b8488070464dd8834a7a38c54e53fe",
+      "app/tasks-view.tsx": "8036a4103d521cf31a119c27ee7a3e42cbede84c59223fe544ad842e0ea9b650",
+      "lib/stage2-contracts.ts": "714025a80f6993e4decfa4348a810526c6937663b976b59ed83801efc8e60452",
+      "lib/workbench-state.mjs": "a7414d60882176a621a64c5b235d42d5095ce3366636325964dfe4219f01b344",
+      "tests/fixtures/stage2-runtime-fixture.mjs": "edba0c6352fd7d46760a78331c18ed450e918ae214296e68e6494505d741014e",
+      "tests/fixtures/stage3-runtime-fixture.mjs": "4f8a9288dd181d71cccd1bc75c629a3da702991367f8d866c86c28a0d6db754f",
+      "tests/fixtures/stage4-runtime-fixture.mjs": "fd46fcfbe4f828b3660d44902f99e8d4e02f731835d0f897ad51c6dff0fc1aa9",
+      "package-lock.json": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    "matchesCandidate": {
+      "cloud/access/task-confirmation.ts": true,
+      "cloud/site-tasks.ts": true,
+      "cloud/accounts.ts": true,
+      "cloud/handler.ts": true,
+      "app/tasks-view.tsx": true,
+      "lib/stage2-contracts.ts": true,
+      "lib/workbench-state.mjs": true,
+      "tests/fixtures/stage2-runtime-fixture.mjs": true,
+      "tests/fixtures/stage3-runtime-fixture.mjs": true,
+      "tests/fixtures/stage4-runtime-fixture.mjs": true,
+      "package-lock.json": true
+    }
+  },
+  "reproduction": {
+    "runtime": "actual isolated Miniflare D1 + public Request/Response router + actual React TasksView SSR",
+    "confirmStatus": 200,
+    "dataStatus": 200,
+    "taskId": "site_5eb84ade-9e1e-4334-a238-d102debc4dfe_50a0ce13-1933-4f6a-8645-839c5a7ad267",
+    "storedDue": "2026-10-31T18:00:00Z",
+    "beijing": "2026-11-01T02:00",
+    "octoberTaskDay": 31,
+    "octoberDisplayedTime": "18:00:00Z",
+    "octoberAgenda": "10-31",
+    "novemberHasTask": false,
+    "browserExecuted": false,
+    "syntheticModelCalls": 0
+  },
+  "command": "node --test docs/evidence/stage6-flow-audit/repro-calendar.mjs",
+  "result": {
+    "exitCode": 0,
+    "tests": 1,
+    "pass": 1,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationMs": 3269.785485,
+    "meaning": "successful reproduction of the pre-fix defect, not a repaired behavior pass"
+  },
+  "coverage": {
+    "existingEvidence": "Previously inspected site-task fixtures use date-only or Beijing-local deadline strings; the browser site-task smoke check renders list/board/calendar for a selected current month.",
+    "newAssertion": "Actual uploaded and confirmed UTC deadline, public personal data, and actual React TasksView SSR across October/November month boundary.",
+    "oldSuitesRerun": false,
+    "browserExecuted": false
+  },
+  "limitations": [
+    "The working tree contains coordinator audit documentation; all 11 logged relevant source bytes match fixed candidate 4670.",
+    "SSR exercises actual TasksView rendering but does not claim browser interactions or datetime editor verification.",
+    "No production data, real AI, paid resources, source patch, or repaired-behavior regression tested."
+  ],
+  "archiveFormatting": {
+    "afterDiagnostic": true,
+    "businessRerun": false,
+    "executedScriptArchive": "docs/evidence/stage6-flow-audit/repro-calendar-executed.mjs.txt",
+    "currentScriptSha256": "faecf8223beb82de0fa0816109dd810e31fa1f6dbc1db5b5fea8686926006935",
+    "note": "Original execution artifacts/hashes remain historical; current archive bytes are indexed in flow-audit.json."
+  },
+  "originalDiagnosticArtifactHashes": {
+    "repro-calendar.mjs": "7474f1fcc878309449c2d09bb14ceb386a311f92f7517901c41731c9615edebf",
+    "repro-calendar.log": "6bcfd2b5d5e392bf01ab623e427d81988216d1b8df5553863ac6ffc507013f22",
+    "repro-calendar-october.html": "9fb081bc7eb2968e27d1ec632b7627f1ae4938b3ae28a96269d9704d8ed20711",
+    "repro-calendar-november.html": "5e83911f217d0c24fa7c2fa3c3c62e62e40ed71616b31211bb3cc9f3c4bcfd5c"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "case": "file-scope",
+      "authCount": 8,
+      "v2MeCount": 8,
+      "mutations": [],
+      "heldAfterAuth": true,
+      "sameScopeRetained": true,
+      "temporary503RetainedHidden": true,
+      "grantAndCapsReset": true,
+      "expired401Cleared": true,
+      "terminalClear": {
+        "nonce": "4aa254c2-4e47-4830-a4c0-e824bd46ca52",
+        "connected": false,
+        "sameDocument": true,
+        "fileCount": 0,
+        "privateTreeCount": 0,
+        "hidden": true,
+        "gated": true,
+        "url": "http://localhost:43883/courses"
+      }
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "cancellations": [],
+  "routeErrors": [],
+  "bridgeFailures": [],
+  "browser": "151.0.7922.173",
+  "command": "node --test --test-reporter=tap --test-concurrency=1 tests/browser/stage6-focus-scope.mjs",
+  "limitations": "Actual built React UI and disposable local Worker/D1. Native account auth/data/v2 responses are an explicit synthetic bridge, not public auth integration acceptance. Only dispatched blur/focus events are covered; OS switching and real tab activation are unverified."
+}

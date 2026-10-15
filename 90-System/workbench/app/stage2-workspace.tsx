@@ -1,0 +1,637 @@
+"use client";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
+import { z } from "zod";
+import { Button } from "../components/ui/button";
+import { IntakePanel } from "./intake/IntakePanel";
+import { MaterialPreview } from "./materials/material-preview";
+import { AdminBodyView } from "./admin/body-view";
+import { AdminTargetView } from "./admin/target-view";
+import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
+import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
+import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import {
+  personalOriginalSchema,
+  ownedMaterialSchema,
+  type PersonalOriginal,
+  type OwnedMaterial,
+} from "../lib/materials/display";
+import {
+  uuid,
+  isLegacyOwnerPrincipal,
+  type CourseIdentity,
+  type TrustedPrincipal,
+  type ConfirmationReceipt,
+} from "../lib/stage2-contracts";
+import type { Data } from "../lib/workbench-types";
+import "./stage2-workspace.css";
+
+const course = z
+  .object({
+    courseId: uuid,
+    academicYear: z.string(),
+    term: z.enum(["semester_1", "semester_2", "summer", "other"]),
+    name: z.string(),
+    code: z.string(),
+    aliases: z.array(
+      z
+        .object({ source: z.enum(["legacy", "display"]), value: z.string() })
+        .strict(),
+    ),
+  })
+  .strict();
+type WorkspaceProps = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  mode: "disabled" | "synthetic" | "approved_live";
+  learningEnabled?: boolean;
+  materialLifecycleEnabled?: boolean;
+  learningMode?: "disabled" | "synthetic" | "approved_live";
+  onChanged: () => void;
+  onProtectionChange: (
+    value: boolean,
+    contents?: Array<{ id: string; content: string }>,
+  ) => void;
+};
+export function Stage2Workspace(props: WorkspaceProps) {
+  const actor = props.principal;
+  if (isLegacyOwnerPrincipal(actor))
+    return (
+      <section className="stage2-workspace" aria-label="平台主人管理">
+        <h2>平台管理 · Provest</h2>
+        <AdminTargetView principal={actor} csrfToken={props.csrfToken} />
+        <AdminBodyView
+          enabled={actor.capabilities.includes("business:body:read")}
+          accessKey={`legacy:admin:${actor.grantRevision}:${props.csrfToken}`}
+          readBody={(input) =>
+            fetch("/api/local/v2/admin/body", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": props.csrfToken,
+              },
+              body: JSON.stringify(input),
+            })
+          }
+        />
+      </section>
+    );
+  return (
+    <WorkspaceSession
+      key={`${actor.kind}:${actor.accountId}:${actor.grantRevision}:${props.csrfToken}:${props.mode}`}
+      {...props}
+    />
+  );
+}
+function WorkspaceSession({
+  principal,
+  csrfToken,
+  mode,
+  onChanged,
+  onProtectionChange,
+  learningEnabled = false,
+  learningMode = "disabled",
+  materialLifecycleEnabled = false,
+}: WorkspaceProps) {
+  const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
+  const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
+  const [tasks, setTasks] = useState<Data["tasks"]>([]);
+  const [personalOriginal, setPersonalOriginal] =
+    useState<PersonalOriginal | null>(null);
+  const [library, setLibrary] = useState<OwnedMaterial[]>([]);
+  const [selectedMaterial, setSelectedMaterial] =
+    useState<OwnedMaterial | null>(null);
+  const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
+  const [libraryRevision, setLibraryRevision] = useState(0);
+  const [libraryRetry, setLibraryRetry] = useState(0);
+  const [coursesRetry, setCoursesRetry] = useState(0);
+  const [originalRetry, setOriginalRetry] = useState(0);
+  const [libraryBusy, setLibraryBusy] = useState(false);
+  const [coursesBusy, setCoursesBusy] = useState(false);
+  const [originalBusy, setOriginalBusy] = useState(false);
+  const [libraryError, setLibraryError] = useState("");
+  const [coursesError, setCoursesError] = useState("");
+  const [originalError, setOriginalError] = useState<{
+    materialVersionId: string;
+    message: string;
+  } | null>(null);
+  const readLocks = useRef({ library: false, courses: false, original: false });
+  const [error, setError] = useState("");
+  const protection = useRef({
+    intake: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
+    learning: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
+    materials: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
+  });
+  const [learningProtectionId] = useState(() => crypto.randomUUID());
+  const learningVersion = useRef({ content: "", version: 0 });
+  const withdrawalConsent = useRef<{
+    materialVersionId: string;
+    learningVersion: number;
+  } | null>(null);
+  const protectionMounted = useRef(true);
+  const leavePrompts = useRef(new LeavePromptCoordinator());
+  const reportProtection = useCallback(() => {
+    if (!protectionMounted.current) return;
+    const slots = Object.values(protection.current);
+    onProtectionChange(
+      slots.some((slot) => slot.active),
+      slots.flatMap((slot) => (slot.active ? slot.contents : [])),
+    );
+  }, [onProtectionChange]);
+  useLayoutEffect(() => {
+    protectionMounted.current = true;
+    reportProtection();
+    return () => {
+      protectionMounted.current = false;
+      onProtectionChange(false, []);
+    };
+  }, [reportProtection, onProtectionChange]);
+  const protectIntake = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
+      protection.current.intake = { active: value, contents };
+      reportProtection();
+    },
+    [reportProtection],
+  );
+  const protectLearning = useCallback(
+    (value: boolean, content = "") => {
+      if (learningVersion.current.content !== content) {
+        learningVersion.current.content = content;
+        learningVersion.current.version += 1;
+      }
+      protection.current.learning = {
+        active: value,
+        contents: [
+          {
+            id: learningProtectionId,
+            content: String(learningVersion.current.version),
+          },
+        ],
+      };
+      reportProtection();
+      leavePrompts.current.set("learning", value, [{ id: "draft", content }]);
+    },
+    [reportProtection, learningProtectionId],
+  );
+  const protectMaterials = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }>) => {
+      const incoming = new Set(contents.map((item) => item.id));
+      const retained = protection.current.materials.contents.filter(
+        (item) => !incoming.has(item.id),
+      );
+      const next = value ? [...retained, ...contents] : retained;
+      protection.current.materials = {
+        active: next.length > 0,
+        contents: next,
+      };
+      for (const item of contents)
+        leavePrompts.current.set(item.id, value, [item]);
+      reportProtection();
+    },
+    [reportProtection],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const locks = readLocks.current;
+    let alive = true;
+    locks.library = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setLibraryBusy(true);
+        const response = await fetch("/api/local/v2/materials/mine", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw Error();
+        const data = z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            materials: ownedMaterialSchema.array().max(50),
+          })
+          .strict()
+          .parse(await response.json());
+        if (alive) {
+          setLibrary(data.materials);
+          setSelectedMaterial((current) =>
+            current
+              ? (data.materials.find(
+                  (item) =>
+                    item.materialVersionId === current.materialVersionId,
+                ) ?? current)
+              : null,
+          );
+          setLibraryError("");
+        }
+      })
+      .catch(() => {
+        if (alive) setLibraryError("本人课件列表读取未完成，请稍后重试。");
+      })
+      .finally(() => {
+        if (alive) {
+          locks.library = false;
+          setLibraryBusy(false);
+        }
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+      locks.library = false;
+    };
+  }, [libraryRevision, libraryRetry]);
+  const previewVersion =
+    selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const clearPreview = () => {
+    setSelectedMaterial(null);
+    setReceipt(null);
+    setPersonalOriginal(null);
+    setTasks([]);
+  };
+  const confirmLearningDiscard = () =>
+    leavePrompts.current.request({
+      sources: ["learning"],
+      destructive: true,
+      message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
+      confirm: (message: string) => window.confirm(message),
+    });
+  const markWithdrawn = (versionId: string) => {
+    setWithdrawnPreview(versionId);
+    setPersonalOriginal(null);
+    setOriginalError(null);
+    setOriginalBusy(false);
+  };
+  const reconcileLifecycle = (view: MaterialLifecycleView) => {
+    setLibraryRevision((value) => value + 1);
+    if (view.materialVersionId !== previewVersion) return;
+    if (view.state === "withdrawn") {
+      markWithdrawn(view.materialVersionId);
+    } else {
+      setWithdrawnPreview(null);
+    }
+  };
+  const currentOriginal =
+    personalOriginal?.materialVersionId === previewVersion
+      ? personalOriginal
+      : null;
+  useEffect(() => {
+    if (!previewVersion) return;
+    if (withdrawnPreview === previewVersion) return;
+    let alive = true;
+    const controller = new AbortController();
+    const locks = readLocks.current;
+    locks.original = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setOriginalBusy(true);
+        const response = await fetch(
+          "/api/local/v2/materials/preview?materialVersionId=" + previewVersion,
+          {
+            credentials: "same-origin",
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok) throw Error();
+        const metadata = z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            materialVersionId: uuid,
+            personalOriginal: personalOriginalSchema.nullable(),
+          })
+          .strict()
+          .parse(await response.json());
+        if (metadata.materialVersionId !== previewVersion) throw Error();
+        if (alive) {
+          setPersonalOriginal(metadata.personalOriginal);
+          setOriginalError(null);
+        }
+      })
+      .catch(() => {
+        if (alive)
+          setOriginalError({
+            materialVersionId: previewVersion,
+            message: "本人原件引用读取未完成，请稍后核对。",
+          });
+      })
+      .finally(() => {
+        if (alive) {
+          locks.original = false;
+          setOriginalBusy(false);
+        }
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+      locks.original = false;
+    };
+  }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
+  useEffect(() => {
+    let alive = true;
+    const controller = new AbortController();
+    const locks = readLocks.current;
+    locks.courses = true;
+    void Promise.resolve()
+      .then(async () => {
+        if (!alive) return;
+        setCoursesBusy(true);
+        const response = await fetch("/api/local/v2/courses", {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("课程目录读取未完成");
+        const parsed = z
+          .object({
+            contractVersion: z.literal("unnc-stage2-v1"),
+            courses: z.array(course),
+          })
+          .strict()
+          .parse(await response.json());
+        if (alive) {
+          setCourses(parsed.courses);
+          setCoursesError("");
+        }
+      })
+      .catch(() => {
+        if (alive) setCoursesError("课程目录读取未完成，请稍后重试。");
+      })
+      .finally(() => {
+        if (alive) {
+          locks.courses = false;
+          setCoursesBusy(false);
+        }
+      });
+    return () => {
+      alive = false;
+      controller.abort();
+      locks.courses = false;
+    };
+  }, [principal, coursesRetry]);
+  const committed = (saved: ConfirmationReceipt) => {
+    setReceipt(saved);
+    setSelectedMaterial(null);
+    setLibraryRevision((value) => value + 1);
+    onChanged();
+    void fetch("/api/local/data", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("reload failed");
+        const own = (await response.json()) as Data;
+        if (
+          principal.kind === "account" &&
+          own.account?.id === principal.accountId &&
+          Array.isArray(own.tasks)
+        )
+          setTasks(
+            own.tasks.filter((task) => saved.taskIds.includes(task.id || "")),
+          );
+      })
+      .catch(() => setError("保存已确认，本人任务读取未完成，请刷新核对。"));
+  };
+  return (
+    <section className="stage2-workspace">
+      <AdminTargetView principal={principal} csrfToken={csrfToken} />
+      {mode === "synthetic" ? (
+        <p className="stage2-preview-notice">
+          隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
+        </p>
+      ) : mode === "approved_live" ? (
+        <p className="stage2-preview-notice">
+          AI 识别已启用；原件保持私有，确认后再保存资料。
+        </p>
+      ) : (
+        <p className="stage2-preview-notice">
+          AI 草稿服务尚未启用。上传原件保持私有，未验证内容不会共享。
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {coursesError && (
+        <div>
+          <p role="alert">{coursesError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={coursesBusy}
+            aria-busy={coursesBusy}
+            onClick={() => {
+              if (readLocks.current.courses) return;
+              readLocks.current.courses = true;
+              setCoursesBusy(true);
+              setCoursesRetry((value) => value + 1);
+            }}
+          >
+            {coursesBusy ? "正在重新读取课程目录…" : "重新读取课程目录"}
+          </Button>
+        </div>
+      )}
+      {libraryError && (
+        <div>
+          <p role="alert">{libraryError}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={libraryBusy}
+            aria-busy={libraryBusy}
+            onClick={() => {
+              if (readLocks.current.library) return;
+              readLocks.current.library = true;
+              setLibraryBusy(true);
+              setLibraryRetry((value) => value + 1);
+            }}
+          >
+            {libraryBusy ? "正在重新读取本人课件…" : "重新读取本人课件"}
+          </Button>
+        </div>
+      )}
+      {originalError && originalError.materialVersionId === previewVersion && (
+        <div>
+          <p role="alert">{originalError.message}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={originalBusy}
+            aria-busy={originalBusy}
+            onClick={() => {
+              if (readLocks.current.original) return;
+              readLocks.current.original = true;
+              setOriginalBusy(true);
+              setOriginalRetry((value) => value + 1);
+            }}
+          >
+            {originalBusy ? "正在重新读取原件引用…" : "重新读取原件引用"}
+          </Button>
+        </div>
+      )}
+      <IntakePanel
+        principal={principal}
+        csrfToken={csrfToken}
+        exactCourses={courses}
+        onCommitted={committed}
+        onProtectionChange={protectIntake}
+      />
+      {library.length > 0 && (
+        <section aria-label="本人已上传课件">
+          <h3>已上传的课件</h3>
+          <ul>
+            {library.map((item) => (
+              <li key={item.materialVersionId}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (item.materialVersionId === previewVersion) return;
+                    if (
+                      !leavePrompts.current.request({
+                        sources: [
+                          "learning",
+                          ...protection.current.materials.contents.map(
+                            (content) => content.id,
+                          ),
+                        ],
+                        destructive: true,
+                        message:
+                          "当前课件有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
+                        confirm: (message: string) => window.confirm(message),
+                      })
+                    )
+                      return;
+                    setSelectedMaterial(item);
+                    setReceipt(null);
+                    setTasks([]);
+                  }}
+                >
+                  {item.filename}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {selectedMaterial && (
+        <section aria-label="当前本人课件">
+          <h3>{selectedMaterial.filename}</h3>
+          {withdrawnPreview === selectedMaterial.materialVersionId ? (
+            <p role="alert">
+              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+            </p>
+          ) : (
+            <MaterialPreview
+              materialVersionId={selectedMaterial.materialVersionId}
+              csrfToken={csrfToken}
+              contributor={selectedMaterial.contributor}
+              personalOriginal={currentOriginal}
+            />
+          )}
+        </section>
+      )}
+      {receipt && (
+        <section className="stage2-receipt" aria-label="本人入库结果">
+          <h3>入库已确认</h3>
+          {withdrawnPreview === receipt.materialVersionId ? (
+            <p role="alert">
+              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+            </p>
+          ) : (
+            <MaterialPreview
+              materialVersionId={receipt.materialVersionId}
+              csrfToken={csrfToken}
+              contributor={receipt.contributor}
+              personalOriginal={currentOriginal}
+            />
+          )}
+          <p>
+            已保存 {receipt.taskIds.length}{" "}
+            项本人待办。净副本和初始题仍需可靠来源验证。
+          </p>
+          <ul>
+            {tasks.map((task) => (
+              <li key={task.id}>{task.title}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {materialLifecycleEnabled && (
+        <MaterialLifecyclePanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={previewVersion}
+          onProtectionChange={protectMaterials}
+          onReconciled={reconcileLifecycle}
+          onBeforeWithdraw={async (versionId) => {
+            if (versionId !== previewVersion) return true;
+            if (!confirmLearningDiscard()) return false;
+            withdrawalConsent.current = {
+              materialVersionId: versionId,
+              learningVersion: learningVersion.current.version,
+            };
+            return true;
+          }}
+          onChange={({ action, materialVersionId: savedVersion }) => {
+            setLibraryRevision((value) => value + 1);
+            if (action === "withdraw" && savedVersion === previewVersion) {
+              markWithdrawn(savedVersion);
+              const consent = withdrawalConsent.current;
+              if (
+                (consent?.materialVersionId === savedVersion &&
+                  consent.learningVersion ===
+                    learningVersion.current.version) ||
+                confirmLearningDiscard()
+              )
+                clearPreview();
+              withdrawalConsent.current = null;
+            }
+            if (action === "restore" && savedVersion === withdrawnPreview)
+              setWithdrawnPreview(null);
+            onChanged();
+          }}
+        />
+      )}
+      {learningEnabled && (
+        <PrivateLearningPanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={previewVersion}
+          mode={learningMode}
+          onProtectionChange={protectLearning}
+        />
+      )}
+      {principal.kind === "account" &&
+        principal.capabilities.includes("business:body:read") && (
+          <AdminBodyView
+            enabled={principal.capabilities.includes("business:body:read")}
+            accessKey={`${principal.accountId}:${principal.grantRevision}`}
+            readBody={(input) =>
+              fetch("/api/local/v2/admin/body", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-Workbench-CSRF": csrfToken,
+                },
+                body: JSON.stringify(input),
+              })
+            }
+          />
+        )}
+    </section>
+  );
+}

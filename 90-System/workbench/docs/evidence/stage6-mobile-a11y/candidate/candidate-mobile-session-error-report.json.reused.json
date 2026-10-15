@@ -1,0 +1,382 @@
+{
+  "kind": "Only synthetic 503 mobile error layout and retry; no complete focus suite rerun and no real-tab acceptance",
+  "browser": "151.0.7922.173",
+  "sources": {
+    "app/page.tsx": "799df8d40d246efd9c79e214679dbed926aac7e2c4de6db3a77860dcfca0382c",
+    "app/globals.css": "409df0f86f0aeae347833b9bc12428fd89838ff70d839207383937c687431621",
+    "dist/server/index.js": "d1964fb025eb58e4393a8ea3391c09e6743529c0a3e15d82a8187cdce2c405d0",
+    "dist/server/BUILD_ID": "b4dfa7c5d0e29d8eba80b903a69f0af2a09215afcbedcb685fd2d5a5f5ed6434"
+  },
+  "checks": [
+    {
+      "name": "mobile-503-layout-and-retry-390",
+      "width": 390,
+      "readyDocumentWidth": 390,
+      "afterInputDocumentWidth": 390,
+      "privateControlsInitial": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        }
+      ],
+      "privateControlsAfter300ms": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        }
+      ],
+      "layout": {
+        "overflowElements": [
+          {
+            "tag": "DIV",
+            "className": "h-full w-full flex-1 bg-primary transition-all",
+            "rect": {
+              "left": -279,
+              "right": 37,
+              "top": 237.1875,
+              "bottom": 245.1875,
+              "width": 316,
+              "height": 8
+            },
+            "width": "316px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          }
+        ],
+        "viewport": 390,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 366,
+          "top": 293.8125,
+          "bottom": 550.1875,
+          "width": 342,
+          "height": 256.375
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 350,
+            "top": 315.8125,
+            "bottom": 350.8125,
+            "width": 310,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 315.8125,
+              "bottom": 350.8125,
+              "width": 310,
+              "height": 35
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 365.8125,
+              "bottom": 442.59375,
+              "width": 310,
+              "height": 76.78125
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 457.59375,
+              "bottom": 493.59375,
+              "width": 310,
+              "height": 36
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 350,
+              "top": 508.59375,
+              "bottom": 534.1875,
+              "width": 310,
+              "height": 25.59375
+            },
+            "scrollWidth": 310,
+            "clientWidth": 310
+          }
+        ],
+        "documentWidth": 390,
+        "panelScrollWidth": 342,
+        "panelClientWidth": 342,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "active": true,
+        "selectionStart": 10,
+        "selectionEnd": 20,
+        "selectionDirection": "backward",
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_390",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "privateControlsHiddenImmediately": true,
+      "noOverflow": true,
+      "readable": true,
+      "pass": true
+    },
+    {
+      "name": "mobile-503-layout-and-retry-320",
+      "width": 320,
+      "readyDocumentWidth": 320,
+      "afterInputDocumentWidth": 320,
+      "privateControlsInitial": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        }
+      ],
+      "privateControlsAfter300ms": [
+        {
+          "text": "保存并进入下一题",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "不会",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "跳过",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        },
+        {
+          "text": "查看全部练习记录",
+          "visibility": "hidden",
+          "transitionProperty": "none",
+          "transitionDuration": "0s"
+        }
+      ],
+      "layout": {
+        "overflowElements": [
+          {
+            "tag": "DIV",
+            "className": "h-full w-full flex-1 bg-primary transition-all",
+            "rect": {
+              "left": -209,
+              "right": 37,
+              "top": 237.1875,
+              "bottom": 245.1875,
+              "width": 246,
+              "height": 8
+            },
+            "width": "246px",
+            "minWidth": "0px",
+            "visibility": "hidden"
+          }
+        ],
+        "viewport": 320,
+        "flexDirection": "column",
+        "alignItems": "stretch",
+        "bounds": {
+          "left": 24,
+          "right": 296,
+          "top": 281.015625,
+          "bottom": 562.984375,
+          "width": 272,
+          "height": 281.96875
+        },
+        "header": {
+          "bounds": {
+            "left": 40,
+            "right": 280,
+            "top": 303.015625,
+            "bottom": 338.015625,
+            "width": 240,
+            "height": 35
+          },
+          "fontSize": 25,
+          "lineHeight": 35,
+          "text": "无法确认当前账号"
+        },
+        "children": [
+          {
+            "tag": "H1",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 303.015625,
+              "bottom": 338.015625,
+              "width": 240,
+              "height": 35
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "P",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 353.015625,
+              "bottom": 455.390625,
+              "width": 240,
+              "height": 102.375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "BUTTON",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 470.390625,
+              "bottom": 506.390625,
+              "width": 240,
+              "height": 36
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          },
+          {
+            "tag": "A",
+            "bounds": {
+              "left": 40,
+              "right": 280,
+              "top": 521.390625,
+              "bottom": 546.984375,
+              "width": 240,
+              "height": 25.59375
+            },
+            "scrollWidth": 240,
+            "clientWidth": 240
+          }
+        ],
+        "documentWidth": 320,
+        "panelScrollWidth": 272,
+        "panelClientWidth": 272,
+        "privateInput": {
+          "sameInput": true,
+          "originalConnected": true,
+          "visibility": "hidden",
+          "inert": true,
+          "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320"
+        },
+        "privacyHidden": true
+      },
+      "retryVisible": true,
+      "loginVisible": true,
+      "recovered": {
+        "sameInput": true,
+        "active": true,
+        "selectionStart": 10,
+        "selectionEnd": 20,
+        "selectionDirection": "backward",
+        "value": "SYNTHETIC_MOBILE_ERROR_DRAFT_320",
+        "visibility": "visible",
+        "inert": false,
+        "privacyHidden": false,
+        "loader": false
+      },
+      "privateControlsHiddenImmediately": true,
+      "noOverflow": true,
+      "readable": true,
+      "pass": true
+    }
+  ],
+  "errors": [],
+  "external": []
+}

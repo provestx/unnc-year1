@@ -1,0 +1,44 @@
+{
+  "checkpoint": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "startedAt": "2026-10-13T07:42:23.022Z",
+  "finishedAt": "2026-10-13T07:42:25.476Z",
+  "command": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "node_modules/eslint/bin/eslint.js",
+    "scripts/production-release-state.mjs",
+    "tests/local-study-website-policy.mjs",
+    "tests/production-release-state.mjs"
+  ],
+  "child": {
+    "pid": 90719,
+    "status": 0,
+    "signal": null,
+    "spawnError": null
+  },
+  "tests": null,
+  "pass": null,
+  "fail": null,
+  "skipped": null,
+  "cancelled": null,
+  "headBefore": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "headAfter": "ef6dd09c2a2b59c8d2fcf825a23ec4e4b5f00407",
+  "cleanBefore": true,
+  "cleanAfter": true,
+  "changedSources": [],
+  "dependenciesStable": true,
+  "log": {
+    "path": "/tmp/stage7-ci-repair-lint.log",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "capture": "raw stdout then raw stderr; stream order not interleaved"
+  },
+  "before": {
+    "path": "/tmp/stage7-ci-repair-lint-before.json",
+    "sha256": "b38844c30d81854f4fdef2023e0b7ceebb3aa24d54fc7f0018fd092e2e0f2064"
+  },
+  "after": {
+    "path": "/tmp/stage7-ci-repair-lint-after.json",
+    "sha256": "5a10a7c1ab9b5cb827c9d8ceb12b6c00d2f521c5e6e27e9f62b2f58baaf29b35"
+  },
+  "productionConnected": false,
+  "realModelCalls": 0
+}

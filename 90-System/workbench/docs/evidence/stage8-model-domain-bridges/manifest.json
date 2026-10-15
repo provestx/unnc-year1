@@ -1,0 +1,171 @@
+{
+  "schemaVersion": "unnc-stage8-model-domain-bridges-evidence-v1",
+  "baseSha": "3e9cab448970c93c656a03dab084e959dfd3f9b5",
+  "sourceCheckpoint": "93dc40bd9fa77c0d60d18c39a557fd9aec5c339f",
+  "checks": {
+    "tests": {
+      "command": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-concurrency=1",
+        "tests/stage8-model-execution.mjs",
+        "tests/stage8-model-domain-bridges.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAfter": true,
+      "stable": true,
+      "logSha256": "fd4f62c991d65c44a6e8e57dd18f486f17a3556416260276acb9811a9a2cafe2"
+    },
+    "types": {
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAfter": true,
+      "stable": true,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lint": {
+      "command": [
+        "node",
+        "node_modules/eslint/bin/eslint.js",
+        "cloud/model-request-proof.ts",
+        "cloud/model-execution.ts",
+        "cloud/model-domain-bridges.ts",
+        "tests/stage8-model-execution.mjs",
+        "tests/stage8-model-domain-bridges.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAfter": true,
+      "stable": true,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "format": {
+      "command": [
+        "node",
+        "node_modules/prettier/bin/prettier.cjs",
+        "--check",
+        "cloud/model-request-proof.ts",
+        "cloud/model-execution.ts",
+        "cloud/model-domain-bridges.ts",
+        "tests/stage8-model-execution.mjs",
+        "tests/stage8-model-domain-bridges.mjs"
+      ],
+      "status": 0,
+      "signal": null,
+      "cleanBeforeAfter": true,
+      "stable": true,
+      "logSha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    }
+  },
+  "tap": {
+    "tests": 24,
+    "pass": 24,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "scope": "12 new domain plus12 affected core executor TAP; actual disposable SQLite/D1; synthetic complete-bound/account/settlement/model/OCR facts only",
+  "sourceDependencyProof": "per-check before/after records include source/config/lock and actual package/native hashes; shared read-only node_modules link, no npm installation",
+  "support": "dirtyworking23 and24 pass logs; first type2 on ZodEffects.shape/course alias shape/implicit parameter typing corrected; no startup source fingerprint for working runs; not final acceptance",
+  "independentSecondReview": "attempt did not start: collaborator thread limit; not described as an executed review",
+  "productionReviewRootEmpty": true,
+  "realCalls": 0,
+  "blockedPermissionAuditRetried": false,
+  "artifactHashes": [
+    {
+      "file": "formal-format.json",
+      "bytes": 19654,
+      "sha256": "7d7895cd21a197cd8e60d4acfee02ad1f9a63c27cd0af47cd999e60818aad3e5"
+    },
+    {
+      "file": "formal-format.log",
+      "bytes": 66,
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20"
+    },
+    {
+      "file": "formal-lint.json",
+      "bytes": 19629,
+      "sha256": "d1ced8c1040c01fce1f1f915ad2959ffd590e8da1f3fe249e3257bb911c0bf84"
+    },
+    {
+      "file": "formal-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "formal-tests.json",
+      "bytes": 19557,
+      "sha256": "6cba8089a39c8dc1d113bbfa4b5e30c00e7d43d7613a6ee6b4fa89dc6bd0ed2d"
+    },
+    {
+      "file": "formal-tests.log",
+      "bytes": 6515,
+      "sha256": "fd4f62c991d65c44a6e8e57dd18f486f17a3556416260276acb9811a9a2cafe2"
+    },
+    {
+      "file": "formal-types.json",
+      "bytes": 19489,
+      "sha256": "ac59130622ed8f5c8e18c6f5e55910358029a5d30ce3baab74d9c325fab2adf4"
+    },
+    {
+      "file": "formal-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "proof-runner.py.txt",
+      "bytes": 3908,
+      "sha256": "a0d32dea8f3079a373cc869f6681ed5024e405106e3a6fe09559367bdaed0e68"
+    },
+    {
+      "file": "stage8-domain-working-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-domain-working-types.log",
+      "bytes": 7728,
+      "sha256": "6f223e3c4b0b132b745084074fbf6671a589706392aae2570f14e242518cc90a"
+    },
+    {
+      "file": "stage8-domain-working.log",
+      "bytes": 6202,
+      "sha256": "43d7f2c76dc2849dc5587369400fce70e6ba8a0ad3101e33883899eb81d59f6b"
+    },
+    {
+      "file": "stage8-domain-working2-lint.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-domain-working2-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-domain-working2.log",
+      "bytes": 6522,
+      "sha256": "23fd03996b5722dbb2e7719b5e8bc1c75550315dff36dc56816c1885d8cc667d"
+    },
+    {
+      "file": "stage8-domain-working3-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "stage8-domain-working4-types.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

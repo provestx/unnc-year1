@@ -1,0 +1,430 @@
+"use client";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
+import type {
+  MaterialLifecycleAction,
+  MaterialLifecycleView,
+} from "../../lib/materials/lifecycle";
+import {
+  canUseMaterialLifecycle,
+  createMaterialLifecycleClient,
+  MaterialLifecycleMutationQueue,
+} from "../../lib/materials/lifecycle-client";
+
+type Props = {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  materialVersionId?: string;
+  onChange: (change: {
+    materialVersionId: string;
+    action: MaterialLifecycleAction;
+  }) => void;
+  onProtectionChange: (
+    protectedState: boolean,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
+  onReconciled: (view: MaterialLifecycleView) => void;
+  onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
+};
+type Scope = {
+  controller: AbortController;
+  client: ReturnType<typeof createMaterialLifecycleClient>;
+  queue: MaterialLifecycleMutationQueue;
+  currentRead: number;
+  trashRead: number;
+};
+export function MaterialLifecyclePanel(props: Props) {
+  if (
+    !canUseMaterialLifecycle(props.principal) ||
+    props.principal.kind !== "account" ||
+    !props.csrfToken
+  )
+    return null;
+  return (
+    <BoundMaterialLifecyclePanel
+      key={JSON.stringify([
+        props.principal,
+        props.csrfToken,
+        props.materialVersionId,
+      ])}
+      {...props}
+      accountId={props.principal.accountId}
+    />
+  );
+}
+function BoundMaterialLifecyclePanel({
+  accountId,
+  csrfToken,
+  materialVersionId,
+  onChange,
+  onProtectionChange,
+  onReconciled,
+  onBeforeWithdraw,
+}: Props & { accountId: string }) {
+  const scopeRef = useRef<Scope | null>(null);
+  const mutationInProgress = useRef(false);
+  const protectionVersion = useRef(0);
+  const [protectionId] = useState(
+    () => "material-lifecycle:" + crypto.randomUUID(),
+  );
+  const [current, setCurrent] = useState<MaterialLifecycleView | null>(null);
+  const [trash, setTrash] = useState<MaterialLifecycleView[]>([]);
+  const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [rejected, setRejected] = useState<
+    MaterialLifecycleMutationQueue["rejectedOperations"]
+  >([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  useLayoutEffect(() => {
+    onProtectionChange(busy || pending, [
+      {
+        id: protectionId,
+        content: JSON.stringify([
+          materialVersionId ?? null,
+          protectionVersion.current,
+        ]),
+      },
+    ]);
+  }, [busy, pending, onProtectionChange, protectionId, materialVersionId]);
+  useLayoutEffect(
+    () => () => {
+      // A release identifies only this instance. The host must remove by id;
+      // an old instance cannot clear a newly mounted scope's protection.
+      onProtectionChange(false, [
+        {
+          id: protectionId,
+          content: JSON.stringify([
+            materialVersionId ?? null,
+            protectionVersion.current,
+          ]),
+        },
+      ]);
+    },
+    [onProtectionChange, protectionId, materialVersionId],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const client = createMaterialLifecycleClient({
+      accountId,
+      csrfToken,
+      signal,
+    });
+    const scope = {
+      controller,
+      client,
+      queue: new MaterialLifecycleMutationQueue(client),
+      currentRead: 0,
+      trashRead: 0,
+    };
+    scopeRef.current = scope;
+    void client
+      .trash()
+      .then((materials) => {
+        if (!signal.aborted && scope.trashRead === 0) {
+          setTrash(materials);
+          setTrashStatus("ready");
+        }
+      })
+      .catch(() => {
+        if (!signal.aborted && scope.trashRead === 0) {
+          setTrashStatus("error");
+          setError("本人回收站读取未完成，请重试。");
+        }
+      });
+    if (materialVersionId && uuid.safeParse(materialVersionId).success)
+      void client
+        .lifecycle(materialVersionId)
+        .then((view) => {
+          if (!signal.aborted && scope.currentRead === 0) setCurrent(view);
+        })
+        .catch(() => {
+          if (!signal.aborted && scope.currentRead === 0)
+            setError("此材料的本人上传状态尚不能确认，请刷新后重试。");
+        });
+    return () => {
+      controller.abort();
+      if (scopeRef.current === scope) scopeRef.current = null;
+    };
+  }, [accountId, csrfToken, materialVersionId]);
+  const refreshTrash = async () => {
+    const scope = scopeRef.current;
+    if (!scope || busy || pending) return;
+    protectionVersion.current++;
+    setBusy(true);
+    setError("");
+    const read = ++scope.trashRead;
+    try {
+      const materials = await scope.client.trash();
+      if (!scope.controller.signal.aborted && scope.trashRead === read) {
+        setTrash(materials);
+        setTrashStatus("ready");
+      }
+    } catch {
+      if (!scope.controller.signal.aborted && scope.trashRead === read) {
+        setTrashStatus("error");
+        setError("本人回收站读取未完成，请重试。");
+      }
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const refreshCurrent = async () => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      busy ||
+      pending ||
+      !materialVersionId ||
+      !uuid.safeParse(materialVersionId).success
+    )
+      return;
+    protectionVersion.current++;
+    setBusy(true);
+    setError("");
+    const read = ++scope.currentRead;
+    try {
+      const view = await scope.client.lifecycle(materialVersionId);
+      if (!scope.controller.signal.aborted && scope.currentRead === read) {
+        setCurrent(view);
+        onReconciled(view);
+      }
+    } catch {
+      if (!scope.controller.signal.aborted && scope.currentRead === read) {
+        setCurrent(null);
+        setError("此材料的本人上传状态尚不能确认，请重试。");
+      }
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const showLifecycle = (view: MaterialLifecycleView) => {
+    if (view.materialVersionId === materialVersionId) setCurrent(view);
+    setTrash((materials) => {
+      const remaining = materials.filter(
+        (m) => m.materialVersionId !== view.materialVersionId,
+      );
+      return view.state === "withdrawn" ? [view, ...remaining] : remaining;
+    });
+  };
+  const refreshRejected = async (versionId: string) => {
+    const scope = scopeRef.current;
+    if (!scope || busy || pending) return;
+    protectionVersion.current++;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    scope.currentRead++;
+    scope.trashRead++;
+    setTrashStatus((status) => (status === "loading" ? "error" : status));
+    try {
+      const view = await scope.queue.refreshRejected(versionId);
+      if (scope.controller.signal.aborted) return;
+      setRejected(scope.queue.rejectedOperations);
+      showLifecycle(view);
+      setNotice(
+        view.state === "active"
+          ? view.receiptIds.length
+            ? "已核对最新状态：此材料当前在本人资料中。如需撤回，请再次选择撤回。"
+            : "已核对最新状态：当前没有可撤回的本人上传资格。"
+          : view.canRestore
+            ? "已核对最新状态：此材料当前已撤回。如需恢复，请再次选择恢复。"
+            : "已核对最新状态：此材料当前不能恢复，请核对保留期限与上传资格。",
+      );
+      onReconciled(view);
+    } catch {
+      if (!scope.controller.signal.aborted)
+        setError("冲突材料的最新状态尚未核对完成，请重试核对。");
+    } finally {
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const change = async (
+    action?: MaterialLifecycleAction,
+    material?: MaterialLifecycleView,
+  ) => {
+    const scope = scopeRef.current;
+    if (!scope || busy || mutationInProgress.current || (pending && action))
+      return;
+    mutationInProgress.current = true;
+    if (action && material) protectionVersion.current++;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (action === "withdraw" && material) {
+        const allowed = await onBeforeWithdraw(material.materialVersionId);
+        if (scope.controller.signal.aborted) return;
+        if (!allowed) {
+          setNotice("本次没有发送撤回请求，当前练习内容保留。");
+          return;
+        }
+      }
+      // Older initial reads must not overwrite a subsequently confirmed write.
+      scope.currentRead++;
+      scope.trashRead++;
+      setTrashStatus((status) => (status === "loading" ? "error" : status));
+      const result =
+        action && material
+          ? await scope.queue.perform(action, {
+              materialVersionId: material.materialVersionId,
+              expectedRevision: material.revision,
+            })
+          : await scope.queue.retry();
+      if (scope.controller.signal.aborted) return;
+      setPending(false);
+      setRejected(scope.queue.rejectedOperations);
+      showLifecycle(result.lifecycle);
+      setNotice(
+        result.receipt.action === "withdraw"
+          ? "撤回已确认。本人原件仍保留，其他上传者已有引用不受影响。"
+          : "恢复已确认，已刷新本人的材料状态。",
+      );
+      onChange({
+        materialVersionId: result.receipt.material.materialVersionId,
+        action: result.receipt.action,
+      });
+    } catch {
+      if (!scope.controller.signal.aborted) {
+        setPending(scope.queue.hasPending);
+        setRejected(scope.queue.rejectedOperations);
+        setError(
+          scope.queue.hasPending
+            ? "此次材料操作尚未核对完成。请继续核对原操作，完成前暂不能执行其他撤回或恢复。"
+            : scope.queue.rejectedOperations.length
+              ? "此次材料请求已被拒绝。请核对冲突材料最新状态后，再选择撤回或恢复。"
+              : "材料操作未完成，请刷新核对。",
+        );
+      }
+    } finally {
+      mutationInProgress.current = false;
+      if (!scope.controller.signal.aborted) setBusy(false);
+    }
+  };
+  const locked = busy || pending;
+  const needsReconciliation = (versionId: string) =>
+    rejected.some((operation) => operation.materialVersionId === versionId);
+  return (
+    <section
+      className="material-lifecycle-panel"
+      aria-label="本人材料撤回与回收站"
+    >
+      <h3>本人材料与回收站</h3>
+      <p>
+        撤回本人的上传资格后，原件仍保留，其他上传者的有效引用不受影响。个人作答与评分始终私有。
+      </p>
+      <p>撤回的材料可在 30 天保留期内恢复，永久清理尚未开放。</p>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {pending && (
+        <button type="button" disabled={busy} onClick={() => void change()}>
+          继续核对原材料操作
+        </button>
+      )}
+      {rejected.map((operation, index) => (
+        <div key={operation.materialVersionId} aria-label="待核对材料冲突">
+          <p>
+            材料 {index + 1} 的
+            {operation.action === "withdraw" ? "撤回" : "恢复"}请求被拒绝。
+            {operation.code === "RECLAIMED"
+              ? "原件或保留期限当前不支持恢复。"
+              : "材料状态已变化。"}
+            核对只读取最新状态，之后请重新选择需要的操作。
+          </p>
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => void refreshRejected(operation.materialVersionId)}
+          >
+            {rejected.length === 1
+              ? "核对冲突材料最新状态"
+              : `核对冲突材料 ${index + 1} 最新状态`}
+          </button>
+        </div>
+      ))}
+      {materialVersionId && (
+        <div aria-label="当前材料上传状态">
+          {current?.state === "active" ? (
+            <button
+              type="button"
+              disabled={
+                locked ||
+                needsReconciliation(current.materialVersionId) ||
+                current.receiptIds.length === 0
+              }
+              onClick={() => void change("withdraw", current)}
+            >
+              撤回此材料的本人上传资格
+            </button>
+          ) : current?.state === "withdrawn" ? (
+            <p>此材料的本人上传资格已撤回。</p>
+          ) : (
+            <p>当前材料的本人上传状态尚未确认。</p>
+          )}
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() => void refreshCurrent()}
+          >
+            刷新本人材料状态
+          </button>
+        </div>
+      )}
+      <div aria-label="本人材料回收站">
+        <h4>已撤回材料</h4>
+        <button
+          type="button"
+          disabled={locked}
+          onClick={() => void refreshTrash()}
+        >
+          刷新本人回收站
+        </button>
+        {trashStatus === "loading" && <p>正在读取本人回收站。</p>}
+        {trashStatus === "error" && <p>回收站完整列表尚未核对，请刷新重试。</p>}
+        {trashStatus === "ready" && trash.length === 0 && (
+          <p>暂无已撤回材料。</p>
+        )}
+        {trashStatus !== "ready" && trash.length > 0 && (
+          <p>以下仅显示已核对材料，完整列表请刷新本人回收站。</p>
+        )}
+        {trash.length > 0 && (
+          <ul>
+            {trash.map((material, index) => (
+              <li key={material.materialVersionId}>
+                <p>
+                  已撤回材料 {index + 1} ·{" "}
+                  {new Date(material.withdrawnAt!).toLocaleString("zh-CN")}
+                </p>
+                <p>
+                  恢复期限：
+                  {new Date(material.retentionUntil!).toLocaleString("zh-CN")}
+                  {material.sharedMaterial === "retain"
+                    ? "。共享材料仍保留。"
+                    : "。等待本人恢复。"}
+                </p>
+                <button
+                  type="button"
+                  disabled={
+                    locked ||
+                    needsReconciliation(material.materialVersionId) ||
+                    !material.canRestore
+                  }
+                  onClick={() => void change("restore", material)}
+                >
+                  恢复到本人资料
+                </button>
+                {!material.canRestore && (
+                  <p>当前不能恢复；原件没有被永久清理。</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

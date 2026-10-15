@@ -1,0 +1,605 @@
+import { z } from "zod";
+import {
+  sha256,
+  uuid,
+  type TrustedPrincipal,
+  type MaterialPort,
+} from "../lib/stage2-contracts";
+import { account, requestHash, visualImageRef } from "../lib/intake/primitives";
+import { IntakeError } from "../lib/intake/errors";
+import { validatedStatus } from "../lib/intake/status";
+import type { DraftInput } from "../lib/intake/validation";
+import { strictGradeValidator } from "../lib/learning/validation";
+import { readAccountAuthority } from "./access/grants";
+import type { AccessIdentityPort } from "./access/identity";
+import { assertMaintenanceOpen } from "./access/release-maintenance";
+import { IntakeRepository } from "./intake/repository";
+import { D1DraftAttemptLedger } from "./intake/ledger";
+import { D1DailyUsage } from "./intake/daily-usage";
+import {
+  APPROVED_PLATFORM_AI_LIMITS,
+  D1BudgetStateStore,
+  FiniteBudgetGuard,
+  type FiniteBudgetPolicy,
+  type ResourceApprovalRequest,
+} from "./intake/budget";
+import type { ApprovalRequest, DraftAttemptStart } from "./intake/deepseek";
+import { D1LearningRepository } from "./learning/repository";
+import { createReviewedLearningModelLedger } from "./learning/model-ledger";
+import { createD1LearningCommitGuard } from "./learning/commit-guard";
+import { learningModelHash } from "./learning/model";
+import { resolveLearningSource } from "./learning/source";
+import type { LearningModelRequest } from "./learning/ports";
+import {
+  createModelDomainBridges,
+  type IntakeModelContext,
+  type ModelDomainPorts,
+} from "./model-domain-bridges";
+import {
+  loadReviewedModelEvidenceRoot,
+  createReviewedModelProofAuthority,
+  modelActorHash,
+  requirePreparedModelRequest,
+  quoteReviewedLegacyWire,
+  type ModelEvidenceReadRoot,
+  type ModelTemplate,
+} from "./model-request-proof";
+import type { ModelExecutionOptions } from "./model-execution";
+import { createProductionDeepSeekTransport } from "./production-deepseek";
+import { deepSeekUsageCostMicros } from "./intake/deepseek";
+import { R2PrivateStorage } from "./intake/adapters";
+import { inspectDocument } from "../lib/intake/parsing";
+import { bindReviewedLegacyCompletion } from "./model-egress";
+import { bytesHash } from "../lib/intake/primitives";
+
+type SettlementInput = Parameters<
+  NonNullable<ModelExecutionOptions["verifySettlement"]>
+>[0];
+export type ProductionModelSettlementReader = (
+  input: Readonly<SettlementInput>,
+) => Promise<unknown>;
+export type ProductionModelDomainOptions = {
+  approvalId: string;
+  sourceRevision: string;
+  root: ModelEvidenceReadRoot;
+  templates: readonly ModelTemplate[];
+  encoder?: Parameters<typeof loadReviewedModelEvidenceRoot>[0]["encoder"];
+  policy: FiniteBudgetPolicy;
+  // These delayed ports must be the services of the committed same-env runtime.
+  identity(): AccessIdentityPort;
+  materials(): Pick<
+    MaterialPort,
+    "eligibility" | "initialQuestions" | "learningSourceRevision"
+  >;
+  readSettlement?: ProductionModelSettlementReader;
+  outputTokens?: { intake: number; learning: number };
+  maxDomainBytes?: number;
+  permitTtlMs?: number;
+  timeoutMs?: number;
+  budgetStage?: "acceptance" | "standard";
+  now?: () => number;
+  fetch?: typeof fetch;
+};
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const usageSchema = z
+  .object({
+    provider: z.literal("deepseek"),
+    model: z.literal("deepseek-flash"),
+    promptTokens: count,
+    completionTokens: count,
+    totalTokens: count,
+    cacheHitTokens: count.nullable(),
+    cacheMissTokens: count.nullable(),
+    reasoningTokens: count.nullable(),
+  })
+  .strict();
+const disabled = (): never => {
+  throw new IntakeError("MODEL_DISABLED", 503);
+};
+const forbidden = (): never => {
+  throw new IntakeError("FORBIDDEN", 403);
+};
+
+// Settle reported token usage at the adopted peak CNY tariff. This is a usage
+// calculation, not an account charge receipt; absent usage keeps the reservation.
+export function createProductionModelSettlementVerifier(): NonNullable<
+  ModelExecutionOptions["verifySettlement"]
+> {
+  return async (input) => {
+    const parsed = usageSchema.safeParse(input.usage);
+    const cost = parsed.success ? deepSeekUsageCostMicros(parsed.data) : null;
+    if (
+      cost === null ||
+      cost > input.upperCostMicros ||
+      !sha256.safeParse(input.requestHash).success ||
+      !sha256.safeParse(input.captureHash).success
+    )
+      return null;
+    return Object.freeze({
+      currency: "CNY" as const,
+      chargedCostMicros: cost,
+      settlementRef: `usage.${input.captureHash}`,
+    });
+  };
+}
+
+export async function createProductionModelDomainPorts(
+  env: {
+    DB: D1Database;
+    GRADER_API_KEY?: string;
+    MATERIAL_ORIGINALS?: R2Bucket;
+  },
+  supplied: ProductionModelDomainOptions,
+): Promise<ModelDomainPorts> {
+  if (
+    !env?.DB ||
+    !supplied ||
+    typeof supplied.identity !== "function" ||
+    typeof supplied.materials !== "function"
+  )
+    return disabled();
+  const options = Object.freeze({
+    ...supplied,
+    policy: Object.freeze(structuredClone(supplied.policy)),
+    templates: Object.freeze(structuredClone(supplied.templates)),
+  });
+  const policy = options.policy;
+  if (
+    policy.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
+    policy.currency !== "CNY" ||
+    policy.model !== "deepseek-flash" ||
+    policy.maxDailyCostMicros !==
+      APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros ||
+    policy.maxTotalCostMicros !==
+      APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros ||
+    policy.maxAcceptanceCostMicros !==
+      APPROVED_PLATFORM_AI_LIMITS.maxAcceptanceCostMicros
+  )
+    return disabled();
+  const now = options.now ?? Date.now;
+  let encoder = options.encoder;
+  if (!encoder) {
+    if (typeof options.root?.read !== "function") return disabled();
+    const record = z
+      .object({
+        evidence: z.object({
+          bound: z.object({
+            kind: z.literal("complete_encoder"),
+            evidenceSha256: sha256,
+          }),
+        }),
+      })
+      .safeParse(await options.root.read(options.approvalId));
+    if (record.success)
+      encoder = {
+        evidenceSha256: record.data.evidence.bound.evidenceSha256,
+        // ByteLevel BPE text tokens <= UTF-8 bytes; 256 per message is inferred
+        // framing allowance. The prepared protocol contains exactly two messages.
+        countUpperTokens: (body) => body.length + 512,
+      };
+  }
+  const reviewedRoot = () =>
+    loadReviewedModelEvidenceRoot({
+      approvalId: options.approvalId,
+      sourceRevision: options.sourceRevision,
+      root: options.root,
+      templates: options.templates,
+      encoder,
+      now,
+    });
+  const root = await reviewedRoot();
+  const authority = createReviewedModelProofAuthority(root);
+  const db = env.DB;
+  const store = new D1BudgetStateStore(db);
+  const intake = new IntakeRepository(db, { materialLifecycle: true });
+  const learning = new D1LearningRepository(db);
+  const learningRequests = new Map<string, LearningModelRequest>();
+  const intakeRequests = new Map<string, DraftInput>();
+  const dailyUsage = {
+    ledger: new D1DailyUsage(db, { now: () => new Date(now()) }),
+    async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
+      if ("resource" in input) {
+        const request =
+          input.attemptId && learningRequests.get(input.attemptId);
+        if (!request) return forbidden();
+        await authorizeLearning(request);
+        return {
+          principalKey: `native:${account(request.actor)}`,
+          questions: request.answers.length,
+        };
+      }
+      const request = input.attemptId && intakeRequests.get(input.attemptId);
+      if (!request) return forbidden();
+      const current = await resolveIntake(request);
+      return { principalKey: `native:${account(current.actor)}`, questions: 0 };
+    },
+  };
+  async function activeActor(
+    actor: TrustedPrincipal,
+    capability: "own:uploads:write" | "own:learning:grade",
+  ) {
+    const ownerId = account(actor, capability);
+    await assertMaintenanceOpen(db);
+    const current = await readAccountAuthority(db, ownerId);
+    if (
+      !current ||
+      !current.principal.capabilities.includes(capability) ||
+      (await modelActorHash(current.principal)) !==
+        (await modelActorHash(actor))
+    )
+      return forbidden();
+  }
+  async function resolveIntake(input: DraftInput): Promise<IntakeModelContext> {
+    await assertMaintenanceOpen(db);
+    const row = await db
+      .prepare(
+        "SELECT owner_id,state,revision,attempt,payload FROM material_intakes WHERE intake_id=?",
+      )
+      .bind(input.intakeId)
+      .first<{
+        owner_id: string;
+        state: string;
+        revision: string;
+        attempt: number;
+        payload: string;
+      }>();
+    if (!row || !uuid.safeParse(row.owner_id).success) return forbidden();
+    const record = await intake.load(input.intakeId);
+    if (!record) return forbidden();
+    const status = validatedStatus(record.status, row.owner_id, input.intakeId);
+    if (
+      row.owner_id !== record.ownerId ||
+      row.state !== status.state ||
+      row.revision !== status.revision ||
+      row.attempt !== status.attempt ||
+      status.state !== "awaiting_confirmation" ||
+      status.modelJob?.state !== "running" ||
+      status.modelJob.operationId !== input.operationId ||
+      status.modelJob.revision !== status.revision ||
+      status.modelJob.attempt !== status.attempt ||
+      !record.parsedRevision ||
+      !record.workDeadline ||
+      Date.parse(record.workDeadline) <= now() ||
+      Date.parse(status.retentionUntil) <= now() ||
+      record.original.ownerId !== record.ownerId ||
+      status.receipt?.originalId !== record.original.originalId ||
+      status.receipt.serverSha256 !== record.original.serverSha256 ||
+      status.receipt.byteLength !== record.byteLength ||
+      (await requestHash(record.pages)) !==
+        (await requestHash(input.extractedPages)) ||
+      (await requestHash(status.document ?? null)) !==
+        (await requestHash(input.document ?? null)) ||
+      (await requestHash(await intake.courses())) !==
+        (await requestHash(input.courses))
+    )
+      return forbidden();
+    const original = await intake.original(record.original.originalId);
+    if (
+      !original ||
+      original.intakeId !== input.intakeId ||
+      (await requestHash(original.original)) !==
+        (await requestHash(record.original))
+    )
+      return forbidden();
+    const current = await readAccountAuthority(db, record.ownerId);
+    if (!current) return forbidden();
+    account(current.principal, "own:uploads:write");
+    const hash = await requestHash({
+      namespace: "unnc-production-intake-model-attempt-v1",
+      intakeId: input.intakeId,
+      operationId: input.operationId,
+      revision: status.revision,
+      attempt: status.attempt,
+    });
+    let image: IntakeModelContext["image"];
+    let images: IntakeModelContext["images"], imagesSha256: string | undefined;
+    if (
+      status.document?.sourceUnit === "image" ||
+      status.document?.visualPageCount !== undefined
+    ) {
+      try {
+        if (!env.MATERIAL_ORIGINALS) return disabled();
+        const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
+        const bytes = await storage.get(record.original.privateStorageKey);
+        if (
+          !bytes ||
+          bytes.length !== record.byteLength ||
+          (await bytesHash(bytes)) !== record.original.serverSha256
+        )
+          return forbidden();
+        const verified = inspectDocument(bytes, record.filename);
+        if (
+          verified.mediaType !== status.document.mediaType ||
+          !(status.document.visualPageCount
+            ? verified.mediaType === "application/pdf"
+            : ["image/png", "image/jpeg"].includes(verified.mediaType))
+        )
+          return forbidden();
+        if (status.document.visualPageCount !== undefined) {
+          if (
+            !Array.isArray(record.images) ||
+            record.images.length !== status.document.visualPageCount ||
+            record.images.some(
+              (m) =>
+                !m ||
+                !sha256.safeParse(m.sha256).success ||
+                !Number.isSafeInteger(m.byteLength) ||
+                m.byteLength < 1,
+            ) ||
+            record.images.reduce((n, m) => n + m.byteLength, 0) >
+              8 * 1024 * 1024
+          )
+            return forbidden();
+          imagesSha256 = await requestHash(record.images);
+          images = await Promise.all(
+            record.images.map(async (expected, index) => {
+              const bytes = await storage.get(
+                visualImageRef(record.ownerId, input.intakeId, index + 1),
+              );
+              if (
+                !bytes ||
+                bytes.length !== expected.byteLength ||
+                (await bytesHash(bytes)) !== expected.sha256 ||
+                inspectDocument(
+                  bytes,
+                  expected.mediaType === "image/png"
+                    ? "image.png"
+                    : "image.jpg",
+                ).mediaType !== expected.mediaType
+              )
+                return forbidden();
+              return { bytes, mediaType: expected.mediaType };
+            }),
+          );
+        } else
+          image = {
+            bytes,
+            mediaType: verified.mediaType as "image/png" | "image/jpeg",
+          };
+      } catch (error) {
+        if (error instanceof IntakeError) throw error;
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      }
+    }
+    const context = {
+      actor: current.principal,
+      operationId: input.operationId,
+      attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+      originalSha256: record.original.serverSha256,
+      ...(image ? { image } : {}),
+      ...(images ? { images, imagesSha256 } : {}),
+    };
+    intakeRequests.set(context.attemptId, input);
+    return context;
+  }
+  async function authorizeLearning(input: LearningModelRequest) {
+    // Native accounts grade only their persisted, currently authorized own job.
+    await activeActor(input.actor, "own:learning:grade");
+    const identity = options.identity();
+    const actor = await identity.revalidate(input.actor, "own:learning:grade");
+    const session = await learning.session(actor.accountId, input.sessionId);
+    const job = session?.job;
+    if (
+      !session ||
+      session.state !== "active" ||
+      !job ||
+      job.state !== "running" ||
+      job.operationId !== input.operationId ||
+      job.attemptId !== input.attemptId ||
+      job.requestHash !== input.requestHash ||
+      input.answers.some((answer) => !answer.text.trim()) ||
+      (await learningModelHash(input)) !== input.requestHash ||
+      (await requestHash(session.source)) !==
+        (await requestHash(input.source)) ||
+      (await requestHash(job.answerIds)) !==
+        (await requestHash(input.answers.map((a) => a.answerId))) ||
+      (await requestHash(
+        job.answerIds.map((id) =>
+          session.answers.find((a) => a.answerId === id),
+        ),
+      )) !== (await requestHash(input.answers))
+    )
+      return forbidden();
+    const source = await resolveLearningSource(
+      options.materials(),
+      input.actor,
+      input.source.selection,
+    );
+    if ((await requestHash(source)) !== (await requestHash(input.source)))
+      return forbidden();
+    const checks = await createD1LearningCommitGuard(db, identity, {
+      materialLifecycle: true,
+    }).checks(input.actor, input.source);
+    const results = await db.batch(
+      checks.map((check) => db.prepare(check.sql).bind(...check.bindings)),
+    );
+    if (
+      results.length !== checks.length ||
+      results.some(
+        (r) =>
+          !r.success ||
+          r.results.length !== 1 ||
+          Object.values(r.results[0] as Record<string, unknown>)[0] !== 1,
+      )
+    )
+      return forbidden();
+    learningRequests.set(input.attemptId, input);
+  }
+  const learningLedger = createReviewedLearningModelLedger({
+    database: db,
+    async transactionChecks(start) {
+      const input = learningRequests.get(start.attemptId);
+      if (
+        !input ||
+        input.sessionId !== start.resource.id ||
+        account(input.actor) !== start.ownerId ||
+        input.operationId !== start.operationId ||
+        input.requestHash !== start.payloadHash ||
+        input.source.fingerprint !== start.sourceFingerprint
+      )
+        return forbidden();
+      await authorizeLearning(input);
+      return createD1LearningCommitGuard(db, options.identity(), {
+        materialLifecycle: true,
+      }).checks(input.actor, input.source);
+    },
+  });
+  // Data scopes come from the authenticated current native job, while every
+  // scoped guard shares exactly the existing monetary policy hash and D1 pool.
+  // A new legitimate upload/session never requires adding its random UUID to
+  // an approval document, and client IDs alone cannot create a money scope.
+  const guardOptions = (
+    intakeIds: string[],
+    resourceScopes?: FiniteBudgetPolicy["resourceScopes"],
+  ) => ({
+    policy: { ...policy, intakeIds, resourceScopes },
+    store,
+    dailyUsage,
+    now: () => new Date(now()),
+  });
+  class JobScopedBudgetGuard extends FiniteBudgetGuard {
+    approveRequest = async (input: ApprovalRequest) => {
+      const domain = input.attemptId && intakeRequests.get(input.attemptId);
+      if (
+        !domain ||
+        domain.intakeId !== input.intakeId ||
+        domain.operationId !== input.operationId
+      )
+        return forbidden();
+      const current = await resolveIntake(domain);
+      if (current.attemptId !== input.attemptId) return forbidden();
+      return new FiniteBudgetGuard(
+        guardOptions([domain.intakeId]),
+      ).approveRequest(input);
+    };
+    approveResourceRequest = async (input: ResourceApprovalRequest) => {
+      const domain = input.attemptId && learningRequests.get(input.attemptId);
+      if (
+        !domain ||
+        domain.sessionId !== input.resource.id ||
+        domain.operationId !== input.operationId ||
+        account(domain.actor) !== input.ownerId ||
+        domain.requestHash !== input.payloadHash ||
+        domain.source.fingerprint !== input.sourceFingerprint
+      )
+        return forbidden();
+      await authorizeLearning(domain);
+      return new FiniteBudgetGuard(
+        guardOptions([], [{ kind: "learning_session", id: domain.sessionId }]),
+      ).approveResourceRequest(input);
+    };
+  }
+  const guard = new JobScopedBudgetGuard(
+    guardOptions(policy.intakeIds, policy.resourceScopes),
+  );
+  class ProductionIntakeLedger extends D1DraftAttemptLedger {
+    async beforeSend(start: DraftAttemptStart) {
+      const input = intakeRequests.get(start.attemptId);
+      if (
+        !input ||
+        input.intakeId !== start.intakeId ||
+        input.operationId !== start.operationId
+      )
+        return forbidden();
+      const context = await resolveIntake(input);
+      if (context.attemptId !== start.attemptId) return forbidden();
+      const pending = await db
+        .prepare(
+          "SELECT payload FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending'",
+        )
+        .bind(start.attemptId, start.intakeId)
+        .first<{ payload: string }>();
+      if (
+        !pending ||
+        (await requestHash(JSON.parse(pending.payload))) !==
+          (await requestHash(start))
+      )
+        return forbidden();
+      const results = await db.batch([
+        db
+          .prepare(
+            "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.status.retentionUntil')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
+          )
+          .bind(
+            start.intakeId,
+            account(context.actor),
+            start.operationId ?? null,
+            new Date(now()).toISOString(),
+            new Date(now()).toISOString(),
+            start.attemptId,
+            start.intakeId,
+            pending.payload,
+          ),
+      ]);
+      if (
+        results.length !== 1 ||
+        !results[0].success ||
+        results[0].results.length !== 1 ||
+        (results[0].results[0] as { verified?: unknown }).verified !== 1
+      )
+        return forbidden();
+      await activeActor(context.actor, "own:uploads:write");
+    }
+  }
+  const template = (purpose: "intake_draft" | "private_learning_grade") => {
+    const list = options.templates.filter((t) => t.purpose === purpose);
+    if (list.length !== 1) return disabled();
+    return list[0].id;
+  };
+  const pair = createModelDomainBridges({
+    authority,
+    execution: {
+      store,
+      guard,
+      intakeLedger: new ProductionIntakeLedger(db),
+      learningLedger,
+      transport: createProductionDeepSeekTransport(env, {
+        fetch: options.fetch,
+      }),
+      verifySettlement: createProductionModelSettlementVerifier(),
+      now,
+      timeoutMs: options.timeoutMs,
+      budgetStage: options.budgetStage ?? "acceptance",
+    },
+    async revalidatePrepared(request, actor) {
+      await activeActor(
+        actor,
+        requirePreparedModelRequest(request).purpose === "intake_draft"
+          ? "own:uploads:write"
+          : "own:learning:grade",
+      );
+    },
+    resolveIntake,
+    async authorizeIntake(context, input) {
+      const current = await resolveIntake(input);
+      if (
+        current.attemptId !== context.attemptId ||
+        current.originalSha256 !== context.originalSha256 ||
+        current.imagesSha256 !== context.imagesSha256 ||
+        (await modelActorHash(current.actor)) !==
+          (await modelActorHash(context.actor))
+      )
+        return forbidden();
+    },
+    learningEgress: { authorize: authorizeLearning },
+    learningValidator: strictGradeValidator,
+    templates: {
+      intake: template("intake_draft"),
+      learning: template("private_learning_grade"),
+    },
+    outputTokens: options.outputTokens ?? { intake: 2048, learning: 2048 },
+    maxDomainBytes: options.maxDomainBytes ?? 256000,
+    permitTtlMs: options.permitTtlMs ?? 120000,
+  });
+  bindReviewedLegacyCompletion(env, pair, async (body, usage) => {
+    if (!usage && Date.parse(policy.expiresAt) <= now()) return disabled();
+    return quoteReviewedLegacyWire(
+      await reviewedRoot(),
+      body,
+      policy.maxOutputTokens,
+      now(),
+      usage,
+    );
+  });
+  return pair;
+}
