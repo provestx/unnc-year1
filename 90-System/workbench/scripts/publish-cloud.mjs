@@ -38,7 +38,6 @@ function reviewedStage2ForPublish() {
     production: true,
     review: {
       sourceRevision: readBuildCommit({ required: true }),
-      approvalId: process.env.UNNC_MIGRATION_APPROVAL_ID,
     },
   });
   return reviewedStage2Promise;

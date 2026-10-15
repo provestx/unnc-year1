@@ -433,7 +433,10 @@ export async function prepareProductionReviews(input, { now = Date.now } = {}) {
       epoch = m.closedEpoch;
     checked(
       m.schemaVersion === "unnc-reviewed-migrations-v1" &&
+        typeof m.approvalId === "string" &&
         locator.test(m.approvalId ?? "") &&
+        (!deployment.migrationApprovalId ||
+          deployment.migrationApprovalId === m.approvalId) &&
         m.sourceRevision === sourceRevision &&
         m.resourceId === assembly.resourceIds.database &&
         m.assemblyApprovalId === assembly.approvalId &&
@@ -467,7 +470,8 @@ export async function prepareProductionReviews(input, { now = Date.now } = {}) {
         ),
     );
     add(`migration/${m.approvalId}.json`, m);
-  }
+    deployment.migrationApprovalId = m.approvalId;
+  } else checked(!deployment.migrationApprovalId);
   add(`deployments/${sourceRevision}.json`, deployment);
   const finished = now();
   checked(

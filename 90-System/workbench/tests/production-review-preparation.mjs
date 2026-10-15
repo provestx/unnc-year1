@@ -671,7 +671,44 @@ test("optional migration record preserves fixed SQL hashes and the exact closed 
     recordJson(result, "migration/" + input.migration.approvalId + ".json"),
     input.migration,
   );
+  const deployment = recordJson(result, `deployments/${sourceRevision}.json`);
+  assert.equal(deployment.migrationApprovalId, input.migration.approvalId);
+  assert.equal(Object.hasOwn(input.deployment, "migrationApprovalId"), false);
+  const explicit = make();
+  explicit.deployment.migrationApprovalId = explicit.migration.approvalId;
+  assert.deepEqual(await prepareProductionReviews(explicit, clock), result);
+  const api = await loadProductionPreparationApi();
+  assert.deepEqual(api.deploymentSchema.parse(deployment), deployment);
+  const readers = api.createProductionReviewReaders({
+    async get(key) {
+      const record = result.records.find((record) => record.key === key);
+      return record
+        ? {
+            size: record.size,
+            arrayBuffer: async () => Uint8Array.from(record.bytes).buffer,
+          }
+        : null;
+    },
+  });
+  assert.deepEqual(await readers.deployment(sourceRevision), deployment);
+  assert.deepEqual(
+    await readers.migration.read(deployment.migrationApprovalId),
+    input.migration,
+  );
   for (const change of [
+    (f) => {
+      delete f.migration.approvalId;
+    },
+    (f) => {
+      f.migration.approvalId = 123;
+    },
+    (f) => {
+      f.deployment.migrationApprovalId = "different-migration";
+    },
+    (f) => {
+      f.deployment.migrationApprovalId = f.migration.approvalId;
+      delete f.migration;
+    },
     (f) => {
       f.migration.initialSchemaHash = "e".repeat(64);
     },

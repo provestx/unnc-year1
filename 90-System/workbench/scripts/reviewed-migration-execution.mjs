@@ -28,8 +28,9 @@ export async function loadReviewedMigrationExecution({
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(review?.sourceRevision ?? "") ||
-    !/^[A-Za-z0-9:._-]{1,200}$/.test(review?.approvalId ?? "") ||
-    (!production && !review.gitReview) ||
+    (!production &&
+      (!/^[A-Za-z0-9:._-]{1,200}$/.test(review?.approvalId ?? "") ||
+        !review.gitReview)) ||
     typeof now !== "function" ||
     !Number.isSafeInteger(now())
   )
@@ -114,11 +115,29 @@ export async function loadReviewedMigrationExecution({
       };
     },
   });
+  let deployment;
+  if (production) {
+    deployment = await readers.deployment(review.sourceRevision);
+    if (
+      deployment?.schemaVersion !== "unnc-production-bootstrap-v1" ||
+      deployment.sourceRevision !== review.sourceRevision ||
+      typeof deployment.migrationApprovalId !== "string" ||
+      (review.approvalId !== undefined &&
+        review.approvalId !== deployment.migrationApprovalId)
+    )
+      closed();
+    // The same independent R2 root supplies both this locator and its record.
+    // migration.read below applies the deployment schema's exact locator rule.
+    review.approvalId = deployment.migrationApprovalId;
+  }
   const approvalRoot = production ? readers.migration : restoreRoot;
   const anchor = await approvalRoot.read(review.approvalId);
   if (
-    anchor?.sourceRevision !== review.sourceRevision ||
+    anchor?.approvalId !== review.approvalId ||
+    anchor.sourceRevision !== review.sourceRevision ||
     anchor.resourceId !== selected.resourceId ||
+    (production &&
+      anchor.assemblyApprovalId !== deployment.assemblyApprovalId) ||
     !anchor.firstInstall
   )
     closed();

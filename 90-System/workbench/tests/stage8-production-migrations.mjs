@@ -204,6 +204,7 @@ test("1.0 publication refuses absent or mismatched review ports before legacy DD
 });
 
 test("both publication paths supply reviewed ports and share query/lease references across legacy DDL and all seven reviewed steps", async () => {
+  assert.doesNotMatch(publishSource, /UNNC_MIGRATION_APPROVAL_ID/);
   const f = publicationFixture(true);
   await f.migrate({ reviewedStage2: f.reviewed });
   assert.equal(f.events[0], "review-inspect");
@@ -660,6 +661,12 @@ async function executionFixture(t, production = false) {
     initialDataSnapshot: await migrationDataSnapshot(f.db),
   };
   records[`release-reviews/migration/${approvalId}.json`] = anchor;
+  records[`release-reviews/deployments/${git.sourceRevision}.json`] = {
+    schemaVersion: "unnc-production-bootstrap-v1",
+    sourceRevision: git.sourceRevision,
+    assemblyApprovalId: assembly.approvalId,
+    migrationApprovalId: approvalId,
+  };
   const anchorPath = "reviews/migration.json",
     files = Object.fromEntries(
       Object.entries(records).map(([key, record]) => [
@@ -797,14 +804,20 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
     before = await migrationDataSnapshot(f.db);
   const input = {
     ...f.input,
-    review: { sourceRevision: f.git.sourceRevision, approvalId },
+    review: { sourceRevision: f.git.sourceRevision },
     production: true,
   };
   const execution = await loadReviewedMigrationExecution(input);
   assert.deepEqual(execution.target, f.target);
+  assert.equal(execution.approvalId, approvalId);
   assert.equal(typeof execution.lease, "function");
   assert.equal(typeof execution.assertLease, "function");
   assertMigrationDataPreserved(before, await migrationDataSnapshot(f.db));
+  assert.ok(
+    f.calls.includes(
+      `r2:release-reviews/deployments/${f.git.sourceRevision}.json`,
+    ),
+  );
   assert.ok(
     f.calls.includes(`r2:release-reviews/migration/${approvalId}.json`),
   );
@@ -843,7 +856,7 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
   await assert.rejects(
     loadReviewedMigrationExecution({
       ...denied.input,
-      review: { sourceRevision: denied.git.sourceRevision, approvalId },
+      review: { sourceRevision: denied.git.sourceRevision },
       production: true,
     }),
     /mismatched independent approval/,
@@ -864,6 +877,61 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
     deniedBefore,
     await migrationDataSnapshot(denied.db),
   );
+});
+test("production factory refuses missing, invalid or mismatched deployment migration approval bindings before any D1 write", async (t) => {
+  const f = await executionFixture(t, true),
+    deploymentKey = `release-reviews/deployments/${f.git.sourceRevision}.json`,
+    migrationKey = `release-reviews/migration/${approvalId}.json`,
+    deployment = structuredClone(f.records[deploymentKey]),
+    migration = structuredClone(f.records[migrationKey]),
+    before = await migrationDataSnapshot(f.db),
+    changes = f.sqlite.prepare("SELECT total_changes() n").get().n;
+  for (const [risk, mutate, expected = /migration closed/] of [
+    ["missing migration approval", (d) => delete d.migrationApprovalId],
+    [
+      "invalid migration locator",
+      (d) => (d.migrationApprovalId = "../unreviewed"),
+      /Production review records unavailable; admission closed/,
+    ],
+    ["deployment source mismatch", (d) => (d.sourceRevision = "b".repeat(40))],
+    [
+      "migration record approval mismatch",
+      (_, m) => (m.approvalId = "another-migration"),
+    ],
+  ]) {
+    f.records[deploymentKey] = structuredClone(deployment);
+    f.records[migrationKey] = structuredClone(migration);
+    mutate(f.records[deploymentKey], f.records[migrationKey]);
+    await assert.rejects(
+      loadReviewedMigrationExecution({
+        ...f.input,
+        review: { sourceRevision: f.git.sourceRevision },
+        production: true,
+      }),
+      expected,
+      risk,
+    );
+    assert.equal(
+      f.sqlite.prepare("SELECT total_changes() n").get().n,
+      changes,
+      risk,
+    );
+    assert.equal(
+      f.sqlite.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
+      0,
+      risk,
+    );
+    assert.equal(
+      f.sqlite
+        .prepare(
+          "SELECT count(*) n FROM sqlite_schema WHERE name='workbench_migration_journal'",
+        )
+        .get().n,
+      0,
+      risk,
+    );
+    assertMigrationDataPreserved(before, await migrationDataSnapshot(f.db));
+  }
 });
 test("reviewed execution factory rejects wrong targets, evidence hashes and expired authority without creating a journal or changing private rows", async (t) => {
   const f = await executionFixture(t),

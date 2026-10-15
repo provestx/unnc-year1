@@ -36,6 +36,7 @@ const deploymentSchema = z
     schemaVersion: z.literal("unnc-production-bootstrap-v1"),
     sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
     assemblyApprovalId: locator,
+    migrationApprovalId: locator.optional(),
     bootstrap: z
       .object({ approvalId: locator, input: releaseInitializeSchema })
       .strict()
