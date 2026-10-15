@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "unnc-platform-budget-preparation-v1",
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "deploymentSha256": "c955661aeffce1b338897fe19c0cac5a1f174a1d8e28e7b439962bc23376f664",
+  "target": {
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+  },
+  "action": "initialize-if-missing",
+  "expiresAt": "2026-10-16T00:30:00Z"
+}

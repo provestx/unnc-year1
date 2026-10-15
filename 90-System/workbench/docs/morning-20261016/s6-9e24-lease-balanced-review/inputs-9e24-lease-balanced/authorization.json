@@ -1,0 +1,86 @@
+{
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "approvedAt": 1792087200000,
+  "expiresAt": 1792110600000,
+  "runtimeExpiresAt": 1801411199000,
+  "currentEvidence": {
+    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "ciRun": 38785854786,
+    "ciUrl": "https://github.com/provestx/unnc-year1/actions/runs/38785854786",
+    "ciStatus": "completed",
+    "ciConclusion": "success",
+    "ciUpdatedAt": "2026-10-15T18:51:16Z",
+    "ciEvidenceCheckedAt": "2026-10-15 18:52:08 UTC",
+    "ciEvidenceSha256": "983000d84752272d65955eb0421a0725f7e9ac14ac54a881695d9e31909ee9bd",
+    "actualCheckouts": {
+      "node": {
+        "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "eventSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      },
+      "browser": {
+        "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "eventSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "ref": "refs/heads/codex/stage9-production-plan",
+        "event": "push",
+        "node": "v24.21.0",
+        "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+      }
+    },
+    "nodeTests": {
+      "tests": 2490,
+      "suites": 0,
+      "pass": 2490,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 1273353.268868
+    },
+    "nodeGuardExit": {
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "exitCode": 0
+    },
+    "browserFileCount": 29,
+    "browserTAP": {
+      "tests": 33,
+      "pass": 33,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "codeApprovalSignalSha": "313590d1f43e2c5a47ec366aad4357aa78b4477b",
+    "codeApprovalRow": "| 03:43 | CODE-APPROVED 9e24dcb0b06b82250086b22ac0fc18b71451b2fe（以 CI 为条件） | 审过 c3dac9b→9e24dcb：legacyRound 在账号模式下改用 resolveAccountIdentity（touchSession:false）复核角色，与 access/identity.ts 用法一致，非账号模式不变；新增 stage9-v2-legacy-grader 测试，无放宽。条件：CI run 38785854786 全绿。绿后 Claude 将快进 main 到此 SHA，会在此追加 MAIN-READY 行。继续彩排 |",
+    "codeApprovalObservedAt": "2026-10-15 18:52:19 UTC",
+    "approvalWasConditionalOnCI": true,
+    "ciConditionSatisfied": true,
+    "mainObserved": {
+      "sha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+      "observedAt": "2026-10-15 19:04:23 UTC",
+      "signalBranchSha": "4e7d1456a55f076995123c95b399a1c41efdafec"
+    },
+    "mainEqualsCandidateAtThatObservation": true,
+    "productionReadiness": "HOLD pending real local rehearsal and root production-release decision; exact source main observed",
+    "humanHardDeadlineBeijing": "2026-10-16 08:30",
+    "expiresAt": 1792110600000,
+    "previousMainObservation": {
+      "sha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
+      "observedAt": "2026-10-15 18:52:19 UTC"
+    }
+  },
+  "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
+  "openOperationId": "403c2976-f1d9-460f-ae55-3661439ddedc",
+  "productionReadiness": "HOLD pending explicit Claude package review, complete local rehearsal and publish initialization lease-blocker resolution",
+  "readyToPublish": false,
+  "GOGranted": false,
+  "R2GateCreated": false,
+  "CloudflareOperations": 0,
+  "productionWrites": 0,
+  "modelCalls": 0
+}

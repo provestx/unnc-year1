@@ -1,0 +1,14 @@
+{
+  "checkedAt": "2026-10-15T19:50:31.066263+00:00",
+  "previousDirectories": [
+    "inputs-9e24-lease",
+    "g2-output-9e24-lease",
+    "g3-output-9e24-lease",
+    "safe-package-9e24-lease"
+  ],
+  "fileCount": 70,
+  "allPreviousFileBytesUnchanged": true,
+  "canonicalRuntimeAndPrivateRunnerUnchangedAtGeneratorCompletion": true,
+  "canonicalRuntimeNotWrittenByThisTask": true,
+  "privateRunnerNotWrittenByThisTask": true
+}

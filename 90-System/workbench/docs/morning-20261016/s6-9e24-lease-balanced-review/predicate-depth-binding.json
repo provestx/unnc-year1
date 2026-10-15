@@ -1,0 +1,45 @@
+{
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "status": "HOLD",
+  "approvedOpenCheckIndexZeroBased": 23,
+  "scopeBinding": {
+    "checkIndexZeroBased": 23,
+    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "originalSqlSha256": "44f7f5a29bb4e4fc429992d7b7a542482878b58580df79d13ba17b4c9ae17656",
+    "proposalSqlSha256": "e34b3600cd07fcee3f447081242860cdb4ef82c863982f30156ef2c8ca846129",
+    "insertedParentheses": 68,
+    "andOperandCount": 35,
+    "bindingCount": 9,
+    "priorProposalCheckDigest": "5a0d31d1071e7b5de8a39d75eb644975e7788379fc9ab93754a949d7ae109ff6",
+    "equivalenceEvidenceDigest": "41c500c5f6d5c78d0f2b6fff06a2764f466fc50b5c94106899f2ba90f241c44d",
+    "equivalenceEvidenceSha256": "3e5095345f31955940df2e27a20f767f1811f6e67f05cf0b6941bc2d65790528",
+    "localMiniflareD1EvidenceDigest": "dbe9061c8ecc77b0114c699d9e79485c8c136ff84fc63774629b0e8ce6f7e1c0",
+    "localMiniflareD1EvidenceSha256": "ac90f4ede1981bc48b032d7db19416ee8e754dd66029fa7e2db0544d933e6c4b",
+    "bindingRule": "Only binding index 1 is rebound to the newly computed assembly manifestHash; the other eight values and all nine positions remain unchanged.",
+    "change": "Parentheses-only balanced binary association of the same 35 existing top-level AND operands; all nested OR/AND terms remain byte-identical.",
+    "readiness": "HOLD pending explicit Claude package review and complete local rehearsal; prior original-checkpoint failed on local Miniflare D1 with expression depth 100.",
+    "retainedBlocker": "Initialize retains zero-lease check; the current GitHub publish entry acquires a study lease before migrations and requires resolution before production use."
+  },
+  "exactGeneratedOpenCheck": {
+    "bindings": [
+      "38cd03d1-7831-4070-ba01-42d877f14ee3",
+      "a4a88109a1ea8d1a440205dc0727a7a0ec04b4b6dd45dae8f057aa04e4c3c205",
+      "production-9e24dcb-4cc057eb",
+      "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+      "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+      "38cd03d1-7831-4070-ba01-42d877f14ee3",
+      "e90bb1ff-221b-4d19-8c45-188a89fc50ff",
+      "403c2976-f1d9-460f-ae55-3661439ddedc",
+      "4cc057eb-47f8-428d-a868-e61e0b7c5375"
+    ],
+    "sql": "SELECT CASE WHEN (SELECT COUNT(*) FROM release_backup_evidence)=0\n AND (SELECT COUNT(*) FROM release_maintenance)=1 AND EXISTS(\n SELECT 1 FROM release_maintenance m\n JOIN release_maintenance_operations o ON o.operation_id=m.operation_id\n JOIN release_maintenance_operations i ON i.operation_id=?\n WHERE (((((m.singleton=1 AND m.receipt_state='confirmed' )AND( m.manifest_hash=? AND m.deployment_revision=?\n ))AND(( i.action='initialize' AND i.expected_revision IS NULL )AND( i.new_revision=?\n AND i.manifest_hash=m.manifest_hash )))AND((( i.deployment_revision=m.deployment_revision\n AND json_valid(i.receipt)\n )AND( json_extract(i.receipt,'$.version')=1\n AND json_extract(i.receipt,'$.operationId')=i.operation_id\n ))AND(( json_extract(i.receipt,'$.action')=i.action\n AND json_extract(i.receipt,'$.expectedRevision') IS i.expected_revision\n )AND( json_extract(i.receipt,'$.newRevision')=i.new_revision\n AND( json_extract(i.receipt,'$.state')='closed'\n AND json_extract(i.receipt,'$.manifestHash')=i.manifest_hash\n )))))AND(((( json_extract(i.receipt,'$.deploymentRevision')=i.deployment_revision\n AND json_extract(i.receipt,'$.requestHash')=i.request_hash\n )AND( m.revision=o.new_revision AND m.manifest_hash=o.manifest_hash ))AND(( m.deployment_revision=o.deployment_revision\n AND m.request_hash=o.request_hash )AND( m.receipt=o.receipt\n AND( json_valid(o.receipt)\n AND json_extract(o.receipt,'$.version')=1\n ))))AND((( json_extract(o.receipt,'$.operationId')=o.operation_id\n AND json_extract(o.receipt,'$.action')=o.action\n )AND( json_extract(o.receipt,'$.expectedRevision') IS o.expected_revision\n AND json_extract(o.receipt,'$.newRevision')=o.new_revision\n ))AND(( json_extract(o.receipt,'$.state')=m.state\n AND json_extract(o.receipt,'$.manifestHash')=o.manifest_hash\n )AND( json_extract(o.receipt,'$.deploymentRevision')=o.deployment_revision\n AND( json_extract(o.receipt,'$.requestHash')=o.request_hash\n AND ((m.state='closed' AND m.revision=? AND m.operation_id=? AND o.action='initialize'\n AND o.expected_revision IS NULL AND (SELECT COUNT(*) FROM release_maintenance_operations)=1)\n OR (m.state='open' AND m.revision=? AND m.operation_id=? AND o.action='open'\n AND o.expected_revision=? AND (SELECT COUNT(*) FROM release_maintenance_operations)=2))))))))\n ) THEN 1 ELSE 0 END"
+  },
+  "priorProposalCheckRetainedForAudit": true,
+  "proposalPriorManifestBindingReplacedOnlyAtIndex1": true,
+  "allOtherBindingValuesAndPositionsUnchanged": true,
+  "allControlConditionsPreserved": true,
+  "localD1Meaning": "The actual SQL execution evidence is from isolated local Miniflare D1 on this Mac; no remote production or restore D1 was queried or changed by this step.",
+  "completeLocalRehearsalPassedByThisStep": false,
+  "explicitClaudePackageApprovalReceivedByThisStep": false,
+  "initializationLeaseBlocker": "Initialize check13 still requires zero study_writer_lease rows; current GitHub publish entry acquires study lease before migrations. Resolve this independent blocker before production use."
+}

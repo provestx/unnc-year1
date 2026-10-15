@@ -1,6 +1,6 @@
 {
   "status": "CODE-READY",
-  "createdAt": "2026-10-15T19:37:58.669492+00:00",
+  "createdAt": "2026-10-15T19:52:08.698868+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
@@ -41,41 +41,47 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "HOLD: main and MAIN-READY match 9e24. Request explicit Claude lease-package review; actual local Miniflare D1 open still UNAVAILABLE. No GO or READY-TO-PUBLISH.",
+  "nextGate": "HOLD: explicitly review balanced lease package; local open/cold restart/v2 login/save passed, final model request failed with unknown dispatch counted as 1. Resolve model diagnostic and production workflow/initialize-lease blockers before GO.",
   "notes": [
     "PR27页面保留已合并历史头0d0aab6；本次候选是其原分支头9e24dcb，完整CI与实际checkout均对应新SHA。",
     "生产包绑定该新SHA重新生成；当前旧c3包仍HOLD。用户GO循环截止北京时间2026-10-16 13:00，不延长审批包自身有效期或其他生产操作期限。",
     "用户已在其Bash隐藏输入R2令牌，并于02:53告知已启动60秒GO等待循环；仅局部env传给固定R2入口。executor不读取用户变量，GO尚未创建，上传后只读观察18条逐个hash/size读回回执再推READY。",
-    "真实彩排使用本地Miniflare D1/R2、B2原导出及七条迁移；真实v2登录、保存一道合成练习和一次DeepSeek批改仍待执行，跨运行最多5次。测试stub不计真实调用也不作彩排通过。"
+    "Local Miniflare rehearsal now passed reviewed open, cold restart, actual v2 login and synthetic save. Grade failed with unknown dispatch: conservatively one possible call, no refund/resend. Complete rehearsal and production readiness remain HOLD."
   ],
-  "realDeepSeekCalls": 0,
+  "realDeepSeekCalls": null,
   "productionWritesPerformed": false,
   "deploymentTriggered": false,
   "packageReview": {
     "status": "HOLD_PENDING_EXPLICIT_CLAUDE_REVIEW_AND_SUCCESSFUL_LOCAL_REHEARSAL",
-    "path": "90-System/workbench/docs/morning-20261016/s6-9e24-lease-review",
-    "packageManifestSha256": "cb845acd6b7a2332f36b796c4b4147501ad6bc8648276ced0226bc2c395287a3",
-    "runtimeManifestSha256": "887d17f0d57bb43d65fcdbb59538ac27252e026b6710441fbf18468cbac8e1d6",
-    "files": 41,
+    "path": "90-System/workbench/docs/morning-20261016/s6-9e24-lease-balanced-review",
+    "packageManifestSha256": "fa7a865dbe975412603e90189e89f888500c8161de66290fe97aad7134e82800",
+    "runtimeManifestSha256": "4c0480185db9a64b23d4c2c6ff9e79846b895f45e4a908696daffa57ecadd589",
+    "files": 47,
     "records": 18,
     "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "openPredicateChange": "index13 requires one exact study lease owner and live bounded TTL; initialize predicates remain unchanged",
+    "openPredicateChange": "exact study lease index13 retained; index23 adds only 68 parentheses to balance all existing AND conditions; 9 bindings and closed/open branches preserved",
     "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
     "expiresAtBeijing": "2026-10-16 08:30",
-    "explicitApprovalObserved": false
+    "explicitApprovalObserved": false,
+    "offlineAssertions": 179,
+    "supersedesLeaseOnlyPackageManifestSha256": "cb845acd6b7a2332f36b796c4b4147501ad6bc8648276ced0226bc2c395287a3"
   },
   "localRehearsal": {
     "success": false,
     "databaseKind": "local Miniflare D1 only; no remote restore database used",
-    "failedStage": "local-reviewed-open",
-    "errorCode": "UNAVAILABLE",
-    "lastAttempt": "2026-10-15T19:36:04.207Z–2026-10-15T19:36:06.898Z",
+    "failedStage": "local-one-real-deepseek-grade",
+    "errorCode": "REHEARSAL_CHECK_FAILED; stored review UNAVAILABLE",
+    "lastAttempt": "2026-10-15T19:48:54.665Z-2026-10-15T19:48:58.242Z",
     "completedStages": [
       "full typed backup import: 22 tables / 357 rows preserved",
       "18 local R2 records with hash readback",
       "7 reviewed migrations",
       "platform budget initialization",
-      "closed real Worker startup"
+      "closed real Worker startup",
+      "reviewed open with all conditions",
+      "fresh process cold restart with persistent local state",
+      "actual /auth/login v2 admin authentication",
+      "one synthetic practice saved"
     ],
     "diagnostic": {
       "openBatchStatements": 54,
@@ -96,10 +102,15 @@
       "originalFailedDatabaseUntouched": true,
       "semanticPreservingRewritePending": true
     },
-    "realDeepSeekCalls": 0,
+    "realDeepSeekCalls": null,
     "productionWrites": 0,
     "remoteR2Writes": 0,
-    "GOExists": false
+    "GOExists": false,
+    "possibleModelCalls": 1,
+    "modelCallState": "unknown",
+    "actualDeepSeekSuccesses": 0,
+    "modelAttemptId": "b69dd57e-fd79-4637-bfe8-9df44b6df041",
+    "noRefundOrResend": true
   },
   "productionBlockers": [
     {
@@ -113,5 +124,9 @@
       "fact": "initialize check13 requires zero leases but GHA acquires study lease first",
       "required": "bind initialization approval to exact migration owner and TTL; preserve lease enforcement; fresh review"
     }
-  ]
+  ],
+  "possibleModelCalls": 1,
+  "modelCallState": "unknown",
+  "maximumModelCalls": 5,
+  "actualDeepSeekSuccesses": 0
 }

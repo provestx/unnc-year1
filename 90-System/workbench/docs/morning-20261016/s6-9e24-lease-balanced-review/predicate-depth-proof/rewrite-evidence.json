@@ -1,0 +1,366 @@
+{
+  "observedAtUtc": "2026-10-15T19:44:33.520539+00:00",
+  "sourceSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "originalSqlSha256": "44f7f5a29bb4e4fc429992d7b7a542482878b58580df79d13ba17b4c9ae17656",
+  "proposalSqlSha256": "e34b3600cd07fcee3f447081242860cdb4ef82c863982f30156ef2c8ca846129",
+  "originalSqlBytes": 2218,
+  "proposalSqlBytes": 2286,
+  "bindingCount": 9,
+  "bindingsUnchanged": true,
+  "change": "Only parentheses inserted around a balanced binary association of the existing top-level EXISTS WHERE AND operands.",
+  "originalByteSequenceExactlyRecoverableByRemovingRecordedInsertions": true,
+  "insertions": [
+    {
+      "proposalOffset": 303,
+      "character": "("
+    },
+    {
+      "proposalOffset": 304,
+      "character": "("
+    },
+    {
+      "proposalOffset": 305,
+      "character": "("
+    },
+    {
+      "proposalOffset": 306,
+      "character": "("
+    },
+    {
+      "proposalOffset": 307,
+      "character": "("
+    },
+    {
+      "proposalOffset": 354,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 358,
+      "character": "("
+    },
+    {
+      "proposalOffset": 407,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 408,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 412,
+      "character": "("
+    },
+    {
+      "proposalOffset": 413,
+      "character": "("
+    },
+    {
+      "proposalOffset": 469,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 473,
+      "character": "("
+    },
+    {
+      "proposalOffset": 529,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 530,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 531,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 535,
+      "character": "("
+    },
+    {
+      "proposalOffset": 536,
+      "character": "("
+    },
+    {
+      "proposalOffset": 537,
+      "character": "("
+    },
+    {
+      "proposalOffset": 611,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 615,
+      "character": "("
+    },
+    {
+      "proposalOffset": 716,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 717,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 721,
+      "character": "("
+    },
+    {
+      "proposalOffset": 722,
+      "character": "("
+    },
+    {
+      "proposalOffset": 842,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 846,
+      "character": "("
+    },
+    {
+      "proposalOffset": 907,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1015,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1016,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1017,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1018,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1019,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1023,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1024,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1025,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1026,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1158,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1162,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1226,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1227,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1231,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1232,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1313,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1317,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1343,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1411,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1412,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1413,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1414,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1418,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1419,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1420,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1527,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1531,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1662,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1663,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1667,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1668,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1775,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 1779,
+      "character": "("
+    },
+    {
+      "proposalOffset": 1854,
+      "character": "("
+    },
+    {
+      "proposalOffset": 2259,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 2260,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 2261,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 2262,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 2263,
+      "character": ")"
+    },
+    {
+      "proposalOffset": 2264,
+      "character": ")"
+    }
+  ],
+  "andOperandCount": 35,
+  "whereAndBinaryDepthBefore": 34,
+  "whereAndBinaryDepthAfterUpperBound": 6,
+  "closedOpenOrAndAllNestedTermsUnchanged": true,
+  "nullAssociativitySQLiteTruthTableCasesPassed": 27,
+  "sqliteControlTableCases": [
+    {
+      "case": "actual-failed-runtime-closed",
+      "original": 1,
+      "proposal": 1
+    },
+    {
+      "case": "synthetic-approved-open-success",
+      "original": 1,
+      "proposal": 1
+    },
+    {
+      "case": "closed-reject-wrong-manifest_hash",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-deployment_revision",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-receipt_state",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-state",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-revision",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-operation_id",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "closed-reject-wrong-request_hash",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "initial-operation-expected_revision-None",
+      "original": 1,
+      "proposal": 1
+    },
+    {
+      "case": "initial-operation-expected_revision-ffffffffffffffffffffffffffffffffffff",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "initial-operation-receipt-{}",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "initial-operation-receipt-{\"version\":null}",
+      "original": 0,
+      "proposal": 0
+    },
+    {
+      "case": "initial-operation-receipt-{\"expectedRevision\":\"wrong\"}",
+      "original": 0,
+      "proposal": 0
+    }
+  ],
+  "failedRuntimeSourceSha256": "4c34b48e33536be849e9810707c97ff2b5625bb5cbf1637dbe384cfffdda3b9d",
+  "failedRuntimeSourceUnchanged": true,
+  "notAnApprovalOrFormalPackageChange": true
+}

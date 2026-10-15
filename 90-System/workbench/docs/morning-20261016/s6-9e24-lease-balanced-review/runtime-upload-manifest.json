@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "unnc-production-runtime-upload-manifest-v1",
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "recordRoot": "g2-output-9e24-lease-balanced",
+  "recordCount": 18,
+  "records": [
+    {
+      "key": "release-reviews/evidence/schema/f1347de092802763b0d4b261dad91f07aaa9c02e9e07c2a19aac8866c39c2701.json",
+      "size": 4855,
+      "sha256": "717010551a75bb13152491eaa35716c89a65f2c7cb252df39ba686595da5e9ac"
+    },
+    {
+      "key": "release-reviews/evidence/nativeIdentity/aaf838534dfc3195c72e9b876bd0cca4471326a24450ae2fbc4935fd9e588faf.json",
+      "size": 1212,
+      "sha256": "530ce20b96a5f8f80b367521fe8759571147a8e74f8598f51d9398fa0e2d15f4"
+    },
+    {
+      "key": "release-reviews/evidence/privateResources/18087d0e5a0412a526293bef53d332b6fe91eb6a0934ada5a7f2884ddbe8f343.json",
+      "size": 2520,
+      "sha256": "151eb33da36ba2a51f36df39c39a00dfc9ae517a5225915663b1203596bb96a6"
+    },
+    {
+      "key": "release-reviews/evidence/backgroundRecovery/b20f24f64dd833d6b2b46ae1fe38eade034338864a157cb99f37947a8fb82edd.json",
+      "size": 1428,
+      "sha256": "496b2b586787c91b84e6dbfd3c6ca496f48536c857c994eab9afbf641c9dee00"
+    },
+    {
+      "key": "release-reviews/evidence/completeBackupRestore/f049fdb2b1cab6cdace71ba8927dbb8c975769cb717bb3b405029ed1456db2fb.json",
+      "size": 4345,
+      "sha256": "b78f21c1d9f3474f1760169badfe05862ccf457b60b329424249044b114a3d55"
+    },
+    {
+      "key": "release-reviews/evidence/permissionAudit/bc47b16bd75a04a393a5cf1d6b547ca4e47e30e501a4786fb6b9f8b0f6e96ebe.json",
+      "size": 5555,
+      "sha256": "763273e10117661f9464a2708588f4260dd1757dece7c3dcde751ac59de3f530"
+    },
+    {
+      "key": "release-reviews/evidence/sourceValidation/9ae5ddb3187bce83c6afcce2c31c86288f7317a3e4c0e92bdd5690d1f069b239.json",
+      "size": 3441,
+      "sha256": "c38c52bee286a42c51e8414bdfe19726f24d2d3e05299bd6f2b51a4bef9f93f6"
+    },
+    {
+      "key": "release-reviews/evidence/modelExecution/b7ae5ccb37808950a3f6f041ea256c4d40b9fb7de6e03c34f8e539c95ca54351.json",
+      "size": 2080,
+      "sha256": "d298c7d9e627b5297bb80460825a7cf32bf27afdb554f2f7d19531e7bdd57e2f"
+    },
+    {
+      "key": "release-reviews/assembly/production-9e24dcb-4cc057eb-assembly.json",
+      "size": 1665,
+      "sha256": "18df7f286e7c95dcf7fd02227a487d0b99b1baca5e9c1441680bff50e4c2d3f2"
+    },
+    {
+      "key": "release-reviews/admission/production-9e24dcb-4cc057eb-initialize.json",
+      "size": 5680,
+      "sha256": "11a18db0b8dbfe9c5984222395c6cbbf2440af916a076bed7667f9b0ae418b24"
+    },
+    {
+      "key": "release-reviews/admission-operations/38cd03d1-7831-4070-ba01-42d877f14ee3.json",
+      "size": 5680,
+      "sha256": "11a18db0b8dbfe9c5984222395c6cbbf2440af916a076bed7667f9b0ae418b24"
+    },
+    {
+      "key": "release-reviews/admission/production-9e24dcb-4cc057eb-open.json",
+      "size": 7477,
+      "sha256": "3fe4cc3e7f38514424bf8dba9268560b54dd3d84cec8f17ebe475178f07602f1"
+    },
+    {
+      "key": "release-reviews/admission-operations/403c2976-f1d9-460f-ae55-3661439ddedc.json",
+      "size": 7477,
+      "sha256": "3fe4cc3e7f38514424bf8dba9268560b54dd3d84cec8f17ebe475178f07602f1"
+    },
+    {
+      "key": "release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
+      "size": 2124,
+      "sha256": "c40ad90df89123969fe6d7033b643941da66619a7d8ae78d571da6729df3720f"
+    },
+    {
+      "key": "release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
+      "size": 2842,
+      "sha256": "2d8068cc7002dfe4a97ea2fd48dff3c83e0409f8c1b9a8551af0571d1ed2fe86"
+    },
+    {
+      "key": "release-reviews/model/production-9e24dcb-4cc057eb-model.json",
+      "size": 1348,
+      "sha256": "e49a18bcf24aeb3f711320cbec3470e80836cda3b9ddea694b535c75baf85da6"
+    },
+    {
+      "key": "release-reviews/migration/production-9e24dcb-4cc057eb-migrations.json",
+      "size": 15676,
+      "sha256": "b0f014fc21ea848618a4a6545b9835ac7578c648a06943b7f4a5e6edccd5e113"
+    },
+    {
+      "key": "release-reviews/deployments/9e24dcb0b06b82250086b22ac0fc18b71451b2fe.json",
+      "size": 7083,
+      "sha256": "c955661aeffce1b338897fe19c0cac5a1f174a1d8e28e7b439962bc23376f664"
+    }
+  ],
+  "deploymentKey": "release-reviews/deployments/9e24dcb0b06b82250086b22ac0fc18b71451b2fe.json",
+  "deploymentSha256": "c955661aeffce1b338897fe19c0cac5a1f174a1d8e28e7b439962bc23376f664",
+  "approvedAt": 1792087200000,
+  "expiresAt": 1792110600000,
+  "humanHardDeadlineBeijing": "2026-10-16 08:30",
+  "mainObserved": {
+    "sha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "observedAt": "2026-10-15 19:04:23 UTC",
+    "signalBranchSha": "4e7d1456a55f076995123c95b399a1c41efdafec"
+  },
+  "productionReadinessAtPreparation": "HOLD pending explicit Claude package review, complete local rehearsal and publish initialization lease-blocker resolution; no GO/R2 granted",
+  "readyToPublish": false,
+  "executionPerformed": false,
+  "generatedBy": "Actual 9e24 G2 CLI once; only open check23 parentheses-only AND association and required manifest bindings changed relative to lease package"
+}

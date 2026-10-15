@@ -1,0 +1,39 @@
+{
+  "startedAtUtc": "2026-10-15T19:45:18.632Z",
+  "localOnly": true,
+  "hardTimeoutMs": 20000,
+  "sourceOriginalSha256": "4c34b48e33536be849e9810707c97ff2b5625bb5cbf1637dbe384cfffdda3b9d",
+  "checks": [
+    {
+      "name": "original-raw",
+      "sqlBytes": 2218,
+      "bindingCount": 9,
+      "success": true,
+      "value": 1
+    },
+    {
+      "name": "proposal-raw",
+      "sqlBytes": 2286,
+      "bindingCount": 9,
+      "success": true,
+      "value": 1
+    },
+    {
+      "name": "original-checkpoint",
+      "sqlBytes": 2303,
+      "bindingCount": 9,
+      "success": false,
+      "code": "SQLITE_EXPRESSION_DEPTH_100"
+    },
+    {
+      "name": "proposal-checkpoint",
+      "sqlBytes": 2371,
+      "bindingCount": 9,
+      "success": true,
+      "value": 1
+    }
+  ],
+  "success": true,
+  "sourceUntouched": true,
+  "finishedAtUtc": "2026-10-15T19:45:19.106Z"
+}
