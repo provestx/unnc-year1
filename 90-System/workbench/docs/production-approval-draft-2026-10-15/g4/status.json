@@ -130,5 +130,10 @@
       "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
       "evidenceDigest": "a11a0cc7f5dfab268391acdc6990d70249fb25020ddbd216e45062cb3652d4ed"
     }
+  },
+  "supersededByApprovedWindowA": {
+    "statusFile": "a-approved-2330/status.json",
+    "runtimeManifest": "a-approved-2330/runtime-upload-manifest.json",
+    "meaning": "This A package contains actual formal G2/G3 outputs with approved window and exact approved templates. Earlier drafts are history, not upload inputs. B remains stopped for Claude."
   }
 }

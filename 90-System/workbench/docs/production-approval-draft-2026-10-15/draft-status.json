@@ -142,5 +142,10 @@
     "statusFile": "g4/status.json",
     "generatorReceipts": "g4/generator-receipts.json",
     "meaning": "Prior statements describe the pre-G4 iteration. G4 has now run G3 successfully and G2 unsuccessfully; read the dated receipts."
+  },
+  "supersededByApprovedWindowA": {
+    "statusFile": "a-approved-2330/status.json",
+    "runtimeManifest": "a-approved-2330/runtime-upload-manifest.json",
+    "meaning": "This A package contains actual formal G2/G3 outputs with approved window and exact approved templates. Earlier drafts are history, not upload inputs. B remains stopped for Claude."
   }
 }

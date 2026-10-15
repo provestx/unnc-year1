@@ -1,0 +1,23 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "userDecision": "2026-10-15 23:10 Asia/Shanghai",
+  "step": "A only",
+  "approvedAt": 1792078200000,
+  "expiresAt": 1792085400000,
+  "approvedAtUtc": "2026-10-15T15:30:00.000Z",
+  "expiresAtUtc": "2026-10-15T17:30:00.000Z",
+  "policyExpiresAt": "2027-01-31T23:59:59+08:00",
+  "perCallCostMicros": 100000,
+  "closedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+  "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+  "learningTemplateApproved": true,
+  "intakeTemplate": "exact frozen source SYSTEM",
+  "S6EightItemsApproved": true,
+  "claudeReleaseReceived": false,
+  "BStarted": false,
+  "CloudflareOperations": 0,
+  "productionOperations": 0,
+  "R2Operations": 0,
+  "modelCalls": 0,
+  "publicationTriggered": false
+}

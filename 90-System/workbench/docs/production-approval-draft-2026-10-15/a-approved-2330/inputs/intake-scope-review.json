@@ -1,0 +1,17 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "seed": "f5d69d55-cf13-475a-914e-67ba9bd56354",
+  "origin": "G4 private prepare-g4-inputs.mjs randomUUID() line85; proposed initial acceptance placeholder, not existing/authenticated job",
+  "runtimeConclusion": "Does not form a fixed allowlist for normal uploads; production ports authenticate current domain then replace scope with actual intakeId; learning similarly uses current authenticated session.",
+  "sourceReferences": [
+    "cloud/production-model-ports.ts:447-489",
+    "cloud/intake/budget.ts:338-343,595-613,657-675"
+  ],
+  "existingTestReferences": [
+    "tests/phase15-production-model-ports.mjs:135,270-309",
+    "tests/phase15-production-model-ports.mjs:1016-1034,1052-1055,1163-1178"
+  ],
+  "testsRunThisRound": false,
+  "staticEvidence": "Existing test initializes random seed, successfully sends two later new uploads, asserts actual intakeIds/two consumed records in same pool; learning completes current session, replay sends once and correct native daily quota changes.",
+  "policySeedRegenerated": false
+}
