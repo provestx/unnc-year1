@@ -1,40 +1,37 @@
 {
-  "status": "HOLD_CLAUDE_DIRECTION_FIX",
+  "status": "HOLD_EXACT_SHA_CI_RUNNING",
   "createdAt": "2026-10-15T19:52:08.698868+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
     "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
     "branch": "codex/stage9-production-plan",
-    "branchHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4"
+    "branchHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6"
   },
   "ci": {
-    "runId": 38806725285,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38806725285",
-    "headSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
-    "status": "completed",
-    "conclusion": "failure",
-    "actualCheckout": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
-    "observedAtUtc": "2026-10-15T21:25:47Z",
-    "note": "Historical B9: exact Node153files/2566pass plus tsc/lint/format success; browser scanned-PDF case reached original15s limit and was cancelled. Browser20/29 files executed. Aggregate failure; B8/B9 two-phase direction remains rejected. No replacement candidate CI is claimed.",
-    "browser_regression": {
-      "status": "completed",
-      "conclusion": "failure",
-      "failureObservedAtUtc": "2026-10-15T21:16:53Z",
-      "actualExecutedFiles": 20,
-      "remainingFilesNotExecuted": 9,
-      "failingFileTAP": {
-        "tests": 9,
-        "pass": 8,
-        "fail": 0,
-        "cancelled": 1
-      },
-      "timeoutMs": 15000,
-      "rootCause": "unknown; the existing 15-second timeout was observed, not established as the underlying cause"
+    "runId": 38811960817,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38811960817",
+    "attempt": 1,
+    "headSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "status": "in_progress",
+    "conclusion": null,
+    "actualCheckout": null,
+    "createdAtUtc": "2026-10-15T21:43:00Z",
+    "observedAtUtc": "2026-10-15T21:44:59Z",
+    "node_regression": {
+      "jobId": 116687129299,
+      "status": "in_progress",
+      "conclusion": null,
+      "currentStep": "regression"
     },
-    "node_regression": "pending",
-    "completedAtUtc": "2026-10-15T21:25:08Z",
-    "evidenceSha256": "8638d86278d5d014829f5fd037968f80ca769e0d901a0452a8dde41f9590119d"
+    "browser_regression": {
+      "jobId": 116687128878,
+      "status": "in_progress",
+      "conclusion": null,
+      "buildCompleted": true,
+      "currentStep": "regression"
+    },
+    "note": "Actual API observation supplied by root: both jobs are in regression; browser completed Build. No pass or complete-run conclusion exists in this snapshot. Job checkout-log verification remains separate from the run headSha."
   },
   "changes": {
     "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
@@ -42,8 +39,10 @@
     "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。",
     "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。",
     "nativeModelTransport": "Use manual redirects in the native Workers fetch transport; existing HTTP status, redirected/url, body and cancellation checks remain. Native workerd regression proves legacy error rejected before outbound and 302/307 never followed.",
-    "initializationLease": "Initialize permits only the study lease owned by the trusted migration approval operation. NULL-safe comparison preserves extra/foreign/NULL-id rows; typed preservation excludes only the exact own row. No COUNT<=1 or release gap.",
-    "reviewedPublishWorkflow": "按用户原计划8914268修正，代码尚在实现、待审：恢复原单次发布 workflow，仅保留既有 approve_1_0_bindings 输入，产品改动上限200行；从发布必经路径解开冻结C模块，复用既有B bindingDelta、真实R2绑定审批及manual dispatch的exact-main/source流程。旧C仍拒绝假UUID/receipt，但其首次上传限制不是本次发布必须补的新授权协议；不新增grant或registry框架。"
+    "initializationLease": "The trusted source SHA binds publish-${sourceRevision} as the study lease owner. Exact init13 checks, NULL-safe matching, full typed preservation excluding only that exact own lease, and post-acquire checks remain. Same-SHA owner/rerun semantics await Claude review; this is not an approval claim.",
+    "reviewedPublishWorkflow": "Implemented and normally pushed as9502721: the original single workflow and sole approve_1_0_bindings input use existing B approval records in sourceValidation.resourceBindingDelta. The real seven-step migration composition precedes one fixed retained-version POST, actual UUID/readback, exact main/source checks and selection. C command/version reader/provenance files remain unchanged from9e and outside the mandatory direct path. No new grant or registry framework. Product net580 exceeds target200; exact-source CI and Claude review are pending.",
+    "rollbackMetadata": "The actual rollback metadata-preservation finding was fixed and covered by postfix remote/full-B local checks. No real Worker deployment or rollback was performed.",
+    "bindingApprovalExpiry": "Both existing candidate/applied binding approvals receive a final synchronous expiry check after the last asynchronous preflight; the returned current-check closure runs immediately before the fixed upload POST and selection cut."
   },
   "requiredTests": {
     "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
@@ -51,13 +50,13 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Complete and review the plan-compliant B direct path under Claude 05:05 FIX: original single workflow, sole approve input, existing bindingDelta plus actual R2 binding approval, exact main/source checks, and the proposed publish-source-SHA lease owner. Frozen C remains outside the mandatory launch path; no new conditional publish grant or registry is required. Local restoration is not a committed or approved replacement until a concrete new candidate has its own full CI and review. B8/B9 CI cannot approve a replacement. Keep old packages frozen and GO absent; a newly approved source/package still requires the final local rehearsal within the existing approval expiry.",
+  "nextGate": "Wait for exact source9502721 run38811960817 to finish, then obtain Claude review of the concrete code, source-owner semantics and productnet580 versus target200. Existing Mac OAuth lacks listed R2 permissions, so complete B facts and the seven-key inventory are unavailable; GHA R2 scope is unknown. Do not switch tokens, inspect hidden shell variables or fabricate facts. Any final human merge M must use the narrow CI-C mapping only after verifying C is a direct parent and the complete Git trees are identical; final M signals, owner, package and GO remain required. Keep historical packages frozen, GO absent and both unknown model attempts reserved; no production/R2/Worker writes are authorized by local checks.",
   "notes": [
-    "PR27 merged historical head remains unchanged. The actual original-branch remote head is B9 b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4; main remains 9e24dcb0b06b82250086b22ac0fc18b71451b2fe in the latest supplied API observation.",
-    "Claude 05:05 FIX rejected both B8 and B9 publish directions: return to the original single workflow, the sole approve input and at most 200 product-code lines. Local restoration does not mean a replacement commit, CODE-APPROVED or MAIN-READY.",
+    "PR27 historical merged head is preserved. The active original-branch candidate is950272191fbd91af38902782e74d3d7dac78dcf6, normally pushed and remotely read back at21:43:01.157621Z; its code worktree is clean. The last recorded main observation remains historical9e24 and does not establish a later merge.",
+    "Claude05:05FIX rejected historical B8/B9 two-phase directions. The replacement single-workflow B implementation is now committed/pushed as9502721, but has no new CODE-APPROVED/MAIN-READY or full-CI-pass claim; the productnet580 versus200 target remains unresolved.",
     "The user GO/R2 wait ends at 2026-10-16 13:00 Beijing; package and production approvals still expire at 2026-10-16 08:30 Beijing.",
     "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates.",
-    "Correction based on actual plan8914268 lines15,56-58,120: C is frozen, preserved and self-tested, while removed from mandatory publication. The earlier conditional publish-grant proposal was paused before being written and is not a required user decision or launch blocker."
+    "Actual plan8914268 lines15,56-58,120 keeps C frozen/preserved/self-tested while unhooking it from mandatory publication. The earlier conditional publish-grant proposal was paused before being written; it is neither an active scheme nor a required decision/blocker."
   ],
   "realDeepSeekCalls": null,
   "productionWritesPerformed": false,
@@ -146,44 +145,103 @@
   },
   "productionBlockers": [
     {
-      "kind": "claude-direction-fix",
-      "state": "blocked",
-      "note": "B8 and B9 stage/select direction rejected. Single workflow / sole approve input / a target of <=200 product-code lines remain pending review."
+      "kind": "exact-sha-ci-running",
+      "state": "waiting_for_actual_result",
+      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+      "runId": 38811960817,
+      "note": "At21:44:59Z Node and browser are in regression; browser Build completed. No pass conclusion."
+    },
+    {
+      "kind": "claude-code-review-and-line-budget",
+      "state": "pending_review",
+      "note": "Candidate9502721 is committed/pushed. Product net a0+b81+c499=580; c adds574/removes75. The target200 is not met. Local checks do not approve the code or budget."
     },
     {
       "kind": "publish-source-sha-lease-owner",
-      "state": "proposal_pending_review",
-      "note": "Using the exact publish source SHA as owner identity is proposed; it is not an accepted replacement for the current workflow run owner yet."
+      "state": "implemented_pending_claude_review",
+      "note": "The exact trusted source binds the publish-SHA owner. Same-SHA rerun semantics and final human-merge-M owner/package binding still require review."
     },
     {
-      "kind": "new-exact-source-ci-review-and-main",
-      "state": "pending_new_candidate",
-      "remoteHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
-      "runningRunId": 38806725285,
-      "note": "B8 run38803755851 failed with 3 failures. B9 browser job actually failed at21:16:53Z with9tests/8pass/0fail/1cancel;20files ran and9were not executed. The observed15-second timeout has an unknown root cause. Node remains pending and the complete run is unfinished; both publish directions were rejected. A new candidate requires fresh exact-checkout full CI and Claude review/main signals."
+      "kind": "existing-r2-permission-and-b-facts",
+      "state": "blocked",
+      "note": "Existing Mac OAuth whoami lists six scopes with no R2 permission. Complete B facts and seven-key inventory have not been obtained. GHA R2 scope remains unknown. No alternate token, hidden shell variable or fabricated inventory is permitted."
     },
     {
-      "kind": "new-source-package-and-rehearsal",
+      "kind": "final-m-signals-package-go-and-rehearsal",
       "state": "pending",
-      "note": "Historical 9e24 package remains frozen and inactive for a new candidate. No new final package or successful new-candidate real model rehearsal is claimed."
+      "note": "Human mergeM is not yet recorded. A CI result forC can map only through direct-parent and complete-tree equality verification; it is not a CI run forM. FinalM signals/owner/package/GO and successful final-source rehearsal remain pending. Historical9e24 package stays frozen/inactive."
     }
   ],
   "possibleModelCalls": 2,
   "modelCallState": "two unknown attempts retained without refund or resend",
   "maximumModelCalls": 5,
   "actualDeepSeekSuccesses": 0,
-  "updatedAt": "2026-10-15T21:30:52.324762+00:00",
+  "updatedAt": "2026-10-15T21:49:44Z",
   "candidateFix": {
-    "state": "direction_fix_pending_review_and_new_candidate",
-    "sourceRevision": null,
-    "remoteHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
+    "state": "committed_and_pushed_exact_sha_ci_running",
+    "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
+    "remoteHeadSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
     "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
     "remoteBranch": "codex/stage9-production-plan",
-    "localRestorationIsCommitted": false,
+    "localRestorationIsCommitted": true,
     "localRestorationIsApproved": false,
     "fullCIRequired": true,
     "fullCIPassed": false,
-    "note": "The current remote candidate is B9. Restoring the 9e functional base and retaining necessary a/b fixes is local preparation only; no replacement source SHA, approved B direct implementation or completed fresh CI exists in this status record."
+    "note": "Source9502721 is the committed/pushed replacement on codex/stage9-production-plan. Its exact-source CI is running; no completed CI, Claude approval, final main merge, package or GO is asserted.",
+    "remoteReadbackAtUtc": "2026-10-15T21:43:01.157621+00:00",
+    "pushExit": 0,
+    "remoteReadbackExit": 0,
+    "worktreeClean": true,
+    "claudeReviewPassed": false,
+    "productLineBudget": {
+      "a": 0,
+      "b": 81,
+      "c": 499,
+      "cAdded": 574,
+      "cRemoved": 75,
+      "totalNet": 580,
+      "target": 200,
+      "targetMet": false
+    },
+    "localChecks": {
+      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/single-b-9502721-local-checks.json",
+      "receiptSha256": "4214a1c8bc65245c21d0dd743de848ea6a2f71de25e10d488a0babde3eac95e8",
+      "recordedAtUtc": "2026-10-15T21:46:51.244687+00:00",
+      "nativeAndAffected": {
+        "pass": 60,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "cloudAndMigrationFullFiles": {
+        "pass": 64,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      },
+      "selector": {
+        "pass": 11,
+        "fail": 0
+      },
+      "bCombinedBeforeRollbackFix": {
+        "pass": 178,
+        "fail": 0
+      },
+      "bFactory": {
+        "pass": 4,
+        "fail": 0
+      },
+      "postfixRemoteAndFullBComposition": {
+        "pass": 26,
+        "fail": 0
+      },
+      "typeScriptExit": 0,
+      "targetedEslintExit": 0,
+      "targetedPrettierExit": 0,
+      "diffCheckExit": 0,
+      "nativeWrangler": "actual offline dry-run with existing DO config; POST and deploy only synthetic ports",
+      "countsAreLocalNotCI": true
+    }
   },
   "priorVerifiedCi": {
     "runId": 38785854786,
@@ -207,30 +265,43 @@
     "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
   },
   "publishWorkflow": {
-    "status": "PLAN_COMPLIANT_SINGLE_WORKFLOW_PENDING_IMPLEMENTATION_AND_REVIEW",
+    "status": "SINGLE_WORKFLOW_IMPLEMENTED_AWAITING_EXACT_CI_AND_CLAUDE_REVIEW",
     "workflow": ".github/workflows/publish-site.yml",
     "workflowDispatchInputs": [
       "approve_1_0_bindings"
     ],
     "macUploadOrDeployAllowed": false,
-    "realExecution": "Claude triggers the GitHub workflow only after the new direction and exact candidate pass review. Existing authorized Worker rollback remains separate.",
+    "realExecution": "Existing manual GitHub workflow only after exact source/final-M review and required package/GO gates. No dispatch or real Worker upload/deploy has been performed.",
     "jobTimeoutMinutes": 60,
-    "leaseOwnerProposal": "Use the exact publish source SHA as owner identity; pending Claude review, not active authorization.",
+    "leaseOwnerProposal": "publish-${exact trusted source SHA} is implemented in9502721; Claude review and final-M binding remain pending.",
     "planCompliantDirectPath": {
-      "status": "pendingimplementation",
-      "flow": "Existing B bindingDelta with actual R2 binding approval, authorized manual dispatch, exact checkout/source/main, one real retained upload and selection in the original single workflow.",
+      "status": "implemented_in_9502721_pending_ci_and_review",
+      "flow": "One manual workflow with the sole approve input: actual seven reviewed migrations, existing B sourceValidation binding approvals, one fixed retained version POST, real UUID/metadata readback, exact main/source and retained/task/binding/rollback checks, then selection.",
       "bindingDeltaRequiresPreapprovedWorkerUuid": false,
       "frozenC": "Preserve C files and their existing CI self-tests; remove them from the mandatory launch path. Their original APIs continue rejecting fabricated UUIDs, receipts and approvals.",
       "newGrantOrRegistryFramework": "prohibited by the original user plan; conditional publish-grant proposal paused before being written",
-      "codeReviewed": false
+      "codeReviewed": false,
+      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6"
     },
     "finalChecks": "A new reviewed candidate, fresh exact-source CI/main/signals, actual upload acceptance and UUID, retained-state/task/binding/metadata checks, existing rollback, and unexpired actual R2 binding/migration/runtime approvals remain required. Missing facts, STOP/FIX or expiry keep release closed.",
     "productCodeLineTarget": 200,
-    "implementationStatus": "IN_PROGRESS_LOCAL_REVERSIBLE_CODE_NOT_COMMITTED_OR_APPROVED",
+    "implementationStatus": "COMMITTED_AND_PUSHED_9502721_CI_RUNNING_NOT_CODE_READY",
     "bindingDeltaEvidenceShape": "sourceValidation.resourceBindingDelta={proposal,approvals:{candidate,applied}}; existing B action schemas, no UUID or new publish grant",
-    "codeSizeEstimate": "Actual B composition is exceeding the original <=200-line target; concrete diff and reduction options are being prepared for review, without compressed formatting or a false size claim."
+    "codeSizeEstimate": "Measured net580: a0/b81/c499, with c+574/-75. Target200 not met; review required. No compressed-format or budget-pass claim.",
+    "frozenDiffTo9e": {
+      "scripts/reviewed-publish-command.mjs": 0,
+      "scripts/reviewed-version-content-reader.mjs": 0,
+      "scripts/staged-build-provenance.mjs": 0
+    },
+    "finalHumanMergePolicy": {
+      "ciSourceC": "950272191fbd91af38902782e74d3d7dac78dcf6",
+      "finalMergeM": null,
+      "condition": "C must be an actual direct parent of M and their complete Git tree objects must be identical; no partial-path equivalence or ancestry-only mapping.",
+      "verificationStatus": "not_performed_for_a_final_M",
+      "finalBinding": "Use actual finalM review/main signals, owner, package and GO; never claim M ran CI or main already merged."
+    }
   },
-  "requiredTestsScope": "These retained test facts describe earlier validated checks; they do not override the B8 CI failure, the actual B9 browser failure with the complete run unfinished and Node pending, or the Claude direction FIX.",
+  "requiredTestsScope": "Earlier test facts are historical. Current9502721 local receipts are reported separately and cannot stand in for run38811960817, which is still in progress. Historical B8/B9 failures and old CI success remain historical only.",
   "remoteR2WritesPerformed": false,
   "GOExists": false,
   "supersededCandidate": {
@@ -272,8 +343,8 @@
     "b9": {
       "sourceRevision": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
       "runId": 38806725285,
-      "status": "in_progress",
-      "conclusion": null,
+      "status": "completed",
+      "conclusion": "failure",
       "browserConclusion": "failure",
       "browserFailureObservedAtUtc": "2026-10-15T21:16:53Z",
       "browserFailingFileTAP": {
@@ -284,13 +355,22 @@
       },
       "browserActualExecutedFiles": 20,
       "browserRemainingFilesNotExecuted": 9,
-      "nodeState": "pending",
-      "rootCause": "unknown; observed existing15-second timeout"
+      "nodeState": "success",
+      "rootCause": "unknown; observed existing15-second timeout",
+      "completedAtUtc": "2026-10-15T21:25:08Z",
+      "evidenceSha256": "8638d86278d5d014829f5fd037968f80ca769e0d901a0452a8dde41f9590119d",
+      "nodeTests": {
+        "files": 153,
+        "pass": 2566,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0
+      }
     },
     "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed."
   },
   "claudeDirectionFix": {
-    "state": "FIX",
+    "state": "FIX_PENDING_REVIEW_OF_REPLACEMENT_9502721",
     "rowTimeBeijing": "05:05",
     "signalBranchHeadSha": "1c1549db84413dd7b04c80fca8144fac8870c7c2",
     "signalFileBlobSha": "a1feb6d3198e75a2a635b013c28f1d1d0ca8481d",
@@ -308,7 +388,37 @@
         120
       ],
       "instruction": "C modules remain frozen and preserved with their own CI tests; unhook them from mandatory launch publication. Do not add approval, grant or registry frameworks.",
-      "correction": "The frozen C first-upload contract is not a required launch authorization gap. The plan-compliant B direct implementation is still being prepared and has not been approved."
+      "correction": "Frozen C first-upload contracts are not a required launch authorization gap. The B direct implementation is now committed as9502721 and awaits exact-source CI/Claude review; its net580 product lines exceed the target200."
     }
-  }
+  },
+  "currentReadOnlyPermissions": {
+    "action": "one existing OAuth read-only whoami; no new login",
+    "startedAtUtc": "2026-10-15T21:45:29.090661+00:00",
+    "targetAccountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "productionWrites": 0,
+    "R2Writes": 0,
+    "rawOutputRetained": false,
+    "exitCode": 0,
+    "jsonParsed": true,
+    "targetAccountMatched": true,
+    "loginMethod": "OAuth Token",
+    "permissionNames": [
+      "account:read",
+      "d1:write",
+      "user:read",
+      "workers_routes:write",
+      "workers_scripts:write",
+      "zone:read"
+    ],
+    "r2PermissionNames": [],
+    "finishedAtUtc": "2026-10-15T21:45:31.648666+00:00",
+    "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/current-oauth-permissions-9502721.json",
+    "receiptSha256": "7b8de8b9273799363d0b85ced6c03345d9b9ae0d990857dd8abc8204d69d5611",
+    "macR2PermissionState": "not_listed_in_existing_OAuth",
+    "githubActionsR2PermissionState": "unknown",
+    "completeBFactsObtained": false,
+    "sevenKeyInventoryObtained": false,
+    "alternateCredentialsReadOrUsed": false
+  },
+  "workerWritesPerformed": false
 }
