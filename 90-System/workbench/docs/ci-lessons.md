@@ -104,3 +104,21 @@
 - browser 根因：`stage2-review-recovery` 的 async `waitForFunction` predicate 返回 Promise，当前 Playwright 先以其truthy结束轮询，最终false仍返回handle；测试又未断言handle，故未真正等待administrator，不能据此认定产品授权错。按用户16:42批准，仅测试等待精准任命POST的200及匹配operation/target/administrator/hash回执，再显式GET断言administrator；保留DB两条授权及普通账号隔离全部断言。
 - 本提交受影响本地验证：`node --test tests/cloud-migration.mjs tests/stage8-production-migrations.mjs` 59/59；完整真实 `node --test tests/browser/stage2-review-recovery.mjs` 2/2（13.68秒）；两变更测试ESLint／Prettier通过，产品权限净增0。以上不替代新候选完整CI，旧失败run未重跑。
 - 下次最小检查：发布调用参数或顺序改变时，同时验证 cloud-migration 的两条实际部署路径与 stage8 的共享 query/lease、缺端口拒绝；只改旧字符串匹配不能丢掉已审端口和顺序约束。未重跑旧失败 CI；新候选的完整回归仍须对应实际 SHA。
+
+## 2026-10-15：恢复 runner 隔离工作区未安装锁定依赖（本地执行）
+
+- Run：本地执行失败，没有 GitHub CI run；执行源码及实际 checkout 为 `0d0aab61f6049a334ef37c3aded6591926ed049f`，材料为 `0443b3830ab3f69e377e7c914786c8103b177505`。北京时间 18:52:16.078149–18:52:16.248803，单次 runner exit 1、stdout 0 字节、stderr 59 字节，失败发生于 CF 调用前，未重试；不能记作 CI 测试失败。
+- 类型：依赖或环境。已确认隔离 `90-System/workbench/` 没有 `node_modules`；仅借日常目录的 `NODE_PATH` 可让 Node 找到 Wrangler/esbuild，不能代替该固定源码的完整锁定依赖安装。
+- 离线定位：同固定入口在不加载 audit preload 时，esbuild 仍复现 39 个依赖解析错误，涉及 `zod`、`@noble/hashes`、`fflate`、`pdfjs-dist`；显式 `nodePaths` 指向既有 `node_modules` 后降为 3 个错误，均为该目录缺失的 `@noble/hashes`，固定源码锁定版本为 `2.4.0`。这些是本地对照结果，没有重跑 runner 或调用 CF。
+- Git 对照：直接 `env -i` 读取相同 Git blob 的 hash 正确、exit 0，仅有 `DARWIN_USER_TEMP_DIR` 警告；不能把该警告写成 Git 读取失败，也不能仅凭空审计定位 runner 原因。
+- 修复及安装验证：北京时间 19:44:29.586–19:45:00.694，在固定执行源码的应用目录使用既有 Node 与 corepack 的 npm `12.0.2` 入口执行 `npm ci`，exit 0，新增 789 packages（npm 报告 31.16 秒）；没有使用 `npm install`，`NODE_PATH` 已 unset，不借其他目录依赖。`package-lock.json` SHA-256 前后均为 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，固定执行目录 git status clean；install-scripts blocked warnings 原样保留，不记作零警告。
+- 离线复验：19:46:34.649–19:46:35.662，同固定入口 load 通过；唯一 execute 由 stub 捕获，准确对应本地 Wrangler `4.92.0` 的恢复库 `d1 info`，不将该 stub 当成真实 CF 查询。临时验证脚本删除后固定执行目录仍 clean。此前一次离线启动因 exec server 断线未能创建进程，不计 runner 执行或重试。
+- 证据边界：原失败、安装和离线对照证据保存在 Mac 私有目录，没有 GitHub CI run。锁定依赖安装及离线 load 已通过；获准的唯一现场重跑仍失败，属于下条单独记录的真实 catalog 读取错误，不能沿用本条依赖解析结论。
+- 下次最小检查：新隔离工作区首次运行前，先进入该固定源码的 `90-System/workbench/`，按同一提交的 `package-lock.json` 执行 `npm ci`，再验证同配置的离线构建与依赖解析；不能仅借 `NODE_PATH` 或别处的 `node_modules` 代替安装，依赖未齐时先完成准备再运行。
+
+## 2026-10-15：恢复 runner 的真实 catalog 读取失败（本地现场执行）
+
+- Run：没有 GitHub CI run；源码及实际 checkout 仍为 `0d0aab61f6049a334ef37c3aded6591926ed049f`，材料仍为 `0443b3830ab3f69e377e7c914786c8103b177505`。完成上条 `npm ci` 与离线验证后，新批准的唯一 runner 于北京时间 19:48:21.049776–19:49:07.182708 执行，46.132932 秒、exit 1；CLI stderr 原文为 `Reviewed migration execution unavailable; migration closed`（末尾换行）。
+- 类型：部署验证（恢复库现场执行）。真实 catalog 读取失败，内部原因未定位。私有审计保留 23 个 Wrangler 命令的 start/end；第 13 个在 19:48:46.165 完成，实际创建 `workbench_migration_journal` 及 3 个 immutable 保护触发器，`rows_written=4`、`changed_db=true`。第 23 个只读 `SELECT name,type,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name` 在 19:49:07.178 结束，exit 1、stderr 0 字节，stdout JSON 仅留 keys `[error]`，error payload 未留存，不能据此归因网络，也不能归因已修复的依赖缺失。
+- 失败后核对：19:50:00.567–19:50:07.965，只读身份与库名/UUID 正确，目标仅恢复库 `c8f74c6b-2225-4904-bb61-95cefe8f5e21`；catalog 为 23 个应用表（22 个旧表＋journal）及 `_cf_KV`，总 24 表，另有 7 个旧索引和 3 个新 journal 保护触发器。journal 的 `migration_id,sql_hash,closed_revision` 查询为空，completed 0/7；`release_maintenance` 和 0006–0012 新增业务表均不存在。以上状态查询 `rows_written=0`、`changed_db=false`，不抹掉 runner 已发生的 journal 写入。
+- 证据与后续：原 CLI 输出、逐命令审计及失败后只读回执保存在 Mac 私有目录；生产零操作，没有自动重试、清理或 after 导出。保留失败状态；下次应先取得该 catalog 请求的去敏错误类别及 API code，再按真实原因处理，不能以 wrapper 的统一关闭消息或空 error 字段推断内部错误。
