@@ -1,22 +1,22 @@
 {
-  "status": "HOLD_EXACT_SHA_CI_RUNNING",
+  "status": "HOLD_CLAUDE_DIRECTION_FIX",
   "createdAt": "2026-10-15T19:52:08.698868+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
     "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
     "branch": "codex/stage9-production-plan",
-    "branchHeadSha": "b8c133ead0bc9359c91b1b0851249feec18580fa"
+    "branchHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4"
   },
   "ci": {
-    "runId": 38803755851,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38803755851",
-    "headSha": "b8c133ead0bc9359c91b1b0851249feec18580fa",
+    "runId": 38806725285,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38806725285",
+    "headSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
     "status": "in_progress",
     "conclusion": null,
     "actualCheckout": null,
-    "createdAt": "2026-10-15T20:39:45Z",
-    "note": "New exact candidate full CI is running; previous SHA results do not approve this candidate."
+    "observedAtUtc": "2026-10-15T21:08:19Z",
+    "note": "B9 CI is running, but Claude 05:05 FIX rejected the shared B8/B9 two-phase publish direction. A green result cannot approve that direction or a later replacement candidate."
   },
   "changes": {
     "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
@@ -25,7 +25,7 @@
     "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。",
     "nativeModelTransport": "Use manual redirects in the native Workers fetch transport; existing HTTP status, redirected/url, body and cancellation checks remain. Native workerd regression proves legacy error rejected before outbound and 302/307 never followed.",
     "initializationLease": "Initialize permits only the study lease owned by the trusted migration approval operation. NULL-safe comparison preserves extra/foreign/NULL-id rows; typed preservation excludes only the exact own row. No COUNT<=1 or release gap.",
-    "reviewedPublishWorkflow": "GHA stage builds with fixed production mode, dry-runs Wrangler, then sends one fixed undeployed-version POST. Actual UUID/receipt/full modules are collected as HOLD evidence. Separate immutable Git-root approval and exact artifact hashes are required for select; final authority refresh follows the last asynchronous read."
+    "reviewedPublishWorkflow": "方向修正方案待审：恢复原单次发布 workflow，仅保留既有 approve_1_0_bindings 输入，产品改动上限200行；不再把 stage/select 两次调度列为活动方案。旧 select-only loader 的首次上传协议不可达，必须由 Claude 明确决定独立 conditional upload-and-select grant 的授权语义；不能伪造UUID/receipt或把迁移审批当发布许可。"
   },
   "requiredTests": {
     "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
@@ -33,12 +33,12 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Wait for run38803755851 completed/success with actual b8c133e checkout evidence. Then publish CODE-READY and obtain fresh Claude CODE-APPROVED + MAIN-READY and exact main. Rebuild new-source 18-record package with the actual NULL-safe migration lease helper; perform the final local rehearsal before GO.",
+  "nextGate": "Resolve Claude 05:05 FIX first: review the original single-workflow/sole-approve-input direction, the proposed publish-source-SHA lease owner, and the explicit conditional first-upload/select authorization gap. Any local restoration is uncommitted and unapproved work until a new concrete candidate is committed, reviewed and verified by its own full CI. B8/B9 CI cannot approve a replacement. Keep old packages frozen and GO absent; a newly approved source/package still requires the final local rehearsal within the existing approval expiry.",
   "notes": [
-    "PR27 merged historical head is retained; the candidate is the original branch head b8c133ead0bc9359c91b1b0851249feec18580fa.",
-    "All three Claude FIX items were integrated in one candidate. No main push or publication was performed.",
-    "The user GO/R2 wait ends at 2026-10-16 13:00 Beijing; package and production approvals still expire at08:30 Beijing.",
-    "Two unknown model attempts remain reserved and count toward maximum5. No refund or replay; a new attempt waits for the final approved source/package gates."
+    "PR27 merged historical head remains unchanged. The actual original-branch remote head is B9 b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4; main remains 9e24dcb0b06b82250086b22ac0fc18b71451b2fe in the latest supplied API observation.",
+    "Claude 05:05 FIX rejected both B8 and B9 publish directions: return to the original single workflow, the sole approve input and at most 200 product-code lines. Local restoration does not mean a replacement commit, CODE-APPROVED or MAIN-READY.",
+    "The user GO/R2 wait ends at 2026-10-16 13:00 Beijing; package and production approvals still expire at 2026-10-16 08:30 Beijing.",
+    "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates."
   ],
   "realDeepSeekCalls": null,
   "productionWritesPerformed": false,
@@ -127,51 +127,49 @@
   },
   "productionBlockers": [
     {
-      "kind": "new-exact-sha-ci",
-      "state": "pending",
-      "runId": 38803755851
+      "kind": "claude-direction-fix",
+      "state": "blocked",
+      "note": "B8 and B9 stage/select direction rejected. Single workflow / sole approve input / a target of <=200 product-code lines remain pending review."
     },
     {
-      "kind": "fresh-claude-review-and-main",
-      "state": "pending",
-      "requiredSourceRevision": "b8c133ead0bc9359c91b1b0851249feec18580fa"
+      "kind": "first-upload-publish-authority",
+      "state": "awaiting_explicit_claude_decision",
+      "note": "The existing loader/broker require an already uploaded approved UUID and accepted receipt before the upload branch. Source review, CI hashes and S6 runtime/migration materials are evidence, not an independent upload-and-select grant. No fabricated UUID/receipt or self-approved staged approval is allowed."
+    },
+    {
+      "kind": "publish-source-sha-lease-owner",
+      "state": "proposal_pending_review",
+      "note": "Using the exact publish source SHA as owner identity is proposed; it is not an accepted replacement for the current workflow run owner yet."
+    },
+    {
+      "kind": "new-exact-source-ci-review-and-main",
+      "state": "pending_new_candidate",
+      "remoteHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
+      "runningRunId": 38806725285,
+      "note": "B8 run38803755851 failed with 3 failures. B9 remains in progress; both directions were rejected. A new candidate requires fresh exact-checkout full CI and Claude review/main signals."
     },
     {
       "kind": "new-source-package-and-rehearsal",
       "state": "pending",
-      "note": "Historical9e24 package remains frozen; native model fix has no fresh real attempt yet."
-    },
-    {
-      "kind": "real-gha-stage-and-independent-select-authority",
-      "state": "future_runtime_inputs",
-      "note": "No uploaded candidate UUID, real acceptance receipt or independent publish action/build approval exists yet; these are generated/reviewed only after actual GHA stage."
+      "note": "Historical 9e24 package remains frozen and inactive for a new candidate. No new final package or successful new-candidate real model rehearsal is claimed."
     }
   ],
   "possibleModelCalls": 2,
   "modelCallState": "two unknown attempts retained without refund or resend",
   "maximumModelCalls": 5,
   "actualDeepSeekSuccesses": 0,
-  "updatedAt": "2026-10-15T20:41:16.186269+00:00",
+  "updatedAt": "2026-10-15T21:11:48Z",
   "candidateFix": {
-    "state": "committed_and_pushed",
-    "sourceRevision": "b8c133ead0bc9359c91b1b0851249feec18580fa",
+    "state": "direction_fix_pending_review_and_new_candidate",
+    "sourceRevision": null,
+    "remoteHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
     "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "changedFiles": 23,
     "remoteBranch": "codex/stage9-production-plan",
-    "remoteReadbackAtUtc": "2026-10-15T20:39:47.409926+00:00",
-    "localChecks": {
-      "typeScriptExit": 0,
-      "targetedEslintExit": 0,
-      "targetedPrettierExit": 0,
-      "diffCheckExit": 0,
-      "independentNewPublishAndRemoteTestsPassed": 72,
-      "forgedOriginsRejected": 6,
-      "nullSafeLeaseTargetedPassed": 6,
-      "modelTransportNativeAndAffectedTestsPassed": 52
-    },
+    "localRestorationIsCommitted": false,
+    "localRestorationIsApproved": false,
     "fullCIRequired": true,
     "fullCIPassed": false,
-    "localPreflightCaveat": "Ordinary sandbox release preflight ended with 220 pass/1 cancelled from Miniflare loopback startup; the affected file was then run with loopback permission and cf:false, 5/5 pass. No cancelled suite is represented as full pass."
+    "note": "The current remote candidate is B9. Restoring the 9e functional base and retaining necessary a/b fixes is local preparation only; no replacement source SHA, accepted publish grant or completed fresh CI exists in this status record."
   },
   "priorVerifiedCi": {
     "runId": 38785854786,
@@ -195,37 +193,82 @@
     "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
   },
   "publishWorkflow": {
-    "macUploadOrDeployAllowed": false,
-    "realExecution": "Claude triggers GitHub workflow only; Mac does not upload or select. Existing authorized Worker rollback remains separate.",
-    "jobTimeoutMinutes": 60,
-    "leaseOwnerSemantics": "production-migration:<trusted migrationApprovalId>: exact independently approved publishing operation, not a unique GHA run_id. Workflow concurrency serializes stage/select; retries of the same approved operation share owner. Claude review must explicitly assess this interpretation of the FIX.",
-    "stageInputs": {
-      "release_phase": "stage",
-      "expected_version": "1.0",
-      "approve_1_0_bindings": true
-    },
-    "stageArtifact": "reviewed-release-stage-b8c133ead0bc9359c91b1b0851249feec18580fa",
-    "stageEvidence": "HOLD: actual UUID/API acceptance receipt/build child timing/source-config-lock-toolchain hashes/full module bytes including .retained-frontend/baseline/task and binding metadata/stage-files.json hashes. No approval or traffic selection is granted by stage.",
-    "independentApprovalRef": "refs/heads/claude/vigilant-johnson-ltcqu1",
-    "independentApprovalPath": "90-System/workbench/docs/release-approvals/b8c133ead0bc9359c91b1b0851249feec18580fa/",
-    "requiredApprovalFiles": [
-      "registration.json",
-      "catalog.json",
-      "action.json",
-      "evidence.json",
-      "binding-proposal.json",
-      "binding-approval-candidate.json",
-      "binding-approval-applied.json"
+    "status": "PROPOSED_SINGLE_WORKFLOW_AWAITING_CLAUDE_DECISION",
+    "workflow": ".github/workflows/publish-site.yml",
+    "workflowDispatchInputs": [
+      "approve_1_0_bindings"
     ],
-    "selectInputs": {
-      "release_phase": "select",
-      "expected_version": "1.0",
-      "approve_1_0_bindings": true,
-      "staged_version_id": "actual approved stage UUID",
-      "baseline_sha256": "actual independently approved baseline SHA256",
-      "review_commit": "current exact independent approval branch full SHA",
-      "review_sha256": "actual registration.json raw SHA256"
+    "macUploadOrDeployAllowed": false,
+    "realExecution": "Claude triggers the GitHub workflow only after the new direction and exact candidate pass review. Existing authorized Worker rollback remains separate.",
+    "jobTimeoutMinutes": 60,
+    "leaseOwnerProposal": "Use the exact publish source SHA as owner identity; pending Claude review, not active authorization.",
+    "firstUploadProtocol": {
+      "status": "UNREACHABLE_IN_EXISTING_SELECT_ONLY_LOADER",
+      "gap": "Existing scope/action/loader/verifier require an already uploaded approved UUID and accepted receipt before first upload. No original pre-upload approval capability was found.",
+      "decisionNeeded": "Explicit independently reviewed conditional upload-and-select authorization, or another approved concrete protocol, is required. It must bind source, actual CI/build evidence and allowed transformation, original production baseline, exact permitted binding delta and expiry; real upload UUID/receipt and full byte readback must precede selection.",
+      "notAuthorization": [
+        "migration approval",
+        "S6 runtime admission materials",
+        "self-generated old staged approval or approval digest"
+      ]
     },
-    "finalChecks": "Fixed repo/ref/source, full downloaded artifact closure, independent action/build/delta proof and fresh pin/expiry after all final reads; any missing input, moved pin, STOP/FIX or expiry closes selection."
+    "finalChecks": "A new reviewed candidate, fresh exact-source CI/main/signals, actual upload acceptance/readback, retained state and task/binding checks, and unexpired independent authority are still required. Missing facts, STOP/FIX or expiry keep release closed.",
+    "productCodeLineTarget": 200
+  },
+  "requiredTestsScope": "These retained test facts describe earlier validated checks; they do not override the B8 CI failure, the B9 CI still running, or the Claude direction FIX.",
+  "remoteR2WritesPerformed": false,
+  "GOExists": false,
+  "supersededCandidate": {
+    "direction": "two-phase stage/select; rejected by Claude 05:05 FIX",
+    "b8": {
+      "candidateFix": {
+        "state": "committed_and_pushed",
+        "sourceRevision": "b8c133ead0bc9359c91b1b0851249feec18580fa",
+        "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "changedFiles": 23,
+        "remoteBranch": "codex/stage9-production-plan",
+        "remoteReadbackAtUtc": "2026-10-15T20:39:47.409926+00:00",
+        "localChecks": {
+          "typeScriptExit": 0,
+          "targetedEslintExit": 0,
+          "targetedPrettierExit": 0,
+          "diffCheckExit": 0,
+          "independentNewPublishAndRemoteTestsPassed": 72,
+          "forgedOriginsRejected": 6,
+          "nullSafeLeaseTargetedPassed": 6,
+          "modelTransportNativeAndAffectedTestsPassed": 52
+        },
+        "fullCIRequired": true,
+        "fullCIPassed": false,
+        "localPreflightCaveat": "Ordinary sandbox release preflight ended with 220 pass/1 cancelled from Miniflare loopback startup; the affected file was then run with loopback permission and cf:false, 5/5 pass. No cancelled suite is represented as full pass."
+      },
+      "ci": {
+        "runId": 38803755851,
+        "url": "https://github.com/provestx/unnc-year1/actions/runs/38803755851",
+        "headSha": "b8c133ead0bc9359c91b1b0851249feec18580fa",
+        "status": "completed",
+        "conclusion": "failure",
+        "actualCheckout": null,
+        "createdAt": "2026-10-15T20:39:45Z",
+        "note": "Actual B8 CI failed with 3 test failures. Its two-phase publish direction was also rejected by the later Claude 05:05 FIX.",
+        "failedTests": 3
+      }
+    },
+    "b9": {
+      "sourceRevision": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
+      "runId": 38806725285,
+      "status": "in_progress",
+      "conclusion": null
+    },
+    "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed."
+  },
+  "claudeDirectionFix": {
+    "state": "FIX",
+    "rowTimeBeijing": "05:05",
+    "signalBranchHeadSha": "1c1549db84413dd7b04c80fca8144fac8870c7c2",
+    "signalFileBlobSha": "a1feb6d3198e75a2a635b013c28f1d1d0ca8481d",
+    "observedAtUtc": "2026-10-15T21:08:19Z",
+    "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "scope": "Reject B8/B9 two-phase publication; return to original single workflow, sole approve input and a target of <=200 product-code lines."
   }
 }
