@@ -139,7 +139,7 @@ export const practiceRemainingSchema = z
 export type PracticeRemaining = z.infer<typeof practiceRemainingSchema>;
 const envelope = {
   contractVersion: z.literal(CONTRACT_VERSION),
-  remaining: practiceRemainingSchema.optional(),
+  remaining: practiceRemainingSchema.nullable().optional(),
 };
 const receiptEnvelope = z
   .object({ ...envelope, receipt: receiptSchema })
@@ -285,7 +285,7 @@ export function createLearningClient(options: {
   csrfToken: string;
   signal: AbortSignal;
   fetch?: typeof fetch;
-  onRemaining?: (remaining: PracticeRemaining) => void;
+  onRemaining?: (remaining: PracticeRemaining | null) => void;
 }) {
   if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
     throw new LearningClientError("FORBIDDEN");
@@ -319,9 +319,9 @@ export function createLearningClient(options: {
       response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
     );
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
-    const remaining = practiceRemainingSchema.safeParse(
-      (value as { remaining?: unknown } | null)?.remaining,
-    );
+    const remaining = practiceRemainingSchema
+      .nullable()
+      .safeParse((value as { remaining?: unknown } | null)?.remaining);
     if (remaining.success) options.onRemaining?.(remaining.data);
     if (!response.ok) {
       const parsed = errorEnvelope.safeParse(value);

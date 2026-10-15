@@ -97,6 +97,80 @@ test("remaining uses only the freshly validated account and cannot return after 
   await rejects(revoked.remaining(f.alice), "AUTH_REQUIRED", 401);
 });
 
+test("quota storage failure preserves private reads with null remaining but cannot bypass revocation during that failure", async (t) => {
+  const f = await setup(t),
+    saved = await answered(f),
+    origin = "https://synthetic.invalid",
+    headers = { Cookie: "__Host-workbench=v2." + "1".repeat(64) };
+  let quotaReads = 0,
+    revokeDuringQuotaRead = false;
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    remaining: async (ownerId) => {
+      assert.equal(ownerId, aliceId);
+      quotaReads++;
+      if (revokeDuringQuotaRead) await f.revoke();
+      throw new code.DailyUsageError("UNAVAILABLE", 503);
+    },
+  });
+  const adapters = {
+    identity: f.identity,
+    learning: service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  };
+  const routes = [
+    [
+      new Request(
+        origin + "/api/local/v2/learning/session?sessionId=" + saved.sessionId,
+        { headers },
+      ),
+      "session",
+      await f.service.readSession(f.alice, saved.sessionId),
+    ],
+    [
+      new Request(origin + "/api/local/v2/learning/history", { headers }),
+      "history",
+      await f.service.readHistory(f.alice),
+    ],
+    [
+      new Request(origin + "/api/local/v2/learning/mastery", {
+        method: "POST",
+        headers: {
+          ...headers,
+          Origin: origin,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          source: selection,
+        }),
+      }),
+      "mastery",
+      await f.service.readMastery(f.alice, selection),
+    ],
+  ];
+  for (const [request, field, expected] of routes) {
+    const response = await code.stage2Request(request.clone(), adapters);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.contractVersion, "unnc-stage2-v1");
+    assert.deepEqual(body[field], expected);
+    assert.equal(body.remaining, null);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+  assert.equal(quotaReads, 3);
+  revokeDuringQuotaRead = true;
+  const revoked = await code.stage2Request(routes[0][0].clone(), adapters);
+  assert.equal(revoked.status, 401);
+  const error = await revoked.json();
+  assert.equal(error.error.code, "AUTH_REQUIRED");
+  assert.deepEqual(Object.keys(error).sort(), ["contractVersion", "error"]);
+  assert.equal(quotaReads, 4);
+  assert.equal(f.counters.sends, 0);
+  assert.equal(f.counters.reserves, 0);
+});
+
 test("server selects only nonblank latest ungraded answers; an unanswered round never reserves or sends", async (t) => {
   const f = await setup(t),
     opened = await f.service.open(f.alice, {

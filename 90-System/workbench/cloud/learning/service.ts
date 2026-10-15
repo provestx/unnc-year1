@@ -214,7 +214,7 @@ export class PrivateLearningService {
   }
   async remaining(principal: TrustedPrincipal) {
     const ownerId = await this.actor(principal);
-    const remaining = await this.deps.remaining?.(ownerId);
+    const remaining = await this.deps.remaining?.(ownerId).catch(() => null);
     await this.actor(principal);
     return remaining;
   }

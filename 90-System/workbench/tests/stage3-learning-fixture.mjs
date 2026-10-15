@@ -24,6 +24,7 @@ await build({
       'export * from "./cloud/learning/service.ts";',
       'export * from "./cloud/learning/repository.ts";',
       'export * from "./cloud/learning/model.ts";',
+      'export { stage2Request } from "./cloud/stage2-router.ts";',
       'export { DailyUsageError } from "./cloud/intake/daily-usage.ts";',
       'export * from "./lib/learning/validation.ts";',
       'export * from "./cloud/access/identity.ts";',

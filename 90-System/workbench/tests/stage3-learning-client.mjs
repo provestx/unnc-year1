@@ -269,7 +269,7 @@ test("lost mutation reply retains exact operation/body and prevents a changed an
   assert.equal(bodies[1].answer, "SYNTHETIC_ORIGINAL");
   assert.equal(queue.hasPending, false);
 });
-test("remaining quota is bounded and strict; malformed counters cannot replace the displayed allowance", async (t) => {
+test("remaining quota accepts null across session/history/mastery and clears the display; malformed counters stay rejected", async (t) => {
   const remaining = {
     day: "2026-10-14",
     questions: 97,
@@ -278,13 +278,18 @@ test("remaining quota is bounded and strict; malformed counters cannot replace t
     totalCostMicros: 99_000_000,
   };
   const seen = [];
-  let reported = remaining;
+  let reported = remaining,
+    returned = envelope(session()),
+    displayed;
   const api = createLearningClient({
     accountId: ids.owner,
     csrfToken: "synthetic-csrf",
     signal: new AbortController().signal,
-    onRemaining: (value) => seen.push(value),
-    fetch: async () => json({ ...envelope(session()), remaining: reported }),
+    onRemaining: (value) => {
+      seen.push(value);
+      displayed = value;
+    },
+    fetch: async () => json({ ...returned, remaining: reported }),
   });
   await api.session(ids.session);
   assert.deepEqual(seen, [remaining]);
@@ -300,6 +305,24 @@ test("remaining quota is bounded and strict; malformed counters cannot replace t
       await rejects(api.session(ids.session));
       assert.deepEqual(seen, [remaining]);
     });
+  }
+  for (const [read, payload, expected] of [
+    [() => api.session(ids.session), envelope(session()), session()],
+    [() => api.history(), { contractVersion: version, history: [] }, []],
+    [
+      () => api.mastery(selection),
+      { contractVersion: version, mastery: [null] },
+      [null],
+    ],
+  ]) {
+    reported = remaining;
+    returned = envelope(session());
+    await api.session(ids.session);
+    assert.deepEqual(displayed, remaining);
+    reported = null;
+    returned = payload;
+    assert.deepEqual(await read(), expected);
+    assert.equal(displayed, null);
   }
 });
 test("definite quota denial preserves the original grade operation and saved answer through a later same-operation retry", async () => {
