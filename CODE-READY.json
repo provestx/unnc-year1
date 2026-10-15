@@ -12,11 +12,29 @@
     "runId": 38806725285,
     "url": "https://github.com/provestx/unnc-year1/actions/runs/38806725285",
     "headSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
-    "status": "in_progress",
-    "conclusion": null,
-    "actualCheckout": null,
-    "observedAtUtc": "2026-10-15T21:08:19Z",
-    "note": "B9 CI is running, but Claude 05:05 FIX rejected the shared B8/B9 two-phase publish direction. A green result cannot approve that direction or a later replacement candidate."
+    "status": "completed",
+    "conclusion": "failure",
+    "actualCheckout": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
+    "observedAtUtc": "2026-10-15T21:25:47Z",
+    "note": "Historical B9: exact Node153files/2566pass plus tsc/lint/format success; browser scanned-PDF case reached original15s limit and was cancelled. Browser20/29 files executed. Aggregate failure; B8/B9 two-phase direction remains rejected. No replacement candidate CI is claimed.",
+    "browser_regression": {
+      "status": "completed",
+      "conclusion": "failure",
+      "failureObservedAtUtc": "2026-10-15T21:16:53Z",
+      "actualExecutedFiles": 20,
+      "remainingFilesNotExecuted": 9,
+      "failingFileTAP": {
+        "tests": 9,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 1
+      },
+      "timeoutMs": 15000,
+      "rootCause": "unknown; the existing 15-second timeout was observed, not established as the underlying cause"
+    },
+    "node_regression": "pending",
+    "completedAtUtc": "2026-10-15T21:25:08Z",
+    "evidenceSha256": "8638d86278d5d014829f5fd037968f80ca769e0d901a0452a8dde41f9590119d"
   },
   "changes": {
     "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
@@ -25,7 +43,7 @@
     "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。",
     "nativeModelTransport": "Use manual redirects in the native Workers fetch transport; existing HTTP status, redirected/url, body and cancellation checks remain. Native workerd regression proves legacy error rejected before outbound and 302/307 never followed.",
     "initializationLease": "Initialize permits only the study lease owned by the trusted migration approval operation. NULL-safe comparison preserves extra/foreign/NULL-id rows; typed preservation excludes only the exact own row. No COUNT<=1 or release gap.",
-    "reviewedPublishWorkflow": "方向修正方案待审：恢复原单次发布 workflow，仅保留既有 approve_1_0_bindings 输入，产品改动上限200行；不再把 stage/select 两次调度列为活动方案。旧 select-only loader 的首次上传协议不可达，必须由 Claude 明确决定独立 conditional upload-and-select grant 的授权语义；不能伪造UUID/receipt或把迁移审批当发布许可。"
+    "reviewedPublishWorkflow": "按用户原计划8914268修正，代码尚在实现、待审：恢复原单次发布 workflow，仅保留既有 approve_1_0_bindings 输入，产品改动上限200行；从发布必经路径解开冻结C模块，复用既有B bindingDelta、真实R2绑定审批及manual dispatch的exact-main/source流程。旧C仍拒绝假UUID/receipt，但其首次上传限制不是本次发布必须补的新授权协议；不新增grant或registry框架。"
   },
   "requiredTests": {
     "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
@@ -33,12 +51,13 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Resolve Claude 05:05 FIX first: review the original single-workflow/sole-approve-input direction, the proposed publish-source-SHA lease owner, and the explicit conditional first-upload/select authorization gap. Any local restoration is uncommitted and unapproved work until a new concrete candidate is committed, reviewed and verified by its own full CI. B8/B9 CI cannot approve a replacement. Keep old packages frozen and GO absent; a newly approved source/package still requires the final local rehearsal within the existing approval expiry.",
+  "nextGate": "Complete and review the plan-compliant B direct path under Claude 05:05 FIX: original single workflow, sole approve input, existing bindingDelta plus actual R2 binding approval, exact main/source checks, and the proposed publish-source-SHA lease owner. Frozen C remains outside the mandatory launch path; no new conditional publish grant or registry is required. Local restoration is not a committed or approved replacement until a concrete new candidate has its own full CI and review. B8/B9 CI cannot approve a replacement. Keep old packages frozen and GO absent; a newly approved source/package still requires the final local rehearsal within the existing approval expiry.",
   "notes": [
     "PR27 merged historical head remains unchanged. The actual original-branch remote head is B9 b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4; main remains 9e24dcb0b06b82250086b22ac0fc18b71451b2fe in the latest supplied API observation.",
     "Claude 05:05 FIX rejected both B8 and B9 publish directions: return to the original single workflow, the sole approve input and at most 200 product-code lines. Local restoration does not mean a replacement commit, CODE-APPROVED or MAIN-READY.",
     "The user GO/R2 wait ends at 2026-10-16 13:00 Beijing; package and production approvals still expire at 2026-10-16 08:30 Beijing.",
-    "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates."
+    "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates.",
+    "Correction based on actual plan8914268 lines15,56-58,120: C is frozen, preserved and self-tested, while removed from mandatory publication. The earlier conditional publish-grant proposal was paused before being written and is not a required user decision or launch blocker."
   ],
   "realDeepSeekCalls": null,
   "productionWritesPerformed": false,
@@ -132,11 +151,6 @@
       "note": "B8 and B9 stage/select direction rejected. Single workflow / sole approve input / a target of <=200 product-code lines remain pending review."
     },
     {
-      "kind": "first-upload-publish-authority",
-      "state": "awaiting_explicit_claude_decision",
-      "note": "The existing loader/broker require an already uploaded approved UUID and accepted receipt before the upload branch. Source review, CI hashes and S6 runtime/migration materials are evidence, not an independent upload-and-select grant. No fabricated UUID/receipt or self-approved staged approval is allowed."
-    },
-    {
       "kind": "publish-source-sha-lease-owner",
       "state": "proposal_pending_review",
       "note": "Using the exact publish source SHA as owner identity is proposed; it is not an accepted replacement for the current workflow run owner yet."
@@ -146,7 +160,7 @@
       "state": "pending_new_candidate",
       "remoteHeadSha": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
       "runningRunId": 38806725285,
-      "note": "B8 run38803755851 failed with 3 failures. B9 remains in progress; both directions were rejected. A new candidate requires fresh exact-checkout full CI and Claude review/main signals."
+      "note": "B8 run38803755851 failed with 3 failures. B9 browser job actually failed at21:16:53Z with9tests/8pass/0fail/1cancel;20files ran and9were not executed. The observed15-second timeout has an unknown root cause. Node remains pending and the complete run is unfinished; both publish directions were rejected. A new candidate requires fresh exact-checkout full CI and Claude review/main signals."
     },
     {
       "kind": "new-source-package-and-rehearsal",
@@ -158,7 +172,7 @@
   "modelCallState": "two unknown attempts retained without refund or resend",
   "maximumModelCalls": 5,
   "actualDeepSeekSuccesses": 0,
-  "updatedAt": "2026-10-15T21:11:48Z",
+  "updatedAt": "2026-10-15T21:30:52.324762+00:00",
   "candidateFix": {
     "state": "direction_fix_pending_review_and_new_candidate",
     "sourceRevision": null,
@@ -169,7 +183,7 @@
     "localRestorationIsApproved": false,
     "fullCIRequired": true,
     "fullCIPassed": false,
-    "note": "The current remote candidate is B9. Restoring the 9e functional base and retaining necessary a/b fixes is local preparation only; no replacement source SHA, accepted publish grant or completed fresh CI exists in this status record."
+    "note": "The current remote candidate is B9. Restoring the 9e functional base and retaining necessary a/b fixes is local preparation only; no replacement source SHA, approved B direct implementation or completed fresh CI exists in this status record."
   },
   "priorVerifiedCi": {
     "runId": 38785854786,
@@ -193,7 +207,7 @@
     "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
   },
   "publishWorkflow": {
-    "status": "PROPOSED_SINGLE_WORKFLOW_AWAITING_CLAUDE_DECISION",
+    "status": "PLAN_COMPLIANT_SINGLE_WORKFLOW_PENDING_IMPLEMENTATION_AND_REVIEW",
     "workflow": ".github/workflows/publish-site.yml",
     "workflowDispatchInputs": [
       "approve_1_0_bindings"
@@ -202,20 +216,21 @@
     "realExecution": "Claude triggers the GitHub workflow only after the new direction and exact candidate pass review. Existing authorized Worker rollback remains separate.",
     "jobTimeoutMinutes": 60,
     "leaseOwnerProposal": "Use the exact publish source SHA as owner identity; pending Claude review, not active authorization.",
-    "firstUploadProtocol": {
-      "status": "UNREACHABLE_IN_EXISTING_SELECT_ONLY_LOADER",
-      "gap": "Existing scope/action/loader/verifier require an already uploaded approved UUID and accepted receipt before first upload. No original pre-upload approval capability was found.",
-      "decisionNeeded": "Explicit independently reviewed conditional upload-and-select authorization, or another approved concrete protocol, is required. It must bind source, actual CI/build evidence and allowed transformation, original production baseline, exact permitted binding delta and expiry; real upload UUID/receipt and full byte readback must precede selection.",
-      "notAuthorization": [
-        "migration approval",
-        "S6 runtime admission materials",
-        "self-generated old staged approval or approval digest"
-      ]
+    "planCompliantDirectPath": {
+      "status": "pendingimplementation",
+      "flow": "Existing B bindingDelta with actual R2 binding approval, authorized manual dispatch, exact checkout/source/main, one real retained upload and selection in the original single workflow.",
+      "bindingDeltaRequiresPreapprovedWorkerUuid": false,
+      "frozenC": "Preserve C files and their existing CI self-tests; remove them from the mandatory launch path. Their original APIs continue rejecting fabricated UUIDs, receipts and approvals.",
+      "newGrantOrRegistryFramework": "prohibited by the original user plan; conditional publish-grant proposal paused before being written",
+      "codeReviewed": false
     },
-    "finalChecks": "A new reviewed candidate, fresh exact-source CI/main/signals, actual upload acceptance/readback, retained state and task/binding checks, and unexpired independent authority are still required. Missing facts, STOP/FIX or expiry keep release closed.",
-    "productCodeLineTarget": 200
+    "finalChecks": "A new reviewed candidate, fresh exact-source CI/main/signals, actual upload acceptance and UUID, retained-state/task/binding/metadata checks, existing rollback, and unexpired actual R2 binding/migration/runtime approvals remain required. Missing facts, STOP/FIX or expiry keep release closed.",
+    "productCodeLineTarget": 200,
+    "implementationStatus": "IN_PROGRESS_LOCAL_REVERSIBLE_CODE_NOT_COMMITTED_OR_APPROVED",
+    "bindingDeltaEvidenceShape": "sourceValidation.resourceBindingDelta={proposal,approvals:{candidate,applied}}; existing B action schemas, no UUID or new publish grant",
+    "codeSizeEstimate": "Actual B composition is exceeding the original <=200-line target; concrete diff and reduction options are being prepared for review, without compressed formatting or a false size claim."
   },
-  "requiredTestsScope": "These retained test facts describe earlier validated checks; they do not override the B8 CI failure, the B9 CI still running, or the Claude direction FIX.",
+  "requiredTestsScope": "These retained test facts describe earlier validated checks; they do not override the B8 CI failure, the actual B9 browser failure with the complete run unfinished and Node pending, or the Claude direction FIX.",
   "remoteR2WritesPerformed": false,
   "GOExists": false,
   "supersededCandidate": {
@@ -258,7 +273,19 @@
       "sourceRevision": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
       "runId": 38806725285,
       "status": "in_progress",
-      "conclusion": null
+      "conclusion": null,
+      "browserConclusion": "failure",
+      "browserFailureObservedAtUtc": "2026-10-15T21:16:53Z",
+      "browserFailingFileTAP": {
+        "tests": 9,
+        "pass": 8,
+        "fail": 0,
+        "cancelled": 1
+      },
+      "browserActualExecutedFiles": 20,
+      "browserRemainingFilesNotExecuted": 9,
+      "nodeState": "pending",
+      "rootCause": "unknown; observed existing15-second timeout"
     },
     "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed."
   },
@@ -269,6 +296,19 @@
     "signalFileBlobSha": "a1feb6d3198e75a2a635b013c28f1d1d0ca8481d",
     "observedAtUtc": "2026-10-15T21:08:19Z",
     "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "scope": "Reject B8/B9 two-phase publication; return to original single workflow, sole approve input and a target of <=200 product-code lines."
+    "scope": "Reject B8/B9 two-phase publication; return to original single workflow, sole approve input and a target of <=200 product-code lines.",
+    "actualUserPlan": {
+      "revision": "8914268",
+      "path": "90-System/notes/codex-launch-plan-v2-2026-10-14.md",
+      "lines": [
+        15,
+        56,
+        57,
+        58,
+        120
+      ],
+      "instruction": "C modules remain frozen and preserved with their own CI tests; unhook them from mandatory launch publication. Do not add approval, grant or registry frameworks.",
+      "correction": "The frozen C first-upload contract is not a required launch authorization gap. The plan-compliant B direct implementation is still being prepared and has not been approved."
+    }
   }
 }
