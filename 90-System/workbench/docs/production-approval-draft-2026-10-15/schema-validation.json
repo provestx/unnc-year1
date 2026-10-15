@@ -1,0 +1,46 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "candidateApiLoaded": true,
+  "candidateCheckPassed": true,
+  "sourceTreesEqualTo0d": true,
+  "actualSchemaRejections": {
+    "deployment": {
+      "wrappedRejected": true,
+      "innerRejected": true
+    },
+    "assembly": {
+      "wrappedRejected": true,
+      "innerRejected": true
+    },
+    "admission": {
+      "wrappedRejected": true,
+      "innerRejected": true
+    },
+    "model": {
+      "wrappedRejected": true,
+      "innerRejected": true
+    }
+  },
+  "migrationMissingExpiryAndWrapperIdentityRejected": true,
+  "missingPolicyRejected": true,
+  "checkCount": 25,
+  "allChecksAreSelectAndCommentedInSqlFile": true,
+  "oldTableCount": 22,
+  "oldRowCount": 322,
+  "frozenMigrationHashesChecked": 7,
+  "newInitialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+  "newOperationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+  "approvalTimes": {
+    "approvedAt": null,
+    "expiresAt": null
+  },
+  "formalProducerExecuted": false,
+  "sqlExecuted": false,
+  "databaseConnected": false,
+  "cloudflareOrR2Connected": false,
+  "productionChecked": false,
+  "afterIndependentlyVerified": false,
+  "startedAt": "2026-10-15T14:19:04.198Z",
+  "finishedAt": "2026-10-15T14:19:04.686Z",
+  "elapsedSeconds": 0.486799875
+}

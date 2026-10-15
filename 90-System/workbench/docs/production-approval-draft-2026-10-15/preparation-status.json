@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "unnc-s7-preparation-status-v1",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "planningRevision": "8914268f91403c75ddb95ccb9474247f980889ed",
+  "mainVerified": true,
+  "sameTreesAsFrozen0d": {
+    "workbench": "0daa45026740b66fa3894291dbb13782775036c4",
+    "github": "926aa3dbf5be482b5ca960d463297d620b8563ee",
+    "AGENTS.md": "fa47b03f26f57052d900491a789f8b0d8ca3f69c"
+  },
+  "macAutoPushDiscovery": {
+    "startedUtc": "2026-10-15T14:08:17.905798+00:00",
+    "finishedUtc": "2026-10-15T14:11:55.380834+00:00",
+    "elapsedSeconds": 217.475036,
+    "scope": [
+      "~/Library/LaunchAgents",
+      "/Library/LaunchAgents",
+      "/Library/LaunchDaemons",
+      "~/.codex/automations/*/automation.toml",
+      "current-user crontab",
+      "only explicitly related scripts if found"
+    ],
+    "launchdParsedPlists": 12,
+    "matchedTasks": [],
+    "pauseActions": [],
+    "codexAutomationCount": 2,
+    "userCrontabExists": false
+  },
+  "codexBackupVariable": {
+    "url": "https://github.com/provestx/unnc-year1/settings/variables/actions",
+    "name": "CODEX_BACKUP_ENABLED",
+    "originalState": "missing",
+    "originalValue": null,
+    "visibleRepositoryEmptyState": "This repository has no variables.",
+    "targetNameMatchCount": 0,
+    "scope": "repository variables",
+    "action": "none; only exact true was authorized for change",
+    "created": false,
+    "modified": false,
+    "readbackValue": "missing",
+    "pagination": "Only the current empty-list page was inspected; no pagination was performed.",
+    "confirmedStartedAtUtc": "2026-10-15T14:23:59.425974+00:00",
+    "confirmedEndedAtUtc": "2026-10-15T14:24:07.958561+00:00",
+    "confirmationDurationSeconds": 8.532124
+  },
+  "claudeRoutines": {
+    "status": "both-disabled-with-refreshed-readback",
+    "routines": [
+      {
+        "url": "https://claude.ai/code/routines/trig_01Wu7eFS64Wx1tkN6jWKMLj9",
+        "control": {
+          "role": "AXCheckBox",
+          "name": "Enabled",
+          "before": 1,
+          "after": 0
+        },
+        "disableStartedAtUtc": "2026-10-15T14:16:12.124455+00:00",
+        "disableEndedAtUtc": "2026-10-15T14:16:20.360080+00:00",
+        "disableDurationSeconds": 8.235127082999998,
+        "refreshedReadback": {
+          "value": 0,
+          "startedAtUtc": "2026-10-15T14:17:04.492477+00:00",
+          "endedAtUtc": "2026-10-15T14:17:13.993238+00:00",
+          "durationSeconds": 9.500311416,
+          "visibleStatusWord": "not collected during refreshed readback"
+        },
+        "previousVisibleStatusWord": "Active"
+      },
+      {
+        "url": "https://claude.ai/code/routines/trig_01SAyaqUVghvnLRiFyvrBQp1",
+        "control": {
+          "role": "AXCheckBox",
+          "name": "Enabled",
+          "before": 1,
+          "after": 0
+        },
+        "disableStartedAtUtc": "2026-10-15T14:19:03.552396+00:00",
+        "disableEndedAtUtc": "2026-10-15T14:19:12.888460+00:00",
+        "disableDurationSeconds": 9.335517583,
+        "refreshedReadback": {
+          "value": 0,
+          "visibleStatusWord": "Paused",
+          "startedAtUtc": "2026-10-15T14:19:39.939283+00:00",
+          "endedAtUtc": "2026-10-15T14:19:50.542516+00:00",
+          "durationSeconds": 10.602757458
+        },
+        "previousVisibleStatusWord": "Active"
+      }
+    ],
+    "userForwardedClaudeConfirmation": "Both enabled=false; no further Claude UI actions authorized",
+    "lastClaudeUiAccessUtc": "2026-10-15T14:19:50.542516Z",
+    "furtherUiOperationsStopped": true
+  },
+  "afterIndependentComparison": {
+    "status": "blocked-missing-after-file",
+    "claudeReportSource": "https://github.com/provestx/unnc-year1/pull/27",
+    "claudeReportRead": true,
+    "afterFileProvided": false,
+    "raw200CommandReceiptProvided": false,
+    "requiredLocalChecks": [
+      "22 original tables,322 rows,per-table schema and content hashes equal before",
+      "0006-0012 complete",
+      "maintenance closed with revision b5df231b-8d0f-4161-aa90-484dd67aca89",
+      "all new tables empty except release_maintenance,release_maintenance_operations,migration journal"
+    ],
+    "permittedScope": "local files only; no production or R2 operations"
+  },
+  "executionPerformed": false,
+  "productionOperations": 0,
+  "R2Operations": 0,
+  "dailyRepositoryCommitOrPush": false,
+  "timings": {
+    "gitFetchSeconds": 4.19807175,
+    "isolatedWorkspaceSeconds": 0.727147667,
+    "G2G3StaticReadSeconds": 154,
+    "draftPreparationSeconds": 468,
+    "draftGenerationAndValidationSeconds": 0.486799875
+  },
+  "lastUpdatedUtc": "2026-10-15T14:26:13.808371+00:00",
+  "browserTools": [
+    "functions.exec -> exec_command (require_escalated)",
+    "/usr/bin/osascript -> Safari and System Events Accessibility",
+    "/usr/bin/python3 subprocess and monotonic timing",
+    "functions.exec -> write_stdin"
+  ],
+  "browserPermission": {
+    "safariJavaScriptViaAppleEvents": "blocked; setting unchanged",
+    "existingAccessibilityAvailable": true,
+    "newLoginAttempted": false,
+    "credentialOrSessionFilesRead": false
+  }
+}

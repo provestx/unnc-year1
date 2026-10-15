@@ -1,0 +1,82 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "scope": {
+      "kind": "production-draft-not-approved",
+      "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+      "resourceIds": {
+        "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+        "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+        "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+      },
+      "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+      "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+      "deploymentRevision": "production-8b8f6ed-4cc057eb",
+      "approvedAt": null,
+      "expiresAt": null,
+      "historicalInitialDataSnapshotDigest": "9b48b568e1859f325059a21c2f7fa403d937465f8b4937d1c917e6b9019ec98f",
+      "historicalSourceAndBeforeSqlSha256": "52eb1a3b42c7dc8acef07a8f1db79c375067ac5e963719ad37994058b74a57b5",
+      "recoveryPrArchiveSha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e"
+    },
+    "candidateManifestHash": "d4f59f7b41250cc27cc1d8279c8f3ce63b66db8a7867e5ba4fa62fde411336e9",
+    "treeProof": {
+      "90-System/workbench": {
+        "current": "0daa45026740b66fa3894291dbb13782775036c4",
+        "prior": "0daa45026740b66fa3894291dbb13782775036c4",
+        "equal": true
+      },
+      ".github": {
+        "current": "926aa3dbf5be482b5ca960d463297d620b8563ee",
+        "prior": "926aa3dbf5be482b5ca960d463297d620b8563ee",
+        "equal": true
+      },
+      "AGENTS.md": {
+        "current": "fa47b03f26f57052d900491a789f8b0d8ca3f69c",
+        "prior": "fa47b03f26f57052d900491a789f8b0d8ca3f69c",
+        "equal": true
+      }
+    },
+    "historicalBaseline": {
+      "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+      "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+      "tableCount": 22,
+      "rowCount": 322,
+      "schemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+      "currentProductionChecked": false
+    },
+    "recoveryReport": {
+      "archive": "claude-recovery-pr27-source.json",
+      "rawSha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e",
+      "source_url": "https://github.com/provestx/unnc-year1/pull/27",
+      "updated_at": "2026-10-15T13:59:43Z",
+      "merged_at": "2026-10-15T13:59:42Z",
+      "merge_commit_sha": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+      "head_sha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+      "recovery_excerpt": "## Recovery rehearsal (S3)\n\n- Production export → lossless derived copy → import into the recovery database → `before.sql` byte-identical to the export (SHA-256 `52eb1a3b…57b5`, 22 tables / 322 rows).\n- Migrations 0006–0012 applied to the recovery database with this exact source and the reviewed time-limited approval (materials `4a03c63`): 7 receipts, schema complete, maintenance fence `closed` at revision `b5df231b-8d0f-4161-aa90-484dd67aca89`, old-table preservation checks passed after every step. 200 Wrangler commands, 0 failures. Earlier attempts from the Mac stopped on network `fetch failed` during a large read and resumed safely from the journal.\n- No production database, binding, secret or deployment change has been made.\n\n",
+      "after_sql_location_provided": false,
+      "independent_after_hashes_provided": false,
+      "execution_actor": "Claude cloud (PR signature/session link and user instruction)",
+      "user_approved_execution": "User-provided authorization; PR refers to reviewed time-limited approval",
+      "interpretation": "Archived GitHub PR execution report; raw receipts and independent after artifact not obtained by this draft"
+    }
+  }
+}

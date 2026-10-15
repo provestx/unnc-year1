@@ -1,0 +1,7 @@
+-- NON-EXECUTABLE TEMPLATE ONLY. No production consumption or approval asserted.
+-- Pool key verified from candidate APPROVED_PLATFORM_AI_LIMITS.approvalId: stage2-budget:platform-ai-budget
+-- Candidate state: {"schemaVersion":"platform-ai-budget-v2","policyHash":null,"revision":0,"reservations":[]}
+-- Pending: actual approved policyHash, deployment-byte hash and S6 authorization/expiry.
+-- INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING;
+-- Bindings after validation: the pool key above, then JSON of the validated candidate state.
+-- All lines are comments. This file cannot initialize or overwrite a budget.

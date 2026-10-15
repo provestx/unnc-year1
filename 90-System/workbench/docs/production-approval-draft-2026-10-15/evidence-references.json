@@ -1,0 +1,145 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "schema": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/schema/9ae44ef723e5efa5adf45a4ed24468b4431c0c4b97ce8b7725bd9c330d69614a.json",
+        "rawSha256": "4c69257f6eada6c3e5dc3bab2ec21ac00a119beba33906275064dc0486f1a0a7",
+        "evidenceDigest": "9ae44ef723e5efa5adf45a4ed24468b4431c0c4b97ce8b7725bd9c330d69614a",
+        "method": "verified",
+        "summary": "仅适用于恢复库演练。源码 0d0aab61f6049a334ef37c3aded6591926ed049f 的0006–0012七份SQL逐份SHA256与ORDERED_REVIEW_MIGRATIONS一致：0006=9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e；0007=f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5；0008=a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c；0009=71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf；0010=a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5；0011=5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34；0012=a1617c0ecdc66f6702bc8281163756607aba205075ad7846df17f38e5f2892dc。真实初始catalog为22表+7索引，migrationSchemaHash=407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258；这里只绑定初始化前schema，不宣称迁移后或生产runtime schema。实际源码CI：https://github.com/provestx/unnc-year1/actions/runs/38713743724，completed/success。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Historical 22-table catalog and frozen SQL only; no current production catalog/result is asserted or queried."
+    },
+    "nativeIdentity": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/nativeIdentity/9a22fd73313ad1e0de94f532b7876feed91a832da0c81a08c0f20b9797284288.json",
+        "rawSha256": "c3c8c4290618b87c8b4ec6480f0632fddf6c877c51f4f83dda6f8dc40659438a",
+        "evidenceDigest": "9a22fd73313ad1e0de94f532b7876feed91a832da0c81a08c0f20b9797284288",
+        "method": "verified",
+        "summary": "仅适用于恢复库演练。【用户转交Mac既有只读回执】account=b47e61f0f5f8d4c78c85f941a07ffa50；whoami记录identity-check-20261015-1446-readonly-retry1.json，北京时间2026-10-15 14:49:46.802598–14:49:54.771826。恢复库名称=unncstudy-restore-verification-20261013，UUID=c8f74c6b-2225-4904-bb61-95cefe8f5e21；修正审批后的1452-preflight-info.json回读为14:56:24.448660–14:56:30.707743；最近probe-d2896527-1541-cleanup-verify.json回读为16:00:50.831–16:00:52.766。以上为既有事实，云端未访问CF，非0d新跑。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Recovery/account-name receipts are not production application identity/owner/permission evidence; no new identity task is requested."
+    },
+    "privateResources": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/privateResources/16322f91fd0b7ac66b018306eff4881463285bbbe6b2a1cc698984cc36978e3f.json",
+        "rawSha256": "1c17136b0bc5fd906ad0247219adb7f8a00f2942e8b2d18c06b5db772a020e1b",
+        "evidenceDigest": "16322f91fd0b7ac66b018306eff4881463285bbbe6b2a1cc698984cc36978e3f",
+        "method": "verified",
+        "summary": "仅适用于恢复库演练。演练不访问 R2，只核对了桶名与源码一致。originals=r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals；clean=r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean；database与background均为恢复库UUID c8f74c6b-2225-4904-bb61-95cefe8f5e21；modelDispatch=disabled。桶内容、权限与生产可用性不在本证据结论中。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Only recorded source bucket names are referenced; this preparation did not access production resources or request additional checks."
+    },
+    "backgroundRecovery": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/backgroundRecovery/cfedd77914859726485cd4e8e50a7c9f1770b00d8aeed29497bd1c9a89261af4.json",
+        "rawSha256": "5a642fd0c2950f92ea4a44b35205d852b9cb2b4b0c1aa097f726f6bbe1c9d9f7",
+        "evidenceDigest": "cfedd77914859726485cd4e8e50a7c9f1770b00d8aeed29497bd1c9a89261af4",
+        "method": "verified",
+        "summary": "仅适用于恢复库演练。采用D1 durable_outbox，background绑定同一恢复库 c8f74c6b-2225-4904-bb61-95cefe8f5e21。源码0d的后台恢复路径在全绿CI https://github.com/provestx/unnc-year1/actions/runs/38713743724 中覆盖；这是源码CI覆盖记录，本草稿没有执行恢复库迁移或后台业务，也不声称生产后台恢复演练已完成。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Existing code/CI and recovery design only; no actual production background-recovery acceptance is asserted."
+    },
+    "completeBackupRestore": {
+      "status": "pr27-recovery-success-reported-independent-after-pending",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/completeBackupRestore/f4c407422164075bb822e2c7a6ed6f5c6aac577567277d80218378ff8dd0644c.json",
+        "rawSha256": "d8b69e391ca95ab97a5b7918eef22666d8b3900cd937dc18633578ff5a0d0cf0",
+        "evidenceDigest": "f4c407422164075bb822e2c7a6ed6f5c6aac577567277d80218378ff8dd0644c",
+        "method": "d1-export-restore",
+        "summary": "仅适用于恢复库演练。【用户转交Mac既有回执】source.sql→本地派生副本→一次导入恢复库→before.sql：派生副本一次导入于2026-10-15 06:59:01.711028–06:59:16.251134 UTC，before导出于06:59:30.305796–06:59:42.814259 UTC；比较于07:00:16.993634 UTC完成。source.sql与before.sql逐字节相同，均325332字节，SHA256=52eb1a3b42c7dc8acef07a8f1db79c375067ac5e963719ad37994058b74a57b5。比较器1452-existing-comparator.json文件SHA256=1c6aad691586571559cb085377ab77195ffe1818b03508cb19283228dc5ade70，安全摘要为result.snapshots[1].snapshot：22表322行，29对象。此为初始恢复事实，真实0006–0012及after尚未执行；不重复导入。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Source-before equality is historical fact; PR reports recovery migration success, independent after file/hash remains absent here.",
+      "currentRecoveryReport": {
+        "sourceUrl": "https://github.com/provestx/unnc-year1/pull/27",
+        "sourceUpdatedAt": "2026-10-15T13:59:43Z",
+        "sourceArchive": "claude-recovery-pr27-source.json",
+        "sourceArchiveSha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e",
+        "executionActor": "Claude cloud",
+        "userApprovedExecution": true,
+        "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "reportedReceipts": 7,
+        "reportedCommands": 200,
+        "reportedFailures": 0,
+        "reportedSchemaComplete": true,
+        "reportedMaintenanceState": "closed",
+        "reportedClosedRevision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
+        "reportedPerStepOldTablePreservation": true,
+        "afterFileObtainedHere": false,
+        "independentAfterVerifiedHere": false,
+        "attribution": "These are the PR27 execution report and user authorization; they do not replace local independent after verification."
+      },
+      "proposedEvidence": {
+        "method": "d1-export-restore",
+        "summary": "用户批准后由Claude云端执行恢复演练。PR27正文（2026-10-15T13:59:43Z）报告：源码0d0aab6、材料4a03c63，0006–0012共7条回执、schema complete、maintenance closed/revision b5df231b-8d0f-4161-aa90-484dd67aca89、逐步旧表保护检查通过，200条Wrangler命令/0失败。本Mac已读取该真实PR报告；after.sql尚未取得，未完成本地独立22表322行逐表哈希及新增空表核验。备份范围为D1导出/恢复；空R2不备份，ASSETS用旧Worker回滚。"
+      }
+    },
+    "permissionAudit": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/permissionAudit/cbebe83676be2e5184a023470369ff31f0232f0b0c1f2abaae99d7e6a72ec8aa.json",
+        "rawSha256": "b3733b0a1d83a2888d233a64b5224aea15f4fec10f514f4428e9981d300bf1b1",
+        "evidenceDigest": "cbebe83676be2e5184a023470369ff31f0232f0b0c1f2abaae99d7e6a72ec8aa",
+        "method": "review",
+        "summary": "仅适用于恢复库演练。现有源码文件release/evidence/permission-review.md记录用户转交的Claude权限审查，原文件范围为fce9c957，保持原文；【用户告知】2026-10-15本次固定源码0d0aab61f6049a334ef37c3aded6591926ed049f的F1复审已通过。本证据方法为review，不是平台权限审计记录，不伪造平台审计回执。本恢复审批草稿仍需Claude审阅后才执行。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "Prior user-forwarded fce9/0d review is historical; do not mint approval of current production execution scope."
+    },
+    "sourceValidation": {
+      "status": "missing-production-verification",
+      "productionEvidence": null,
+      "historicalReference": {
+        "materialRevision": "4a03c63de9b87e60df5ba31e7d41a2c302cfc360",
+        "path": "90-System/workbench/docs/restore-approval-2026-10-15/records/evidence/sourceValidation/a891bcc7101fd1dd6c7bfccf4464a222287a12f4cd52435cad0f4d56e5f6397e.json",
+        "rawSha256": "9b77ed9495df8705f75d9e9734aff1f12d1a3057463f2394f1389f42ae97ffd7",
+        "evidenceDigest": "a891bcc7101fd1dd6c7bfccf4464a222287a12f4cd52435cad0f4d56e5f6397e",
+        "method": "verified",
+        "summary": "仅适用于恢复库演练。实际源码SHA 0d0aab61f6049a334ef37c3aded6591926ed049f 的CI https://github.com/provestx/unnc-year1/actions/runs/38713743724 已completed/success，完成更新时间2026-10-15 09:50:20 UTC；【用户转交CI结果】Node2456/2456、browser29/29、生产步骤skipped。材料提交SHA与源码SHA分开；既有CI只归属0d，不冒称材料分支触发过CI。",
+        "scope": "recovery-only historical reference; not rebound to production"
+      },
+      "gap": "0d CI may be referenced with verified tree equality; no new 8b8 CI or production acceptance is claimed."
+    }
+  }
+}

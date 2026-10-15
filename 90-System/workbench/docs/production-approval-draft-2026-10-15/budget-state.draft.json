@@ -1,0 +1,37 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "schemaVersion": "platform-ai-budget-v2",
+    "policyHash": null,
+    "revision": 0,
+    "reservations": []
+  },
+  "policyHashStatus": "pending actual approved policy",
+  "existingConsumption": "unknown",
+  "approvedLimitsReference": {
+    "approvalId": "platform-ai-budget",
+    "currency": "CNY",
+    "maxDailyCostMicros": 10000000,
+    "maxTotalCostMicros": 100000000,
+    "maxAcceptanceCostMicros": 20000000,
+    "timeZone": "Asia/Shanghai"
+  }
+}

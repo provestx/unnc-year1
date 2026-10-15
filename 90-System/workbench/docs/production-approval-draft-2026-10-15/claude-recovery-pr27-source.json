@@ -1,0 +1,12 @@
+{
+  "source_url": "https://github.com/provestx/unnc-year1/pull/27",
+  "updated_at": "2026-10-15T13:59:43Z",
+  "merged_at": "2026-10-15T13:59:42Z",
+  "merge_commit_sha": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "head_sha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+  "recovery_excerpt": "## Recovery rehearsal (S3)\n\n- Production export → lossless derived copy → import into the recovery database → `before.sql` byte-identical to the export (SHA-256 `52eb1a3b…57b5`, 22 tables / 322 rows).\n- Migrations 0006–0012 applied to the recovery database with this exact source and the reviewed time-limited approval (materials `4a03c63`): 7 receipts, schema complete, maintenance fence `closed` at revision `b5df231b-8d0f-4161-aa90-484dd67aca89`, old-table preservation checks passed after every step. 200 Wrangler commands, 0 failures. Earlier attempts from the Mac stopped on network `fetch failed` during a large read and resumed safely from the journal.\n- No production database, binding, secret or deployment change has been made.\n\n",
+  "after_sql_location_provided": false,
+  "independent_after_hashes_provided": false,
+  "execution_actor": "Claude cloud (PR signature/session link and user instruction)",
+  "user_approved_execution": "User-provided authorization; PR refers to reviewed time-limited approval"
+}

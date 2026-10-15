@@ -1,0 +1,84 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "status": "reviewable-incomplete-draft-only",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "target": {
+      "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+      "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "approvedAt": null,
+    "expiresAt": null,
+    "executable": false,
+    "formalProducerExecuted": false,
+    "candidateManifestHash": "d4f59f7b41250cc27cc1d8279c8f3ce63b66db8a7867e5ba4fa62fde411336e9",
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+    "historicalBefore": {
+      "sourceSha256": "52eb1a3b42c7dc8acef07a8f1db79c375067ac5e963719ad37994058b74a57b5",
+      "tables": 22,
+      "rows": 322,
+      "currentProductionVerification": false
+    },
+    "recoveryReport": {
+      "sourceUrl": "https://github.com/provestx/unnc-year1/pull/27",
+      "archiveSha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e",
+      "reportedReceipts": 7,
+      "reportedCommands": 200,
+      "reportedFailures": 0,
+      "rawReceiptsObtainedHere": false,
+      "afterObtained": false,
+      "independentAfterVerified": false,
+      "requiredIndependentAfterChecks": [
+        "22 old tables / 322 rows: per-table schema and content hashes equal before",
+        "0006-0012 new schema complete",
+        "maintenance closed with revision b5df231b-8d0f-4161-aa90-484dd67aca89",
+        "all new tables empty except release_maintenance, release_maintenance_operations, workbench_migration_journal"
+      ]
+    },
+    "evidenceStatus": "Historical 4a references only; recovery nativeIdentity is not production identity evidence.",
+    "modelFacts": null,
+    "policy": null,
+    "templates": null,
+    "policyHash": null,
+    "zeroConsumptionCandidate": {
+      "revision": 0,
+      "reservations": [],
+      "existingProductionConsumption": "unknown"
+    },
+    "checks": {
+      "count": 25,
+      "status": "commented SELECT draft, historical assumptions, never executed"
+    },
+    "budgetInsert": "comment-only placeholder, not executable",
+    "backupScope": "D1 export/restore; empty R2 needs no backup; ASSETS uses old Worker rollback. No new gate added.",
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  }
+}

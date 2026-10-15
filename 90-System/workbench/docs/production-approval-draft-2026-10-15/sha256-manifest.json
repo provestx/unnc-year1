@@ -1,0 +1,79 @@
+{
+  "algorithm": "sha256-raw-file-bytes",
+  "excluded": [
+    "sha256-manifest.json",
+    "README.md"
+  ],
+  "files": [
+    {
+      "path": "budget-initialize.draft.sql",
+      "bytes": 649,
+      "sha256": "da27510701f3cdb72f431f1dc8883394618f0d3233667c7fdad2644b326cd740"
+    },
+    {
+      "path": "budget-state.draft.json",
+      "bytes": 1538,
+      "sha256": "2fc9221306d11f2f9af41fba072603e6e56fcdf32bbabb7b1bfdb9747e2258fe"
+    },
+    {
+      "path": "checks.draft.sql",
+      "bytes": 5440,
+      "sha256": "65fd81efdb1fd2951803eccba38dc44a40bf0f2beb7864d5b10fd2d36d2732c4"
+    },
+    {
+      "path": "claude-recovery-pr27-source.json",
+      "bytes": 1331,
+      "sha256": "f0dc473fa58c2f28186dca4eade68b893894335682b035185f7fa2eb3e12a57e"
+    },
+    {
+      "path": "draft-records/admission/production-8b8f6ed-4cc057eb-initialize.json",
+      "bytes": 8681,
+      "sha256": "918fbb8805cd7caed367004aad325273511c8b695cedf1eac9fb35e02f016b03"
+    },
+    {
+      "path": "draft-records/assembly/production-8b8f6ed-4cc057eb-assembly.json",
+      "bytes": 2343,
+      "sha256": "4c92df6e05cf3d6f7958f97eb2456385027891c416e52c414d7ae7539e1df19b"
+    },
+    {
+      "path": "draft-records/deployments/8b8f6ed876687f5579a88d423b80af2b8ac098d8.json",
+      "bytes": 1821,
+      "sha256": "08dac52285138bf19dad9206109e41699dc208d3aec165fd2bd8fbbeeda2be85"
+    },
+    {
+      "path": "draft-records/migration/production-8b8f6ed-4cc057eb-migrations.json",
+      "bytes": 21673,
+      "sha256": "bd081cb0e4b82f61e528c2a0cb6ae3b511f716d4841e537d42716bd5aae5b6f0"
+    },
+    {
+      "path": "draft-records/model/production-8b8f6ed-4cc057eb-model.json",
+      "bytes": 1463,
+      "sha256": "daffc4b143eaaeb144870913ae55e87bedca8a65fb1ee5b8d712b36e6d4142f2"
+    },
+    {
+      "path": "draft-status.json",
+      "bytes": 4078,
+      "sha256": "50e6da16fe80e5f38bb09b75d685bb3de326243b2d3a7d1778c2d2088d70b38c"
+    },
+    {
+      "path": "evidence-references.json",
+      "bytes": 12628,
+      "sha256": "459f256f8c04c0179fa89f72099454cf6c9f8a66eb4cb67a6c93b5e1a784e398"
+    },
+    {
+      "path": "preparation-status.json",
+      "bytes": 5073,
+      "sha256": "748efd428265a95f578b42511378cfd65e4b1e9edb9149d67b314df246aeac19"
+    },
+    {
+      "path": "schema-validation.json",
+      "bytes": 1293,
+      "sha256": "c90105690217782a7fd21728bea304ef2ad9d3deb7c3121fa4e7992518a5b908"
+    },
+    {
+      "path": "source-references.json",
+      "bytes": 4792,
+      "sha256": "61a39e3b739d43e8bdfcf4795891400c33f22c14df5f2693eac64e3be272b94b"
+    }
+  ]
+}

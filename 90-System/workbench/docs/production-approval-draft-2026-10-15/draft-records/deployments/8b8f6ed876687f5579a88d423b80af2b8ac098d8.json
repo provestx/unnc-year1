@@ -1,0 +1,41 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "schemaVersion": "unnc-production-bootstrap-v1",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "assemblyApprovalId": "production-8b8f6ed-4cc057eb-assembly",
+    "migrationApprovalId": "production-8b8f6ed-4cc057eb-migrations",
+    "bootstrap": {
+      "approvalId": "production-8b8f6ed-4cc057eb-initialize",
+      "input": {
+        "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+        "revision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+        "state": "closed",
+        "manifestHash": "d4f59f7b41250cc27cc1d8279c8f3ce63b66db8a7867e5ba4fa62fde411336e9"
+      }
+    },
+    "model": {
+      "approvalId": "production-8b8f6ed-4cc057eb-model",
+      "policy": null,
+      "templates": null
+    }
+  }
+}

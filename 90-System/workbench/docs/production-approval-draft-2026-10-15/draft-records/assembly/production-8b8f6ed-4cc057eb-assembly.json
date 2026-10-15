@@ -1,0 +1,50 @@
+{
+  "draftEnvelope": {
+    "schemaVersion": "unnc-production-draft-envelope-v1",
+    "status": "incomplete-not-approved",
+    "executable": false,
+    "uploadAllowed": false,
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "approvedAt": null,
+    "expiresAt": null,
+    "pending": [
+      "S6 final user approval and approval window are absent; all approval times are null.",
+      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
+      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+    ],
+    "scopeLimitations": [
+      "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",
+      "Historical before baseline is not a current production verification; recovery evidence is not rebound to production.",
+      "Backup scope follows the D1-only launch plan: empty R2 buckets need no backup; ASSETS uses old Worker rollback, not an added backup gate."
+    ]
+  },
+  "record": {
+    "schemaVersion": "unnc-production-assembly-approval-v1",
+    "approvalId": "production-8b8f6ed-4cc057eb-assembly",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "deploymentRevision": "production-8b8f6ed-4cc057eb",
+    "resourceIds": {
+      "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "backgroundKind": "durable_outbox",
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "manifestHash": "d4f59f7b41250cc27cc1d8279c8f3ce63b66db8a7867e5ba4fa62fde411336e9",
+    "schemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+    "modelDispatch": null,
+    "evidence": {
+      "schema": null,
+      "nativeIdentity": null,
+      "privateResources": null,
+      "backgroundRecovery": null,
+      "completeBackupRestore": null,
+      "permissionAudit": null,
+      "sourceValidation": null
+    },
+    "expiresAt": null
+  },
+  "candidateAssemblyDigest": "cc0ec4738fc4538e2e7e6b2251679b9356cc17facf212f14c4d4c7edcee99d6c",
+  "historicalSchemaOnly": true
+}
