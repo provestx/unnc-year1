@@ -31,7 +31,9 @@ import {
 } from "./production-authority";
 import {
   createReviewedProductionAdmissionController,
+  readReviewedProductionBootstrapState,
   type ProductionAdmissionRoot,
+  type ReviewedProductionAdmissionState,
   verifyReviewedProductionAdmissionState,
 } from "./production-admission";
 import type { ReleaseInitializeInput } from "../lib/access/release-maintenance";
@@ -214,12 +216,20 @@ async function construct(
           now: options.now,
         })
       : undefined;
+    let admissionState: ReviewedProductionAdmissionState | undefined;
     if (options.bootstrap) {
-      if (!admission) throw closed();
-      await admission.initialize(
-        options.bootstrap.approvalId,
-        options.bootstrap.input,
+      if (!admission || !options.admissionRoot) throw closed();
+      admissionState = await readReviewedProductionBootstrapState(
+        env.DB,
+        authority,
+        options.admissionRoot,
+        options.bootstrap,
       );
+      if (!admissionState)
+        await admission.initialize(
+          options.bootstrap.approvalId,
+          options.bootstrap.input,
+        );
     }
     const snapshot = await maintenanceSnapshot(env.DB);
     const initialClosed =
@@ -227,14 +237,12 @@ async function construct(
       snapshot.revision === review.initialClosedRevision &&
       snapshot.manifestHash === review.manifestHash &&
       snapshot.deploymentRevision === review.deploymentRevision;
-    const admissionState =
-      !initialClosed && options.admissionRoot
-        ? await verifyReviewedProductionAdmissionState(
-            env.DB,
-            authority,
-            options.admissionRoot,
-          )
-        : undefined;
+    if (!admissionState && !initialClosed && options.admissionRoot)
+      admissionState = await verifyReviewedProductionAdmissionState(
+        env.DB,
+        authority,
+        options.admissionRoot,
+      );
     if (!admissionState && !initialClosed) throw closed();
     productionAssemblyReview(authority, env.DB);
     if ((await productionSchemaHash(env.DB)) !== review.schemaHash)

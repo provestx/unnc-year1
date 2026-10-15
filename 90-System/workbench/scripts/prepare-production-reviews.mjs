@@ -12,6 +12,7 @@ import {
   migrationSchemaHash,
   reviewedMigrationSteps,
 } from "./production-migration-ledger.mjs";
+import { assertMigratedProductionSchemaHash } from "./production-schema-preparation.mjs";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const repository = path.resolve(app, "../..");
@@ -75,7 +76,7 @@ export function loadProductionPreparationApi() {
             .map(([name, symbol]) => `export {${symbol}} from "./${name}";`)
             .join("") +
           'export {releaseInitializeSchema,releaseTransitionSchema} from "./lib/access/release-maintenance.ts";export {releaseCanonicalJson,releaseDigest} from "./cloud/access/release-maintenance.ts";export {requestHash,bytesHash} from "./lib/intake/primitives.ts";export {productionResourceIds,productionResourceNames} from "./cloud/production-resource-bindings.ts";export {D1BudgetStateStore,parsePlatformBudgetState,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";' +
-          'export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";',
+          'export {createProductionReviewReaders} from "./cloud/production-bootstrap.ts";export {productionSchemaHash} from "./cloud/production-assembly.ts";export {productionOpenBudgetCheck,executeReviewedProductionOpen} from "./cloud/production-open.ts";',
         resolveDir: app,
         loader: "ts",
       },
@@ -321,6 +322,16 @@ export async function prepareProductionReviews(input, { now = Date.now } = {}) {
       );
     const record = api.actionSchema.parse({
       ...approval,
+      ...(approval.action === "open" && deployment.model
+        ? {
+            checks: [
+              ...approval.checks,
+              await api.productionOpenBudgetCheck(
+                api.policySchema.parse(deployment.model.policy),
+              ),
+            ],
+          }
+        : {}),
       assemblyDigest,
       inputDigest: await api.releaseDigest(
         api.releaseCanonicalJson({ action: approval.action, input: operation }),
@@ -339,6 +350,16 @@ export async function prepareProductionReviews(input, { now = Date.now } = {}) {
           same(entry.input, deployment.bootstrap.input),
       ),
     );
+  const open = admissions.filter((entry) => entry.approval.action === "open");
+  checked(
+    deployment.open
+      ? open.length === 1 &&
+          open[0].approval.approvalId === deployment.open.approvalId &&
+          same(open[0].input, deployment.open.input) &&
+          open[0].input.expectedRevision === assembly.initialClosedRevision &&
+          open[0].input.revision !== assembly.initialClosedRevision
+      : open.length === 0,
+  );
   if (hasModel) {
     checked(input.model && input.modelEvidence);
     exact(input.modelEvidence, ["input_bound", "settlement"]);
@@ -469,6 +490,11 @@ export async function prepareProductionReviews(input, { now = Date.now } = {}) {
             same(entry.input, m.firstInstall.input),
         ),
     );
+    await assertMigratedProductionSchemaHash({
+      migration: m,
+      schemaHash: assembly.schemaHash,
+      productionSchemaHash: api.productionSchemaHash,
+    });
     add(`migration/${m.approvalId}.json`, m);
     deployment.migrationApprovalId = m.approvalId;
   } else checked(!deployment.migrationApprovalId);

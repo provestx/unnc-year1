@@ -2,7 +2,10 @@
 // can write only original/ and clean/; no route writes this control prefix.
 import { z } from "zod";
 import type { AccountEnv } from "./accounts";
-import { releaseInitializeSchema } from "../lib/access/release-maintenance";
+import {
+  releaseInitializeSchema,
+  releaseTransitionSchema,
+} from "../lib/access/release-maintenance";
 import {
   releaseCanonicalJson,
   releaseDigest,
@@ -41,6 +44,10 @@ const deploymentSchema = z
       .object({ approvalId: locator, input: releaseInitializeSchema })
       .strict()
       .optional(),
+    open: z
+      .object({ approvalId: locator, input: releaseTransitionSchema })
+      .strict()
+      .optional(),
     owner: z
       .object({
         approvalId: locator,
@@ -76,6 +83,9 @@ const deploymentSchema = z
       .optional(),
   })
   .strict();
+export function parseProductionDeployment(raw: unknown) {
+  return deploymentSchema.parse(raw);
+}
 const prefix = "release-reviews/";
 const maxRecordBytes = 256_000;
 const unavailable = () =>

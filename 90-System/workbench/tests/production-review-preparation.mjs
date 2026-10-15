@@ -18,6 +18,7 @@ import {
   migrationSchemaHash,
   reviewedMigrationSteps,
 } from "../scripts/production-migration-ledger.mjs";
+import { expectedMigratedProductionSchema } from "../scripts/production-schema-preparation.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const sourceRevision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -220,6 +221,7 @@ test("candidate schemas reject untracked and ignored source shadows", async (t) 
   for (const name of [
     "prepare-production-reviews.mjs",
     "production-migration-ledger.mjs",
+    "production-schema-preparation.mjs",
     "stage6-production-package.mjs",
     "stage3-schema-plan.mjs",
   ])
@@ -440,6 +442,86 @@ test("model preparation hashes actual templates and independent payloads while p
   );
 });
 
+test("G2 binds one separately approved open to the deployed locator and preserves denying checks alongside the atomic budget check", async () => {
+  const input = fixture({ model: true });
+  const entry = {
+    approval: {
+      ...input.admission[0].approval,
+      approvalId: "synthetic-stage9-open",
+      action: "open",
+    },
+    input: {
+      operationId: "44444444-4444-4444-8444-444444444444",
+      expectedRevision: initialRevision,
+      revision: "55555555-5555-4555-8555-555555555555",
+      manifestHash,
+    },
+  };
+  input.admission.push(entry);
+  input.deployment.open = {
+    approvalId: entry.approval.approvalId,
+    input: structuredClone(entry.input),
+  };
+  const before = structuredClone(input);
+  const result = await prepareProductionReviews(input, clock);
+  const record = recordJson(
+    result,
+    "admission/" + entry.approval.approvalId + ".json",
+  );
+  const api = await loadProductionPreparationApi();
+  assert.deepEqual(record.checks, [
+    ...entry.approval.checks,
+    await api.productionOpenBudgetCheck(input.deployment.model.policy),
+  ]);
+  assert.equal(
+    record.assemblyDigest,
+    objectDigest(
+      recordJson(result, "assembly/" + input.assembly.approvalId + ".json"),
+    ),
+  );
+  assert.equal(
+    record.inputDigest,
+    objectDigest({ action: "open", input: entry.input }),
+  );
+  assert.deepEqual(
+    recordJson(
+      result,
+      "admission-operations/" + entry.input.operationId + ".json",
+    ),
+    record,
+  );
+  assert.deepEqual(input, before);
+  for (const change of [
+    (f) => {
+      delete f.deployment.open;
+    },
+    (f) => {
+      f.deployment.open.approvalId = "unapproved-open";
+    },
+    (f) => {
+      f.deployment.open.input.revision = operationId;
+    },
+    (f) => {
+      f.admission[1].input.expectedRevision = operationId;
+      f.deployment.open.input.expectedRevision = operationId;
+    },
+    (f) => {
+      f.admission[1].input.revision = initialRevision;
+      f.deployment.open.input.revision = initialRevision;
+    },
+    (f) => {
+      f.admission[1].approval.expiresAt = now;
+    },
+    (f) => {
+      f.admission.splice(1);
+    },
+  ]) {
+    const invalid = structuredClone(input);
+    change(invalid);
+    await assert.rejects(prepareProductionReviews(invalid, clock));
+  }
+});
+
 test("actual production readers consume generated deployment, assembly, admission and model records through a read-only bucket", async () => {
   const api = await loadProductionPreparationApi();
   for (const model of [false, true]) {
@@ -461,6 +543,10 @@ test("actual production readers consume generated deployment, assembly, admissio
           manifestHash,
         },
       });
+    input.deployment.open = {
+      approvalId: input.admission.at(-1).approval.approvalId,
+      input: structuredClone(input.admission.at(-1).input),
+    };
     const result = await prepareProductionReviews(input, clock);
     const stored = new Map(
       result.records.map(({ key, bytes }) => [key, Uint8Array.from(bytes)]),
@@ -635,7 +721,7 @@ test("model records reject missing proof payloads, mismatched hashes, stale fact
 });
 
 test("optional migration record preserves fixed SQL hashes and the exact closed bootstrap input without executing SQL", async () => {
-  const make = () => {
+  const make = async () => {
     const input = fixture();
     input.migration = {
       schemaVersion: "unnc-reviewed-migrations-v1",
@@ -663,9 +749,15 @@ test("optional migration record preserves fixed SQL hashes and the exact closed 
         deploymentRevision: input.assembly.deploymentRevision,
       },
     };
+    const api = await loadProductionPreparationApi();
+    input.assembly.schemaHash = (
+      await expectedMigratedProductionSchema(input.migration, {
+        productionSchemaHash: api.productionSchemaHash,
+      })
+    ).schemaHash;
     return input;
   };
-  const input = make();
+  const input = await make();
   const result = await prepareProductionReviews(input, clock);
   assert.deepEqual(
     recordJson(result, "migration/" + input.migration.approvalId + ".json"),
@@ -674,7 +766,7 @@ test("optional migration record preserves fixed SQL hashes and the exact closed 
   const deployment = recordJson(result, `deployments/${sourceRevision}.json`);
   assert.equal(deployment.migrationApprovalId, input.migration.approvalId);
   assert.equal(Object.hasOwn(input.deployment, "migrationApprovalId"), false);
-  const explicit = make();
+  const explicit = await make();
   explicit.deployment.migrationApprovalId = explicit.migration.approvalId;
   assert.deepEqual(await prepareProductionReviews(explicit, clock), result);
   const api = await loadProductionPreparationApi();
@@ -713,6 +805,9 @@ test("optional migration record preserves fixed SQL hashes and the exact closed 
       f.migration.initialSchemaHash = "e".repeat(64);
     },
     (f) => {
+      f.assembly.schemaHash = f.migration.initialSchemaHash;
+    },
+    (f) => {
       f.migration.migrations.reverse();
     },
     (f) => {
@@ -722,7 +817,7 @@ test("optional migration record preserves fixed SQL hashes and the exact closed 
       f.migration.firstInstall.approvalId = "different-action";
     },
   ]) {
-    const invalid = make();
+    const invalid = await make();
     change(invalid);
     await assert.rejects(prepareProductionReviews(invalid, clock));
   }

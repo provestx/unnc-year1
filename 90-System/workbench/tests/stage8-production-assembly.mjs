@@ -30,6 +30,8 @@ async function setup(t, runtime = "SQLite", bootstrap = false) {
     syntheticAccountIds: [ALICE, BOB],
     deploymentRevision: "stage8-synthetic",
   };
+  // Only the disposable fixture can simulate damaged persisted history.
+  const fixturePrepare = f.DB.prepare.bind(f.DB);
   api.bindReleaseMaintenance(f.DB, binding);
   const controller = api.createReleaseMaintenanceController(f.DB);
   const initialization = {
@@ -221,6 +223,7 @@ async function setup(t, runtime = "SQLite", bootstrap = false) {
     actions,
     admissionRoot,
     operationApprovals,
+    fixturePrepare,
   };
 }
 for (const runtime of ["SQLite", "D1"]) {
@@ -568,6 +571,292 @@ test("explicit separately approved bootstrap installs a confirmed closed receipt
     0,
   );
 });
+for (const runtime of ["SQLite", "D1"]) {
+  for (const epoch of ["initial closed", "open", "later closed"]) {
+    test(
+      `${runtime}: retained bootstrap recovers ${epoch} after initialize approval expires without replaying admission checks or writes`,
+      { timeout: 30_000 },
+      async (t) => {
+        const f = await setup(t, runtime, true);
+        f.api.registerReviewedProductionAssembly(f.env, f.options());
+        await f.api.ensureReviewedProductionRuntime(f.env);
+        const controller = f.api.reviewedProductionAdmissionController(f.env);
+        if (epoch !== "initial closed") {
+          const open = {
+            operationId: crypto.randomUUID(),
+            expectedRevision: f.review().initialClosedRevision,
+            revision: crypto.randomUUID(),
+            manifestHash: f.review().manifestHash,
+          };
+          await controller.open(await approve(f, "open", open), open);
+          if (epoch === "later closed") {
+            const close = {
+              ...open,
+              operationId: crypto.randomUUID(),
+              expectedRevision: open.revision,
+              revision: crypto.randomUUID(),
+            };
+            await controller.close(await approve(f, "close", close), close);
+          }
+        }
+        // The one-time check was true at initialization. Real account state can
+        // change afterwards; rebuilding must verify history, not run it again.
+        await f
+          .fixturePrepare(
+            "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC_ONLY','user',?,?)",
+          )
+          .bind(crypto.randomUUID(), "later_demo", 200, "later@example.invalid")
+          .run();
+        const before = await f.api.maintenanceSnapshot(f.DB);
+        const audit = await f.DB.prepare(
+          "SELECT * FROM release_maintenance_operations ORDER BY operation_id",
+        ).all();
+        f.setTime(950);
+        const restarted = { ...f.env };
+        f.api.registerReviewedProductionAssembly(restarted, f.options());
+        const instance = await f.api.ensureReviewedProductionRuntime(restarted);
+        assert.equal(f.api.stage2Runtime(restarted), instance);
+        assert.deepEqual(await f.api.maintenanceSnapshot(f.DB), before);
+        assert.deepEqual(
+          (
+            await f.DB.prepare(
+              "SELECT * FROM release_maintenance_operations ORDER BY operation_id",
+            ).all()
+          ).results,
+          audit.results,
+        );
+        assert.equal(
+          audit.results.length,
+          epoch === "initial closed" ? 1 : epoch === "open" ? 2 : 3,
+        );
+      },
+    );
+  }
+  test(
+    `${runtime}: expired initialize approval cannot bootstrap an empty database`,
+    { timeout: 30_000 },
+    async (t) => {
+      const f = await setup(t, runtime, true);
+      f.setTime(950);
+      f.api.registerReviewedProductionAssembly(f.env, f.options());
+      await assert.rejects(
+        f.api.ensureReviewedProductionRuntime(f.env),
+        /maintenance remains closed/,
+      );
+      for (const table of [
+        "release_maintenance",
+        "release_maintenance_operations",
+      ])
+        assert.equal(
+          (await f.fixturePrepare(`SELECT count(*) n FROM ${table}`).first()).n,
+          0,
+        );
+      assert.equal(f.api.stage2Runtime(f.env), undefined);
+    },
+  );
+}
+test(
+  "retained bootstrap rejects a different initialization, changed approval, or missing operation alias after completion",
+  { timeout: 30_000 },
+  async (t) => {
+    const f = await setup(t, "SQLite", true);
+    f.api.registerReviewedProductionAssembly(f.env, f.options());
+    await f.api.ensureReviewedProductionRuntime(f.env);
+    f.setTime(950);
+    const initial = f.options().bootstrap;
+    const saved = structuredClone(f.actions.get(initial.approvalId));
+    const cases = [
+      () => ({
+        ...f.options(),
+        bootstrap: {
+          ...initial,
+          input: { ...initial.input, operationId: crypto.randomUUID() },
+        },
+      }),
+      () => {
+        f.actions.set(initial.approvalId, {
+          ...saved,
+          sourceRevision: "c".repeat(40),
+        });
+        return f.options();
+      },
+      () => {
+        f.actions.set(initial.approvalId, {
+          ...saved,
+          checks: [{ sql: "SELECT 1", bindings: [] }],
+        });
+        return f.options();
+      },
+      () => {
+        f.operationApprovals.delete(initial.input.operationId);
+        return f.options();
+      },
+    ];
+    for (const options of cases) {
+      f.actions.set(initial.approvalId, structuredClone(saved));
+      f.operationApprovals.set(initial.input.operationId, initial.approvalId);
+      const restarted = { ...f.env };
+      f.api.registerReviewedProductionAssembly(restarted, options());
+      await assert.rejects(f.api.ensureReviewedProductionRuntime(restarted));
+      assert.equal(f.api.stage2Runtime(restarted), undefined);
+      assert.equal(
+        (
+          await f
+            .fixturePrepare(
+              "SELECT count(*) n FROM release_maintenance_operations",
+            )
+            .first()
+        ).n,
+        1,
+      );
+    }
+    f.actions.set(initial.approvalId, saved);
+    f.operationApprovals.set(initial.input.operationId, initial.approvalId);
+    const failedRead = { ...f.env };
+    f.api.registerReviewedProductionAssembly(failedRead, {
+      ...f.options(),
+      admissionRoot: {
+        ...f.admissionRoot,
+        async readOperation() {
+          throw new Error("synthetic review read failure");
+        },
+      },
+    });
+    await assert.rejects(
+      f.api.ensureReviewedProductionRuntime(failedRead),
+      /synthetic review read failure/,
+    );
+    assert.equal(f.api.stage2Runtime(failedRead), undefined);
+    assert.equal(
+      (
+        await f
+          .fixturePrepare(
+            "SELECT count(*) n FROM release_maintenance_operations",
+          )
+          .first()
+      ).n,
+      1,
+    );
+  },
+);
+test(
+  "retained bootstrap verifies original initialization audit even after a valid open and rejects partial history without retrying initialization",
+  { timeout: 30_000 },
+  async (t) => {
+    const f = await setup(t, "SQLite", true);
+    f.api.registerReviewedProductionAssembly(f.env, f.options());
+    await f.api.ensureReviewedProductionRuntime(f.env);
+    const open = {
+      operationId: crypto.randomUUID(),
+      expectedRevision: f.review().initialClosedRevision,
+      revision: crypto.randomUUID(),
+      manifestHash: f.review().manifestHash,
+    };
+    await f.api
+      .reviewedProductionAdmissionController(f.env)
+      .open(await approve(f, "open", open), open);
+    f.setTime(950);
+    const operationId = f.options().bootstrap.input.operationId;
+    const original = await f
+      .fixturePrepare(
+        "SELECT * FROM release_maintenance_operations WHERE operation_id=?",
+      )
+      .bind(operationId)
+      .first();
+    const updateTrigger = stage3SchemaPlan(
+      "0011-release-maintenance.sql",
+    ).statements.find((sql) =>
+      sql.startsWith("CREATE TRIGGER release_operations_immutable_update "),
+    );
+    const deleteTrigger = stage3SchemaPlan(
+      "0011-release-maintenance.sql",
+    ).statements.find((sql) =>
+      sql.startsWith("CREATE TRIGGER release_operations_immutable_delete "),
+    );
+    assert.ok(updateTrigger);
+    assert.ok(deleteTrigger);
+    for (const change of [
+      { column: "request_hash", value: "f".repeat(64) },
+      { column: "created_at", value: new Date(901).toISOString() },
+      {
+        column: "receipt",
+        value: JSON.stringify({
+          ...JSON.parse(original.receipt),
+          state: "open",
+        }),
+      },
+    ]) {
+      // Simulate storage corruption only in this in-memory SQLite fixture; restore
+      // the real schema before attempting the production constructor.
+      await f
+        .fixturePrepare("DROP TRIGGER release_operations_immutable_update")
+        .run();
+      await f
+        .fixturePrepare(
+          `UPDATE release_maintenance_operations SET ${change.column}=? WHERE operation_id=?`,
+        )
+        .bind(change.value, operationId)
+        .run();
+      await f.fixturePrepare(updateTrigger).run();
+      const restarted = { ...f.env };
+      f.api.registerReviewedProductionAssembly(restarted, f.options());
+      await assert.rejects(f.api.ensureReviewedProductionRuntime(restarted));
+      assert.equal(f.api.stage2Runtime(restarted), undefined);
+      assert.equal(
+        (
+          await f
+            .fixturePrepare(
+              "SELECT count(*) n FROM release_maintenance_operations",
+            )
+            .first()
+        ).n,
+        2,
+      );
+      await f
+        .fixturePrepare("DROP TRIGGER release_operations_immutable_update")
+        .run();
+      await f
+        .fixturePrepare(
+          `UPDATE release_maintenance_operations SET ${change.column}=? WHERE operation_id=?`,
+        )
+        .bind(original[change.column], operationId)
+        .run();
+      await f.fixturePrepare(updateTrigger).run();
+    }
+    await f
+      .fixturePrepare("DROP TRIGGER release_operations_immutable_delete")
+      .run();
+    await f
+      .fixturePrepare(
+        "DELETE FROM release_maintenance_operations WHERE operation_id=?",
+      )
+      .bind(operationId)
+      .run();
+    await f.fixturePrepare(deleteTrigger).run();
+    const restarted = { ...f.env };
+    f.api.registerReviewedProductionAssembly(restarted, f.options());
+    await assert.rejects(f.api.ensureReviewedProductionRuntime(restarted));
+    assert.equal(f.api.stage2Runtime(restarted), undefined);
+    assert.equal(
+      (
+        await f
+          .fixturePrepare(
+            "SELECT count(*) n FROM release_maintenance_operations",
+          )
+          .first()
+      ).n,
+      1,
+    );
+    assert.equal(
+      (
+        await f
+          .fixturePrepare("SELECT revision FROM release_maintenance")
+          .first()
+      ).revision,
+      open.revision,
+    );
+  },
+);
 test("a new Worker env can recover an already-open admission only from the exact independently approved immutable receipt", async (t) => {
   const f = await setup(t);
   f.api.registerReviewedProductionAssembly(f.env, f.options());

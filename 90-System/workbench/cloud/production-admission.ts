@@ -4,6 +4,7 @@ import { z } from "zod";
 import { sha256 } from "../lib/stage2-contracts";
 import {
   releaseSourceRef,
+  releaseInitializeSchema,
   releaseReceiptSchema,
   type ReleaseMaintenanceSnapshot,
   type ReleaseInitializeInput,
@@ -146,6 +147,93 @@ export async function verifyReviewedProductionAdmissionState(
     snapshot: releaseCanonicalJson(snapshot),
   });
   return proof;
+}
+export async function readReviewedProductionBootstrapState(
+  database: D1Database,
+  authority: ProductionAssemblyAuthority,
+  root: ProductionAdmissionRoot,
+  bootstrap: { approvalId: string; input: ReleaseInitializeInput },
+): Promise<ReviewedProductionAdmissionState | undefined> {
+  const review = productionAssemblyReview(authority, database);
+  const input = releaseInitializeSchema.parse(bootstrap.input);
+  if (
+    typeof root.readOperation !== "function" ||
+    input.state !== "closed" ||
+    input.revision !== review.initialClosedRevision ||
+    input.manifestHash !== review.manifestHash
+  )
+    throw closed();
+  const approval = actionSchema.parse(await root.read(bootstrap.approvalId));
+  const alias = actionSchema.parse(await root.readOperation(input.operationId));
+  if (
+    releaseCanonicalJson(approval) !== releaseCanonicalJson(alias) ||
+    approval.approvalId !== bootstrap.approvalId ||
+    approval.resourceId !== review.resourceIds.database ||
+    approval.sourceRevision !== review.sourceRevision ||
+    approval.assemblyDigest !== productionAssemblyDigest(authority, database) ||
+    approval.action !== "initialize" ||
+    approval.inputDigest !==
+      (await releaseDigest(
+        releaseCanonicalJson({ action: "initialize", input }),
+      ))
+  )
+    throw closed();
+  const row = await database
+    .prepare(
+      "SELECT * FROM release_maintenance_operations WHERE operation_id=?",
+    )
+    .bind(input.operationId)
+    .first<Record<string, unknown>>();
+  if (!row) {
+    const existing = await database
+      .prepare(
+        "SELECT (SELECT count(*) FROM release_maintenance)+(SELECT count(*) FROM release_maintenance_operations) AS count",
+      )
+      .first<{ count: number }>();
+    if (existing?.count !== 0) throw closed();
+    return undefined;
+  }
+  const requestHash = await releaseDigest(
+    releaseCanonicalJson({
+      action: "initialize",
+      input,
+      deploymentRevision: review.deploymentRevision,
+      accountIds: [],
+      productionApproval: await releaseDigest(releaseCanonicalJson(approval)),
+    }),
+  );
+  const expected = {
+    operation_id: input.operationId,
+    action: "initialize",
+    request_hash: requestHash,
+    expected_revision: null,
+    new_revision: input.revision,
+    manifest_hash: input.manifestHash,
+    deployment_revision: review.deploymentRevision,
+  };
+  const receipt = releaseReceiptSchema.parse(JSON.parse(String(row.receipt)));
+  if (
+    Object.entries(expected).some(([key, value]) => row[key] !== value) ||
+    releaseCanonicalJson(receipt) !==
+      releaseCanonicalJson({
+        version: 1,
+        operationId: input.operationId,
+        action: "initialize",
+        expectedRevision: null,
+        newRevision: input.revision,
+        state: "closed",
+        manifestHash: input.manifestHash,
+        deploymentRevision: review.deploymentRevision,
+        requestHash,
+      }) ||
+    typeof row.created_at !== "string" ||
+    !Number.isFinite(Date.parse(row.created_at)) ||
+    Date.parse(row.created_at) > approval.expiresAt
+  )
+    throw closed();
+  // An expired action may prove completed history, never authorize another write.
+  // The current epoch may have independently advanced to open or a later close.
+  return verifyReviewedProductionAdmissionState(database, authority, root);
 }
 export function assertReviewedProductionAdmissionState(
   proof: ReviewedProductionAdmissionState,
