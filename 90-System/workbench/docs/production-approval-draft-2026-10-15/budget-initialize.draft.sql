@@ -1,7 +1,8 @@
--- NON-EXECUTABLE TEMPLATE ONLY. No production consumption or approval asserted.
--- Pool key verified from candidate APPROVED_PLATFORM_AI_LIMITS.approvalId: stage2-budget:platform-ai-budget
--- Candidate state: {"schemaVersion":"platform-ai-budget-v2","policyHash":null,"revision":0,"reservations":[]}
--- Pending: actual approved policyHash, deployment-byte hash and S6 authorization/expiry.
+-- HAND-CONSTRUCTED NON-EXECUTABLE TEMPLATE. Formal G3 was not invoked.
+-- Pool key from frozen APPROVED_PLATFORM_AI_LIMITS: stage2-budget:platform-ai-budget
+-- Candidate: {"schemaVersion":"platform-ai-budget-v2","policyHash":null,"revision":0,"reservations":[]}
+-- Existing production consumption is unknown.
+-- Missing valid policy expiry / trusted initial job scope, complete deployment templates/bytes and matching byte hash.
+-- Real policyHash: requestHash(parsedPolicy with intakeIds/resourceScopes removed); do not hash null/guessed expiry.
 -- INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING;
--- Bindings after validation: the pool key above, then JSON of the validated candidate state.
--- All lines are comments. This file cannot initialize or overwrite a budget.
+-- All lines are comments. No SQL was produced by G3 or executed.

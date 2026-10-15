@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "unnc-production-draft-execution-audit-v1",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "actualSucceeded": [
+    {
+      "command": "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node --check /Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/prepare-production-draft.mjs",
+      "count": 2,
+      "exitCode": 0,
+      "timePrecision": "individual timestamps not captured"
+    },
+    {
+      "command": "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node /Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/prepare-production-draft.mjs",
+      "count": 1,
+      "exitCode": 0,
+      "startedAt": "2026-10-15T14:19:04.198Z",
+      "finishedAt": "2026-10-15T14:19:04.686Z",
+      "elapsedSeconds": 0.486799875,
+      "result": "private hand-constructed draft files; not formal G2/G3 records",
+      "scriptSha256": "be4d26a848de9fc89116e821cd1f4ce7c6be687ac84c75b815c083a60b7b35ea"
+    },
+    {
+      "command": "python3 s7-private-20261015/supplement-draft.py",
+      "count": 1,
+      "exitCode": 0,
+      "reportedElapsedSeconds": 0.009977291,
+      "result": "supplemented source facts and candidates; no formal producer"
+    },
+    {
+      "command": "existing Node --input-type=module; import G2 candidate check/API, then safeParse supplemented records/policy",
+      "count": 1,
+      "exitCode": 0,
+      "startedAt": "2026-10-15T14:41:41.606Z",
+      "finishedAt": "2026-10-15T14:41:41.861Z",
+      "elapsedSeconds": 0.253259791,
+      "result": "four wrapped/inner drafts and partial policy rejected by pure schemas; no formal G2/G3 call"
+    }
+  ],
+  "apiCallsActuallyMade": [
+    "assertProductionPreparationCandidate(source)",
+    "loadProductionPreparationApi()",
+    "releaseCanonicalJson/releaseDigest; migrationDigest and Node SHA256. requestHash/bytesHash were exposed by the loaded API but were not called by the original script.",
+    "schema.safeParse: deployment, assembly, admission, model; policy.safeParse(null)",
+    "migrationDigest and seven frozen migration byte hashes"
+  ],
+  "notInvoked": [
+    {
+      "name": "prepareProductionReviews",
+      "status": "not run; no formal success or formal rejection"
+    },
+    {
+      "name": "writeProductionReviews",
+      "status": "not run"
+    },
+    {
+      "name": "preparePlatformBudgetSql",
+      "status": "not imported or run"
+    },
+    {
+      "name": "writePlatformBudget",
+      "status": "not run"
+    },
+    {
+      "name": "SQL/DB/Cloudflare/R2/model transport",
+      "status": "not run or connected in this draft preparation/audit"
+    }
+  ],
+  "schemaRejections": {
+    "actual": "pure safeParse rejected four wrapped and four corresponding incomplete inner records; missing policy rejected",
+    "not": "not a formal producer CLI rejection or an attempted production operation",
+    "migration": "static assertions for missing expiry/wrapper identity, not a migration schema invocation"
+  },
+  "budgetArtifacts": {
+    "state": "hand-constructed revision0/reservations[] candidate, existing consumption unknown",
+    "sql": "hand-constructed comment-only template, not G3 SQL output",
+    "policyHash": null,
+    "policyHashSource": "none yet; real algorithm documented in input-completeness.json"
+  },
+  "followup": {
+    "command": "python3 s7-private-20261015/supplement-draft.py",
+    "result": "supplement source-bound values and precise audit only; no formal generator or authority",
+    "startedAt": "2026-10-15T14:41:41.398056+00:00",
+    "finishedAt": "2026-10-15T14:41:41.408148+00:00",
+    "elapsedSeconds": 0.009831915999999996
+  },
+  "approvalTimes": {
+    "approvedAt": null,
+    "expiresAt": null
+  },
+  "productionOperations": 0,
+  "R2Operations": 0
+}

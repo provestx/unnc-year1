@@ -21,7 +21,6 @@
       "innerRejected": true
     }
   },
-  "migrationMissingExpiryAndWrapperIdentityRejected": true,
   "missingPolicyRejected": true,
   "checkCount": 25,
   "allChecksAreSelectAndCommentedInSqlFile": true,
@@ -42,5 +41,75 @@
   "afterIndependentlyVerified": false,
   "startedAt": "2026-10-15T14:19:04.198Z",
   "finishedAt": "2026-10-15T14:19:04.686Z",
-  "elapsedSeconds": 0.486799875
+  "elapsedSeconds": 0.486799875,
+  "migrationDraftStaticNonUsabilityChecked": true,
+  "clarification": "Original schema.safeParse negative checks and static assertions only; no formal G2/G3 producer or writer invocation.",
+  "supplementalValidation": {
+    "startedAt": "2026-10-15T14:41:41.606Z",
+    "finishedAt": "2026-10-15T14:41:41.861Z",
+    "elapsedSeconds": 0.253259791,
+    "candidateCheckPassed": true,
+    "candidateApiLoaded": true,
+    "schemaChecks": {
+      "deployment": {
+        "wrappedRejected": true,
+        "innerRejected": true,
+        "missingOrInvalidPaths": [
+          "model.templates.1.text"
+        ]
+      },
+      "assembly": {
+        "wrappedRejected": true,
+        "innerRejected": true,
+        "missingOrInvalidPaths": [
+          "modelDispatch",
+          "evidence.schema",
+          "evidence.nativeIdentity",
+          "evidence.privateResources",
+          "evidence.backgroundRecovery",
+          "evidence.completeBackupRestore",
+          "evidence.permissionAudit",
+          "evidence.sourceValidation",
+          "expiresAt"
+        ]
+      },
+      "admission": {
+        "wrappedRejected": true,
+        "innerRejected": true,
+        "missingOrInvalidPaths": [
+          "expiresAt"
+        ]
+      },
+      "model": {
+        "wrappedRejected": true,
+        "innerRejected": true,
+        "missingOrInvalidPaths": [
+          "evidenceDigest",
+          "evidence.evidenceRef",
+          "evidence.expiresAt",
+          "evidence.settlement.roundingQuantumMicros",
+          "evidence.settlement.minimumChargeMicros",
+          "evidence.settlement.fixedRequestChargeMicros",
+          "evidence.settlement.noOtherChargesInSupportedScope",
+          "evidence.settlement.evidenceSha256",
+          "evidence.bound.completeAcceptedBillableInput",
+          "evidence.bound.evidenceSha256",
+          "templates.1.sha256"
+        ]
+      }
+    },
+    "policyRejected": true,
+    "policyInvalidPaths": [
+      "expiresAt"
+    ],
+    "formalG2Executed": false,
+    "formalG3Executed": false,
+    "sqlExecuted": false,
+    "databaseConnected": false,
+    "cloudflareOrR2Connected": false,
+    "approvalTimes": {
+      "approvedAt": null,
+      "expiresAt": null
+    }
+  }
 }

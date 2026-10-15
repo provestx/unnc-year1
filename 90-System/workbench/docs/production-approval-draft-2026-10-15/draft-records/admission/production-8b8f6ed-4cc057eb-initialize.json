@@ -8,9 +8,10 @@
     "approvedAt": null,
     "expiresAt": null,
     "pending": [
-      "S6 final user approval and approval window are absent; all approval times are null.",
-      "PR27 recovery report is available; after.sql and independent after table hashes were not supplied here.",
-      "Actual model proof payloads, policy scope and exact templates were not supplied; policyHash is pending."
+      "S6 final approval and an actual approval/stop-write window are absent; approval times remain null.",
+      "PR27 recovery report is available; after.sql and independent per-table after hashes are still absent here.",
+      "Source/approved model fields are supplemented; remaining proof payloads, effective times, learning template and actual initial trusted-job scope are engineering inputs, not new user decisions.",
+      "Per-call CNY 0.10 is a concrete proposal for the existing S6 package, not a previously granted approval; policyHash remains null."
     ],
     "scopeLimitations": [
       "Production was not accessed by this preparation; this is a scope statement, not a newly required live-verification task.",

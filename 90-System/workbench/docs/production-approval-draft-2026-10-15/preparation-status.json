@@ -114,9 +114,9 @@
     "isolatedWorkspaceSeconds": 0.727147667,
     "G2G3StaticReadSeconds": 154,
     "draftPreparationSeconds": 468,
-    "draftGenerationAndValidationSeconds": 0.486799875
+    "privateScriptApiLoadChecksAndDraftWriteSeconds": 0.486799875
   },
-  "lastUpdatedUtc": "2026-10-15T14:26:13.808371+00:00",
+  "lastUpdatedUtc": "2026-10-15T14:41:41.403422+00:00",
   "browserTools": [
     "functions.exec -> exec_command (require_escalated)",
     "/usr/bin/osascript -> Safari and System Events Accessibility",
@@ -128,5 +128,8 @@
     "existingAccessibilityAvailable": true,
     "newLoginAttempted": false,
     "credentialOrSessionFilesRead": false
-  }
+  },
+  "formalG2Executed": false,
+  "formalG3Executed": false,
+  "executionAuditFile": "execution-audit.json"
 }

@@ -1,0 +1,126 @@
+{
+  "schemaVersion": "unnc-production-draft-input-completeness-v1",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "approvedAt": null,
+  "expiresAt": null,
+  "executable": false,
+  "alreadyDecidedNoRepeatQuestion": [
+    "Final source 8b8f6ed and production account/D1 target; fresh closed UUID already generated.",
+    "deepseek-flash; CNY daily10/total100/acceptance20 included in total; Beijing calendar day.",
+    "D4 text+PNG/JPEG/images+scanned PDF first8pages; byte/BPE+framing/image upper-bound method; explicit max_tokens.",
+    "S2 settles actual reported usage, retains unknown reservation, and does not wait for account charge receipts.",
+    "Daily100 questions/account; upload reserve CNY3 and learning pool CNY7; admin shares same limits.",
+    "Backup is D1-only; empty R2 needs no backup; ASSETS rollback is old Worker."
+  ],
+  "filledFromSourceOrExistingDecision": {
+    "modelAndPolicy": [
+      "modelVersion",
+      "priceVersion",
+      "historical checkedAt",
+      "two purposes",
+      "bound.kind=complete_encoder",
+      "settlement.currency/rates/outputIncludesReasoning",
+      "maxOutputTokens=2048",
+      "deployment.outputTokens=2048/2048",
+      "six fixed policy model/monetary fields"
+    ],
+    "engineeringCandidates": {
+      "maxCalls": 1000,
+      "maxInputBytes": 11444908,
+      "maxOutputTokens": 2048
+    },
+    "intakeTemplate": {
+      "status": "exact source reference copied as proposed text",
+      "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+    },
+    "derivedAutomaticallyLater": [
+      "model.evidenceDigest=requestHash(complete facts)",
+      "template hashes from exact UTF-8 text",
+      "input_bound/settlement canonical payload hashes",
+      "assembly model binding/budget/evidence digests",
+      "actual deployment raw-byte SHA256"
+    ]
+  },
+  "remainingEngineeringInputsNotUserDecisions": {
+    "model.evidence": [
+      "evidenceRef pointing to real archived payloads",
+      "effective expiresAt",
+      "bound.completeAcceptedBillableInput supported by traceable D4 payload",
+      "bound.evidenceSha256",
+      "settlement.roundingQuantumMicros/minimumChargeMicros/fixedRequestChargeMicros/noOtherChargesInSupportedScope represented by traceable adopted usage-accounting payload",
+      "settlement.evidenceSha256"
+    ],
+    "modelEvidence": [
+      "input_bound payload",
+      "settlement payload"
+    ],
+    "model": [
+      "evidenceDigest derived from completed facts",
+      "learning template text and its derived UTF-8 hash"
+    ],
+    "deployment.model.policy": [
+      "actual initial scope from authenticated trusted intake/session job; both scope collections cannot be empty for G2/G3",
+      "expiresAt from final approved window"
+    ],
+    "G3Preparation": [
+      "exact unwrapped deployment bytes",
+      "derived deploymentSha256",
+      "future metadata.expiresAt within policy lifetime"
+    ],
+    "assemblyAndEvidence": "Existing seven evidence references plus modelExecution still need complete production-scoped review inputs; no current production check was performed or requested by this audit."
+  },
+  "userDecisionsToBundleOnceInExistingS6": [
+    {
+      "item": "Final S6 authorization and actual stop-write/approval window",
+      "status": "not approved; do not fill approvedAt/expiresAt now",
+      "scope": "the existing concrete deployment/binding/migration/identity SQL/real acceptance/budget initialization package"
+    },
+    {
+      "item": "Per-call hard cost ceiling",
+      "proposalMicros": 100000,
+      "proposalCNY": "0.10",
+      "status": "new proposal, not existing approval; include once in same S6 package",
+      "effect": "quotes above this ceiling are refused; maximum accepted file size does not guarantee a request can be sent"
+    }
+  ],
+  "policyHash": {
+    "actualValue": null,
+    "formalG3Produced": false,
+    "algorithm": "policySchema.parse(actual deployment.model.policy), delete intakeIds/resourceScopes, then requestHash: SHA256(UTF8(recursively-key-sorted canonical JSON)); arrays retain order",
+    "includedFields": [
+      "approvalId",
+      "currency",
+      "model",
+      "expiresAt",
+      "maxCalls",
+      "maxTotalCostMicros",
+      "maxDailyCostMicros",
+      "maxAcceptanceCostMicros",
+      "perCallCostMicros",
+      "maxInputBytes",
+      "maxOutputTokens"
+    ],
+    "excludedFields": [
+      "intakeIds",
+      "resourceScopes",
+      "timeZone",
+      "sourceRevision",
+      "templates",
+      "model evidence"
+    ],
+    "source": [
+      "scripts/prepare-platform-budget.mjs:97-100",
+      "cloud/intake/budget.ts:338",
+      "lib/intake/primitives.ts:25"
+    ],
+    "whyNotComputed": "expiresAt is null; do not hash a guessed time or this invalid draft policy and present it as the real policyHash.",
+    "G3Needs": "valid deployment with both template strings, complete parsed policy, matching deployment-byte hash, target/source, and future preparation expiry. G3 itself does not read a model root, DB, or require modelEvidence; G2 separately verifies that evidence."
+  },
+  "afterComparison": {
+    "status": "waiting-for-after.sql",
+    "afterFileProvided": false,
+    "independentComparisonPerformed": false
+  },
+  "productionOperations": 0,
+  "R2Operations": 0
+}
