@@ -68,6 +68,7 @@ import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
 import { restoreSessionFocus } from "@/lib/session-focus";
+import { canUsePrivateLearning } from "@/lib/learning/client";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -342,6 +343,11 @@ export default function Workbench() {
     accountSession?.account.role === "user" && !loggingOut,
     stage2Confirmation,
   );
+  // Practice opens only with a trusted session and own learning grants.
+  const learningOpen =
+    !!stage2 &&
+    !!accountSession?.csrfToken &&
+    canUsePrivateLearning(stage2.principal);
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -1725,7 +1731,7 @@ export default function Workbench() {
                   />
                 )}{" "}
                 {(view === "courses" ||
-                  (view === "practice" && isAccountPreview)) &&
+                  (view === "practice" && isAccountPreview && learningOpen)) &&
                   stage2 &&
                   accountSession?.csrfToken && (
                     <Stage2Workspace
@@ -1784,9 +1790,7 @@ export default function Workbench() {
                 )}
                 {isAccountPreview &&
                   accountFeatures[view] &&
-                  (view !== "practice" ||
-                    !stage2 ||
-                    !accountSession?.csrfToken) && (
+                  (view !== "practice" || !learningOpen) && (
                     <AccountFeatureUnavailable
                       feature={accountFeatures[view]}
                       onCourses={() => navigate({ view: "courses" })}
