@@ -1,43 +1,52 @@
 {
   "status": "CODE-READY",
-  "createdAt": "2026-10-15T17:29:00.108393+00:00",
+  "createdAt": "2026-10-15T18:55:01.021063+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
     "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
     "branch": "codex/stage9-production-plan",
-    "branchHeadSha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3"
+    "branchHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe"
   },
   "ci": {
-    "runId": 38774857397,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38774857397",
-    "headSha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
-    "actualCheckout": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
+    "runId": 38785854786,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38785854786",
+    "headSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
     "conclusion": "success",
     "node_regression": "success",
     "browser_regression": "success",
     "regression": "success",
-    "nodeTestsPassed": 2484,
+    "nodeTestFiles": 147,
+    "nodeTestsPassed": 2490,
     "nodeTestsFailed": 0,
+    "nodeTestsCancelled": 0,
     "nodeTestsSkipped": 0,
-    "completedAt": "2026-10-15T17:27:12Z"
+    "nodeRegressionDurationMs": 1273353.268868,
+    "browserFilesPassed": 29,
+    "browserTestsPassed": 33,
+    "browserTestsFailed": 0,
+    "completedAt": "2026-10-15T18:51:16Z",
+    "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
   },
   "changes": {
     "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
     "schemaHash": "用实际productionSchemaHash计算七条固定迁移后的schemaHash，G2自动拒绝不一致的assembly。",
-    "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。"
+    "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。",
+    "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。"
   },
   "requiredTests": {
     "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
     "ordinaryWritesAfterOpen": "passed",
-    "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port"
+    "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
+    "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Wait for fresh CODE-APPROVED for this branch head; main may only be pushed if the signal explicitly authorizes merging.",
+  "nextGate": "Claude signal 313590d1f43e2c5a47ec366aad4357aa78b4477b approves this full SHA conditional on CI run 38785854786; that CI condition is now met. Await exact origin/main fast-forward, then actual local rehearsal and valid production package before GO.",
   "notes": [
-    "PR27页面保留已合并历史头0d0aab6，本次待审代码是其原分支头c3dac9b；不可沿用旧审查。",
-    "生产审批须在审查后按指定main SHA重建；当前S6窗口为北京时间2026-10-16 08:30，旧02:30包不作为新候选发布材料。",
-    "当前没有安全可用的R2令牌：先前一次性令牌已清除，既有OAuth未列R2权限；禁止读取持久凭据或自行新登录，生产记录写入受阻。",
-    "完整恢复库/测试桶remote-dev彩排尚无现成受信接线，需在CODE-APPROVED后按实际资源核实；仅替换生产Wrangler绑定不足以构成彩排。"
+    "PR27页面保留已合并历史头0d0aab6；本次候选是其原分支头9e24dcb，完整CI与实际checkout均对应新SHA。",
+    "生产包绑定该新SHA重新生成；当前旧c3包仍HOLD。用户GO循环截止北京时间2026-10-16 13:00，不延长审批包自身有效期或其他生产操作期限。",
+    "用户已在其Bash隐藏输入R2令牌，并于02:53告知已启动60秒GO等待循环；仅局部env传给固定R2入口。executor不读取用户变量，GO尚未创建，上传后只读观察18条逐个hash/size读回回执再推READY。",
+    "真实彩排使用本地Miniflare D1/R2、B2原导出及七条迁移；真实v2登录、保存一道合成练习和一次DeepSeek批改仍待执行，跨运行最多5次。测试stub不计真实调用也不作彩排通过。"
   ],
   "realDeepSeekCalls": 0,
   "productionWritesPerformed": false,
