@@ -1,0 +1,11 @@
+{
+  "binding": {
+    "approvalId": "restore-20261015-0d0aab6-assembly",
+    "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+  },
+  "evidence": {
+    "method": "verified",
+    "summary": "仅适用于恢复库演练。实际源码SHA 0d0aab61f6049a334ef37c3aded6591926ed049f 的CI https://github.com/provestx/unnc-year1/actions/runs/38713743724 已completed/success，完成更新时间2026-10-15 09:50:20 UTC；【用户转交CI结果】Node2456/2456、browser29/29、生产步骤skipped。材料提交SHA与源码SHA分开；既有CI只归属0d，不冒称材料分支触发过CI。"
+  }
+}

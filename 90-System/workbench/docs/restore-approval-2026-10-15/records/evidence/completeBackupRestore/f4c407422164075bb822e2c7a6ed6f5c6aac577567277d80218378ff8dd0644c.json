@@ -1,0 +1,11 @@
+{
+  "binding": {
+    "approvalId": "restore-20261015-0d0aab6-assembly",
+    "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+  },
+  "evidence": {
+    "method": "d1-export-restore",
+    "summary": "仅适用于恢复库演练。【用户转交Mac既有回执】source.sql→本地派生副本→一次导入恢复库→before.sql：派生副本一次导入于2026-10-15 06:59:01.711028–06:59:16.251134 UTC，before导出于06:59:30.305796–06:59:42.814259 UTC；比较于07:00:16.993634 UTC完成。source.sql与before.sql逐字节相同，均325332字节，SHA256=52eb1a3b42c7dc8acef07a8f1db79c375067ac5e963719ad37994058b74a57b5。比较器1452-existing-comparator.json文件SHA256=1c6aad691586571559cb085377ab77195ffe1818b03508cb19283228dc5ade70，安全摘要为result.snapshots[1].snapshot：22表322行，29对象。此为初始恢复事实，真实0006–0012及after尚未执行；不重复导入。"
+  }
+}

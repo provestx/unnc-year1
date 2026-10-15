@@ -1,0 +1,11 @@
+{
+  "binding": {
+    "approvalId": "restore-20261015-0d0aab6-assembly",
+    "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+  },
+  "evidence": {
+    "method": "verified",
+    "summary": "仅适用于恢复库演练。演练不访问 R2，只核对了桶名与源码一致。originals=r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals；clean=r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean；database与background均为恢复库UUID c8f74c6b-2225-4904-bb61-95cefe8f5e21；modelDispatch=disabled。桶内容、权限与生产可用性不在本证据结论中。"
+  }
+}

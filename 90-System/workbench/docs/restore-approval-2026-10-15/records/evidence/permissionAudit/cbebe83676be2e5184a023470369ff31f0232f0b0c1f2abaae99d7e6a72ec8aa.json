@@ -1,0 +1,11 @@
+{
+  "binding": {
+    "approvalId": "restore-20261015-0d0aab6-assembly",
+    "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+  },
+  "evidence": {
+    "method": "review",
+    "summary": "仅适用于恢复库演练。现有源码文件release/evidence/permission-review.md记录用户转交的Claude权限审查，原文件范围为fce9c957，保持原文；【用户告知】2026-10-15本次固定源码0d0aab61f6049a334ef37c3aded6591926ed049f的F1复审已通过。本证据方法为review，不是平台权限审计记录，不伪造平台审计回执。本恢复审批草稿仍需Claude审阅后才执行。"
+  }
+}

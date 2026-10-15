@@ -1,0 +1,11 @@
+{
+  "binding": {
+    "approvalId": "restore-20261015-0d0aab6-assembly",
+    "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+  },
+  "evidence": {
+    "method": "verified",
+    "summary": "仅适用于恢复库演练。源码 0d0aab61f6049a334ef37c3aded6591926ed049f 的0006–0012七份SQL逐份SHA256与ORDERED_REVIEW_MIGRATIONS一致：0006=9f54fa30684ac85c875339d17feed579d5fa4f47c87218c71d9b2010c41e8a1e；0007=f084c22380cc708ea61d71937c6acf114bb7d6829705e810f2353248dadefec5；0008=a264a29cf15d22dd3c85713e627a1d8d215951a1702a3a10c3505ab4d260f58c；0009=71be3a308dae3d55fa571ce62abb8153f409152ff0e4e877b69802cdd6165caf；0010=a8d220618677069bfdf2eb780e9b0016c0d931198652fe7bc5ecb8c65cd4f6a5；0011=5ac052c2c8b9252260a1d281e5574e5cf48c9b6d7664f1eddbfa6be45608de34；0012=a1617c0ecdc66f6702bc8281163756607aba205075ad7846df17f38e5f2892dc。真实初始catalog为22表+7索引，migrationSchemaHash=407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258；这里只绑定初始化前schema，不宣称迁移后或生产runtime schema。实际源码CI：https://github.com/provestx/unnc-year1/actions/runs/38713743724，completed/success。"
+  }
+}

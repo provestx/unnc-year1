@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "unnc-production-assembly-approval-v1",
+  "approvalId": "restore-20261015-0d0aab6-assembly",
+  "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+  "deploymentRevision": "restore-0d0aab6-20261015",
+  "resourceIds": {
+    "database": "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
+    "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+    "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+    "background": "c8f74c6b-2225-4904-bb61-95cefe8f5e21"
+  },
+  "backgroundKind": "durable_outbox",
+  "initialClosedRevision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
+  "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8",
+  "schemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+  "modelDispatch": "disabled",
+  "evidence": {
+    "schema": "9ae44ef723e5efa5adf45a4ed24468b4431c0c4b97ce8b7725bd9c330d69614a",
+    "nativeIdentity": "9a22fd73313ad1e0de94f532b7876feed91a832da0c81a08c0f20b9797284288",
+    "privateResources": "16322f91fd0b7ac66b018306eff4881463285bbbe6b2a1cc698984cc36978e3f",
+    "backgroundRecovery": "cfedd77914859726485cd4e8e50a7c9f1770b00d8aeed29497bd1c9a89261af4",
+    "completeBackupRestore": "f4c407422164075bb822e2c7a6ed6f5c6aac577567277d80218378ff8dd0644c",
+    "permissionAudit": "cbebe83676be2e5184a023470369ff31f0232f0b0c1f2abaae99d7e6a72ec8aa",
+    "sourceValidation": "a891bcc7101fd1dd6c7bfccf4464a222287a12f4cd52435cad0f4d56e5f6397e"
+  },
+  "expiresAt": 1792066516000
+}
