@@ -77,8 +77,8 @@
     },
     {
       "path": "g4/candidate-inputs/field-sources.json",
-      "bytes": 2960,
-      "sha256": "d55b6b7f430c622f29d240a14b271b94560465cb6cb5d7c346ac7e57dcd4e0c1"
+      "bytes": 3137,
+      "sha256": "5b89d5062e0d6589583e268c97490d89a853fd73834832694db6e5be0828d1bc"
     },
     {
       "path": "g4/candidate-inputs/g2-input.candidate.json",
@@ -151,9 +151,14 @@
       "sha256": "4fc2db429e3e270f151169340b51e537a16a910851495de3c8bf700ae3b26b2a"
     },
     {
+      "path": "g4/official-price-recheck-2258.json",
+      "bytes": 1757,
+      "sha256": "fc06fb2bf85c6e271725f5b4ff527ca904a2d1f337ae165ca65d4db4432287bb"
+    },
+    {
       "path": "g4/status.json",
-      "bytes": 5541,
-      "sha256": "18574f81cdddc7210f98101f8a503e0507cec1f758fa7f0c80f9f08e6fc93fb7"
+      "bytes": 5755,
+      "sha256": "c93369f9f812e1396301b26d33a447da19edf5f55202a8839fd69be3451d9acd"
     },
     {
       "path": "g4/templates/intake_draft.txt",
@@ -164,6 +169,11 @@
       "path": "g4/templates/private_learning_grade.txt",
       "bytes": 3703,
       "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    },
+    {
+      "path": "g4/user-approved-policy-values.json",
+      "bytes": 687,
+      "sha256": "b6477953f7550a69a94db793d5c9c411d08688707e24521091cd12e21851ad67"
     },
     {
       "path": "input-completeness.json",

@@ -6,7 +6,6 @@
   "userApprovalGranted": false,
   "runtimeUploadAllowed": false,
   "executionAllowed": false,
-  "policyExpiryProposal": "2027-01-31T23:59:59+08:00",
   "executionApprovalWindow": {
     "approvedAt": null,
     "expiresAt": null
@@ -28,7 +27,10 @@
     "officialHtmlSha256": {
       "pricing": "5a7b1832592387340f2fc456399b34b89b05f3fa167c2e35909e2fa4afe021e3",
       "chat-completion": "77665d74fcfb4f81b51eaae6750a704c1bdfeee598c770947444ef0b2cdebebb"
-    }
+    },
+    "latestRecheckAt": "2026-10-15T15:00:55.541612+00:00",
+    "latestRecheckByteIdentical": true,
+    "recheckReceipt": "official-price-recheck-2258.json"
   },
   "modelEvidence": {
     "candidate": "candidate-inputs/model-approval.candidate.json",
@@ -52,7 +54,8 @@
     "sqlExecuted": false,
     "sqlIsExactGeneratorOutput": true,
     "userApprovalGranted": false,
-    "regenerationRequirement": "Bound to current candidate deployment raw bytes. Any final G2 serialization or policy/template/expiry change requires fresh G3 preparation against those exact bytes."
+    "regenerationRequirement": "Bound to current candidate deployment raw bytes. Any final G2 serialization or policy/template/expiry change requires fresh G3 preparation against those exact bytes.",
+    "approvalBoundary": "The generator summary was created before22:58 and always reports userApprovalGranted:false. Specific cap/expiry values are now approved separately; production execution remains unapproved. Policy/deployment input bytes and all G3 output bytes are unchanged."
   },
   "G2": {
     "formalCliInvoked": true,
@@ -74,23 +77,12 @@
   },
   "userDecisionsForOneExistingS6Package": [
     {
-      "item": "Policy/model evidence lifetime",
-      "proposal": "2027-01-31T23:59:59+08:00",
-      "status": "pending confirmation; expiry stops model grading; not an execution approval window"
-    },
-    {
       "item": "Both full templates",
       "files": [
         "templates/intake_draft.txt",
         "templates/private_learning_grade.txt"
       ],
       "status": "draft pending approval; intake adapted from existing SYSTEM/validators, learning drafted from real grade schema and supplied data"
-    },
-    {
-      "item": "Per-call hard cost ceiling",
-      "proposalMicros": 100000,
-      "proposalCNY": "0.10",
-      "status": "unapproved proposal; no code default exists; changes require policyHash/G3 regeneration"
     },
     {
       "item": "Existing final S6 execution authorization and window",
@@ -103,7 +95,8 @@
     "D4 text+PNG/JPEG/scanned first8pages and adopted upper-bound inference",
     "S2 usage settlement, no account receipt gate",
     "daily100 questions/upload reserve3/learning pool7",
-    "D1-only backup and old Worker ASSETS rollback"
+    "D1-only backup and old Worker ASSETS rollback",
+    "User22:58 approved perCallCostMicros100000 and policy expiresAt2027-01-31T23:59:59+08:00"
   ],
   "afterComparison": {
     "networkReadSucceeded": true,
@@ -124,5 +117,8 @@
     "claudeUiFurtherAccess": false,
     "clockOverride": false
   },
-  "lastUpdatedUtc": "2026-10-15T14:58:25.913650+00:00"
+  "lastUpdatedUtc": "2026-10-15T15:02:19.241736+00:00",
+  "policyExpiresAt": "2027-01-31T23:59:59+08:00",
+  "specificPolicyValuesApproved": true,
+  "specificPolicyValuesApprovalFile": "user-approved-policy-values.json"
 }

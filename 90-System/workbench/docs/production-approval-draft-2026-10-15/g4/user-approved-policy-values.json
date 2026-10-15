@@ -1,0 +1,19 @@
+{
+  "source": "User decision forwarded by parent task",
+  "decisionTime": "2026-10-15 22:58 Asia/Shanghai",
+  "approvedPolicyValues": {
+    "perCallCostMicros": 100000,
+    "expiresAt": "2027-01-31T23:59:59+08:00",
+    "maxDailyCostMicros": 10000000,
+    "learningDailyPoolMicros": 7000000,
+    "maxTotalCostMicros": 100000000,
+    "maxAcceptanceCostMicros": 20000000,
+    "initialBudgetRevision": 0,
+    "initialReservations": []
+  },
+  "policyValuesApproved": true,
+  "productionExecutionApproved": false,
+  "executionApprovalWindow": null,
+  "templateApprovalGranted": false,
+  "scope": "Record these values and continue local/draft-branch G4 only; no production or R2 operations."
+}

@@ -3,7 +3,7 @@
   "userApprovalGranted": false,
   "policyExpiresAt": {
     "value": "2027-01-31T23:59:59+08:00",
-    "status": "user-specified proposal, pending confirmation; not an execution approval window"
+    "status": "approved by user22:58; separate from unapproved production execution window"
   },
   "executionApproval": {
     "approvedAt": null,
@@ -14,7 +14,7 @@
     "modelVersion": "fresh official price page",
     "priceVersion": "new archive version for this Mac check",
     "checkedAt": "actual Mac official-doc check time",
-    "expiresAt": "user proposed long policy/evidence lifetime, pending confirmation",
+    "expiresAt": "Same date as the now-approved policy lifetime; this model evidence record remains a candidate pending full model/template review, with no execution window granted.",
     "purposes": "existing two production paths",
     "bound": "D4 existing adopted complete_encoder inference; details and hashes in input_bound payload",
     "settlement": "fresh official tariff/formula + existing approved application usage profile; no provider wallet precision promise"
@@ -34,8 +34,8 @@
     },
     "perCallCostMicros": {
       "value": 100000,
-      "basis": "no code default; CNY0.10 remains an UNAPPROVED PROPOSAL",
-      "userConfirmationRequired": true
+      "basis": "No code default exists; user explicitly approved CNY0.10 at22:58",
+      "userConfirmationRequired": false
     },
     "maxInputBytes": {
       "value": 11444908,
@@ -69,5 +69,6 @@
       "maxOutputTokens": 2048
     }
   },
-  "evidenceValidity": "Future expiry is a proposed review lifetime, not a claim that provider prices cannot change; captured pages explicitly permit price changes."
+  "evidenceValidity": "Future expiry is a proposed review lifetime, not a claim that provider prices cannot change; captured pages explicitly permit price changes.",
+  "specificPolicyValuesApproval": "../user-approved-policy-values.json"
 }

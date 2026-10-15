@@ -1,0 +1,46 @@
+{
+  "host": "Mac",
+  "reason": "Recheck after user22:58 approves policy expiry and per-call ceiling",
+  "fetches": [
+    {
+      "name": "pricing",
+      "url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+      "startedAt": "2026-10-15T15:00:55.429979+00:00",
+      "finishedAt": "2026-10-15T15:00:55.523746+00:00",
+      "elapsedSeconds": 0.093426375,
+      "curlExitCode": 0,
+      "responseMetadata": [
+        "200",
+        "text/html",
+        "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+      ],
+      "error": "",
+      "privateArchive": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/official-docs-recheck-2258/pricing.html",
+      "bytes": 24116,
+      "sha256": "5a7b1832592387340f2fc456399b34b89b05f3fa167c2e35909e2fa4afe021e3",
+      "byteIdenticalToFirstTonightCheck": true
+    },
+    {
+      "name": "chat-completion",
+      "url": "https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/",
+      "startedAt": "2026-10-15T15:00:55.430430+00:00",
+      "finishedAt": "2026-10-15T15:00:55.541612+00:00",
+      "elapsedSeconds": 0.11119025000000002,
+      "curlExitCode": 0,
+      "responseMetadata": [
+        "200",
+        "text/html",
+        "https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/"
+      ],
+      "error": "",
+      "privateArchive": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/official-docs-recheck-2258/chat-completion.html",
+      "bytes": 141091,
+      "sha256": "77665d74fcfb4f81b51eaae6750a704c1bdfeee598c770947444ef0b2cdebebb",
+      "byteIdenticalToFirstTonightCheck": true
+    }
+  ],
+  "pricesStillMatchFrozenCatalogue": true,
+  "modelCalls": 0,
+  "productionOperations": 0,
+  "R2Operations": 0
+}
