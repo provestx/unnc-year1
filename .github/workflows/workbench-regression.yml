@@ -3,7 +3,7 @@ name: Workbench regression
 # Branch pushes run the full suite before this workflow reaches main.
 on:
   push:
-    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only, codex/release-preflight-retry, codex/joint-task-release-v0513, codex/stage2-contracts, codex/stage9-production-plan, codex/stage9-open-schema-bootstrap-20261016]
+    branches: [codex/practice-leave-confirmation, codex/practice-confirmation-once, codex/local-notion-only, codex/release-preflight-retry, codex/joint-task-release-v0513, codex/stage2-contracts, codex/stage9-production-plan]
     paths:
       - "90-System/workbench/**"
       - ".github/workflows/workbench-regression.yml"
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   node_regression:
-    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' || github.ref == 'refs/heads/codex/stage9-production-plan' || github.ref == 'refs/heads/codex/stage9-open-schema-bootstrap-20261016' }}
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' || github.ref == 'refs/heads/codex/stage9-production-plan' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -97,7 +97,7 @@ jobs:
 
 
   browser_regression:
-    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' || github.ref == 'refs/heads/codex/stage9-production-plan' || github.ref == 'refs/heads/codex/stage9-open-schema-bootstrap-20261016' }}
+    if: ${{ github.ref == 'refs/heads/codex/practice-leave-confirmation' || github.ref == 'refs/heads/codex/practice-confirmation-once' || github.ref == 'refs/heads/codex/local-notion-only' || github.ref == 'refs/heads/codex/release-preflight-retry' || github.ref == 'refs/heads/codex/joint-task-release-v0513' || github.ref == 'refs/heads/codex/stage2-contracts' || github.ref == 'refs/heads/codex/stage9-production-plan' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
