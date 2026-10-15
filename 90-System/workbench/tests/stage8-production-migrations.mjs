@@ -27,6 +27,7 @@ import {
   createRestoreMigrationDatabase,
   createWranglerMigrationRequest,
   createReviewedMigrationDatabase,
+  migrationCommand,
   compareRestoredSqlSnapshots,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
@@ -200,9 +201,10 @@ async function fixture(
   let afterBatch,
     beforeBatch,
     failRead = false;
-  let base;
+  let base, sqlite;
   if (runtime === "SQLite") {
     const sql = new DatabaseSync(":memory:");
+    sqlite = sql;
     sql.exec("PRAGMA foreign_keys=ON");
     t.after(() => sql.close());
     base = sqliteDriver(sql);
@@ -462,6 +464,7 @@ async function fixture(
     });
   return {
     db,
+    sqlite,
     runner,
     approvalRoot,
     closedFence,
@@ -796,6 +799,13 @@ function wranglerRequestFixture(t) {
     output;
   const execute = async (file, args, options) => {
     assert.equal(file, process.execPath);
+    assert.ok(path.isAbsolute(args[0]));
+    assert.equal(
+      fs.realpathSync(args[0]),
+      fs.realpathSync(
+        new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url),
+      ),
+    );
     assert.ok(options.signal instanceof AbortSignal);
     assert.notEqual(options.shell, true);
     const configPath = args[args.indexOf("--config") + 1];
@@ -925,9 +935,59 @@ test("Wrangler OAuth request stub uses only exact restore info/query commands an
     recoveryTarget.resourceId,
   );
   assert.equal(f.calls.length, 3);
+  const cwd = process.cwd(),
+    differentCwd = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-command-cwd-"));
+  try {
+    process.chdir(differentCwd);
+    const elsewhere = await request(recoveryEndpoint, requestOptions("GET"));
+    assert.equal(
+      (await elsewhere.json()).result.uuid,
+      recoveryTarget.resourceId,
+    );
+  } finally {
+    process.chdir(cwd);
+    fs.rmSync(differentCwd, { recursive: true, force: true });
+  }
+  assert.equal(f.calls.length, 4);
   assert.ok(
     f.calls.every((call) => !fs.existsSync(path.dirname(call.configPath))),
   );
+});
+test("SQLite parses exactly one command per real 0006-0012 definition, including complete BEGIN END triggers, without empty separators", async (t) => {
+  const f = await fixture(t),
+    steps = reviewedMigrationSteps();
+  assert.deepEqual(
+    steps.map((step) => step.id),
+    ["0006", "0007", "0008", "0009", "0010", "0011", "0012"],
+  );
+  const batch = steps.flatMap((step) =>
+    step.definitions.map(({ sql }) => ({ sql, params: [] })),
+  );
+  assert.ok(
+    batch.some(({ sql }) =>
+      /^CREATE TRIGGER\b[\s\S]*\bBEGIN\b[\s\S]*\bEND;/.test(sql),
+    ),
+  );
+  let suffix = migrationCommand(batch),
+    count = 0;
+  while (suffix.trim()) {
+    const statement = f.sqlite.prepare(suffix),
+      parsed = statement.sourceSQL;
+    assert.ok(parsed.length > 0 && suffix.startsWith(parsed));
+    assert.doesNotMatch(
+      parsed,
+      /^\s*;/,
+      "SQLite skipped an empty SQL separator",
+    );
+    statement.run();
+    suffix = suffix.slice(parsed.length);
+    count++;
+  }
+  assert.equal(count, batch.length);
+  const catalog = await migrationCatalog(f.db);
+  for (const step of steps)
+    for (const definition of step.definitions)
+      assert.ok(catalog.some((row) => row.name === definition.name));
 });
 test("one Wrangler command retains guards, DDL and exact bound receipt bytes; invalid bindings/results and failed tail guards close without raw child errors", async (t) => {
   const f = wranglerRequestFixture(t),

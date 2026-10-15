@@ -7,6 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createRequire } from "node:module";
 import {
   identity as fileIdentity,
   reviewedGitBlob,
@@ -21,6 +22,9 @@ import {
   migrationDigest,
   reviewedMigrationSteps,
 } from "./production-migration-ledger.mjs";
+export const migrationWranglerPath = createRequire(import.meta.url).resolve(
+  "wrangler/bin/wrangler.js",
+);
 
 // Pure selector validation; this grants no DB, lease, approval or execution port.
 export function validateRestoreMigrationTarget(input) {
@@ -81,9 +85,9 @@ export function migrationCommand(batch) {
       );
       if (index !== params.length || Buffer.byteLength(command) > 100000)
         restoreClosed();
-      return command;
+      return command.replace(/;\s*$/, "") + "\n;";
     })
-    .join("\n;\n");
+    .join("\n");
 }
 // Wrangler owns authentication; each command gets a private, fixed target config.
 export function createWranglerMigrationRequest({
@@ -123,7 +127,7 @@ export function createWranglerMigrationRequest({
       const { stdout } = await execute(
         process.execPath,
         [
-          "node_modules/wrangler/bin/wrangler.js",
+          migrationWranglerPath,
           "d1",
           args[0],
           selected.databaseName,

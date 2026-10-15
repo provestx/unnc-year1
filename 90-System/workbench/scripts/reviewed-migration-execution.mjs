@@ -10,6 +10,7 @@ import {
   createWranglerMigrationRequest,
   createReviewedMigrationDatabase,
   validateMigrationTarget,
+  migrationWranglerPath,
 } from "./migrate-cloud.mjs";
 const closed = () => {
   throw new Error("Reviewed migration execution unavailable; migration closed");
@@ -68,7 +69,7 @@ export async function loadReviewedMigrationExecution({
         const result = await execute(
           process.execPath,
           [
-            "node_modules/wrangler/bin/wrangler.js",
+            migrationWranglerPath,
             "r2",
             "object",
             "get",
