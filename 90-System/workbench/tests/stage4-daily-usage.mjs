@@ -293,6 +293,18 @@ test("sent or unknown work cannot refund or resend; its lifetime hold survives t
     "ATTEMPT_REPLAY",
   );
   await f.ledger.settle(input, { billing: "unknown" });
+  const stored = f.db.db
+    .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+    .get(input.attemptId);
+  const replay = await f.ledger.reserve(input);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.state, "unknown");
+  assert.deepEqual(
+    f.db.db
+      .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .get(input.attemptId),
+    stored,
+  );
   await denied(f.ledger.beforeSend(input), "ATTEMPT_REPLAY");
   f.nextDay();
   await denied(f.ledger.beforeSend(input), "ATTEMPT_REPLAY");
@@ -302,7 +314,7 @@ test("sent or unknown work cannot refund or resend; its lifetime hold survives t
   assert.equal(remaining.dailyCostMicros, 10_000_000);
   assert.equal(remaining.totalCostMicros, 93_000_000);
 });
-test("queued work cannot use yesterday's permit across Beijing midnight", async (t) => {
+test("queued work cannot use yesterday's permit; a confirmed not-sent attempt reuses its ID once with fresh daily metadata", async (t) => {
   const f = fixture(t),
     input = request({ questions: 100 });
   f.now("2026-10-14T15:59:59Z");
@@ -314,8 +326,68 @@ test("queued work cannot use yesterday's permit across Beijing midnight", async 
   assert.equal(remaining.questions, 100);
   assert.equal(remaining.dailyCostMicros, 10_000_000);
   assert.equal(remaining.totalCostMicros, 99_900_000);
-  await f.ledger.settle(input, { billing: "not_sent" });
+  await f.ledger.settle(input, {
+    billing: "not_sent",
+    resultHash: "d".repeat(64),
+  });
+  const stopped = f.db.db
+    .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+    .get(input.attemptId);
+  assert.equal(stopped.state, "not_sent");
+  assert.equal(stopped.result_hash, "d".repeat(64));
+  const restarted = await f.ledger.reserve(input);
+  assert.equal(restarted.replayed, false);
+  assert.equal(restarted.state, "reserved");
+  assert.equal(restarted.day, "2026-10-15");
+  assert.equal(restarted.remaining.questions, 0);
+  assert.equal(restarted.remaining.totalCostMicros, 99_900_000);
+  assert.equal((await f.ledger.reserve(input)).replayed, true);
+  assert.deepEqual(
+    {
+      ...f.db.db
+        .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+        .get(input.attemptId),
+    },
+    {
+      ...stopped,
+      day: "2026-10-15",
+      state: "reserved",
+      reserved_at: "2026-10-14T16:00:00.000Z",
+      sent_at: null,
+      settled_at: null,
+      result_hash: null,
+    },
+  );
+  assert.equal(
+    f.db.db
+      .prepare("SELECT count(*) n FROM ai_daily_usage WHERE attempt_id=?")
+      .get(input.attemptId).n,
+    1,
+  );
+});
+test("a not-sent attempt cannot bypass a full daily quota or lose its terminal metadata when readmission is refused", async (t) => {
+  const f = fixture(t),
+    input = request({ questions: 40 });
+  await f.ledger.reserve(input);
+  await f.ledger.settle(input, {
+    billing: "not_sent",
+    resultHash: "d".repeat(64),
+  });
+  const stopped = f.db.db
+    .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+    .get(input.attemptId);
+  f.now("2026-10-14T12:01:00Z");
   await f.ledger.reserve(request({ questions: 100 }));
+  const remaining = await f.ledger.remaining(input.principalKey);
+  assert.equal(remaining.questions, 0);
+  await denied(f.ledger.reserve(input));
+  assert.deepEqual(
+    f.db.db
+      .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .get(input.attemptId),
+    stopped,
+  );
+  assert.deepEqual(await f.ledger.remaining(input.principalKey), remaining);
 });
 test("a real quota update failure rolls back its prepared row and leaves imported history unchanged", async (t) => {
   const f = fixture(t),

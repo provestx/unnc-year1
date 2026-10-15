@@ -212,7 +212,8 @@ export class D1DailyUsage {
   }
   async reserve(request: DailyUsageRequest, policy?: FiniteBudgetPolicy) {
     const previous = await this.match(request);
-    if (previous) return this.receipt(previous, true);
+    if (previous && previous.state !== "not_sent")
+      return this.receipt(previous, true);
     const day = this.day(),
       hash = await requestHash(request);
     const admission = `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
@@ -241,7 +242,9 @@ export class D1DailyUsage {
       policy?.maxAcceptanceCostMicros ?? null,
     ];
     const update = this.statement(
-      `UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id=? AND state='prepared' AND request_hash=? AND ${admission}`,
+      `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=? AND ${admission}`,
+      day,
+      (this.options.now?.() ?? new Date()).toISOString(),
       request.attemptId,
       hash,
       ...values,
@@ -270,7 +273,7 @@ export class D1DailyUsage {
       await this.run(statements);
     } catch {
       const row = await this.match(request);
-      if (row) return this.receipt(row, true);
+      if (row && row.state !== "not_sent") return this.receipt(row, true);
       const remaining = await this.remaining(request.principalKey);
       const decision = await this.statement(
         `SELECT (${admission}) AS allowed`,

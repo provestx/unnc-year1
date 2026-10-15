@@ -112,10 +112,20 @@ type Snapshot = Data & {
 };
 class ReadUnavailable extends Error {}
 const encoder = new TextEncoder();
+const gradingMessages: Partial<Record<DailyUsageError["code"], string>> = {
+  ATTEMPT_REPLAY:
+    "该请求已处理或发送状态待确认，未重复调用模型。请等待或查看已有结果。",
+  DAY_CHANGED:
+    "请求跨越北京时间日期，本轮已停止。作答仍保留，请查看状态后再试。",
+};
 const gradingError = (error: unknown, status = 502) =>
   json(
     error instanceof DailyUsageError
-      ? { error: error.message, code: error.code, remaining: error.remaining }
+      ? {
+          error: gradingMessages[error.code] ?? error.message,
+          code: error.code,
+          remaining: error.remaining,
+        }
       : { error: error instanceof Error ? error.message : "批改失败" },
     error instanceof DailyUsageError ? error.status : status,
   );
