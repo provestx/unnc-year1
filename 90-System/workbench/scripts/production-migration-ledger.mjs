@@ -53,12 +53,12 @@ const ddl = (sql) =>
     .trim();
 const same = (a, b) => migrationDigest(a) === migrationDigest(b);
 
-export function reviewedMigrationSteps() {
+export function reviewedMigrationSteps(readReviewedSql) {
   return ORDERED_REVIEW_MIGRATIONS.map((item) => {
-    const sql = fs.readFileSync(
-      new URL("../" + item.path, import.meta.url),
-      "utf8",
-    );
+    const sql =
+      readReviewedSql === undefined
+        ? fs.readFileSync(new URL("../" + item.path, import.meta.url), "utf8")
+        : readReviewedSql(item);
     if (createHash("sha256").update(sql).digest("hex") !== item.sha256)
       unavailable("immutable SQL hash drift");
     const statements =
@@ -68,7 +68,7 @@ export function reviewedMigrationSteps() {
             .split(";")
             .map((s) => s.trim())
             .filter(Boolean)
-        : stage3SchemaPlan(item.path.split("/").at(-1)).statements;
+        : stage3SchemaPlan(item.path.split("/").at(-1), sql).statements;
     const definitions = statements.map((statement) => {
       const match = statement.match(
         /^CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z_][a-z0-9_]*)\b/i,
@@ -251,6 +251,7 @@ export function createReviewedMigrationRunner({
   approvalRoot,
   closedFence,
   firstInstall,
+  readReviewedSql,
   now = Date.now,
 } = {}) {
   if (
@@ -267,7 +268,7 @@ export function createReviewedMigrationRunner({
     typeof now !== "function"
   )
     unavailable("independent approval and same-database fence required");
-  const steps = reviewedMigrationSteps();
+  const steps = reviewedMigrationSteps(readReviewedSql);
   let approved,
     anchorHash,
     capturedEpoch,

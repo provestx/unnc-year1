@@ -3,7 +3,11 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { identity as fileIdentity } from "./reviewed-release-file-ports.mjs";
+import {
+  identity as fileIdentity,
+  reviewedGitBlob,
+} from "./reviewed-release-file-ports.mjs";
+import { ORDERED_REVIEW_MIGRATIONS } from "./stage6-production-package.mjs";
 import { d1, required } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import {
@@ -238,6 +242,7 @@ export async function createRestoreMigrationDatabase({ target, request } = {}) {
 // existing atomic first-install/closed-fence runner. Production remains below.
 export async function migrateRestoredStage2Schema({
   target,
+  gitReview,
   ...reviewed
 } = {}) {
   const selected = validateRestoreMigrationTarget(target);
@@ -253,6 +258,50 @@ export async function migrateRestoredStage2Schema({
       restoreClosed();
   };
   check();
+  if (gitReview !== undefined) {
+    const { root, revision, path, sha256 } = gitReview ?? {};
+    const now = reviewed.now ?? Date.now;
+    reviewed.approvalRoot = {
+      async read(id) {
+        const anchor = JSON.parse(
+          (await reviewedGitBlob(root, revision, path, sha256)).toString(
+            "utf8",
+          ),
+        );
+        const time = now();
+        if (
+          anchor.approvalId !== id ||
+          anchor.resourceId !== selected.resourceId ||
+          anchor.databaseName !== selected.databaseName ||
+          anchor.action !== "restore-migrations-0006-0011" ||
+          !Number.isSafeInteger(anchor.approvedAt) ||
+          !Number.isSafeInteger(anchor.expiresAt) ||
+          !Number.isSafeInteger(time) ||
+          anchor.approvedAt > time ||
+          anchor.expiresAt <= time ||
+          anchor.expiresAt <= anchor.approvedAt ||
+          anchor.expiresAt - anchor.approvedAt > 7200000
+        )
+          restoreClosed();
+        return anchor;
+      },
+    };
+    await reviewed.approvalRoot.read(reviewed.approvalId);
+    const sql = new Map();
+    for (const item of ORDERED_REVIEW_MIGRATIONS)
+      sql.set(
+        item.path,
+        (
+          await reviewedGitBlob(
+            root,
+            reviewed.sourceRevision,
+            "90-System/workbench/" + item.path,
+            item.sha256,
+          )
+        ).toString("utf8"),
+      );
+    reviewed.readReviewedSql = (item) => sql.get(item.path);
+  }
   const runner = createReviewedMigrationRunner(reviewed);
   await runner.inspect();
   const anchor = await reviewed.approvalRoot.read(reviewed.approvalId);
@@ -262,7 +311,7 @@ export async function migrateRestoredStage2Schema({
     await migrationDataSnapshot(reviewed.db),
   );
   const receipts = [];
-  for (const step of reviewedMigrationSteps()) {
+  for (const step of reviewedMigrationSteps(reviewed.readReviewedSql)) {
     check();
     receipts.push(await runner.applyNext(step.id));
     assertMigrationDataPreserved(

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
@@ -18,6 +19,7 @@ import {
 } from "../scripts/production-migration-ledger.mjs";
 
 import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { reviewedGitBlob } from "../scripts/reviewed-release-file-ports.mjs";
 
 import {
   migrateStage2Schema,
@@ -193,6 +195,7 @@ async function fixture(
   first = false,
   options = {},
 ) {
+  const revision = options.sourceRevision ?? sourceRevision;
   let afterBatch,
     beforeBatch,
     failRead = false;
@@ -281,7 +284,7 @@ async function fixture(
     schemaVersion: "unnc-reviewed-migrations-v1",
     approvalId,
     resourceId: options.resourceId ?? resourceId,
-    sourceRevision,
+    sourceRevision: revision,
     baselineMigration: "0005",
     initialCatalog,
     initialSchemaHash: migrationSchemaHash(initialCatalog),
@@ -341,7 +344,7 @@ async function fixture(
     const review = {
       schemaVersion: "unnc-production-assembly-approval-v1",
       approvalId: "synthetic-assembly",
-      sourceRevision,
+      sourceRevision: revision,
       deploymentRevision: "synthetic-migrations",
       resourceIds: {
         database: options.resourceId ?? resourceId,
@@ -370,7 +373,7 @@ async function fixture(
     const authority = await api.loadProductionAssemblyAuthority({
       database: db,
       approvalId: review.approvalId,
-      sourceRevision,
+      sourceRevision: revision,
       resourceIds: review.resourceIds,
       now: () => 100,
       root: {
@@ -379,7 +382,7 @@ async function fixture(
           kind,
           digest,
           approvalId: review.approvalId,
-          sourceRevision,
+          sourceRevision: revision,
           manifestHash: input.manifestHash,
           method:
             kind === "completeBackupRestore"
@@ -395,7 +398,7 @@ async function fixture(
       schemaVersion: "unnc-production-admission-action-v1",
       approvalId: "synthetic-initialize",
       resourceId: options.resourceId ?? resourceId,
-      sourceRevision,
+      sourceRevision: revision,
       assemblyDigest: api.productionAssemblyDigest(authority, db),
       action: "initialize",
       inputDigest: await api.releaseDigest(
@@ -449,7 +452,7 @@ async function fixture(
     createReviewedMigrationRunner({
       db,
       resourceId: options.resourceId ?? resourceId,
-      sourceRevision,
+      sourceRevision: revision,
       approvalId,
       approvalRoot,
       closedFence,
@@ -503,6 +506,212 @@ const recoveryTarget = {
     ],
   },
 };
+const byteHash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+function gitMigrationFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-migration-git-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => {
+    const result = spawnSync("/usr/bin/git", ["-C", root, ...args], {
+      encoding: "utf8",
+      timeout: 10000,
+      env: {
+        PATH: "/usr/bin:/bin",
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_SYSTEM: "/dev/null",
+        GIT_AUTHOR_NAME: "Synthetic migration test",
+        GIT_AUTHOR_EMAIL: "synthetic@example.invalid",
+        GIT_COMMITTER_NAME: "Synthetic migration test",
+        GIT_COMMITTER_EMAIL: "synthetic@example.invalid",
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (files) => {
+    for (const [name, bytes] of Object.entries(files)) {
+      const filename = path.join(root, name);
+      fs.mkdirSync(path.dirname(filename), { recursive: true });
+      fs.writeFileSync(filename, bytes);
+    }
+    git("add", ".");
+    git("commit", "-m", "Synthetic fixed migration review");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-b", "main");
+  const files = Object.fromEntries(
+    reviewedMigrationSteps().map((step) => [
+      "90-System/workbench/" + step.path,
+      fs.readFileSync(new URL("../" + step.path, import.meta.url)),
+    ]),
+  );
+  return { root, git, commit, files, sourceRevision: commit(files) };
+}
+test("fixed Git migration blobs ignore changed worktree files and reject wrong hashes, missing objects and non-commit OIDs without fallback", async (t) => {
+  const g = gitMigrationFixture(t);
+  for (const [name, bytes] of Object.entries(g.files)) {
+    fs.writeFileSync(path.join(g.root, name), "SYNTHETIC_UNREVIEWED_DISK_SQL");
+    assert.deepEqual(
+      await reviewedGitBlob(g.root, g.sourceRevision, name, byteHash(bytes)),
+      bytes,
+    );
+    fs.writeFileSync(path.join(g.root, name), bytes);
+    for (const [revision, filename, hash] of [
+      [g.sourceRevision, name, "0".repeat(64)],
+      ["0".repeat(40), name, byteHash(bytes)],
+      [g.sourceRevision, "missing.sql", byteHash(bytes)],
+      [g.git("rev-parse", "HEAD^{tree}"), name, byteHash(bytes)],
+      [g.git("rev-parse", "HEAD:" + name), name, byteHash(bytes)],
+    ])
+      await assert.rejects(
+        reviewedGitBlob(g.root, revision, filename, hash),
+        /release closed/,
+      );
+  }
+});
+test("fixed Git restore review binds target and two-hour window on every write and parses all six SQL objects without disk rereads", async (t) => {
+  const g = gitMigrationFixture(t),
+    events = [];
+  let raw;
+  const f = await fixture(t, "SQLite", false, true, {
+    resourceId: recoveryTarget.resourceId,
+    sourceRevision: g.sourceRevision,
+    wrap: async (db) => {
+      raw = db;
+      return createRestoreMigrationDatabase({
+        target: recoveryTarget,
+        request: localRecoveryRequest(db, events),
+      });
+    },
+  });
+  const anchor = {
+    ...f.anchor(),
+    approvedAt: 0,
+    databaseName: recoveryTarget.configuration.d1_databases[0].database_name,
+    action: "restore-migrations-0006-0011",
+    initialDataSnapshot: await migrationDataSnapshot(f.db),
+  };
+  const reviewPath = "reviews/restore-migrations.json";
+  const review = (change = {}) => {
+    const bytes = Buffer.from(JSON.stringify({ ...anchor, ...change }));
+    return {
+      root: g.root,
+      revision: g.commit({ [reviewPath]: bytes }),
+      path: reviewPath,
+      sha256: byteHash(bytes),
+    };
+  };
+  let now = 100;
+  const input = {
+    target: recoveryTarget,
+    db: f.db,
+    resourceId: recoveryTarget.resourceId,
+    sourceRevision: g.sourceRevision,
+    approvalId,
+    closedFence: f.closedFence,
+    firstInstall: f.firstInstall,
+    now: () => now,
+  };
+  const before = events.length;
+  for (const change of [
+    { approvalId: "another-approval" },
+    { resourceId },
+    { databaseName: "unncstudy-personal" },
+    { action: "production-migrations" },
+    { approvedAt: 101 },
+    { expiresAt: 100 },
+    { expiresAt: 7_200_001 },
+  ])
+    await assert.rejects(
+      migrateRestoredStage2Schema({ ...input, gitReview: review(change) }),
+      /recovery target/,
+    );
+  const gitReview = review();
+  assert.notEqual(gitReview.revision, g.sourceRevision);
+  await assert.rejects(
+    migrateRestoredStage2Schema({
+      ...input,
+      gitReview: { ...gitReview, sha256: "0".repeat(64) },
+    }),
+    /release closed/,
+  );
+  assert.equal(events.length, before);
+  const readFile = fs.readFileSync;
+  const migrationPaths = new Set(
+    reviewedMigrationSteps().map(
+      (step) => new URL("../" + step.path, import.meta.url).pathname,
+    ),
+  );
+  t.mock.method(fs, "readFileSync", (filename, ...args) => {
+    const name = filename instanceof URL ? filename.pathname : String(filename);
+    assert.ok(
+      !migrationPaths.has(name),
+      "reviewed SQL must come from Git bytes",
+    );
+    return readFile(filename, ...args);
+  });
+  const completed = await migrateRestoredStage2Schema({ ...input, gitReview });
+  assert.deepEqual(
+    completed.receipts.map((row) => row.migrationId),
+    ["0006", "0007", "0008", "0009", "0010", "0011"],
+  );
+  assertMigrationDataPreserved(
+    anchor.initialDataSnapshot,
+    completed.preservation,
+  );
+  assert.equal(completed.schema.complete, true);
+  assert.equal(completed.schema.fenceState, "closed");
+  t.mock.restoreAll();
+  const expiresDuringRun = await fixture(t, "SQLite", false, true, {
+    resourceId: recoveryTarget.resourceId,
+    sourceRevision: g.sourceRevision,
+    wrap: async (db) => {
+      raw = db;
+      return createRestoreMigrationDatabase({
+        target: recoveryTarget,
+        request: localRecoveryRequest(db, events),
+      });
+    },
+  });
+  assert.deepEqual(expiresDuringRun.anchor(), f.anchor());
+  let expired = false;
+  expiresDuringRun.afterBatch(async () => {
+    if (
+      !expired &&
+      (await migrationCatalog(raw)).some(
+        (row) => row.name === "workbench_migration_journal",
+      ) &&
+      (
+        await raw
+          .prepare("SELECT count(*) n FROM workbench_migration_journal")
+          .first()
+      ).n === 1
+    ) {
+      expired = true;
+      now = anchor.expiresAt;
+    }
+  });
+  await assert.rejects(
+    migrateRestoredStage2Schema({
+      ...input,
+      db: expiresDuringRun.db,
+      closedFence: expiresDuringRun.closedFence,
+      firstInstall: expiresDuringRun.firstInstall,
+      gitReview,
+    }),
+    /recovery target/,
+  );
+  assert.equal(expired, true);
+  assert.equal(
+    (
+      await raw
+        .prepare("SELECT count(*) n FROM workbench_migration_journal")
+        .first()
+    ).n,
+    1,
+  );
+});
 test("local SQL comparison CLI reports complete preserved old tables without bodies and refuses a production target", async (t) => {
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-sql-comparison-"),
