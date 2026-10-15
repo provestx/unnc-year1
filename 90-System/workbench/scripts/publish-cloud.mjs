@@ -4,6 +4,7 @@
 //   node scripts/publish-cloud.mjs --code-only --yes  只发布代码，沿用上次上传的资料和快照
 import fs from 'node:fs';
 import { createReviewedMigrationRunner } from './production-migration-ledger.mjs';
+import { loadReviewedMigrationExecution } from './reviewed-migration-execution.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -29,6 +30,19 @@ const args = process.argv.slice(2),
   codeOnly = args.includes('--code-only'),
   retainProductionAssets = args.includes('--retain-production-assets');
 const approve1_0Bindings = process.env.UNNC_APPROVE_1_0_BINDINGS === 'true';
+let reviewedStage2Promise;
+function reviewedStage2ForPublish() {
+  if (!approve1_0Bindings) return null;
+  reviewedStage2Promise ??= loadReviewedMigrationExecution({
+    configPath: 'dist/server/wrangler.json',
+    production: true,
+    review: {
+      sourceRevision: readBuildCommit({ required: true }),
+      approvalId: process.env.UNNC_MIGRATION_APPROVAL_ID,
+    },
+  });
+  return reviewedStage2Promise;
+}
 if (retainProductionAssets) {
   // Reviewed server composition alone can register the action root/executor.
   // The default registry is empty; args and environment never install ports.
@@ -185,10 +199,15 @@ function build() {
     CLOUDFLARE_DEPLOY: '1',
   });
 }
-async function assertPublishLease() {
+async function assertPublishLease(reviewedStage2) {
+  if (approve1_0Bindings && !process.env.UNNC_LEASE_OWNER)
+    throw new Error('正式迁移必须在共享D1租约下进行');
   if (process.env.UNNC_LEASE_OWNER) {
-    await lease('renew', process.env.UNNC_LEASE_OWNER);
-    await lease('assert', process.env.UNNC_LEASE_OWNER);
+    const runLease = approve1_0Bindings
+      ? (reviewedStage2 ?? (await reviewedStage2ForPublish())).lease
+      : lease;
+    await runLease('renew', process.env.UNNC_LEASE_OWNER);
+    await runLease('assert', process.env.UNNC_LEASE_OWNER);
   }
 }
 function readWranglerJson(args) {
@@ -209,6 +228,9 @@ async function migrateBeforeDeploy({ reviewedStage2 = null } = {}) {
   if (
     approve1_0Bindings &&
     (!reviewedStage2 ||
+      typeof reviewedStage2.query !== 'function' ||
+      typeof reviewedStage2.assertLease !== 'function' ||
+      typeof reviewedStage2.lease !== 'function' ||
       reviewedStage2.sourceRevision !== readBuildCommit({ required: true }))
   )
     throw new Error('1.0迁移缺少匹配候选SHA的独立审批、DB与关闭围栏端口，停止');
@@ -216,7 +238,10 @@ async function migrateBeforeDeploy({ reviewedStage2 = null } = {}) {
     await createReviewedMigrationRunner(reviewedStage2).inspect();
   if (!process.env.UNNC_LEASE_OWNER)
     throw new Error('正式迁移必须在共享D1租约下进行');
-  await assertPublishLease();
+  await assertPublishLease(reviewedStage2);
+  const legacyMigrationOptions = approve1_0Bindings
+    ? { query: reviewedStage2.query, assertLease: reviewedStage2.assertLease }
+    : undefined;
   const names = readWranglerJson([
     'secret',
     'list',
@@ -246,23 +271,22 @@ async function migrateBeforeDeploy({ reviewedStage2 = null } = {}) {
   if (typeof recovery.bookmark !== 'string' || !recovery.bookmark)
     throw new Error('未取得迁移前恢复书签，停止');
   console.log('迁移前D1恢复书签：' + recovery.bookmark);
-  console.log('新增表迁移回读：' + JSON.stringify(await migrateTaskSchema()));
   console.log(
-    '账号与正文迁移回读：' + JSON.stringify(await migrateAccountSchema()),
+    '新增表迁移回读：' +
+      JSON.stringify(await migrateTaskSchema(legacyMigrationOptions)),
+  );
+  console.log(
+    '账号与正文迁移回读：' +
+      JSON.stringify(await migrateAccountSchema(legacyMigrationOptions)),
   );
   console.log(
     '一次性重置票据迁移回读：' +
-      JSON.stringify(await migratePasswordResetSchema()),
+      JSON.stringify(await migratePasswordResetSchema(legacyMigrationOptions)),
   );
   if (approve1_0Bindings)
     console.log(
       '1.0迁移账本回读：' +
-        JSON.stringify(
-          await migrateStage2Schema({
-            ...reviewedStage2,
-            assertLease: assertPublishLease,
-          }),
-        ),
+        JSON.stringify(await migrateStage2Schema(reviewedStage2)),
     );
   let notionSecret = 'unknown';
   try {
@@ -335,7 +359,9 @@ if (codeOnly) {
   if (missing.length)
     throw new Error(`缺少 ${missing.length} 份上次发布的资料，已停止。`);
   await assertPublishLease();
-  await migrateBeforeDeploy();
+  await migrateBeforeDeploy({
+    reviewedStage2: await reviewedStage2ForPublish(),
+  });
   wrangler('deploy', '--config', 'dist/server/wrangler.json');
   await verifyPublicRelease();
   console.log('代码已发布；资料与快照未改变。');
@@ -351,7 +377,9 @@ if (codeOnly) {
   restorePrivate(kept);
   prepare();
   await assertPublishLease();
-  await migrateBeforeDeploy();
+  await migrateBeforeDeploy({
+    reviewedStage2: await reviewedStage2ForPublish(),
+  });
   wrangler('deploy', '--config', 'dist/server/wrangler.json');
   await assertPublishLease();
   wrangler(

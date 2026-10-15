@@ -20,6 +20,10 @@ import {
 
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { reviewedGitBlob } from "../scripts/reviewed-release-file-ports.mjs";
+import {
+  loadReviewedMigrationExecution,
+  runReviewedMigrationExecution,
+} from "../scripts/reviewed-migration-execution.mjs";
 
 import {
   migrateStage2Schema,
@@ -112,7 +116,23 @@ const publishMigrationSource = publishSource.slice(
   publishSource.indexOf("async function verifyPublicRelease("),
 );
 function publicationFixture(enabled) {
-  const events = [];
+  const events = [],
+    legacyOptions = [];
+  const reviewed = {
+    sourceRevision,
+    query: async () => ({ results: [] }),
+    assertLease: async () => events.push("lease"),
+    lease: async (action) => events.push("lease:" + action),
+  };
+  const legacy = async (name, options) => {
+    if (enabled) {
+      assert.equal(options.query, reviewed.query);
+      assert.equal(options.assertLease, reviewed.assertLease);
+      if (legacyOptions.length) assert.equal(options, legacyOptions[0]);
+    } else assert.equal(options, undefined);
+    legacyOptions.push(options);
+    events.push(name);
+  };
   const factory = new Function(
     "approve1_0Bindings",
     "readBuildCommit",
@@ -130,9 +150,19 @@ function publicationFixture(enabled) {
   const migrate = factory(
     enabled,
     () => sourceRevision,
-    () => ({ inspect: async () => events.push("review-inspect") }),
+    (ports) => {
+      assert.equal(ports, reviewed);
+      return { inspect: async () => events.push("review-inspect") };
+    },
     { env: { UNNC_LEASE_OWNER: "synthetic-publish" } },
-    async () => events.push("lease"),
+    async (ports) => {
+      if (enabled) {
+        assert.equal(ports, reviewed);
+        await ports.lease("renew");
+        await ports.lease("assert");
+      }
+      events.push("publish-lease");
+    },
     (args) => {
       events.push(args[0]);
       return args[0] === "secret"
@@ -143,17 +173,19 @@ function publicationFixture(enabled) {
           ].map((name) => ({ name }))
         : { bookmark: "synthetic-bookmark" };
     },
-    async () => events.push("0001"),
-    async () => events.push("0002-0004"),
-    async () => events.push("0005"),
-    async ({ sourceRevision: revision, assertLease }) => {
-      assert.equal(revision, sourceRevision);
-      await assertLease();
-      events.push("0006-0011");
+    (options) => legacy("0001", options),
+    (options) => legacy("0002-0004", options),
+    (options) => legacy("0005", options),
+    async (ports) => {
+      assert.equal(ports, reviewed);
+      assert.equal(ports.query, reviewed.query);
+      assert.equal(ports.assertLease, reviewed.assertLease);
+      await ports.assertLease();
+      events.push("0006-0012");
     },
     { log() {} },
   );
-  return { migrate, events };
+  return { migrate, events, reviewed };
 }
 
 test("1.0 publication refuses absent or mismatched review ports before legacy DDL and other IO", async () => {
@@ -163,21 +195,32 @@ test("1.0 publication refuses absent or mismatched review ports before legacy DD
     f.migrate({ reviewedStage2: { sourceRevision: "b".repeat(40) } }),
     /独立审批/,
   );
+  for (const key of ["query", "assertLease", "lease"])
+    await assert.rejects(
+      f.migrate({ reviewedStage2: { ...f.reviewed, [key]: undefined } }),
+      /独立审批/,
+    );
   assert.deepEqual(f.events, []);
 });
 
-test("reviewed 1.0 migration hook inspects before legacy DDL and follows 0005 with lease-bound six steps", async () => {
+test("both publication paths supply reviewed ports and share query/lease references across legacy DDL and all seven reviewed steps", async () => {
   const f = publicationFixture(true);
-  await f.migrate({ reviewedStage2: { sourceRevision } });
+  await f.migrate({ reviewedStage2: f.reviewed });
   assert.equal(f.events[0], "review-inspect");
   assert.deepEqual(
     f.events.filter((event) => event.startsWith("000")),
-    ["0001", "0002-0004", "0005", "0006-0011"],
+    ["0001", "0002-0004", "0005", "0006-0012"],
   );
+  const callsites = [
+    ...publishSource.matchAll(/await migrateBeforeDeploy\(([\s\S]*?)\);/g),
+  ];
+  assert.equal(callsites.length, 2);
+  for (const [, input] of callsites)
+    assert.match(input, /reviewedStage2:\s*await reviewedStage2ForPublish\(\)/);
   const old = publicationFixture(false);
   await old.migrate();
   assert.ok(
-    !old.events.includes("review-inspect") && !old.events.includes("0006-0011"),
+    !old.events.includes("review-inspect") && !old.events.includes("0006-0012"),
   );
 });
 
@@ -332,11 +375,11 @@ async function fixture(
       };
     },
   };
-  let firstInstall, admission, action, api;
+  let firstInstall, admission, action, api, assembly;
   if (first) {
     api = await stage2Api(t, {
       additionalExports:
-        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";',
+        'export * from "./cloud/production-authority.ts";export * from "./cloud/production-admission.ts";export {productionResourceIds} from "./cloud/production-resource-bindings.ts";',
     });
     const input = {
       operationId: "22222222-2222-4222-8222-222222222222",
@@ -373,6 +416,7 @@ async function fixture(
         ].map((kind, i) => [kind, String(i + 1).repeat(64)]),
       ),
     };
+    assembly = review;
     const authority = await api.loadProductionAssemblyAuthority({
       database: db,
       approvalId: review.approvalId,
@@ -476,6 +520,8 @@ async function fixture(
     firstInstall,
     admission,
     api,
+    assembly: () => structuredClone(assembly),
+    action: () => structuredClone(action),
     changeAction: (value) => {
       action = { ...action, ...value };
     },
@@ -552,6 +598,343 @@ function gitMigrationFixture(t) {
   );
   return { root, git, commit, files, sourceRevision: commit(files) };
 }
+// Genuine review parsers/authority consume these synthetic, content-addressed
+// records. Only the Wrangler subprocess and its remote database are replaced.
+async function executionFixture(t, production = false) {
+  const target = structuredClone(recoveryTarget);
+  if (production) {
+    target.resourceId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
+    target.configuration.d1_databases[0].database_id = target.resourceId;
+    target.configuration.d1_databases[0].database_name = "unncstudy-personal";
+  }
+  const git = gitMigrationFixture(t),
+    f = await fixture(t, "SQLite", false, true, {
+      resourceId: target.resourceId,
+      sourceRevision: git.sourceRevision,
+    });
+  const assembly = f.assembly(),
+    records = {};
+  assembly.resourceIds = {
+    ...f.api.productionResourceIds,
+    database: target.resourceId,
+    background: target.resourceId,
+  };
+  for (const kind of Object.keys(assembly.evidence)) {
+    const evidence = {
+      method:
+        kind === "completeBackupRestore"
+          ? "d1-export-restore"
+          : kind === "permissionAudit"
+            ? "review"
+            : "verified",
+      summary: "SYNTHETIC ONLY: local execution wiring",
+    };
+    const digest = await f.api.releaseDigest(
+      f.api.releaseCanonicalJson(evidence),
+    );
+    assembly.evidence[kind] = digest;
+    records[`release-reviews/evidence/${kind}/${digest}.json`] = {
+      binding: {
+        approvalId: assembly.approvalId,
+        sourceRevision: git.sourceRevision,
+        manifestHash: assembly.manifestHash,
+      },
+      evidence,
+    };
+  }
+  records[`release-reviews/assembly/${assembly.approvalId}.json`] = assembly;
+  const action = f.action();
+  action.assemblyDigest = await f.api.releaseDigest(
+    f.api.releaseCanonicalJson(assembly),
+  );
+  records[`release-reviews/admission/${action.approvalId}.json`] = action;
+  records[
+    `release-reviews/admission-operations/${f.anchor().firstInstall.input.operationId}.json`
+  ] = action;
+  const anchor = {
+    ...f.anchor(),
+    approvedAt: 0,
+    databaseName: target.configuration.d1_databases[0].database_name,
+    action: "restore-migrations-0006-0012",
+    assemblyApprovalId: assembly.approvalId,
+    initialDataSnapshot: await migrationDataSnapshot(f.db),
+  };
+  records[`release-reviews/migration/${approvalId}.json`] = anchor;
+  const anchorPath = "reviews/migration.json",
+    files = Object.fromEntries(
+      Object.entries(records).map(([key, record]) => [
+        "reviews/" + key,
+        Buffer.from(JSON.stringify(record)),
+      ]),
+    );
+  files[anchorPath] = Buffer.from(JSON.stringify(anchor));
+  const revision = git.commit(files);
+  const review = {
+    sourceRevision: git.sourceRevision,
+    approvalId,
+    gitReview: {
+      root: git.root,
+      revision,
+      path: anchorPath,
+      sha256: byteHash(files[anchorPath]),
+    },
+    records: Object.fromEntries(
+      Object.keys(records).map((key) => [
+        key,
+        {
+          revision,
+          path: "reviews/" + key,
+          sha256: byteHash(files["reviews/" + key]),
+        },
+      ]),
+    ),
+  };
+  const configPath = path.join(git.root, "restore-config.json");
+  fs.writeFileSync(configPath, JSON.stringify(target.configuration));
+  const calls = [];
+  const execute = async (file, args, options) => {
+    assert.equal(file, process.execPath);
+    assert.ok(path.isAbsolute(args[0]));
+    assert.equal(
+      fs.realpathSync(args[0]),
+      fs.realpathSync(
+        new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url),
+      ),
+    );
+    assert.equal(args[args.indexOf("--env-file") + 1], "/dev/null");
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(args[args.indexOf("--config") + 1], "utf8")),
+      target.configuration,
+    );
+    if (args[1] === "r2") {
+      assert.equal(production, true, "restore must not read R2");
+      assert.deepEqual(args.slice(1, 4), ["r2", "object", "get"]);
+      assert.ok(args.includes("--remote") && args.includes("--pipe"));
+      assert.equal(options.encoding, "buffer");
+      const prefix = "unncstudy-private-originals/";
+      assert.ok(args[4].startsWith(prefix));
+      const key = args[4].slice(prefix.length);
+      assert.ok(Object.hasOwn(records, key));
+      calls.push("r2:" + key);
+      return { stdout: Buffer.from(JSON.stringify(records[key])) };
+    }
+    assert.equal(args[1], "d1");
+    assert.equal(args[3], target.configuration.d1_databases[0].database_name);
+    calls.push(args[2]);
+    if (args[2] === "info")
+      return {
+        stdout: JSON.stringify({
+          uuid: target.resourceId,
+          name: args[3],
+        }),
+      };
+    assert.equal(args[2], "execute");
+    assert.ok(options.signal instanceof AbortSignal);
+    let remaining = args[args.indexOf("--command") + 1];
+    const results = [];
+    f.sqlite.exec("BEGIN IMMEDIATE");
+    try {
+      while (remaining.trim()) {
+        const statement = f.sqlite.prepare(remaining),
+          parsed = statement.sourceSQL;
+        assert.ok(parsed.length > 0 && remaining.startsWith(parsed));
+        assert.doesNotMatch(parsed, /^\s*;/);
+        results.push({
+          success: true,
+          results: statement.all(),
+          meta: {
+            changes: Number(f.sqlite.prepare("SELECT changes() n").get().n),
+          },
+        });
+        remaining = remaining.slice(parsed.length);
+      }
+      f.sqlite.exec("COMMIT");
+    } catch (error) {
+      f.sqlite.exec("ROLLBACK");
+      throw error;
+    }
+    return { stdout: JSON.stringify(results) };
+  };
+  const input = { configPath, review, execute, now: () => 100 };
+  return { ...f, git, input, anchor, calls, target, records };
+}
+test("real reviewed execution factory loads synthetic Git evidence, creates its own authority and migrates all seven steps through one SQLite-backed Wrangler stub", async (t) => {
+  const f = await executionFixture(t);
+  const execution = await loadReviewedMigrationExecution(f.input);
+  assert.notEqual(execution.db, f.db);
+  assert.deepEqual(execution.target, recoveryTarget);
+  assert.equal(execution.sourceRevision, f.git.sourceRevision);
+  assert.equal(execution.approvalId, approvalId);
+  assert.equal(execution.lease, undefined);
+  assert.equal(execution.assertLease, undefined);
+  assert.deepEqual(
+    (await execution.query("SELECT ? AS value", ["SYNTHETIC_QUERY"])).results,
+    [{ value: "SYNTHETIC_QUERY" }],
+  );
+  const result = await migrateRestoredStage2Schema(execution);
+  assert.deepEqual(
+    result.receipts.map((receipt) => receipt.migrationId),
+    ["0006", "0007", "0008", "0009", "0010", "0011", "0012"],
+  );
+  assert.equal(result.schema.complete, true);
+  assert.equal(result.schema.fenceState, "closed");
+  assertMigrationDataPreserved(
+    f.anchor.initialDataSnapshot,
+    result.preservation,
+  );
+  assert.equal(f.calls[0], "info");
+  assert.ok(f.calls.slice(1).every((call) => call === "execute"));
+  const replay = await migrateRestoredStage2Schema(execution);
+  assert.deepEqual(replay.receipts, result.receipts);
+  assert.equal(
+    f.sqlite.prepare("SELECT count(*) n FROM workbench_migration_journal").get()
+      .n,
+    7,
+  );
+});
+test("production factory reads synthetic R2 reviews and shares its inspected database with lease, while mismatched approval cannot create lease or journal rows", async (t) => {
+  const f = await executionFixture(t, true),
+    before = await migrationDataSnapshot(f.db);
+  const input = {
+    ...f.input,
+    review: { sourceRevision: f.git.sourceRevision, approvalId },
+    production: true,
+  };
+  const execution = await loadReviewedMigrationExecution(input);
+  assert.deepEqual(execution.target, f.target);
+  assert.equal(typeof execution.lease, "function");
+  assert.equal(typeof execution.assertLease, "function");
+  assertMigrationDataPreserved(before, await migrationDataSnapshot(f.db));
+  assert.ok(
+    f.calls.includes(`r2:release-reviews/migration/${approvalId}.json`),
+  );
+  const owner = "synthetic-reviewed-driver",
+    previousOwner = process.env.UNNC_LEASE_OWNER;
+  try {
+    process.env.UNNC_LEASE_OWNER = owner;
+    assert.equal((await execution.lease("acquire", owner)).held, true);
+    assert.equal((await execution.assertLease()).held, true);
+    assert.equal(
+      (
+        await execution.query(
+          "SELECT owner FROM study_writer_lease WHERE id=?",
+          ["study"],
+        )
+      ).results[0].owner,
+      owner,
+    );
+    assert.equal(
+      f.sqlite
+        .prepare("SELECT owner FROM study_writer_lease WHERE id='study'")
+        .get().owner,
+      owner,
+    );
+    await execution.lease("release", owner);
+  } finally {
+    if (previousOwner === undefined) delete process.env.UNNC_LEASE_OWNER;
+    else process.env.UNNC_LEASE_OWNER = previousOwner;
+  }
+  assertMigrationDataPreserved(before, await migrationDataSnapshot(f.db));
+  const denied = await executionFixture(t, true),
+    deniedBefore = await migrationDataSnapshot(denied.db);
+  denied.records[
+    `release-reviews/migration/${approvalId}.json`
+  ].initialSchemaHash = "0".repeat(64);
+  await assert.rejects(
+    loadReviewedMigrationExecution({
+      ...denied.input,
+      review: { sourceRevision: denied.git.sourceRevision, approvalId },
+      production: true,
+    }),
+    /mismatched independent approval/,
+  );
+  assert.equal(
+    denied.sqlite.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
+    0,
+  );
+  assert.equal(
+    denied.sqlite
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='workbench_migration_journal'",
+      )
+      .get().n,
+    0,
+  );
+  assertMigrationDataPreserved(
+    deniedBefore,
+    await migrationDataSnapshot(denied.db),
+  );
+});
+test("reviewed execution factory rejects wrong targets, evidence hashes and expired authority without creating a journal or changing private rows", async (t) => {
+  const f = await executionFixture(t),
+    before = await migrationDataSnapshot(f.db);
+  const invalidConfig = path.join(f.git.root, "wrong-target.json");
+  fs.writeFileSync(
+    invalidConfig,
+    JSON.stringify({
+      ...recoveryTarget.configuration,
+      d1_databases: [
+        {
+          ...recoveryTarget.configuration.d1_databases[0],
+          database_id: "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        },
+      ],
+    }),
+  );
+  await assert.rejects(
+    loadReviewedMigrationExecution({ ...f.input, configPath: invalidConfig }),
+    /recovery-only/,
+  );
+  assert.equal(f.calls.length, 0);
+  const review = structuredClone(f.input.review),
+    key = Object.keys(review.records)[0];
+  review.records[key].sha256 = "0".repeat(64);
+  await assert.rejects(
+    loadReviewedMigrationExecution({ ...f.input, review }),
+    /release closed/,
+  );
+  await assert.rejects(
+    loadReviewedMigrationExecution({ ...f.input, now: () => 1000 }),
+    /admission closed|migration closed/,
+  );
+  assert.ok(
+    !f.sqlite
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='workbench_migration_journal'",
+      )
+      .get(),
+  );
+  assertMigrationDataPreserved(before, await migrationDataSnapshot(f.db));
+});
+test("the actual restore CLI handler rejects extra or production actions before execution and uses the genuine factory for all seven migrations", async (t) => {
+  const f = await executionFixture(t),
+    descriptor = path.join(f.git.root, "review-descriptor.json");
+  fs.writeFileSync(descriptor, JSON.stringify(f.input.review));
+  for (const args of [
+    [],
+    ["production-stage2", f.input.configPath, descriptor],
+    ["restore-stage2", f.input.configPath, descriptor, "--yes"],
+  ])
+    await assert.rejects(
+      runReviewedMigrationExecution(args, f.input),
+      /migration closed/,
+    );
+  assert.equal(f.calls.length, 0);
+  const result = await runReviewedMigrationExecution(
+    ["restore-stage2", f.input.configPath, descriptor],
+    { execute: f.input.execute, now: f.input.now, production: true },
+  );
+  assert.deepEqual(
+    result.receipts.map((receipt) => receipt.migrationId),
+    ["0006", "0007", "0008", "0009", "0010", "0011", "0012"],
+  );
+  assert.equal(result.schema.complete, true);
+  assertMigrationDataPreserved(
+    f.anchor.initialDataSnapshot,
+    result.preservation,
+  );
+  assert.ok(!JSON.stringify(result).includes("SYNTHETIC_HASH_ONLY"));
+});
 test("fixed Git migration blobs ignore changed worktree files and reject wrong hashes, missing objects and non-commit OIDs without fallback", async (t) => {
   const g = gitMigrationFixture(t);
   for (const [name, bytes] of Object.entries(g.files)) {

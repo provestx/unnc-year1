@@ -326,6 +326,47 @@ export async function createReviewedMigrationDatabase({
   return database;
 }
 
+export function createRestoreGitApprovalRoot({
+  target,
+  gitReview,
+  sourceRevision,
+  approvalId,
+  now = Date.now,
+}) {
+  const selected = validateRestoreMigrationTarget(target);
+  const { root, revision, path, sha256 } = structuredClone(gitReview ?? {});
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
+    !/^[A-Za-z0-9:._-]{1,200}$/.test(approvalId ?? "") ||
+    typeof now !== "function"
+  )
+    restoreClosed();
+  return {
+    async read(id) {
+      const anchor = JSON.parse(
+        (await reviewedGitBlob(root, revision, path, sha256)).toString("utf8"),
+      );
+      const time = now();
+      if (
+        id !== approvalId ||
+        anchor.approvalId !== id ||
+        anchor.sourceRevision !== sourceRevision ||
+        anchor.resourceId !== selected.resourceId ||
+        anchor.databaseName !== selected.databaseName ||
+        anchor.action !== "restore-migrations-0006-0012" ||
+        !Number.isSafeInteger(anchor.approvedAt) ||
+        !Number.isSafeInteger(anchor.expiresAt) ||
+        !Number.isSafeInteger(time) ||
+        anchor.approvedAt > time ||
+        anchor.expiresAt <= time ||
+        anchor.expiresAt <= anchor.approvedAt ||
+        anchor.expiresAt - anchor.approvedAt > 7200000
+      )
+        restoreClosed();
+      return anchor;
+    },
+  };
+}
 // Recovery replaces the lease contract, retaining independent review and the
 // existing atomic first-install/closed-fence runner. Production remains below.
 export async function migrateRestoredStage2Schema({
@@ -347,33 +388,12 @@ export async function migrateRestoredStage2Schema({
   };
   check();
   if (gitReview !== undefined) {
-    const { root, revision, path, sha256 } = gitReview ?? {};
-    const now = reviewed.now ?? Date.now;
-    reviewed.approvalRoot = {
-      async read(id) {
-        const anchor = JSON.parse(
-          (await reviewedGitBlob(root, revision, path, sha256)).toString(
-            "utf8",
-          ),
-        );
-        const time = now();
-        if (
-          anchor.approvalId !== id ||
-          anchor.resourceId !== selected.resourceId ||
-          anchor.databaseName !== selected.databaseName ||
-          anchor.action !== "restore-migrations-0006-0012" ||
-          !Number.isSafeInteger(anchor.approvedAt) ||
-          !Number.isSafeInteger(anchor.expiresAt) ||
-          !Number.isSafeInteger(time) ||
-          anchor.approvedAt > time ||
-          anchor.expiresAt <= time ||
-          anchor.expiresAt <= anchor.approvedAt ||
-          anchor.expiresAt - anchor.approvedAt > 7200000
-        )
-          restoreClosed();
-        return anchor;
-      },
-    };
+    const { root } = gitReview ?? {};
+    reviewed.approvalRoot = createRestoreGitApprovalRoot({
+      target,
+      gitReview,
+      ...reviewed,
+    });
     await reviewed.approvalRoot.read(reviewed.approvalId);
     const sql = new Map();
     for (const item of ORDERED_REVIEW_MIGRATIONS)

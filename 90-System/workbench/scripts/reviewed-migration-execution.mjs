@@ -1,14 +1,18 @@
 // Shared operator composition; importing installs no executor or approval.
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { reviewedGitBlob } from "./reviewed-release-file-ports.mjs";
+import { createReviewedMigrationRunner } from "./production-migration-ledger.mjs";
 import {
+  createRestoreGitApprovalRoot,
   createWranglerMigrationRequest,
   createReviewedMigrationDatabase,
+  migrateRestoredStage2Schema,
   validateMigrationTarget,
   migrationWranglerPath,
 } from "./migrate-cloud.mjs";
@@ -20,13 +24,18 @@ export async function loadReviewedMigrationExecution({
   review,
   production = false,
   execute = promisify(execFile),
+  now = Date.now,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(review?.sourceRevision ?? "") ||
     !/^[A-Za-z0-9:._-]{1,200}$/.test(review?.approvalId ?? "") ||
-    (!production && !review.gitReview)
+    (!production && !review.gitReview) ||
+    typeof now !== "function" ||
+    !Number.isSafeInteger(now())
   )
     closed();
+  review = structuredClone(review);
+  configPath = path.resolve(configPath);
   const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
   const target = {
     resourceId: config.d1_databases?.[0]?.database_id,
@@ -42,6 +51,10 @@ export async function loadReviewedMigrationExecution({
     },
   };
   const selected = validateMigrationTarget(target, production);
+  const restoreRoot = production
+    ? null
+    : createRestoreGitApprovalRoot({ target, ...review, now });
+  if (restoreRoot) await restoreRoot.read(review.approvalId);
   const { build } = createRequire(
     createRequire(import.meta.url).resolve("wrangler/package.json"),
   )("esbuild");
@@ -101,19 +114,7 @@ export async function loadReviewedMigrationExecution({
       };
     },
   });
-  const approvalRoot = production
-    ? readers.migration
-    : {
-        read: async (id) => {
-          if (id !== review.approvalId) closed();
-          const { root, revision, path, sha256 } = review.gitReview;
-          return JSON.parse(
-            (await reviewedGitBlob(root, revision, path, sha256)).toString(
-              "utf8",
-            ),
-          );
-        },
-      };
+  const approvalRoot = production ? readers.migration : restoreRoot;
   const anchor = await approvalRoot.read(review.approvalId);
   if (
     anchor?.sourceRevision !== review.sourceRevision ||
@@ -136,11 +137,13 @@ export async function loadReviewedMigrationExecution({
       background: selected.resourceId,
     },
     root: readers.assembly,
+    now,
   });
   const admission = api.createReviewedProductionAdmissionController({
     database: db,
     authority,
     root: readers.admission,
+    now,
   });
   const prepare = (init) =>
     admission.prepareInitialize(init.approvalId, init.input);
@@ -150,10 +153,12 @@ export async function loadReviewedMigrationExecution({
       .prepare(sql)
       .bind(...params)
       .all();
-  return {
+  const ports = {
     target,
     db,
     ...review,
+    query,
+    now,
     resourceId: selected.resourceId,
     approvalRoot,
     firstInstall: { database: db, prepare },
@@ -175,7 +180,41 @@ export async function loadReviewedMigrationExecution({
         return plan.check;
       },
     },
-    assertLease: () => lease("assert", process.env.UNNC_LEASE_OWNER, { query }),
-    lease: (action, owner) => lease(action, owner, { query }),
   };
+  if (production) {
+    // Inspection must succeed before the publish hook can write a lease row.
+    await createReviewedMigrationRunner(ports).inspect();
+    ports.lease = (action, owner) =>
+      lease(action, owner, { query, now: now() });
+    ports.assertLease = () =>
+      ports.lease("assert", process.env.UNNC_LEASE_OWNER);
+  }
+  return ports;
+}
+
+export async function runReviewedMigrationExecution(args, options = {}) {
+  if (args.length !== 3 || args[0] !== "restore-stage2") closed();
+  const review = JSON.parse(fs.readFileSync(args[2], "utf8"));
+  const ports = await loadReviewedMigrationExecution({
+    ...options,
+    configPath: args[1],
+    review,
+    production: false,
+  });
+  return migrateRestoredStage2Schema(ports);
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    console.log(
+      JSON.stringify(
+        await runReviewedMigrationExecution(process.argv.slice(2)),
+      ),
+    );
+  } catch {
+    console.error("Reviewed migration execution unavailable; migration closed");
+    process.exitCode = 1;
+  }
 }
