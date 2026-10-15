@@ -351,6 +351,37 @@ export function registerReviewedResourceBindingDelta(ports = {}) {
 }
 export const productionReviewedResourceBindingDelta = Object.freeze({});
 
+// Pre-upload inspection grants no metadata proof or traffic selection. The
+// same independently controlled root is read again against real observations.
+export async function inspectReviewedResourceBindingDelta(authority, request) {
+  try {
+    const state = authorities.get(authority);
+    if (!state || !keys(request, ["proposal", "phase"])) fail();
+    const proposal = proposalSnapshot(request.proposal);
+    const scope = scopeFor(proposal, request.phase);
+    const signal = AbortSignal.timeout(state.timeoutMs);
+    const approval = approvalSnapshot(
+      await Promise.race([
+        state.approvalRead(scope, { signal }),
+        new Promise((_, reject) =>
+          signal.addEventListener(
+            "abort",
+            () => reject(new Error("Binding review timeout")),
+            { once: true },
+          ),
+        ),
+      ]),
+      proposal,
+      scope,
+    );
+    if (signal.aborted) fail();
+    live(state, approval);
+    return () => live(state, approval);
+  } catch {
+    fail();
+  }
+}
+
 export async function verifyReviewedResourceBindingDelta(authority, request) {
   let timer;
   const controller = new AbortController();

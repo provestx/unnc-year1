@@ -598,3 +598,20 @@ export function assertSameRetainedState(before, after, options = {}) {
     );
   return true;
 }
+
+// A rollback selects the original version. The undeployed candidate is no
+// longer being authorized and an expired candidate action must not block it.
+export function assertRetainedRollback(before, after, { candidateVersionId }) {
+  validateState(before);
+  validateState(after, true);
+  retainedSnapshot(before, after);
+  if (
+    !uuid.test(candidateVersionId || "") ||
+    after.activeVersionId !== before.activeVersionId ||
+    after.latestVersionId !== candidateVersionId ||
+    after.publicVersion !== before.publicVersion ||
+    after.publicCommit !== before.publicCommit
+  )
+    stop("rollback did not restore the original retained version");
+  return true;
+}

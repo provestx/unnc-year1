@@ -43,30 +43,66 @@ function reviewedStage2ForPublish() {
   return reviewedStage2Promise;
 }
 if (retainProductionAssets) {
-  if (args.some((arg) => arg.startsWith('--release-phase='))) {
-    const { parsePublishExecutionArgs, runReviewedPublishExecution } =
-      await import('./reviewed-publish-execution.mjs');
-    await runReviewedPublishExecution(parsePublishExecutionArgs(args));
-    process.exit(0);
-  }
-  // Reviewed server composition alone can register the action root/executor.
-  // The default registry is empty; args and environment never install ports.
-  const {
-    parseReviewedPublishCommandArgs,
-    productionReviewedPublishCommand,
-    runReviewedPublishCommand,
-  } = await import('./reviewed-publish-command.mjs');
-  try {
-    await runReviewedPublishCommand(
-      productionReviewedPublishCommand,
-      parseReviewedPublishCommandArgs(args),
-    );
-  } catch (cause) {
+  if (
+    !approve1_0Bindings ||
+    args.length !== 3 ||
+    new Set(args).size !== 3 ||
+    !yes ||
+    !codeOnly
+  )
     throw new Error(
-      'Reviewed staged build verifier unavailable; release closed',
-      { cause },
+      '1.0 retained release requires the explicit binding opt-in and three operator flags',
     );
-  }
+  const { patchConfig } = await import('./patch-production-config.mjs');
+  const { publishOperatorRetainedProduction } =
+    await import('./remote-code-release.mjs');
+  const { registerReviewedResourceBindingDelta } =
+    await import('./reviewed-resource-binding-delta.mjs');
+  const {
+    createProductionResourceMetadataReader,
+    createProductionBucketInventoryReader,
+  } = await import('./production-resource-metadata-reader.mjs');
+  build();
+  patchConfig({ approve1_0Bindings });
+  const reviewed = await reviewedStage2ForPublish();
+  if (!reviewed?.bindingDeltaProposal || !reviewed.bindingDeltaRoot)
+    throw new Error(
+      'Independent 1.0 binding actions unavailable; release closed',
+    );
+  const request = (url, init) =>
+    fetch(url, {
+      ...init,
+      headers: {
+        ...init.headers,
+        Authorization: 'Bearer ' + process.env.CLOUDFLARE_API_TOKEN,
+      },
+    });
+  const bindingDelta = {
+    proposal: reviewed.bindingDeltaProposal,
+    authority: registerReviewedResourceBindingDelta({
+      actionApprovalRoot: reviewed.bindingDeltaRoot,
+      inventoryReader: createProductionBucketInventoryReader({ request }),
+    }),
+    reader: createProductionResourceMetadataReader({ request }),
+  };
+  await publishOperatorRetainedProduction({
+    expectedCommit: readBuildCommit({ required: true }),
+    expectedVersion: readCurrentVersion(),
+    build() {},
+    patchConfig() {},
+    request,
+    bindingDelta,
+    assertLease: async () => {
+      await reviewed.lease('renew', reviewed.leaseOwner);
+      await reviewed.assertLease();
+    },
+    migrate: async () =>
+      console.log(
+        '1.0迁移账本回读：' +
+          JSON.stringify(await migrateStage2Schema(reviewed)),
+      ),
+    verifyPublicRelease,
+  });
   process.exit(0);
 }
 // Reject old automated commands before reading sources, building or contacting services.

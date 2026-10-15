@@ -28,16 +28,6 @@ import {
 const closed = () => {
   throw new Error("Reviewed migration execution unavailable; migration closed");
 };
-const productionExecutions = new WeakMap();
-export async function assertReviewedProductionMigrationExecution(
-  ports,
-  { sourceCommit } = {},
-) {
-  const approved = productionExecutions.get(ports);
-  if (!approved || sourceCommit !== approved.sourceRevision) closed();
-  await approved.inspect();
-  return true;
-}
 export async function loadReviewedMigrationExecution({
   configPath,
   review,
@@ -220,13 +210,14 @@ export async function loadReviewedMigrationExecution({
     },
   };
   if (production) {
-    // Inspection must succeed before the publish hook can write a lease row.
+    const leaseOwner = reviewedMigrationLeaseOwner(review.sourceRevision);
+    if (process.env.UNNC_LEASE_OWNER !== leaseOwner) closed();
+    // Inspection must succeed before the publish hook can renew a lease row.
     await createReviewedMigrationRunner(ports).inspect();
-    const leaseOwner = reviewedMigrationLeaseOwner(anchor.approvalId);
     const initialization = await readers.admission.read(
       anchor.firstInstall.approvalId,
     );
-    const expectedCheck = reviewedMigrationLeaseCheck(anchor.approvalId);
+    const expectedCheck = reviewedMigrationLeaseCheck(review.sourceRevision);
     if (
       !initialization?.checks?.some(
         (check) => migrationDigest(check) === migrationDigest(expectedCheck),
@@ -264,11 +255,66 @@ export async function loadReviewedMigrationExecution({
         await preservationSnapshot(),
       );
     };
-    Object.freeze(ports);
-    productionExecutions.set(ports, {
-      sourceRevision: review.sourceRevision,
-      inspect: () => createReviewedMigrationRunner(ports).inspect(),
+    const assembly = api.productionAssemblyReview(authority, db);
+    const readBindingDelta = async () => {
+      api.productionAssemblyReview(authority, db);
+      const currentAssembly = await readers.assembly.read(assembly.approvalId);
+      const record = await readers.bindingDelta(
+        assembly.evidence.sourceValidation,
+      );
+      const finalAssembly = await readers.assembly.read(assembly.approvalId);
+      if (
+        migrationDigest(currentAssembly) !== migrationDigest(assembly) ||
+        migrationDigest(finalAssembly) !== migrationDigest(assembly) ||
+        record?.binding.approvalId !== assembly.approvalId ||
+        record.binding.sourceRevision !== review.sourceRevision ||
+        record.binding.manifestHash !== assembly.manifestHash ||
+        record.evidence?.method !== "verified"
+      )
+        closed();
+      api.productionAssemblyReview(authority, db);
+      const delta = record.evidence.resourceBindingDelta;
+      if (delta === undefined) return undefined;
+      if (
+        !delta ||
+        Object.keys(delta).sort().join(",") !== "approvals,proposal" ||
+        Object.keys(delta.approvals ?? {})
+          .sort()
+          .join(",") !== "applied,candidate" ||
+        delta.proposal?.sourceCommit !== review.sourceRevision
+      )
+        closed();
+      return structuredClone(delta);
+    };
+    const bindingDelta = await readBindingDelta();
+    ports.bindingDeltaProposal = structuredClone(bindingDelta?.proposal);
+    ports.bindingDeltaRoot = Object.freeze({
+      async read(input, options = {}) {
+        const scope = structuredClone(input),
+          signal = options.signal;
+        if (
+          !bindingDelta ||
+          !scope ||
+          Object.keys(scope).sort().join(",") !==
+            "accountId,action,baselineSha256,phase,proposalSha256,sourceCommit,workerName" ||
+          !["candidate", "applied"].includes(scope.phase) ||
+          (signal !== undefined &&
+            (!(signal instanceof AbortSignal) || signal.aborted))
+        )
+          closed();
+        const current = await readBindingDelta();
+        const action = current?.approvals[scope.phase];
+        if (
+          action?.schemaVersion !==
+            "unnc-reviewed-resource-binding-action-v1" ||
+          Object.keys(scope).some((key) => action[key] !== scope[key]) ||
+          signal?.aborted
+        )
+          closed();
+        return structuredClone(action);
+      },
     });
+    Object.freeze(ports);
   }
   return ports;
 }

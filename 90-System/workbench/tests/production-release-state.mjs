@@ -5,6 +5,7 @@ import {
   readProductionReleaseState,
   assertSameRetainedState,
   assertStagedRetainedState,
+  assertRetainedRollback,
 } from "../scripts/production-release-state.mjs";
 
 const account = "b47e61f0f5f8d4c78c85f941a07ffa50";
@@ -648,6 +649,34 @@ test("rollback public read converges to the fixed baseline while latest remains 
   const after = await read(c.f, c.options);
   assert.equal(c.publicCalls(), 2);
   assertStagedRetainedState(before, after, { candidateVersionId: candidateId });
+  assertRetainedRollback(before, after, { candidateVersionId: candidateId });
+  for (const mutate of [
+    (state) => {
+      state.activeVersionId = candidateId;
+    },
+    (state) => {
+      state.latestVersionId = oldId;
+    },
+    (state) => {
+      state.snapshotSha256 = "f".repeat(64);
+    },
+    (state) => {
+      state.bindings = state.bindings.slice(1);
+    },
+    (state) => {
+      state.publicCommit = candidateCommit;
+    },
+  ]) {
+    const changed = structuredClone(after);
+    mutate(changed);
+    assert.throws(
+      () =>
+        assertRetainedRollback(before, changed, {
+          candidateVersionId: candidateId,
+        }),
+      /Production state check stopped/,
+    );
+  }
 });
 
 test("persistent mixed public metadata and headers exhaust a finite deadline without CF or D1 rereads", async () => {

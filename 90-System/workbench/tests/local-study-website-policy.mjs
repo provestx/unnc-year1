@@ -118,7 +118,7 @@ test("study pushes cannot trigger a website publish while independent study sche
   assert.match(prompt, /日历/);
 });
 
-test("malformed staged baseline cannot bypass the absent reviewed loader or cause production reads", () => {
+test("old staged arguments cannot bypass the explicit operator opt-in or cause production reads", () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-invalid-baseline-"));
   try {
     const forbidNetwork =
@@ -151,7 +151,7 @@ test("malformed staged baseline cannot bypass the absent reviewed loader or caus
     assert.notEqual(result.status, 0);
     assert.match(
       result.stderr,
-      /Reviewed staged build verifier unavailable; release closed/,
+      /retained release requires the explicit binding opt-in and three operator flags/,
     );
     assert.doesNotMatch(result.stderr, /synthetic-network-forbidden/);
     assert.deepEqual(fs.readdirSync(temp), []);
@@ -160,7 +160,7 @@ test("malformed staged baseline cannot bypass the absent reviewed loader or caus
   }
 });
 
-test("retained deployment without a reviewed loader cannot build, upload or read study files", () => {
+test("retained deployment without explicit binding opt-in cannot build, upload or read study files", () => {
   const temp = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-no-staged-release-"),
   );
@@ -182,7 +182,7 @@ test("retained deployment without a reviewed loader cannot build, upload or read
     assert.notEqual(result.status, 0);
     assert.match(
       result.stderr,
-      /Reviewed staged build verifier unavailable; release closed/,
+      /retained release requires the explicit binding opt-in and three operator flags/,
     );
     assert.equal(fs.existsSync(path.join(temp, "dist")), false);
     assert.equal(fs.existsSync(path.join(temp, ".sites-runtime")), false);

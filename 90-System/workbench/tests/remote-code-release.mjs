@@ -25,7 +25,7 @@ const app = path.resolve(import.meta.dirname, ".."),
 
 await bundle({
   stdin: {
-    contents: `export {publishRetainedProduction,publishReviewedRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {createReviewedStagedBuildVerifier,stagedEvidenceDigest} from ${JSON.stringify(path.join(app, "scripts/staged-build-provenance.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
+    contents: `export {publishRetainedProduction,publishReviewedRetainedProduction,publishOperatorRetainedProduction} from ${JSON.stringify(path.join(app, "scripts/remote-code-release.mjs"))}; export {registerReviewedResourceBindingDelta,proposeReviewedResourceBindingDelta} from ${JSON.stringify(path.join(app, "scripts/reviewed-resource-binding-delta.mjs"))}; export {createReviewedStagedBuildVerifier,stagedEvidenceDigest} from ${JSON.stringify(path.join(app, "scripts/staged-build-provenance.mjs"))}; export {setRuntime} from "synthetic-release-runtime";`,
     resolveDir: app,
     sourcefile: "synthetic-release-entry.mjs",
   },
@@ -45,7 +45,7 @@ await bundle({
         b.onResolve(
           {
             filter:
-              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs|\.\/production-task-preflight\.mjs|\.\/production-resource-metadata-reader\.mjs)$/,
+              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs|\.\/production-task-preflight\.mjs)$/,
           },
           (args) => ({ path: args.path, namespace: "release-boundary" }),
         );
@@ -56,15 +56,14 @@ await bundle({
             "synthetic-release-runtime":
               "let runtime;export function setRuntime(value){runtime=value;}export function getRuntime(){if(!runtime)throw new Error('Missing synthetic runtime');return runtime;}",
             "node:fs": `${runtimeImport} export default {mkdirSync:(...args)=>getRuntime().mkdir(...args),writeFileSync:(...args)=>getRuntime().write(...args),readFileSync:()=>getRuntime().forbidden('readFileSync'),appendFileSync:()=>getRuntime().forbidden('appendFileSync')};`,
-            "node:child_process": `${runtimeImport} export const spawnSync=(...args)=>getRuntime().spawn(...args);`,
+            "node:child_process": `${runtimeImport} export const spawnSync=(...args)=>getRuntime().spawn(...args);export const execFile=()=>getRuntime().forbidden('operator compile in old API');`,
             "../../cloud-backup/lease.mjs": `${runtimeImport} export const lease=(...args)=>getRuntime().lease(...args);`,
             "./retain-production-assets.mjs": `${runtimeImport} export const prepareRetainedAssets=()=>getRuntime().forbidden('prepareRetainedAssets');`,
-            "./production-release-state.mjs": `${runtimeImport} export const readProductionReleaseState=(...args)=>getRuntime().readState(...args);export const assertStagedRetainedState=(...args)=>getRuntime().assertStaged(...args);export const assertSameRetainedState=(...args)=>getRuntime().assertSame(...args);`,
+            "./production-release-state.mjs": `${runtimeImport} export {projectProductionBindingDescriptors} from ${JSON.stringify(path.join(app, "scripts/production-release-state.mjs"))};export const readProductionReleaseState=(...args)=>getRuntime().readState(...args);export const assertStagedRetainedState=(...args)=>getRuntime().assertStaged(...args);export const assertSameRetainedState=(...args)=>getRuntime().assertSame(...args);export const assertRetainedRollback=()=>getRuntime().forbidden('operator rollback in old API');`,
             "./production-task-preflight.mjs": `${runtimeImport} export const readProductionTaskState=(...args)=>getRuntime().readTaskState(...args);export const assertProductionTaskStateUnchanged=(...args)=>getRuntime().assertTaskState(...args);`,
-            "./production-resource-metadata-reader.mjs": `${runtimeImport} export const readProductionResourceBindingObservation=()=>getRuntime().forbidden('unexpected binding metadata read');export const readAndVerifyProductionResourceBindingDelta=()=>getRuntime().forbidden('unexpected binding delta review');`,
           }[args.path];
           assert.ok(contents, "unmocked release boundary");
-          return { contents };
+          return { contents, resolveDir: app };
         });
       },
     },
@@ -77,8 +76,165 @@ const {
   setRuntime,
   createReviewedStagedBuildVerifier,
   stagedEvidenceDigest,
+  publishOperatorRetainedProduction,
+  registerReviewedResourceBindingDelta,
+  proposeReviewedResourceBindingDelta,
 } = await import(pathToFileURL(path.join(temp, "release.mjs")));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+function operatorReviewFixture(change = () => {}) {
+  const bindings = [
+    { name: "ASSETS", type: "assets", fingerprint: "1".repeat(64) },
+    {
+      name: "DB",
+      type: "d1",
+      database_id: "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      fingerprint: "2".repeat(64),
+    },
+    {
+      name: "ACCOUNTS_ENABLED",
+      type: "plain_text",
+      text: "true",
+      fingerprint: "3".repeat(64),
+    },
+    ...[
+      "REGISTRATION_PASSWORD_HASH",
+      "LOGIN_PASSWORD_HASH",
+      "SESSION_SECRET",
+    ].map((name) => ({ name, type: "secret_text" })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  const proposal = proposeReviewedResourceBindingDelta({
+    sourceCommit: commit,
+    baseline: {
+      accountId: "b47e61f0f5f8d4c78c85f941a07ffa50",
+      workerName: "unncstudy-workbench",
+      bindings,
+      settingsBindings: bindings,
+    },
+    preservedMetadata: Object.fromEntries(
+      [
+        "nonBindingSettingsSha256",
+        "routesSha256",
+        "cronSha256",
+        "assetRetentionSha256",
+        "authSecretMetadataSha256",
+      ].map((name) => [name, "4".repeat(64)]),
+    ),
+  });
+  const calls = [];
+  let clock = 1000;
+  const authority = registerReviewedResourceBindingDelta({
+    actionApprovalRoot: {
+      async read(scope) {
+        const approval = {
+          ...scope,
+          schemaVersion: "unnc-reviewed-resource-binding-action-v1",
+          expiresAt: 100000,
+          additions: proposal.additions,
+          inventoryReceiptSha256: {
+            "unncstudy-private-originals": "5".repeat(64),
+            "unncstudy-private-clean": "6".repeat(64),
+          },
+        };
+        await change(approval, (value) => {
+          clock = value;
+        });
+        return approval;
+      },
+    },
+    inventoryReader: {
+      read() {
+        assert.fail("preflight cannot invent an inventory observation");
+      },
+    },
+    now: () => clock,
+  });
+  const forbidden = () => {
+    calls.push("production");
+    assert.fail("unexpected production boundary");
+  };
+  setRuntime(new Proxy({}, { get: () => forbidden }));
+  return {
+    calls,
+    authority,
+    options: {
+      expectedCommit: commit,
+      expectedVersion: version,
+      bindingDelta: { authority, proposal, reader: {} },
+      migrate: forbidden,
+      assertLease: forbidden,
+      request: forbidden,
+      build: forbidden,
+      patchConfig: forbidden,
+      verifyPublicRelease: forbidden,
+    },
+  };
+}
+
+test("direct operator cannot replace the independent B action with JSON, copied authority or old select arguments", async () => {
+  const f = operatorReviewFixture();
+  for (const authority of [
+    undefined,
+    {},
+    structuredClone(f.authority),
+    { read: async () => ({ approved: true }) },
+  ])
+    await assert.rejects(
+      publishOperatorRetainedProduction({
+        ...f.options,
+        bindingDelta: { ...f.options.bindingDelta, authority },
+      }),
+      /operation closed/,
+    );
+  await assert.rejects(
+    publishOperatorRetainedProduction({
+      ...f.options,
+      stagedVersionId: candidateId,
+    }),
+    /release closed/,
+  );
+  assert.deepEqual(f.calls, []);
+  setRuntime(null);
+});
+
+test("both pre-upload B actions must be current and match the exact source before build, migration, lease or upload", async () => {
+  for (const phase of ["candidate", "applied"])
+    for (const change of [
+      (a) => {
+        if (a.phase === phase) a.expiresAt = 999;
+      },
+      (a) => {
+        if (a.phase === phase) a.sourceCommit = oldCommit;
+      },
+      (a) => {
+        if (a.phase === phase) a.additions = a.additions.slice(1);
+      },
+    ]) {
+      const f = operatorReviewFixture(change);
+      await assert.rejects(
+        publishOperatorRetainedProduction(f.options),
+        /operation closed/,
+      );
+      assert.deepEqual(f.calls, []);
+    }
+  const f = operatorReviewFixture(async (approval, setClock) => {
+    if (approval.phase === "candidate") approval.expiresAt = 1500;
+    else {
+      await Promise.resolve();
+      setClock(2000);
+    }
+  });
+  await assert.rejects(
+    publishOperatorRetainedProduction(f.options),
+    /operation closed/,
+  );
+  assert.deepEqual(
+    f.calls,
+    [],
+    "the candidate action cannot expire while awaiting the other phase",
+  );
+  setRuntime(null);
+});
 
 test("B publication composition refuses absent or JSON loaders before any production boundary", async () => {
   const events = [];

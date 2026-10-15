@@ -110,8 +110,19 @@
 
 - Run：[38803755851](https://github.com/provestx/unnc-year1/actions/runs/38803755851)，候选、event 与两项任务日志的 actual checkout 均 `b8c133ead0bc9359c91b1b0851249feec18580fa`，原 `codex/stage9-production-plan` 分支 push。2026-10-15 20:56:11 UTC 完整 failure；Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
 - 类型：代码／测试。Node job `116659172770` 实际选择153文件，2566项中2563 pass／3 fail，cancel／skip／todo均0，真实guard status1／signal null／spawnError null／exit1。TypeScript、lint、formatting未执行，不能用提交前本地通过代称这次远端通过。Browser job `116659172343` 完整成功：29选择／29实际文件，全部child成功；其中10个报告TAP的脚本合计33/33，其余custom脚本不伪造统一断言总数。aggregate失败，两个生产job skipped。
-- 已确认首个失败：`tests/regression-selectors.mjs:229` 仍整文件匹配旧 `publish-site.yml` 模板（只允许Node selector与binding opt-in）；本次已授权stage/select入口加入显式参数、独立审批下载及内部精确租约，240行strictEqual因此失败。需要更新受审工作流契约，同时保留人工触发、禁止自动发布及完整Node选择器保障；不为适配测试回退真实发布门槛。
+- 已确认首个失败：`tests/regression-selectors.mjs:229` 仍整文件匹配旧 `publish-site.yml` 模板（只允许Node selector与binding opt-in）；B8尝试的stage/select入口加入显式参数、独立审批下载及内部精确租约，240行strictEqual因此失败。Claude在05:05 FIX明确否决该两阶段方向；B9的测试修正不能构成该架构获批。后续恢复9e单次工作流、唯一approve输入及原acquire/release结构，只登记受审source owner及串行完整回归所需时限的精确差异。
 - 已确认另外两项根因：`tests/stage4-legacy-daily-usage.mjs:325` 原生D1发送得到UNAVAILABLE，`tests/stage9-legacy-grader-bootstrap.mjs:194` D1 reviewed-open批改实际502/UNAVAILABLE而非200；两文件fetch mock在361行／22行仍严格要求 `redirect:error`，新原生Workers transport传 `manual` 后旧断言抛错并按设计映射为UNAVAILABLE。本地原样重现了两处相同失败与技术栈，分别仅更新该行manual期望后，完整stage4 7/7、完整stage9 1/1通过，原身份拒绝、单次发送／重放、settled账本及金额预算断言均未变。没有更改产品错误处理或放宽200期望。
-- 修复及验证：selector已按本次授权stage/select契约修正，原人工唯一trigger、Node／浏览器隔离验证、日志、只读权限、精确main和独立审批链保留。完整selector 11/11；与上述两个完整文件共19/19，ESLint及Prettier检查退出0。新候选完整CI待执行，本地定向结果不替代它；CI实际失败证据摘要的SHA256为 `8c690ff1879054f1e2c99c20e77f744bc9df704d3663c0d5e84d8560b8cec5b4`。
+- 修复及验证：B9曾按stage/select契约修正selector，完整selector 11/11；与上述两个完整文件共19/19，ESLint及Prettier检查退出0。B9完整CI run [38806725285](https://github.com/provestx/unnc-year1/actions/runs/38806725285) 仅留作历史证据；即使通过也不能替代Claude对方向的否决。两项manual mock修复保留，selector恢复原单次发布基线并仅登记最小受审差异；CI实际失败证据摘要的SHA256为 `8c690ff1879054f1e2c99c20e77f744bc9df704d3663c0d5e84d8560b8cec5b4`。
 - 当前边界：未重跑原失败run，未减少选择器或原预算、身份、发送次数及保留断言；GO、生产数据库／R2写入、Worker上传和部署均未执行，模型全局仍两次unknown，未新增真实调用。
 - 下次最小检查：原生fetch选项或发布工作流契约变更时，在所有直接消费者中追踪 `redirect` 严格断言及整文件工作流基线，再完整验证受影响文件；仅phase15测试或独立新入口组合通过不覆盖旧stage4/stage9及全文件selector消费者。保留原错误拒绝和业务断言，不加skip或增加超时掩盖失败。
+
+
+## 2026-10-15：B9 扫描 PDF 浏览器测试达到现有时限
+
+- Run：[38806725285](https://github.com/provestx/unnc-year1/actions/runs/38806725285)，候选、event 与 browser 实际 checkout 均 `b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4`。2026-10-15 21:16:53 UTC 实际 API 显示 browser job `116669379153` completed/failure；Node 当时仍在运行，尚无完整 run 结论。Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
+- 已确认失败类型：浏览器测试超时。`tests/browser/stage2-intake-ui.mjs:430:3` 的 “upload-scanned preserves one private PDF upload and only the first eight rendered PNGs” 在 15001.466514ms 达到原 15000ms 时限并取消；该文件 tests9／pass8／fail0／cancelled1，外层 guard status1／exit1。29 个选择文件仅执行20个：前19个成功，此文件停止后9个未执行；不能称浏览器完整通过。
+- 最终回读：run 于21:25:08 UTC completed/failure；Node job 116669378745 完整成功，153文件、2566/2566，fail／cancel／skip／todo均0，1271621.808761ms，外guard status0／signal null／spawnError null／exit0，TypeScript、Lint、Formatting全成功。aggregate job116679476418 因 NODE_RESULT=success／BROWSER_RESULT=failure 退出1，两个生产job skipped。最终摘要 SHA256 `8638d86278d5d014829f5fd037968f80ca769e0d901a0452a8dde41f9590119d`。
+- 待查事实：页面等待、PDF／PNG 资源处理及运行器稳定性均未确认根因；B8 同浏览器集通过不能证明 B9 此次超时只是环境。只读保存实际日志摘要与定向排查，不增加超时、不减少断言、不重跑旧 run 来覆盖失败。Mac仅在内存替换既有浏览器路径，原15秒与完整断言的单用例1/1通过（948.921ms），不能据此证明Ubuntu CI根因；实际25项bundle依赖不含本次a/b模块，B8→B9的intake源码／测试／锁／runner字节一致。日志 UTF-8 SHA256 `0dffbcc73202a5e933571f8b0b2145a034b8e6665ba14efe6c84dc07530a2598`。
+- 当前处理：B9 与 B8 共用的两阶段发布方向已被 Claude 05:05 FIX 否决；本地恢复原单次工作流，保留 manual transport 与 source owner 租约最小修复。已实际完成 transport／受影响路径60/60、完整 cloud-migration＋stage8迁移64/64、selector11/11，TypeScript／针对性 ESLint／Prettier／diff检查退出0；均不替代新候选完整 CI，也不代表扫描 PDF 超时已修复。
+- 访问限制：只读CI失败附件的原动作及一次补充当前人类授权证据复核，均被自动审批拒绝（理由为超出R0范围／附件未获授权）；下载解析未执行，原文与复核记录保留在上述最终摘要。已停止该附件操作，不换渠道或间接获取。现有job日志与本地复现不足以定位CI最后等待阶段。
+- 下次最小检查：先追踪此测试真实等待与清理路径，在同一候选／构建／依赖上复现；只有证据支持的最小修复才能修改测试或产品。保留单个原件、前八页 PNG、字节／页数／账号隔离和状态回读断言。

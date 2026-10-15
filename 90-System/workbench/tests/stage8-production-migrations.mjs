@@ -23,12 +23,12 @@ import { reviewedGitBlob } from "../scripts/reviewed-release-file-ports.mjs";
 import {
   loadReviewedMigrationExecution,
   runReviewedMigrationExecution,
-  assertReviewedProductionMigrationExecution,
 } from "../scripts/reviewed-migration-execution.mjs";
 import {
   reviewedMigrationLeaseOwner,
   reviewedMigrationLeaseCheck,
 } from "../scripts/reviewed-migration-lease.mjs";
+import { proposeReviewedResourceBindingDelta } from "../scripts/reviewed-resource-binding-delta.mjs";
 
 import {
   migrateStage2Schema,
@@ -40,6 +40,15 @@ import {
   compareRestoredSqlSnapshots,
   validateRestoreMigrationTarget,
 } from "../scripts/migrate-cloud.mjs";
+
+let previousLeaseOwner;
+test.beforeEach(() => {
+  previousLeaseOwner = process.env.UNNC_LEASE_OWNER;
+});
+test.afterEach(() => {
+  if (previousLeaseOwner === undefined) delete process.env.UNNC_LEASE_OWNER;
+  else process.env.UNNC_LEASE_OWNER = previousLeaseOwner;
+});
 
 test("restore migration refuses production/default config and stale lease selectors before any port can be supplied", () => {
   const resourceId = "c8f74c6b-2225-4904-bb61-95cefe8f5e21";
@@ -650,7 +659,12 @@ async function executionFixture(t, production = false) {
   }
   records[`release-reviews/assembly/${assembly.approvalId}.json`] = assembly;
   const action = f.action();
-  if (production) action.checks.push(reviewedMigrationLeaseCheck(approvalId));
+  if (production) {
+    process.env.UNNC_LEASE_OWNER = reviewedMigrationLeaseOwner(
+      git.sourceRevision,
+    );
+    action.checks.push(reviewedMigrationLeaseCheck(git.sourceRevision));
+  }
   action.assemblyDigest = await f.api.releaseDigest(
     f.api.releaseCanonicalJson(assembly),
   );
@@ -780,12 +794,6 @@ test("real reviewed execution factory loads synthetic Git evidence, creates its 
   assert.equal(execution.approvalId, approvalId);
   assert.equal(execution.lease, undefined);
   assert.equal(execution.assertLease, undefined);
-  await assert.rejects(
-    assertReviewedProductionMigrationExecution(execution, {
-      sourceCommit: f.git.sourceRevision,
-    }),
-    /migration closed/,
-  );
   assert.deepEqual(
     (await execution.query("SELECT ? AS value", ["SYNTHETIC_QUERY"])).results,
     [{ value: "SYNTHETIC_QUERY" }],
@@ -811,6 +819,153 @@ test("real reviewed execution factory loads synthetic Git evidence, creates its 
     7,
   );
 });
+test("production binding action root rechecks the complete source evidence hash, assembly binding and requested source and returns isolated clones", async (t) => {
+  const f = await executionFixture(t, true);
+  const sourceCommit = f.git.sourceRevision;
+  const assembly =
+    f.records[
+      "release-reviews/assembly/" + f.anchor.assemblyApprovalId + ".json"
+    ];
+  const projected = (raw) => ({ ...raw, fingerprint: migrationDigest(raw) });
+  const bindings = [
+    projected({ name: "DB", type: "d1", database_id: f.target.resourceId }),
+    projected({ name: "ASSETS", type: "assets" }),
+    projected({ name: "ACCOUNTS_ENABLED", type: "plain_text", text: "true" }),
+    ...[
+      "REGISTRATION_PASSWORD_HASH",
+      "LOGIN_PASSWORD_HASH",
+      "SESSION_SECRET",
+    ].map((name) => ({ name, type: "secret_text" })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  const proposal = proposeReviewedResourceBindingDelta({
+    sourceCommit,
+    baseline: {
+      accountId: "b47e61f0f5f8d4c78c85f941a07ffa50",
+      workerName: "unncstudy-workbench",
+      bindings,
+      settingsBindings: structuredClone(bindings),
+    },
+    preservedMetadata: Object.fromEntries(
+      [
+        "nonBindingSettingsSha256",
+        "routesSha256",
+        "cronSha256",
+        "assetRetentionSha256",
+        "authSecretMetadataSha256",
+      ].map((name) => [name, "d".repeat(64)]),
+    ),
+  });
+  const scope = (phase) => ({
+    action: "add-exact-material-r2-bindings",
+    accountId: proposal.accountId,
+    workerName: proposal.workerName,
+    sourceCommit,
+    baselineSha256: proposal.baselineSha256,
+    proposalSha256: proposal.proposalSha256,
+    phase,
+  });
+  const approvals = Object.fromEntries(
+    ["candidate", "applied"].map((phase) => [
+      phase,
+      {
+        schemaVersion: "unnc-reviewed-resource-binding-action-v1",
+        ...scope(phase),
+        expiresAt: 1000,
+        additions: proposal.additions,
+        inventoryReceiptSha256: {
+          "unncstudy-private-originals": "e".repeat(64),
+          "unncstudy-private-clean": "f".repeat(64),
+        },
+      },
+    ]),
+  );
+  const evidence = {
+    method: "verified",
+    summary: "SYNTHETIC ONLY: source-bound binding actions",
+    resourceBindingDelta: { proposal, approvals },
+  };
+  const digest = await f.api.releaseDigest(
+    f.api.releaseCanonicalJson(evidence),
+  );
+  const record = {
+    binding: {
+      approvalId: assembly.approvalId,
+      sourceRevision: sourceCommit,
+      manifestHash: assembly.manifestHash,
+    },
+    evidence,
+  };
+  f.records["release-reviews/evidence/sourceValidation/" + digest + ".json"] =
+    record;
+  assembly.evidence.sourceValidation = digest;
+  const assemblyDigest = await f.api.releaseDigest(
+    f.api.releaseCanonicalJson(assembly),
+  );
+  for (const [key, value] of Object.entries(f.records))
+    if (
+      key.startsWith("release-reviews/admission/") ||
+      key.startsWith("release-reviews/admission-operations/")
+    )
+      value.assemblyDigest = assemblyDigest;
+  const execution = await loadReviewedMigrationExecution({
+    ...f.input,
+    production: true,
+    review: { sourceRevision: sourceCommit },
+  });
+  assert.deepEqual(execution.bindingDeltaProposal, proposal);
+  const first = await execution.bindingDeltaRoot.read(scope("candidate"));
+  first.additions[0].bucket_name = "synthetic-unapproved-change";
+  assert.deepEqual(
+    await execution.bindingDeltaRoot.read(scope("candidate")),
+    approvals.candidate,
+  );
+  assert.deepEqual(
+    await execution.bindingDeltaRoot.read(scope("applied")),
+    approvals.applied,
+  );
+  await assert.rejects(
+    execution.bindingDeltaRoot.read({
+      ...scope("candidate"),
+      sourceCommit: "e".repeat(40),
+    }),
+    /migration closed/,
+  );
+  execution.bindingDeltaProposal.baselineSha256 = "a".repeat(64);
+  assert.deepEqual(
+    await execution.bindingDeltaRoot.read(scope("candidate")),
+    approvals.candidate,
+  );
+  record.evidence.summary += " tampered without rehash";
+  await assert.rejects(
+    execution.bindingDeltaRoot.read(scope("candidate")),
+    /migration closed/,
+  );
+  record.evidence.summary = evidence.summary.replace(
+    " tampered without rehash",
+    "",
+  );
+  record.binding.sourceRevision = "e".repeat(40);
+  await assert.rejects(
+    execution.bindingDeltaRoot.read(scope("candidate")),
+    /migration closed/,
+  );
+  record.binding.sourceRevision = sourceCommit;
+  const originalManifest = assembly.manifestHash;
+  assembly.manifestHash = "a".repeat(64);
+  await assert.rejects(
+    execution.bindingDeltaRoot.read(scope("candidate")),
+    /migration closed/,
+  );
+  assembly.manifestHash = originalManifest;
+  assert.deepEqual(
+    await execution.bindingDeltaRoot.read(scope("candidate")),
+    approvals.candidate,
+  );
+  assert.equal(
+    f.sqlite.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
+    0,
+  );
+});
 test("production factory reads synthetic R2 reviews and shares its inspected database with lease, while mismatched approval cannot create lease or journal rows", async (t) => {
   const f = await executionFixture(t, true),
     before = await migrationDataSnapshot(f.db);
@@ -833,7 +988,7 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
   assert.ok(
     f.calls.includes(`r2:release-reviews/migration/${approvalId}.json`),
   );
-  const owner = reviewedMigrationLeaseOwner(approvalId),
+  const owner = reviewedMigrationLeaseOwner(f.git.sourceRevision),
     previousOwner = process.env.UNNC_LEASE_OWNER;
   try {
     process.env.UNNC_LEASE_OWNER = owner;
@@ -891,44 +1046,16 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
   );
 });
 
-test("reviewed migration preserves the complete old snapshot while excluding only its exact active run lease", async (t) => {
+test("reviewed migration preserves the complete old snapshot while excluding only its exact active source lease", async (t) => {
   const f = await executionFixture(t, true);
   const execution = await loadReviewedMigrationExecution({
     ...f.input,
     review: { sourceRevision: f.git.sourceRevision },
     production: true,
   });
-  const owner = reviewedMigrationLeaseOwner(approvalId);
+  const owner = reviewedMigrationLeaseOwner(f.git.sourceRevision);
   assert.equal(execution.leaseOwner, owner);
-  assert.equal(
-    await assertReviewedProductionMigrationExecution(execution, {
-      sourceCommit: f.git.sourceRevision,
-    }),
-    true,
-  );
   assert.equal(Object.isFrozen(execution), true);
-  for (const fake of [
-    {},
-    { ...execution },
-    JSON.parse(
-      JSON.stringify({
-        sourceRevision: f.git.sourceRevision,
-        leaseOwner: owner,
-      }),
-    ),
-  ])
-    await assert.rejects(
-      assertReviewedProductionMigrationExecution(fake, {
-        sourceCommit: f.git.sourceRevision,
-      }),
-      /migration closed/,
-    );
-  await assert.rejects(
-    assertReviewedProductionMigrationExecution(execution, {
-      sourceCommit: "e".repeat(40),
-    }),
-    /migration closed/,
-  );
   assert.throws(() => execution.lease("acquire", "another-run"), /closed/);
   assert.equal((await execution.lease("acquire")).held, true);
   assert.throws(
@@ -996,23 +1123,25 @@ test("reviewed migration preserves the complete old snapshot while excluding onl
   await assert.rejects(execution.verifyPreservation(), /old table rows/);
 });
 
-test("migration lease predicate excludes only the approved operation's study row", () => {
+test("migration lease predicate excludes only the approved source's study row", () => {
   const sqlite = new DatabaseSync(":memory:");
   try {
     sqlite.exec(
       "CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
     );
-    const check = reviewedMigrationLeaseCheck(approvalId);
+    const sourceRevision = "a".repeat(40);
+    const check = reviewedMigrationLeaseCheck(sourceRevision);
+    assert.deepEqual(check.bindings, ["publish-" + sourceRevision]);
     const value = () =>
       Object.values(sqlite.prepare(check.sql).get(...check.bindings))[0];
     assert.equal(value(), 1);
     sqlite
       .prepare("INSERT INTO study_writer_lease VALUES('study',?,100000)")
-      .run(reviewedMigrationLeaseOwner(approvalId));
+      .run(reviewedMigrationLeaseOwner(sourceRevision));
     assert.equal(value(), 1);
     sqlite
       .prepare("INSERT INTO study_writer_lease VALUES(NULL,?,100000)")
-      .run(reviewedMigrationLeaseOwner(approvalId));
+      .run(reviewedMigrationLeaseOwner(sourceRevision));
     assert.equal(value(), 0, "NULL-id same-owner rows cannot be excluded");
     sqlite.exec("DELETE FROM study_writer_lease WHERE id IS NULL");
     assert.equal(value(), 1);
@@ -1024,22 +1153,25 @@ test("migration lease predicate excludes only the approved operation's study row
       "DELETE FROM study_writer_lease WHERE id='another';UPDATE study_writer_lease SET owner='foreign-run'",
     );
     assert.equal(value(), 0);
-    assert.throws(
-      () => reviewedMigrationLeaseOwner("x".repeat(100)),
-      /unavailable/,
-    );
-    assert.equal(reviewedMigrationLeaseOwner("x".repeat(99)).length, 120);
+    for (const invalid of [
+      undefined,
+      approvalId,
+      "A".repeat(40),
+      "a".repeat(39),
+    ])
+      assert.throws(() => reviewedMigrationLeaseOwner(invalid), /unavailable/);
   } finally {
     sqlite.close();
   }
 });
 
-test("production initialization requires the reviewed operation's exact lease predicate before any write", async (t) => {
+test("production initialization requires the reviewed source's exact lease predicate before any write", async (t) => {
   const f = await executionFixture(t, true);
   const action =
     f.records["release-reviews/admission/synthetic-initialize.json"];
-  action.checks[action.checks.length - 1] =
-    reviewedMigrationLeaseCheck("another-approval");
+  action.checks[action.checks.length - 1] = reviewedMigrationLeaseCheck(
+    "e".repeat(40),
+  );
   await assert.rejects(
     loadReviewedMigrationExecution({
       ...f.input,
@@ -1060,6 +1192,40 @@ test("production initialization requires the reviewed operation's exact lease pr
       .get().n,
     0,
   );
+});
+test("production factory rejects missing or mismatched workflow owners and a nonzero lease baseline without writing", async (t) => {
+  const f = await executionFixture(t, true);
+  const input = {
+    ...f.input,
+    review: { sourceRevision: f.git.sourceRevision },
+    production: true,
+  };
+  const changes = f.sqlite.prepare("SELECT total_changes() n").get().n;
+  const owner = reviewedMigrationLeaseOwner(f.git.sourceRevision);
+  for (const wrongOwner of [
+    undefined,
+    "publish-123-1",
+    "publish-" + "e".repeat(40),
+  ]) {
+    if (wrongOwner === undefined) delete process.env.UNNC_LEASE_OWNER;
+    else process.env.UNNC_LEASE_OWNER = wrongOwner;
+    await assert.rejects(
+      loadReviewedMigrationExecution(input),
+      /migration closed/,
+    );
+    assert.equal(f.sqlite.prepare("SELECT total_changes() n").get().n, changes);
+  }
+  process.env.UNNC_LEASE_OWNER = owner;
+  const key = `release-reviews/migration/${approvalId}.json`;
+  f.records[key] = structuredClone(f.records[key]);
+  f.records[key].initialDataSnapshot.tables.find(
+    (table) => table.name === "study_writer_lease",
+  ).rowCount = 1;
+  await assert.rejects(
+    loadReviewedMigrationExecution(input),
+    /migration closed/,
+  );
+  assert.equal(f.sqlite.prepare("SELECT total_changes() n").get().n, changes);
 });
 test("production factory refuses missing, invalid or mismatched deployment migration approval bindings before any D1 write", async (t) => {
   const f = await executionFixture(t, true),

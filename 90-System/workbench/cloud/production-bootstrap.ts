@@ -196,6 +196,7 @@ export function createProductionReviewReaders(bucket: R2Bucket) {
       },
     },
     migration: { read: (id: string) => approved("migration", id) },
+    bindingDelta: (sha: string) => evidence("sourceValidation", sha),
     owner: { read: (id: string) => approved("owner", id) },
     model,
     settlement: async (input: { requestHash: string }) => {

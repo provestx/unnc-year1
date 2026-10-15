@@ -117,9 +117,7 @@ export async function migrationDataSnapshot(
   if (
     runningStudyLeaseOwner !== undefined &&
     (typeof runningStudyLeaseOwner !== "string" ||
-      !/^production-migration:[A-Za-z0-9:._-]{1,99}$/.test(
-        runningStudyLeaseOwner,
-      ))
+      !/^publish-[a-f0-9]{40}$/.test(runningStudyLeaseOwner))
   )
     unavailable("exact reviewed migration lease owner required");
   const catalog = await migrationCatalog(db);

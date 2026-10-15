@@ -1,14 +1,21 @@
-// Upload an undeployed code version while retaining the existing production
-// asset collection. No local study import, asset manifest upload or D1 writes.
+// Retain the production asset collection without local study/asset imports.
+// The operator path runs its separately approved additive migration callback.
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { loadReviewedReleaseVerifier } from "./reviewed-release-loader.mjs";
 import { prepareRetainedAssets } from "./retain-production-assets.mjs";
+import { uploadRetainedCodeVersion } from "./upload-retained-code-version.mjs";
+import { inspectReviewedResourceBindingDelta } from "./reviewed-resource-binding-delta.mjs";
+import {
+  readAndVerifyProductionResourceBindingDelta,
+  readProductionResourceBindingObservation,
+} from "./production-resource-metadata-reader.mjs";
 import {
   readProductionReleaseState,
   assertStagedRetainedState,
   assertSameRetainedState,
+  assertRetainedRollback,
 } from "./production-release-state.mjs";
 import {
   readProductionTaskState,
@@ -20,11 +27,6 @@ import {
   assertReviewedStagedBuildCurrent,
   stagedEvidenceDigest,
 } from "./staged-build-provenance.mjs";
-import {
-  readProductionResourceBindingObservation,
-  readAndVerifyProductionResourceBindingDelta,
-} from "./production-resource-metadata-reader.mjs";
-import { assertReviewedResourceBindingDelta } from "./reviewed-resource-binding-delta.mjs";
 
 function command(args, { capture = false } = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -48,6 +50,16 @@ async function assertLease() {
     throw new Error("Production code release requires the shared lease");
   await lease("renew", owner);
   await lease("assert", owner);
+}
+
+function assertMain(commit) {
+  const main = spawnSync("git", ["ls-remote", "origin", "refs/heads/main"], {
+    encoding: "utf8",
+  });
+  if (main.status !== 0 || main.stdout.split(/\s+/)[0] !== commit)
+    throw new Error(
+      "The approved candidate is not the exact remote main head; no traffic changed",
+    );
 }
 
 function versionSelectionConfig() {
@@ -104,52 +116,75 @@ export async function publishReviewedRetainedProduction({
   return publishRetainedProduction({ ...options, reviewedBuildVerifier });
 }
 
-export async function publishRetainedProduction({
-  build,
-  patchConfig,
-  verifyPublicRelease,
-  expectedVersion,
-  expectedCommit,
-  waitForMainMerge = false,
-  stageOnly = false,
-  stagedBaseline = null,
-  stagedVersionId = null,
-  reviewedBuildVerifier = null,
-  reviewedBindingDelta = null,
-  assertPublishAction,
-  refreshPublishAction,
-}) {
-  // No credential, lease, production body, upload or file read precedes this
-  // server-owned gate. The accepted upload must already have independent review.
-  const buildBinding = bindReviewedStagedBuild(reviewedBuildVerifier, {
-    expectedCommit,
-    expectedVersion,
-    stagedVersionId,
-  });
-  if (
-    assertPublishAction !== undefined &&
-    typeof assertPublishAction !== "function"
-  )
-    throw new Error(
-      "Synchronous publish action check unavailable; release closed",
+// Operator-only B path. The existing C select-only API below retains its
+// opaque build proof; this entry consumes the existing independent B actions.
+async function inspectBindingActions({ authority, proposal }) {
+  const checks = [];
+  for (const phase of ["candidate", "applied"])
+    checks.push(
+      await inspectReviewedResourceBindingDelta(authority, { proposal, phase }),
     );
+  return () => checks.forEach((assertCurrent) => assertCurrent());
+}
+
+export async function publishOperatorRetainedProduction({
+  bindingDelta,
+  migrate,
+  assertLease: checkedLease,
+  request,
+  ...options
+} = {}) {
   if (
-    refreshPublishAction !== undefined &&
-    (typeof refreshPublishAction !== "function" ||
-      typeof assertPublishAction !== "function")
+    !bindingDelta ||
+    !/^[a-f0-9]{40}$/.test(options.expectedCommit ?? "") ||
+    typeof migrate !== "function" ||
+    typeof checkedLease !== "function" ||
+    typeof request !== "function" ||
+    options.stagedVersionId ||
+    options.stagedBaseline ||
+    options.stageOnly ||
+    options.waitForMainMerge ||
+    bindingDelta?.proposal?.sourceCommit !== options.expectedCommit
   )
-    throw new Error("Final publish action refresh unavailable; release closed");
-  if (
-    reviewedBindingDelta !== null &&
-    (!reviewedBindingDelta ||
-      typeof reviewedBindingDelta !== "object" ||
-      Object.keys(reviewedBindingDelta).sort().join(",") !==
-        "authority,proposal,reader" ||
-      !reviewedBindingDelta.authority ||
-      !reviewedBindingDelta.reader ||
-      !reviewedBindingDelta.proposal)
-  )
-    throw new Error("Reviewed binding delta ports unavailable; release closed");
+    throw new Error("Operator retained release unavailable; release closed");
+  const assertActionsCurrent = await inspectBindingActions(bindingDelta);
+  assertActionsCurrent();
+  return releaseRetainedProduction(options, {
+    bindingDelta,
+    migrate,
+    assertLease: checkedLease,
+    request,
+  });
+}
+
+export async function publishRetainedProduction(options) {
+  return releaseRetainedProduction(options);
+}
+
+async function releaseRetainedProduction(
+  {
+    build,
+    patchConfig,
+    verifyPublicRelease,
+    expectedVersion,
+    expectedCommit,
+    waitForMainMerge = false,
+    stageOnly = false,
+    stagedBaseline = null,
+    stagedVersionId = null,
+    reviewedBuildVerifier = null,
+  },
+  operator = null,
+) {
+  // The C API keeps its independently reviewed upload gate. The operator B
+  // entry already inspected both independent binding actions before reaching it.
+  const buildBinding = operator
+    ? null
+    : bindReviewedStagedBuild(reviewedBuildVerifier, {
+        expectedCommit,
+        expectedVersion,
+        stagedVersionId,
+      });
   if (
     (stagedBaseline === null) !== (stagedVersionId === null) ||
     (stagedVersionId !== null &&
@@ -161,7 +196,27 @@ export async function publishRetainedProduction({
     throw new Error(
       "Staged deployment requires a valid paired baseline and version ID; no upload allowed",
     );
-  await assertLease();
+  const checkLease = operator?.assertLease ?? assertLease;
+  const delta = async (state, phase) => {
+    if (!operator) return {};
+    if (
+      phase === "candidate" &&
+      (state.candidateBuild?.versionId !== state.latestVersionId ||
+        state.candidateBuild.tag !== expectedVersion ||
+        state.candidateBuild.message !==
+          "Approved code-only " + expectedVersion + " " + expectedCommit)
+    )
+      throw new Error("Candidate version readback mismatch; release closed");
+    return {
+      candidateCommit: expectedCommit,
+      ...(await readAndVerifyProductionResourceBindingDelta({
+        ...operator.bindingDelta,
+        state,
+        phase,
+      })),
+    };
+  };
+  await checkLease();
   const before = stagedBaseline || (await readProductionReleaseState());
   if (!stagedBaseline)
     before.protectedTaskState = await readProductionTaskState();
@@ -171,47 +226,21 @@ export async function publishRetainedProduction({
     before.protectedTaskState,
     before.protectedTaskState,
   );
-  if (reviewedBindingDelta) {
-    const { proposal, reader } = reviewedBindingDelta;
-    if (
-      proposal.sourceCommit !== expectedCommit ||
-      proposal.baselineSha256 !== stagedEvidenceDigest(before)
-    )
-      throw new Error(
-        "Reviewed binding delta baseline mismatch; release closed",
-      );
-    const observed = await readProductionResourceBindingObservation(
-      reader,
-      before,
-    );
-    if (
-      stagedEvidenceDigest(observed.preservedMetadata) !==
-      stagedEvidenceDigest(proposal.preservedMetadata)
-    )
-      throw new Error(
-        "Reviewed binding delta metadata changed; release closed",
-      );
-  }
-  const deltaFor = async (state, phase) =>
-    reviewedBindingDelta
-      ? {
-          ...(await readAndVerifyProductionResourceBindingDelta({
-            ...reviewedBindingDelta,
-            phase,
-            state,
-          })),
-          candidateCommit: expectedCommit,
-        }
-      : {};
-  const assertDeltaCurrent = (proof, phase) => {
-    if (reviewedBindingDelta)
-      assertReviewedResourceBindingDelta(proof.bindingDeltaProof, {
-        sourceCommit: expectedCommit,
-        baselineSha256: stagedEvidenceDigest(before),
-        phase,
-        actualMetadata: proof.bindingDeltaMetadata,
-      });
-  };
+  if (
+    operator &&
+    (stagedEvidenceDigest(before) !==
+      operator.bindingDelta.proposal.baselineSha256 ||
+      stagedEvidenceDigest(
+        (
+          await readProductionResourceBindingObservation(
+            operator.bindingDelta.reader,
+            before,
+          )
+        ).preservedMetadata,
+      ) !==
+        stagedEvidenceDigest(operator.bindingDelta.proposal.preservedMetadata))
+  )
+    throw new Error("Approved production baseline changed; release closed");
   console.log("Production retention baseline: " + JSON.stringify(before));
   let configPath = "dist/server/wrangler.json";
   let candidateVersionId = stagedVersionId;
@@ -238,24 +267,49 @@ export async function publishRetainedProduction({
           runWorkerFirst: true,
         }),
     );
-    await assertLease();
-    const output = command(
-      [
-        "node_modules/wrangler/bin/wrangler.js",
-        "versions",
-        "upload",
-        "--config",
+    if (operator) {
+      assertMain(expectedCommit);
+      await operator.migrate();
+      assertProductionTaskStateUnchanged(
+        before.protectedTaskState,
+        await readProductionTaskState(),
+      );
+      candidateVersionId = await uploadRetainedCodeVersion({
         configPath,
-        "--message",
-        "Approved code-only " + expectedVersion + " " + expectedCommit,
-        "--tag",
+        before,
+        expectedCommit,
         expectedVersion,
-      ],
-      { capture: true },
-    );
-    candidateVersionId = output
-      .replace(/\x1b\[[0-9;]*m/g, "")
-      .match(/(?:Worker )?Version ID:\s*([a-f0-9-]{36})/i)?.[1];
+        request: operator.request,
+        beforeUpload: async () => {
+          await checkLease();
+          assertMain(expectedCommit);
+          const current = await readProductionReleaseState();
+          current.protectedTaskState = await readProductionTaskState();
+          if (stagedEvidenceDigest(current) !== stagedEvidenceDigest(before))
+            throw new Error("Production changed before upload; release closed");
+          return inspectBindingActions(operator.bindingDelta);
+        },
+      });
+    } else {
+      await checkLease();
+      const output = command(
+        [
+          "node_modules/wrangler/bin/wrangler.js",
+          "versions",
+          "upload",
+          "--config",
+          configPath,
+          "--message",
+          "Approved code-only " + expectedVersion + " " + expectedCommit,
+          "--tag",
+          expectedVersion,
+        ],
+        { capture: true },
+      );
+      candidateVersionId = output
+        .replace(/\x1b\[[0-9;]*m/g, "")
+        .match(/(?:Worker )?Version ID:\s*([a-f0-9-]{36})/i)?.[1];
+    }
   } else {
     // versions deploy only selects an already-uploaded version. It must not
     // build/upload assets, update script settings, routes, crons or bindings.
@@ -265,19 +319,17 @@ export async function publishRetainedProduction({
     throw new Error(
       "Upload did not return a candidate version ID; no deployment requested",
     );
+  if (operator) configPath = versionSelectionConfig();
   const staged = await readProductionReleaseState({ candidateVersionId });
-  const stagedDelta = await deltaFor(staged, "candidate");
   assertStagedRetainedState(before, staged, {
     candidateVersionId,
-    ...stagedDelta,
+    ...(await delta(staged, "candidate")),
   });
-  const stagedBuildProof = await verifyReviewedStagedBuild(
-    buildBinding,
-    staged,
-    {
-      candidateVersionId,
-    },
-  );
+  const stagedBuildProof = operator
+    ? null
+    : await verifyReviewedStagedBuild(buildBinding, staged, {
+        candidateVersionId,
+      });
   assertProductionTaskStateUnchanged(
     before.protectedTaskState,
     await readProductionTaskState(),
@@ -294,7 +346,6 @@ export async function publishRetainedProduction({
     assertReviewedStagedBuildCurrent(buildBinding, stagedBuildProof, {
       candidateVersionId,
     });
-    assertDeltaCurrent(stagedDelta, "candidate");
     if (process.env.GITHUB_OUTPUT)
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -312,46 +363,38 @@ export async function publishRetainedProduction({
   // This gate deliberately requires a human/agent review of the staged result.
   // The authorized publisher moves main only after the full candidate CI passes.
   if (waitForMainMerge) await waitForMain(expectedCommit);
-  const main = spawnSync("git", ["ls-remote", "origin", "refs/heads/main"], {
-    encoding: "utf8",
-  });
-  if (main.status !== 0 || main.stdout.split(/\s+/)[0] !== expectedCommit)
-    throw new Error(
-      "The approved candidate is not the exact remote main head; no traffic changed",
-    );
-  await assertLease();
+  assertMain(expectedCommit);
+  await checkLease();
   const fresh = await readProductionReleaseState({ candidateVersionId });
-  const freshDelta = await deltaFor(fresh, "candidate");
+  const freshDelta = await delta(fresh, "candidate");
   assertStagedRetainedState(before, fresh, {
     candidateVersionId,
     ...freshDelta,
   });
-  const freshBuildProof = await verifyReviewedStagedBuild(buildBinding, fresh, {
-    candidateVersionId,
-  });
+  const freshBuildProof = operator
+    ? null
+    : await verifyReviewedStagedBuild(buildBinding, fresh, {
+        candidateVersionId,
+      });
   assertProductionTaskStateUnchanged(
     before.protectedTaskState,
     await readProductionTaskState(),
   );
-  // Refresh the independent approval after every task/content await. A STOP,
-  // moved pin or changed action must close before any candidate traffic cut.
-  if (refreshPublishAction) {
-    const refreshed = await refreshPublishAction();
-    if (refreshed !== undefined && refreshed !== true)
-      throw new Error("Final publish action refresh failed; release closed");
-  }
-  // No await follows these final synchronous lifetime and identity checks.
-  assertReviewedStagedBuildCurrent(buildBinding, freshBuildProof, {
-    candidateVersionId,
-  });
-  assertDeltaCurrent(freshDelta, "candidate");
-  if (assertPublishAction) {
-    const accepted = assertPublishAction();
-    if (accepted !== undefined && accepted !== true)
-      throw new Error(
-        "Synchronous publish action check failed; release closed",
-      );
-  }
+  // The final async task read may consume the remaining approval lifetime.
+  // Recheck synchronously immediately before selecting any traffic.
+  if (operator) {
+    const assertActionsCurrent = await inspectBindingActions(
+      operator.bindingDelta,
+    );
+    assertActionsCurrent();
+    assertStagedRetainedState(before, fresh, {
+      candidateVersionId,
+      ...freshDelta,
+    });
+  } else
+    assertReviewedStagedBuildCurrent(buildBinding, freshBuildProof, {
+      candidateVersionId,
+    });
   command([
     "node_modules/wrangler/bin/wrangler.js",
     "versions",
@@ -372,17 +415,15 @@ export async function publishRetainedProduction({
       throw new Error(
         "Active deployment is not the exact staged Worker version",
       );
-    const appliedDelta = await deltaFor(after, "applied");
     assertSameRetainedState(before, after, {
       candidateCommit: expectedCommit,
       candidateVersion: expectedVersion,
-      ...appliedDelta,
+      ...(await delta(after, "applied")),
     });
     assertProductionTaskStateUnchanged(
       before.protectedTaskState,
       await readProductionTaskState(),
     );
-    assertDeltaCurrent(appliedDelta, "applied");
     console.log("Production retained state verified: " + JSON.stringify(after));
   } catch (releaseError) {
     console.log(
@@ -393,7 +434,7 @@ export async function publishRetainedProduction({
         }),
     );
     try {
-      await assertLease();
+      await checkLease();
       const rollbackConfig = versionSelectionConfig();
       command([
         "node_modules/wrangler/bin/wrangler.js",
@@ -411,16 +452,23 @@ export async function publishRetainedProduction({
           commit: before.publicCommit,
         },
       });
-      const rollbackDelta = await deltaFor(rolledBack, "candidate");
-      assertStagedRetainedState(before, rolledBack, {
-        candidateVersionId,
-        ...rollbackDelta,
-      });
+      if (operator) {
+        assertRetainedRollback(before, rolledBack, { candidateVersionId });
+        const metadata = await readProductionResourceBindingObservation(
+          operator.bindingDelta.reader,
+          rolledBack,
+        );
+        if (
+          stagedEvidenceDigest(metadata.preservedMetadata) !==
+          stagedEvidenceDigest(operator.bindingDelta.proposal.preservedMetadata)
+        )
+          throw new Error("Rollback retained settings changed");
+      } else
+        assertStagedRetainedState(before, rolledBack, { candidateVersionId });
       assertProductionTaskStateUnchanged(
         before.protectedTaskState,
         await readProductionTaskState(),
       );
-      assertDeltaCurrent(rollbackDelta, "candidate");
       console.log(
         "RETAINED_RELEASE_STATUS=" +
           JSON.stringify({
