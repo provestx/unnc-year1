@@ -1,0 +1,32 @@
+{
+  "action": "user-started read-only wrangler r2 bucket list",
+  "requestedAccountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+  "authentication": "user-provisioned R2-only API token, child environment only",
+  "command": "existing Node + Wrangler 4.92.0 r2 bucket list --config existing-production-wrangler.json",
+  "startedAt": "2026-10-15T16:18:00Z",
+  "finishedAt": "2026-10-15T16:18:01Z",
+  "elapsedSeconds": 1.0,
+  "exitCode": 0,
+  "bucketNames": [
+    "unncstudy-private-clean",
+    "unncstudy-private-originals",
+    "unncstudy-restore-verification-20261013"
+  ],
+  "expectedBucketNames": [
+    "unncstudy-private-originals",
+    "unncstudy-private-clean"
+  ],
+  "missingExpectedBuckets": [],
+  "safeErrorMatches": [],
+  "R2ListPassed": true,
+  "overallB1Complete": false,
+  "rawOutputSaved": false,
+  "tokenSaved": false,
+  "wranglerDiskLogsEnabled": false,
+  "retryPerformed": false,
+  "B2Started": false,
+  "B3Started": false,
+  "productionWrites": 0,
+  "R2Writes": 0,
+  "status": "R2 list complete; stop for executor review"
+}

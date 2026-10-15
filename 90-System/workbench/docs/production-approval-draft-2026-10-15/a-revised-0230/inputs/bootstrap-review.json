@@ -1,0 +1,14 @@
+{
+  "bootstrapRetained": true,
+  "reason": "Explicit user instruction: do not delete bootstrap or change product code/checks.",
+  "shortInitializeExpiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "unresolvedRisk": "After 2026-10-15T18:30:00Z a new isolate/runtime construction with bootstrap replays initialize and is rejected by the expired one-time action, even if assembly remains valid.",
+  "sourceReferences": [
+    "cloud/production-bootstrap.ts:237",
+    "cloud/production-assembly.ts:217-222",
+    "cloud/production-admission.ts:200-223"
+  ],
+  "resolutionAuthorizedHere": false,
+  "B3Released": false
+}

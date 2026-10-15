@@ -1,0 +1,73 @@
+{
+  "schemaVersion": "unnc-revised-production-package-status-v1",
+  "status": "B1/B2 complete; formal G2/G3 regenerated and locally verified; STOP before B3 awaiting Claude review",
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "supersedesPackageCommit": "2922db0dac6bdc2242ba6e82dda83fd7480a756c",
+  "approvedAt": 1792078200000,
+  "executionExpiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "executionWindowStartUtc": "2026-10-15T15:30:00Z",
+  "executionWindowEndUtc": "2026-10-15T18:30:00Z",
+  "runtimeExpiresAtLocal": "2027-01-31T23:59:59+08:00",
+  "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+  "initializeOperationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+  "manifestHash": "ad83b257ca0bba2a8ef70ac441322c4899f690d40617703a3b5cfee8db1ba5a6",
+  "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+  "policyHashRecomputed": true,
+  "policyHashChanged": false,
+  "G2": {
+    "formalPrepareAndWriterSucceeded": true,
+    "recordCount": 16,
+    "elapsedSeconds": 0.243914458,
+    "deploymentSha256": "2dd2aacee9c318726b6ddeb24ef9f2e31c43fb0a0271cb52dbcca249f8326579"
+  },
+  "G3": {
+    "formalPrepareAndWriterSucceeded": true,
+    "fileCount": 3,
+    "elapsedSeconds": 0.20851591599999997,
+    "boundExactG2Bytes": true,
+    "sqlSha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4",
+    "stateRevision": 0,
+    "reservations": [],
+    "existingProductionConsumption": "unknown",
+    "sqlExecuted": false
+  },
+  "B1": {
+    "r2ListPassed": true,
+    "OAuthWorkerAndSecretNamesPassed": true,
+    "requiredSecretCount": 5,
+    "currentVersionHasFutureR2Bindings": false,
+    "bindingChangesPerformed": false
+  },
+  "B2": {
+    "completeExportPassed": true,
+    "privateSqlCommitted": false,
+    "bytes": 337781,
+    "sha256": "af86a8405445685675b674b8f241b067842b6ffabb579515d23baac0cc6013c5",
+    "tables": 22,
+    "rows": 357,
+    "schemaMatches": true,
+    "commandTimingLimitation": "Exact CLI start/end not retained due local hashlib.file_digest incompatibility after exit0; actual filesystem timestamps and repair are recorded without relabeling them as command times. Export was not retried."
+  },
+  "admissionChecks": {
+    "total": 25,
+    "dynamicTableExistence": 6,
+    "otherOldTableExactNewCounts": 16,
+    "check23New32TablesUnchanged": true,
+    "check24ClosedReceiptManifestUpdated": true,
+    "check25BudgetAbsenceUnchanged": true
+  },
+  "bootstrapPreserved": true,
+  "claudeReviewConcern": "Retained bootstrap invokes short-lived initialize again on runtime construction after window expiry; runtime expiry extension does not resolve this. No deletion or product change authorized or made. See inputs/bootstrap-review.json.",
+  "hold": {
+    "claudeB3ReleaseReceived": false,
+    "B3Started": false,
+    "productionWrites": 0,
+    "R2Writes": 0,
+    "modelCalls": 0,
+    "githubPublicationTriggered": false,
+    "nextAction": "STOP for Claude review. User alone triggers publication after required release."
+  },
+  "temporaryR2Token": "User-side hidden input only, never received or saved by executor. Remind user to delete at S7 completion.",
+  "lastUpdatedUtc": "2026-10-15T16:31:01.814340+00:00"
+}

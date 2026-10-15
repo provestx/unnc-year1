@@ -1,0 +1,187 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "manifestHash": "ad83b257ca0bba2a8ef70ac441322c4899f690d40617703a3b5cfee8db1ba5a6",
+  "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+  "modelRecordDigest": "2c95a3b80ee636d4d02cba0fbe2da4986c6ad50f75ebe07c05a0af750444540e",
+  "modelEvidenceDigest": "15718c69e10d5884866eeab929ac4cb2830ba4f36fb3f620744a54e540a08d86",
+  "modelDispatch": {
+    "kind": "reviewed",
+    "bindingDigest": "21692797e865dc8f9711aa153917ce8963f9a6176c41fe5b30195cae782e488e",
+    "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+    "evidenceDigest": "6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870"
+  },
+  "approvedAt": 1792078200000,
+  "expiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "closedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+  "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+  "seed": "f5d69d55-cf13-475a-914e-67ba9bd56354",
+  "templateHashes": [
+    {
+      "id": "production-intake-v1",
+      "purpose": "intake_draft",
+      "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+    },
+    {
+      "id": "production-learning-grade-v1",
+      "purpose": "private_learning_grade",
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    }
+  ],
+  "baseline": {
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "sourceExport": {
+      "file": "source-attempt-1.sql",
+      "bytes": 337781,
+      "sha256": "af86a8405445685675b674b8f241b067842b6ffabb579515d23baac0cc6013c5"
+    },
+    "initialSchemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+    "initialDataSnapshotDigest": "d31ab928cc637c0dcb2c617e88436fe2456e1b953f60d1d7a5429b5896187aa0",
+    "tableCount": 22,
+    "totalRowCount": 357,
+    "rowCounts": [
+      {
+        "name": "account_task_content",
+        "rowCount": 0
+      },
+      {
+        "name": "auth_form_tokens",
+        "rowCount": 2
+      },
+      {
+        "name": "auth_password_reset_tokens",
+        "rowCount": 0
+      },
+      {
+        "name": "auth_rate_limits",
+        "rowCount": 293
+      },
+      {
+        "name": "auth_revoked_legacy",
+        "rowCount": 2
+      },
+      {
+        "name": "auth_sessions",
+        "rowCount": 1
+      },
+      {
+        "name": "auth_users",
+        "rowCount": 7
+      },
+      {
+        "name": "cloud_reviews",
+        "rowCount": 6
+      },
+      {
+        "name": "cloud_sessions",
+        "rowCount": 7
+      },
+      {
+        "name": "cloud_sync",
+        "rowCount": 1
+      },
+      {
+        "name": "login_attempts",
+        "rowCount": 10
+      },
+      {
+        "name": "practice_archives",
+        "rowCount": 2
+      },
+      {
+        "name": "recall_followups",
+        "rowCount": 0
+      },
+      {
+        "name": "study_writer_lease",
+        "rowCount": 0
+      },
+      {
+        "name": "task_cache",
+        "rowCount": 0
+      },
+      {
+        "name": "task_checks",
+        "rowCount": 6
+      },
+      {
+        "name": "task_operations",
+        "rowCount": 0
+      },
+      {
+        "name": "task_sync_state",
+        "rowCount": 0
+      },
+      {
+        "name": "task_versions",
+        "rowCount": 0
+      },
+      {
+        "name": "user_files",
+        "rowCount": 0
+      },
+      {
+        "name": "user_workbench_snapshots",
+        "rowCount": 7
+      },
+      {
+        "name": "workbench_snapshot",
+        "rowCount": 13
+      }
+    ],
+    "exportCommandExactTimingRetained": false,
+    "fileBirthTimeUtc": "2026-10-15T16:22:22.813741+00:00",
+    "fileModifiedTimeUtc": "2026-10-15T16:22:23.237062+00:00",
+    "receiptRecordedAt": "2026-10-15T16:23:06.415519+00:00",
+    "timingNote": "File birth/modified times are filesystem facts, not a claimed command start/end. Initial metadata writer failed after successful CLI exit because bundled Python lacks hashlib.file_digest. No export retry."
+  },
+  "checksCount": 25,
+  "dynamicExistenceTables": [
+    "auth_sessions",
+    "auth_rate_limits",
+    "login_attempts",
+    "auth_form_tokens",
+    "auth_revoked_legacy",
+    "auth_password_reset_tokens"
+  ],
+  "fixedCountTables": [
+    "account_task_content",
+    "auth_users",
+    "cloud_reviews",
+    "cloud_sessions",
+    "cloud_sync",
+    "practice_archives",
+    "recall_followups",
+    "study_writer_lease",
+    "task_cache",
+    "task_checks",
+    "task_operations",
+    "task_sync_state",
+    "task_versions",
+    "user_files",
+    "user_workbench_snapshots",
+    "workbench_snapshot"
+  ],
+  "existingChecks23To25Preserved": true,
+  "bootstrapReviewFile": "bootstrap-review.json",
+  "formalG2Executed": false,
+  "formalG3Executed": false,
+  "sqlExecuted": false,
+  "modelCalls": 0,
+  "productionOperations": 0,
+  "R2Operations": 0,
+  "B3Released": false,
+  "nextG3Preparation": {
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "target": {
+      "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+      "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "action": "initialize-if-missing",
+    "expiresAt": "2026-10-15T18:30:00Z",
+    "deploymentSha256": "derive from the exact newly generated G2 deployment bytes; no value fabricated here"
+  },
+  "startedAt": "2026-10-15T16:29:28.955Z",
+  "finishedAt": "2026-10-15T16:29:29.195Z",
+  "elapsedSeconds": 0.239764
+}

@@ -1,0 +1,60 @@
+{
+  "scope": {
+    "schemaVersion": "unnc-production-approved-package-scope-v1",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "resourceIds": {
+      "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+    "deploymentRevision": "production-8b8f6ed-4cc057eb",
+    "approvedAt": 1792078200000,
+    "expiresAt": 1792089000000,
+    "runtimeExpiresAt": 1801411199000,
+    "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+    "modelEvidenceDigest": "15718c69e10d5884866eeab929ac4cb2830ba4f36fb3f620744a54e540a08d86",
+    "modelApprovalDigest": "2c95a3b80ee636d4d02cba0fbe2da4986c6ad50f75ebe07c05a0af750444540e",
+    "templates": [
+      {
+        "id": "production-intake-v1",
+        "purpose": "intake_draft",
+        "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+      },
+      {
+        "id": "production-learning-grade-v1",
+        "purpose": "private_learning_grade",
+        "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+      }
+    ],
+    "modelDispatch": {
+      "kind": "reviewed",
+      "bindingDigest": "21692797e865dc8f9711aa153917ce8963f9a6176c41fe5b30195cae782e488e",
+      "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+      "evidenceDigest": "6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870"
+    },
+    "evidenceDigests": {
+      "schema": "b0ae32d840d1d97cb03c14c5b11aac72d322c479a8c5fccf948257a62e3f9a00",
+      "nativeIdentity": "8589d227b62e4ba473934a37361cb08926ba4abd2daf0bb7f370dcd0a0c2e750",
+      "privateResources": "6962954957b93c5d6e408bb7e17174ef5470f977c1ce78ab5799d2b75a3aa05a",
+      "backgroundRecovery": "3d400e338a15dca06d8a35a6551bdbad43e9ed9885ddb345c59616ba6758bd22",
+      "completeBackupRestore": "11b8b14ab6af261e4214ea8166a9a35deb9879d39a99031537f5689b9be543e8",
+      "permissionAudit": "f985889d6fbb7a4dc66bda50822451879b6949be2b43569648d5ebc7de8a597d",
+      "sourceValidation": "f88aeed100ccb20f00b9820dfcb6e9beb4dfe3444abe1cb4b6c102f82a358f0c",
+      "modelExecution": "6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870"
+    },
+    "initialDataSnapshotDigest": "d31ab928cc637c0dcb2c617e88436fe2456e1b953f60d1d7a5429b5896187aa0",
+    "initialSchemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+    "freshProductionExport": {
+      "file": "source-attempt-1.sql",
+      "bytes": 337781,
+      "sha256": "af86a8405445685675b674b8f241b067842b6ffabb579515d23baac0cc6013c5"
+    },
+    "B1ReadOnlyPassed": true,
+    "B2ExportPassed": true,
+    "B3Released": false
+  },
+  "manifestHash": "ad83b257ca0bba2a8ef70ac441322c4899f690d40617703a3b5cfee8db1ba5a6"
+}

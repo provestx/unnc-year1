@@ -1,0 +1,22 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "step": "Existing approved B1/B2 and material revisions only; B3 not released",
+  "approvedAt": 1792078200000,
+  "expiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "approvedAtUtc": "2026-10-15T15:30:00.000Z",
+  "expiresAtUtc": "2026-10-15T18:30:00.000Z",
+  "policyExpiresAt": "2027-01-31T23:59:59+08:00",
+  "perCallCostMicros": 100000,
+  "closedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+  "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+  "B1Passed": true,
+  "B2ExportPassed": true,
+  "bootstrapRetained": true,
+  "claudeB3ReleaseReceived": false,
+  "B3Started": false,
+  "preparationCloudflareOperations": 0,
+  "preparationProductionOperations": 0,
+  "preparationR2Operations": 0,
+  "modelCalls": 0
+}

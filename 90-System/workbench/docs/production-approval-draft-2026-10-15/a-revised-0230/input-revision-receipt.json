@@ -1,0 +1,51 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "step": "offline formal revision after B1/B2; stop before B3",
+  "approvedAt": 1792078200000,
+  "executionExpiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "clockOverride": false,
+  "actions": [
+    {
+      "generator": "local input revision",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/prepare-inputs.mjs"
+      ],
+      "startedAt": "2026-10-15T16:29:28.912175+00:00",
+      "status": "completed",
+      "finishedAt": "2026-10-15T16:29:29.198206+00:00",
+      "elapsedSeconds": 0.285515458,
+      "exitCode": 0,
+      "stdout": "{\"output\":\"/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/inputs\",\"sourceRevision\":\"8b8f6ed876687f5579a88d423b80af2b8ac098d8\",\"manifestHash\":\"ad83b257ca0bba2a8ef70ac441322c4899f690d40617703a3b5cfee8db1ba5a6\",\"policyHash\":\"dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3\",\"modelDispatch\":{\"kind\":\"reviewed\",\"bindingDigest\":\"21692797e865dc8f9711aa153917ce8963f9a6176c41fe5b30195cae782e488e\",\"budgetDigest\":\"ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c\",\"evidenceDigest\":\"6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870\"},\"approvedAt\":1792078200000,\"expiresAt\":1792089000000,\"runtimeExpiresAt\":1801411199000,\"tableCount\":22,\"totalRowCount\":357,\"bootstrapRetained\":true,\"B3Released\":false,\"formalG2Executed\":false,\"formalG3Executed\":false,\"elapsedSeconds\":0.240084542}\n",
+      "stderr": "",
+      "writerResult": {
+        "output": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/inputs",
+        "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+        "manifestHash": "ad83b257ca0bba2a8ef70ac441322c4899f690d40617703a3b5cfee8db1ba5a6",
+        "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+        "modelDispatch": {
+          "kind": "reviewed",
+          "bindingDigest": "21692797e865dc8f9711aa153917ce8963f9a6176c41fe5b30195cae782e488e",
+          "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+          "evidenceDigest": "6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870"
+        },
+        "approvedAt": 1792078200000,
+        "expiresAt": 1792089000000,
+        "runtimeExpiresAt": 1801411199000,
+        "tableCount": 22,
+        "totalRowCount": 357,
+        "bootstrapRetained": true,
+        "B3Released": false,
+        "formalG2Executed": false,
+        "formalG3Executed": false,
+        "elapsedSeconds": 0.240084542
+      }
+    }
+  ],
+  "CloudflareOperationsThisStep": 0,
+  "productionWrites": 0,
+  "R2Writes": 0,
+  "modelCalls": 0,
+  "B3Started": false
+}

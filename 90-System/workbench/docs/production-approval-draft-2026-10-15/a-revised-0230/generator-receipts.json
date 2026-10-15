@@ -1,0 +1,145 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "step": "offline formal revision after B1/B2; stop before B3",
+  "approvedAt": 1792078200000,
+  "executionExpiresAt": 1792089000000,
+  "runtimeExpiresAt": 1801411199000,
+  "clockOverride": false,
+  "actions": [
+    {
+      "generator": "G2",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/inputs/production-reviews.input.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g2-output"
+      ],
+      "startedAt": "2026-10-15T16:29:36.017272+00:00",
+      "status": "completed",
+      "finishedAt": "2026-10-15T16:29:36.261842+00:00",
+      "elapsedSeconds": 0.243914458,
+      "exitCode": 0,
+      "stdout": "{\n  \"sourceRevision\": \"8b8f6ed876687f5579a88d423b80af2b8ac098d8\",\n  \"records\": [\n    {\n      \"key\": \"release-reviews/evidence/schema/b0ae32d840d1d97cb03c14c5b11aac72d322c479a8c5fccf948257a62e3f9a00.json\",\n      \"size\": 3182,\n      \"sha256\": \"afe4248302bb029eb9fdec142582fcb40ed8a8413a4d7a40d70ede3a90218db5\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/nativeIdentity/8589d227b62e4ba473934a37361cb08926ba4abd2daf0bb7f370dcd0a0c2e750.json\",\n      \"size\": 807,\n      \"sha256\": \"f0562d111f9462a06841a8c9744069b924664f380383ea8cc87c7cb1e55eb0b3\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/privateResources/6962954957b93c5d6e408bb7e17174ef5470f977c1ce78ab5799d2b75a3aa05a.json\",\n      \"size\": 2210,\n      \"sha256\": \"e6435b0b41fb5586108ccd4c68b39718a5c88d13a12a9cd9435edd44c635a0f6\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/backgroundRecovery/3d400e338a15dca06d8a35a6551bdbad43e9ed9885ddb345c59616ba6758bd22.json\",\n      \"size\": 1083,\n      \"sha256\": \"4567edd318c5ce524fe767f5ec3d0d211abc8d96f014f0fcaeb93fafecb97825\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/completeBackupRestore/11b8b14ab6af261e4214ea8166a9a35deb9879d39a99031537f5689b9be543e8.json\",\n      \"size\": 4059,\n      \"sha256\": \"99778d9c3082552f6429adaa93d992f87ebc52a16b156c98e4d524f0a00107d8\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/permissionAudit/f985889d6fbb7a4dc66bda50822451879b6949be2b43569648d5ebc7de8a597d.json\",\n      \"size\": 1121,\n      \"sha256\": \"7c2b9e1442c34c87783cfc08c3e422a713e17bcc8e152c952b383db889c75634\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/sourceValidation/f88aeed100ccb20f00b9820dfcb6e9beb4dfe3444abe1cb4b6c102f82a358f0c.json\",\n      \"size\": 1216,\n      \"sha256\": \"228387d8e73b2383bba994810c0b85adf1f88aa86eaabd46ea57cec2f6f3e002\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/modelExecution/6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870.json\",\n      \"size\": 2076,\n      \"sha256\": \"c4dfa2c0a5ba2f1024e0b186948ad4286d9d7e0cd51f50c581149de317bf8541\"\n    },\n    {\n      \"key\": \"release-reviews/assembly/production-8b8f6ed-4cc057eb-assembly.json\",\n      \"size\": 1665,\n      \"sha256\": \"a87a3385fb142eeecbe0bbfb911c4c1b33154266082aab14fa7e97f1b58ff03d\"\n    },\n    {\n      \"key\": \"release-reviews/admission/production-8b8f6ed-4cc057eb-initialize.json\",\n      \"size\": 5680,\n      \"sha256\": \"27696cd78e09d85ce00c6fb8db28ef54dcea969fea64bb1a34c100ec05514cea\"\n    },\n    {\n      \"key\": \"release-reviews/admission-operations/38cd03d1-7831-4070-ba01-42d877f14ee3.json\",\n      \"size\": 5680,\n      \"sha256\": \"27696cd78e09d85ce00c6fb8db28ef54dcea969fea64bb1a34c100ec05514cea\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json\",\n      \"size\": 2124,\n      \"sha256\": \"ce72c48055d6f952d290d7428194ec6b026cfc6d7d8193958d13a9f28f6c6677\"\n    },\n    {\n      \"key\": \"release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json\",\n      \"size\": 2842,\n      \"sha256\": \"08162561099d816fb484f757039de3c1c50d70d20b2ebb49c48f357ca1a2e697\"\n    },\n    {\n      \"key\": \"release-reviews/model/production-8b8f6ed-4cc057eb-model.json\",\n      \"size\": 1348,\n      \"sha256\": \"aa7988ae3bae4537e8d2bd87144d567943ef2729d82199dc8d144152adcc3921\"\n    },\n    {\n      \"key\": \"release-reviews/migration/production-8b8f6ed-4cc057eb-migrations.json\",\n      \"size\": 15676,\n      \"sha256\": \"d5b98313dac754f5bb2bbbeb716cd9e1406b221bff4adc6215d3d72cf83a4de4\"\n    },\n    {\n      \"key\": \"release-reviews/deployments/8b8f6ed876687f5579a88d423b80af2b8ac098d8.json\",\n      \"size\": 6773,\n      \"sha256\": \"2dd2aacee9c318726b6ddeb24ef9f2e31c43fb0a0271cb52dbcca249f8326579\"\n    }\n  ],\n  \"outputDirectory\": \"/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g2-output\",\n  \"executionPerformed\": false,\n  \"userApprovalVerified\": false,\n  \"platformAuditVerified\": false\n}\n",
+      "stderr": "",
+      "writerResult": {
+        "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+        "records": [
+          {
+            "key": "release-reviews/evidence/schema/b0ae32d840d1d97cb03c14c5b11aac72d322c479a8c5fccf948257a62e3f9a00.json",
+            "size": 3182,
+            "sha256": "afe4248302bb029eb9fdec142582fcb40ed8a8413a4d7a40d70ede3a90218db5"
+          },
+          {
+            "key": "release-reviews/evidence/nativeIdentity/8589d227b62e4ba473934a37361cb08926ba4abd2daf0bb7f370dcd0a0c2e750.json",
+            "size": 807,
+            "sha256": "f0562d111f9462a06841a8c9744069b924664f380383ea8cc87c7cb1e55eb0b3"
+          },
+          {
+            "key": "release-reviews/evidence/privateResources/6962954957b93c5d6e408bb7e17174ef5470f977c1ce78ab5799d2b75a3aa05a.json",
+            "size": 2210,
+            "sha256": "e6435b0b41fb5586108ccd4c68b39718a5c88d13a12a9cd9435edd44c635a0f6"
+          },
+          {
+            "key": "release-reviews/evidence/backgroundRecovery/3d400e338a15dca06d8a35a6551bdbad43e9ed9885ddb345c59616ba6758bd22.json",
+            "size": 1083,
+            "sha256": "4567edd318c5ce524fe767f5ec3d0d211abc8d96f014f0fcaeb93fafecb97825"
+          },
+          {
+            "key": "release-reviews/evidence/completeBackupRestore/11b8b14ab6af261e4214ea8166a9a35deb9879d39a99031537f5689b9be543e8.json",
+            "size": 4059,
+            "sha256": "99778d9c3082552f6429adaa93d992f87ebc52a16b156c98e4d524f0a00107d8"
+          },
+          {
+            "key": "release-reviews/evidence/permissionAudit/f985889d6fbb7a4dc66bda50822451879b6949be2b43569648d5ebc7de8a597d.json",
+            "size": 1121,
+            "sha256": "7c2b9e1442c34c87783cfc08c3e422a713e17bcc8e152c952b383db889c75634"
+          },
+          {
+            "key": "release-reviews/evidence/sourceValidation/f88aeed100ccb20f00b9820dfcb6e9beb4dfe3444abe1cb4b6c102f82a358f0c.json",
+            "size": 1216,
+            "sha256": "228387d8e73b2383bba994810c0b85adf1f88aa86eaabd46ea57cec2f6f3e002"
+          },
+          {
+            "key": "release-reviews/evidence/modelExecution/6773a6615d32bc5cbd4f769d90b92cd779feeb5bad660e899b111ba6afd67870.json",
+            "size": 2076,
+            "sha256": "c4dfa2c0a5ba2f1024e0b186948ad4286d9d7e0cd51f50c581149de317bf8541"
+          },
+          {
+            "key": "release-reviews/assembly/production-8b8f6ed-4cc057eb-assembly.json",
+            "size": 1665,
+            "sha256": "a87a3385fb142eeecbe0bbfb911c4c1b33154266082aab14fa7e97f1b58ff03d"
+          },
+          {
+            "key": "release-reviews/admission/production-8b8f6ed-4cc057eb-initialize.json",
+            "size": 5680,
+            "sha256": "27696cd78e09d85ce00c6fb8db28ef54dcea969fea64bb1a34c100ec05514cea"
+          },
+          {
+            "key": "release-reviews/admission-operations/38cd03d1-7831-4070-ba01-42d877f14ee3.json",
+            "size": 5680,
+            "sha256": "27696cd78e09d85ce00c6fb8db28ef54dcea969fea64bb1a34c100ec05514cea"
+          },
+          {
+            "key": "release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
+            "size": 2124,
+            "sha256": "ce72c48055d6f952d290d7428194ec6b026cfc6d7d8193958d13a9f28f6c6677"
+          },
+          {
+            "key": "release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
+            "size": 2842,
+            "sha256": "08162561099d816fb484f757039de3c1c50d70d20b2ebb49c48f357ca1a2e697"
+          },
+          {
+            "key": "release-reviews/model/production-8b8f6ed-4cc057eb-model.json",
+            "size": 1348,
+            "sha256": "aa7988ae3bae4537e8d2bd87144d567943ef2729d82199dc8d144152adcc3921"
+          },
+          {
+            "key": "release-reviews/migration/production-8b8f6ed-4cc057eb-migrations.json",
+            "size": 15676,
+            "sha256": "d5b98313dac754f5bb2bbbeb716cd9e1406b221bff4adc6215d3d72cf83a4de4"
+          },
+          {
+            "key": "release-reviews/deployments/8b8f6ed876687f5579a88d423b80af2b8ac098d8.json",
+            "size": 6773,
+            "sha256": "2dd2aacee9c318726b6ddeb24ef9f2e31c43fb0a0271cb52dbcca249f8326579"
+          }
+        ],
+        "outputDirectory": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g2-output",
+        "executionPerformed": false,
+        "userApprovalVerified": false,
+        "platformAuditVerified": false
+      }
+    },
+    {
+      "generator": "G3",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/scripts/prepare-platform-budget.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g2-output/release-reviews/deployments/8b8f6ed876687f5579a88d423b80af2b8ac098d8.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/inputs/platform-budget-preparation.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g3-output"
+      ],
+      "startedAt": "2026-10-15T16:29:36.262891+00:00",
+      "status": "completed",
+      "finishedAt": "2026-10-15T16:29:36.472535+00:00",
+      "elapsedSeconds": 0.20851591599999997,
+      "exitCode": 0,
+      "stdout": "{\"outputDirectory\":\"/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g3-output\",\"files\":[\"platform-budget-state.json\",\"platform-budget.sql\",\"platform-budget-summary.json\"]}\n",
+      "stderr": "",
+      "writerResult": {
+        "outputDirectory": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/a-revised-0230/g3-output",
+        "files": [
+          "platform-budget-state.json",
+          "platform-budget.sql",
+          "platform-budget-summary.json"
+        ]
+      }
+    }
+  ],
+  "CloudflareOperationsThisStep": 0,
+  "productionWrites": 0,
+  "R2Writes": 0,
+  "modelCalls": 0,
+  "B3Started": false
+}
