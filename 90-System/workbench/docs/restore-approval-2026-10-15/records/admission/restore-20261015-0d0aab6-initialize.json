@@ -3,10 +3,10 @@
   "approvalId": "restore-20261015-0d0aab6-initialize",
   "resourceId": "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
   "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
-  "assemblyDigest": "ab4f40ced78460ba802f92af19bd35d77167415923bf2c50a6272a6f77b98be3",
+  "assemblyDigest": "f302c25eae59daae2c86471b8f17a20f01ccad20ae2a7e3ba1d6dc84abcc173a",
   "action": "initialize",
-  "inputDigest": "0d5780bb3020abc63f7d86e78cda09702d62cf5b74f450d505babb56cec83bed",
-  "expiresAt": 1792066516000,
+  "inputDigest": "fd9da13f6669e54199ba4ca8554f796978652380e5eb4cc7e8971301e3ab1650",
+  "expiresAt": 1792074600000,
   "checks": [
     {
       "sql": "SELECT CASE WHEN (SELECT COUNT(*) FROM \"account_task_content\")=? THEN 1 ELSE 0 END",
@@ -182,7 +182,7 @@
       "sql": "SELECT CASE WHEN (SELECT COUNT(*) FROM release_backup_evidence)=0 AND (\n ((SELECT COUNT(*) FROM release_maintenance)=0 AND (SELECT COUNT(*) FROM release_maintenance_operations)=0)\n OR ((SELECT COUNT(*) FROM release_maintenance)=1 AND (SELECT COUNT(*) FROM release_maintenance_operations)=1 AND EXISTS(\n SELECT 1 FROM release_maintenance m JOIN release_maintenance_operations o ON o.operation_id=m.operation_id\n WHERE m.singleton=1 AND m.state='closed' AND m.revision=? AND m.manifest_hash=? AND m.deployment_revision=?\n AND m.receipt_state='confirmed' AND m.operation_id=? AND o.action='initialize' AND o.expected_revision IS NULL\n AND m.revision=o.new_revision AND m.manifest_hash=o.manifest_hash AND m.deployment_revision=o.deployment_revision\n AND m.request_hash=o.request_hash AND m.receipt=o.receipt\n AND json_valid(o.receipt) AND json_extract(o.receipt,'$.version')=1\n AND json_extract(o.receipt,'$.operationId')=o.operation_id AND json_extract(o.receipt,'$.action')='initialize'\n AND json_extract(o.receipt,'$.expectedRevision') IS NULL AND json_extract(o.receipt,'$.newRevision')=m.revision\n AND json_extract(o.receipt,'$.state')='closed' AND json_extract(o.receipt,'$.manifestHash')=m.manifest_hash\n AND json_extract(o.receipt,'$.deploymentRevision')=m.deployment_revision AND json_extract(o.receipt,'$.requestHash')=m.request_hash\n ))) THEN 1 ELSE 0 END",
       "bindings": [
         "b5df231b-8d0f-4161-aa90-484dd67aca89",
-        "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8",
+        "9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538",
         "restore-0d0aab6-20261015",
         "406fda58-5b82-4190-81bc-70321d1dae6c"
       ]

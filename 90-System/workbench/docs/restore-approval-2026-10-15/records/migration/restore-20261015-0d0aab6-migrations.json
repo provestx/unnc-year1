@@ -471,7 +471,7 @@
     "state": "closed",
     "resourceId": "c8f74c6b-2225-4904-bb61-95cefe8f5e21",
     "revision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
-    "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8",
+    "manifestHash": "9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538",
     "deploymentRevision": "restore-0d0aab6-20261015"
   },
   "firstInstall": {
@@ -480,13 +480,13 @@
       "operationId": "406fda58-5b82-4190-81bc-70321d1dae6c",
       "revision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
       "state": "closed",
-      "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8"
+      "manifestHash": "9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538"
     },
     "deploymentRevision": "restore-0d0aab6-20261015"
   },
   "assemblyApprovalId": "restore-20261015-0d0aab6-assembly",
   "databaseName": "unncstudy-restore-verification-20261013",
   "action": "restore-migrations-0006-0012",
-  "approvedAt": 1792059316000,
-  "expiresAt": 1792066516000
+  "approvedAt": 1792067400000,
+  "expiresAt": 1792074600000
 }

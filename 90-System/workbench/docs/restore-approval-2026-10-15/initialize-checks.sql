@@ -67,7 +67,7 @@ SELECT CASE WHEN (SELECT COUNT(*) FROM "workbench_snapshot")=? THEN 1 ELSE 0 END
 -- Check 23; bindings: ["account_profiles","account_grant_state","account_capability_grants","platform_owner","account_legacy_owner_map","account_admin_audit","account_access_operations","course_catalog","course_aliases","material_versions","material_originals","material_upload_receipts","material_legacy_ids","material_initial_questions","material_intakes","material_intake_artifacts","material_intake_operations","material_task_links","material_model_calls","material_contributors","private_learning_sessions","private_learning_mastery","private_learning_operations","material_question_proofs","private_learning_model_calls","platform_legacy_owner","legacy_owner_sessions","legacy_owner_operations","legacy_owner_audit","account_lifecycle","material_lifecycle","material_lifecycle_operations",32]
 SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?))=? THEN 1 ELSE 0 END;
 
--- Check 24; bindings: ["b5df231b-8d0f-4161-aa90-484dd67aca89","94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8","restore-0d0aab6-20261015","406fda58-5b82-4190-81bc-70321d1dae6c"]
+-- Check 24; bindings: ["b5df231b-8d0f-4161-aa90-484dd67aca89","9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538","restore-0d0aab6-20261015","406fda58-5b82-4190-81bc-70321d1dae6c"]
 SELECT CASE WHEN (SELECT COUNT(*) FROM release_backup_evidence)=0 AND (
  ((SELECT COUNT(*) FROM release_maintenance)=0 AND (SELECT COUNT(*) FROM release_maintenance_operations)=0)
  OR ((SELECT COUNT(*) FROM release_maintenance)=1 AND (SELECT COUNT(*) FROM release_maintenance_operations)=1 AND EXISTS(

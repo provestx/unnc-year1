@@ -11,7 +11,7 @@
   },
   "backgroundKind": "durable_outbox",
   "initialClosedRevision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
-  "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8",
+  "manifestHash": "9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538",
   "schemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
   "modelDispatch": "disabled",
   "evidence": {
@@ -23,5 +23,5 @@
     "permissionAudit": "cbebe83676be2e5184a023470369ff31f0232f0b0c1f2abaae99d7e6a72ec8aa",
     "sourceValidation": "a891bcc7101fd1dd6c7bfccf4464a222287a12f4cd52435cad0f4d56e5f6397e"
   },
-  "expiresAt": 1792066516000
+  "expiresAt": 1792074600000
 }

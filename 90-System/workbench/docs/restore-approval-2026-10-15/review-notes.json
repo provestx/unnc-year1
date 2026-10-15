@@ -1,13 +1,13 @@
 {
-  "status": "draft-for-claude-review-not-executed",
+  "status": "draft-proposed-window-pending-final-user-approval",
   "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
-  "approvedAt": 1792059316000,
-  "expiresAt": 1792066516000,
-  "approvedAtUtc": "2026-10-15T10:15:16Z",
-  "expiresAtUtc": "2026-10-15T12:15:16Z",
+  "approvedAt": 1792067400000,
+  "expiresAt": 1792074600000,
+  "approvedAtUtc": "2026-10-15T12:30:00Z",
+  "expiresAtUtc": "2026-10-15T14:30:00Z",
   "initialClosedRevision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
   "operationId": "406fda58-5b82-4190-81bc-70321d1dae6c",
-  "manifestHash": "94d39a0ea3de8fa2a63bcb0b01bfc5bb7ed99a91d21757c9d75e9ceeaa3034d8",
+  "manifestHash": "9f19296613aec7b8f30aeb117e2b1ee59a51f43ec8b241e35a7628aabb0fd538",
   "scope": {
     "kind": "unnc-restore-approval-scope-v1",
     "sourceRevision": "0d0aab61f6049a334ef37c3aded6591926ed049f",
@@ -44,8 +44,8 @@
         "sha256": "a1617c0ecdc66f6702bc8281163756607aba205075ad7846df17f38e5f2892dc"
       }
     ],
-    "approvedAt": 1792059316000,
-    "expiresAt": 1792066516000,
+    "approvedAt": 1792067400000,
+    "expiresAt": 1792074600000,
     "initialClosedRevision": "b5df231b-8d0f-4161-aa90-484dd67aca89",
     "operationId": "406fda58-5b82-4190-81bc-70321d1dae6c",
     "deploymentRevision": "restore-0d0aab6-20261015",
