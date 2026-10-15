@@ -48,6 +48,7 @@ import {
   safeShell,
   accountJson,
   csrfToken,
+  resolveAccountIdentity,
   type Identity,
 } from "./accounts";
 import {
@@ -147,8 +148,15 @@ async function legacyRound<T>(
     context,
     calls,
     async () => {
+      const currentRole = accountMode(env)
+        ? (
+            await resolveAccountIdentity(env, request, sessionRole, {
+              touchSession: false,
+            })
+          )?.role
+        : await sessionRole(request, env.SESSION_SECRET!);
       if (
-        (await sessionRole(request, env.SESSION_SECRET!)) !== role ||
+        currentRole !== role ||
         (await requestHash(await snapshot(env))) !== sourceHash
       )
         throw new IntakeError("FORBIDDEN", 403);
