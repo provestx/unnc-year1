@@ -226,7 +226,9 @@ test("candidate regression push and dispatch can validate without changing old r
   );
   assert.doesNotMatch(protectedJobs, /codex\/stage2-contracts/);
 });
-test("publish-site diff is solely the authorized Node selector call", () => {
+test("publish-site diff is solely the authorized Node selector call and approved 1.0 binding opt-in", () => {
+  // 用户于 2026-10-15 批准绑定开关；仅登记 160f3ce 的精确差异，
+  // 其余字节仍锁定原基线，不修改工作流或授权执行发布。
   const baseline = execFileSync(
     "git",
     [
@@ -237,10 +239,31 @@ test("publish-site diff is solely the authorized Node selector call", () => {
   );
   assert.equal(
     readWorkflow("publish-site.yml"),
-    baseline.replace(
-      "node --test tests/*.mjs",
-      "node scripts/node-regression.mjs",
-    ),
+    baseline
+      .replace("node --test tests/*.mjs", "node scripts/node-regression.mjs")
+      .replace(
+        "  workflow_dispatch:\n",
+        "  workflow_dispatch:\n" +
+          "    inputs:\n" +
+          "      approve_1_0_bindings:\n" +
+          '        description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"\n' +
+          "        type: boolean\n" +
+          "        default: false\n" +
+          "        required: false\n",
+      )
+      .replace(
+        "          CLOUDFLARE_DEPLOY: '1'\n" +
+          "          WRANGLER_SEND_METRICS: 'false'\n" +
+          "          WRANGLER_WRITE_LOGS: 'false'\n",
+        '          CLOUDFLARE_DEPLOY: "1"\n' +
+          '          WRANGLER_SEND_METRICS: "false"\n' +
+          '          WRANGLER_WRITE_LOGS: "false"\n',
+      )
+      .replace(
+        "          TZ: Asia/Shanghai\n",
+        "          TZ: Asia/Shanghai\n" +
+          "          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}\n",
+      ),
   );
 });
 test("parallel candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
