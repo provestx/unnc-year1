@@ -1,0 +1,84 @@
+{
+  "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+  "status": "pure source projection, not runtime validation or execution approval",
+  "modelDispatch": {
+    "kind": "reviewed",
+    "bindingDigest": "189be285b25960a89f001853a9aa0feeedc6c7519036a3f876c26a04f85eb153",
+    "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+    "evidenceDigest": "a11a0cc7f5dfab268391acdc6990d70249fb25020ddbd216e45062cb3652d4ed"
+  },
+  "payload": {
+    "schemaVersion": "unnc-g4-projected-model-configuration-v1",
+    "status": "source-derived proposed assembly configuration; no runtime port/handle verification asserted",
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "bindingFacts": {
+      "version": "unnc-model-domain-ports-v1",
+      "realm": "reviewed",
+      "authority": {
+        "realm": "reviewed",
+        "reviewBinding": {
+          "approvalId": "production-8b8f6ed-4cc057eb-model",
+          "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+          "approvalDigest": "f1f818beadefe3970de568545f4495461c5d80711ca30c8900fae0aba5567c7f"
+        },
+        "evidenceRef": "g4-deepseek-mac-20261015",
+        "evidenceDigest": "cb77a6160223c4b516be23ea697a2f40944705f3c93ea1b7c32cf24c10b3be8b",
+        "templates": [
+          {
+            "id": "production-intake-v1",
+            "purpose": "intake_draft",
+            "sha256": "b729efa662cc36b7eb6639332a1349bac9c714b957b3a5e9bc63bea86b73c0c6"
+          },
+          {
+            "id": "production-learning-grade-v1",
+            "purpose": "private_learning_grade",
+            "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+          }
+        ]
+      },
+      "executor": {
+        "realm": "reviewed",
+        "timeoutMs": 15000,
+        "budgetStage": "acceptance",
+        "transportPresent": true,
+        "settlementVerifierPresent": true
+      },
+      "config": {
+        "templates": {
+          "intake": "production-intake-v1",
+          "learning": "production-learning-grade-v1"
+        },
+        "outputTokens": {
+          "intake": 2048,
+          "learning": 2048
+        },
+        "maxDomainBytes": 256000,
+        "permitTtlMs": 120000
+      }
+    },
+    "budgetBinding": {
+      "approvalId": "platform-ai-budget",
+      "currency": "CNY",
+      "poolKey": "stage2-budget:platform-ai-budget",
+      "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+      "scopeDigest": "9d7230d12bd51a965056f8155bbb67f85599f5c19c1b7167b77ea80af29de565"
+    },
+    "modelCalls": 0,
+    "productionOperations": 0,
+    "R2Operations": 0
+  },
+  "sourceReferences": [
+    "cloud/model-request-proof.ts:121-154,375,445",
+    "cloud/model-domain-bridges.ts:545-560",
+    "cloud/model-execution.ts:256,604-613",
+    "cloud/production-model-ports.ts:586-592",
+    "cloud/intake/budget.ts:231-237",
+    "cloud/production-authority.ts:250-258"
+  ],
+  "remainingAssemblySchemaPaths": [
+    "expiresAt"
+  ],
+  "startedAt": "2026-10-15T15:04:56.045Z",
+  "finishedAt": "2026-10-15T15:04:56.315Z",
+  "elapsedSeconds": 0.268066625
+}

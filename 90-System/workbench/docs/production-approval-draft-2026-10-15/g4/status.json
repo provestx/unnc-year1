@@ -60,20 +60,20 @@
   "G2": {
     "formalCliInvoked": true,
     "exitCode": 1,
-    "elapsedSeconds": 0.19765991700000002,
+    "elapsedSeconds": 0.224863416,
     "stderr": "Production review preparation refused; no approval granted",
     "writerReached": false,
     "outputDirectoryCreated": false,
     "knownBlockingSchemaPaths": [
-      "assembly.expiresAt",
-      "assembly.modelDispatch"
+      "assembly.expiresAt"
     ],
     "otherUnfinishedInputs": [
-      "admission/migration approval expiry remain null",
-      "modelDispatch binding/budget/evidence digests and complete production assembly modelExecution binding are not fabricated",
-      "existing seven production-scoped evidence inputs remain source/historical draft references; no live production verification was performed"
+      "assembly/admission/migration approval expiry remain null pending S6",
+      "existing seven production-scoped evidence inputs remain openly source/historical draft references for final review; no current production verification is asserted"
     ],
-    "fullProductionApprovalRecordsGenerated": false
+    "fullProductionApprovalRecordsGenerated": false,
+    "latestAttemptUtc": "2026-10-15T15:04:56.727322+00:00",
+    "modelDispatchCandidateCompleted": true
   },
   "userDecisionsForOneExistingS6Package": [
     {
@@ -117,8 +117,18 @@
     "claudeUiFurtherAccess": false,
     "clockOverride": false
   },
-  "lastUpdatedUtc": "2026-10-15T15:02:19.241736+00:00",
+  "lastUpdatedUtc": "2026-10-15T15:06:02.190433+00:00",
   "policyExpiresAt": "2027-01-31T23:59:59+08:00",
   "specificPolicyValuesApproved": true,
-  "specificPolicyValuesApprovalFile": "user-approved-policy-values.json"
+  "specificPolicyValuesApprovalFile": "user-approved-policy-values.json",
+  "modelDispatchProjection": {
+    "file": "candidate-inputs/model-dispatch-projection.json",
+    "status": "completed deterministic source projection; no runtime handles instantiated or verified",
+    "modelDispatch": {
+      "kind": "reviewed",
+      "bindingDigest": "189be285b25960a89f001853a9aa0feeedc6c7519036a3f876c26a04f85eb153",
+      "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+      "evidenceDigest": "a11a0cc7f5dfab268391acdc6990d70249fb25020ddbd216e45062cb3652d4ed"
+    }
+  }
 }

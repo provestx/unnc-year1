@@ -61,6 +61,28 @@
       "modelCalls": 0,
       "productionOperations": 0,
       "R2Operations": 0
+    },
+    {
+      "generator": "G2 after offline modelDispatch projection",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/candidate-inputs/g2-input.candidate.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/g4-144732/g2-output"
+      ],
+      "reasonForNewAttempt": "Source-derived modelDispatch input was completed; execution approval expiry intentionally remains null",
+      "startedAt": "2026-10-15T15:04:56.727322+00:00",
+      "finishedAt": "2026-10-15T15:04:56.952452+00:00",
+      "elapsedSeconds": 0.224863416,
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Production review preparation refused; no approval granted\n",
+      "outputDirectoryExists": false,
+      "writerReached": false,
+      "sqlExecuted": false,
+      "modelCalls": 0,
+      "productionOperations": 0,
+      "R2Operations": 0
     }
   ],
   "userApprovalGranted": false,

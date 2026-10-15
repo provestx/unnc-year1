@@ -26,7 +26,6 @@
     "expiresAt": null
   },
   "g2BlockingSchemaPaths": [
-    "modelDispatch",
     "expiresAt"
   ],
   "formalG2Executed": false,
@@ -37,5 +36,7 @@
   "R2Operations": 0,
   "startedAt": "2026-10-15T14:54:54.242Z",
   "finishedAt": "2026-10-15T14:54:54.529Z",
-  "elapsedSeconds": 0.285783292
+  "elapsedSeconds": 0.285783292,
+  "offlineModelDispatchProjectionCompleted": true,
+  "projectionFile": "model-dispatch-projection.json"
 }

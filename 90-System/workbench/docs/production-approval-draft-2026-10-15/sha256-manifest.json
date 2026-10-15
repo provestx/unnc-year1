@@ -82,8 +82,8 @@
     },
     {
       "path": "g4/candidate-inputs/g2-input.candidate.json",
-      "bytes": 51532,
-      "sha256": "de7ead1c26fda279f6022ae3f0864f0f2cdca0c3030cabf10220511fffea2e9e"
+      "bytes": 53719,
+      "sha256": "810511b3cd0fad023bb013c1c52d03fa4ca1c0b8329be076e1876b39e8975dd1"
     },
     {
       "path": "g4/candidate-inputs/g3-preparation.candidate.json",
@@ -92,13 +92,18 @@
     },
     {
       "path": "g4/candidate-inputs/local-preparation-checks.json",
-      "bytes": 1284,
-      "sha256": "ffd2391b8e21b33bda1737dcff554062e6141acd90ec09120dcd65ffffd1ab3a"
+      "bytes": 1368,
+      "sha256": "400f9bbee126dcd8fba059d252525b52503a81a05075794df952f90ae334435f"
     },
     {
       "path": "g4/candidate-inputs/model-approval.candidate.json",
       "bytes": 1626,
       "sha256": "865231fe7027f951f06c46c8e39fe02c571f49f874c942c0ed9c6e159c8008f0"
+    },
+    {
+      "path": "g4/candidate-inputs/model-dispatch-projection.json",
+      "bytes": 3127,
+      "sha256": "f9fb46939e698d7d764ba8ed617ff9bfb7b74bdbe7fee3c18c75850b59e7f91d"
     },
     {
       "path": "g4/candidate-inputs/model-evidence/input_bound.json",
@@ -147,8 +152,8 @@
     },
     {
       "path": "g4/generator-receipts.json",
-      "bytes": 3149,
-      "sha256": "4fc2db429e3e270f151169340b51e537a16a910851495de3c8bf700ae3b26b2a"
+      "bytes": 4273,
+      "sha256": "c031375861c7b0c0477f7a798318dddaf4be3b813f204265ef4903cfc7e8332c"
     },
     {
       "path": "g4/official-price-recheck-2258.json",
@@ -157,8 +162,8 @@
     },
     {
       "path": "g4/status.json",
-      "bytes": 5755,
-      "sha256": "c93369f9f812e1396301b26d33a447da19edf5f55202a8839fd69be3451d9acd"
+      "bytes": 6265,
+      "sha256": "b5fea19936c7dcfaa642ee9f69f995d535bcc957a7a2dd07dd2d4bdfccc523b5"
     },
     {
       "path": "g4/templates/intake_draft.txt",
