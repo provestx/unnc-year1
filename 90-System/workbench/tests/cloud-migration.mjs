@@ -98,12 +98,24 @@ test("publishing schema has no destructive statements and migration stays the re
     "utf8",
   );
   assert.doesNotMatch(schema, /\b(?:DROP|DELETE|TRUNCATE|ALTER)\b/i);
-  assert.match(
-    fs.readFileSync(
-      new URL("../scripts/publish-cloud.mjs", import.meta.url),
-      "utf8",
-    ),
-    /migrateBeforeDeploy\(\);\s*wrangler\('deploy'/,
+  const publish = fs.readFileSync(
+    new URL("../scripts/publish-cloud.mjs", import.meta.url),
+    "utf8",
+  );
+  const branches = publish
+    .slice(publish.indexOf("\nif (codeOnly) {"))
+    .split("\n} else {");
+  assert.equal(branches.length, 2, "check both code-only and full publication");
+  for (const branch of branches)
+    assert.match(
+      branch,
+      /await migrateBeforeDeploy\(\{\s*reviewedStage2: await reviewedStage2ForPublish\(\),\s*\}\);\s*wrangler\('deploy', '--config', 'dist\/server\/wrangler\.json'\);/,
+      "each deployment must immediately follow migration with reviewed ports",
+    );
+  assert.equal(
+    [...publish.matchAll(/\bawait migrateBeforeDeploy\(/g)].length,
+    2,
+    "no additional migration call may omit the reviewed ports",
   );
 });
 test("incompatible existing trash is preserved and stops deployment instead of modifying it", async () => {

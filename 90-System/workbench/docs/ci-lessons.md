@@ -95,3 +95,12 @@
 - 验证：受影响文件 stale 4/4、audit-backend 14/14、phase15 25/25、backup-projection 16/16、stage10 41/41、file-ports 22/22；完整 Node 回归复跑结果见本次提交说明。不把本地结果写作远端 CI 通过。
 - 后续处理（2026-10-15，用户决定）：CI [run 38682154539](https://github.com/provestx/unnc-year1/actions/runs/38682154539)（`edfff8f`）Node 2381 项中 2379 通过，仅剩上述两项 PR27 原有失败；浏览器停在 `practice-prompt-once`，其“无练习权限的普通账号仍显示不可用提示”断言揭示 S4 真实界面缺口：缺 `own:learning:*` 时练习页既无面板也无提示。用户批准普通产品上限放宽到 1095，`a96988a` 以 `canUsePrivateLearning` 二选一显示（普通 1092＋登记 5），原断言不改即通过。`cloud-migration`：0006+ 改为断言登记在 `ORDERED_REVIEW_MIGRATIONS` 且迁移器经 `reviewedMigrationSteps()` 执行；本地 `account-preview.mjs` 按设计只读、不授予权限、不组装 Stage 2 运行时，故断言它不加载 0006+，0001–0005 原断言保留。`regression-selectors` 的发布开关已获用户批准，交 Codex 按原基线逐字追加。本地浏览器 `multiuser-accounts`、`session-revalidation` 的 PDF 文字层断言在 `ae92635` 同环境同样失败，判为本地 Chromium 环境，以 CI 实际执行为准。
 - 下次最小检查：新增迁移或更换财务权威时，用 `rg` 追踪所有自建合成库的测试（schema.sql／迁移清单／`reviewedMigrationSteps`）及旧权威断言，按受影响文件整组复跑；带 `[skip ci]` 的提交在冻结前必须补一次完整回归；本地 Node 版本切换要连同 npm 一起，避免把环境缺失误判为代码失败。处理结果：2026-10-15按用户批准，在c715010之上仅按8d4cb19原基线精确补齐Node选择器与160f3ce绑定开关期望，regression-selectors 11/11及该文件ESLint／Prettier检查通过，工作流与cloud-migration均未改。
+
+
+## 2026-10-15：G1 发布接线后的旧无参断言
+
+- Run：[38704588606](https://github.com/provestx/unnc-year1/actions/runs/38704588606)，候选、event 与 Node 实际 checkout 均 `c3453552356fe57feef885869e29ade936974dc4`（本轮读取 job 116320726195 checkout 输出确认）；08:38:29 UTC 完整 failure。Node 2389 项中 2388 pass、1 fail；browser job 116320726649 同样失败，不能用 Node 局部修复认定全套通过，两个生产 job skipped。
+- 类型：代码／测试。Node 唯一失败为 `tests/cloud-migration.mjs:95` 仍要求无参 `migrateBeforeDeploy()` 紧邻 deploy；G1 已合法接为同一已审 factory 端口。修复保留非破坏 schema 断言，并分别要求 code-only/full 两分支传 `await reviewedStage2ForPublish()` 后紧接 deploy，额外约束调用总数恰为2，不删除部署先迁移保障。
+- browser 根因：`stage2-review-recovery` 的 async `waitForFunction` predicate 返回 Promise，当前 Playwright 先以其truthy结束轮询，最终false仍返回handle；测试又未断言handle，故未真正等待administrator，不能据此认定产品授权错。按用户16:42批准，仅测试等待精准任命POST的200及匹配operation/target/administrator/hash回执，再显式GET断言administrator；保留DB两条授权及普通账号隔离全部断言。
+- 本提交受影响本地验证：`node --test tests/cloud-migration.mjs tests/stage8-production-migrations.mjs` 59/59；完整真实 `node --test tests/browser/stage2-review-recovery.mjs` 2/2（13.68秒）；两变更测试ESLint／Prettier通过，产品权限净增0。以上不替代新候选完整CI，旧失败run未重跑。
+- 下次最小检查：发布调用参数或顺序改变时，同时验证 cloud-migration 的两条实际部署路径与 stage8 的共享 query/lease、缺端口拒绝；只改旧字符串匹配不能丢掉已审端口和顺序约束。未重跑旧失败 CI；新候选的完整回归仍须对应实际 SHA。

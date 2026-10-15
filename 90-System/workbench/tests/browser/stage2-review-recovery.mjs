@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { BOB } from "../fixtures/stage2-runtime-fixture.mjs";
 
 const launch = () =>
   chromium.launch({
@@ -154,11 +155,36 @@ test("owner browser resolves a trusted target and assigns only the synthetic acc
   await page.getByText("已核对账号：Bob_Demo", { exact: false }).waitFor();
   await page.getByLabel("任免动作", { exact: true }).selectOption("appoint");
   await page.locator(".admin-assignment-view input[type=checkbox]").check();
-  await page.getByRole("button", { name: "确认任免", exact: true }).click();
-  await page.waitForFunction(async () => {
-    const r = await fetch("/api/local/v2/admins/target?username=bob_demo");
-    return r.ok && (await r.json()).target?.role === "administrator";
+  const assignment = page.waitForResponse((response) => {
+    const request = response.request();
+    if (
+      new URL(response.url()).pathname !== "/api/local/v2/admins/assign" ||
+      request.method() !== "POST"
+    )
+      return false;
+    const input = request.postDataJSON();
+    return input.targetAccountId === BOB && input.administrator === true;
   });
+  await page.getByRole("button", { name: "确认任免", exact: true }).click();
+  const response = await assignment;
+  assert.equal(response.status(), 200);
+  const input = response.request().postDataJSON();
+  const receipt = await response.json();
+  assert.equal(receipt.operationId, input.operationId);
+  assert.equal(receipt.targetAccountId, BOB);
+  assert.equal(receipt.administrator, true);
+  assert.equal(
+    receipt.requestHash,
+    await preview.fixture.api.requestHash(input),
+  );
+  const refreshed = await page.request.get(
+    new URL("/api/local/v2/admins/target?username=bob_demo", preview.origin)
+      .href,
+  );
+  assert.equal(refreshed.status(), 200);
+  const { target } = await refreshed.json();
+  assert.equal(target.accountId, BOB);
+  assert.equal(target.role, "administrator");
   assert.equal(
     (
       await preview.fixture.DB.prepare(
