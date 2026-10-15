@@ -8,6 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-grading-claim-tests-")),
@@ -110,6 +111,12 @@ function fixture(t) {
       "utf8",
     ),
   );
+  sql.exec(
+    fs.readFileSync(
+      path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+      "utf8",
+    ),
+  );
   let clock = realDate.parse("2026-10-09T10:00:00.000Z"),
     firstReadHook = null,
     modelCalls = 0;
@@ -149,39 +156,29 @@ function fixture(t) {
       ],
     });
   };
-  const db = {
-    prepare(query) {
-      const statement = sql.prepare(query);
-      let values = [];
-      const api = {
-        bind(...v) {
-          values = v;
-          return api;
-        },
-        async first() {
-          const row = statement.get(...values) || null;
-          if (
-            query === "SELECT * FROM cloud_reviews WHERE session_id=?" &&
-            firstReadHook
-          ) {
-            const hook = firstReadHook;
-            firstReadHook = null;
-            await hook();
-          }
-          return row;
-        },
-        async all() {
-          return { success: true, results: statement.all(...values) };
-        },
-        async run() {
-          return {
-            meta: { changes: Number(statement.run(...values).changes) },
-          };
-        },
-      };
-      return api;
-    },
-  };
+  // Shared driver supplies D1 batch for the daily usage ledger; only the
+  // review read keeps its race hook.
+  const driver = sqliteDriver(sql),
+    hooked = (statement) => ({
+      ...statement,
+      bind: (...values) => hooked(statement.bind(...values)),
+      async first(column) {
+        const row = await statement.first(column);
+        if (firstReadHook) {
+          const hook = firstReadHook;
+          firstReadHook = null;
+          await hook();
+        }
+        return row;
+      },
+    }),
+    db = {
+      ...driver,
+      prepare: (query) =>
+        query === "SELECT * FROM cloud_reviews WHERE session_id=?"
+          ? hooked(driver.prepare(query))
+          : driver.prepare(query),
+    };
   const id = crypto.randomUUID(),
     session = {
       mode: "mastery",
@@ -227,6 +224,16 @@ function fixture(t) {
   sql
     .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES('personal',?)")
     .run(snapshotPayload);
+  // Explicit empty synthetic legacy budget; production missing state remains closed.
+  sql.prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)").run(
+    "stage2-budget:platform-ai-budget",
+    JSON.stringify({
+      schemaVersion: "platform-ai-budget-v2",
+      policyHash: "a".repeat(64),
+      revision: 0,
+      reservations: [],
+    }),
+  );
   sql
     .prepare(
       "INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,'admin',?,?,'awaiting-review',?)",
@@ -334,7 +341,9 @@ for (const outcome of ["success", "failure"]) {
           "旧请求必须返回新 Review，不得返回旧结果或旧错误",
         );
         assert.equal(assetCalls, 2);
-        assert.equal(f.modelCalls, outcome === "success" ? 2 : 1);
+        // The daily ledger treats the stale round as a replay of the same
+        // attempt, so it returns the newer review without a second paid call.
+        assert.equal(f.modelCalls, 1);
         f.assertLearningUnchanged();
       } finally {
         release.resolve();

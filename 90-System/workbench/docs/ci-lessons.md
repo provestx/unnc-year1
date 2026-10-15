@@ -83,3 +83,14 @@
 - 前置漏项：上轮14文件围绕可信root会话和恢复调用，未覆盖该独立Stage2恢复文件；也未把原件文案变更追到此最后一条浏览器断言。29文件覆盖矩阵按本轮实际CI与绑定当前源码的本地结果补齐，旧pass不冒充本候选。当前修复、未覆盖检查及证明已补齐，见下文。用户后续明确取消逐轮push/CI批准要求：具备修复和针对性证据后直接继续，失败仍必须复盘；生产及平台拒绝门槛不改变。
 - 修复及验证：冻结 `d952a954801c46b45cab2767c2f8f8d7dad83fca` 的完整review2/2、维护恢复1/1、变更测试lint/格式全exit0，clean source/config/deps/真实ELF前后稳定。仅更新当前exact链接名称并新增同源originalId/收据、preferred、200/private-no-store/原PDF字节断言，所有旧恢复断言与原timeout保留。产品/fixture/锁/工作流不变；不重复已经在当前CI执行通过的21消费者。29矩阵先确认并集27，补这两完整文件后才有当前源码来源齐全的29文件证据，但仍不等于新CI全通过。完整[本轮复盘](stage7-ci-fourth-repair.md)及[来源索引](evidence/stage7-ci-fourth-repair.json)已记录。
 - 下次最小检查：UI入口名称/位置改变时，沿实际组件→调用→mock→断言追踪精确定位器，并保留其原业务保证；恢复入口断言需验证收据及真实原件内容，不能只等成功文案。提交前覆盖矩阵对照完整selector区分实际执行、旧SHA、当前绑定本地结果和真正缺口，缺口完整文件补验。配置/依赖或业务代码变更会使相应复用失效，不能用并集结果替代下一次完整CI。
+
+## 2026-10-15：S4 合入 PR27 前的本地预跑（S5-a）
+
+- Run：未推送的本地预跑，候选 S4 `5d9fddbffef84c1bcd226c722108ab21776528a2`（源码 `fce9c95`），对照 PR27 `ae92635e7751f77fbbbc4bc304126250f8ea195c`；Node 24.22.0，Linux 云端容器。PR27 自 `160f3ce` 起提交均带 `[skip ci]`，此前没有远端完整回归。
+- 类型：代码／测试 14 项（S4 引入）；代码／测试 2 项（PR27 `160f3ce` 引入）；依赖或环境 22 项（仅本地）。
+- 已确认（S4 引入）：旧 grader 改走单表日额度账本后，`stale-grading-claim`、`audit-backend` 的合成库没有 0012 表、D1 batch 和空 `platform-ai-budget-v2` 状态，返回 `no such table: ai_daily_usage`／502；`phase15-production-bootstrap` 完整上传识别同样缺空池，账本按设计关闭，模型零发送，且仍断言旧池 reservation，与已批准的“上传只写单表”不符；C 类冻结的备份投影 `stage8-6264621` 只覆盖 0006–0011，`stage9-production-backup-projection`、`stage10-legacy-assets-producer` 的合成库却经 `reviewedMigrationSteps()` 带上 0012，得到 `CAPTURE_INCOMPLETE`。
+- 已确认（PR27 原有，未在本轮修改）：`cloud-migration` 仍按字面文件名要求 `migrate-cloud.mjs` 与 `account-preview.mjs` 包含 0006+，而迁移器改为经 `reviewedMigrationSteps()` 读取；`regression-selectors` 的发布工作流锁未包含 `approve_1_0_bindings` 输入。前者涉及本地预览是否加载 0006+，后者是发布授权，均交负责人和用户决定。
+- 已确认（环境）：`stage8-reviewed-release-file-ports` 22 项在只有 node、没有同目录 npm 的临时 Node 24 下 `spawn …/npm ENOENT`；补齐同目录 npm 后 22/22 通过，与源码无关。
+- 修复：只改测试，产品代码不变（普通 1083＋登记 5＝1088）。三个旧批改/上传测试补 0012、D1 batch 与空池（注明生产缺失仍关闭）；上传测试改断言单表 settled 712、旧池保持空；迟到批改的模型调用期望由 2 改为 1（同一 attempt 的重放不再二次付费，原“返回新 Review、不改新结果”断言保留）；两个 C 类测试把合成库固定在其 0006–0011 配置，不改冻结模块。
+- 验证：受影响文件 stale 4/4、audit-backend 14/14、phase15 25/25、backup-projection 16/16、stage10 41/41、file-ports 22/22；完整 Node 回归复跑结果见本次提交说明。不把本地结果写作远端 CI 通过。
+- 下次最小检查：新增迁移或更换财务权威时，用 `rg` 追踪所有自建合成库的测试（schema.sql／迁移清单／`reviewedMigrationSteps`）及旧权威断言，按受影响文件整组复跑；带 `[skip ci]` 的提交在冻结前必须补一次完整回归；本地 Node 版本切换要连同 npm 一起，避免把环境缺失误判为代码失败。

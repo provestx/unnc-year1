@@ -54,6 +54,12 @@ const {
 } = await import(pathToFileURL(path.join(temp, "handler.mjs")));
 const sql = new DatabaseSync(":memory:");
 sql.exec(fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8"));
+sql.exec(
+  fs.readFileSync(
+    path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+    "utf8",
+  ),
+);
 let queries = [],
   failure = "",
   modelInputs = [],
@@ -82,8 +88,24 @@ const db = {
           meta: { changes: Number(statement.run(...values).changes) },
         };
       },
+      rows: () => statement.all(...values),
     };
     return api;
+  },
+  // The daily usage ledger requires D1's all-or-nothing batch.
+  async batch(statements) {
+    sql.exec("BEGIN IMMEDIATE");
+    try {
+      const results = statements.map((s) => ({
+        success: true,
+        results: s.rows(),
+      }));
+      sql.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sql.exec("ROLLBACK");
+      throw error;
+    }
   },
 };
 const origin = "https://workbench.invalid",
@@ -345,6 +367,7 @@ beforeEach(() => {
     "task_sync_state",
     "cloud_sync",
     "recall_followups",
+    "ai_daily_usage",
   ])
     sql.exec("DELETE FROM " + table);
   sql
@@ -352,6 +375,20 @@ beforeEach(() => {
       "INSERT INTO workbench_snapshot VALUES('personal',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
     )
     .run(JSON.stringify(snapshot));
+  // Explicit empty synthetic legacy budget; production missing state remains closed.
+  sql
+    .prepare(
+      "INSERT INTO workbench_snapshot VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    )
+    .run(
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: "a".repeat(64),
+        revision: 0,
+        reservations: [],
+      }),
+    );
 });
 after(() => {
   globalThis.fetch = originalFetch;

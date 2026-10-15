@@ -99,7 +99,11 @@ function database(t, complete = true) {
       sql.exec(fs.readFileSync(path.join(app, "cloud", name), "utf8"));
     // Includes real trigger bodies and the reviewed stage 3 statement plan.
     if (complete !== "legacy")
-      for (const step of reviewedMigrationSteps())
+      // Frozen C-class stage8-6264621 profile covers 0006–0011 only; the 1.0
+      // launch backs up D1 by export instead, so 0012 stays outside it.
+      for (const step of reviewedMigrationSteps().filter(
+        (item) => item.id <= "0011",
+      ))
         for (const definition of step.definitions) sql.exec(definition.sql);
   }
   return { sql, db: d1(sql) };

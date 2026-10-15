@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   bootstrapFixture,
+  EMPTY_BUDGET_POOL,
   ALICE,
   BOB,
 } from "./phase15-production-bootstrap-helper.mjs";
@@ -516,7 +517,11 @@ for (const runtime of ["SQLite", "D1"]) {
 }
 
 test("isolated complete bootstrap settles response usage through the HTTP port to edited confirmation; every unsanitized page stays blocked", async (t) => {
-  const f = await bootstrapFixture(t, { model: true, owner: true });
+  const f = await bootstrapFixture(t, {
+    model: true,
+    owner: true,
+    budgetPool: true,
+  });
   const privateBefore = await f.api.requestHash(
     (
       await f.DB.prepare(
@@ -687,17 +692,28 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
   assert.equal(status.draft.value.tasks.length, 1);
   assert.equal(sends, 1);
   assert.equal(f.secretReads(), 1);
-  const pool = JSON.parse(
+  // Uploads settle only in the single daily ledger; the old pool is untouched.
+  assert.equal(
     (
       await f.DB.prepare(
         "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
       ).first()
     ).payload,
+    EMPTY_BUDGET_POOL,
   );
-  assert.equal(pool.reservations.length, 1);
-  assert.equal(pool.reservations[0].state, "consumed");
-  assert.equal(pool.reservations[0].chargedCostMicros, 712);
-  assert.equal(pool.reservations[0].intakeId, staged.intakeId);
+  const usage = (
+    await f.DB.prepare(
+      "SELECT purpose,state,charged_cost_micros,budget_binding FROM ai_daily_usage WHERE state!='imported'",
+    ).all()
+  ).results;
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].purpose, "upload");
+  assert.equal(usage[0].state, "settled");
+  assert.equal(usage[0].charged_cost_micros, 712);
+  assert.equal(
+    JSON.parse(usage[0].budget_binding).request.intakeId,
+    staged.intakeId,
+  );
   const callLedger = await f.DB.prepare(
     "SELECT state,payload FROM material_model_calls",
   ).first();

@@ -22,9 +22,17 @@ const kinds = [
   "permissionAudit",
   "sourceValidation",
 ];
+// Mirrors the separately approved S6 initialization of an empty legacy pool,
+// which the single daily ledger imports once. Missing state stays closed.
+export const EMPTY_BUDGET_POOL = JSON.stringify({
+  schemaVersion: "platform-ai-budget-v2",
+  policyHash: "a".repeat(64),
+  revision: 0,
+  reservations: [],
+});
 export async function bootstrapFixture(
   t,
-  { model = false, owner = false, runtime = "D1" } = {},
+  { model = false, owner = false, runtime = "D1", budgetPool = false } = {},
 ) {
   const api = await stage2Api(t, {
     additionalExports:
@@ -40,9 +48,15 @@ export async function bootstrapFixture(
     "0009-private-learning.sql",
     "0010-owner-material-lifecycle.sql",
     "0011-release-maintenance.sql",
+    "0012-ai-daily-usage.sql",
   ])
     for (const statement of stage3SchemaPlan(name).statements)
       await f.DB.prepare(statement).run();
+  if (budgetPool)
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES('stage2-budget:platform-ai-budget',?)",
+      EMPTY_BUDGET_POOL,
+    );
   if (owner) {
     await f.run("DELETE FROM account_profiles");
     await f.run("UPDATE auth_users SET username='provest' WHERE id=?", ALICE);
