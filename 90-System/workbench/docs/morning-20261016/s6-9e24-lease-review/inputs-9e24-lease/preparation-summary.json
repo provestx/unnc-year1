@@ -1,0 +1,33 @@
+{
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "manifestHash": "31b4f4e120641f81c28637469b9753d708415ed5694fc32a5b4183edf5526836",
+  "schemaHash": "28960fa6d2265ad039cb3e232e86d65104a13874cee78fdaabe7d7f05aeebaba",
+  "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
+  "openOperationId": "403c2976-f1d9-460f-ae55-3661439ddedc",
+  "leasePredicate": {
+    "sql": "SELECT CASE WHEN COUNT(*)=1 AND MIN(CASE WHEN id='study' AND owner=? AND typeof(expires_at)='integer' AND expires_at>=unixepoch()*1000+1000 AND expires_at<=unixepoch()*1000+2700000+1000 THEN 1 ELSE 0 END)=1 THEN 1 ELSE 0 END FROM study_writer_lease",
+    "bindings": [
+      "production-open:403c2976-f1d9-460f-ae55-3661439ddedc"
+    ]
+  },
+  "initializeAll25PredicatesPreserved": true,
+  "onlyOpenPredicateIndex13Changed": true,
+  "other24GeneratedOpenPredicatesPreserved": true,
+  "requiredManifestBindingsRecomputed": true,
+  "baselineTables": 22,
+  "baselineRows": 357,
+  "initialDataSnapshotUnchanged": true,
+  "initialCatalogUnchanged": true,
+  "typedStorageEncoding": "sqlite-storage-values-v1",
+  "expectedRuntimeRecords": 18,
+  "currentMainObservation": {
+    "sha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "observedAt": "2026-10-15 19:04:23 UTC",
+    "signalBranchSha": "4e7d1456a55f076995123c95b399a1c41efdafec"
+  },
+  "readyToPublish": false,
+  "clockOverride": false,
+  "startedAt": "2026-10-15T19:15:38.034Z",
+  "finishedAt": "2026-10-15T19:15:38.296Z",
+  "elapsedSeconds": 0.26063525
+}

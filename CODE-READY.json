@@ -1,6 +1,6 @@
 {
   "status": "CODE-READY",
-  "createdAt": "2026-10-15T18:55:01.021063+00:00",
+  "createdAt": "2026-10-15T19:37:58.669492+00:00",
   "pr27": {
     "number": 27,
     "state": "merged",
@@ -41,7 +41,7 @@
     "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
     "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
   },
-  "nextGate": "Claude signal 313590d1f43e2c5a47ec366aad4357aa78b4477b approves this full SHA conditional on CI run 38785854786; that CI condition is now met. Await exact origin/main fast-forward, then actual local rehearsal and valid production package before GO.",
+  "nextGate": "HOLD: main and MAIN-READY match 9e24. Request explicit Claude lease-package review; actual local Miniflare D1 open still UNAVAILABLE. No GO or READY-TO-PUBLISH.",
   "notes": [
     "PR27页面保留已合并历史头0d0aab6；本次候选是其原分支头9e24dcb，完整CI与实际checkout均对应新SHA。",
     "生产包绑定该新SHA重新生成；当前旧c3包仍HOLD。用户GO循环截止北京时间2026-10-16 13:00，不延长审批包自身有效期或其他生产操作期限。",
@@ -50,5 +50,59 @@
   ],
   "realDeepSeekCalls": 0,
   "productionWritesPerformed": false,
-  "deploymentTriggered": false
+  "deploymentTriggered": false,
+  "packageReview": {
+    "status": "HOLD_PENDING_EXPLICIT_CLAUDE_REVIEW_AND_SUCCESSFUL_LOCAL_REHEARSAL",
+    "path": "90-System/workbench/docs/morning-20261016/s6-9e24-lease-review",
+    "packageManifestSha256": "cb845acd6b7a2332f36b796c4b4147501ad6bc8648276ced0226bc2c395287a3",
+    "runtimeManifestSha256": "887d17f0d57bb43d65fcdbb59538ac27252e026b6710441fbf18468cbac8e1d6",
+    "files": 41,
+    "records": 18,
+    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "openPredicateChange": "index13 requires one exact study lease owner and live bounded TTL; initialize predicates remain unchanged",
+    "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
+    "expiresAtBeijing": "2026-10-16 08:30",
+    "explicitApprovalObserved": false
+  },
+  "localRehearsal": {
+    "success": false,
+    "databaseKind": "local Miniflare D1 only; no remote restore database used",
+    "failedStage": "local-reviewed-open",
+    "errorCode": "UNAVAILABLE",
+    "lastAttempt": "2026-10-15T19:36:04.207Z–2026-10-15T19:36:06.898Z",
+    "completedStages": [
+      "full typed backup import: 22 tables / 357 rows preserved",
+      "18 local R2 records with hash readback",
+      "7 reviewed migrations",
+      "platform budget initialization",
+      "closed real Worker startup"
+    ],
+    "diagnostic": {
+      "openBatchStatements": 54,
+      "technicalLabels": [
+        "D1_ERROR",
+        "SQLITE_ERROR"
+      ],
+      "all25PrechecksTrueViaReadonlySQLite": true,
+      "foreignKeyErrors": 0,
+      "retiredOwnerTriggerMatches": 0
+    },
+    "realDeepSeekCalls": 0,
+    "productionWrites": 0,
+    "remoteR2Writes": 0,
+    "GOExists": false
+  },
+  "productionBlockers": [
+    {
+      "kind": "workflow-entry",
+      "source": "9e24dcb",
+      "fact": "publish-site.yml passes 3 flags; retain-production-assets routes to parser requiring 8 fields; no non-test production command registration found",
+      "required": "reviewed production composition and exact-SHA CI before deployment"
+    },
+    {
+      "kind": "initialize-lease",
+      "fact": "initialize check13 requires zero leases but GHA acquires study lease first",
+      "required": "bind initialization approval to exact migration owner and TTL; preserve lease enforcement; fresh review"
+    }
+  ]
 }

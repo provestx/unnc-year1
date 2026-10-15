@@ -1,0 +1,211 @@
+{
+  "schemaVersion": "unnc-safe-production-package-manifest-v1",
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "files": [
+    {
+      "path": "b1b2-evidence/baseline-metadata.json",
+      "bytes": 18381,
+      "sha256": "767d24204051b26f549c24cf12cc0e266dd8203ab2805575582f0fe90e81bfac"
+    },
+    {
+      "path": "b1b2-evidence/export-receipt.json",
+      "bytes": 1693,
+      "sha256": "ba9151f5967978317c300eda52acdc5881c6fc9cb5adf43d93d05a4a30104d1b"
+    },
+    {
+      "path": "b1b2-evidence/oauth-readonly.json",
+      "bytes": 4479,
+      "sha256": "cd438cde531a7611e19c6c34428912473cc61cb44478d4406883050872057381"
+    },
+    {
+      "path": "b1b2-evidence/r2-list.json",
+      "bytes": 1036,
+      "sha256": "ea3be96624c25674ef307eaa1c67e4175e4b3a172a3e76b5c3a2fd04dda2eb3a"
+    },
+    {
+      "path": "code-review-ci-evidence.json",
+      "bytes": 2812,
+      "sha256": "2608f6d1946725b23afba7425af00786312ffd1cfe3b91db480b86b68c3a86f2"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/admission/production-9e24dcb-4cc057eb-initialize.json",
+      "bytes": 5680,
+      "sha256": "ef6bd1ebb4e5610a32673fbc2b6bb0ed16feb8c28bfeb49959482aba1ba505b3"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/admission/production-9e24dcb-4cc057eb-open.json",
+      "bytes": 7409,
+      "sha256": "1bd3a624909078f1796594786968d9177662c8dade454b05077a289736dc74e9"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/admission-operations/38cd03d1-7831-4070-ba01-42d877f14ee3.json",
+      "bytes": 5680,
+      "sha256": "ef6bd1ebb4e5610a32673fbc2b6bb0ed16feb8c28bfeb49959482aba1ba505b3"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/admission-operations/403c2976-f1d9-460f-ae55-3661439ddedc.json",
+      "bytes": 7409,
+      "sha256": "1bd3a624909078f1796594786968d9177662c8dade454b05077a289736dc74e9"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/assembly/production-9e24dcb-4cc057eb-assembly.json",
+      "bytes": 1665,
+      "sha256": "6dc605e9eb3ab7ae79a085728c036989462e91b402d39102f63ed1f1293d763d"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/deployments/9e24dcb0b06b82250086b22ac0fc18b71451b2fe.json",
+      "bytes": 7083,
+      "sha256": "0b6daa8e11b2e39eb32ccf60f62bbd7dad0245974ec161ea6d789b54b810de02"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/backgroundRecovery/b20f24f64dd833d6b2b46ae1fe38eade034338864a157cb99f37947a8fb82edd.json",
+      "bytes": 1428,
+      "sha256": "2246a890fc5a45c0dd0116091fc1aa703c37bb23248cad31a21175df1a2aef8c"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/completeBackupRestore/f049fdb2b1cab6cdace71ba8927dbb8c975769cb717bb3b405029ed1456db2fb.json",
+      "bytes": 4345,
+      "sha256": "6228bc7c5eee61db12242f06b8a15b65a89617a792034b65231ca0c4ac458955"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
+      "bytes": 2124,
+      "sha256": "c40ad90df89123969fe6d7033b643941da66619a7d8ae78d571da6729df3720f"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/modelExecution/b7ae5ccb37808950a3f6f041ea256c4d40b9fb7de6e03c34f8e539c95ca54351.json",
+      "bytes": 2080,
+      "sha256": "9340b9b051375807f2837d24eebbe78422d55d39d377be22b25ca261e6c85a70"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/nativeIdentity/aaf838534dfc3195c72e9b876bd0cca4471326a24450ae2fbc4935fd9e588faf.json",
+      "bytes": 1212,
+      "sha256": "fc5d11a295f1e552457cbcc6379a04132e8539a9244a0442cf706d2d4c137d4a"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/permissionAudit/bc47b16bd75a04a393a5cf1d6b547ca4e47e30e501a4786fb6b9f8b0f6e96ebe.json",
+      "bytes": 5555,
+      "sha256": "11d44b42a6f028d753430ab7cabb2fccd796f6c118d844f6c2c445447abecd66"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/privateResources/18087d0e5a0412a526293bef53d332b6fe91eb6a0934ada5a7f2884ddbe8f343.json",
+      "bytes": 2520,
+      "sha256": "eef882b08dfc7e773d50394766c490994e528c8da688050030929474a945cafd"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/schema/f1347de092802763b0d4b261dad91f07aaa9c02e9e07c2a19aac8866c39c2701.json",
+      "bytes": 4855,
+      "sha256": "857f5fb7aa127f27ec42bba87ed3c3fcca0c6b732cd0f3513088ff6b229a8489"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
+      "bytes": 2842,
+      "sha256": "2d8068cc7002dfe4a97ea2fd48dff3c83e0409f8c1b9a8551af0571d1ed2fe86"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/evidence/sourceValidation/9ae5ddb3187bce83c6afcce2c31c86288f7317a3e4c0e92bdd5690d1f069b239.json",
+      "bytes": 3441,
+      "sha256": "26ac19c85671fb09a95b662ec3dc2c7c96da5e95c7232fca87f4f6b7be24d64c"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/migration/production-9e24dcb-4cc057eb-migrations.json",
+      "bytes": 15676,
+      "sha256": "4449211b0dcf1cca88b3313e3cdf873fb7897a3e3ce9ab6ec0e78c6513fbd988"
+    },
+    {
+      "path": "g2-output-9e24-lease/release-reviews/model/production-9e24dcb-4cc057eb-model.json",
+      "bytes": 1348,
+      "sha256": "e49a18bcf24aeb3f711320cbec3470e80836cda3b9ddea694b535c75baf85da6"
+    },
+    {
+      "path": "g3-output-9e24-lease/platform-budget-state.json",
+      "bytes": 153,
+      "sha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0"
+    },
+    {
+      "path": "g3-output-9e24-lease/platform-budget-summary.json",
+      "bytes": 701,
+      "sha256": "8ba71eda307af835056fa8af742f1b04f2c41220a06a796c576ae374d6d393c9"
+    },
+    {
+      "path": "g3-output-9e24-lease/platform-budget.sql",
+      "bytes": 483,
+      "sha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4"
+    },
+    {
+      "path": "generator-receipts.json",
+      "bytes": 7825,
+      "sha256": "bd0337590ac912433c399ceabf9fe8e7fc5213772980a917d4e68688e7398174"
+    },
+    {
+      "path": "historical-phase-semantics-c3.json",
+      "bytes": 2942,
+      "sha256": "bb4edb37e50781cd4d6241b405b7a3c40a3d927cf7220c2b5a3ba94ec296caa5"
+    },
+    {
+      "path": "inputs-9e24-lease/authorization.json",
+      "bytes": 3495,
+      "sha256": "709d930c7eb8d5ef0637ce9be81c4feee4a9ad51e97d416eb1385e0f87668004"
+    },
+    {
+      "path": "inputs-9e24-lease/expected-model-record.json",
+      "bytes": 1626,
+      "sha256": "63b3e99569d6defd4b9948ee29b20de5924ffbd8182335a15e38fe9111504a38"
+    },
+    {
+      "path": "inputs-9e24-lease/platform-budget-preparation.json",
+      "bytes": 420,
+      "sha256": "9ce9a20bf3698b020d33b5925dcf1d4765cab94157281372348da264b7993888"
+    },
+    {
+      "path": "inputs-9e24-lease/preparation-summary.json",
+      "bytes": 1512,
+      "sha256": "5b38403eedaa6980f6aa76c69b49e1c1eaa054c2017552ce4cc48f81a78323e0"
+    },
+    {
+      "path": "inputs-9e24-lease/production-reviews.input.json",
+      "bytes": 85443,
+      "sha256": "31b2660eab2763b5f1f66b1cad26a233d851e764cb859d6eb078ab94922f411e"
+    },
+    {
+      "path": "inputs-9e24-lease/scope.json",
+      "bytes": 7393,
+      "sha256": "1e12b9f6227ed5a613f5c0dc51b67f7f2366e2be461ab98e030a5e45150762f3"
+    },
+    {
+      "path": "inputs-9e24-lease/templates/intake_draft.txt",
+      "bytes": 1801,
+      "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+    },
+    {
+      "path": "inputs-9e24-lease/templates/private_learning_grade.txt",
+      "bytes": 3703,
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    },
+    {
+      "path": "lease-binding.json",
+      "bytes": 1094,
+      "sha256": "082683c7ea0f773467f254ae701d904d65c4f47f00e5b0a54d742af0f4d789b6"
+    },
+    {
+      "path": "offline-verification.json",
+      "bytes": 9148,
+      "sha256": "faa2da472c4764d5a5ca3d537e6eed29c8415f28fd79ff1aa4ae490906a0b452"
+    },
+    {
+      "path": "runtime-upload-manifest.json",
+      "bytes": 5025,
+      "sha256": "887d17f0d57bb43d65fcdbb59538ac27252e026b6710441fbf18468cbac8e1d6"
+    },
+    {
+      "path": "status.json",
+      "bytes": 1539,
+      "sha256": "e33b66806e9dda05d2f8f2efde4073f5cf732e563089e46adfd0bc890d977f58"
+    }
+  ],
+  "manifestSelfExcluded": true,
+  "fileCountExcludingManifest": 40,
+  "runtimeRecordCount": 18,
+  "runtimeUploadManifestSha256": "887d17f0d57bb43d65fcdbb59538ac27252e026b6710441fbf18468cbac8e1d6",
+  "productionReadinessAtPreparation": "HOLD pending real local rehearsal and root release"
+}

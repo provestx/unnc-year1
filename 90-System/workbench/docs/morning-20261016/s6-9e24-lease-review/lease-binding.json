@@ -1,0 +1,19 @@
+{
+  "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+  "openOperationId": "403c2976-f1d9-460f-ae55-3661439ddedc",
+  "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
+  "approvedOpenCheckIndexZeroBased": 13,
+  "exactReviewedPredicate": {
+    "sql": "SELECT CASE WHEN COUNT(*)=1 AND MIN(CASE WHEN id='study' AND owner=? AND typeof(expires_at)='integer' AND expires_at>=unixepoch()*1000+1000 AND expires_at<=unixepoch()*1000+2700000+1000 THEN 1 ELSE 0 END)=1 THEN 1 ELSE 0 END FROM study_writer_lease",
+    "bindings": [
+      "production-open:403c2976-f1d9-460f-ae55-3661439ddedc"
+    ]
+  },
+  "leaseTtlMs": 2700000,
+  "clockRoundingAllowanceMs": 1000,
+  "initialize25PredicatesUnchanged": true,
+  "other24GeneratedOpenPredicatesUnchanged": true,
+  "scopeBindsPredicateDigest": true,
+  "operatorRequirement": "The trusted private assertLease callback/request must use this exact leaseOwner and acquire/assert/release the real shared study lease. R2 CLI still receives only the manifest SHA; no extra R2 argument is introduced.",
+  "productSourceChanged": false
+}

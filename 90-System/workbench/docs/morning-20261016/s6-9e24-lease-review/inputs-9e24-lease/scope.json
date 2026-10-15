@@ -1,0 +1,148 @@
+{
+  "scope": {
+    "schemaVersion": "unnc-production-approved-package-scope-v1",
+    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+    "resourceIds": {
+      "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "operationId": "38cd03d1-7831-4070-ba01-42d877f14ee3",
+    "openOperationId": "403c2976-f1d9-460f-ae55-3661439ddedc",
+    "openRevision": "e90bb1ff-221b-4d19-8c45-188a89fc50ff",
+    "deploymentRevision": "production-9e24dcb-4cc057eb",
+    "approvedAt": 1792087200000,
+    "expiresAt": 1792110600000,
+    "runtimeExpiresAt": 1801411199000,
+    "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+    "modelEvidenceDigest": "15718c69e10d5884866eeab929ac4cb2830ba4f36fb3f620744a54e540a08d86",
+    "modelApprovalDigest": "c0ed05c2c1b3945a8e1fa1143b53cb5eeaf804331bed00c5ab53ad1d68fe41c1",
+    "templates": [
+      {
+        "id": "production-intake-v1",
+        "purpose": "intake_draft",
+        "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+      },
+      {
+        "id": "production-learning-grade-v1",
+        "purpose": "private_learning_grade",
+        "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+      }
+    ],
+    "modelDispatch": {
+      "kind": "reviewed",
+      "bindingDigest": "4def0e34eea87c067bfa932516d57195383735f58cf719e1d1a90a3075b6169f",
+      "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+      "evidenceDigest": "b7ae5ccb37808950a3f6f041ea256c4d40b9fb7de6e03c34f8e539c95ca54351"
+    },
+    "evidenceDigests": {
+      "schema": "f1347de092802763b0d4b261dad91f07aaa9c02e9e07c2a19aac8866c39c2701",
+      "nativeIdentity": "aaf838534dfc3195c72e9b876bd0cca4471326a24450ae2fbc4935fd9e588faf",
+      "privateResources": "18087d0e5a0412a526293bef53d332b6fe91eb6a0934ada5a7f2884ddbe8f343",
+      "backgroundRecovery": "b20f24f64dd833d6b2b46ae1fe38eade034338864a157cb99f37947a8fb82edd",
+      "completeBackupRestore": "f049fdb2b1cab6cdace71ba8927dbb8c975769cb717bb3b405029ed1456db2fb",
+      "permissionAudit": "bc47b16bd75a04a393a5cf1d6b547ca4e47e30e501a4786fb6b9f8b0f6e96ebe",
+      "sourceValidation": "9ae5ddb3187bce83c6afcce2c31c86288f7317a3e4c0e92bdd5690d1f069b239",
+      "modelExecution": "b7ae5ccb37808950a3f6f041ea256c4d40b9fb7de6e03c34f8e539c95ca54351"
+    },
+    "initialSchemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+    "expectedMigratedProductionSchemaHash": "28960fa6d2265ad039cb3e232e86d65104a13874cee78fdaabe7d7f05aeebaba",
+    "initialDataSnapshotDigest": "d31ab928cc637c0dcb2c617e88436fe2456e1b953f60d1d7a5429b5896187aa0",
+    "freshProductionExport": {
+      "file": "source-attempt-1.sql",
+      "bytes": 337781,
+      "sha256": "af86a8405445685675b674b8f241b067842b6ffabb579515d23baac0cc6013c5"
+    },
+    "historicalB1B2SourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "codeApprovalSignalSha": "313590d1f43e2c5a47ec366aad4357aa78b4477b",
+    "productionExecutionPerformed": false,
+    "currentCandidateEvidence": {
+      "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+      "ciRun": 38785854786,
+      "ciUrl": "https://github.com/provestx/unnc-year1/actions/runs/38785854786",
+      "ciStatus": "completed",
+      "ciConclusion": "success",
+      "ciUpdatedAt": "2026-10-15T18:51:16Z",
+      "ciEvidenceCheckedAt": "2026-10-15 18:52:08 UTC",
+      "ciEvidenceSha256": "983000d84752272d65955eb0421a0725f7e9ac14ac54a881695d9e31909ee9bd",
+      "actualCheckouts": {
+        "node": {
+          "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+          "eventSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+          "ref": "refs/heads/codex/stage9-production-plan",
+          "event": "push",
+          "node": "v24.21.0",
+          "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+        },
+        "browser": {
+          "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+          "eventSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+          "ref": "refs/heads/codex/stage9-production-plan",
+          "event": "push",
+          "node": "v24.21.0",
+          "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+        }
+      },
+      "nodeTests": {
+        "tests": 2490,
+        "suites": 0,
+        "pass": 2490,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1273353.268868
+      },
+      "nodeGuardExit": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      "browserFileCount": 29,
+      "browserTAP": {
+        "tests": 33,
+        "pass": 33,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "codeApprovalSignalSha": "313590d1f43e2c5a47ec366aad4357aa78b4477b",
+      "codeApprovalRow": "| 03:43 | CODE-APPROVED 9e24dcb0b06b82250086b22ac0fc18b71451b2fe（以 CI 为条件） | 审过 c3dac9b→9e24dcb：legacyRound 在账号模式下改用 resolveAccountIdentity（touchSession:false）复核角色，与 access/identity.ts 用法一致，非账号模式不变；新增 stage9-v2-legacy-grader 测试，无放宽。条件：CI run 38785854786 全绿。绿后 Claude 将快进 main 到此 SHA，会在此追加 MAIN-READY 行。继续彩排 |",
+      "codeApprovalObservedAt": "2026-10-15 18:52:19 UTC",
+      "approvalWasConditionalOnCI": true,
+      "ciConditionSatisfied": true,
+      "mainObserved": {
+        "sha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
+        "observedAt": "2026-10-15 19:04:23 UTC",
+        "signalBranchSha": "4e7d1456a55f076995123c95b399a1c41efdafec"
+      },
+      "mainEqualsCandidateAtThatObservation": true,
+      "productionReadiness": "HOLD pending real local rehearsal and root production-release decision; exact source main observed",
+      "humanHardDeadlineBeijing": "2026-10-16 08:30",
+      "expiresAt": 1792110600000,
+      "previousMainObservation": {
+        "sha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
+        "observedAt": "2026-10-15 18:52:19 UTC"
+      }
+    },
+    "openLeaseBinding": {
+      "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
+      "operationId": "403c2976-f1d9-460f-ae55-3661439ddedc",
+      "predicate": {
+        "sql": "SELECT CASE WHEN COUNT(*)=1 AND MIN(CASE WHEN id='study' AND owner=? AND typeof(expires_at)='integer' AND expires_at>=unixepoch()*1000+1000 AND expires_at<=unixepoch()*1000+2700000+1000 THEN 1 ELSE 0 END)=1 THEN 1 ELSE 0 END FROM study_writer_lease",
+        "bindings": [
+          "production-open:403c2976-f1d9-460f-ae55-3661439ddedc"
+        ]
+      },
+      "predicateDigest": "74ef103b25a6f37f27e337aa962a732c742b53bc43f1dd655edb155edb1fc9bb",
+      "ttlMs": 2700000,
+      "roundingAllowanceMs": 1000,
+      "phaseCorrection": "Exact approved study lease replaces empty-table check only for open; initialize retains empty lease predicate"
+    }
+  },
+  "manifestHash": "31b4f4e120641f81c28637469b9753d708415ed5694fc32a5b4183edf5526836"
+}
