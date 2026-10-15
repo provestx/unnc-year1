@@ -19,7 +19,7 @@ test("D1: reviewed open preserves signed admin legacy save/grading and charges o
     sends++;
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     assert.equal(options.method, "POST");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.credentials, "omit");
     assert.ok(options.signal instanceof AbortSignal);
     const body = JSON.parse(options.body);

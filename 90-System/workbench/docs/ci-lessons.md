@@ -104,3 +104,14 @@
 - browser 根因：`stage2-review-recovery` 的 async `waitForFunction` predicate 返回 Promise，当前 Playwright 先以其truthy结束轮询，最终false仍返回handle；测试又未断言handle，故未真正等待administrator，不能据此认定产品授权错。按用户16:42批准，仅测试等待精准任命POST的200及匹配operation/target/administrator/hash回执，再显式GET断言administrator；保留DB两条授权及普通账号隔离全部断言。
 - 本提交受影响本地验证：`node --test tests/cloud-migration.mjs tests/stage8-production-migrations.mjs` 59/59；完整真实 `node --test tests/browser/stage2-review-recovery.mjs` 2/2（13.68秒）；两变更测试ESLint／Prettier通过，产品权限净增0。以上不替代新候选完整CI，旧失败run未重跑。
 - 下次最小检查：发布调用参数或顺序改变时，同时验证 cloud-migration 的两条实际部署路径与 stage8 的共享 query/lease、缺端口拒绝；只改旧字符串匹配不能丢掉已审端口和顺序约束。未重跑旧失败 CI；新候选的完整回归仍须对应实际 SHA。
+
+
+## 2026-10-15：两阶段发布与原生 Workers redirect 的旧测试契约
+
+- Run：[38803755851](https://github.com/provestx/unnc-year1/actions/runs/38803755851)，候选、event 与两项任务日志的 actual checkout 均 `b8c133ead0bc9359c91b1b0851249feec18580fa`，原 `codex/stage9-production-plan` 分支 push。2026-10-15 20:56:11 UTC 完整 failure；Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
+- 类型：代码／测试。Node job `116659172770` 实际选择153文件，2566项中2563 pass／3 fail，cancel／skip／todo均0，真实guard status1／signal null／spawnError null／exit1。TypeScript、lint、formatting未执行，不能用提交前本地通过代称这次远端通过。Browser job `116659172343` 完整成功：29选择／29实际文件，全部child成功；其中10个报告TAP的脚本合计33/33，其余custom脚本不伪造统一断言总数。aggregate失败，两个生产job skipped。
+- 已确认首个失败：`tests/regression-selectors.mjs:229` 仍整文件匹配旧 `publish-site.yml` 模板（只允许Node selector与binding opt-in）；本次已授权stage/select入口加入显式参数、独立审批下载及内部精确租约，240行strictEqual因此失败。需要更新受审工作流契约，同时保留人工触发、禁止自动发布及完整Node选择器保障；不为适配测试回退真实发布门槛。
+- 已确认另外两项根因：`tests/stage4-legacy-daily-usage.mjs:325` 原生D1发送得到UNAVAILABLE，`tests/stage9-legacy-grader-bootstrap.mjs:194` D1 reviewed-open批改实际502/UNAVAILABLE而非200；两文件fetch mock在361行／22行仍严格要求 `redirect:error`，新原生Workers transport传 `manual` 后旧断言抛错并按设计映射为UNAVAILABLE。本地原样重现了两处相同失败与技术栈，分别仅更新该行manual期望后，完整stage4 7/7、完整stage9 1/1通过，原身份拒绝、单次发送／重放、settled账本及金额预算断言均未变。没有更改产品错误处理或放宽200期望。
+- 修复及验证：selector已按本次授权stage/select契约修正，原人工唯一trigger、Node／浏览器隔离验证、日志、只读权限、精确main和独立审批链保留。完整selector 11/11；与上述两个完整文件共19/19，ESLint及Prettier检查退出0。新候选完整CI待执行，本地定向结果不替代它；CI实际失败证据摘要的SHA256为 `8c690ff1879054f1e2c99c20e77f744bc9df704d3663c0d5e84d8560b8cec5b4`。
+- 当前边界：未重跑原失败run，未减少选择器或原预算、身份、发送次数及保留断言；GO、生产数据库／R2写入、Worker上传和部署均未执行，模型全局仍两次unknown，未新增真实调用。
+- 下次最小检查：原生fetch选项或发布工作流契约变更时，在所有直接消费者中追踪 `redirect` 严格断言及整文件工作流基线，再完整验证受影响文件；仅phase15测试或独立新入口组合通过不覆盖旧stage4/stage9及全文件selector消费者。保留原错误拒绝和业务断言，不加skip或增加超时掩盖失败。

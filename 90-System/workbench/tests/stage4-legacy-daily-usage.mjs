@@ -358,7 +358,7 @@ test("native D1: reviewed legacy binding clamps output, preserves exact source h
   const savedFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.deepseek.com/chat/completions");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.equal(init.headers.Authorization, "Bearer SYNTHETIC_ONLY");
     captured = JSON.parse(init.body);
     sends++;
