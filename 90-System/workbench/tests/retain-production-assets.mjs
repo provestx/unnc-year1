@@ -264,6 +264,7 @@ test("generated Worker keeps authentication, response headers and named exports 
   prepareRetainedAssets(f.configPath);
   const delegated = [];
   const runtime = new Miniflare({
+    cf: false,
     rootPath: f.server,
     modulesRoot: f.server,
     modules: true,

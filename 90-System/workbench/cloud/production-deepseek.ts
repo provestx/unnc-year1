@@ -150,7 +150,7 @@ export function createProductionDeepSeekTransport(
           },
           body,
           signal,
-          redirect: "error",
+          redirect: "manual",
           credentials: "omit",
           cache: "no-store",
         });

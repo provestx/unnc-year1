@@ -108,9 +108,20 @@ export const migrationSchemaHash = (rows) =>
   migrationDigest(catalogShape(rows));
 
 // Explicit read port only; summaries contain no private cells or lease writes.
-export async function migrationDataSnapshot(db) {
+export async function migrationDataSnapshot(
+  db,
+  { runningStudyLeaseOwner } = {},
+) {
   if (typeof db?.prepare !== "function" || typeof db.batch !== "function")
     unavailable("explicit snapshot database required");
+  if (
+    runningStudyLeaseOwner !== undefined &&
+    (typeof runningStudyLeaseOwner !== "string" ||
+      !/^production-migration:[A-Za-z0-9:._-]{1,99}$/.test(
+        runningStudyLeaseOwner,
+      ))
+  )
+    unavailable("exact reviewed migration lease owner required");
   const catalog = await migrationCatalog(db);
   const application = ({ name }) =>
     !name.startsWith("sqlite_") && !["_cf_KV", "_cf_METADATA"].includes(name);
@@ -136,9 +147,12 @@ export async function migrationDataSnapshot(db) {
   };
   const reads = tables.map(({ name }, i) => {
     if (!columns[i].results.length) unavailable("missing table columns");
-    return db.prepare(
-      `SELECT count(*) n,json_group_array(json_array(${columns[i].results.map((row) => cell(row.name)).join(",")})) encoded FROM ${quote(name)}`,
+    const runningLease =
+      name === "study_writer_lease" && runningStudyLeaseOwner !== undefined;
+    const statement = db.prepare(
+      `SELECT count(*) n,json_group_array(json_array(${columns[i].results.map((row) => cell(row.name)).join(",")})) encoded FROM ${quote(name)}${runningLease ? " WHERE id IS NOT 'study' OR owner IS NOT ?" : ""}`,
     );
+    return runningLease ? statement.bind(runningStudyLeaseOwner) : statement;
   });
   const result = await db.batch([
     db.prepare(catalogSql),

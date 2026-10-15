@@ -7,7 +7,16 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { reviewedGitBlob } from "./reviewed-release-file-ports.mjs";
-import { createReviewedMigrationRunner } from "./production-migration-ledger.mjs";
+import {
+  createReviewedMigrationRunner,
+  migrationDataSnapshot,
+  assertMigrationDataPreserved,
+  migrationDigest,
+} from "./production-migration-ledger.mjs";
+import {
+  reviewedMigrationLeaseOwner,
+  reviewedMigrationLeaseCheck,
+} from "./reviewed-migration-lease.mjs";
 import {
   createRestoreGitApprovalRoot,
   createWranglerMigrationRequest,
@@ -19,6 +28,16 @@ import {
 const closed = () => {
   throw new Error("Reviewed migration execution unavailable; migration closed");
 };
+const productionExecutions = new WeakMap();
+export async function assertReviewedProductionMigrationExecution(
+  ports,
+  { sourceCommit } = {},
+) {
+  const approved = productionExecutions.get(ports);
+  if (!approved || sourceCommit !== approved.sourceRevision) closed();
+  await approved.inspect();
+  return true;
+}
 export async function loadReviewedMigrationExecution({
   configPath,
   review,
@@ -203,10 +222,53 @@ export async function loadReviewedMigrationExecution({
   if (production) {
     // Inspection must succeed before the publish hook can write a lease row.
     await createReviewedMigrationRunner(ports).inspect();
-    ports.lease = (action, owner) =>
-      lease(action, owner, { query, now: now() });
-    ports.assertLease = () =>
-      ports.lease("assert", process.env.UNNC_LEASE_OWNER);
+    const leaseOwner = reviewedMigrationLeaseOwner(anchor.approvalId);
+    const initialization = await readers.admission.read(
+      anchor.firstInstall.approvalId,
+    );
+    const expectedCheck = reviewedMigrationLeaseCheck(anchor.approvalId);
+    if (
+      !initialization?.checks?.some(
+        (check) => migrationDigest(check) === migrationDigest(expectedCheck),
+      ) ||
+      anchor.initialDataSnapshot?.tables?.find(
+        (table) => table.name === "study_writer_lease",
+      )?.rowCount !== 0
+    )
+      closed();
+    const preservationSnapshot = () =>
+      migrationDataSnapshot(db, { runningStudyLeaseOwner: leaseOwner });
+    assertMigrationDataPreserved(
+      anchor.initialDataSnapshot,
+      await preservationSnapshot(),
+    );
+    ports.leaseOwner = leaseOwner;
+    ports.lease = (action, owner = leaseOwner) => {
+      if (owner !== leaseOwner) closed();
+      return lease(action, owner, { query, now: now() });
+    };
+    ports.assertLease = async () => {
+      const held = await ports.lease("assert", leaseOwner);
+      if (
+        held.held !== true ||
+        !Number.isSafeInteger(held.expiresAt) ||
+        held.expiresAt > now() + 45 * 60 * 1000 + 1000
+      )
+        closed();
+      return held;
+    };
+    ports.verifyPreservation = async () => {
+      await ports.assertLease();
+      assertMigrationDataPreserved(
+        anchor.initialDataSnapshot,
+        await preservationSnapshot(),
+      );
+    };
+    Object.freeze(ports);
+    productionExecutions.set(ports, {
+      sourceRevision: review.sourceRevision,
+      inspect: () => createReviewedMigrationRunner(ports).inspect(),
+    });
   }
   return ports;
 }

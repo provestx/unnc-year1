@@ -150,7 +150,7 @@ async function setup(
     async fetch(url, init) {
       assert.equal(url, "https://api.deepseek.com/chat/completions");
       assert.equal(init.headers.Authorization, "Bearer SYNTHETIC_ONLY");
-      assert.equal(init.redirect, "error");
+      assert.equal(init.redirect, "manual");
       sends++;
       const wire = JSON.parse(init.body);
       const input = JSON.parse(JSON.parse(wire.messages[1].content).source);

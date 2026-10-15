@@ -45,7 +45,7 @@ await bundle({
         b.onResolve(
           {
             filter:
-              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs|\.\/production-task-preflight\.mjs)$/,
+              /^(synthetic-release-runtime|node:fs|node:child_process|\.\.\/\.\.\/cloud-backup\/lease\.mjs|\.\/retain-production-assets\.mjs|\.\/production-release-state\.mjs|\.\/production-task-preflight\.mjs|\.\/production-resource-metadata-reader\.mjs)$/,
           },
           (args) => ({ path: args.path, namespace: "release-boundary" }),
         );
@@ -61,6 +61,7 @@ await bundle({
             "./retain-production-assets.mjs": `${runtimeImport} export const prepareRetainedAssets=()=>getRuntime().forbidden('prepareRetainedAssets');`,
             "./production-release-state.mjs": `${runtimeImport} export const readProductionReleaseState=(...args)=>getRuntime().readState(...args);export const assertStagedRetainedState=(...args)=>getRuntime().assertStaged(...args);export const assertSameRetainedState=(...args)=>getRuntime().assertSame(...args);`,
             "./production-task-preflight.mjs": `${runtimeImport} export const readProductionTaskState=(...args)=>getRuntime().readTaskState(...args);export const assertProductionTaskStateUnchanged=(...args)=>getRuntime().assertTaskState(...args);`,
+            "./production-resource-metadata-reader.mjs": `${runtimeImport} export const readProductionResourceBindingObservation=()=>getRuntime().forbidden('unexpected binding metadata read');export const readAndVerifyProductionResourceBindingDelta=()=>getRuntime().forbidden('unexpected binding delta review');`,
           }[args.path];
           assert.ok(contents, "unmocked release boundary");
           return { contents };

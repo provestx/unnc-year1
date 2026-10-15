@@ -23,7 +23,12 @@ import { reviewedGitBlob } from "../scripts/reviewed-release-file-ports.mjs";
 import {
   loadReviewedMigrationExecution,
   runReviewedMigrationExecution,
+  assertReviewedProductionMigrationExecution,
 } from "../scripts/reviewed-migration-execution.mjs";
+import {
+  reviewedMigrationLeaseOwner,
+  reviewedMigrationLeaseCheck,
+} from "../scripts/reviewed-migration-lease.mjs";
 
 import {
   migrateStage2Schema,
@@ -645,6 +650,7 @@ async function executionFixture(t, production = false) {
   }
   records[`release-reviews/assembly/${assembly.approvalId}.json`] = assembly;
   const action = f.action();
+  if (production) action.checks.push(reviewedMigrationLeaseCheck(approvalId));
   action.assemblyDigest = await f.api.releaseDigest(
     f.api.releaseCanonicalJson(assembly),
   );
@@ -774,6 +780,12 @@ test("real reviewed execution factory loads synthetic Git evidence, creates its 
   assert.equal(execution.approvalId, approvalId);
   assert.equal(execution.lease, undefined);
   assert.equal(execution.assertLease, undefined);
+  await assert.rejects(
+    assertReviewedProductionMigrationExecution(execution, {
+      sourceCommit: f.git.sourceRevision,
+    }),
+    /migration closed/,
+  );
   assert.deepEqual(
     (await execution.query("SELECT ? AS value", ["SYNTHETIC_QUERY"])).results,
     [{ value: "SYNTHETIC_QUERY" }],
@@ -821,7 +833,7 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
   assert.ok(
     f.calls.includes(`r2:release-reviews/migration/${approvalId}.json`),
   );
-  const owner = "synthetic-reviewed-driver",
+  const owner = reviewedMigrationLeaseOwner(approvalId),
     previousOwner = process.env.UNNC_LEASE_OWNER;
   try {
     process.env.UNNC_LEASE_OWNER = owner;
@@ -876,6 +888,177 @@ test("production factory reads synthetic R2 reviews and shares its inspected dat
   assertMigrationDataPreserved(
     deniedBefore,
     await migrationDataSnapshot(denied.db),
+  );
+});
+
+test("reviewed migration preserves the complete old snapshot while excluding only its exact active run lease", async (t) => {
+  const f = await executionFixture(t, true);
+  const execution = await loadReviewedMigrationExecution({
+    ...f.input,
+    review: { sourceRevision: f.git.sourceRevision },
+    production: true,
+  });
+  const owner = reviewedMigrationLeaseOwner(approvalId);
+  assert.equal(execution.leaseOwner, owner);
+  assert.equal(
+    await assertReviewedProductionMigrationExecution(execution, {
+      sourceCommit: f.git.sourceRevision,
+    }),
+    true,
+  );
+  assert.equal(Object.isFrozen(execution), true);
+  for (const fake of [
+    {},
+    { ...execution },
+    JSON.parse(
+      JSON.stringify({
+        sourceRevision: f.git.sourceRevision,
+        leaseOwner: owner,
+      }),
+    ),
+  ])
+    await assert.rejects(
+      assertReviewedProductionMigrationExecution(fake, {
+        sourceCommit: f.git.sourceRevision,
+      }),
+      /migration closed/,
+    );
+  await assert.rejects(
+    assertReviewedProductionMigrationExecution(execution, {
+      sourceCommit: "e".repeat(40),
+    }),
+    /migration closed/,
+  );
+  assert.throws(() => execution.lease("acquire", "another-run"), /closed/);
+  assert.equal((await execution.lease("acquire")).held, true);
+  assert.throws(
+    () => assertMigrationDataPreserved(f.anchor.initialDataSnapshot, {}),
+    /complete preservation/,
+  );
+  await execution.verifyPreservation();
+  const raw = await migrationDataSnapshot(execution.db);
+  assert.throws(
+    () => assertMigrationDataPreserved(f.anchor.initialDataSnapshot, raw),
+    /old table rows/,
+  );
+  const migrated = await migrateStage2Schema(execution);
+  assert.equal(migrated.schema.complete, true);
+  await execution.verifyPreservation();
+  assert.equal((await execution.assertLease()).held, true);
+  assert.equal(
+    f.sqlite.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
+    1,
+  );
+
+  f.sqlite
+    .prepare("INSERT INTO study_writer_lease VALUES('other',?,?)")
+    .run(owner, 100000);
+  await assert.rejects(execution.verifyPreservation(), /old table rows/);
+  f.sqlite
+    .prepare(
+      "UPDATE study_writer_lease SET owner='another-run' WHERE id='other'",
+    )
+    .run();
+  await assert.rejects(execution.verifyPreservation(), /old table rows/);
+  f.sqlite.prepare("DELETE FROM study_writer_lease WHERE id='other'").run();
+  f.sqlite
+    .prepare("INSERT INTO study_writer_lease VALUES(NULL,?,100000)")
+    .run(owner);
+  const nullIdSnapshot = await migrationDataSnapshot(execution.db, {
+    runningStudyLeaseOwner: owner,
+  });
+  assert.equal(
+    nullIdSnapshot.tables.find((table) => table.name === "study_writer_lease")
+      .rowCount,
+    1,
+    "NULL-id same-owner rows remain visible in the typed preservation snapshot",
+  );
+  await assert.rejects(execution.verifyPreservation(), /old table rows/);
+  f.sqlite.prepare("DELETE FROM study_writer_lease WHERE id IS NULL").run();
+  f.sqlite
+    .prepare("UPDATE study_writer_lease SET expires_at=0 WHERE id='study'")
+    .run();
+  await assert.rejects(execution.verifyPreservation(), /租约已失效/);
+  f.sqlite
+    .prepare(
+      "UPDATE study_writer_lease SET expires_at=100000.5 WHERE id='study'",
+    )
+    .run();
+  await assert.rejects(execution.verifyPreservation(), /migration closed/);
+  f.sqlite
+    .prepare("UPDATE study_writer_lease SET expires_at=100000 WHERE id='study'")
+    .run();
+  f.sqlite
+    .prepare(
+      "UPDATE workbench_snapshot SET payload='{}' WHERE id='synthetic-private'",
+    )
+    .run();
+  await assert.rejects(execution.verifyPreservation(), /old table rows/);
+});
+
+test("migration lease predicate excludes only the approved operation's study row", () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    sqlite.exec(
+      "CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
+    );
+    const check = reviewedMigrationLeaseCheck(approvalId);
+    const value = () =>
+      Object.values(sqlite.prepare(check.sql).get(...check.bindings))[0];
+    assert.equal(value(), 1);
+    sqlite
+      .prepare("INSERT INTO study_writer_lease VALUES('study',?,100000)")
+      .run(reviewedMigrationLeaseOwner(approvalId));
+    assert.equal(value(), 1);
+    sqlite
+      .prepare("INSERT INTO study_writer_lease VALUES(NULL,?,100000)")
+      .run(reviewedMigrationLeaseOwner(approvalId));
+    assert.equal(value(), 0, "NULL-id same-owner rows cannot be excluded");
+    sqlite.exec("DELETE FROM study_writer_lease WHERE id IS NULL");
+    assert.equal(value(), 1);
+    sqlite.exec(
+      "INSERT INTO study_writer_lease VALUES('another','foreign-run',100000)",
+    );
+    assert.equal(value(), 0);
+    sqlite.exec(
+      "DELETE FROM study_writer_lease WHERE id='another';UPDATE study_writer_lease SET owner='foreign-run'",
+    );
+    assert.equal(value(), 0);
+    assert.throws(
+      () => reviewedMigrationLeaseOwner("x".repeat(100)),
+      /unavailable/,
+    );
+    assert.equal(reviewedMigrationLeaseOwner("x".repeat(99)).length, 120);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("production initialization requires the reviewed operation's exact lease predicate before any write", async (t) => {
+  const f = await executionFixture(t, true);
+  const action =
+    f.records["release-reviews/admission/synthetic-initialize.json"];
+  action.checks[action.checks.length - 1] =
+    reviewedMigrationLeaseCheck("another-approval");
+  await assert.rejects(
+    loadReviewedMigrationExecution({
+      ...f.input,
+      review: { sourceRevision: f.git.sourceRevision },
+      production: true,
+    }),
+    /migration closed/,
+  );
+  assert.equal(
+    f.sqlite.prepare("SELECT count(*) n FROM study_writer_lease").get().n,
+    0,
+  );
+  assert.equal(
+    f.sqlite
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='workbench_migration_journal'",
+      )
+      .get().n,
+    0,
   );
 });
 test("production factory refuses missing, invalid or mismatched deployment migration approval bindings before any D1 write", async (t) => {

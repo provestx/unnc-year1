@@ -43,6 +43,12 @@ function reviewedStage2ForPublish() {
   return reviewedStage2Promise;
 }
 if (retainProductionAssets) {
+  if (args.some((arg) => arg.startsWith('--release-phase='))) {
+    const { parsePublishExecutionArgs, runReviewedPublishExecution } =
+      await import('./reviewed-publish-execution.mjs');
+    await runReviewedPublishExecution(parsePublishExecutionArgs(args));
+    process.exit(0);
+  }
   // Reviewed server composition alone can register the action root/executor.
   // The default registry is empty; args and environment never install ports.
   const {

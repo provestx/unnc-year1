@@ -440,6 +440,7 @@ export async function migrateRestoredStage2Schema({
 // Only independently reviewed DB/root/fence ports can execute the formal 0006–0011 steps.
 export async function migrateStage2Schema({
   assertLease = () => lease("assert", process.env.UNNC_LEASE_OWNER),
+  verifyPreservation,
   ...reviewed
 } = {}) {
   const runner = createReviewedMigrationRunner(reviewed);
@@ -447,7 +448,9 @@ export async function migrateStage2Schema({
   const receipts = [];
   for (const step of reviewedMigrationSteps()) {
     await assertLease();
+    if (verifyPreservation) await verifyPreservation();
     receipts.push(await runner.applyNext(step.id));
+    if (verifyPreservation) await verifyPreservation();
   }
   return { receipts, schema: await runner.inspect() };
 }

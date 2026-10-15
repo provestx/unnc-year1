@@ -290,7 +290,7 @@ for (const kind of ["intake", "learning_session"]) {
         sends++;
         assert.equal(url, "https://api.deepseek.com/chat/completions");
         assert.equal(init.method, "POST");
-        assert.equal(init.redirect, "error");
+        assert.equal(init.redirect, "manual");
         assert.equal(init.credentials, "omit");
         assert.equal(
           init.headers.Authorization,

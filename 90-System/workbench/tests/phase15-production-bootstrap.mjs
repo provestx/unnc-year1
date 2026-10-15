@@ -535,7 +535,7 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
   const syntheticSend = async (url, options) => {
     sends++;
     assert.equal(url, "https://api.deepseek.com/chat/completions");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.credentials, "omit");
     assert.equal(options.method, "POST");
     assert.ok(options.signal instanceof AbortSignal);

@@ -18,7 +18,13 @@ import {
   bindReviewedStagedBuild,
   verifyReviewedStagedBuild,
   assertReviewedStagedBuildCurrent,
+  stagedEvidenceDigest,
 } from "./staged-build-provenance.mjs";
+import {
+  readProductionResourceBindingObservation,
+  readAndVerifyProductionResourceBindingDelta,
+} from "./production-resource-metadata-reader.mjs";
+import { assertReviewedResourceBindingDelta } from "./reviewed-resource-binding-delta.mjs";
 
 function command(args, { capture = false } = {}) {
   const result = spawnSync(process.execPath, args, {
@@ -109,6 +115,9 @@ export async function publishRetainedProduction({
   stagedBaseline = null,
   stagedVersionId = null,
   reviewedBuildVerifier = null,
+  reviewedBindingDelta = null,
+  assertPublishAction,
+  refreshPublishAction,
 }) {
   // No credential, lease, production body, upload or file read precedes this
   // server-owned gate. The accepted upload must already have independent review.
@@ -117,6 +126,30 @@ export async function publishRetainedProduction({
     expectedVersion,
     stagedVersionId,
   });
+  if (
+    assertPublishAction !== undefined &&
+    typeof assertPublishAction !== "function"
+  )
+    throw new Error(
+      "Synchronous publish action check unavailable; release closed",
+    );
+  if (
+    refreshPublishAction !== undefined &&
+    (typeof refreshPublishAction !== "function" ||
+      typeof assertPublishAction !== "function")
+  )
+    throw new Error("Final publish action refresh unavailable; release closed");
+  if (
+    reviewedBindingDelta !== null &&
+    (!reviewedBindingDelta ||
+      typeof reviewedBindingDelta !== "object" ||
+      Object.keys(reviewedBindingDelta).sort().join(",") !==
+        "authority,proposal,reader" ||
+      !reviewedBindingDelta.authority ||
+      !reviewedBindingDelta.reader ||
+      !reviewedBindingDelta.proposal)
+  )
+    throw new Error("Reviewed binding delta ports unavailable; release closed");
   if (
     (stagedBaseline === null) !== (stagedVersionId === null) ||
     (stagedVersionId !== null &&
@@ -138,6 +171,47 @@ export async function publishRetainedProduction({
     before.protectedTaskState,
     before.protectedTaskState,
   );
+  if (reviewedBindingDelta) {
+    const { proposal, reader } = reviewedBindingDelta;
+    if (
+      proposal.sourceCommit !== expectedCommit ||
+      proposal.baselineSha256 !== stagedEvidenceDigest(before)
+    )
+      throw new Error(
+        "Reviewed binding delta baseline mismatch; release closed",
+      );
+    const observed = await readProductionResourceBindingObservation(
+      reader,
+      before,
+    );
+    if (
+      stagedEvidenceDigest(observed.preservedMetadata) !==
+      stagedEvidenceDigest(proposal.preservedMetadata)
+    )
+      throw new Error(
+        "Reviewed binding delta metadata changed; release closed",
+      );
+  }
+  const deltaFor = async (state, phase) =>
+    reviewedBindingDelta
+      ? {
+          ...(await readAndVerifyProductionResourceBindingDelta({
+            ...reviewedBindingDelta,
+            phase,
+            state,
+          })),
+          candidateCommit: expectedCommit,
+        }
+      : {};
+  const assertDeltaCurrent = (proof, phase) => {
+    if (reviewedBindingDelta)
+      assertReviewedResourceBindingDelta(proof.bindingDeltaProof, {
+        sourceCommit: expectedCommit,
+        baselineSha256: stagedEvidenceDigest(before),
+        phase,
+        actualMetadata: proof.bindingDeltaMetadata,
+      });
+  };
   console.log("Production retention baseline: " + JSON.stringify(before));
   let configPath = "dist/server/wrangler.json";
   let candidateVersionId = stagedVersionId;
@@ -192,7 +266,11 @@ export async function publishRetainedProduction({
       "Upload did not return a candidate version ID; no deployment requested",
     );
   const staged = await readProductionReleaseState({ candidateVersionId });
-  assertStagedRetainedState(before, staged, { candidateVersionId });
+  const stagedDelta = await deltaFor(staged, "candidate");
+  assertStagedRetainedState(before, staged, {
+    candidateVersionId,
+    ...stagedDelta,
+  });
   const stagedBuildProof = await verifyReviewedStagedBuild(
     buildBinding,
     staged,
@@ -216,6 +294,7 @@ export async function publishRetainedProduction({
     assertReviewedStagedBuildCurrent(buildBinding, stagedBuildProof, {
       candidateVersionId,
     });
+    assertDeltaCurrent(stagedDelta, "candidate");
     if (process.env.GITHUB_OUTPUT)
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -242,7 +321,11 @@ export async function publishRetainedProduction({
     );
   await assertLease();
   const fresh = await readProductionReleaseState({ candidateVersionId });
-  assertStagedRetainedState(before, fresh, { candidateVersionId });
+  const freshDelta = await deltaFor(fresh, "candidate");
+  assertStagedRetainedState(before, fresh, {
+    candidateVersionId,
+    ...freshDelta,
+  });
   const freshBuildProof = await verifyReviewedStagedBuild(buildBinding, fresh, {
     candidateVersionId,
   });
@@ -250,11 +333,25 @@ export async function publishRetainedProduction({
     before.protectedTaskState,
     await readProductionTaskState(),
   );
-  // The final async task read may consume the remaining approval lifetime.
-  // Recheck synchronously immediately before selecting any traffic.
+  // Refresh the independent approval after every task/content await. A STOP,
+  // moved pin or changed action must close before any candidate traffic cut.
+  if (refreshPublishAction) {
+    const refreshed = await refreshPublishAction();
+    if (refreshed !== undefined && refreshed !== true)
+      throw new Error("Final publish action refresh failed; release closed");
+  }
+  // No await follows these final synchronous lifetime and identity checks.
   assertReviewedStagedBuildCurrent(buildBinding, freshBuildProof, {
     candidateVersionId,
   });
+  assertDeltaCurrent(freshDelta, "candidate");
+  if (assertPublishAction) {
+    const accepted = assertPublishAction();
+    if (accepted !== undefined && accepted !== true)
+      throw new Error(
+        "Synchronous publish action check failed; release closed",
+      );
+  }
   command([
     "node_modules/wrangler/bin/wrangler.js",
     "versions",
@@ -275,14 +372,17 @@ export async function publishRetainedProduction({
       throw new Error(
         "Active deployment is not the exact staged Worker version",
       );
+    const appliedDelta = await deltaFor(after, "applied");
     assertSameRetainedState(before, after, {
       candidateCommit: expectedCommit,
       candidateVersion: expectedVersion,
+      ...appliedDelta,
     });
     assertProductionTaskStateUnchanged(
       before.protectedTaskState,
       await readProductionTaskState(),
     );
+    assertDeltaCurrent(appliedDelta, "applied");
     console.log("Production retained state verified: " + JSON.stringify(after));
   } catch (releaseError) {
     console.log(
@@ -311,11 +411,16 @@ export async function publishRetainedProduction({
           commit: before.publicCommit,
         },
       });
-      assertStagedRetainedState(before, rolledBack, { candidateVersionId });
+      const rollbackDelta = await deltaFor(rolledBack, "candidate");
+      assertStagedRetainedState(before, rolledBack, {
+        candidateVersionId,
+        ...rollbackDelta,
+      });
       assertProductionTaskStateUnchanged(
         before.protectedTaskState,
         await readProductionTaskState(),
       );
+      assertDeltaCurrent(rollbackDelta, "candidate");
       console.log(
         "RETAINED_RELEASE_STATUS=" +
           JSON.stringify({

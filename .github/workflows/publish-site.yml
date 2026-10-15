@@ -5,6 +5,33 @@ name: 发布学习工作台
 on:
   workflow_dispatch:
     inputs:
+      release_phase:
+        description: "stage 只上传未部署版本；select 仅选择经独立审批的真实 stage 版本"
+        type: choice
+        options: [stage, select]
+        default: stage
+        required: true
+      expected_version:
+        description: "候选公开版本，必须匹配实际构建与独立审批"
+        type: string
+        default: "1.0"
+        required: true
+      staged_version_id:
+        description: "仅 select：真实 stage 返回且独立审批的 Worker UUID"
+        type: string
+        required: false
+      baseline_sha256:
+        description: "仅 select：独立审批的生产保留基线 SHA-256"
+        type: string
+        required: false
+      review_commit:
+        description: "仅 select：固定 Claude 审批分支当前完整 SHA"
+        type: string
+        required: false
+      review_sha256:
+        description: "仅 select：该 SHA 下 registration.json 的真实 SHA-256"
+        type: string
+        required: false
       approve_1_0_bindings:
         description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"
         type: boolean
@@ -18,13 +45,12 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -89,47 +115,67 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: 取得 D1 共享写入租约
-        if: steps.token.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-        run: |
-          for attempt in $(seq 1 20); do
-            if node ../cloud-backup/lease.mjs acquire; then
-              exit 0
-            else
-              status=$?
-            fi
-            if [ "$status" -ne 75 ]; then exit "$status"; fi
-            echo "其他学习助手持有租约，30 秒后重试（$attempt/20）。"
-            sleep 30
-          done
-          echo "共享租约仍被占用，本次停止发布。"
-          exit 75
-
-      - name: 取得租约后核对最新 main
+      - name: 核对精确最新 main
         if: steps.token.outputs.ready == 'true'
         run: |
           git fetch origin main
-          if ! git diff --quiet "$GITHUB_SHA" origin/main -- 10-Semester-1 11-Semester-2 00-首页.md 金句.md 90-System/courses.md 90-System/academic-calendar.md 90-System/pending-items.md 90-System/Notion-Inbox 90-System/workbench .github/workflows/publish-site.yml; then
-            echo "main 的发布来源已更新，停止发布旧快照，交给最新排队任务。"
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "main 不再是本轮精确候选 SHA，停止。"
             exit 75
           fi
 
-      # 保留生产 ASSETS；新前端随 Worker 打包，绝不导入本地学习资料。
-      - name: 仅发布代码、保留已有资料并回读版本
-        if: steps.token.outputs.ready == 'true'
+      - name: 读取固定 Git 根的独立 select 审批
+        id: review
+        if: steps.token.outputs.ready == 'true' && inputs.release_phase == 'select'
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          STAGED_VERSION_ID: ${{ inputs.staged_version_id }}
+          BASELINE_SHA256: ${{ inputs.baseline_sha256 }}
+          REVIEW_COMMIT: ${{ inputs.review_commit }}
+          REVIEW_SHA256: ${{ inputs.review_sha256 }}
+        run: node scripts/reviewed-publish-execution.mjs prepare-select --code-only --retain-production-assets --yes --release-phase=select --deploy-retained-version --expected-commit="$GITHUB_SHA" --expected-version="$EXPECTED_VERSION" --staged-version-id="$STAGED_VERSION_ID" --baseline-sha256="$BASELINE_SHA256" --review-commit="$REVIEW_COMMIT" --review-sha256="$REVIEW_SHA256"
+
+      - name: 取得审批锁定的真实 stage 材料
+        if: steps.token.outputs.ready == 'true' && inputs.release_phase == 'select'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: provestx/unnc-year1
+          run-id: ${{ steps.review.outputs.stage_run_id }}
+          name: ${{ steps.review.outputs.artifact_name }}
+          path: ${{ runner.temp }}/unnc-reviewed-stage
+
+      # 可信迁移 root 验证成功后，composition 内部 acquire/finally release 同一 owner。
+      - name: Stage 保留 ASSETS 的未部署代码版本
+        if: steps.token.outputs.ready == 'true' && inputs.release_phase == 'stage'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
           TZ: Asia/Shanghai
           UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}
-        run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes --release-phase=stage --expected-commit="$GITHUB_SHA" --expected-version="$EXPECTED_VERSION"
 
-      - name: 释放本轮 D1 租约
-        if: always() && steps.token.outputs.ready == 'true'
+      - name: 保存待独立审查的真实 Stage 材料
+        if: success() && steps.token.outputs.ready == 'true' && inputs.release_phase == 'stage'
+        uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-release-stage-${{ github.sha }}
+          path: ${{ runner.temp }}/unnc-reviewed-stage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Select 独立审批的精确版本并验证保留状态
+        if: steps.token.outputs.ready == 'true' && inputs.release_phase == 'select'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-        run: node ../cloud-backup/lease.mjs release
+          TZ: Asia/Shanghai
+          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          STAGED_VERSION_ID: ${{ inputs.staged_version_id }}
+          BASELINE_SHA256: ${{ inputs.baseline_sha256 }}
+          REVIEW_COMMIT: ${{ inputs.review_commit }}
+          REVIEW_SHA256: ${{ inputs.review_sha256 }}
+        run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes --release-phase=select --deploy-retained-version --expected-commit="$GITHUB_SHA" --expected-version="$EXPECTED_VERSION" --staged-version-id="$STAGED_VERSION_ID" --baseline-sha256="$BASELINE_SHA256" --review-commit="$REVIEW_COMMIT" --review-sha256="$REVIEW_SHA256"
