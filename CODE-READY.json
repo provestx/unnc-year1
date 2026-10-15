@@ -1,0 +1,45 @@
+{
+  "status": "CODE-READY",
+  "createdAt": "2026-10-15T17:29:00.108393+00:00",
+  "pr27": {
+    "number": 27,
+    "state": "merged",
+    "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
+    "branch": "codex/stage9-production-plan",
+    "branchHeadSha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3"
+  },
+  "ci": {
+    "runId": 38774857397,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38774857397",
+    "headSha": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
+    "actualCheckout": "c3dac9bac9ba17aeff606dbc8def66c7ae78a8c3",
+    "conclusion": "success",
+    "node_regression": "success",
+    "browser_regression": "success",
+    "regression": "success",
+    "nodeTestsPassed": 2484,
+    "nodeTestsFailed": 0,
+    "nodeTestsSkipped": 0,
+    "completedAt": "2026-10-15T17:27:12Z"
+  },
+  "changes": {
+    "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
+    "schemaHash": "用实际productionSchemaHash计算七条固定迁移后的schemaHash，G2自动拒绝不一致的assembly。",
+    "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。"
+  },
+  "requiredTests": {
+    "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
+    "ordinaryWritesAfterOpen": "passed",
+    "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port"
+  },
+  "nextGate": "Wait for fresh CODE-APPROVED for this branch head; main may only be pushed if the signal explicitly authorizes merging.",
+  "notes": [
+    "PR27页面保留已合并历史头0d0aab6，本次待审代码是其原分支头c3dac9b；不可沿用旧审查。",
+    "生产审批须在审查后按指定main SHA重建；当前S6窗口为北京时间2026-10-16 08:30，旧02:30包不作为新候选发布材料。",
+    "当前没有安全可用的R2令牌：先前一次性令牌已清除，既有OAuth未列R2权限；禁止读取持久凭据或自行新登录，生产记录写入受阻。",
+    "完整恢复库/测试桶remote-dev彩排尚无现成受信接线，需在CODE-APPROVED后按实际资源核实；仅替换生产Wrangler绑定不足以构成彩排。"
+  ],
+  "realDeepSeekCalls": 0,
+  "productionWritesPerformed": false,
+  "deploymentTriggered": false
+}
