@@ -85,7 +85,16 @@
       ],
       "all25PrechecksTrueViaReadonlySQLite": true,
       "foreignKeyErrors": 0,
-      "retiredOwnerTriggerMatches": 0
+      "retiredOwnerTriggerMatches": 0,
+      "confirmedAtUtc": "2026-10-15T19:41:20.311Z",
+      "exactDatabaseError": "D1_ERROR: Expression tree is too large (maximum depth 100): SQLITE_ERROR",
+      "failingCheckpointIndexZeroBased": 23,
+      "rawCheckBytes": 2218,
+      "bindings": 9,
+      "other24WrappedChecksPassed": true,
+      "all25RawChecksPassedViaMiniflareD1": true,
+      "originalFailedDatabaseUntouched": true,
+      "semanticPreservingRewritePending": true
     },
     "realDeepSeekCalls": 0,
     "productionWrites": 0,
