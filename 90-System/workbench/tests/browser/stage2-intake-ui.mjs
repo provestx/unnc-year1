@@ -430,19 +430,54 @@ for (const [scenario, count, text, images] of [
   test(
     `${scenario} preserves one private PDF upload and only the first eight rendered PNGs`,
     { timeout: 15000 },
-    async () => {
-      const { context, page, external, errors } = await open(scenario);
+    async (t) => {
+      let phase = "open";
+      let errors = [];
+      const consoleErrors = [];
+      const progress = () => ({
+        scenario,
+        phase,
+        posts: requests.filter(
+          (request) =>
+            request.scenario === scenario && request.method === "POST",
+        ).length,
+        errors,
+        consoleErrors,
+      });
+      const aborted = () =>
+        t.diagnostic("INTAKE_UI_PROGRESS " + JSON.stringify(progress()));
+      t.signal.addEventListener("abort", aborted, { once: true });
+      t.after(() => t.signal.removeEventListener("abort", aborted));
+      const opened = await open(scenario);
+      const { context, page, external } = opened;
+      errors = opened.errors;
+      page.on("console", (message) => {
+        if (message.type() === "error") consoleErrors.push(message.text());
+      });
       const bytes = uploadPdf(count, text);
       try {
+        phase = "select-file";
         await page.locator("input[type=file]").setInputFiles({
           name: "synthetic.pdf",
           mimeType: "application/pdf",
           buffer: bytes,
         });
+        phase = "click-upload";
         await page
           .getByRole("button", { name: "上传并读取", exact: true })
           .click();
-        await page.getByLabel("资料标题", { exact: true }).waitFor();
+        phase = "upload-result";
+        const title = page.getByLabel("资料标题", { exact: true });
+        const alert = page.getByRole("alert");
+        await title.or(alert).first().waitFor();
+        const details = JSON.stringify({
+          ...progress(),
+          alerts: await alert.allTextContents(),
+        });
+        assert.equal(await title.count(), 1, details);
+        assert.equal(await title.isVisible(), true, details);
+        assert.equal(await alert.count(), 0, details);
+        phase = "verify-upload";
         const posted = requests.filter(
           (request) =>
             request.scenario === scenario && request.method === "POST",
@@ -471,11 +506,14 @@ for (const [scenario, count, text, images] of [
           (await page.locator("body").textContent()).includes("只识别了前8页"),
           images === 8,
         );
+        phase = "verify-isolation";
         await assertPrivateStorage(page);
         assert.deepEqual(external, []);
         assert.deepEqual(errors, []);
       } finally {
+        phase = "close-context";
         await context.close();
+        phase = "complete";
       }
     },
   );

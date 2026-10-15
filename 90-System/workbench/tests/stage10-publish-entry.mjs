@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-test("retained CLI with complete exact args remains closed before config, study reads or transport when production action root is absent", () => {
+test("legacy staged CLI arguments close at the operator opt-in gate before config, study reads or transport", () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage10-cli-"));
   try {
     const preload =
@@ -35,6 +35,7 @@ test("retained CLI with complete exact args remains closed before config, study 
           ...process.env,
           STUDY_ROOT: path.join(temp, "absent-study"),
           CLOUDFLARE_API_TOKEN: "synthetic-never-used",
+          UNNC_APPROVE_1_0_BINDINGS: "false",
           UNNC_RETAINED_BASELINE: "{",
           UNNC_RETAINED_VERSION_ID: "invalid-environment-input",
         },
@@ -45,11 +46,11 @@ test("retained CLI with complete exact args remains closed before config, study 
     assert.equal(child.status, 1);
     assert.match(
       child.stderr,
-      /Reviewed publish action unavailable or mismatched; release closed/,
+      /1\.0 retained release requires the explicit binding opt-in and three operator flags/,
     );
-    assert.match(
+    assert.doesNotMatch(
       child.stderr,
-      /Reviewed staged build verifier unavailable; release closed/,
+      /synthetic-never-used|invalid-environment-input/,
     );
     assert.doesNotMatch(
       child.stderr,

@@ -209,7 +209,7 @@ test("nonresponding proof transport expires with a bounded sanitized failure", a
   );
 });
 
-test("unassembled retained publisher CLI closes before baseline or production configuration reads", () => {
+test("retained publisher CLI without explicit operator opt-in closes before baseline or production configuration reads", () => {
   const temporary = fs.mkdtempSync(
     path.join(os.tmpdir(), "unnc-publisher-closed-"),
   );
@@ -240,7 +240,7 @@ test("unassembled retained publisher CLI closes before baseline or production co
     assert.equal(child.stdout, "");
     assert.match(
       child.stderr,
-      /Reviewed staged build verifier unavailable; release closed/,
+      /1\.0 retained release requires the explicit binding opt-in and three operator flags/,
     );
     assert.ok(!child.stderr.includes("private-invalid-json"));
     assert.ok(!child.stderr.includes("synthetic-token"));
