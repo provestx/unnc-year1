@@ -140,6 +140,7 @@ test("quota storage failure preserves private reads with null remaining but cann
           ...headers,
           Origin: origin,
           "Content-Type": "application/json",
+          "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
         },
         body: JSON.stringify({
           contractVersion: "unnc-stage2-v1",
@@ -152,7 +153,7 @@ test("quota storage failure preserves private reads with null remaining but cann
   ];
   for (const [request, field, expected] of routes) {
     const response = await code.stage2Request(request.clone(), adapters);
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, new URL(request.url).pathname);
     const body = await response.json();
     assert.equal(body.contractVersion, "unnc-stage2-v1");
     assert.deepEqual(body[field], expected);
