@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   CONTRACT_VERSION,
   uuid,
@@ -167,8 +175,35 @@ function OwnedIntakePanel({
     ],
     [providedCourses, createdCourses],
   );
+  const uploadFormId = useId();
+  const [selectedCourseId, setSelectedCourseId] = useState<string | undefined>(
+    undefined,
+  );
+  const activeCourseId =
+    selectedCourseId ??
+    (exactCourses.length === 1 ? exactCourses[0].courseId : undefined);
+  const selectedCourse = exactCourses.find(
+    (course) => course.courseId === activeCourseId,
+  );
+  const [courseChoiceTouched, setCourseChoiceTouched] = useState(false);
   const [newCourse, setNewCourse] = useState(false);
   const [courseDraft, setCourseDraft] = useState("");
+  const trackCourseDraft = useCallback((content: string) => {
+    setCourseDraft(content);
+    if (content) {
+      setNewCourse(true);
+      setSelectedCourseId("");
+      setCourseChoiceTouched(true);
+    }
+  }, []);
+  // Drop local creation acknowledgments as soon as the trusted catalog owns
+  // them, so a later catalog removal cannot revive a deleted course.
+  const unacknowledgedCourses = createdCourses.filter(
+    (course) =>
+      !providedCourses.some((item) => item.courseId === course.courseId),
+  );
+  if (unacknowledgedCourses.length !== createdCourses.length)
+    setCreatedCourses(unacknowledgedCourses);
   const [session] = useState(
     () => new IntakeSession(client, { courses: exactCourses, accountId }),
   );
@@ -202,6 +237,7 @@ function OwnedIntakePanel({
   const pending = session.pendingConfirmation;
   const protectedContents = Boolean(
     file ||
+    (courseChoiceTouched && selectedCourseId) ||
     courseDraft ||
     draft ||
     pending ||
@@ -215,6 +251,7 @@ function OwnedIntakePanel({
   // A File has no useful JSON representation and metadata is not its identity.
   const protectedContent = JSON.stringify({
     courseDraft,
+    selectedCourseId: courseChoiceTouched ? selectedCourseId : null,
     draft,
     selectedTasks: draft?.tasks
       .filter((task) => session.isSelected(task.draftTaskId))
@@ -335,6 +372,31 @@ function OwnedIntakePanel({
     };
   }, [status, busy, session]);
 
+  useEffect(() => {
+    if (!editable || !draft || activeCourseId === undefined) return;
+    const course = exactCourses.find(
+      (item) => item.courseId === activeCourseId,
+    );
+    const classification = draft.classification;
+    if (
+      classification.courseId === (course?.courseId ?? null) &&
+      (!course ||
+        (classification.academicYear === course.academicYear &&
+          classification.term === course.term))
+    )
+      return;
+    const next = structuredClone(draft);
+    next.classification.courseId = course?.courseId ?? null;
+    if (course) {
+      next.classification.academicYear = course.academicYear;
+      next.classification.term = course.term;
+    }
+    session.setEditedDraft(next);
+    // The editor lives in the external IntakeSession; reflect its local update.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    render((value) => value + 1);
+  }, [draft, editable, activeCourseId, exactCourses, session]);
+
   const run = async (action: () => Promise<void>) => {
     if (inProgress.current) return;
     inProgress.current = true;
@@ -420,7 +482,7 @@ function OwnedIntakePanel({
       if (
         !canConfirm ||
         pendingOperation ||
-        (!pending && status?.modelJob?.state === "unknown")
+        (status?.modelJob?.state === "unknown" && !pending)
       )
         return;
       const receipt = await session.confirm();
@@ -432,7 +494,7 @@ function OwnedIntakePanel({
       <header className="intake-header">
         <div>
           <h2 id="intake-title">上传资料</h2>
-          <p>1 选择文件 → 2 选择或新建课程 → 3 核对识别结果后保存。</p>
+          <p>选择资料 → 选择或新建课程 → 识别核对 → 保存。</p>
         </div>
         {status && (
           <span className="intake-state" role="status">
@@ -456,15 +518,18 @@ function OwnedIntakePanel({
       )}
       {canUpload && exactCourses.length === 0 && (
         <p className="intake-notice">
-          还没有课程。上传文件后，可以在核对步骤直接新建课程。
+          还没有课程。先在下方创建课程，再上传资料。
         </p>
       )}
       {!status && canUpload && (
         <form
+          id={uploadFormId}
+          className="intake-upload-form"
           onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
-              if (!file) throw new IntakeClientError("INVALID_INPUT");
+              if (!file || !selectedCourse)
+                throw new IntakeClientError("INVALID_INPUT");
               const upload = pendingUpload ?? {
                 operationId: crypto.randomUUID(),
                 file,
@@ -493,7 +558,7 @@ function OwnedIntakePanel({
           }}
         >
           <label className="intake-file">
-            <span>选择课件或截图</span>
+            <span>1 · 选择课件或截图</span>
             <input
               ref={fileInput}
               autoFocus={focusUpload}
@@ -518,17 +583,93 @@ function OwnedIntakePanel({
               页。请核对识别文字、课程与截止时间后再保存。不要上传他人的个人信息、成绩或证件；原件保持私有，未经验证的内容不会共享。
             </p>
           </details>
-          {!file && (
-            <p className="intake-help">先选择文件，再点击“上传并读取”。</p>
+        </form>
+      )}
+
+      {canUpload && !session.receipt && status?.state !== "committed" && (
+        <fieldset
+          className="intake-course-step"
+          disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
+        >
+          <legend>2 · 选择或新建课程</legend>
+          <label>
+            课程
+            <select
+              aria-label="课程"
+              value={
+                newCourse
+                  ? "__new__"
+                  : (activeCourseId ?? draft?.classification.courseId ?? "")
+              }
+              onChange={(event) => {
+                setCourseChoiceTouched(true);
+                setNewCourse(event.target.value === "__new__");
+                setSelectedCourseId(
+                  event.target.value === "__new__" ? "" : event.target.value,
+                );
+              }}
+            >
+              <option value="">请选择课程</option>
+              <option value="__new__">＋ 新建课程</option>
+              {exactCourses.map((course) => (
+                <option key={course.courseId} value={course.courseId}>
+                  {course.code ? course.code + " · " : ""}
+                  {course.name} · {course.academicYear} {terms[course.term]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(newCourse || !exactCourses.length) && (
+            <CourseCreator
+              key={status?.intakeId ?? "new"}
+              csrfToken={csrfToken}
+              disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
+              suggestion={
+                draft
+                  ? {
+                      ...draft.classification.courseSuggestion,
+                      academicYear: draft.classification.academicYear,
+                      term: draft.classification.term,
+                    }
+                  : undefined
+              }
+              onDraftChange={trackCourseDraft}
+              onCreated={(course) => {
+                setCourseChoiceTouched(true);
+                setCreatedCourses((next) => [...next, course]);
+                setSelectedCourseId(course.courseId);
+                setNewCourse(false);
+                onCourseCreated?.(course);
+              }}
+            />
           )}
-          <button type="submit" disabled={busy || !file}>
+          <p className="intake-help">
+            课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。
+          </p>
+        </fieldset>
+      )}
+      {!status && canUpload && (
+        <div className="intake-actions">
+          <button
+            type="submit"
+            form={uploadFormId}
+            className="intake-primary"
+            disabled={busy || !file || !selectedCourse || newCourse}
+          >
             {pendingUpload
               ? "重试同一次上传"
               : busy
                 ? "正在上传…"
                 : "上传并读取"}
           </button>
-        </form>
+          <p className="intake-help">
+            {!file
+              ? "先选择文件。"
+              : !selectedCourse || newCourse
+                ? "选择或创建课程后，即可开始识别。"
+                : "3 · 识别完成后核对草稿，再确认保存。"}
+          </p>
+        </div>
       )}
 
       {error && (
@@ -595,7 +736,9 @@ function OwnedIntakePanel({
 
           {draft && status.state === "awaiting_confirmation" && (
             <div className="intake-draft">
-              <h3>{status.draft ? "核对整理草稿" : "人工确认资料分类"}</h3>
+              <h3>
+                {status.draft ? "3 · 核对整理草稿" : "3 · 人工确认资料分类"}
+              </h3>
               {status.draft &&
                 status.document?.visualPageCount !== undefined &&
                 (status.document.unitCount ?? 0) >
@@ -613,41 +756,6 @@ function OwnedIntakePanel({
                 <legend>资料分类</legend>
                 <div className="intake-fields">
                   <label>
-                    课程
-                    <select
-                      value={
-                        newCourse
-                          ? "__new__"
-                          : (draft.classification.courseId ?? "")
-                      }
-                      onChange={(event) => {
-                        setNewCourse(event.target.value === "__new__");
-                        edit((next) => {
-                          const course = exactCourses.find(
-                            (item) => item.courseId === event.target.value,
-                          );
-                          next.classification.courseId =
-                            course?.courseId ?? null;
-                          if (course) {
-                            next.classification.academicYear =
-                              course.academicYear;
-                            next.classification.term = course.term;
-                          }
-                        });
-                      }}
-                    >
-                      <option value="">请选择课程</option>
-                      <option value="__new__">＋ 新建课程</option>
-                      {exactCourses.map((course) => (
-                        <option key={course.courseId} value={course.courseId}>
-                          {course.code ? course.code + " · " : ""}
-                          {course.name} · {course.academicYear}{" "}
-                          {terms[course.term]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
                     学年
                     <input
                       value={draft.classification.academicYear ?? ""}
@@ -663,8 +771,10 @@ function OwnedIntakePanel({
                                 course.courseId ===
                                 next.classification.courseId,
                             )?.academicYear !== next.classification.academicYear
-                          )
+                          ) {
                             next.classification.courseId = null;
+                            setSelectedCourseId("");
+                          }
                         })
                       }
                     />
@@ -683,8 +793,10 @@ function OwnedIntakePanel({
                                 course.courseId ===
                                 next.classification.courseId,
                             )?.term !== next.classification.term
-                          )
+                          ) {
                             next.classification.courseId = null;
+                            setSelectedCourseId("");
+                          }
                         })
                       }
                     >
@@ -744,32 +856,6 @@ function OwnedIntakePanel({
                   </label>
                 </div>
               </fieldset>
-              {(newCourse ||
-                (!exactCourses.length && !draft.classification.courseId)) && (
-                <CourseCreator
-                  key={status.intakeId}
-                  csrfToken={csrfToken}
-                  disabled={!editable}
-                  suggestion={{
-                    ...draft.classification.courseSuggestion,
-                    academicYear: draft.classification.academicYear,
-                    term: draft.classification.term,
-                  }}
-                  onDraftChange={setCourseDraft}
-                  onCreated={(course) => {
-                    const nextCourses = [...exactCourses, course];
-                    setCreatedCourses((next) => [...next, course]);
-                    session.updateInputs(client, nextCourses);
-                    edit((next) => {
-                      next.classification.courseId = course.courseId;
-                      next.classification.academicYear = course.academicYear;
-                      next.classification.term = course.term;
-                    });
-                    setNewCourse(false);
-                    onCourseCreated?.(course);
-                  }}
-                />
-              )}
               {!draft.classification.courseId && (
                 <p className="intake-help">
                   选择已有课程或创建新课程后，才能确认保存。
@@ -985,8 +1071,11 @@ function OwnedIntakePanel({
                       busy ||
                       !canConfirm ||
                       session.hasConflict ||
+                      (status.modelJob?.state === "unknown" && !pending) ||
                       (!pending &&
-                        (!editable || !draft?.classification.courseId))
+                        (!editable ||
+                          !draft?.classification.courseId ||
+                          newCourse))
                     }
                     onClick={() => void confirm()}
                   >

@@ -174,11 +174,13 @@ import { IntakePanel } from ${JSON.stringify(path.join(app, "app/intake/IntakePa
 window.__receipts = [];
 const root = createRoot(document.getElementById("root"));
 window.__unmount = () => root.unmount();
-root.render(
+const render = () => root.render(
   <IntakePanel {...window.__fixture}
     onCommitted={(receipt) => window.__receipts.push(receipt)}
     onProtectionChange={(value) => { window.__protected = value; }} />
 );
+window.__setCourses = (courses) => { window.__fixture.exactCourses = courses; render(); };
+render();
 `,
 );
 await build({
@@ -438,6 +440,7 @@ const server = http.createServer(async (request, response) => {
     ![
       "new-course",
       "course-pending",
+      "upload-new-course",
       "poll-recovery",
       "poll-unknown",
       "poll-exhausted",
@@ -481,7 +484,11 @@ const server = http.createServer(async (request, response) => {
         : accountPrincipal;
   const fixture = JSON.stringify({
     principal,
-    exactCourses: ["/new-course", "/course-pending"].includes(url.pathname)
+    exactCourses: [
+      "/new-course",
+      "/course-pending",
+      "/upload-new-course",
+    ].includes(url.pathname)
       ? []
       : exactCourses,
     intakeId: url.pathname.startsWith("/upload-") ? null : ID.intake,
@@ -718,6 +725,13 @@ test("an intake status revision cannot reset a pending course-creation operation
       .getByLabel("课程名称", { exact: true })
       .elementHandle();
     await page.getByRole("button", { name: "创建课程", exact: true }).click();
+    await page
+      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .waitFor();
+    await page.evaluate(
+      (courses) => window.__setCourses(courses),
+      exactCourses,
+    );
     await page
       .getByRole("button", { name: "重试同一次创建", exact: true })
       .waitFor();
@@ -1108,3 +1122,88 @@ for (const scenario of [
     }
   });
 }
+
+test("a new account selects a file then creates its course before starting recognition", async () => {
+  const { context, page, errors, external } = await open("upload-new-course");
+  try {
+    const upload = page.getByRole("button", {
+      name: "上传并读取",
+      exact: true,
+    });
+    await page.locator("input[type=file]").setInputFiles({
+      name: "course.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+    assert.equal(await upload.isDisabled(), true);
+    await page.getByLabel("课程名称", { exact: true }).fill("My first course");
+    assert.equal(
+      requests.filter((item) => item.scenario === "upload-new-course").length,
+      0,
+    );
+    await page.getByRole("button", { name: "创建课程", exact: true }).click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="课程"]').value ===
+        "22222222-2222-4222-8222-222222222222",
+    );
+    const acknowledged = [
+      { ...exactCourses[0], name: "Directory confirmed course" },
+    ];
+    await page.evaluate(
+      (courses) => window.__setCourses(courses),
+      acknowledged,
+    );
+    await page
+      .getByRole("option", { name: /Directory confirmed course/ })
+      .waitFor({ state: "attached" });
+    await page.evaluate(() => window.__setCourses([]));
+    await page
+      .getByRole("option", { name: /Directory confirmed course/ })
+      .waitFor({ state: "detached" });
+    assert.equal(await upload.isDisabled(), true);
+    assert.equal(
+      requests.filter(
+        (item) =>
+          item.scenario === "upload-new-course" &&
+          item.path.includes("/intake/"),
+      ).length,
+      0,
+    );
+    await page.evaluate(
+      (courses) => window.__setCourses(courses),
+      acknowledged,
+    );
+    assert.equal(await upload.isEnabled(), true);
+    assert.equal(
+      requests.filter(
+        (item) =>
+          item.scenario === "upload-new-course" &&
+          item.path.includes("/intake/"),
+      ).length,
+      0,
+    );
+    await upload.click();
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByLabel("课程", { exact: true }).inputValue(),
+      ID.course,
+    );
+    assert.equal(
+      requests.filter(
+        (item) =>
+          item.scenario === "upload-new-course" &&
+          item.path.endsWith("/upload"),
+      ).length,
+      1,
+    );
+    await assertPrivateStorage(page);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});

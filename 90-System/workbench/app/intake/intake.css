@@ -208,3 +208,33 @@
 .course-creator summary {
   cursor: pointer;
 }
+
+.intake-upload-form {
+  display: grid;
+  gap: 12px;
+}
+.intake-upload-form .intake-help,
+.intake-course-step .intake-help,
+.intake-actions .intake-help {
+  margin: 0;
+}
+.intake-course-step > label {
+  display: block;
+}
+.intake-course-step .course-creator {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--border, #d7dce2);
+  border-radius: 0;
+  padding: 20px 0 0;
+}
+.intake-actions {
+  align-items: center;
+}
+.intake-panel button:focus-visible,
+.intake-panel input:focus-visible,
+.intake-panel select:focus-visible,
+.intake-panel textarea:focus-visible {
+  outline: 2px solid #27776c;
+  outline-offset: 3px;
+}
