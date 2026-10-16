@@ -26,6 +26,7 @@ async function fixture(t, { fetchWire } = {}) {
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
+    r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"],
     enabled: false,
     ownerPreview: true,
     origin: "https://workbench.invalid",
@@ -37,30 +38,14 @@ async function fixture(t, { fetchWire } = {}) {
     "0012-ai-daily-usage.sql",
   ])
     for (const sql of stage3SchemaPlan(name).statements) await f.run(sql);
-  const objects = new Map();
-  const bucket = {
-    async get(key) {
-      const bytes = objects.get(key);
-      return bytes
-        ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
-        : null;
-    },
-    async put(key, bytes) {
-      objects.set(key, Uint8Array.from(bytes));
-      return { key };
-    },
-    async delete(key) {
-      objects.delete(key);
-    },
-  };
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
     SESSION_SECRET: "SYNTHETIC_ONLY",
     REGISTRATION_PASSWORD_HASH: await api.tokenHash("synthetic-register"),
-    MATERIAL_ORIGINALS: bucket,
-    MATERIAL_CLEAN: { ...bucket },
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
   });
   if (fetchWire) {
     f.env.GRADER_API_KEY = "SYNTHETIC_CONTROLLED_WIRE";
@@ -159,7 +144,6 @@ async function fixture(t, { fetchWire } = {}) {
     scopedRequest: f.request,
     production,
     background,
-    objects,
     api,
     request,
     dispatch,
