@@ -206,6 +206,28 @@ export async function startNativeFixture() {
       await uploaded.text(),
     );
     let status = await uploaded.json();
+    // Fresh intake uses two explicit foreground phases. Drive each once with
+    // the matching revision against this fixture's local model protocol only.
+    for (let phase = 0; phase < 2 && !status.draft; phase++) {
+      if (
+        status.state !== "staged" &&
+        !(
+          status.state === "awaiting_confirmation" &&
+          status.modelJob?.state === "queued"
+        )
+      )
+        break;
+      const advanced = await api(context, "/api/local/v2/intake/draft", {
+        operationId:
+          status.modelJob?.state === "queued"
+            ? status.modelJob.operationId
+            : crypto.randomUUID(),
+        intakeId: status.intakeId,
+        expectedRevision: status.revision,
+      });
+      assert.equal(advanced.status(), 200, await advanced.text());
+      status = await advanced.json();
+    }
     const deadline = Date.now() + 20000;
     while (Date.now() < deadline && !status.draft) {
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -258,8 +280,8 @@ export async function startNativeFixture() {
   async function openLearning(page, source, { start = true } = {}) {
     await page.goto(worker.url + "/practice/mastery");
     await page
-      .getByRole("button", { name: source.filename, exact: true })
-      .click();
+      .getByRole("combobox", { name: "练习课件", exact: true })
+      .selectOption(source.materialVersionId);
     const panel = page.getByRole("region", {
       name: "我的私人练习",
       exact: true,

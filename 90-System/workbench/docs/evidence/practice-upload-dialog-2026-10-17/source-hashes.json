@@ -1,0 +1,19 @@
+{
+  "app/page.tsx": "e40c1eeb9c044550668e87c3ad4edb9cba14f2bf8feb1ce28c1ba0e029f4af73",
+  "app/globals.css": "4f2c414d3ce9ae325246c240da082d9a76f0655f23f4dfa50a5548730d4becc7",
+  "app/course-workspace.css": "3baff2b8359ea071dc266e085e2623cc32f6ab8120a753bdce424578921fdd7c",
+  "app/practice-workspace.css": "259cf93e82bf295bc62ada16710e577133007fd375ee73cfe33d2e223d28c986",
+  "app/learning/PrivateLearningPanel.tsx": "17982a2e549c4f67f931b1f270f0716b8c29484245407f31a323a3970478dcc8",
+  "app/stage2-workspace.tsx": "3f2a65c9e83e90b8b58064376075eed95cc0332788388f0ed04e1fa2345c29c4",
+  "components/practice-upload-card.tsx": "a65095a47670c092da8953c128c04996307154a95bceecb13309665984974369",
+  "components/practice-upload-card.css": "da64b94352327959f72fc5c4a188356fe27cbc825b553b984a87521bf79d7d0c",
+  "components/workbench-page-transition.tsx": "bcaa4209df79652d6401499a3f2699ae330d2c7b3ae6306a6c171cc17e2baa64",
+  "hooks/use-workbench-location.ts": "7965ca2a0544ff30122135bdd6039257077c8b00a878202975c5409ae29c0272",
+  "tests/browser/practice-visual-flow.mjs": "61bf04d47264b20440bb3faae3f9c1f1c473e8bed0d5e37cacdfac683119a06e",
+  "tests/browser/native-fixture.mjs": "2673a12f4218bd8a41ef54f832365908a0611c6f8ca1cc5c42d694041a335923",
+  "dist/server/index.js": "408e31d5d1e9939da8661de699bee69c87fb407d311ad76580f8a53a5175930a",
+  "dist/client/_next/static/css/index.CyARKO7T.css": "38920ef4323413d8c4564879cd1b99b3a56fdd038e77ea944a36435c1cc0103e",
+  "dist/client/_next/static/css/page.DBHppcZg.css": "e90a6344e48b110f4f19d05df8a431d6792f2993bf1436b91bd02b84dfa1ace7",
+  "dist/server/_next/static/css/index.CyARKO7T.css": "38920ef4323413d8c4564879cd1b99b3a56fdd038e77ea944a36435c1cc0103e",
+  "dist/server/ssr/_next/static/css/page.DBHppcZg.css": "e90a6344e48b110f4f19d05df8a431d6792f2993bf1436b91bd02b84dfa1ace7"
+}

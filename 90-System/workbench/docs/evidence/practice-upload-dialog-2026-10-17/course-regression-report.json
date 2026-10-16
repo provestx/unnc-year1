@@ -1,0 +1,73 @@
+{
+  "provenance": {
+    "sha": "3e64e310010d0810b576498e679a48bf419a7301",
+    "status": "M 90-System/workbench/app/course-workspace.css\n M 90-System/workbench/app/page.tsx\n M 90-System/workbench/app/practice-workspace.css\n M 90-System/workbench/app/stage2-workspace.tsx\n M 90-System/workbench/tests/browser/native-fixture.mjs\n M 90-System/workbench/tests/browser/practice-visual-flow.mjs\n?? 90-System/workbench/components/practice-upload-card.css\n?? 90-System/workbench/components/practice-upload-card.tsx",
+    "node": "v24.21.0",
+    "browser": "155.0.8059.82",
+    "executablePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "phase": "after-dialog-v4",
+    "captureOnly": false,
+    "sourceHashes": {
+      "app/page.tsx": "e40c1eeb9c044550668e87c3ad4edb9cba14f2bf8feb1ce28c1ba0e029f4af73",
+      "app/globals.css": "4f2c414d3ce9ae325246c240da082d9a76f0655f23f4dfa50a5548730d4becc7",
+      "app/course-workspace.css": "3baff2b8359ea071dc266e085e2623cc32f6ab8120a753bdce424578921fdd7c",
+      "app/courses-view.tsx": "8e029cdd4d58e24a66755424827c51fb3a8386388e5236064d55458aa2838de4",
+      "components/workbench-page-transition.tsx": "bcaa4209df79652d6401499a3f2699ae330d2c7b3ae6306a6c171cc17e2baa64",
+      "hooks/use-workbench-location.ts": "7965ca2a0544ff30122135bdd6039257077c8b00a878202975c5409ae29c0272",
+      "tests/browser/workbench-visual-flow.mjs": "46579c700f5a743497affb29ea5c617b4de743abd5136a33bef6cb39a441566e",
+      "dist/server/index.js": "5f25166c56f42d1e7a72098355fe4355abdeec8b2f0901d2a73e180ebe6ae879"
+    },
+    "limitations": "Local synthetic compatibility and native accounts only; source hashes record the checkout at run time and do not prove equivalence to the separately hashed build. Native source creation uses the existing local model protocol stub, with no real provider request or grading. Viewport emulation is not physical mobile-device acceptance. No production or CI acceptance is claimed."
+  },
+  "checks": [
+    "真实导航和浏览器返回保持容器，原生过渡同时淡出旧页和淡入新页",
+    "输入筛选只更新URL，不触发切页动画且保持输入节点和焦点",
+    "快速切换后页面可见、动画收敛且容器没有重挂载",
+    "减少动态效果设置不创建页面动画，路由仍正常切换",
+    "隐私和维护门禁立即隐藏过渡快照并停止原生过渡",
+    "不支持原生过渡时使用短淡入，减少动态效果时跳过回退动画",
+    "320px页面没有横向溢出，手机菜单和页面入口可操作",
+    "390px页面没有横向溢出，手机菜单和页面入口可操作",
+    "新建课程默认折叠，展开和折叠保持同一输入草稿",
+    "上传锚点与浏览器返回保持课程路由和同一文件草稿",
+    "真实合成普通账号的课程与练习在390px无溢出并保留作答焦点"
+  ],
+  "screenshots": [
+    "after-dialog-v4-desktop-today.png",
+    "after-dialog-v4-desktop-courses.png",
+    "after-dialog-v4-desktop-practice.png",
+    "after-dialog-v4-mobile-390-courses.png",
+    "after-dialog-v4-mobile-320-today.png",
+    "after-dialog-v4-mobile-390-today.png",
+    "after-dialog-v4-native-mobile-390-courses.png",
+    "after-dialog-v4-native-desktop-courses.png",
+    "after-dialog-v4-native-mobile-390-practice.png"
+  ],
+  "pageErrors": [],
+  "externalRequests": [],
+  "gradingRequests": [],
+  "observations": {
+    "rapid": [
+      {
+        "name": "今天",
+        "path": "/",
+        "page": "tasks:::"
+      },
+      {
+        "name": "课程与资料",
+        "path": "/courses",
+        "page": "tasks:::"
+      },
+      {
+        "name": "回忆练习",
+        "path": "/practice/mastery",
+        "page": "tasks:::"
+      },
+      {
+        "name": "今天",
+        "path": "/",
+        "page": "tasks:::"
+      }
+    ]
+  }
+}

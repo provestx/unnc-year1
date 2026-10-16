@@ -1,33 +1,4 @@
 /* Recall-specific layout builds on the shared course workspace surfaces. */
-.workspace .practice-page .practice-overview {
-  margin-bottom: 24px;
-  padding: 24px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--card);
-  box-shadow: 0 3px 16px #183c3004;
-}
-.workspace .practice-page .practice-overview .course-workflow {
-  margin-bottom: 18px;
-}
-.workspace .practice-page .practice-overview-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 20px;
-}
-.workspace .practice-page .practice-overview-actions > p {
-  flex: 1 1 260px;
-  color: var(--muted-foreground);
-  font-size: 14px;
-  line-height: 1.7;
-}
-.workspace .practice-page .practice-overview-actions > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
 .workspace
   .practice-page
   :is(button, [data-slot="button"], select, [data-slot="select-trigger"]) {
@@ -243,19 +214,8 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
-  .workspace .practice-page .practice-overview,
   .workspace .practice-page :is(.practice-main, .practice-aside) {
     padding: 18px 16px;
-  }
-  .workspace .practice-page .practice-overview-actions > p {
-    flex-basis: 100%;
-    font-size: 13px;
-  }
-  .workspace .practice-page .practice-overview-actions > div {
-    width: 100%;
-  }
-  .workspace .practice-page .practice-overview-actions [data-slot="button"] {
-    flex: 1 1 auto;
   }
   .workspace .practice-page .practice-intro {
     gap: 8px 12px;
@@ -279,4 +239,36 @@
   .workspace .practice-page .question-actions > button {
     flex: 1 1 auto;
   }
+}
+
+.workspace .practice-page .practice-material-picker {
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.workspace .practice-page .practice-material-picker label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.workspace .practice-page .practice-material-picker select {
+  flex: 1 1 200px;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #f7faf8;
+  font: inherit;
+}
+.workspace .practice-page .practice-material-picker p {
+  margin-top: 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
 }

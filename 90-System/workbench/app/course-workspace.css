@@ -148,7 +148,7 @@
 .workspace .learning-page .stage2-workspace {
   margin-bottom: 24px;
 }
-.workspace .learning-page .stage2-workspace > .intake-panel {
+.workspace .learning-page .stage2-workspace .intake-panel {
   width: 100%;
   max-width: none;
   margin: 0;
@@ -309,7 +309,7 @@
     margin-bottom: 22px;
   }
   .workspace .learning-page .course-library,
-  .workspace .learning-page .stage2-workspace > .intake-panel {
+  .workspace .learning-page .stage2-workspace .intake-panel {
     padding: 18px 16px;
   }
   .workspace .learning-page .course-workflow {

@@ -1,0 +1,82 @@
+{
+  "provenance": {
+    "sha": "3e64e310010d0810b576498e679a48bf419a7301",
+    "status": "M 90-System/workbench/app/course-workspace.css\n M 90-System/workbench/app/page.tsx\n M 90-System/workbench/app/practice-workspace.css\n M 90-System/workbench/app/stage2-workspace.tsx\n M 90-System/workbench/tests/browser/native-fixture.mjs\n M 90-System/workbench/tests/browser/practice-visual-flow.mjs\n?? 90-System/workbench/components/practice-upload-card.css\n?? 90-System/workbench/components/practice-upload-card.tsx\n?? 90-System/workbench/docs/evidence/practice-upload-dialog-2026-10-17/",
+    "phase": "after-dialog-v5",
+    "captureOnly": false,
+    "node": "v24.21.0",
+    "sourceHashes": {
+      "app/page.tsx": "e40c1eeb9c044550668e87c3ad4edb9cba14f2bf8feb1ce28c1ba0e029f4af73",
+      "app/globals.css": "4f2c414d3ce9ae325246c240da082d9a76f0655f23f4dfa50a5548730d4becc7",
+      "app/course-workspace.css": "3baff2b8359ea071dc266e085e2623cc32f6ab8120a753bdce424578921fdd7c",
+      "app/practice-workspace.css": "259cf93e82bf295bc62ada16710e577133007fd375ee73cfe33d2e223d28c986",
+      "app/learning/PrivateLearningPanel.tsx": "17982a2e549c4f67f931b1f270f0716b8c29484245407f31a323a3970478dcc8",
+      "app/stage2-workspace.tsx": "3f2a65c9e83e90b8b58064376075eed95cc0332788388f0ed04e1fa2345c29c4",
+      "components/practice-upload-card.tsx": "a65095a47670c092da8953c128c04996307154a95bceecb13309665984974369",
+      "components/practice-upload-card.css": "da64b94352327959f72fc5c4a188356fe27cbc825b553b984a87521bf79d7d0c",
+      "components/workbench-page-transition.tsx": "bcaa4209df79652d6401499a3f2699ae330d2c7b3ae6306a6c171cc17e2baa64",
+      "hooks/use-workbench-location.ts": "7965ca2a0544ff30122135bdd6039257077c8b00a878202975c5409ae29c0272",
+      "tests/browser/practice-visual-flow.mjs": "61bf04d47264b20440bb3faae3f9c1f1c473e8bed0d5e37cacdfac683119a06e",
+      "tests/browser/native-fixture.mjs": "2673a12f4218bd8a41ef54f832365908a0611c6f8ca1cc5c42d694041a335923",
+      "dist/server/index.js": "408e31d5d1e9939da8661de699bee69c87fb407d311ad76580f8a53a5175930a"
+    },
+    "limitations": "Built local Workbench and synthetic native accounts only. Uploaded source processing uses a declared local model protocol stub. Grade responses may be controlled for UI-only unknown/disabled observations. No real AI, production, CI, or physical-device acceptance is claimed.",
+    "browser": "155.0.8059.82",
+    "executablePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  },
+  "checks": [
+    "1280px练习编辑器无溢出、主控件44px、字体16px，刷新保留同节点焦点选区和草稿",
+    "390px练习编辑器无溢出、主控件44px、字体16px，刷新保留同节点焦点选区和草稿",
+    "320px练习编辑器和主控件可操作，数据刷新保留输入",
+    "练习主区默认只显示练习和上传入口，上传表单保持隐藏",
+    "上传浮层Escape、关闭按钮、外部点击均恢复焦点并保留文件和练习草稿",
+    "共享编辑器切页仍保护未保存的新建课程草稿，取消后留在课程页",
+    "课程与练习之间切换保留同一文件input、FileList和当前练习草稿",
+    "320和390px上传浮层不溢出，关闭和文件选择控件可用",
+    "真实保存后显示最新作答，保存控件和答案输入保持可用",
+    "减少动态效果仍可导航，练习不创建页面动画",
+    "隐私和维护门禁立即隐藏练习且不清除同一草稿节点",
+    "维护公共面板可关闭上传浮层，恢复按钮不被原生modal阻挡",
+    "状态未知的受控批改只发送一次，保留已保存和未保存作答并禁用重发",
+    "模型禁用的受控响应不自动重发，保留当前和已保存的答案"
+  ],
+  "screenshots": [
+    "after-dialog-v5-1280-empty.png",
+    "after-dialog-v5-1280-materials.png",
+    "after-dialog-v5-1280-answer.png",
+    "after-dialog-v5-390-empty.png",
+    "after-dialog-v5-390-materials.png",
+    "after-dialog-v5-390-answer.png",
+    "after-dialog-v5-320-answer.png",
+    "after-dialog-v5-1280-upload-dialog.png",
+    "after-dialog-v5-390-upload-dialog.png",
+    "after-dialog-v5-320-upload-dialog.png",
+    "after-dialog-v5-1280-saved.png",
+    "after-dialog-v5-390-saved.png",
+    "after-dialog-v5-390-unknown.png",
+    "after-dialog-v5-1280-disabled.png"
+  ],
+  "pageErrors": [],
+  "externalRequests": [],
+  "gradeRequests": [],
+  "uploadRequests": [],
+  "controlledGradeRequests": [
+    {
+      "scenario": "unknown",
+      "payload": {
+        "operationId": "e7281c97-c397-4b11-9312-e33c22909f5b",
+        "sessionId": "2fc686c1-24e8-46a1-abf6-bfce1db29de1",
+        "expectedRevision": "a8de03c7-fae1-49bf-9ef4-27b692cdc10a"
+      }
+    },
+    {
+      "scenario": "disabled",
+      "payload": {
+        "contractVersion": "unnc-stage2-v1",
+        "operationId": "1f00aaa5-38c1-4ece-b8ea-d25467eff3c2",
+        "sessionId": "da8e9d20-996b-4d14-b15e-0113c7babf76",
+        "expectedRevision": "3b64790b-854d-4757-855e-15643f5e7194"
+      }
+    }
+  ]
+}

@@ -276,6 +276,24 @@ export default function Workbench() {
     },
     [],
   );
+  // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
+  const isPreview = data?.userRole === "preview";
+  const isAccountPreview =
+    data?.accountPreview === true ||
+    data?.userRole === "user" ||
+    accountSession?.accountPreview === true ||
+    accountSession?.account.role === "user";
+  const account = data?.account || accountSession?.account;
+  const stage2 = useStage2Access(
+    account?.id,
+    accountSession?.account.role === "user" && !loggingOut,
+    stage2Confirmation,
+  );
+  // Practice opens only with a trusted session and own learning grants.
+  const learningOpen =
+    !!stage2 &&
+    !!accountSession?.csrfToken &&
+    canUsePrivateLearning(stage2.principal);
   const protectedInput = useCallback((transition?: NavigationTransition) => {
     if (!transition) return protection.current;
     // Practice remains mounted across internal pages. Its hidden drafts still
@@ -359,7 +377,18 @@ export default function Workbench() {
   );
   const confirmNavigation = useCallback(
     ({ from, to }: NavigationTransition) => {
+      // These two pages retain the same identity-bound Stage2 editor. The
+      // course creator has a separate lifetime and keeps its discard guard.
+      const sharesStage2Editor =
+        isAccountPreview &&
+        learningOpen &&
+        !protections.current.course &&
+        from.view !== to.view &&
+        [from.view, to.view].every((view) =>
+          ["courses", "practice"].includes(view),
+        );
       const retainsEditor =
+        sharesStage2Editor ||
         (from.view === "practice" && !protections.current.intake) ||
         (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
         (from.view === "courses" &&
@@ -372,7 +401,7 @@ export default function Workbench() {
         !retainsEditor,
       );
     },
-    [confirmLeave],
+    [confirmLeave, isAccountPreview, learningOpen],
   );
   const presentLocation = useWorkbenchPageTransition();
   const { location, navigate, backToHistory, backToTaskSource } =
@@ -381,24 +410,6 @@ export default function Workbench() {
     practiceMode = location.mode as RecallMode;
   const isLearningView = view === "courses" || view === "practice";
   const setView = (view: string) => navigate({ view });
-  // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
-  const isPreview = data?.userRole === "preview";
-  const isAccountPreview =
-    data?.accountPreview === true ||
-    data?.userRole === "user" ||
-    accountSession?.accountPreview === true ||
-    accountSession?.account.role === "user";
-  const account = data?.account || accountSession?.account;
-  const stage2 = useStage2Access(
-    account?.id,
-    accountSession?.account.role === "user" && !loggingOut,
-    stage2Confirmation,
-  );
-  // Practice opens only with a trusted session and own learning grants.
-  const learningOpen =
-    !!stage2 &&
-    !!accountSession?.csrfToken &&
-    canUsePrivateLearning(stage2.principal);
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -1538,74 +1549,6 @@ export default function Workbench() {
                     <p className="page-description">{pageDescriptions[view]}</p>
                   </div>
                 </div>
-                {view === "practice" && (
-                  <section className="practice-overview" aria-label="练习流程">
-                    <ol className="course-workflow">
-                      <li>
-                        <span>01</span>
-                        <div>
-                          <strong>
-                            {isAccountPreview ? "选择课件" : "选择课程"}
-                          </strong>
-                          <p>新开一轮，或继续已保存的练习</p>
-                        </div>
-                        <BookOpen size={20} aria-hidden="true" />
-                      </li>
-                      <li>
-                        <span>02</span>
-                        <div>
-                          <strong>回忆与保存</strong>
-                          <p>独立作答，用自己的话表达</p>
-                        </div>
-                        <Brain size={20} aria-hidden="true" />
-                      </li>
-                      <li>
-                        <span>03</span>
-                        <div>
-                          <strong>批改与反馈</strong>
-                          <p>先保存作答，再核对反馈</p>
-                        </div>
-                        <CircleCheck size={20} aria-hidden="true" />
-                      </li>
-                    </ol>
-                    <div className="practice-overview-actions">
-                      <p>
-                        {isAccountPreview
-                          ? "选择已上传的课件开始，或继续已保存的个人练习。"
-                          : "先选择课程与模式，再开始这一轮回忆。"}
-                      </p>
-                      <div>
-                        {isAccountPreview && learningOpen && (
-                          <Button variant="outline" asChild>
-                            <a href="#personal-practice">我的练习</a>
-                          </Button>
-                        )}
-                        <Button variant="outline" asChild>
-                          <a
-                            href={locationHref({
-                              ...locationDefaults,
-                              view: "courses",
-                            })}
-                            onClick={(event) => {
-                              if (
-                                event.button === 0 &&
-                                !event.metaKey &&
-                                !event.ctrlKey &&
-                                !event.shiftKey &&
-                                !event.altKey
-                              ) {
-                                event.preventDefault();
-                                navigate({ view: "courses" });
-                              }
-                            }}
-                          >
-                            浏览课程资料
-                          </a>
-                        </Button>
-                      </div>
-                    </div>
-                  </section>
-                )}
                 {view === "today" && isAccountPreview && (
                   <AccountToday
                     data={data}
@@ -2051,6 +1994,9 @@ export default function Workbench() {
                   accountSession?.csrfToken && (
                     <Stage2Workspace
                       key={stage2ScopeKey}
+                      presentation={
+                        view === "practice" ? "practice" : "courses"
+                      }
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       mode={stage2.mode}
