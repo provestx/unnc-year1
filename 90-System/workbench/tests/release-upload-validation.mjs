@@ -17,17 +17,28 @@ test("upload diagnostic rejects an unapproved branch before any GitHub read", as
     /Invalid release source/,
   );
 });
-function fixture({ lost = false, changed = false, badFlag = false } = {}) {
+function fixture({
+  lost = false,
+  changed = false,
+  badFlag = false,
+  missingFlags = false,
+  dropBinding = false,
+} = {}) {
   const version = (desired) => ({
     resources: {
       bindings: [
         { name: "ASSETS", type: "assets" },
         { name: "DB", type: "d1" },
-        ...Object.entries(releaseVariables).map(([name, value]) => ({
-          name,
-          type: "plain_text",
-          text: desired ? value : "old",
-        })),
+        { name: "MATERIAL_ORIGINALS", type: "r2_bucket" },
+        { name: "MATERIAL_CLEAN", type: "r2_bucket" },
+        { name: "SESSION_SECRET", type: "secret_text" },
+        ...Object.entries(!desired && missingFlags ? {} : releaseVariables).map(
+          ([name, value]) => ({
+            name,
+            type: "plain_text",
+            text: desired ? value : "old",
+          }),
+        ),
       ],
       script_runtime: {
         assets: {
@@ -64,6 +75,7 @@ function fixture({ lost = false, changed = false, badFlag = false } = {}) {
       },
       read: async () => {
         const candidate = version(true);
+        if (dropBinding) candidate.resources.bindings.shift();
         if (badFlag)
           candidate.resources.bindings.find(
             (row) => row.name === "ACCOUNTS_ENABLED",
@@ -83,9 +95,19 @@ test("only-upload reads candidate structure and required booleans while live tra
   assert.equal(report.activeVersionUnchanged, true);
   assert.equal(report.publicVersionUnchanged, true);
   assert.equal(report.requiredFlagsSatisfied, true);
+  assert.equal(report.intentionalOverridden.length, 3);
   assert.equal(run.publicReads, 2);
   assert.equal(JSON.stringify(report).includes('"text"'), false);
   assert.equal(JSON.stringify(report).includes('"id"'), false);
+});
+test("old version without activation flags allows exactly three intentional plaintext additions", async () => {
+  const run = fixture({ missingFlags: true });
+  const report = await validateUpload(run.options);
+  assert.equal(report.bindingNamesAndTypesPreserved, true);
+  assert.equal(report.requiredFlagsSatisfied, true);
+  assert.equal(report.intentionalAdded.length, 3);
+  assert.equal(report.intentionalOverridden.length, 0);
+  assert.ok(report.intentionalAdded.every((row) => row.type === "plain_text"));
 });
 test("lost upload response still checks and records unchanged active/public versions", async () => {
   const run = fixture({ lost: true });
@@ -95,7 +117,11 @@ test("lost upload response still checks and records unchanged active/public vers
   assert.equal(run.publicReads, 2);
 });
 test("unexpected live change or an incorrect activation flag cannot pass diagnostic", async () => {
-  for (const options of [{ changed: true }, { badFlag: true }]) {
+  for (const options of [
+    { changed: true },
+    { badFlag: true },
+    { dropBinding: true },
+  ]) {
     const run = fixture(options);
     await assert.rejects(validateUpload(run.options));
     assert.ok(run.report);
