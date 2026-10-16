@@ -64,7 +64,8 @@ const secrets = [],
     ".pdf-workspace,.files-panel,.practice-workspace,.answer-input,.task-row",
   onlyCase = process.env.SESSION_REVALIDATION_CASE;
 assert.ok(
-  !onlyCase || ["late-task", "initial-loading"].includes(onlyCase),
+  !onlyCase ||
+    ["late-task", "initial-loading", "maintenance"].includes(onlyCase),
   "Unknown targeted test case",
 );
 function safe(value) {
@@ -145,7 +146,7 @@ async function backendAccount(context, username) {
   );
   return session.account.username;
 }
-async function aliceTab() {
+async function aliceTab(username = "alice_demo") {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
   });
@@ -155,8 +156,8 @@ async function aliceTab() {
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on("pageerror", (error) => pageErrors.push(safe(error.message)));
-  await login(page, "alice_demo");
-  await backendAccount(context, "alice_demo");
+  await login(page, username);
+  await backendAccount(context, username);
   const initialSession = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/auth/me" &&
@@ -166,12 +167,12 @@ async function aliceTab() {
   await page.goto(origin + taskPath);
   assert.equal(
     (await (await initialSession).json()).account?.username,
-    "alice_demo",
+    username,
   );
   await page.locator(".task-rich-body").waitFor();
   assert.match(
     await page.locator(".task-rich-body").innerText(),
-    /ALICE_ONLY_SYNTHETIC/,
+    username === "alice_demo" ? /ALICE_ONLY_SYNTHETIC/ : /BOB_ONLY_SYNTHETIC/,
   );
   assert.equal(await page.evaluate(() => typeof BroadcastChannel), "undefined");
   await suppressTabEvents(page);
@@ -189,8 +190,8 @@ async function suppressTabEvents(page) {
     document.addEventListener("visibilitychange", suppress, true);
   });
 }
-async function alicePdfTab() {
-  const { context, page } = await aliceTab(),
+async function alicePdfTab(username = "alice_demo") {
+  const { context, page } = await aliceTab(username),
     response = await context.request.get(origin + "/api/local/data"),
     data = await response.json(),
     pdf = data.courses[0].files.find((file) => file.path.endsWith(".pdf"));
@@ -203,11 +204,15 @@ async function alicePdfTab() {
       result.status() === 200,
   );
   await page.goto(
-    origin + "/courses?course=MATH&file=" + encodeURIComponent(pdf.path),
+    origin +
+      "/courses?course=" +
+      data.courses[0].id +
+      "&file=" +
+      encodeURIComponent(pdf.path),
   );
   assert.equal(
     (await (await initialSession).json()).account?.username,
-    "alice_demo",
+    username,
   );
   await page.waitForFunction(
     () =>
@@ -216,7 +221,7 @@ async function alicePdfTab() {
   );
   assert.match(
     await page.locator(".reader-dialog .pdf-pages").innerText(),
-    /ALICE_ONLY_SYNTHETIC/,
+    username === "alice_demo" ? /ALICE_ONLY_SYNTHETIC/ : /BOB_ONLY_SYNTHETIC/,
   );
   await suppressTabEvents(page);
   const input = page.getByLabel("跳转页码", { exact: true });
@@ -281,19 +286,29 @@ async function switchToBob(context) {
   await other.close();
   return account;
 }
-async function trigger(page, event) {
-  await page.evaluate((name) => {
-    // No bringToFront or OS foreground change: model the visible-tab event in
-    // headless Chromium, where another page can otherwise make this tab hidden.
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "visible",
-    });
-    window.__allowSessionProbe = true;
-    if (name === "focus") window.dispatchEvent(new Event("focus"));
-    else document.dispatchEvent(new Event("visibilitychange"));
-    window.__allowSessionProbe = false;
-  }, event);
+async function trigger(page, event, advance = true) {
+  await page.evaluate(
+    ({ name, advance }) => {
+      // Advance only the browser wall clock: exercise the real throttle without
+      // waiting a minute or changing Worker authentication/expiry clocks.
+      window.__sessionClockReal ??= Date.now.bind(Date);
+      window.__sessionClockOffset =
+        (window.__sessionClockOffset || 0) + (advance ? 60_001 : 0);
+      Date.now = () =>
+        window.__sessionClockReal() + window.__sessionClockOffset;
+      // No bringToFront or OS foreground change: model the visible-tab event in
+      // headless Chromium, where another page can otherwise make this tab hidden.
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => "visible",
+      });
+      window.__allowSessionProbe = true;
+      if (name === "focus") window.dispatchEvent(new Event("focus"));
+      else document.dispatchEvent(new Event("visibilitychange"));
+      window.__allowSessionProbe = false;
+    },
+    { name: event, advance },
+  );
 }
 async function concealed(page) {
   await page.waitForFunction(
@@ -485,18 +500,18 @@ async function heldAuth(page, milliseconds) {
     },
   };
 }
-async function pending(page, { pdf = true } = {}) {
-  await page
-    .locator("#workbench-session-validation[role=status]")
-    .getByText("正在加载", { exact: true })
-    .waitFor();
+async function silentPending(page) {
+  assert.equal(await page.locator("#workbench-session-validation").count(), 0);
   assert.equal(
     await page.locator("html[data-workbench-revalidating]").count(),
-    1,
+    0,
   );
-  assert.equal(await page.locator(".session-unconfirmed").count(), 0);
-  await concealed(page);
-  if (pdf) await sameMountedPdf(page);
+  assert.equal(
+    await page.locator("html[data-workbench-session-hidden]").count(),
+    0,
+  );
+  assert.equal(await page.locator(".reader-dialog").isVisible(), true);
+  await sameMountedPdf(page, { focused: true });
 }
 
 async function sameMountedAnswer(page, { focused = false } = {}) {
@@ -1239,7 +1254,7 @@ try {
     "late-task",
   );
   await check(
-    "合成 admin 身份待确认及 503 失败保留未存答题 DOM：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+    "合成 admin 503 复核失败才遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
     async () => {
       const worker = await testWorker(),
         context = await browser.newContext({
@@ -1343,7 +1358,6 @@ try {
           )
             unsafe.push({ path: pathname, method: request.method() });
         });
-        held = await heldAuth(page);
         await answer.fill("SYNTHETIC_UNSAVED_ADMIN_ANSWER");
         await answer.focus();
         await answer.evaluate((input, owner) => {
@@ -1352,38 +1366,6 @@ try {
           window.__originalAnswerOwner = owner;
           window.__originalAnswerUrl = location.href;
         }, session.account.id);
-        await trigger(page, "focus");
-        await held.arrival;
-        await pending(page, { pdf: false });
-        await sameMountedAnswer(page);
-        // Observe the real debounce attempt and its guarded failure; simply
-        // keeping a blank editor hidden would not exercise saving at all.
-        await page.waitForFunction(
-          () =>
-            document
-              .querySelector(".save-status")
-              ?.textContent?.includes("保存失败"),
-          undefined,
-          { timeout: 4000 },
-        );
-        await blockedWrites(page);
-        assert.deepEqual(unsafe, []);
-        assert.doesNotMatch(
-          await page.locator("body").ariaSnapshot(),
-          /SYNTHETIC_UNSAVED_ADMIN_ANSWER/,
-        );
-        held.release();
-        assert.deepEqual(await held.finish(), {
-          status: 200,
-          account: "admin",
-        });
-        await page.waitForFunction(
-          () =>
-            !document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ),
-        );
-        await sameMountedAnswer(page, { focused: true });
         const fault = (route) =>
           route.fulfill({
             status: 503,
@@ -1393,6 +1375,14 @@ try {
         await trigger(page, "focus");
         await cleared(page);
         await sameMountedAnswer(page);
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector(".save-status")
+              ?.textContent?.includes("保存失败"),
+          undefined,
+          { timeout: 4000 },
+        );
         await blockedWrites(page);
         assert.deepEqual(unsafe, []);
         for (const control of [
@@ -1445,10 +1435,7 @@ try {
         );
         cases.push({
           role: "synthetic admin",
-          faults: [
-            "controlled actual HTTP auth/me delay",
-            "page.route HTTP 503",
-          ],
+          faults: ["page.route HTTP 503"],
           actualDebounceSaveReachedGuard: true,
           unsafeRequestsWhileUnconfirmed: 0,
           fetchInitAndRequestOverloadsBlocked: true,
@@ -1476,14 +1463,26 @@ try {
     },
   );
   await check(
-    "身份重验 pending 即刻遮盖私有树及 PDF portal：同账号成功保持 mounted 输入焦点，跨账号 20 秒挂起在 15 秒有界暂停",
+    "60 秒节流静默复核保留 PDF portal 与输入：同账号成功无加载遮罩，20 秒挂起在 15 秒失败后才遮盖",
     async () => {
       const normal = await alicePdfTab(),
         held = await heldAuth(normal.page);
+      let authRequests = 0;
+      normal.page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/auth/me") authRequests++;
+      });
       try {
+        await trigger(normal.page, "focus", false);
+        await trigger(normal.page, "visibilitychange", false);
+        await normal.page.waitForTimeout(100);
+        assert.equal(
+          authRequests,
+          0,
+          "Initial validation starts the 60-second throttle",
+        );
         await trigger(normal.page, "focus");
         await held.arrival;
-        await pending(normal.page);
+        await silentPending(normal.page);
         held.release();
         assert.deepEqual(await held.finish(), {
           status: 200,
@@ -1494,6 +1493,14 @@ try {
             !document.documentElement.hasAttribute(
               "data-workbench-revalidating",
             ),
+        );
+        await trigger(normal.page, "focus", false);
+        await trigger(normal.page, "visibilitychange", false);
+        await normal.page.waitForTimeout(100);
+        assert.equal(
+          authRequests,
+          1,
+          "Repeated focus and visibility checks share one throttle",
         );
         await sameMountedPdf(normal.page, { focused: true });
         assert.equal(
@@ -1513,7 +1520,7 @@ try {
         await switchToBob(stale.context);
         await trigger(stale.page, "focus");
         const started = await timeout.arrival;
-        await pending(stale.page);
+        await silentPending(stale.page);
         await stale.page
           .locator(".session-unconfirmed[role=alert]")
           .waitFor({ timeout: 18000 });
@@ -1536,8 +1543,8 @@ try {
         cases.push({
           trigger: "focus",
           fault: "controlled actual HTTP auth/me held for 20000ms",
-          visiblePrivateNodesWhilePending: 0,
-          portalConcealed: true,
+          privatePortalVisibleDuringSilentPending: true,
+          portalConcealedAfterTimeout: true,
           sameAccountRetainedInputAndCanvas: true,
           retainedUnsubmittedInput: "7",
           timeoutElapsedMs: elapsed,
@@ -1553,6 +1560,141 @@ try {
         }
       }
     },
+  );
+  await check("跨标签退出立即清空旧账号，不等待 60 秒复核", async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await login(page, "alice_demo");
+      await backendAccount(context, "alice_demo");
+      let authRequests = 0;
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/auth/me") authRequests++;
+      });
+      const other = await context.newPage();
+      await other.goto(origin);
+      await other.locator(".account-topbar").waitFor();
+      await other
+        .locator(".account-topbar")
+        .getByRole("button", { name: "退出", exact: true })
+        .click();
+      await page.waitForURL((url) => url.pathname === "/auth/login");
+      assert.equal(await page.locator(privateSelectors).count(), 0);
+      assert.equal(
+        authRequests,
+        0,
+        "Broadcast notification must bypass focus throttling",
+      );
+      cases.push({
+        broadcastLogout: true,
+        immediatePrivateClear: true,
+        focusChecksNeeded: 0,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+  await check(
+    "维护 503 显示预计恢复时间并保留 PDF 草稿，恢复后沿用原输入",
+    async () => {
+      // Use the second synthetic account so the suite stays within each real
+      // account's eight-login throttle; this is not a rate-limit test.
+      const { context, page } = await alicePdfTab("bob_demo");
+      let enabled = true;
+      const publicMaintenance = (route) =>
+        route.fulfill({
+          json: {
+            enabled,
+            message: "SYNTHETIC_MAINTENANCE_NOTICE",
+            retryAfter: 60,
+            estimatedRestoreAt: "今晚 22:00",
+          },
+        });
+      const maintenance = (route) =>
+        route.fulfill({
+          status: 503,
+          headers: {
+            "Content-Type": "application/json;charset=utf-8",
+            "X-Workbench-Maintenance": "1",
+            "Retry-After": "60",
+          },
+          json: { error: "网站正在升级，预计今晚 22:00恢复" },
+        });
+      try {
+        await page.route("**/api/public/maintenance", publicMaintenance);
+        await page.route("**/auth/me", maintenance);
+        await trigger(page, "focus");
+        const portal = page.locator("#workbench-maintenance");
+        await portal
+          .getByRole("heading", {
+            name: "网站正在升级，预计今晚 22:00恢复",
+            exact: true,
+          })
+          .waitFor();
+        await page.waitForFunction(() =>
+          document.documentElement.hasAttribute("data-workbench-maintenance"),
+        );
+        assert.equal(await page.locator(".session-unconfirmed").count(), 0);
+        assert.equal(
+          await page.locator("#workbench-session-validation").count(),
+          0,
+        );
+        assert.equal(
+          await page.locator("html[data-workbench-session-hidden]").count(),
+          0,
+        );
+        await sameMountedPdf(page);
+        await page.screenshot({
+          path: path.join(evidence, "maintenance-retained-pdf.png"),
+        });
+        // The private reader stays mounted beneath an opaque maintenance
+        // portal. Verify the recovery control actually receives pointer hits;
+        // internal visibility inheritance is not the user-facing contract.
+        const recoveryButton = portal.getByRole("button", {
+          name: "检查是否恢复",
+          exact: true,
+        });
+        const recoveryBox = await recoveryButton.boundingBox();
+        assert.ok(recoveryBox);
+        assert.equal(
+          await page.evaluate(
+            ({ x, y, width, height }) =>
+              Boolean(
+                document
+                  .elementFromPoint(x + width / 2, y + height / 2)
+                  ?.closest("#workbench-maintenance"),
+              ),
+            recoveryBox,
+          ),
+          true,
+        );
+        enabled = false;
+        await recoveryButton.click();
+        await portal.waitFor({ state: "detached" });
+        await page.locator(".reader-dialog").waitFor({ state: "visible" });
+        await sameMountedPdf(page);
+        assert.equal(await page.locator(".reader-dialog").isVisible(), true);
+        await page.unroute("**/auth/me", maintenance);
+        const verified = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await trigger(page, "focus");
+        await verified;
+        await sameMountedPdf(page);
+        cases.push({
+          maintenance503: true,
+          expectedRestoreAt: "今晚 22:00",
+          identityPreserved: true,
+          draftAndCanvasRetained: true,
+          resumedWithoutReload: true,
+        });
+      } finally {
+        await context.close();
+      }
+    },
+    "maintenance",
   );
   assert.deepEqual(pageErrors, []);
   failed = false;
@@ -1580,7 +1722,7 @@ try {
       {
         version: readCurrentVersion(),
         passed: checks.length,
-        total: onlyCase ? 1 : 7,
+        total: onlyCase ? 1 : 8,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

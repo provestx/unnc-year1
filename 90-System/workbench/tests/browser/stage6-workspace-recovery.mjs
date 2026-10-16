@@ -763,6 +763,12 @@ test(
     releases.add(() => control.loginHold.release.resolve());
     control.status = 401;
     await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now + 60_001;
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
       window.dispatchEvent(new Event("blur"));
       window.dispatchEvent(new Event("focus"));
     });

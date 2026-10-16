@@ -28,6 +28,7 @@ let worker, bridge, browser, sourceBefore;
 const contexts = new Set();
 const pendingRoutes = new Map();
 const releases = new Set();
+const focusChecks = new WeakMap();
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function provenance() {
@@ -419,6 +420,11 @@ async function subject(t) {
   return { page, control };
 }
 async function ready(page) {
+  const check = focusChecks.get(page);
+  if (check) {
+    await check;
+    focusChecks.delete(page);
+  }
   await page.waitForFunction(
     () =>
       !document.documentElement.hasAttribute("data-workbench-revalidating") &&
@@ -429,7 +435,22 @@ async function ready(page) {
     .waitFor({ state: "detached" });
 }
 async function focus(page) {
+  focusChecks.set(
+    page,
+    page
+      .waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/local/v2/me",
+      )
+      .then(() => page.waitForTimeout(50)),
+  );
   await page.evaluate(() => {
+    window.__focusClockReal ??= Date.now.bind(Date);
+    window.__focusClockOffset = (window.__focusClockOffset || 0) + 60_001;
+    Date.now = () => window.__focusClockReal() + window.__focusClockOffset;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
     window.dispatchEvent(new Event("blur"));
     window.dispatchEvent(new Event("focus"));
   });
@@ -509,7 +530,7 @@ async function selected(page, name) {
 }
 
 test(
-  "v2 confirmation gates selected-file writes; same scope/503 retain DOM, changed grants/caps and 401 clear it",
+  "v2 focus confirmation is silent; same scope/503 retain DOM, changed grants/caps and 401 clear it",
   { timeout: 90000 },
   async (t) => {
     const { page, control } = await subject(t);
@@ -520,44 +541,20 @@ test(
     });
     await upload.scrollIntoViewIfNeeded();
     const before = await remember(page, fileSelector);
-    const button = await upload.boundingBox();
-    assert.ok(button);
     const authBefore = control.authCount,
       writesBefore = control.mutations.length;
     const held = holdMe(control);
     await focus(page);
     await held.arrived;
-    await page.waitForFunction(() =>
-      Boolean(
-        document
-          .querySelector(".intake-panel input[type=file]")
-          ?.closest("[inert]"),
-      ),
-    );
     assert.ok(
       control.authCount > authBefore,
       "auth/me already succeeded while v2/me remains held",
     );
     const pending = await probe(page, fileSelector);
     retained(pending, before);
-    assert.equal(pending.pending, true);
-    assert.equal(pending.inert, true);
-    await page.mouse.click(
-      button.x + button.width / 2,
-      button.y + button.height / 2,
-    );
-    const guard = await page.evaluate(async () => {
-      try {
-        await fetch("/api/local/v2/intake/guard-probe", {
-          method: "POST",
-          body: "SYNTHETIC_GUARD_ONLY",
-        });
-        return false;
-      } catch (error) {
-        return error.message.includes("正在确认当前账号");
-      }
-    });
-    assert.equal(guard, true);
+    assert.equal(pending.pending, false);
+    assert.equal(pending.inert, false);
+    assert.equal(pending.hidden, false);
     assert.equal(control.mutations.length, writesBefore);
     held.release();
     await ready(page);
@@ -749,17 +746,13 @@ test(
     const held = holdMe(control);
     await focus(page);
     await held.arrived;
-    await page.waitForFunction(() =>
-      Boolean(
-        document.querySelector(".intake-panel textarea")?.closest("[inert]"),
-      ),
-    );
     assert.ok(control.authCount > authBefore);
     const pending = await probe(page, draftSelector);
     retained(pending, before);
-    assert.equal(pending.pending, true);
-    assert.equal(pending.inert, true);
-    await page.keyboard.type("SHOULD_NOT_ENTER_PENDING_EDITOR");
+    assert.equal(pending.pending, false);
+    assert.equal(pending.inert, false);
+    assert.equal(pending.hidden, false);
+    assert.equal(await textarea.isEditable(), true);
     assert.equal((await probe(page, draftSelector)).value, before.value);
     assert.equal(control.mutations.length, writesBefore);
     held.release();

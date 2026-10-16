@@ -672,7 +672,7 @@ try {
     },
   );
   await check(
-    "历史标签连续 Back/Forward 与认证遮盖恢复同步选中标签焦点，搜索框的输入与焦点不被抢走",
+    "历史标签连续 Back/Forward 与静默认证同步选中标签焦点，搜索框的输入与焦点不被抢走",
     async () => {
       await b.goto(url + "/history");
       await records(b, 2);
@@ -727,14 +727,17 @@ try {
           await route.fulfill({ response });
         });
         try {
-          await b.evaluate(() => window.dispatchEvent(new Event("focus")));
+          const confirmed = b.waitForResponse("**/auth/me");
+          await b.evaluate(() => {
+            const now = Date.now.bind(Date);
+            Date.now = () => now() + 60_001;
+            window.dispatchEvent(new Event("focus"));
+          });
           await requested;
-          await b.waitForFunction(() =>
-            document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ),
+          assert.equal(
+            await b.locator("#workbench-session-validation").count(),
+            0,
           );
-          await b.locator("#workbench-session-validation").waitFor();
           await b.goBack();
           await b.waitForFunction(
             () =>
@@ -748,12 +751,13 @@ try {
                 "data-workbench-revalidating",
               ),
               privateFocus: !!document
-                .querySelector(".history-tabs")
+                .querySelector(".history-view")
                 ?.contains(document.activeElement),
             })),
-            { gated: true, privateFocus: false },
+            { gated: false, privateFocus: true },
           );
           release();
+          await (await confirmed).finished();
           await b.waitForFunction(
             () =>
               !document.documentElement.hasAttribute(
@@ -974,14 +978,31 @@ try {
   const preview = await context(),
     p = preview.page;
   await check(
-    "旧 preview 直接课程历史详情不读取 admin 私有数据，历史 API 保持 403",
+    "旧 preview 会话返回登录页，直接课程历史不读取 admin 私有数据，历史 API 保持 403",
     async () => {
-      await login(p, "preview");
+      await p.goto(url + "/auth/login");
+      await p.getByLabel("用户名", { exact: true }).fill("preview");
+      await p.getByLabel("密码", { exact: true }).fill(credentials.preview);
+      const oldSession = p.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
+      );
+      await p.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await oldSession;
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       const start = requests.length;
       await p.goto(url + "/history/course/MATH?hsid=" + aliceId);
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       await p
-        .getByRole("heading", { name: "预览模式不保存历史练习", exact: true })
+        .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
+      assert.equal(
+        await p.locator(".history-view,.practice-layout").count(),
+        0,
+      );
       assert.deepEqual(requests.slice(start), []);
       for (const route of [
         "/api/local/history",

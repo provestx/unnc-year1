@@ -20,6 +20,7 @@ import {
   type IntakeClient,
 } from "../../lib/intake/client";
 import "./intake.css";
+import { CourseCreator } from "./CourseCreator";
 import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 
 export type IntakePanelProps = {
@@ -30,6 +31,7 @@ export type IntakePanelProps = {
   client?: IntakeClient;
   onIntakeIdChange?: (intakeId: string) => void;
   onCommitted?: (receipt: ConfirmationReceipt) => void;
+  onCourseCreated?: (course: CourseIdentity) => void;
   onProtectionChange?: (
     protectedContents: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -127,12 +129,13 @@ export function IntakePanel(props: IntakePanelProps) {
 
 function OwnedIntakePanel({
   principal,
-  exactCourses,
+  exactCourses: providedCourses,
   intakeId,
   csrfToken,
   client: providedClient,
   onIntakeIdChange,
   onCommitted,
+  onCourseCreated,
   onProtectionChange,
   onStartNew,
   focusUpload,
@@ -149,6 +152,23 @@ function OwnedIntakePanel({
     () => providedClient ?? createIntakeClient({ csrfToken, accountId }),
     [providedClient, csrfToken, accountId],
   );
+  const [createdCourses, setCreatedCourses] = useState<
+    readonly CourseIdentity[]
+  >([]);
+  const exactCourses = useMemo(
+    () => [
+      ...providedCourses,
+      ...createdCourses.filter(
+        (course) =>
+          !providedCourses.some(
+            (existing) => existing.courseId === course.courseId,
+          ),
+      ),
+    ],
+    [providedCourses, createdCourses],
+  );
+  const [newCourse, setNewCourse] = useState(false);
+  const [courseDraft, setCourseDraft] = useState("");
   const [session] = useState(
     () => new IntakeSession(client, { courses: exactCourses, accountId }),
   );
@@ -178,6 +198,7 @@ function OwnedIntakePanel({
   const pending = session.pendingConfirmation;
   const protectedContents = Boolean(
     file ||
+    courseDraft ||
     draft ||
     pending ||
     pendingUpload ||
@@ -188,6 +209,7 @@ function OwnedIntakePanel({
   // component. The host receives only a page-memory instance/version token.
   // A File has no useful JSON representation and metadata is not its identity.
   const protectedContent = JSON.stringify({
+    courseDraft,
     draft,
     selectedTasks: draft?.tasks
       .filter((task) => session.isSelected(task.draftTaskId))
@@ -383,7 +405,7 @@ function OwnedIntakePanel({
       <header className="intake-header">
         <div>
           <h2 id="intake-title">上传资料</h2>
-          <p>先读取和整理，核对分类与待办后再入库。</p>
+          <p>1 选择文件 → 2 选择或新建课程 → 3 核对识别结果后保存。</p>
         </div>
         {status && (
           <span className="intake-state" role="status">
@@ -405,7 +427,7 @@ function OwnedIntakePanel({
       )}
       {canUpload && exactCourses.length === 0 && (
         <p className="intake-notice">
-          课程目录尚未准备好。文件可以先暂存，选择已有课程后才能确认入库。
+          还没有课程。上传文件后，可以在核对步骤直接新建课程。
         </p>
       )}
       {!status && canUpload && (
@@ -456,12 +478,20 @@ function OwnedIntakePanel({
             />
           </label>
           <p className="intake-help">
-            支持文字及扫描 PDF、PPTX、DOCX（最多 20 MiB），PNG/JPEG
-            截图和照片最多 8 MiB。扫描 PDF 只识别前 8 页。图片内容会发送给
-            DeepSeek 识别，请核对文字、分类和截止后再确认保存。
-            所有者（owner）和管理员（admin）可按审计规则查看资料正文。
-            不要上传含他人信息、成绩或证件的图片；原件保持私有，净化未验证的内容不会共享。
+            支持 PDF、PPTX、DOCX、PNG/JPEG；识别内容会发送给
+            DeepSeek，管理员可按审计规则查看正文。
           </p>
+          <details className="intake-help">
+            <summary>了解文件限制与隐私</summary>
+            <p>
+              PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。扫描 PDF
+              只识别前 8
+              页。请核对识别文字、课程与截止时间后再保存。不要上传他人的个人信息、成绩或证件；原件保持私有，未经验证的内容不会共享。
+            </p>
+          </details>
+          {!file && (
+            <p className="intake-help">先选择文件，再点击“上传并读取”。</p>
+          )}
           <button type="submit" disabled={busy || !file}>
             {pendingUpload
               ? "重试同一次上传"
@@ -542,8 +572,13 @@ function OwnedIntakePanel({
                   <label>
                     课程
                     <select
-                      value={draft.classification.courseId ?? ""}
-                      onChange={(event) =>
+                      value={
+                        newCourse
+                          ? "__new__"
+                          : (draft.classification.courseId ?? "")
+                      }
+                      onChange={(event) => {
+                        setNewCourse(event.target.value === "__new__");
                         edit((next) => {
                           const course = exactCourses.find(
                             (item) => item.courseId === event.target.value,
@@ -555,13 +590,15 @@ function OwnedIntakePanel({
                               course.academicYear;
                             next.classification.term = course.term;
                           }
-                        })
-                      }
+                        });
+                      }}
                     >
                       <option value="">请选择课程</option>
+                      <option value="__new__">＋ 新建课程</option>
                       {exactCourses.map((course) => (
                         <option key={course.courseId} value={course.courseId}>
-                          {course.code} · {course.name} · {course.academicYear}{" "}
+                          {course.code ? course.code + " · " : ""}
+                          {course.name} · {course.academicYear}{" "}
                           {terms[course.term]}
                         </option>
                       ))}
@@ -664,6 +701,37 @@ function OwnedIntakePanel({
                   </label>
                 </div>
               </fieldset>
+              {(newCourse ||
+                (!exactCourses.length && !draft.classification.courseId)) && (
+                <CourseCreator
+                  key={status.draft?.revision ?? status.revision}
+                  csrfToken={csrfToken}
+                  disabled={!editable}
+                  suggestion={{
+                    ...draft.classification.courseSuggestion,
+                    academicYear: draft.classification.academicYear,
+                    term: draft.classification.term,
+                  }}
+                  onDraftChange={setCourseDraft}
+                  onCreated={(course) => {
+                    const nextCourses = [...exactCourses, course];
+                    setCreatedCourses((next) => [...next, course]);
+                    session.updateInputs(client, nextCourses);
+                    edit((next) => {
+                      next.classification.courseId = course.courseId;
+                      next.classification.academicYear = course.academicYear;
+                      next.classification.term = course.term;
+                    });
+                    setNewCourse(false);
+                    onCourseCreated?.(course);
+                  }}
+                />
+              )}
+              {!draft.classification.courseId && (
+                <p className="intake-help">
+                  选择已有课程或创建新课程后，才能确认保存。
+                </p>
+              )}
               {draft.classification.evidence.length > 0 && (
                 <Evidence evidence={draft.classification.evidence} />
               )}
@@ -865,7 +933,12 @@ function OwnedIntakePanel({
                   <button
                     type="button"
                     className="intake-primary"
-                    disabled={busy || !canConfirm || session.hasConflict}
+                    disabled={
+                      busy ||
+                      !canConfirm ||
+                      session.hasConflict ||
+                      (!pending && !draft?.classification.courseId)
+                    }
                     onClick={() => void confirm()}
                   >
                     {busy

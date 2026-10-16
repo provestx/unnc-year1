@@ -231,11 +231,33 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/status"
     ) {
       const status = fixtureStatus();
+      if (scenario === "new-course") {
+        status.draft.value.classification.courseId = null;
+        status.draft.value.classification.courseSuggestion = {
+          name: "Suggested Mathematics",
+          code: "MATH",
+        };
+      }
       if (scenario === "invalid") {
         status.draft.value.classification.title = invalidSecret;
         status.draft.value.ownerId = ID.firstContributor;
       }
       sendJson(response, status);
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/local/v2/courses") {
+      const input = JSON.parse(body);
+      sendJson(response, {
+        contractVersion: VERSION,
+        course: {
+          courseId: ID.course,
+          name: input.name,
+          code: input.code ?? "",
+          academicYear: input.academicYear,
+          term: input.term,
+          aliases: [],
+        },
+      });
       return;
     }
     if (
@@ -335,6 +357,7 @@ const server = http.createServer(async (request, response) => {
   }
   if (
     ![
+      "new-course",
       "restore",
       "invalid",
       "preview",
@@ -374,7 +397,7 @@ const server = http.createServer(async (request, response) => {
         : accountPrincipal;
   const fixture = JSON.stringify({
     principal,
-    exactCourses,
+    exactCourses: url.pathname === "/new-course" ? [] : exactCourses,
     intakeId: url.pathname.startsWith("/upload-") ? null : ID.intake,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
@@ -386,7 +409,8 @@ const server = http.createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath:
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
 });
@@ -806,6 +830,59 @@ test(
       await assertPrivateStorage(page);
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  "a new account confirms an AI course suggestion and saves its upload without an existing course",
+  { timeout: 15000 },
+  async () => {
+    const { context, page, errors, external } = await open("new-course");
+    try {
+      await page
+        .getByRole("heading", { name: "新建课程", exact: true })
+        .waitFor();
+      const save = page.getByRole("button", {
+        name: "确认保存资料与所选待办",
+        exact: true,
+      });
+      assert.equal(await save.isDisabled(), true);
+      assert.equal(
+        await page.getByLabel("课程名称", { exact: true }).inputValue(),
+        "Suggested Mathematics",
+      );
+      await page.getByLabel("课程名称", { exact: true }).fill("My Mathematics");
+      await page.getByLabel("课程代码（选填）", { exact: true }).fill("");
+      await page.getByRole("button", { name: "创建课程", exact: true }).click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector("select")?.value ===
+          "22222222-2222-4222-8222-222222222222",
+      );
+      assert.equal(await save.isEnabled(), true);
+      await save.click();
+      await page.waitForFunction(() => window.__receipts.length === 1);
+      const created = requests.find(
+        (r) =>
+          r.scenario === "new-course" && r.path === "/api/local/v2/courses",
+      );
+      const confirmed = requests.find(
+        (r) =>
+          r.scenario === "new-course" &&
+          r.path === "/api/local/v2/intake/confirm",
+      );
+      assert.equal(JSON.parse(created.body).name, "My Mathematics");
+      assert.equal(
+        JSON.parse(confirmed.body).classification.courseId,
+        ID.course,
+      );
+      assert.equal(created.headers["x-workbench-csrf"], "synthetic-csrf");
+      await assertPrivateStorage(page);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
     } finally {
       await context.close();
     }

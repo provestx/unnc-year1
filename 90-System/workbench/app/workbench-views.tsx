@@ -169,7 +169,7 @@ function ReviewPanel({
                   ? `正确 ${count("正确")} · 部分正确 ${count("部分正确")} · 错误 ${count("错误")}${skipped ? ` · 未作答/跳过 ${skipped}` : ""}。结果只显示在本页，不保存、不入账，掌握度和复习日期仍是 admin 当前状态；刷新或退出即清空。`
                   : grading
                     ? "按课程整理笔记逐题批改，通常一两分钟，请留在此页。"
-                    : "本轮回答只在当前页面。可以请云端模型批改：回答只为这次批改发送给模型，结果只显示在本页，不保存、不入账、不改变任何记录。刷新或退出即清空；需要保留可以导出到本机。"}
+                    : "本轮回答只在当前页面，预览批改已停用；需要保留可以导出到本机。"}
           </p>
         </div>
       ) : (
@@ -218,18 +218,14 @@ function ReviewPanel({
         <p className="danger">上次批改失败：{review.error}</p>
       )}
       <div className="session-actions">
-        {cloud && !graded && (
+        {cloud && !preview && !graded && (
           <Button onClick={onGrade} disabled={grading || loading}>
             {grading ? (
               <RefreshCw className="spin" size={16} />
             ) : (
               <Brain size={16} />
             )}
-            {review?.status === "failed"
-              ? "重新批改"
-              : preview
-                ? "模型批改（结果仅本页）"
-                : "开始批改"}
+            {review?.status === "failed" ? "重新批改" : "开始批改"}
           </Button>
         )}
         <Button
@@ -1340,35 +1336,13 @@ function AvailablePracticeView({
   }
 
   async function grade(s: Session) {
-    if (!s.id || grading || loadingSessionId) return;
+    if (preview || !s.id || grading || loadingSessionId) return;
     const ticket = lifecycle.current.capture(s.id);
     if (!lifecycle.current.current(ticket)) return;
     activeIds.current.grading = s.id;
     setGrading(true);
     setError("");
     try {
-      if (preview) {
-        const { response: r, value: review } = await sessionRequest<
-          Review & { error?: string }
-        >(ticket, "/api/local/preview/grade", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            operationId: modelOperationId("grade", s),
-            mode: s.mode,
-            label: s.label,
-            items: s.items,
-            index: s.index,
-          }),
-        });
-        if (!r.ok) throw new Error(review.error || "批改失败，可以重新批改");
-        const next = { ...s, review };
-        setSession(next);
-        setPreviewSessions((list) =>
-          list.map((x) => (x.id === next.id ? next : x)),
-        );
-        return;
-      }
       for (let tries = 0; tries < 40; tries++) {
         const { response: r, value: review } = await sessionRequest<
           Review & { error?: string }
@@ -1405,7 +1379,7 @@ function AvailablePracticeView({
     }
   }
   async function checkAnswer(value: string) {
-    if (!session?.id || busy || loadingSessionId) return;
+    if (preview || !session?.id || busy || loadingSessionId) return;
     const ticket = lifecycle.current.capture(session.id);
     if (!lifecycle.current.current(ticket)) return;
     if (!value.trim()) {
@@ -1441,20 +1415,14 @@ function AvailablePracticeView({
         : { id: draft.id, updatedAt: draft.updatedAt, answer: value };
       const { response: r, value: result } = await sessionRequest<
         Session & DrillAttempt & { error?: string }
-      >(
-        ticket,
-        preview
-          ? "/api/local/preview/drill-answer"
-          : "/api/local/sessions/drill-answer",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...input,
-            operationId: modelOperationId("drill-answer", draft, value),
-          }),
-        },
-      );
+      >(ticket, "/api/local/sessions/drill-answer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          operationId: modelOperationId("drill-answer", draft, value),
+        }),
+      });
       if (!r.ok) throw new Error(result.error || "批改失败，可以重试");
       let next: Session = result;
       if (preview) {
@@ -1612,7 +1580,9 @@ function AvailablePracticeView({
   return (
     <div className="practice-layout">
       <section className="practice-main">
-        <p>内测阶段管理员可以查看你的作答，用于改进</p>
+        <p>
+          上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
+        </p>
         <p role="status">
           {remaining
             ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
@@ -1951,38 +1921,40 @@ function AvailablePracticeView({
               )}
               <div className="question-actions">
                 {session.drillFlow === "guided-v1" ? (
-                  <>
-                    {drillPassed({ ...current, answer }) ? (
-                      <Button
-                        onClick={() => save("next")}
-                        disabled={
-                          busy || autoSaving || grading || !!loadingSessionId
-                        }
-                      >
-                        {session.index + 1 === session.items.length
-                          ? "完成本轮"
-                          : "进入下一问"}
-                      </Button>
-                    ) : (
-                      <Button
-                        onClick={() => save("answer")}
-                        disabled={
-                          busy || autoSaving || grading || !!loadingSessionId
-                        }
-                      >
-                        {busy ? (
-                          <>
-                            <RefreshCw className="spin" size={15} />
-                            正在检查…
-                          </>
-                        ) : current.drillAttempts?.length ? (
-                          "补答并检查"
-                        ) : (
-                          "提交并查看要点"
-                        )}
-                      </Button>
-                    )}
-                  </>
+                  !preview && (
+                    <>
+                      {drillPassed({ ...current, answer }) ? (
+                        <Button
+                          onClick={() => save("next")}
+                          disabled={
+                            busy || autoSaving || grading || !!loadingSessionId
+                          }
+                        >
+                          {session.index + 1 === session.items.length
+                            ? "完成本轮"
+                            : "进入下一问"}
+                        </Button>
+                      ) : (
+                        <Button
+                          onClick={() => save("answer")}
+                          disabled={
+                            busy || autoSaving || grading || !!loadingSessionId
+                          }
+                        >
+                          {busy ? (
+                            <>
+                              <RefreshCw className="spin" size={15} />
+                              正在检查…
+                            </>
+                          ) : current.drillAttempts?.length ? (
+                            "补答并检查"
+                          ) : (
+                            "提交并查看要点"
+                          )}
+                        </Button>
+                      )}
+                    </>
+                  )
                 ) : (
                   <Button
                     onClick={() => save("answer")}
@@ -1996,7 +1968,7 @@ function AvailablePracticeView({
                 <Button
                   variant="outline"
                   onClick={() => save("unknown")}
-                  disabled={busy || autoSaving || !!loadingSessionId}
+                  disabled={preview || busy || autoSaving || !!loadingSessionId}
                 >
                   不会
                 </Button>
@@ -2166,7 +2138,7 @@ function AvailablePracticeView({
             {session?.drillFlow === "guided-v1" || isDrill
               ? "每次提交后显示当前要点，答对后再进入下一问。原答与补答都保留；补练不改变独立掌握度或复习日期。"
               : preview
-                ? "可以完整体验一题一答、跳过、不会、保存草稿、结束本轮和模型批改；回答只在请求批改时发给模型，结果只显示在本页，不保存，也不改变正式记录。"
+                ? "预览批改已停用。回答仅在当前页面保留，可导出到本机。"
                 : cloud
                   ? "结束本轮后由云端按批改规则逐题判定，掌握度和下次复习日期立即在网站生效；学习助手随后把原文和结果写入正式记录、错题和 Notion。"
                   : "练习草稿单独保存。批改确认后，学习助手再更新正式作答、错题和 Notion 摘要。"}

@@ -486,6 +486,13 @@ function WorkspaceSession({
         principal={principal}
         csrfToken={csrfToken}
         exactCourses={courses}
+        onCourseCreated={(course) => {
+          setCourses((previous) => [
+            ...previous.filter((item) => item.courseId !== course.courseId),
+            course,
+          ]);
+          onChanged();
+        }}
         onCommitted={committed}
         onProtectionChange={protectIntake}
       />
