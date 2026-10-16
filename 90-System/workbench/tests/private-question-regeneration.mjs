@@ -259,6 +259,32 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(current.draft, complete.draft);
     const receipt = await f.confirm(current);
     assert.equal((await f.initial(receipt)).status, 200);
+    const stored = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(complete.intakeId)
+      .first();
+    const record = JSON.parse(stored.payload);
+    for (const patch of [
+      { route: "/materials/regenerate-questions" },
+      { operationId: op() },
+      { attempt: record.draftCompletion.attempt + 1 },
+    ]) {
+      await f.run(
+        "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+        JSON.stringify({
+          ...record,
+          draftCompletion: { ...record.draftCompletion, ...patch },
+        }),
+        complete.intakeId,
+      );
+      assert.equal((await f.initial(receipt)).status, 403);
+    }
+    await f.run(
+      "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+      stored.payload,
+      complete.intakeId,
+    );
     await f.run(
       "UPDATE material_intake_operations SET receipt=json_set(receipt,'$.modelJob.state','failed') WHERE intake_id=? AND operation_id=?",
       complete.intakeId,
