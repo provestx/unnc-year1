@@ -154,10 +154,12 @@ for (const runtime of ["SQLite", "D1"]) {
     test(`${runtime}: confirmation atomically rejects a ${mutation} course change during task preparation`, async (t) => {
       let f,
         c,
-        toggle = false;
+        toggle = false,
+        fired = 0;
       f = await fixture(t, runtime, async () => {
         if (!toggle) return;
         toggle = false;
+        fired++;
         const key = "private-course:" + c.courseId;
         if (mutation === "private-metadata")
           await f.run(
@@ -209,8 +211,8 @@ for (const runtime of ["SQLite", "D1"]) {
       const status = await f.upload(ALICE),
         input = selection(f, status, c);
       const watched = [
-        "site_tasks",
-        "site_task_operations",
+        "workbench_snapshot",
+        "user_workbench_snapshots",
         "account_task_content",
         "material_versions",
         "material_contributors",
@@ -221,16 +223,15 @@ for (const runtime of ["SQLite", "D1"]) {
           "SELECT name FROM sqlite_master WHERE type='table'",
         ).all()
       ).results.map((row) => row.name);
+      for (const name of watched)
+        assert.ok(existing.includes(name), `watched table exists: ${name}`);
       const counts = async () =>
         Object.fromEntries(
           await Promise.all(
-            watched
-              .filter((name) => existing.includes(name))
-              .map(async (name) => [
-                name,
-                (await f.DB.prepare(`SELECT count(*) n FROM ${name}`).first())
-                  .n,
-              ]),
+            watched.map(async (name) => [
+              name,
+              (await f.DB.prepare(`SELECT count(*) n FROM ${name}`).first()).n,
+            ]),
           ),
         );
       const before = await counts();
@@ -239,11 +240,18 @@ for (const runtime of ["SQLite", "D1"]) {
         method: "POST",
         input,
       });
-      assert.notEqual(result.status, 200, await result.clone().text());
+      assert.equal(fired, 1, "the concurrent ownership hook ran exactly once");
+      assert.equal(toggle, false);
+      assert.equal(result.status, 503, await result.clone().text());
+      assert.equal((await result.json()).error.code, "UNAVAILABLE");
       assert.deepEqual(
         await counts(),
-        before,
-        "no task, material, contributor, or link can partially commit",
+        {
+          ...before,
+          workbench_snapshot:
+            before.workbench_snapshot + (mutation === "create-scope" ? 1 : 0),
+        },
+        "only the deliberate concurrent scope insert changes counts; no task, material, contributor, or link partially commits",
       );
       assert.equal(
         (

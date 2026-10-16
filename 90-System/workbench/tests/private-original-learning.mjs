@@ -1,55 +1,30 @@
-// Actual DOCX bytes are parsed and confirmed through the production intake
-// service and SQLite repositories. Identity/model execution are local fixtures.
+// Actual DOCX parsing, D1 identity/session checks and constrained migrations.
+// SQLite and Miniflare D1 run the same cases; only model/storage are fixtures.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { zipSync, strToU8 } from "fflate";
 import {
-  sqliteD1,
-  fixtureSchema,
-  memoryStorage,
-  taskAdapter,
-  principal,
-  aliceId,
-  bobId,
-} from "./stage2-intake-storage-helper.mjs";
+  runtimeFixture,
+  ALICE as aliceId,
+  BOB as bobId,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
-const app = path.resolve(import.meta.dirname, "..");
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-private-original-"));
-after(() => fs.rmSync(temp, { recursive: true, force: true }));
-const require = createRequire(path.join(app, "package.json"));
-const { zipSync, strToU8 } = require("fflate");
-const { build } = createRequire(require.resolve("wrangler/package.json"))(
-  "esbuild",
-);
-await build({
-  stdin: {
-    contents: [
+const code = await stage2Api(
+  { after },
+  {
+    additionalExports: [
       'export * from "./cloud/learning/private-source.ts";',
       'export * from "./cloud/learning/source.ts";',
       'export * from "./cloud/learning/commit-guard.ts";',
       'export * from "./cloud/learning/repository.ts";',
       'export * from "./cloud/learning/service.ts";',
-      'export * from "./cloud/intake/service.ts";',
-      'export * from "./cloud/intake/repository.ts";',
-      'export * from "./lib/intake/parsing.ts";',
       'export { draftValidator } from "./lib/intake/validation.ts";',
-      'export { privateCourseCatalog } from "./lib/materials/courses.ts";',
       'export { validatedLearningSession } from "./lib/learning/client.ts";',
     ].join("\n"),
-    resolveDir: app,
-    loader: "ts",
   },
-  outfile: path.join(temp, "private.mjs"),
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  external: ["pdfjs-dist/legacy/build/pdf.mjs"],
-});
-const code = await import(pathToFileURL(path.join(temp, "private.mjs")));
+);
 const op = () => crypto.randomUUID();
 const rejectSource = (promise) =>
   assert.rejects(promise, { code: "SOURCE_UNAVAILABLE" });
@@ -69,368 +44,455 @@ function documentBytes(text = prose) {
     ),
   );
 }
-async function setup(t) {
-  const d1 = sqliteD1();
-  t.after(() => d1.db.close());
-  d1.db.exec(fixtureSchema);
-  d1.db.exec(
-    fs.readFileSync(
-      path.join(app, "cloud/learning/schema-proposal.sql"),
-      "utf8",
-    ),
-  );
-  d1.db.exec(
-    "CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,revision TEXT,state TEXT,PRIMARY KEY(owner_id,version_id))",
-  );
-  const storage = memoryStorage();
-  const repository = new code.IntakeRepository(d1, { materialLifecycle: true });
-  const tasks = taskAdapter(d1.db);
-  const identity = {
-    async revalidate(actor) {
-      return actor;
+async function setup(t, runtime) {
+  let identity;
+  const f = await runtimeFixture(t, {
+    runtime,
+    api: code,
+    provider: {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify(input) {
+        const source = input.extractedPages[0],
+          course = input.courses.find((c) => c.name === "Economics");
+        const evidence = [
+          { page: 1, unit: "document", excerpt: source.text.slice(0, 500) },
+        ];
+        return {
+          schemaVersion: "unnc-stage2-v1",
+          classification: {
+            courseId: course.courseId,
+            academicYear: course.academicYear,
+            term: course.term,
+            officialWeek: null,
+            materialType: "lecture",
+            title: "Opportunity cost",
+            confidence: "high",
+            evidence,
+          },
+          tasks: [],
+          warnings: [],
+          recallQuestions: source.text.startsWith("Submission")
+            ? []
+            : [
+                {
+                  prompt:
+                    "Define opportunity cost and explain why scarcity requires choices.",
+                  sources: evidence,
+                },
+              ],
+        };
+      },
     },
-    async transactionChecks() {
-      return [{ sql: "SELECT 1", bindings: [] }];
+    async beforeRuntime({ DB }) {
+      for (const name of [
+        "0009-private-learning.sql",
+        "0010-owner-material-lifecycle.sql",
+      ])
+        for (const sql of stage3SchemaPlan(name).statements)
+          await DB.prepare(sql).run();
     },
-  };
-  const learningRepository = new code.D1LearningRepository(d1);
-  const materials = code.createD1PrivateLearningSource(d1, storage, {
+    extendModules(ports, options, { DB, api }) {
+      identity = ports.identity;
+      return api.createStage2Modules(DB, ports, {
+        ...options,
+        materialLifecycle: true,
+      });
+    },
+  });
+  const materials = code.createD1PrivateLearningSource(f.DB, f.storage, {
     materialLifecycle: true,
   });
+  const learningRepository = new code.D1LearningRepository(f.DB);
   const learning = new code.PrivateLearningService({
     identity,
     repository: learningRepository,
     materials,
-    commitGuard: code.createD1LearningCommitGuard(d1, identity, {
+    commitGuard: code.createD1LearningCommitGuard(f.DB, identity, {
       materialLifecycle: true,
     }),
   });
+  const row = (sql, ...values) =>
+    f.DB.prepare(sql)
+      .bind(...values)
+      .first();
+  async function withdraw(ownerId, versionId) {
+    const value = {
+      ownerId,
+      materialVersionId: versionId,
+      revision: op(),
+      state: "withdrawn",
+      withdrawnAt: new Date().toISOString(),
+      retentionUntil: new Date(Date.now() + 86400000).toISOString(),
+    };
+    await f.run(
+      "INSERT INTO material_lifecycle(owner_id,version_id,revision,state,withdrawn_at,retention_until,payload) VALUES(?,?,?,?,?,?,?)",
+      ownerId,
+      versionId,
+      value.revision,
+      value.state,
+      value.withdrawnAt,
+      value.retentionUntil,
+      JSON.stringify(value),
+    );
+  }
   async function upload(ownerId, text = prose) {
-    const actor = {
-      ...principal(ownerId),
-      capabilities: [
-        ...principal(ownerId).capabilities,
-        "own:learning:read",
-        "own:learning:write",
-        "own:learning:grade",
-      ],
-    };
-    const courseId = op();
-    const course = {
-      courseId,
-      academicYear: "2026-2027",
-      term: "semester_1",
-      name: "Economics",
-      code: "ECON",
-      aliases: [],
-    };
-    d1.db
-      .prepare("INSERT INTO course_catalog VALUES(?,?)")
-      .run(courseId, JSON.stringify(code.privateCourseCatalog(courseId)));
-    d1.db.prepare("INSERT INTO workbench_snapshot VALUES(?,?)").run(
-      "private-course:" + courseId,
-      JSON.stringify({
-        courseId,
-        ownerId,
-        requestHash: "a".repeat(64),
-        course,
-      }),
-    );
-    const intake = new code.IntakeService({
-      repository,
-      storage,
-      parser: code.createIntakeDocumentParser(),
-      provider: {
-        provider: "deepseek",
-        mode: "synthetic",
-        async classify(input) {
-          const source = input.extractedPages[0];
-          return {
-            schemaVersion: "unnc-stage2-v1",
-            classification: {
-              courseId,
-              academicYear: "2026-2027",
-              term: "semester_1",
-              officialWeek: null,
-              materialType: "lecture",
-              title: "Opportunity cost",
-              confidence: "high",
-              evidence: [
-                {
-                  page: 1,
-                  unit: "document",
-                  excerpt: source.text.slice(0, 500),
-                },
-              ],
-            },
-            tasks: [],
-            warnings: [],
-            recallQuestions: source.text.startsWith("Submission")
-              ? []
-              : [
-                  {
-                    prompt:
-                      "Define opportunity cost and explain why scarcity requires choices.",
-                    sources: [
-                      {
-                        page: 1,
-                        unit: "document",
-                        excerpt: source.text.slice(0, 500),
-                      },
-                    ],
-                  },
-                ],
-          };
-        },
+    const response = await f.call(ownerId, "/courses", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: op(),
+        name: "Economics",
+        code: "ECON",
+        academicYear: "2026-2027",
+        term: "semester_1",
       },
-      validator: code.draftValidator,
-      tasks,
-      taskChecks: (plan) => tasks.checks(plan),
     });
-    const uploaded = await intake.upload(actor, {
-      operationId: op(),
-      filename: "lecture.docx",
-      bytes: documentBytes(text),
-    });
-    assert.equal(
-      await intake.process({
-        intakeId: uploaded.intakeId,
-        revision: uploaded.revision,
-        attempt: uploaded.attempt,
-      }),
-      true,
+    assert.equal(response.status, 200, await response.clone().text());
+    const { course } = await response.json();
+    const uploaded = await f.stage(
+      ownerId,
+      documentBytes(text),
+      "lecture.docx",
     );
-    const parsed = await intake.status(actor, uploaded.intakeId);
+    const parseJob = f.jobs.shift();
+    assert.equal(parseJob.kind, "parse");
+    assert.equal(await f.instance.process(parseJob), true);
+    const parsed = await (
+      await f.call(ownerId, "/intake/status?intakeId=" + uploaded.intakeId)
+    ).json();
     assert.equal(parsed.state, "awaiting_confirmation");
-    const ready = await intake.draft(actor, {
-      contractVersion: "unnc-stage2-v1",
-      operationId: op(),
-      intakeId: parsed.intakeId,
-      expectedRevision: parsed.revision,
-    });
+    await f.flush();
+    const ready = await (
+      await f.call(ownerId, "/intake/status?intakeId=" + uploaded.intakeId)
+    ).json();
+    assert.equal(ready.modelJob.state, "complete");
     assert.equal(ready.failure, null);
     assert.ok(ready.draft);
-    const receipt = await intake.confirm(actor, {
-      contractVersion: "unnc-stage2-v1",
-      operationId: op(),
-      expectedRevision: ready.revision,
-      intakeId: ready.intakeId,
-      draftRevision: ready.draft.revision,
-      tasks: [],
-      classification: ready.draft.value.classification,
+    const confirmation = await f.call(ownerId, "/intake/confirm", {
+      method: "POST",
+      input: { ...f.confirmation(ready), tasks: [] },
     });
-    return { actor, receipt, courseId };
+    assert.equal(confirmation.status, 200, await confirmation.clone().text());
+    const actor = await identity.resolve(
+      await f.request(ownerId, "/learning/history"),
+    );
+    assert.equal(actor.accountId, ownerId);
+    return {
+      actor,
+      receipt: await confirmation.json(),
+      courseId: course.courseId,
+    };
   }
-  return { d1, storage, materials, learning, learningRepository, upload };
+  return {
+    ...f,
+    row,
+    withdraw,
+    identity,
+    materials,
+    learning,
+    learningRepository,
+    upload,
+  };
 }
 
-test("real upload/parse/confirm yields stable owner-only private questions and durable first practice", async (t) => {
-  const f = await setup(t);
-  const a = await f.upload(aliceId);
-  const b = await f.upload(bobId, prose.replaceAll("cost", "benefit"));
-  const av = a.receipt.materialVersionId,
-    bv = b.receipt.materialVersionId;
-  assert.notEqual(av, bv);
-  const initial = await f.materials.initialQuestions(a.actor, av);
-  assert.equal(initial.provenance, "private_original");
-  assert.deepEqual(initial, await f.materials.initialQuestions(a.actor, av));
-  assert.equal(initial.questions[0].sourceText[0].text, prose);
-  assert.equal(await f.materials.initialQuestions(b.actor, av), null);
-  assert.equal(await f.materials.initialQuestions(a.actor, bv), null);
-  assert.equal(
-    f.d1.db.prepare("SELECT count(*) n FROM material_initial_questions").get()
-      .n,
-    0,
-  );
-  const source = {
-    materialVersionId: av,
-    setId: initial.setId,
-    setRevision: initial.revision,
-    questionIds: initial.questions.map((q) => q.questionId),
-  };
-  const opened = await f.learning.open(a.actor, { operationId: op(), source });
-  const saved = await f.learning.saveAnswer(a.actor, {
-    operationId: op(),
-    sessionId: opened.sessionId,
-    expectedRevision: opened.revision,
-    questionId: source.questionIds[0],
-    answer: "It is the next best alternative forgone.",
-  });
-  const persisted = await f.learning.readSession(a.actor, saved.sessionId);
-  assert.equal(
-    persisted.answers[0].text,
-    "It is the next best alternative forgone.",
-  );
-  assert.equal(
-    code.validatedLearningSession(
-      { contractVersion: "unnc-stage2-v1", session: persisted },
-      aliceId,
-      saved.sessionId,
-    ).source.questions[0].sourceText[0].text,
-    prose,
-  );
-  await assert.rejects(f.learning.readSession(b.actor, saved.sessionId), {
-    code: "NOT_FOUND",
-  });
-  assert.deepEqual(await f.learning.readHistory(b.actor), []);
-});
-
-test("withdrawal, original-byte tampering, parse changes and scope mismatch fail closed", async (t) => {
-  const f = await setup(t),
-    a = await f.upload(aliceId),
-    versionId = a.receipt.materialVersionId;
-  const original = f.d1.db
-    .prepare("SELECT payload FROM material_originals WHERE owner_id=?")
-    .get(aliceId);
-  const key = JSON.parse(original.payload).original.privateStorageKey;
-  const bytes = f.storage.objects.get(key);
-  f.storage.objects.set(key, new Uint8Array(bytes.length).fill(9));
-  await rejectSource(f.materials.initialQuestions(a.actor, versionId));
-  f.storage.objects.set(key, bytes);
-  const initial = await f.materials.initialQuestions(a.actor, versionId);
-  const source = {
-    materialVersionId: versionId,
-    setId: initial.setId,
-    setRevision: initial.revision,
-    questionIds: initial.questions.map((q) => q.questionId),
-  };
-  const opened = await f.learning.open(a.actor, { operationId: op(), source });
-  f.d1.db
-    .prepare(
-      "UPDATE material_intakes SET payload=json_set(payload,'$.pages[0].text',?) WHERE owner_id=?",
-    )
-    .run(prose + " Altered.", aliceId);
-  await rejectSource(f.learning.readSession(a.actor, opened.sessionId));
-  f.d1.db
-    .prepare(
-      "UPDATE material_intakes SET payload=json_set(payload,'$.pages[0].text',?) WHERE owner_id=?",
-    )
-    .run(prose, aliceId);
-  f.d1.db
-    .prepare(
-      "UPDATE workbench_snapshot SET payload=json_set(payload,'$.ownerId',?) WHERE id=?",
-    )
-    .run(bobId, "private-course:" + a.courseId);
-  await rejectSource(f.materials.initialQuestions(a.actor, versionId));
-  f.d1.db
-    .prepare(
-      "UPDATE workbench_snapshot SET payload=json_set(payload,'$.ownerId',?) WHERE id=?",
-    )
-    .run(aliceId, "private-course:" + a.courseId);
-  f.d1.db
-    .prepare("INSERT INTO material_lifecycle VALUES(?,?,?,'withdrawn')")
-    .run(aliceId, versionId, op());
-  await rejectSource(f.materials.initialQuestions(a.actor, versionId));
-});
-
-test("source guard rolls back a write after revocation races preparation", async (t) => {
-  const f = await setup(t),
-    a = await f.upload(aliceId),
-    versionId = a.receipt.materialVersionId;
-  const initial = await f.materials.initialQuestions(a.actor, versionId);
-  const selection = {
-    materialVersionId: versionId,
-    setId: initial.setId,
-    setRevision: initial.revision,
-    questionIds: initial.questions.map((q) => q.questionId),
-  };
-  const source = await code.resolveLearningSource(
-    f.materials,
-    a.actor,
-    selection,
-  );
-  const guard = code.createD1LearningCommitGuard(
-    f.d1,
-    {
-      async transactionChecks() {
-        return [{ sql: "SELECT 1", bindings: [] }];
-      },
-    },
-    { materialLifecycle: true },
-  );
-  const checks = await guard.checks(a.actor, source);
-  f.d1.db
-    .prepare(
-      "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE owner_id=?",
-    )
-    .run(new Date().toISOString(), new Date().toISOString(), aliceId);
-  const stamp = new Date().toISOString();
-  await assert.rejects(
-    f.learningRepository.commit({
-      ownerId: aliceId,
-      route: "open",
-      operationId: op(),
-      requestHash: "b".repeat(64),
-      expectedRevision: null,
-      mastery: [],
-      checks,
-      session: {
-        ownerId: aliceId,
-        sessionId: op(),
-        revision: op(),
-        source,
-        answers: [],
-        job: null,
-        state: "active",
-        createdAt: stamp,
-        updatedAt: stamp,
-        archivedAt: null,
-        retentionUntil: null,
-      },
-    }),
-  );
-  assert.equal(
-    f.d1.db.prepare("SELECT count(*) n FROM private_learning_sessions").get().n,
-    0,
-  );
-  await rejectSource(f.materials.initialQuestions(a.actor, versionId));
-});
-
-test("withdrawal during the original object read prevents returning source text", async (t) => {
-  const f = await setup(t),
-    a = await f.upload(aliceId),
-    versionId = a.receipt.materialVersionId;
-  const get = f.storage.get.bind(f.storage);
-  f.storage.get = async (key) => {
-    const bytes = await get(key);
-    f.d1.db
-      .prepare("INSERT INTO material_lifecycle VALUES(?,?,?,'withdrawn')")
-      .run(aliceId, versionId, op());
-    return bytes;
-  };
-  await rejectSource(f.materials.initialQuestions(a.actor, versionId));
-});
-
-test("blank/administrative originals stay readable without invented questions; source-text hashes are enforced", async (t) => {
-  const f = await setup(t),
-    a = await f.upload(
-      aliceId,
-      "Submission deadline: submit by Friday. ".repeat(5),
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: real session revalidation rejects copied actors and revocation during the session read`, async (t) => {
+    const f = await setup(t, runtime),
+      a = await f.upload(aliceId);
+    await assert.rejects(f.learning.readHistory({ ...a.actor }), {
+      code: "FORBIDDEN",
+    });
+    const initial = await f.materials.initialQuestions(
+      a.actor,
+      a.receipt.materialVersionId,
     );
-  const access = await f.materials.eligibility(
-    a.actor,
-    a.receipt.materialVersionId,
-  );
-  assert.equal(access.eligible, true);
-  assert.equal(access.initialQuestions, "unavailable");
-  assert.equal(
-    await f.materials.initialQuestions(a.actor, a.receipt.materialVersionId),
-    null,
-  );
-  await rejectSource(
-    code.assertLearningSourceText(
-      [
-        {
-          questionId: "x",
-          prompt: "Explain",
-          sources: [{ page: 1, excerptHash: "a".repeat(64) }],
-          sourceText: [{ page: 1, excerptHash: "a".repeat(64), text: prose }],
+    const source = {
+      materialVersionId: a.receipt.materialVersionId,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((q) => q.questionId),
+    };
+    const prepare = f.DB.prepare;
+    let fired = 0;
+    f.DB.prepare = (sql) => {
+      const statement = prepare(sql);
+      if (
+        !sql.startsWith(
+          "SELECT s.*,u.username,u.role user_role FROM auth_sessions",
+        )
+      )
+        return statement;
+      const wrap = (bound) => ({
+        bind: (...args) => wrap(bound.bind(...args)),
+        async first(...columns) {
+          const value = await bound.first(...columns);
+          if (!fired) {
+            assert.equal(
+              value?.user_id,
+              aliceId,
+              "the original session read was valid before revocation",
+            );
+            fired++;
+            await f.run("DELETE FROM auth_sessions WHERE user_id=?", aliceId);
+          }
+          return value;
         },
-      ],
-      true,
-    ),
-  );
-});
+      });
+      return wrap(statement);
+    };
+    try {
+      await assert.rejects(
+        f.learning.open(a.actor, { operationId: op(), source }),
+        { code: "AUTH_REQUIRED" },
+      );
+    } finally {
+      f.DB.prepare = prepare;
+    }
+    assert.equal(fired, 1, "revocation happened after a real D1 session read");
+    await assert.rejects(f.identity.revalidate(a.actor), {
+      code: "AUTH_REQUIRED",
+    });
+    assert.equal(
+      (
+        await f.row(
+          "SELECT count(*) n FROM auth_sessions WHERE user_id=?",
+          aliceId,
+        )
+      ).n,
+      0,
+    );
+    assert.equal(
+      (await f.row("SELECT count(*) n FROM private_learning_sessions")).n,
+      0,
+    );
+    assert.equal(
+      (await f.row("SELECT count(*) n FROM private_learning_operations")).n,
+      0,
+    );
+  });
+
+  test(`${runtime}: real upload/parse/confirm yields stable owner-only private questions and durable first practice`, async (t) => {
+    const f = await setup(t, runtime);
+    const a = await f.upload(aliceId);
+    const b = await f.upload(bobId, prose.replaceAll("cost", "benefit"));
+    const av = a.receipt.materialVersionId,
+      bv = b.receipt.materialVersionId;
+    assert.notEqual(av, bv);
+    const initial = await f.materials.initialQuestions(a.actor, av);
+    assert.equal(initial.provenance, "private_original");
+    assert.deepEqual(initial, await f.materials.initialQuestions(a.actor, av));
+    assert.equal(initial.questions[0].sourceText[0].text, prose);
+    assert.equal(await f.materials.initialQuestions(b.actor, av), null);
+    assert.equal(await f.materials.initialQuestions(a.actor, bv), null);
+    assert.equal(
+      (await f.row("SELECT count(*) n FROM material_initial_questions")).n,
+      0,
+    );
+    const source = {
+      materialVersionId: av,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((q) => q.questionId),
+    };
+    const opened = await f.learning.open(a.actor, {
+      operationId: op(),
+      source,
+    });
+    const saved = await f.learning.saveAnswer(a.actor, {
+      operationId: op(),
+      sessionId: opened.sessionId,
+      expectedRevision: opened.revision,
+      questionId: source.questionIds[0],
+      answer: "It is the next best alternative forgone.",
+    });
+    const persisted = await f.learning.readSession(a.actor, saved.sessionId);
+    assert.equal(
+      persisted.answers[0].text,
+      "It is the next best alternative forgone.",
+    );
+    assert.equal(
+      code.validatedLearningSession(
+        { contractVersion: "unnc-stage2-v1", session: persisted },
+        aliceId,
+        saved.sessionId,
+      ).source.questions[0].sourceText[0].text,
+      prose,
+    );
+    await assert.rejects(f.learning.readSession(b.actor, saved.sessionId), {
+      code: "NOT_FOUND",
+    });
+    assert.deepEqual(await f.learning.readHistory(b.actor), []);
+  });
+
+  test(`${runtime}: withdrawal, original-byte tampering, parse changes and scope mismatch fail closed`, async (t) => {
+    const f = await setup(t, runtime),
+      a = await f.upload(aliceId),
+      versionId = a.receipt.materialVersionId;
+    const original = await f.row(
+      "SELECT payload FROM material_originals WHERE owner_id=?",
+      aliceId,
+    );
+    const key = JSON.parse(original.payload).original.privateStorageKey;
+    const bytes = f.objects.get(key);
+    f.objects.set(key, new Uint8Array(bytes.length).fill(9));
+    await rejectSource(f.materials.initialQuestions(a.actor, versionId));
+    f.objects.set(key, bytes);
+    const initial = await f.materials.initialQuestions(a.actor, versionId);
+    const source = {
+      materialVersionId: versionId,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((q) => q.questionId),
+    };
+    const opened = await f.learning.open(a.actor, {
+      operationId: op(),
+      source,
+    });
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.pages[0].text',?) WHERE owner_id=?",
+      prose + " Altered.",
+      aliceId,
+    );
+    await rejectSource(f.learning.readSession(a.actor, opened.sessionId));
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.pages[0].text',?) WHERE owner_id=?",
+      prose,
+      aliceId,
+    );
+    await f.run(
+      "UPDATE workbench_snapshot SET payload=json_set(payload,'$.ownerId',?) WHERE id=?",
+      bobId,
+      "private-course:" + a.courseId,
+    );
+    await rejectSource(f.materials.initialQuestions(a.actor, versionId));
+    await f.run(
+      "UPDATE workbench_snapshot SET payload=json_set(payload,'$.ownerId',?) WHERE id=?",
+      aliceId,
+      "private-course:" + a.courseId,
+    );
+    await f.withdraw(aliceId, versionId);
+    await rejectSource(f.materials.initialQuestions(a.actor, versionId));
+    const withdrawn = await f.row(
+      "SELECT state,withdrawn_at,retention_until,payload FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+      aliceId,
+      versionId,
+    );
+    assert.equal(withdrawn.state, "withdrawn");
+    assert.equal(
+      JSON.parse(withdrawn.payload).withdrawnAt,
+      withdrawn.withdrawn_at,
+    );
+    assert.ok(
+      Date.parse(withdrawn.retention_until) >
+        Date.parse(withdrawn.withdrawn_at),
+    );
+  });
+
+  test(`${runtime}: source guard rolls back a write after revocation races preparation`, async (t) => {
+    const f = await setup(t, runtime),
+      a = await f.upload(aliceId),
+      versionId = a.receipt.materialVersionId;
+    const initial = await f.materials.initialQuestions(a.actor, versionId);
+    const selection = {
+      materialVersionId: versionId,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((q) => q.questionId),
+    };
+    const source = await code.resolveLearningSource(
+      f.materials,
+      a.actor,
+      selection,
+    );
+    const guard = code.createD1LearningCommitGuard(f.DB, f.identity, {
+      materialLifecycle: true,
+    });
+    const checks = await guard.checks(a.actor, source);
+    const revokedAt = new Date().toISOString();
+    await f.run(
+      "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE owner_id=?",
+      revokedAt,
+      revokedAt,
+      aliceId,
+    );
+    const stamp = new Date().toISOString();
+    await assert.rejects(
+      f.learningRepository.commit({
+        ownerId: aliceId,
+        route: "open",
+        operationId: op(),
+        requestHash: "b".repeat(64),
+        expectedRevision: null,
+        mastery: [],
+        checks,
+        session: {
+          ownerId: aliceId,
+          sessionId: op(),
+          revision: op(),
+          source,
+          answers: [],
+          job: null,
+          state: "active",
+          createdAt: stamp,
+          updatedAt: stamp,
+          archivedAt: null,
+          retentionUntil: null,
+        },
+      }),
+      { code: "UNAVAILABLE" },
+    );
+    assert.equal(
+      (await f.row("SELECT count(*) n FROM private_learning_sessions")).n,
+      0,
+    );
+    await rejectSource(f.materials.initialQuestions(a.actor, versionId));
+  });
+
+  test(`${runtime}: withdrawal during the original object read prevents returning source text`, async (t) => {
+    const f = await setup(t, runtime),
+      a = await f.upload(aliceId),
+      versionId = a.receipt.materialVersionId;
+    const get = f.storage.get.bind(f.storage);
+    f.storage.get = async (key) => {
+      const bytes = await get(key);
+      await f.withdraw(aliceId, versionId);
+      return bytes;
+    };
+    await rejectSource(f.materials.initialQuestions(a.actor, versionId));
+  });
+
+  test(`${runtime}: blank/administrative originals stay readable without invented questions; source-text hashes are enforced`, async (t) => {
+    const f = await setup(t, runtime),
+      a = await f.upload(
+        aliceId,
+        "Submission deadline: submit by Friday. ".repeat(5),
+      );
+    const access = await f.materials.eligibility(
+      a.actor,
+      a.receipt.materialVersionId,
+    );
+    assert.equal(access.eligible, true);
+    assert.equal(access.initialQuestions, "unavailable");
+    assert.equal(
+      await f.materials.initialQuestions(a.actor, a.receipt.materialVersionId),
+      null,
+    );
+    await rejectSource(
+      code.assertLearningSourceText(
+        [
+          {
+            questionId: "x",
+            prompt: "Explain",
+            sources: [{ page: 1, excerptHash: "a".repeat(64) }],
+            sourceText: [{ page: 1, excerptHash: "a".repeat(64), text: prose }],
+          },
+        ],
+        true,
+      ),
+    );
+  });
+}
 
 test("AI initial questions require literal source pages and reject model-authored hashes or instructions", async () => {
   const courseId = op();
