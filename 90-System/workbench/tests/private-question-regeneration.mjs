@@ -8,7 +8,11 @@ import {
   BOB,
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { syntheticProvider, textPdf } from "./fixtures/stage2-dataset.mjs";
+import {
+  COURSE_ID,
+  syntheticProvider,
+  textPdf,
+} from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const op = () => crypto.randomUUID();
@@ -133,6 +137,12 @@ for (const runtime of ["SQLite", "D1"]) {
       await (await f.regenerate(receipt, operationId)).json(),
       completed,
     );
+    f.objects.delete(frozen.original.privateStorageKey);
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      completed,
+    );
+    f.objects.set(frozen.original.privateStorageKey, original);
     await f.regenerate(receipt);
     assert.equal(f.control.sends, 2);
     const after = JSON.parse(
@@ -313,5 +323,89 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.deepEqual(await (await f.regenerate(receipt)).json(), unknown);
     assert.equal(f.control.sends, 1);
+  });
+
+  test(`${runtime}: post-claim source read failure settles not-sent and permits a later explicit retry`, async (t) => {
+    const f = await fixture(t, runtime);
+    const receipt = await f.confirm(await f.upload(ALICE));
+    f.control.questions = true;
+    const prepare = f.DB.prepare;
+    let reads = 0;
+    f.DB.prepare = (sql) => {
+      if (sql.startsWith("SELECT\n v.version_id") && ++reads === 2)
+        throw new Error("Controlled transient source read failure");
+      return prepare(sql);
+    };
+    const operationId = op();
+    let response;
+    try {
+      response = await f.regenerate(receipt, operationId);
+    } finally {
+      f.DB.prepare = prepare;
+    }
+    assert.equal(response.status, 200, await response.clone().text());
+    const failed = await response.json();
+    assert.equal(reads, 2);
+    assert.equal(failed.modelJob.state, "failed");
+    assert.equal(f.control.sends, 1);
+    const row = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(receipt.intakeId)
+      .first();
+    assert.equal(JSON.parse(row.payload).workDeadline, null);
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      failed,
+    );
+    assert.equal(
+      (await (await f.regenerate(receipt)).json()).modelJob.state,
+      "complete",
+    );
+    assert.equal(f.control.sends, 2);
+  });
+
+  test(`${runtime}: a manually confirmed null draft cannot replace confirmed content during generation`, async (t) => {
+    const f = await fixture(t, runtime);
+    f.control.failure = "MODEL_DISABLED";
+    const status = await f.upload(ALICE);
+    assert.equal(status.draft, null);
+    const saved = await f.post(ALICE, "/intake/confirm", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      intakeId: status.intakeId,
+      expectedRevision: status.revision,
+      draftRevision: status.revision,
+      classification: {
+        courseId: COURSE_ID,
+        academicYear: "2026-2027",
+        term: "semester_1",
+        officialWeek: null,
+        materialType: "lecture",
+        title: "My manually confirmed title",
+        confidence: "medium",
+        evidence: [],
+      },
+      tasks: [],
+    });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const receipt = await saved.json();
+    const before = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(status.intakeId)
+      .first();
+    f.control.failure = null;
+    f.control.questions = true;
+    assert.equal((await f.regenerate(receipt)).status, 409);
+    assert.equal(f.control.sends, 1);
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(status.intakeId)
+        .first(),
+      before,
+    );
   });
 }
