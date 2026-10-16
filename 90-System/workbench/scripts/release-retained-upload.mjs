@@ -12,6 +12,11 @@ import {
 } from "./release-backup.mjs";
 
 const workerRoute = `/workers/scripts/${workerName}`;
+export const releaseVariables = Object.freeze({
+  ACCOUNTS_ENABLED: "true",
+  STAGE2_ACCESS_ENABLED: "true",
+  STAGE2_MAINTENANCE_ENABLED: "false",
+});
 export async function readActiveVersion(read = cloudflare) {
   // Shape evidenced by real GET /deployments and /versions/{id}, run 38894367042.
   const deployment = (await read(`${workerRoute}/deployments`)).deployments[0];
@@ -117,7 +122,14 @@ export async function uploadRetained({
       )
     )
       throw new Error("Required existing production bindings are missing");
-    metadata.bindings = names.map((name) => ({ name, type: "inherit" }));
+    for (const name of Object.keys(releaseVariables))
+      if (!names.includes(name))
+        throw new Error("Existing production release variable is missing");
+    metadata.bindings = names.map((name) =>
+      Object.hasOwn(releaseVariables, name)
+        ? { name, type: "plain_text", text: releaseVariables[name] }
+        : { name, type: "inherit" },
+    );
     metadata.keep_bindings = [
       "plain_text",
       "json",

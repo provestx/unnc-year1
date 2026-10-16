@@ -4,12 +4,14 @@ import { pathToFileURL } from "node:url";
 
 export async function verifiedBuild({
   sha,
+  branch = "main",
   repository,
   token,
   request = fetch,
 }) {
   if (
-    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
+    (sha !== undefined && !/^[a-f0-9]{40}$/.test(sha)) ||
+    !["main", "codex/1.1-integration"].includes(branch) ||
     !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "")
   )
     throw new Error("Invalid release source");
@@ -29,14 +31,15 @@ export async function verifiedBuild({
       throw new Error(`GitHub CI read failed: HTTP ${response.status}`);
     return response.json();
   };
-  const main = await get("git/ref/heads/main");
-  if (main.object?.sha !== sha)
-    throw new Error("Release commit is no longer current main");
+  const main = await get(`git/ref/heads/${branch}`);
+  sha ??= main.object?.sha;
+  if (!/^[a-f0-9]{40}$/.test(sha ?? "") || main.object?.sha !== sha)
+    throw new Error(`Release commit is no longer current ${branch}`);
   const runs = await get(
     `actions/workflows/workbench-regression.yml/runs?head_sha=${sha}&event=push&per_page=100`,
   );
   const run = runs.workflow_runs
-    ?.filter((item) => item.head_sha === sha && item.head_branch === "main")
+    ?.filter((item) => item.head_sha === sha && item.head_branch === branch)
     .sort((a, b) => b.id - a.id)[0];
   if (!run || run.status !== "completed" || run.conclusion !== "success")
     throw new Error("Current main has no completed green CI run");
@@ -68,13 +71,16 @@ if (
 ) {
   try {
     const result = await verifiedBuild({
-      sha: process.env.GITHUB_SHA,
+      sha: process.env.RELEASE_SOURCE_BRANCH
+        ? undefined
+        : process.env.GITHUB_SHA,
+      branch: process.env.RELEASE_SOURCE_BRANCH || "main",
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
     });
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `run-id=${result.runId}\nartifact-id=${result.artifactId}\n`,
+      `run-id=${result.runId}\nartifact-id=${result.artifactId}\nsource-sha=${result.sha}\n`,
     );
     console.log(`CI verified for ${result.sha}; run ${result.runId}`);
   } catch (error) {

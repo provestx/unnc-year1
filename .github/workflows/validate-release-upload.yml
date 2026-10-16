@@ -1,0 +1,74 @@
+# Temporary validation only. Remove this workflow after the reviewed real run.
+name: 验证 1.1 仅上传（不切流）
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "只上传最终 1.1 组合的已测试构建并回读；绝不部署"
+        type: choice
+        options: [validate-upload-only]
+        required: true
+      source_ref:
+        description: "最终 P1/P2 组合分支，须先全绿 CI"
+        type: choice
+        options: [codex/1.1-integration]
+        required: true
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve exact integration SHA and require its green CI artifact
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SOURCE_BRANCH: ${{ inputs.source_ref }}
+        run: node scripts/release-ci-status.mjs
+      - name: Check out the exact tested candidate without replacing trusted diagnostic helpers
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ci.outputs.source-sha }}
+          path: candidate-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: workbench-build-${{ steps.ci.outputs.source-sha }}
+          run-id: ${{ steps.ci.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: candidate-source/90-System/workbench/outputs/release-build
+      - name: Restore tested build and locked upload tools
+        working-directory: candidate-source/90-System/workbench
+        run: |
+          tar -xzf outputs/release-build/workbench-build.tar.gz
+          npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Only upload and verify unchanged live deployment
+        working-directory: candidate-source/90-System/workbench
+        env:
+          UPLOAD_OPERATION: ${{ inputs.operation }}
+          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node "$GITHUB_WORKSPACE/90-System/workbench/scripts/release-upload-validation.mjs"
+      - name: Save names, types and boolean observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upload-validation-${{ github.run_id }}
+          path: candidate-source/90-System/workbench/outputs/upload-validation/observations.json
+          if-no-files-found: ignore
+          retention-days: 7
