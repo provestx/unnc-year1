@@ -1,0 +1,62 @@
+{
+  "documentKind": "INCOMPLETE_NON_CONSUMABLE_REVIEW_DRAFT",
+  "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "createdAtUtc": "2026-10-16T03:35:26.661670+00:00",
+  "independentReviewPending": true,
+  "userConfirmationPending": true,
+  "authorityCreated": false,
+  "bindingApplied": false,
+  "missingFields": [
+    "baselineSha256",
+    "proposalSha256"
+  ],
+  "actionDraft": {
+    "schemaVersion": "unnc-reviewed-resource-binding-action-v1",
+    "action": "add-exact-material-r2-bindings",
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "workerName": "unncstudy-workbench",
+    "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+    "baselineSha256": null,
+    "proposalSha256": null,
+    "phase": "candidate",
+    "expiresAt": 1792166340000,
+    "additions": [
+      {
+        "name": "MATERIAL_ORIGINALS",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-originals"
+      },
+      {
+        "name": "MATERIAL_CLEAN",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-clean"
+      },
+      {
+        "name": "STAGE2_ACCESS_ENABLED",
+        "type": "plain_text",
+        "text": "true"
+      },
+      {
+        "name": "STAGE2_MAINTENANCE_ENABLED",
+        "type": "plain_text",
+        "text": "false"
+      }
+    ],
+    "inventoryReceiptSha256": {
+      "unncstudy-private-originals": "288642d80a3ccfa6c89b68f99ecf4a5ed417fa03110da24e355042d006c09be0",
+      "unncstudy-private-clean": "ac9e3628203d78e5517ae886e9e35fc830893254e3c2213d648d15d128322068"
+    }
+  },
+  "inventoryMeaning": "Expected fixed7-field policy only, not an observation/receipt that any live bucket currently satisfies it. Existing runtime inventoryReader must GET and match the approved policy digest.",
+  "authorizationWindow": {
+    "startsAt": "2026-10-16T03:20:00Z",
+    "expiresAt": "2026-10-16T15:59:00Z",
+    "recordedUserApprovalAtBeijing": "2026-10-16 11:29",
+    "reference": "Sentinel_a8f2a00184288191b375e3058ee04d91",
+    "source": "Direct current-task user authorization received for four B readonly command classes and these7JSON draft-branch push",
+    "acceptedByAutomaticMacReview": true
+  },
+  "approvedAtFieldInActionSchema": false,
+  "phaseMeaning": "Future candidate/applied verification phase; this draft does not record an observed or already applied change",
+  "updatedAtUtc": "2026-10-16T03:49+00:00"
+}

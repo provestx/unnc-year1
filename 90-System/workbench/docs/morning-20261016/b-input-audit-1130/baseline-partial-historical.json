@@ -1,0 +1,345 @@
+{
+  "schemaVersion": "unnc-observed-or-derived-inputs-v1",
+  "createdAtUtc": "2026-10-16T03:33:17.398Z",
+  "classification": "Mixed current safe Worker observations and historical offline D1 comparison inputs; incomplete baseline, no approval",
+  "codeRevisionUsedForDerivations": "92337cd929c0790a08482e007c675690eee987c0",
+  "availableBaselineFields": {
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "workerName": "unncstudy-workbench",
+    "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+    "activeVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "snapshotSha256": "d4c83a755ca0384fb1dc2079d1530bab65e04804fa4b774aa586a537beae3552",
+    "fileAssetsCount": 63,
+    "previewAssetsCount": 26,
+    "assetsRoutingMetadataAvailable": false,
+    "protectedTaskState": {
+      "version": 1,
+      "tables": {
+        "personal": {
+          "present": true,
+          "count": 1,
+          "sha256": "142164bc79c7725a3858bdf2fbb6003fcfee3dea9a2c504018f1b4b610825852"
+        },
+        "task_cache": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_operations": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_checks": {
+          "present": true,
+          "count": 6,
+          "sha256": "127fdb605784168c6536b927797742f56b09229343547530ae6e10ca5de014b0"
+        },
+        "account_task_content": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_sync_state": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_versions": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "site_tasks": {
+          "present": true,
+          "count": 1,
+          "sha256": "ad4e4a8cd206457e7e342a74c1c9ff94658a9212b005809060a5f2c52590f931"
+        },
+        "site_task_receipts": {
+          "present": true,
+          "count": 11,
+          "sha256": "756422f76528311fa77fe9fe410b70c4f42eb19a59914ebffddfbdc8ee66ce4e"
+        }
+      },
+      "view": {
+        "tasks": 94,
+        "completed": 36,
+        "saved": 11,
+        "legacyPending": 0,
+        "mapped": 94,
+        "unmapped": 0
+      }
+    },
+    "bindings": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets",
+        "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+      },
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace",
+        "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+        "class_name": "RoutineFire",
+        "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      }
+    ]
+  },
+  "fieldProvenance": {
+    "accountId": {
+      "kind": "historical-observation",
+      "source": "oauth",
+      "jsonPointer": "/accountId"
+    },
+    "workerName": {
+      "kind": "historical-observation",
+      "source": "oauth",
+      "jsonPointer": "/worker"
+    },
+    "databaseId": {
+      "kind": "historical-observation",
+      "source": "exportReceipt",
+      "jsonPointer": "/databaseId",
+      "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8"
+    },
+    "activeVersionId": {
+      "kind": "historical-observation",
+      "source": "oauth",
+      "jsonPointer": "/currentDeployment/versions/0/versionId",
+      "singleVersionPercentage": 100,
+      "versionBindingsPointer": "/versionBindings/0"
+    },
+    "snapshotSha256": {
+      "kind": "offline-derived-from-historical-export",
+      "query": "SELECT payload FROM workbench_snapshot WHERE id='personal'",
+      "algorithm": "sha256(UTF-8 payload string)",
+      "readerSource": "productionReleaseState"
+    },
+    "fileAssetsCount": {
+      "kind": "offline-derived-from-historical-export",
+      "algorithm": "Object.keys(JSON.parse(payload).fileAssets).length",
+      "readerSource": "productionReleaseState"
+    },
+    "previewAssetsCount": {
+      "kind": "offline-derived-from-historical-export",
+      "algorithm": "Object.keys(JSON.parse(payload).previewAssets).length",
+      "readerSource": "productionReleaseState"
+    },
+    "assetsRoutingMetadataAvailable": {
+      "kind": "source-contract-constant",
+      "readerSource": "productionReleaseState",
+      "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+      "line": 465
+    },
+    "protectedTaskState": {
+      "kind": "offline-derived-from-historical-export",
+      "method": "Pinned production-task-preflight fixed SELECTs replayed by an in-memory local transport; existing task overlay computes view; no authenticated reader or authority",
+      "readerSource": "productionTaskPreflight",
+      "sqlSelectionCount": 9,
+      "shapeAndSelfEqualityValidated": true
+    },
+    "bindings": {
+      "kind": "current-observation",
+      "source": "authorized Wrangler versions view current active version; full safe projection at exact92337",
+      "startedAtUtc": "2026-10-16T03:47:02.072Z",
+      "finishedAtUtc": "2026-10-16T03:47:07.243Z"
+    }
+  },
+  "partialBindingMetadata": {
+    "secretDescriptors": [
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      }
+    ],
+    "nonSecretDescriptorFragments": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace"
+      }
+    ],
+    "source": "oauth",
+    "jsonPointer": "/versionBindings/0/bindings",
+    "completeNonSecretFingerprintsEstablished": false
+  },
+  "historicalExport": {
+    "sourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "sqlSha256": "af86a8405445685675b674b8f241b067842b6ffabb579515d23baac0cc6013c5",
+    "bytes": 337781,
+    "fileBirthTimeUtc": "2026-10-15T16:22:22.813741+00:00",
+    "fileModifiedTimeUtc": "2026-10-15T16:22:23.237062+00:00",
+    "receiptRecordedAt": "2026-10-15T16:23:06.415519+00:00",
+    "exactCommandTimingAvailable": false,
+    "sourceReceipt": {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b2-current-0230/export-receipt.json",
+      "rawFileSha256": "ba9151f5967978317c300eda52acdc5881c6fc9cb5adf43d93d05a4a30104d1b"
+    }
+  },
+  "historicalObservationActions": [
+    {
+      "action": "list current Worker deployments",
+      "startedAt": "2026-10-15T16:20:47.302837+00:00",
+      "finishedAt": "2026-10-15T16:20:50.784992+00:00",
+      "exitCode": 0
+    },
+    {
+      "action": "read current version binding metadata",
+      "startedAt": "2026-10-15T16:20:50.786153+00:00",
+      "finishedAt": "2026-10-15T16:20:55.882596+00:00",
+      "exitCode": 0
+    },
+    {
+      "action": "list Secret names only",
+      "startedAt": "2026-10-15T16:20:55.883457+00:00",
+      "finishedAt": "2026-10-15T16:21:01.630281+00:00",
+      "exitCode": 0
+    }
+  ],
+  "sources": {
+    "oauth": {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/b1b2-evidence/oauth-readonly.json",
+      "rawFileSha256": "cd438cde531a7611e19c6c34428912473cc61cb44478d4406883050872057381"
+    },
+    "exportReceipt": {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b2-current-0230/export-receipt.json",
+      "rawFileSha256": "ba9151f5967978317c300eda52acdc5881c6fc9cb5adf43d93d05a4a30104d1b"
+    },
+    "baselineMetadata": {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b2-current-0230/baseline-metadata.json",
+      "rawFileSha256": "767d24204051b26f549c24cf12cc0e266dd8203ab2805575582f0fe90e81bfac"
+    }
+  },
+  "sourceEvidence": {
+    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+    "productionReleaseState": {
+      "path": "90-System/workbench/scripts/production-release-state.mjs",
+      "gitBlob": "f5be4f6be76fc4e01462af63baa90f4e4aa56269",
+      "rawFileSha256": "632e4aa7cadab25da86b3c1cebb190119f479781d0bf15890458ebe53f322bb9"
+    },
+    "productionTaskPreflight": {
+      "path": "90-System/workbench/scripts/production-task-preflight.mjs",
+      "gitBlob": "7d9f5a5c274a67be676b6bbd172c84a3488a8278",
+      "rawFileSha256": "58c00043c5418463437ce01aeadfa0469d63c16b4a6d4aaf8eb1bab63669a4f1"
+    }
+  },
+  "scope": {
+    "databaseStorage": "memory-only",
+    "productionCalls": "Four authorized CLI operations reached:deployments/currentversion/Secretnames/personalSELECT; internal HTTP count not claimed",
+    "networkCalls": 0,
+    "modelCalls": 0,
+    "credentialValuesRead": false,
+    "rawSqlOrPayloadOutput": false,
+    "currentProductionObservationPerformed": true,
+    "independentApprovalGranted": false
+  },
+  "notEstablishedAsObservedBaselineFields": [
+    "latestVersionId",
+    "settingsBindings",
+    "publicVersion",
+    "publicCommit"
+  ],
+  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "currentWorkerObservation": {
+    "observedAt": [
+      {
+        "label": "deployments list",
+        "startedAt": "2026-10-16T03:46:56.110Z",
+        "finishedAt": "2026-10-16T03:47:02.065Z"
+      },
+      {
+        "label": "versions view active",
+        "startedAt": "2026-10-16T03:47:02.072Z",
+        "finishedAt": "2026-10-16T03:47:07.243Z"
+      },
+      {
+        "label": "secret list names/types",
+        "startedAt": "2026-10-16T03:47:07.244Z",
+        "finishedAt": "2026-10-16T03:47:08.239Z"
+      }
+    ],
+    "sourceInputSha256": "592b00f5dacd9e99e30e51ad7fb47a446b8c5faa89c623d104ba9156a2415dda",
+    "activeVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "versionBindingCount": 11,
+    "deploymentId": "03d3be12-fb52-4326-9137-0156c7e40bf3",
+    "deploymentCreatedOn": "2026-10-12T11:09:59.663809Z",
+    "percentage": 100
+  },
+  "freshProtectedTaskStateComplete": false
+}

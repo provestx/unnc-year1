@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "unnc-b-incomplete-review-material-index-v1",
+  "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "createdAtUtc": "2026-10-16T03:35:26.661670+00:00",
+  "productionConsumable": false,
+  "files": [
+    {
+      "path": "applied-incomplete-draft.json",
+      "bytes": 2380,
+      "sha256": "35200ba75c883badb4dc569aad9c4dc5f6f718c4507d744293b034c31ef0402e"
+    },
+    {
+      "path": "baseline-partial-historical.json",
+      "bytes": 11726,
+      "sha256": "33b45c67073a378b4b48318eb9159c02233d96903360281a40aced7552957313"
+    },
+    {
+      "path": "candidate-incomplete-draft.json",
+      "bytes": 2382,
+      "sha256": "5a9073c04633c7cafba6579031fd29d349dd3c004e73355059ea5512d7fb7f70"
+    },
+    {
+      "path": "collection-status.json",
+      "bytes": 3408,
+      "sha256": "211f07a996b78accf9c4410db83eb168c5ac90cefccce3050012a53bccd2b28e"
+    },
+    {
+      "path": "metadata-partial-historical.json",
+      "bytes": 3843,
+      "sha256": "2fc0ce72686a119a63dab95b145b9e911966ddc0953060d02b294e3e1124d370"
+    }
+  ],
+  "updatedAtUtc": "2026-10-16T03:49+00:00"
+}

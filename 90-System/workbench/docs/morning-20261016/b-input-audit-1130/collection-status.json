@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "unnc-b-readonly-collection-status-v1",
+  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "status": "PARTIAL_B_CAPTURE_BUDGET_STOP",
+  "directUserAuthorizationReceived": true,
+  "previousAutomaticRejections": {
+    "readonly": 2,
+    "draftPush": 2,
+    "meaning": "Historical before direct current-task user confirmation; resolved authorization, not current blocker"
+  },
+  "currentWorkerObservation": {
+    "observedAt": [
+      {
+        "label": "deployments list",
+        "startedAt": "2026-10-16T03:46:56.110Z",
+        "finishedAt": "2026-10-16T03:47:02.065Z"
+      },
+      {
+        "label": "versions view active",
+        "startedAt": "2026-10-16T03:47:02.072Z",
+        "finishedAt": "2026-10-16T03:47:07.243Z"
+      },
+      {
+        "label": "secret list names/types",
+        "startedAt": "2026-10-16T03:47:07.244Z",
+        "finishedAt": "2026-10-16T03:47:08.239Z"
+      }
+    ],
+    "sourceInputSha256": "592b00f5dacd9e99e30e51ad7fb47a446b8c5faa89c623d104ba9156a2415dda",
+    "activeVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "versionBindingCount": 11,
+    "deploymentId": "03d3be12-fb52-4326-9137-0156c7e40bf3",
+    "deploymentCreatedOn": "2026-10-12T11:09:59.663809Z",
+    "percentage": 100
+  },
+  "currentSecretHash": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d",
+  "personalSELECT": {
+    "startedAtUtc": "2026-10-16T03:47:08.241Z",
+    "finishedAtUtc": "2026-10-16T03:47:44.857Z",
+    "exitCode": 0,
+    "bodyRetainedOrPrinted": false,
+    "completeTaskProofGenerated": false
+  },
+  "collectionBudget": {
+    "originalStartedAtUtc": "2026-10-16T03:32:46.798Z",
+    "originalDeadlineUtc": "2026-10-16T03:47:46.798Z",
+    "stopAtUtc": "2026-10-16T03:47:44.859Z",
+    "reason": "Less than2seconds remained; budget guard stopped before task_cache command. Reader generic task_cache error does not mean an executed D1 query failed.",
+    "permissionWaitingSeparate": "Most wall time before direct user confirmation was authorization waiting; no15-minute budget reset was assumed."
+  },
+  "remainingAuthorizedTaskSELECTs": [
+    "task_cache",
+    "task_operations",
+    "task_checks",
+    "account_task_content",
+    "task_sync_state",
+    "task_versions",
+    "site_tasks",
+    "site_task_receipts"
+  ],
+  "minimumAdditionalReadsNotPerformed": [
+    "Cloudflare Worker settings GET",
+    "Cloudflare Worker schedules GET",
+    "Cloudflare production routes GET",
+    "Cloudflare Worker domains GET",
+    "Cloudflare production subdomain GET",
+    "public /api/public/app-version GET"
+  ],
+  "actualAdditionalMetadataReadTransport": "Wrangler4.92 has no exported general OAuthGET; must use an allowed existing authenticated request provider, no token-file extraction or auth interception",
+  "draftsProductionConsumable": false,
+  "notPerformed": {
+    "productionWrites": 0,
+    "R2Operations": 0,
+    "modelCalls": 0,
+    "GO": false,
+    "newLogin": false,
+    "credentialsOrBusinessBodiesPrinted": false
+  },
+  "publication": {
+    "target": "provestx/unnc-year1 codex/stage9-restore-approval-draft-20261015",
+    "directlyAuthorized": true,
+    "SSH22": "connection closed; settings unchanged",
+    "normalPushPending": true
+  },
+  "launcher": {
+    "expiresAtBeijing": "2026-10-16 13:00",
+    "checkpointBeijing": "2026-10-16 12:30",
+    "restartByUserOnly": true
+  }
+}

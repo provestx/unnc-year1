@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "unnc-b-metadata-input-audit-v1",
+  "recordedAtUtc": "2026-10-16T03:27:54.725Z",
+  "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+  "authority": "Current authorized Secret-name/type metadata plus historical derivation; incomplete preservedMetadata and no approval",
+  "derivedHistoricalMetadata": {
+    "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
+  },
+  "authSecretMetadataDerivation": {
+    "sourceFile": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/b1b2-evidence/oauth-readonly.json",
+    "sourceRawSha256": "cd438cde531a7611e19c6c34428912473cc61cb44478d4406883050872057381",
+    "versionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "jsonPointers": [
+      "/versionBindings/0/bindings [type=secret_text]",
+      "/secretNames"
+    ],
+    "observationStartedAtUtc": "2026-10-15T16:20:50.786153+00:00",
+    "observationFinishedAtUtc": "2026-10-15T16:21:01.630281+00:00",
+    "descriptorCount": 7,
+    "secretValuesRead": false,
+    "projection": "production-release-state.mjs projectProductionBindingDescriptors returns only name/type for secret_text; production-resource-metadata-reader.mjs hashes the sorted projected secret rows",
+    "applicableAs": "Current actual Secret name/type digest; runtime must still recheck",
+    "currentObservation": [
+      {
+        "label": "versions view active",
+        "startedAt": "2026-10-16T03:47:02.072Z",
+        "finishedAt": "2026-10-16T03:47:07.243Z"
+      },
+      {
+        "label": "secret list names/types",
+        "startedAt": "2026-10-16T03:47:07.244Z",
+        "finishedAt": "2026-10-16T03:47:08.239Z"
+      }
+    ],
+    "currentMatchesHistorical": true
+  },
+  "missingMetadata": [
+    {
+      "field": "nonBindingSettingsSha256",
+      "requiredValue": "canonical SHA256 of actual Worker settings object excluding only bindings",
+      "missingInput": "actual GET /workers/scripts/unncstudy-workbench/settings non-binding fields; source configuration is not the complete API object"
+    },
+    {
+      "field": "routesSha256",
+      "requiredValue": "canonical SHA256 of {routes: sorted full routes response,domains:sorted full domains response,subdomain:actual subdomain object}",
+      "missingInput": "production environment routes, Worker domains and subdomain actual metadata; source domain strings omit server metadata"
+    },
+    {
+      "field": "cronSha256",
+      "requiredValue": "canonical SHA256 of sorted actual schedules.schedules rows",
+      "missingInput": "actual GET /workers/scripts/unncstudy-workbench/schedules metadata; configured cron text cannot establish complete actual row objects"
+    },
+    {
+      "field": "assetRetentionSha256",
+      "requiredValue": "canonical SHA256 of {binding: full projected ASSETS descriptor including its raw-input fingerprint,settings: actual settings.assets or null}",
+      "missingInput": "Full current ASSETS projected descriptor now available; actual settings.assets still missing"
+    }
+  ],
+  "scopeExamined": [
+    "existing B1 sanitized actual receipts",
+    "existing B1B2 evidence files and safe-package copies",
+    "current exact92337 production metadata reader implementation"
+  ],
+  "sourceCodeLocations": {
+    "projection": "90-System/workbench/scripts/production-release-state.mjs:63-123",
+    "metadataCalculation": "90-System/workbench/scripts/production-resource-metadata-reader.mjs:236-252"
+  },
+  "notPerformed": [
+    "credential reads",
+    "new login or token",
+    "product changes",
+    "approval registration",
+    "new official package",
+    "GO",
+    "model calls"
+  ],
+  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "observedCurrentMetadata": {
+    "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
+  }
+}

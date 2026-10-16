@@ -1,913 +1,114 @@
 {
-  "status": "CODE_READY_MAIN_READY_HOLD_NEW_PACKAGE_AUTHORIZATION",
-  "createdAt": "2026-10-15T19:52:08.698868+00:00",
-  "pr27": {
-    "number": 27,
-    "state": "merged",
-    "historicalHeadSha": "0d0aab61f6049a334ef37c3aded6591926ed049f",
-    "branch": "codex/stage9-production-plan",
-    "localCandidateHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "lastVerifiedBranchHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "remoteObservationScope": "Root reported successful normal source push and exact remote readback at02:47:41Z after fresh explicit human authorization; this is a time-bounded observation.",
-    "lastVerifiedRemoteReadbackAtUtc": "2026-10-16T02:47:41Z"
-  },
-  "ci": {
-    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-    "headSha": "92337cd929c0790a08482e007c675690eee987c0",
+  "status": "HOLD_B_METADATA_AND_REMAINING_TASK_READS",
+  "updatedAt": "2026-10-16T03:49+00:00",
+  "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "mainSha": "92337cd929c0790a08482e007c675690eee987c0",
+  "CI": {
     "runId": 38842241385,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38842241385",
-    "event": "push",
-    "attempt": 1,
-    "createdAtUtc": "2026-10-16T02:47:37Z",
-    "startedAtUtc": "2026-10-16T02:47:37Z",
-    "updatedAtUtc": "2026-10-16T03:11:00Z",
     "status": "completed",
     "conclusion": "success",
     "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
-    "checkoutLogProofObtained": true,
-    "checkedAt": "2026-10-16 03:13:09 UTC",
-    "observedAtUtc": "2026-10-16T03:13:09Z",
-    "wallClockDurationSeconds": 1403,
-    "wallClockDuration": "23m23s",
-    "durationScope": "Actual run createdAt02:47:37Z to updatedAt03:11:00Z.",
-    "node_regression": {
-      "jobId": 116784737149,
-      "status": "completed",
-      "conclusion": "success",
-      "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
-      "eventSha": "92337cd929c0790a08482e007c675690eee987c0",
-      "selectedFiles": 150,
-      "finalTap": {
-        "tests": 2507,
-        "suites": 0,
-        "pass": 2507,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0,
-        "todo": 0,
-        "duration_ms": 1293297.478826
-      },
-      "finalGuardExit": {
-        "status": 0,
-        "signal": null,
-        "spawnError": null,
-        "exitCode": 0
-      },
-      "startedAtUtc": "2026-10-16T02:47:40Z",
-      "completedAtUtc": "2026-10-16T03:10:55Z",
-      "failures": []
-    },
-    "browser_regression": {
-      "jobId": 116784737278,
-      "status": "completed",
-      "conclusion": "success",
-      "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
-      "eventSha": "92337cd929c0790a08482e007c675690eee987c0",
-      "selectedFiles": 29,
-      "executedFiles": 29,
-      "allFilesSucceeded": true,
-      "allResultGuardsExitZero": true,
-      "reporterFileCount": 10,
-      "tapTotals": {
-        "tests": 33,
-        "pass": 33,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0,
-        "todo": 0
-      },
-      "unexecutedFiles": 0,
-      "startedAtUtc": "2026-10-16T02:47:40Z",
-      "completedAtUtc": "2026-10-16T03:00:48Z",
-      "intakeDiagnostic": {
-        "uploadScannedSucceeded": true,
-        "uploadScannedDurationMs": 6206.210308,
-        "intakeFileDurationMs": 13104.699592,
-        "progressMarkerCount": 0,
-        "progressMarkerLines": [],
-        "evidenceLine": "2026-10-16T02:57:30.3947877Z ✔ upload-scanned preserves one private PDF upload and only the first eight rendered PNGs (6206.210308ms)"
-      },
-      "reporterScopeNote": "All 29 selected files have exactly one matching result guard, in the same order, with status/exitCode 0 and signal/spawnError null. The first 19 files emit custom results without Node test totals and receive no invented test counts. The remaining 10 emit Node spec reporter summaries totaling 33 tests/33 pass and zero fail/cancelled/skipped/todo. The legacy tapTotals and perFile.tap fields normalize those actual summaries; they are not a claim that the output uses literal TAP format.",
-      "failures": []
-    },
-    "aggregate": {
-      "jobId": 116790954096,
-      "conclusion": "success",
-      "startedAtUtc": "2026-10-16T03:10:57Z",
-      "completedAtUtc": "2026-10-16T03:10:59Z"
-    },
-    "validationSteps": {
-      "TypeScript": {
-        "name": "TypeScript",
-        "status": "completed",
-        "conclusion": "success",
-        "number": 12,
-        "startedAt": "2026-10-16T03:09:54Z",
-        "completedAt": "2026-10-16T03:10:10Z"
-      },
-      "Lint": {
-        "name": "Lint",
-        "status": "completed",
-        "conclusion": "success",
-        "number": 13,
-        "startedAt": "2026-10-16T03:10:10Z",
-        "completedAt": "2026-10-16T03:10:39Z"
-      },
-      "Formatting": {
-        "name": "Formatting",
-        "status": "completed",
-        "conclusion": "success",
-        "number": 14,
-        "startedAt": "2026-10-16T03:10:39Z",
-        "completedAt": "2026-10-16T03:10:52Z"
-      }
-    },
-    "productionJobs": [
+    "receiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb"
+  },
+  "window": {
+    "startsAtUtc": "2026-10-16T03:20:00Z",
+    "expiresAtUtc": "2026-10-16T15:59:00Z",
+    "beijing": "2026-10-16 11:20-23:59",
+    "receivedByParent": true,
+    "source": "Parent-relayed11:29 user transcript and11:25 signal",
+    "signalBranchSha": "e466170cec46e74d23788b61f7f50c96dda48242",
+    "signalBlobSha": "179b6a0fd6f405590d302f006e61f04bcca538e1",
+    "acceptedByAutomaticMacReview": true,
+    "draftDeadlineBeijing": "2026-10-16 11:59"
+  },
+  "bindingDrafts": {
+    "notConsumable": true,
+    "formalProposalGenerated": false,
+    "formalApprovalOriginalsGenerated": false,
+    "candidateAndAppliedMissing": [
+      "baselineSha256",
+      "proposalSha256"
+    ],
+    "historicalBaselineFieldsAvailable": 9,
+    "historicalPreservedMetadataHashesAvailable": 1,
+    "freshSuccessfulObservations": "deployments/current activeversion/Secretnames; personalSELECT completed, taskproof not completed",
+    "files": [
       {
-        "id": 116790975607,
-        "name": "stage-approved-release",
-        "status": "completed",
-        "conclusion": "skipped"
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+        "sha256": "35200ba75c883badb4dc569aad9c4dc5f6f718c4507d744293b034c31ef0402e"
       },
       {
-        "id": 116790976546,
-        "name": "publish-reviewed-release",
-        "status": "completed",
-        "conclusion": "skipped"
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+        "sha256": "33b45c67073a378b4b48318eb9159c02233d96903360281a40aced7552957313"
+      },
+      {
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+        "sha256": "5a9073c04633c7cafba6579031fd29d349dd3c004e73355059ea5512d7fb7f70"
+      },
+      {
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+        "sha256": "211f07a996b78accf9c4410db83eb168c5ac90cefccce3050012a53bccd2b28e"
+      },
+      {
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+        "sha256": "26b382e71c3f4703910ca57fe4c9dfc8438154bfafe9833b9440b650961b9eca"
+      },
+      {
+        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+        "sha256": "2fc0ce72686a119a63dab95b145b9e911966ddc0953060d02b294e3e1124d370"
       }
     ],
-    "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/ci-9233-38842241385/exact-ci-status.json",
-    "receiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb",
-    "receiptSchemaVersion": "unnc-exact-ci-evidence-v1",
-    "receiptBytes": 41356,
-    "receiptMode": "0600",
-    "logSha256": {
-      "node": "7f541fb0f4f25a0571150b82c07b7a864f49da523ffb388ca0c036359a9d3e58",
-      "browser": "2056d653259510d3c2e905924f10953d887de8806d410b732a54195dafa450be",
-      "aggregate": "55368c80178222e4358fe4936e22041a1105811c998eb2a589899f921ff832bd"
-    },
-    "artifactsDownloaded": false,
-    "artifactContentsRead": false,
-    "lastVerifiedRemoteSource": "92337cd929c0790a08482e007c675690eee987c0",
-    "note": "Exact92337 checkout/event proof and final Node/browser/aggregate results are verified from the saved original-schema receipt. TypeScript/Lint/Formatting succeeded; both production jobs were skipped. Browser upload-scanned passed this run; no underlying prior Ubuntu timeout cause is invented. CI success is not package/GO/production approval."
+    "baselineFieldsAvailable": 10,
+    "currentWorkerBindingCount": 11,
+    "currentPreservedMetadataHashesAvailable": 1
   },
-  "changes": {
-    "open": "新增生产可调用的受信open执行器，核对精确部署与预算、取得既有租约并消费独立open审批；G2生成并绑定open及operation alias。",
-    "schemaHash": "用实际productionSchemaHash计算七条固定迁移后的schemaHash，G2自动拒绝不一致的assembly。",
-    "bootstrap": "已初始化时核对原始不可变操作、审批别名和回执后恢复当前epoch，initialize过期不再阻止冷启动，也不能授权新初始化。",
-    "v2LegacyAuth": "账号模式下legacyRound发送前复用resolveAccountIdentity(...touchSession:false)重验当前v2登录角色；保留来源hash检查与非账户旧cookie路径，产品仅+9/-1行。",
-    "nativeModelTransport": "Use manual redirects in the native Workers fetch transport; existing HTTP status, redirected/url, body and cancellation checks remain. Native workerd regression proves legacy error rejected before outbound and 302/307 never followed.",
-    "initializationLease": "Trusted publish-source owner, exact init13, NULL-safe matching and typed preservation remain in the code approved and CI-verified as92337. Any new same-M package/lease/action records still require their own unexpired authorization; old S6approval expired08:30Beijing.",
-    "reviewedPublishWorkflow": "Exact92337 passed its own full CI and fulfilled the actual10:55 conditional CODE-APPROVED.11:12 MAIN-READY and actualmain92337 now match the same CIcommit. Productdelta0 from950, single workflow and existing B path retained. This does not authorize a new S6expiry or bypass missing actual B baseline/metadata/independent actions and same-M production package.",
-    "rollbackMetadata": "The actual rollback metadata-preservation finding was fixed and covered by postfix remote/full-B local checks. No real Worker deployment or rollback was performed.",
-    "bindingApprovalExpiry": "Both existing candidate/applied binding approvals receive a final synchronous expiry check after the last asynchronous preflight; the returned current-check closure runs immediately before the fixed upload POST and selection cut.",
-    "ciDiagnostics": "Both corrected CLI assertions are covered by successful exact92337 CI. Browser upload-scanned passed at6206.210308ms this run,29/29files succeeded. Historical Ubuntu15s cancellations remain real; this pass does not establish their underlying cause."
-  },
-  "requiredTests": {
-    "expiredInitializeColdStart": "passed in CI on SQLite and Miniflare D1",
-    "ordinaryWritesAfterOpen": "passed",
-    "signedLegacyAdminSaveAndGrading": "passed in CI through Miniflare D1 and a mocked model HTTP port",
-    "realV2AdminSaveAndGrading": "passed: actual /auth/login v2 cookie, save, grade and replay with a mocked provider; revoked, expired, demoted and source-changed sessions rejected before send"
-  },
-  "nextGate": "CI, exact92337 CODE-APPROVED, actualmain92337 and11:12 MAIN-READY have passed. Obtain explicit authorization for a new valid S6expiryT; old08:30 approvals are expired and13:00 is only the launcher deadline. Complete realB14-field baseline including protectedTaskState, five preservedMetadata hashes and independent candidate/applied action originals, then a valid same-M production package containing those approvals. Only then proceed through the required realAI accounting(2unknown of5 retained), GO, R2 and READY sequence. No new package or rehearsal has run. If GO cannot be reached by12:30Beijing, READY must state that the user needs to restart the launcher. Do not generate a freshSignal receipt here; that is owned by signalagent.",
-  "notes": [
-    "Source92337and draftd105 were successfully pushed under fresh explicit human authorization. Exact92337 run38842241385 completed/success02:47:37-03:11:00Z(23m23s) with matching Node/browser checkout logs; actualmain92337 and11:12 MAIN-READY are now verified. Earlier push rejections remain historical.",
-    "The new10:55 conditional CODE-APPROVED applies to92337 and is satisfied by its own exact green CI;950approval/failures remain historical. Net580 was explicitly accepted06:32 and is not a blocker. No extra budget approval is required.",
-    "Old S6approval expired2026-10-16 08:30Beijing. New valid expiryT has not been authorized.13:00 applies only to the launcher;12:30 without GO requires a READY notice asking the user to restart it. Neither time extends any approval.",
-    "Two unknown model attempts remain reserved and count toward maximum 5. No refund or replay; new attempts wait for final approved source/package gates.",
-    "Actual plan8914268 lines15,56-58,120 keeps C frozen/preserved/self-tested while unhooking it from mandatory publication. The earlier conditional publish-grant proposal was paused before being written; it is neither an active scheme nor a required decision/blocker."
-  ],
-  "realDeepSeekCalls": null,
-  "productionWritesPerformed": false,
-  "deploymentTriggered": false,
-  "packageReview": {
-    "status": "EXPIRED_HISTORICAL_S6_PACKAGE_FROZEN_NEW_VALID_PACKAGE_REQUIRED",
-    "path": "90-System/workbench/docs/morning-20261016/s6-9e24-lease-balanced-review",
-    "packageManifestSha256": "fa7a865dbe975412603e90189e89f888500c8161de66290fe97aad7134e82800",
-    "runtimeManifestSha256": "4c0480185db9a64b23d4c2c6ff9e79846b895f45e4a908696daffa57ecadd589",
-    "files": 47,
-    "records": 18,
-    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "openPredicateChange": "exact study lease index13 retained; index23 adds only 68 parentheses to balance all existing AND conditions; 9 bindings and closed/open branches preserved",
-    "leaseOwner": "production-open:403c2976-f1d9-460f-ae55-3661439ddedc",
-    "expiresAtBeijing": "2026-10-16 08:30",
-    "explicitApprovalObserved": true,
-    "offlineAssertions": 179,
-    "supersedesLeaseOnlyPackageManifestSha256": "cb845acd6b7a2332f36b796c4b4147501ad6bc8648276ced0226bc2c395287a3",
-    "approvalSignalSha": "44b76891e0ade6144796523880aea9a2951c03ea",
-    "approvalRowTimeBeijing": "04:05",
-    "activeForCandidate": false,
-    "expiresAtUtc": "2026-10-16T00:30:00Z",
-    "expired": true,
-    "expiryCheckedAtUtc": "2026-10-16T02:50:08Z",
-    "newCandidatePackageGenerated": false,
-    "newValidApprovalExpiry": null,
-    "note": "Old historical package stays frozen/expired. New S6expiryT and a complete valid same-M92337package with B approvals are missing.11:12MAIN-READY and13:00launcher deadline do not extend old approvals.",
-    "newS6ExpiryTAuthorized": false,
-    "requiredNewPackageSource": "92337cd929c0790a08482e007c675690eee987c0"
-  },
-  "localRehearsal": {
-    "success": false,
-    "databaseKind": "local Miniflare D1 only; no remote restore database used",
-    "failedStage": "local-one-real-deepseek-grade",
-    "errorCode": "REHEARSAL_CHECK_FAILED; stored review UNAVAILABLE",
-    "lastAttempt": "2026-10-15T19:59:18.735Z-2026-10-15T19:59:22.330Z",
-    "completedStages": [
-      "full typed backup import: 22 tables / 357 rows preserved",
-      "18 local R2 records with hash readback",
-      "7 reviewed migrations",
-      "platform budget initialization",
-      "closed real Worker startup",
-      "reviewed open with all conditions",
-      "fresh process cold restart with persistent local state",
-      "actual /auth/login v2 admin authentication",
-      "one synthetic practice saved"
-    ],
-    "diagnostic": {
-      "openBatchStatements": 54,
-      "technicalLabels": ["D1_ERROR", "SQLITE_ERROR"],
-      "all25PrechecksTrueViaReadonlySQLite": true,
-      "foreignKeyErrors": 0,
-      "retiredOwnerTriggerMatches": 0,
-      "confirmedAtUtc": "2026-10-15T19:41:20.311Z",
-      "exactDatabaseError": "D1_ERROR: Expression tree is too large (maximum depth 100): SQLITE_ERROR",
-      "failingCheckpointIndexZeroBased": 23,
-      "rawCheckBytes": 2218,
-      "bindings": 9,
-      "other24WrappedChecksPassed": true,
-      "all25RawChecksPassedViaMiniflareD1": true,
-      "originalFailedDatabaseUntouched": true,
-      "semanticPreservingRewritePending": false
-    },
-    "realDeepSeekCalls": null,
-    "productionWrites": 0,
-    "remoteR2Writes": 0,
-    "GOExists": false,
-    "possibleModelCalls": 2,
-    "modelCallState": "unknown",
-    "actualDeepSeekSuccesses": 0,
-    "modelAttemptId": "bc4c1b78-f07e-4ae1-b40a-de329d7d4ce9",
-    "noRefundOrResend": true,
-    "technicalTransportTrace": [
-      {
-        "kind": "dispatch",
-        "elapsedMs": 0
-      },
-      {
-        "kind": "network-error",
-        "category": "OTHER",
-        "elapsedMs": 1
-      }
-    ],
-    "appResponse": {
-      "status": 502,
-      "code": "UNAVAILABLE"
-    },
-    "confirmedNativeCompatibilityFailure": "redirect:error is rejected before external dispatch; minimal non-network RequestInit probes passed credentials/cache and identified redirect value",
-    "sourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "newCandidateRehearsalPerformed": false
-  },
-  "productionBlockers": [
+  "blockers": [
     {
-      "kind": "new-valid-s6-expiry-authorization",
-      "state": "blocked",
-      "note": "CI/code/main gates passed, but new S6expiryT is not authorized. Historical08:30Beijing approvals expired;13:00launcher deadline is not an extension."
+      "kind": "remaining-task-proof",
+      "remainingFixedSELECTs": 8,
+      "reason": "Original15minute wall-clock budget stopped beforetask_cache; fullhistoricalproof exists, freshproof incomplete",
+      "estimatedRemaining": "3-6minutes transport-dependent; authorization scope already received"
     },
     {
-      "kind": "actual-b-baseline-metadata-independent-originals",
-      "state": "missing",
-      "note": "Complete real14-field baseline including protectedTaskState, five real preservedMetadata hashes and independently reviewed candidate/applied B action originals are still missing; no synthetic or self-approved replacements."
-    },
-    {
-      "kind": "same-main-production-package-and-rehearsal",
-      "state": "not_generated_or_run",
-      "note": "A valid package for actualmainM=92337 including B approvals has not been generated. No new realAI rehearsal has run; retain global2unknown/5 without refunds or replay."
-    },
-    {
-      "kind": "go-r2-ready-sequence-and-launcher-deadline",
-      "state": "pending",
-      "note": "GO remains absent and no production/R2write has occurred. Follow same-M package -> realAI -> GO -> R2 -> READY. If GO is unreachable by12:30Beijing, READY must request user launcher restart;13:00is launcher-only deadline."
-    }
-  ],
-  "possibleModelCalls": 2,
-  "modelCallState": "two unknown attempts retained without refund or resend",
-  "maximumModelCalls": 5,
-  "actualDeepSeekSuccesses": 0,
-  "updatedAt": "2026-10-16T03:14:53Z",
-  "candidateFix": {
-    "state": "code_approved_ci_green_main_ready_new_package_authorization_hold",
-    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-    "parentSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-    "baseSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-    "productBaselineSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "remoteBranch": "codex/stage9-production-plan",
-    "localRestorationIsCommitted": true,
-    "localRestorationIsApproved": true,
-    "pushed": true,
-    "pushExecuted": true,
-    "pushExit": 0,
-    "worktreeClean": true,
-    "changedFiles": 4,
-    "changedTests": 3,
-    "documentationFiles": 1,
-    "productDeltaFromParent": 0,
-    "fullCIRequired": true,
-    "fullCIPassed": true,
-    "newCiExists": true,
-    "claudeReviewPassed": true,
-    "codeReviewedByClaude": true,
-    "conditionalApproval": {
-      "status": "condition_satisfied_for_exact_92337",
-      "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-      "condition": "full exact-source CI green",
-      "conditionSatisfied": true,
-      "ciRunId": 38842241385,
-      "approvalRowTimeBeijing": "10:55",
-      "approvalCarriesAcrossSha": false
-    },
-    "productLineBudget": {
-      "a": 0,
-      "b": 81,
-      "c": 499,
-      "cAdded": 574,
-      "cRemoved": 75,
-      "totalNet": 580,
-      "target": 200,
-      "targetMet": false,
-      "deltaFrom950": 0,
-      "originalTarget": 200,
-      "acceptedNet": 580,
-      "acceptedByClaudeAtBeijing": "06:32",
-      "budgetBlocking": false,
-      "note": "The original200 target was exceeded;06:32 explicitly accepts actualnet580. No new budget approval gate."
-    },
-    "localChecks": {
-      "evidenceSource": "Root-provided actual local validation results; not a CI result.",
-      "nodeFullFiles": {
-        "pass": 24,
-        "fail": 0
-      },
-      "macFullBrowserFile": {
-        "tests": 9,
-        "pass": 9,
-        "fail": 0,
-        "cancelled": 0
-      },
-      "temporaryUnsafeNegative": {
-        "expectedFailure": true,
-        "durationMs": 503.278,
-        "modelPosts": 0,
-        "code": "INVALID_INPUT"
-      },
-      "targetedTestFilesLinted": 3,
-      "targetedEslintExit": 0,
-      "targetedPrettierExit": 0,
-      "diffCheckExit": 0,
-      "ubuntuTimeoutRootCauseFixed": false,
-      "note": "Browser Ubuntu15s root cause remains unknown; strengthened diagnostics and Mac passes do not establish a CI fix.",
-      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/cli-diagnostic-92337cd-local-checks.json",
-      "receiptSha256": "a0e9dcca5b5a96e3660790d92b233c1c2a0736b5b95ccaaa1dac6be9c442d177"
-    },
-    "note": "92337is pushed, independently code-approved for this SHA, fullCIgreen and actual-main/MAIN-READY matched. Code readiness is satisfied; a new valid S6expiryT, full realB material and valid same-M package are still missing. No new rehearsal/model call/package/GO/production action occurred.",
-    "lastVerifiedRemoteHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "pushSucceeded": true,
-    "remoteReadbackAtUtc": "2026-10-16T02:47:41Z",
-    "codeApproved": true,
-    "sourceEqualsActualMain": true,
-    "actualMainHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "MAIN_READY": true
-  },
-  "priorVerifiedCi": {
-    "runId": 38785854786,
-    "url": "https://github.com/provestx/unnc-year1/actions/runs/38785854786",
-    "headSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "actualCheckout": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "conclusion": "success",
-    "node_regression": "success",
-    "browser_regression": "success",
-    "regression": "success",
-    "nodeTestFiles": 147,
-    "nodeTestsPassed": 2490,
-    "nodeTestsFailed": 0,
-    "nodeTestsCancelled": 0,
-    "nodeTestsSkipped": 0,
-    "nodeRegressionDurationMs": 1273353.268868,
-    "browserFilesPassed": 29,
-    "browserTestsPassed": 33,
-    "browserTestsFailed": 0,
-    "completedAt": "2026-10-15T18:51:16Z",
-    "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
-  },
-  "publishWorkflow": {
-    "status": "CODE_AND_MAIN_READY_HOLD_NEW_S6_EXPIRY_AND_VALID_PACKAGE",
-    "workflow": ".github/workflows/publish-site.yml",
-    "workflowDispatchInputs": ["approve_1_0_bindings"],
-    "macUploadOrDeployAllowed": false,
-    "realExecution": "Exact code/CI/main signals are complete. No publish dispatch, production migration, Worker/R2/D1 write or new model execution occurred. Existing launcher/GHA remains gated on new valid expiryT, full actual B approvals, same-M production package, realAI and GO.",
-    "jobTimeoutMinutes": 60,
-    "leaseOwnerProposal": "Publish-source lease code is approved and verified at92337; finalM is the same actualmain/CI SHA92337. New owner/action/package records still require new unexpired S6authorization.",
-    "planCompliantDirectPath": {
-      "status": "exact_92337_code_ci_main_gates_passed_new_package_hold",
-      "flow": "One manual workflow with the sole approve input: actual seven reviewed migrations, existing B sourceValidation binding approvals, one fixed retained version POST, real UUID/metadata readback, exact main/source and retained/task/binding/rollback checks, then selection.",
-      "bindingDeltaRequiresPreapprovedWorkerUuid": false,
-      "frozenC": "Preserve C files and their existing CI self-tests; remove them from the mandatory launch path. Their original APIs continue rejecting fabricated UUIDs, receipts and approvals.",
-      "newGrantOrRegistryFramework": "prohibited by the original user plan; conditional publish-grant proposal paused before being written",
-      "codeReviewed": true,
-      "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-      "productSourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6"
-    },
-    "finalChecks": "CI/code/main gates for92337 are satisfied. New explicit S6expiryT, complete actual B proofs/action approvals, valid same-M package, successful new realAI rehearsal and GO remain required before production/R2 operations.",
-    "productCodeLineTarget": 200,
-    "implementationStatus": "EXACT_92337_CODE_APPROVED_CI_GREEN_MAIN_READY",
-    "bindingDeltaEvidenceShape": "sourceValidation.resourceBindingDelta={proposal,approvals:{candidate,applied}}; existing B action schemas, no UUID or new publish grant",
-    "codeSizeEstimate": "Actualnet580 (a0/b81/c499, c+574/-75) exceeded original200 but was explicitly accepted at06:32 and is not a blocker.92337 adds0productlines; no extra product/R2 changes.",
-    "frozenDiffTo9e": {
-      "scripts/reviewed-publish-command.mjs": 0,
-      "scripts/reviewed-version-content-reader.mjs": 0,
-      "scripts/staged-build-provenance.mjs": 0
-    },
-    "finalHumanMergePolicy": {
-      "ciSourceC": "92337cd929c0790a08482e007c675690eee987c0",
-      "finalMergeM": "92337cd929c0790a08482e007c675690eee987c0",
-      "intendedCandidateC": "92337cd929c0790a08482e007c675690eee987c0",
-      "ciEvidenceExistsForCurrentCandidate": true,
-      "ciSourceCheckoutVerified": true,
-      "ciConclusion": "success",
-      "verifiedRelationship": "actualmainM and CIcommitC are the identical92337SHA; no cross-SHA mapping used",
-      "verificationStatus": "exact_same_commit_verified",
-      "condition": "Current M=C exactly. Only if a later different human mergeM is proposed may CI-C map through actual direct-parent plus complete-tree equality; never partial paths or ancestry alone.",
-      "finalBinding": "New package/owner/actions must bind actualsameM92337; any later source change needs accurate new review/main evidence."
-    },
-    "bindingEvidenceGap": {
-      "macLiveR2IsPrerequisite": false,
-      "expectedInventoryPolicy": {
-        "strictFieldCount": 7,
-        "keys": [
-          "schemaVersion",
-          "accountId",
-          "bucketName",
-          "exists",
-          "publicDevelopmentUrlEnabled",
-          "customDomains",
-          "storageClass"
-        ],
-        "preparation": "Offline expected-policy/hash may be submitted for Claude independent review; it is not a live observation.",
-        "runtimeVerification": "GHA must liveGET and match the independently reviewed strict policy/hash."
-      },
-      "actualBaseline": {
-        "requiredFieldCount": 14,
-        "includesProtectedTaskState": true,
-        "completeActualBaselineObtained": false
-      },
-      "preservedMetadata": {
-        "requiredHashCount": 5,
-        "keys": [
-          "nonBindingSettingsSha256",
-          "routesSha256",
-          "cronSha256",
-          "assetRetentionSha256",
-          "authSecretMetadataSha256"
-        ],
-        "completeActualHashesObtained": false
-      },
-      "independentApprovals": {
-        "candidateObtained": false,
-        "appliedObtained": false
-      },
-      "ghaR2PermissionState": "human_reported_dashboard_confirmed",
-      "ghaR2ConfirmationSource": "Human dashboard confirmation reported in06:32 signal; no token value read."
-    },
-    "productLineBudgetAccepted": true,
-    "productLineBudgetBlocking": false,
-    "launcherDeadline": {
-      "beijing": "2026-10-16 13:00",
-      "utc": "2026-10-16T05:00:00Z",
-      "scope": "Existing launcher only",
-      "extendsOtherApprovals": false,
-      "goProgressCheckBeijing": "2026-10-16 12:30",
-      "goProgressCheckUtc": "2026-10-16T04:30:00Z",
-      "ifGOUnreachableByProgressCheck": "READY must state that the user needs to restart the launcher."
-    }
-  },
-  "requiredTestsScope": "Current exact92337CI evidence, independently saved under its original schema, proves150Nodefiles/2507pass and29browserfiles with all guards0; only10reporting browserfiles contribute33tests/33pass. TypeScript/Lint/Formatting and aggregate succeeded; two production jobs skipped. Local24/9/unsafe-negative and historical failed runs remain distinct evidence.",
-  "remoteR2WritesPerformed": false,
-  "GOExists": false,
-  "supersededCandidate": {
-    "direction": "two-phase stage/select; rejected by Claude 05:05 FIX",
-    "b8": {
-      "candidateFix": {
-        "state": "committed_and_pushed",
-        "sourceRevision": "b8c133ead0bc9359c91b1b0851249feec18580fa",
-        "baseSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-        "changedFiles": 23,
-        "remoteBranch": "codex/stage9-production-plan",
-        "remoteReadbackAtUtc": "2026-10-15T20:39:47.409926+00:00",
-        "localChecks": {
-          "typeScriptExit": 0,
-          "targetedEslintExit": 0,
-          "targetedPrettierExit": 0,
-          "diffCheckExit": 0,
-          "independentNewPublishAndRemoteTestsPassed": 72,
-          "forgedOriginsRejected": 6,
-          "nullSafeLeaseTargetedPassed": 6,
-          "modelTransportNativeAndAffectedTestsPassed": 52
-        },
-        "fullCIRequired": true,
-        "fullCIPassed": false,
-        "localPreflightCaveat": "Ordinary sandbox release preflight ended with 220 pass/1 cancelled from Miniflare loopback startup; the affected file was then run with loopback permission and cf:false, 5/5 pass. No cancelled suite is represented as full pass."
-      },
-      "ci": {
-        "runId": 38803755851,
-        "url": "https://github.com/provestx/unnc-year1/actions/runs/38803755851",
-        "headSha": "b8c133ead0bc9359c91b1b0851249feec18580fa",
-        "status": "completed",
-        "conclusion": "failure",
-        "actualCheckout": null,
-        "createdAt": "2026-10-15T20:39:45Z",
-        "note": "Actual B8 CI failed with 3 test failures. Its two-phase publish direction was also rejected by the later Claude 05:05 FIX.",
-        "failedTests": 3
-      }
-    },
-    "b9": {
-      "sourceRevision": "b9ebf05741cc31f117eb19e1a8c3ab82b95b96f4",
-      "runId": 38806725285,
-      "status": "completed",
-      "conclusion": "failure",
-      "browserConclusion": "failure",
-      "browserFailureObservedAtUtc": "2026-10-15T21:16:53Z",
-      "browserFailingFileTAP": {
-        "tests": 9,
-        "pass": 8,
-        "fail": 0,
-        "cancelled": 1
-      },
-      "browserActualExecutedFiles": 20,
-      "browserRemainingFilesNotExecuted": 9,
-      "nodeState": "success",
-      "rootCause": "unknown; observed existing15-second timeout",
-      "completedAtUtc": "2026-10-15T21:25:08Z",
-      "evidenceSha256": "8638d86278d5d014829f5fd037968f80ca769e0d901a0452a8dde41f9590119d",
-      "nodeTests": {
-        "files": 153,
-        "pass": 2566,
-        "fail": 0,
-        "cancelled": 0,
-        "skipped": 0
-      }
-    },
-    "publishWorkflow": "Separate stage artifact collection and independently registered select action were the superseded proposal; no real stage upload or selection is claimed.",
-    "singleB950": {
-      "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-      "reason": "Parent of local tests-only92337; full950CI failed.",
-      "run": {
-        "id": 38811960817,
-        "url": "https://github.com/provestx/unnc-year1/actions/runs/38811960817",
-        "status": "completed",
-        "conclusion": "failure",
-        "headSha": "950272191fbd91af38902782e74d3d7dac78dcf6",
-        "branch": "codex/stage9-production-plan",
-        "event": "push",
-        "attempt": 1,
-        "startedAt": "2026-10-15T21:43:00Z",
-        "createdAt": "2026-10-15T21:43:00Z",
-        "updatedAt": "2026-10-15T22:00:39Z"
-      },
-      "actualCheckout": {
-        "node": "950272191fbd91af38902782e74d3d7dac78dcf6",
-        "browser": "950272191fbd91af38902782e74d3d7dac78dcf6"
-      },
-      "node": {
-        "jobId": 116687129299,
-        "conclusion": "failure",
-        "selectedFiles": 150,
-        "finalTap": {
-          "tests": 2507,
-          "suites": 0,
-          "pass": 2505,
-          "fail": 2,
-          "cancelled": 0,
-          "skipped": 0,
-          "todo": 0,
-          "duration_ms": 1015352.619506
-        },
-        "finalGuardExit": {
-          "status": 1,
-          "signal": null,
-          "spawnError": null,
-          "exitCode": 1
-        },
-        "failures": [
-          {
-            "file": "tests/stage10-publish-entry.mjs",
-            "location": "tests/stage10-publish-entry.mjs:8:1",
-            "assertionLocation": "tests/stage10-publish-entry.mjs:46:12",
-            "test": "retained CLI with complete exact args remains closed before config, study reads or transport when production action root is absent",
-            "errorType": "AssertionError [ERR_ASSERTION]",
-            "expected": "/Reviewed publish action unavailable or mismatched; release closed/",
-            "actual": "Error: 1.0 retained release requires the explicit binding opt-in and three operator flags",
-            "actualLocation": "scripts/publish-cloud.mjs:53:11",
-            "firstLoggedAt": "2026-10-15T21:50:04.6337645Z",
-            "finalFailureLoggedAt": "2026-10-15T22:00:29.9481725Z",
-            "durationMs": 41.981751,
-            "reproducedByThisMonitor": false
-          },
-          {
-            "file": "tests/staged-build-provenance.mjs",
-            "location": "tests/staged-build-provenance.mjs:212:1",
-            "assertionLocation": "tests/staged-build-provenance.mjs:241:12",
-            "test": "unassembled retained publisher CLI closes before baseline or production configuration reads",
-            "errorType": "AssertionError [ERR_ASSERTION]",
-            "expected": "/Reviewed staged build verifier unavailable; release closed/",
-            "actual": "Error: 1.0 retained release requires the explicit binding opt-in and three operator flags",
-            "actualLocation": "scripts/publish-cloud.mjs:53:11",
-            "firstLoggedAt": "2026-10-15T21:59:54.1330277Z",
-            "finalFailureLoggedAt": "2026-10-15T22:00:29.9504869Z",
-            "durationMs": 45.468145,
-            "reproducedByThisMonitor": false
-          }
-        ]
-      },
-      "browser": {
-        "jobId": 116687128878,
-        "conclusion": "failure",
-        "selectedFiles": 29,
-        "executedFiles": 20,
-        "passedFiles": 19,
-        "failedFiles": 1,
-        "unexecutedFiles": 9,
-        "failingFileTAP": {
-          "tests": 9,
-          "pass": 8,
-          "fail": 0,
-          "cancelled": 1,
-          "skipped": 0,
-          "todo": 0
-        },
-        "failures": [
-          {
-            "file": "tests/browser/stage2-intake-ui.mjs",
-            "location": "tests/browser/stage2-intake-ui.mjs:430:3",
-            "test": "upload-scanned preserves one private PDF upload and only the first eight rendered PNGs",
-            "error": "test timed out after 15000ms",
-            "durationMs": 15000.944893,
-            "firstLoggedAt": "2026-10-15T21:55:24.6648936Z",
-            "finalFailureLoggedAt": "2026-10-15T21:55:34.9232793Z",
-            "guardLoggedAt": "2026-10-15T21:55:34.9443166Z",
-            "stepExitLoggedAt": "2026-10-15T21:55:35.6832762Z",
-            "guardExit": {
-              "file": "tests/browser/stage2-intake-ui.mjs",
-              "status": 1,
-              "signal": null,
-              "spawnError": null,
-              "exitCode": 1
-            },
-            "deeperRootCause": null,
-            "consoleOrPageErrorBeforeTimeout": null,
-            "lastAwait": null,
-            "reproducedByThisMonitor": false
-          }
-        ],
-        "rootCause": "Unknown; timeout remains cancellation and no deeper Ubuntu cause is established."
-      },
-      "aggregate": {
-        "jobId": 116694249293,
-        "conclusion": "failure",
-        "completedAt": "2026-10-15T22:00:38Z"
-      },
-      "validationSteps": {
-        "TypeScript": "skipped",
-        "Lint": "skipped",
-        "Formatting": "skipped"
-      },
-      "productionJobs": [
-        {
-          "id": 116694287065,
-          "name": "publish-reviewed-release",
-          "conclusion": "skipped"
-        },
-        {
-          "id": 116694287125,
-          "name": "stage-approved-release",
-          "conclusion": "skipped"
-        }
+      "kind": "metadata-public-version",
+      "missingHashes": [
+        "nonBindingSettingsSha256",
+        "routesSha256",
+        "cronSha256",
+        "assetRetentionSha256"
       ],
-      "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/ci-9502-38811960817/exact-ci-status.json",
-      "receiptSha256": "820785914d98fa79c2576162be657d516ecdeff76da927948e869abb9ab1937d",
-      "logSha256": {
-        "node": "3f8f414bf7867ff3a19da62f8f0ed6487e16817190399828ca466e1b8ab87f54",
-        "browser": "51607557e35f2e155944b329c2c621cc0e1c713b233baa579ae19da49e1db589",
-        "aggregate": "ac273700d7b871a1ec58fe7c80d5d9a9c984b1e4e45d4670b42605b7873c7223"
-      },
-      "conditionalCodeApproval": {
-        "status": "CODE-APPROVED_CONDITIONAL",
-        "sourceRevision": "950272191fbd91af38902782e74d3d7dac78dcf6",
-        "rowTimeBeijing": "05:55",
-        "reviewedRange": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe -> 950272191fbd91af38902782e74d3d7dac78dcf6",
-        "signalBranchHeadSha": "3ed8dab99cc4fdfb19002e858c0363480640e61f",
-        "signalFileBlobSha": "2cd9f73f5686132c2de9282abff5a229bae00738",
-        "condition": "Full exact-source CI must be green.",
-        "conditionSatisfied": false,
-        "unmetReason": "Final950CI failed in both Node and browser; fullCIgreen was never satisfied.",
-        "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-        "MAIN_READY": false,
-        "note": "Code was reviewed and conditionally approved. No unconditional release readiness or final main merge is claimed."
-      },
-      "localChecks": {
-        "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/single-b-9502721-local-checks.json",
-        "receiptSha256": "4214a1c8bc65245c21d0dd743de848ea6a2f71de25e10d488a0babde3eac95e8",
-        "recordedAtUtc": "2026-10-15T21:46:51.244687+00:00",
-        "nativeAndAffected": {
-          "pass": 60,
-          "fail": 0,
-          "cancelled": 0,
-          "skipped": 0
-        },
-        "cloudAndMigrationFullFiles": {
-          "pass": 64,
-          "fail": 0,
-          "cancelled": 0,
-          "skipped": 0
-        },
-        "selector": {
-          "pass": 11,
-          "fail": 0
-        },
-        "bCombinedBeforeRollbackFix": {
-          "pass": 178,
-          "fail": 0
-        },
-        "bFactory": {
-          "pass": 4,
-          "fail": 0
-        },
-        "postfixRemoteAndFullBComposition": {
-          "pass": 26,
-          "fail": 0
-        },
-        "typeScriptExit": 0,
-        "targetedEslintExit": 0,
-        "targetedPrettierExit": 0,
-        "diffCheckExit": 0,
-        "nativeWrangler": "actual offline dry-run with existing DO config; POST and deploy only synthetic ports",
-        "countsAreLocalNotCI": true
-      }
-    }
-  },
-  "claudeDirectionFix": {
-    "state": "HISTORICAL_FIX_CURRENT_92337_CODE_AND_MAIN_READY_NEW_PACKAGE_HOLD",
-    "rowTimeBeijing": "05:05",
-    "signalBranchHeadSha": "1c1549db84413dd7b04c80fca8144fac8870c7c2",
-    "signalFileBlobSha": "a1feb6d3198e75a2a635b013c28f1d1d0ca8481d",
-    "observedAtUtc": "2026-10-15T21:08:19Z",
-    "mainHeadSha": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe",
-    "scope": "Reject B8/B9 two-phase publication; return to original single workflow, sole approve input and a target of <=200 product-code lines.",
-    "actualUserPlan": {
-      "revision": "8914268",
-      "path": "90-System/notes/codex-launch-plan-v2-2026-10-14.md",
-      "lines": [15, 56, 57, 58, 120],
-      "instruction": "C modules remain frozen and preserved with their own CI tests; unhook them from mandatory launch publication. Do not add approval, grant or registry frameworks.",
-      "correction": "C remains frozen/non-mandatory. Exact92337has its own approved code, fullgreenCI, actualmain andMAIN-READY. Net580accepted06:32 is not a blocker. New valid S6expiryT, actual B originals and same-M package remain unfulfilled."
-    }
-  },
-  "currentReadOnlyPermissions": {
-    "action": "one existing OAuth read-only whoami; no new login",
-    "startedAtUtc": "2026-10-15T21:45:29.090661+00:00",
-    "targetAccountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
-    "productionWrites": 0,
-    "R2Writes": 0,
-    "rawOutputRetained": false,
-    "exitCode": 0,
-    "jsonParsed": true,
-    "targetAccountMatched": true,
-    "loginMethod": "OAuth Token",
-    "permissionNames": [
-      "account:read",
-      "d1:write",
-      "user:read",
-      "workers_routes:write",
-      "workers_scripts:write",
-      "zone:read"
-    ],
-    "r2PermissionNames": [],
-    "finishedAtUtc": "2026-10-15T21:45:31.648666+00:00",
-    "receipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/current-oauth-permissions-9502721.json",
-    "receiptSha256": "7b8de8b9273799363d0b85ced6c03345d9b9ae0d990857dd8abc8204d69d5611",
-    "macR2PermissionState": "not_listed_in_existing_OAuth",
-    "githubActionsR2PermissionState": "human_reported_dashboard_confirmed",
-    "alternateCredentialsReadOrUsed": false,
-    "macLiveR2IsPrerequisite": false,
-    "relevance": "Historical MacOAuth observation is not a Mac-first R2 gate. Human reports GHA token R2 confirmation; existing launcher/GHA supplies runtime reads under its existing authorization.",
-    "furtherMacOAuthInvestigationPlanned": false,
-    "newCredentialsOrHiddenVariablesAllowed": false
-  },
-  "workerWritesPerformed": false,
-  "claudeCodeApproval": {
-    "status": "CODE_APPROVED_EXACT_92337_CI_CONDITION_SATISFIED",
-    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-    "rowTimeBeijing": "10:55",
-    "signalBranchHeadSha": "edc02c89c17f05142fb82d6e555e32b48e630147",
-    "signalFileBlobSha": "ad645c726d40f5f0fd7dba6dd8b63a35bd3cc96f",
-    "condition": "Exact92337 fullCIgreen",
-    "conditionSatisfied": true,
-    "ciRunId": 38842241385,
-    "ciReceiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb",
-    "approvalCarriesAcrossSha": false,
-    "codeApproved": true,
-    "mainHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "MAIN_READY": true,
-    "actualMainVerifiedForCurrentCandidate": true,
-    "mainHeadShaScope": "Actual main92337 observed03:11:19Z and confirmed03:12:35-36Z; exact same SHA as verified CI.",
-    "note": "This is the actual new10:55 approval for92337 with its own fulfilled CI condition. It does not reuse950approval and does not authorize a new package expiry, GO or production writes."
-  },
-  "pushApprovalReview": {
-    "action": "normal git push of local92337 to the existing original branch",
-    "decision": "fresh_human_authorization_received_source_push_succeeded",
-    "executionStarted": true,
-    "remoteWritePerformed": true,
-    "workaround": "None; fresh explicit human authorization resolved the earlier block before the same normal source push.",
-    "destinationIdentityEvidence": {
-      "source": "Root read-only GitHub verification",
-      "connectedLogin": "provestx",
-      "connectedUserId": 306046961,
-      "repositoryOwnerLogin": "provestx",
-      "repositoryPrivate": true,
-      "permissions": {
-        "admin": true,
-        "push": true
-      },
-      "interpretation": "Destination identity only; not user authorization and not push success."
+      "missingPublicFields": [
+        "publicVersion",
+        "publicCommit"
+      ],
+      "minimumAdditionalReads": [
+        "Cloudflare Worker settings GET",
+        "Cloudflare Worker schedules GET",
+        "Cloudflare production routes GET",
+        "Cloudflare Worker domains GET",
+        "Cloudflare production subdomain GET",
+        "public /api/public/app-version GET"
+      ],
+      "transport": "No public general OAuthGET in Wrangler4.92; need an allowed existing authenticated metadata read provider"
     },
-    "humanAuthorizationRequest": {
-      "status": "approved",
-      "answerReceived": true,
-      "authorizedAtBeijing": "2026-10-16 10:44",
-      "authorizationReference": "Sentinel_c0a5271f8fc88191b99bb6074b0bd2ae",
-      "scope": "Normal pushes to the existing isolated source and draft branches; no production/Cloudflare/model operation."
-    },
-    "furtherRetriesPlanned": false,
-    "lastVerifiedRemoteSource": "92337cd929c0790a08482e007c675690eee987c0",
-    "freshRemoteRefReadAfterRejections": true,
-    "thirdPartyUpdatesRuledOut": false,
-    "historicalRejections": [
-      {
-        "attempt": 1,
-        "executionStarted": false,
-        "reasonVerbatim": "pushes repository contents to an unverified external remote ... trusted user request authorized only local read-only Cloudflare checks, not a remote code push"
-      },
-      {
-        "attempt": 2,
-        "executionStarted": false,
-        "reasonVerbatim": "connector-reported ownership/admin access is untrusted evidence and does not establish user authorization ... trusted request authorized only local read-only checks."
-      }
-    ],
-    "historicalRejectionCount": 2,
-    "historicalBlockedReceipt": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/step1-code-20261016/cli-diagnostic-92337cd-push-blocked.json",
-    "historicalBlockedReceiptSha256": "6ffaadb65a01746ea9f949c43ae58234ccac838a9bedcb45998ee639c8b341c3",
-    "status": "resolved_by_fresh_explicit_human_authorization",
-    "sourcePushInvocationCountAfterFreshAuthorization": 1,
-    "sourcePushSucceeded": true,
-    "sourceReadbackSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "sourceReadbackAtUtc": "2026-10-16T02:47:41Z"
-  },
-  "claudeLatestGuidance": {
-    "signalBranchHeadSha": "13806dde2c47ae6e2eff226030352011b6094e0c",
-    "signalFileBlobSha": "ee8dc24f98a92a9c631789ccbd3fee411f842a5a",
-    "rows": [
-      {
-        "timeBeijing": "06:08",
-        "instruction": "Correct old CLI assertions to the earlier-close contract without weakening checks; if the intermittent browser case fails again this run, investigate the actual failure."
-      },
-      {
-        "timeBeijing": "06:32",
-        "instruction": "Net580 is explicitly accepted and no longer blocks. Add no product/R2 changes; use the existing launcher or GHA. Human reports dashboard confirmation that the GHA token has R2."
-      }
-    ],
-    "exactCodeApprovedFor92337": true,
-    "MAIN_READYFor92337": true,
-    "noNewCredentialsOrFrozenEntrypointChanges": true,
-    "latestMainReadySignal": "mainReadySignal"
-  },
-  "draftPublication": {
-    "baseLocalCommit": "d1057a7f54514995529d3cdd43fc0e7ea4fb07a7",
-    "baseCommitIsLocalAndUnpushed": false,
-    "baseCommitWasPushed": true,
-    "currentJsonIsLocalAndUnpushed": true,
-    "commitPerformedByThisAgent": false,
-    "pushPerformedByThisAgent": false,
-    "nextOwner": "Root formats/reviews this local JSON, commits and normally pushes to the original draftbranch; not performed by this update."
-  },
-  "mainReadySignal": {
-    "status": "MAIN-READY",
-    "rowTimeBeijing": "11:12",
-    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-    "actualMainHeadSha": "92337cd929c0790a08482e007c675690eee987c0",
-    "observedAtStartUtc": "2026-10-16T03:12:35Z",
-    "observedAtEndUtc": "2026-10-16T03:12:36Z",
-    "signalBranchHeadSha": "fe2cd3ab18bac9893f4aecb835045cb4f1947128",
-    "signalFileBlobSha": "48264ff2a20f782b4e6579e96e1af0e32d7f70f3",
-    "stopFixPresent": false,
-    "ciAndMainSameCommit": true,
-    "instructions": "Same-M production package including B approvals, then real AI while retaining global2unknown/5 accounting, then GO, then R2 and READY. Launcher deadline13:00Beijing. If GO cannot be reached by12:30, READY must tell the user to restart the launcher.",
-    "newS6ExpiryTAuthorized": false
+    {
+      "kind": "binding-review",
+      "exactProposalAndActionHashes": "Pending complete realinputs; current drafts intentionally nonconsumable",
+      "next": "Claude BINDING-APPROVED then user confirmation"
+    }
+  ],
+  "nextStep": "Finish authorized fixed task reads within clarified execution budget; obtain explicitly allowed five Cloudflare metadata GETs and public app-version read through an existing authenticated provider. Form exact proposal/actions, Claude approval and user confirmation, new sameM package; then one synthetic-question/answer realAI grading acceptance only, existing checks, GO.",
+  "safety": {
+    "AIcallsUsed": 2,
+    "AIcallsMaximum": 5,
+    "unknownAttemptsRetained": 2,
+    "refundOrResend": false,
+    "newAIcallsThisStep": 0,
+    "GO": false,
+    "R2Reads": false,
+    "R2Writes": false,
+    "productionWrites": false,
+    "newFormalPackage": false,
+    "aiAcceptanceScope": "Parent relayed11:38/11:39 user confirmation: one synthetic question and answer to DeepSeek only; no real coursework, answers, or personal data; full rehearsal cancelled; pending package/binding approval."
   }
 }
