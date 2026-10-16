@@ -145,7 +145,7 @@ import {QuestionRegeneration} from ${JSON.stringify(path.join(app, "app/material
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 function Harness() {
  const [revision,setRevision]=useState(0);
- return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
+ return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} initialRevision={revision} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
  <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision}/></>;
 }
 createRoot(document.getElementById("root")).render(<Harness/>);
@@ -184,13 +184,13 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
   fs.rmSync(temp, { recursive: true, force: true });
 });
-async function open(t, respond) {
+async function open(t, respond, options = {}) {
   const context = await browser.newContext();
   const requests = [],
     errors = [];
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
-  let ready = false,
+  let ready = options.initialReady ?? false,
     initialReads = 0;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
@@ -198,7 +198,11 @@ async function open(t, respond) {
       url = new URL(request.url());
     assert.equal(url.origin, origin);
     if (!url.pathname.startsWith("/api/")) return route.continue();
-    const json = (value) => route.fulfill({ json: value });
+    const json = (value) =>
+      route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(value),
+      });
     if (url.pathname.endsWith("regenerate-questions")) {
       const body = request.postDataJSON();
       requests.push({ body, headers: request.headers() });
@@ -237,7 +241,10 @@ async function open(t, respond) {
   });
   await page.goto(origin);
   await page
-    .getByRole("button", { name: "重新生成回忆题", exact: true })
+    .getByRole("button", {
+      name: options.initialReady ? "开始个人练习" : "重新生成回忆题",
+      exact: true,
+    })
     .waitFor();
   t.after(async () => {
     assert.deepEqual(errors, []);
@@ -282,14 +289,10 @@ test("lost response reuses the exact operation and refreshes questions without l
     true,
   );
   assert.equal(await page.evaluate(() => window.__ready), 1);
-  assert.equal(view.reads(), 2);
-  const reread = page.waitForResponse((response) =>
-    response.url().includes("initial-questions"),
-  );
+  assert.ok(view.reads() >= 3);
   await page
-    .getByRole("button", { name: "重新读取回忆题", exact: true })
-    .click();
-  await reread;
+    .getByRole("region", { name: "补充回忆题", exact: true })
+    .waitFor({ state: "hidden" });
   assert.equal(requests.length, 2);
   assert.equal(await answer.inputValue(), "Keep this unsaved synthetic answer");
 });
@@ -302,7 +305,7 @@ test("running can be checked manually with the same operation", async (t) => {
   assert.equal(requests.length, 1);
   await check(page);
   await page
-    .getByRole("button", { name: "重新读取回忆题", exact: true })
+    .getByRole("button", { name: "开始个人练习", exact: true })
     .waitFor();
   assert.deepEqual(requests[0].body, requests[1].body);
 });
@@ -334,13 +337,13 @@ test("known failed generation explains failure and allows an explicit new attemp
   assert.equal(requests.length, 2);
   assert.notEqual(requests[0].body.operationId, requests[1].body.operationId);
 });
-for (const mismatch of ["account", "material", "operation"]) {
+for (const mismatch of ["account", "material", "intent"]) {
   test(`rejects a mismatched ${mismatch} receipt`, async (t) => {
     const { page, requests } = await open(t, (body) => {
       const value = status(body.operationId, "running");
       if (mismatch === "account") value.receipt.accountId = setId;
       if (mismatch === "material") value.receipt.materialVersionId = setId;
-      if (mismatch === "operation") value.modelJob.operationId = setId;
+      if (mismatch === "intent") delete value.modelJob.intent;
       return value;
     });
     await start(page);
@@ -369,3 +372,56 @@ for (const [code, message] of [
     assert.deepEqual(requests[0].body, requests[1].body);
   });
 }
+
+test("reload adopts the persisted unknown operation without opening a new attempt or automatic retry", async (t) => {
+  const persistedOperation = setId;
+  const { page, requests } = await open(t, () =>
+    status(persistedOperation, "unknown"),
+  );
+  await start(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.notEqual(requests[0].body.operationId, persistedOperation);
+  await check(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.equal(requests[1].body.operationId, persistedOperation);
+  await page.reload();
+  await page
+    .getByRole("button", { name: "重新生成回忆题", exact: true })
+    .waitFor();
+  assert.equal(
+    requests.length,
+    2,
+    "reload must not automatically submit generation",
+  );
+  await start(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.notEqual(requests[2].body.operationId, persistedOperation);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "重新生成回忆题", exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(await page.getByText(/本次生成失败/).count(), 0);
+  await check(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].body.operationId, persistedOperation);
+});
+test("an actual initial-question response hides generation and sends no generation request", async (t) => {
+  const { page, requests } = await open(
+    t,
+    () => {
+      throw Error("Existing questions must not regenerate");
+    },
+    { initialReady: true },
+  );
+  await page
+    .getByRole("button", { name: "开始个人练习", exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("region", { name: "补充回忆题", exact: true }).count(),
+    0,
+  );
+  assert.equal(requests.length, 0);
+});

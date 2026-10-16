@@ -633,6 +633,7 @@ function WorkspaceSession({
             accountId={principal.accountId}
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
+            initialRevision={questionRevision}
             onReady={() => setQuestionRevision((value) => value + 1)}
           />
         )}
