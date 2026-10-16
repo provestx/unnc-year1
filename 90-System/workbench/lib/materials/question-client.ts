@@ -12,6 +12,8 @@ const publicFailure = z
           "MODEL_DISABLED",
           "AUTH_REQUIRED",
           "FORBIDDEN",
+          "REVISION_CONFLICT",
+          "SOURCE_UNAVAILABLE",
           "RECLAIMED",
           "UNAVAILABLE",
         ]),

@@ -8,6 +8,10 @@ const failures: Record<string, string> = {
   MODEL_DISABLED: "本次生成未开始：AI 暂未开放，请稍后再试。",
   UNSAFE_OUTPUT: "本次没有生成可用的回忆题，可稍后重新生成。",
   RECLAIMED: "此资料已撤回或暂不可用，请返回资料列表核对。",
+  REVISION_CONFLICT:
+    "此资料的确认状态暂不支持补题。已保存资料和待办保留，请返回资料列表核对。",
+  SOURCE_UNAVAILABLE:
+    "原件当前不可用于补题。已保存资料和待办保留，请返回资料列表核对。",
 };
 
 export function QuestionRegeneration(props: {

@@ -205,7 +205,12 @@ async function open(t, respond) {
       const result = respond(body, requests.length);
       if (result === "lost") return route.abort("failed");
       if (result.modelJob?.state === "complete") ready = true;
-      return json(result);
+      return result.error
+        ? route.fulfill({
+            status: result.error.code === "REVISION_CONFLICT" ? 409 : 403,
+            json: result,
+          })
+        : json(result);
     }
     if (url.pathname.endsWith("initial-questions")) {
       initialReads++;
@@ -343,6 +348,24 @@ for (const mismatch of ["account", "material", "operation"]) {
     assert.equal(await page.evaluate(() => window.__ready || 0), 0);
     await check(page);
     await page.getByText(/尚未核对本次生成结果/).waitFor();
+    assert.deepEqual(requests[0].body, requests[1].body);
+  });
+}
+
+for (const [code, message] of [
+  ["REVISION_CONFLICT", "确认状态暂不支持补题"],
+  ["SOURCE_UNAVAILABLE", "原件当前不可用于补题"],
+]) {
+  test(`explains ${code} without starting a new operation`, async (t) => {
+    const { page, requests } = await open(t, () => ({
+      contractVersion: version,
+      error: { code, retryable: false, requestId: "synthetic-request" },
+    }));
+    await start(page);
+    await page.getByText(new RegExp(message)).waitFor();
+    assert.equal(await page.evaluate(() => window.__ready || 0), 0);
+    await check(page);
+    await page.getByText(new RegExp(message)).waitFor();
     assert.deepEqual(requests[0].body, requests[1].body);
   });
 }
