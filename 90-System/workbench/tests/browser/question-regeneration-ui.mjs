@@ -1,0 +1,348 @@
+// Actual React clients; synthetic loopback responses, no Worker/model acceptance claim.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
+const app = path.resolve(import.meta.dirname, "../..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-question-ui-"));
+const version = "unnc-stage2-v1";
+const ids = Array.from(
+  { length: 8 },
+  (_, i) =>
+    `${i + 1}`.repeat(8) +
+    `-${i + 1}${i + 1}${i + 1}${i + 1}-4${i + 1}${i + 1}${i + 1}-8${i + 1}${i + 1}${i + 1}-` +
+    `${i + 1}`.repeat(12),
+);
+const [
+  account,
+  material,
+  intake,
+  receiptId,
+  originalId,
+  setId,
+  sessionId,
+  revision,
+] = ids;
+const date = "2026-10-16T09:00:00.000Z";
+const principal = {
+  kind: "account",
+  accountId: account,
+  dataOwner: account,
+  username: "Synthetic",
+  role: "user",
+  grantRevision: "test-1",
+  capabilities: [
+    "own:uploads:write",
+    "own:learning:read",
+    "own:learning:write",
+  ],
+};
+const question = {
+  questionId: "q1",
+  prompt: "Synthetic recovered question?",
+  sources: [{ page: 1, excerptHash: "a".repeat(64) }],
+};
+const initial = {
+  setId,
+  materialVersionId: material,
+  revision: "set-1",
+  provenance: "private_original",
+  questions: [question],
+};
+const session = {
+  ownerId: account,
+  sessionId,
+  revision,
+  source: {
+    selection: {
+      materialVersionId: material,
+      setId,
+      setRevision: "set-1",
+      questionIds: ["q1"],
+    },
+    questions: [question],
+    fingerprint: "a".repeat(64),
+  },
+  answers: [],
+  job: null,
+  state: "active",
+  createdAt: date,
+  updatedAt: date,
+  archivedAt: null,
+  retentionUntil: null,
+};
+function status(operationId, state = "complete") {
+  return {
+    contractVersion: version,
+    intakeId: intake,
+    revision: "intake-3",
+    state: "committed",
+    attempt: 1,
+    receipt: {
+      receiptId,
+      intakeId: intake,
+      accountId: account,
+      serverSha256: "b".repeat(64),
+      byteLength: 64,
+      originalId,
+      verifiedAt: date,
+      materialVersionId: material,
+      committedAt: date,
+    },
+    modelJob: {
+      operationId,
+      state,
+      revision: "job-1",
+      attempt: 1,
+      intent: "recall_questions",
+    },
+    draft: {
+      revision: "draft-1",
+      value: {
+        schemaVersion: version,
+        classification: {
+          courseId: setId,
+          academicYear: "2026-2027",
+          term: "semester_1",
+          officialWeek: 1,
+          materialType: "lecture",
+          title: "Synthetic upload",
+          confidence: "high",
+          evidence: [{ page: 1, excerpt: "Synthetic source" }],
+        },
+        tasks: [],
+        warnings: [],
+        recallQuestions:
+          state === "complete"
+            ? [
+                {
+                  prompt: question.prompt,
+                  sources: [{ page: 1, excerpt: "Synthetic source" }],
+                },
+              ]
+            : [],
+      },
+    },
+    failure:
+      state === "failed" ? { code: "UNSAFE_OUTPUT", retryable: true } : null,
+    retentionUntil: "2026-10-23T09:00:00.000Z",
+  };
+}
+fs.writeFileSync(
+  path.join(temp, "harness.tsx"),
+  `
+import {useState} from "react";
+import {createRoot} from "react-dom/client";
+import {QuestionRegeneration} from ${JSON.stringify(path.join(app, "app/materials/QuestionRegeneration.tsx"))};
+import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+function Harness() {
+ const [revision,setRevision]=useState(0);
+ return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
+ <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision}/></>;
+}
+createRoot(document.getElementById("root")).render(<Harness/>);
+`,
+);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const server = http.createServer((req, res) => {
+  res.setHeader(
+    "Content-Type",
+    req.url === "/harness.js" ? "text/javascript" : "text/html; charset=utf-8",
+  );
+  res.end(
+    req.url === "/harness.js"
+      ? fs.readFileSync(path.join(temp, "harness.js"))
+      : '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/harness.js"></script>',
+  );
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE ?? chromium.executablePath(),
+  headless: true,
+  args: ["--no-sandbox"],
+});
+after(async () => {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+async function open(t, respond) {
+  const context = await browser.newContext();
+  const requests = [],
+    errors = [];
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  let ready = false,
+    initialReads = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/*", async (route) => {
+    const request = route.request(),
+      url = new URL(request.url());
+    assert.equal(url.origin, origin);
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    const json = (value) => route.fulfill({ json: value });
+    if (url.pathname.endsWith("regenerate-questions")) {
+      const body = request.postDataJSON();
+      requests.push({ body, headers: request.headers() });
+      const result = respond(body, requests.length);
+      if (result === "lost") return route.abort("failed");
+      if (result.modelJob?.state === "complete") ready = true;
+      return json(result);
+    }
+    if (url.pathname.endsWith("initial-questions")) {
+      initialReads++;
+      return json(ready ? initial : null);
+    }
+    if (url.pathname.endsWith("history"))
+      return json({
+        contractVersion: version,
+        history: [
+          {
+            sessionId,
+            revision,
+            state: "active",
+            createdAt: date,
+            updatedAt: date,
+          },
+        ],
+      });
+    if (url.pathname.endsWith("session"))
+      return json({ contractVersion: version, session });
+    if (url.pathname.endsWith("mastery"))
+      return json({ contractVersion: version, mastery: [null] });
+    throw Error("Unexpected route " + url.pathname);
+  });
+  await page.goto(origin);
+  await page
+    .getByRole("button", { name: "重新生成回忆题", exact: true })
+    .waitFor();
+  t.after(async () => {
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+  return { page, requests, reads: () => initialReads };
+}
+const start = (page) =>
+  page.getByRole("button", { name: "重新生成回忆题", exact: true }).click();
+const check = (page) =>
+  page.getByRole("button", { name: "核对这次生成", exact: true }).click();
+
+test("lost response reuses the exact operation and refreshes questions without losing an answer", async (t) => {
+  const view = await open(t, (body, count) =>
+    count === 1 ? "lost" : status(body.operationId),
+  );
+  const { page, requests } = view;
+  await page.getByRole("button", { name: /^练习 1 ·/ }).click();
+  const answer = page.locator("textarea");
+  await answer.fill("Keep this unsaved synthetic answer");
+  const handle = await answer.elementHandle();
+  await start(page);
+  await page.getByText(/尚未核对本次生成结果/).waitFor();
+  await check(page);
+  await page
+    .getByRole("button", { name: "开始个人练习", exact: true })
+    .waitFor();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0].body, requests[1].body);
+  assert.deepEqual(Object.keys(requests[0].body).sort(), [
+    "contractVersion",
+    "materialVersionId",
+    "operationId",
+  ]);
+  assert.equal(requests[0].headers["x-workbench-csrf"], "synthetic-csrf");
+  assert.equal(requests[0].body.materialVersionId, material);
+  assert.equal(await answer.inputValue(), "Keep this unsaved synthetic answer");
+  assert.equal(
+    await handle.evaluate(
+      (element) => element === document.querySelector("textarea"),
+    ),
+    true,
+  );
+  assert.equal(await page.evaluate(() => window.__ready), 1);
+  assert.equal(view.reads(), 2);
+  const reread = page.waitForResponse((response) =>
+    response.url().includes("initial-questions"),
+  );
+  await page
+    .getByRole("button", { name: "重新读取回忆题", exact: true })
+    .click();
+  await reread;
+  assert.equal(requests.length, 2);
+  assert.equal(await answer.inputValue(), "Keep this unsaved synthetic answer");
+});
+test("running can be checked manually with the same operation", async (t) => {
+  const { page, requests } = await open(t, (body, count) =>
+    status(body.operationId, count === 1 ? "running" : "complete"),
+  );
+  await start(page);
+  await page.getByText(/这次生成尚未完成/).waitFor();
+  assert.equal(requests.length, 1);
+  await check(page);
+  await page
+    .getByRole("button", { name: "重新读取回忆题", exact: true })
+    .waitFor();
+  assert.deepEqual(requests[0].body, requests[1].body);
+});
+test("unknown never offers a new operation or automatically resends", async (t) => {
+  const { page, requests } = await open(t, (body) =>
+    status(body.operationId, "unknown"),
+  );
+  await start(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.equal(requests.length, 1);
+  assert.equal(
+    await page
+      .getByRole("button", { name: "重新生成回忆题", exact: true })
+      .count(),
+    0,
+  );
+  await check(page);
+  await page.getByText(/本次发送结果不确定/).waitFor();
+  assert.deepEqual(requests[0].body, requests[1].body);
+});
+test("known failed generation explains failure and allows an explicit new attempt", async (t) => {
+  const { page, requests } = await open(t, (body) =>
+    status(body.operationId, "failed"),
+  );
+  await start(page);
+  await page.getByText(/本次没有生成可用的回忆题/).waitFor();
+  await start(page);
+  await page.getByText(/本次没有生成可用的回忆题/).waitFor();
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[0].body.operationId, requests[1].body.operationId);
+});
+for (const mismatch of ["account", "material", "operation"]) {
+  test(`rejects a mismatched ${mismatch} receipt`, async (t) => {
+    const { page, requests } = await open(t, (body) => {
+      const value = status(body.operationId, "running");
+      if (mismatch === "account") value.receipt.accountId = setId;
+      if (mismatch === "material") value.receipt.materialVersionId = setId;
+      if (mismatch === "operation") value.modelJob.operationId = setId;
+      return value;
+    });
+    await start(page);
+    await page.getByText(/尚未核对本次生成结果/).waitFor();
+    assert.equal(await page.evaluate(() => window.__ready || 0), 0);
+    await check(page);
+    await page.getByText(/尚未核对本次生成结果/).waitFor();
+    assert.deepEqual(requests[0].body, requests[1].body);
+  });
+}
