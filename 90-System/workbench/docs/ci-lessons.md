@@ -160,3 +160,15 @@
 - 修复：mock 增加同接口 sessionRole；前两项旧 R2 审批／冻结 schema 控制流改为 1.1 configured 启动不读审批、缺资源仍保留旧路由，以及畸形维护状态明确 503。该测试只证明合成 Worker 边界，真实本地 D1 / R2 及两空号完整学术链由独立 configured integration suite 覆盖。
 - 验证：完整 production-runtime 10/10 通过，匹配源码 build 完成；合入 PR38 浏览器 fixture 的显式隔离种子和端口 0 原子绑定，完整 release preflight 与首浏览器结果随新候选补记。未重跑旧 head；新 head CI 当前遇账户 Billing 外部阻断，尚未执行。
 - 下次最小检查：Worker 新增导出依赖时同步检查 esbuild mock 的导出，并运行完整受影响文件；旧 release 审批测试不能替代当前 configured 生产契约。
+## 2026-10-16：私人课程 repository 签名与调用方没有同批提交
+
+- Run：[38897081547](https://github.com/provestx/unnc-year1/actions/runs/38897081547)，候选、event 与 actual checkout 均 `1c648eafdb6bc3cb9377b1ce28f3d14f30ac6ea5`；Node job `116960006949`。2526/2526 Node 测试通过、真实 child exit0，随后 TypeScript `cloud/materials/service.ts(273,54): TS2554 Expected 0 arguments, but got 1` 退出2。该次浏览器成功；整体CI失败，不能写成全绿。
+- 类型：代码／接口签名漂移。调用方先用了 `repository.courses(ownerId)`，repository 参数仍是零参；后续 `d55c112` 已同批更新本人目录签名、识别上下文和确认事务归属校验，没有通过放宽类型或权限绕开。修复后精确新SHA的类型及完整CI结果独立核验。
+- 下次最小检查：提交接口调用方前，同时检查实现及所有消费者，在干净依赖分支执行 TypeScript；不能用 Node 测试通过替代编译验证。
+
+## 2026-10-16：Actions 账号账单限制阻止 job 启动
+
+- Run：[38900671445](https://github.com/provestx/unnc-year1/actions/runs/38900671445)，候选 `bc7e80f2992ebdcddfaf2b553ceb8a592c793a5c`，inspect job `116971847715` 没有任何 step、checkout 或日志。GitHub 页面 Annotations 已直接确认：近期 account payments failed 或 spending limit 需调整，要求用户查看 Billing & plans。不能推断具体欠款、余额或付款方式；未修改账单设置。
+- 同候选格式 [38900678617](https://github.com/provestx/unnc-year1/actions/runs/38900678617)、回归 [38900671632](https://github.com/provestx/unnc-year1/actions/runs/38900671632) 的所有 job 同样没有 step。随后新 runtime 候选 `abf8b9490e422188ddb20d6ec45c3df09358117c` 的 38900968081/38900961457 及 boundary 候选 `3c5a3a4aa47fec44c420680da6885ece770e6db8` 的 38900639172/38900609679 也在同一时间窗失败；后四次尚未逐条读取 annotation，不把它们冒报成代码断言失败。
+- 类型：外部账号／CI 尚未执行。此次 GET-only 诊断也未执行，没有任何生产读取或写入；不能据此声称配置实测成功。本地 source/课程/浏览器结果与以前 SHA 的绿灯分别保留。
+- 处理与最小检查：已报告用户自行恢复 Actions 可用状态，不扩大支付/支出设置，不重复重跑碰运气。恢复后先确认真正创建并启动 step，再针对最终精确 SHA 完成 Node、浏览器、类型和格式；候选上传仍只能用户点击独立 workflow。
