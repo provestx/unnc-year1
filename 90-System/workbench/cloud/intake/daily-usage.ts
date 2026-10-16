@@ -67,7 +67,14 @@ const marker = "__legacy_budget_import__";
 
 // Only trusted server callers supply identity, quote and question count.
 export class D1DailyUsage {
-  private readonly sendPeriods = new Map<string, string>();
+  private readonly sendPeriods = new Map<
+    string,
+    {
+      day: string;
+      sentAt: string;
+      phase: "pending" | "started" | "cancelled";
+    }
+  >();
   constructor(
     readonly database: D1Database,
     private readonly options: { now?: () => Date } = {},
@@ -324,10 +331,11 @@ export class D1DailyUsage {
         409,
         await this.remaining(request.principalKey),
       );
+    const sentAt = (this.options.now?.() ?? new Date()).toISOString();
     const statements = [
       this.statement(
         "UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'",
-        (this.options.now?.() ?? new Date()).toISOString(),
+        sentAt,
         request.attemptId,
       ),
       this.statement(
@@ -343,13 +351,60 @@ export class D1DailyUsage {
         await this.remaining(request.principalKey),
       );
     }
-    this.sendPeriods.set(request.attemptId, row.day);
+    this.sendPeriods.set(request.attemptId, {
+      day: row.day,
+      sentAt,
+      phase: "pending",
+    });
     return this.receipt((await this.row(request.attemptId))!, false);
   }
   assertSendPeriod(attemptId: string): void {
-    const day = this.sendPeriods.get(attemptId);
-    if (!day || day !== this.day())
+    const period = this.sendPeriods.get(attemptId);
+    if (!period || period.day !== this.day())
       throw new DailyUsageError("DAY_CHANGED", 409);
+  }
+  markTransportStarted(attemptId: string): void {
+    this.assertSendPeriod(attemptId);
+    const period = this.sendPeriods.get(attemptId)!;
+    if (period.phase !== "pending")
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    period.phase = "started";
+  }
+  // Only the executor's proven zero-send branch may call this. Its dispatch
+  // proof belongs to this ledger instance and is closed beside actual fetch.
+  async confirmNotSent(request: DailyUsageRequest): Promise<void> {
+    const row = await this.match(request);
+    if (
+      row?.state === "not_sent" ||
+      (row?.state === "reserved" && row.sent_at === null)
+    )
+      return;
+    const period = this.sendPeriods.get(request.attemptId);
+    if (
+      row?.state !== "sent" ||
+      !period ||
+      period.phase !== "pending" ||
+      period.day !== row.day ||
+      period.sentAt !== row.sent_at
+    )
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    // Close the synchronous fetch proof before awaiting SQLite. A competing
+    // dispatch cannot enter transport while this known-unsent reset runs.
+    period.phase = "cancelled";
+    await this.run([
+      this.statement(
+        "UPDATE ai_daily_usage SET state='reserved',sent_at=NULL WHERE attempt_id=? AND request_hash=? AND state='sent' AND sent_at=?",
+        request.attemptId,
+        row.request_hash,
+        period.sentAt,
+      ),
+      this.statement(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved' AND sent_at IS NULL) THEN 1 ELSE json('USAGE_UNSENT_CONFLICT') END AS verified",
+        request.attemptId,
+        row.request_hash,
+      ),
+    ]);
+    this.sendPeriods.delete(request.attemptId);
   }
   async checkSendDay(request: DailyUsageRequest): Promise<void> {
     const row = await this.match(request);

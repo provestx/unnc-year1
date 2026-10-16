@@ -86,6 +86,8 @@ const errors: Record<string, string> = {
     "本次操作与已有记录不一致。你的编辑仍在，请读取最新状态后重新核对。",
   UNSAFE_OUTPUT: "草稿未通过内容验证。可以先人工确认资料分类。",
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
+  USAGE_LIMIT:
+    "今日或本月的平台 AI 额度已用完。原件和已有草稿仍保留，请次日或下月重新识别。",
   RECLAIMED: "暂存文件已回收，请重新上传。",
   UNAVAILABLE: "服务暂时不可用，请稍后重试。",
   NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",

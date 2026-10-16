@@ -55,6 +55,7 @@ function fixture(t) {
   return {
     db,
     ledger,
+    clock: () => now,
     nextDay: () => {
       now = new Date("2026-10-15T16:00:00Z");
     },
@@ -90,7 +91,7 @@ function runtimeGuard(f, policy, resolve) {
   return new code.RuntimePlatformBudgetGuard({
     policy: { ...code.RUNTIME_PLATFORM_BUDGET_POLICY, ...policy },
     store: new code.D1BudgetStateStore(f.db),
-    now: () => new Date("2026-10-14T12:00:00Z"),
+    now: () => f.clock(),
     dailyUsage: { ledger: f.ledger, resolve },
   });
 }
@@ -304,6 +305,164 @@ const request = (change = {}) => ({
 });
 const denied = (promise, error = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: error });
+test("an upload refused by the quota becomes a retryable intake error before any model attempt", async (t) => {
+  const f = fixture(t),
+    intakeId = crypto.randomUUID();
+  const guard = runtimeGuard(f, { intakeIds: [intakeId] }, async () => ({
+    principalKey: `native:${aliceId}`,
+    questions: 0,
+  }));
+  await f.ledger.reserve(
+    request({
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: 10_000_000,
+    }),
+  );
+  await assert.rejects(
+    guard.approveRequest({
+      attemptId: crypto.randomUUID(),
+      intakeId,
+      model: "deepseek-flash",
+      inputBytes: 100,
+      maxOutputTokens: 100,
+    }),
+    (error) => {
+      assert.equal(error.name, "IntakeError");
+      assert.equal(error.code, "USAGE_LIMIT");
+      assert.equal(error.status, 429);
+      assert.equal(error.retryable, true);
+      return true;
+    },
+  );
+  assert.equal(
+    f.db.db
+      .prepare("SELECT COUNT(*) n FROM ai_daily_usage WHERE state!='imported'")
+      .get().n,
+    1,
+  );
+});
+test("the same ledger refunds a proven unsent dispatch once after the final await crosses a Beijing day or month", async (t) => {
+  for (const [before, after] of [
+    ["2026-10-14T15:59:59.999Z", "2026-10-14T16:00:00.000Z"],
+    ["2026-10-31T15:59:59.999Z", "2026-10-31T16:00:00.000Z"],
+  ]) {
+    const f = fixture(t),
+      intakeId = crypto.randomUUID();
+    f.now(before);
+    const guard = runtimeGuard(f, { intakeIds: [intakeId] }, async () => ({
+      principalKey: `native:${aliceId}`,
+      questions: 0,
+    }));
+    const approval = await guard.approveRequest({
+      attemptId: intakeId,
+      intakeId,
+      model: "deepseek-flash",
+      inputBytes: 100,
+      maxOutputTokens: 100,
+    });
+    const start = {
+      attemptId: intakeId,
+      intakeId,
+      provider: "deepseek",
+      model: "deepseek-flash",
+      approvalId: approval.approvalId,
+      reservedCostMicros: approval.reservedCostMicros,
+      startedAt: before,
+    };
+    const ledger = guard.wrapLedger({
+      async begin() {},
+      async beforeSend() {},
+      async finish() {},
+    });
+    await ledger.begin(start);
+    await ledger.beforeSend(start);
+    await Promise.resolve();
+    f.now(after);
+    assert.throws(() => guard.assertSendPeriod(start), { code: "DAY_CHANGED" });
+    const stored = await f.ledger.settlementRequest(
+      intakeId,
+      await code.requestHash(
+        code.parseBudgetRequest({
+          attemptId: intakeId,
+          intakeId,
+          model: "deepseek-flash",
+          inputBytes: 100,
+          maxOutputTokens: 100,
+        }),
+      ),
+    );
+    await denied(
+      new code.D1DailyUsage(f.db, { now: f.clock }).confirmNotSent(stored),
+      "ATTEMPT_REPLAY",
+    );
+    await guard.confirmNotSent(start);
+    await guard.confirmNotSent(start);
+    const result = {
+      ...start,
+      finishedAt: after,
+      durationMs: 1,
+      outcome: "failed",
+      code: "UNAVAILABLE",
+      billing: "not_sent",
+      usage: null,
+      providerRequestId: null,
+    };
+    await ledger.finish(result);
+    await ledger.finish(result);
+    await guard.confirmNotSent(start);
+    const row = f.db.db
+      .prepare(
+        "SELECT state,sent_at,reserved_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+      )
+      .get(intakeId);
+    assert.equal(row.state, "not_sent");
+    assert.equal(row.sent_at, null);
+    assert.equal(row.reserved_cost_micros, 1_000_000);
+    const remaining = await f.ledger.remaining(`native:${aliceId}`);
+    assert.equal(remaining.dailyCostMicros, 10_000_000);
+    assert.equal(remaining.monthlyCostMicros, 100_000_000);
+    assert.equal(remaining.questions, 100);
+  }
+});
+test("actual transport start closes the unsent proof and an uncertain send retains its charge", async (t) => {
+  const f = fixture(t),
+    input = request({ questions: 5 });
+  await f.ledger.reserve(input);
+  await f.ledger.beforeSend(input);
+  f.ledger.markTransportStarted(input.attemptId);
+  assert.throws(() => f.ledger.markTransportStarted(input.attemptId), {
+    code: "ATTEMPT_REPLAY",
+  });
+  await denied(f.ledger.confirmNotSent(input), "ATTEMPT_REPLAY");
+  await f.ledger.settle(input, { billing: "unknown" });
+  await denied(f.ledger.confirmNotSent(input), "ATTEMPT_REPLAY");
+  await denied(
+    f.ledger.settle(input, { billing: "not_sent" }),
+    "ATTEMPT_REPLAY",
+  );
+  assert.equal((await f.ledger.remaining(input.principalKey)).questions, 95);
+  assert.equal(
+    (await f.ledger.remaining(input.principalKey)).dailyCostMicros,
+    9_900_000,
+  );
+});
+test("a proven zero-send dispatch refunds its question count and money once on the same day", async (t) => {
+  const f = fixture(t),
+    input = request({ questions: 5 });
+  await f.ledger.reserve(input);
+  await f.ledger.beforeSend(input);
+  assert.equal((await f.ledger.remaining(input.principalKey)).questions, 95);
+  await f.ledger.confirmNotSent(input);
+  await f.ledger.confirmNotSent(input);
+  await f.ledger.settle(input, { billing: "not_sent" });
+  await f.ledger.settle(input, { billing: "not_sent" });
+  await f.ledger.confirmNotSent(input);
+  const remaining = await f.ledger.remaining(input.principalKey);
+  assert.equal(remaining.questions, 100);
+  assert.equal(remaining.dailyCostMicros, 10_000_000);
+  assert.equal(remaining.monthlyCostMicros, 100_000_000);
+});
 test("Beijing natural month uses retained historical rows from that month and resets only allowance at midnight", async (t) => {
   const f = fixture(t);
   for (const [day, cost] of [
