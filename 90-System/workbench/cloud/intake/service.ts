@@ -390,6 +390,11 @@ export class IntakeService implements IntakePort {
     if (old?.state === "complete")
       return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
     const inspected = inspectDocument(input.bytes, input.filename);
+    if (
+      ["image/png", "image/jpeg"].includes(inspected.mediaType) &&
+      input.bytes.length > 8 * 1024 * 1024
+    )
+      throw new IntakeError("INVALID_INPUT", 413);
     if (images.length && inspected.mediaType !== "application/pdf")
       throw new IntakeError("INVALID_INPUT");
     const sourceUnit =

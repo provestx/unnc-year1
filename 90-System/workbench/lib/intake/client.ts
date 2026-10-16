@@ -333,6 +333,7 @@ export function createIntakeClient(
         file.name.length > 200 ||
         file.size <= 0 ||
         file.size > 20 * 1024 * 1024 ||
+        (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024) ||
         !/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name) ||
         (file.type &&
           ![
