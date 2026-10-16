@@ -224,23 +224,32 @@ test(
         set.questions[0].sourceText[0].text,
         /Opportunity cost is the value/,
       );
-      assert.equal(
-        (
-          await ordinary.call(
-            "/api/local/v2/intake/status?intakeId=" + latest.intakeId,
-          )
-        ).status,
-        404,
-      );
-      assert.equal(
-        (
-          await ordinary.call(
-            "/api/local/v2/materials/initial-questions?materialVersionId=" +
-              set.materialVersionId,
-          )
-        ).status,
-        403,
-      );
+      // Maintenance rejects these reads before account scope resolution. The
+      // existing native isolation suites verify business-level 403/404 denial.
+      for (const route of [
+        "/api/local/v2/intake/status?intakeId=" + latest.intakeId,
+        "/api/local/v2/materials/initial-questions?materialVersionId=" +
+          set.materialVersionId,
+      ]) {
+        const refused = await ordinary.call(route);
+        assert.equal(refused.status, 503);
+        const denial = await refused.json();
+        assert.deepEqual(Object.keys(denial).sort(), [
+          "contractVersion",
+          "error",
+        ]);
+        assert.equal(denial.error.code, "UNAVAILABLE");
+        assert.deepEqual(Object.keys(denial.error).sort(), [
+          "code",
+          "requestId",
+          "retryable",
+        ]);
+        assert.equal(JSON.stringify(denial).includes("sourceText"), false);
+        assert.equal(
+          JSON.stringify(denial).includes("Opportunity cost"),
+          false,
+        );
+      }
       const replay = await prepareSmokeSource({ ...owner, accountId: smoke });
       assert.deepEqual(
         replay,
