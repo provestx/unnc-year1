@@ -3,6 +3,11 @@ name: 发布学习工作台
 on:
   workflow_dispatch:
     inputs:
+      unvalidated_draft409:
+        description: "仅固定 draft409 修复 PR：重新构建 main，不运行测试或 AI smoke，等待本人验收"
+        type: boolean
+        default: false
+        required: false
       ai_smoke:
         description: "以后发布额外进行一次真实 AI 批改（首次识别与批改自动完成）"
         type: boolean
@@ -23,6 +28,7 @@ jobs:
     env:
       UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
+      RELEASE_UNVALIDATED_DRAFT409: ${{ inputs.unvalidated_draft409 && 'true' || 'false' }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -37,12 +43,13 @@ jobs:
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
         run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
-      - name: Verify merged main tree and actual validation scope of the final integration source
+      - name: Verify merged main source and actual validation scope
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-ci-status.mjs
       - name: Download the original tested Worker build
+        if: env.RELEASE_UNVALIDATED_DRAFT409 != 'true'
         uses: actions/download-artifact@v4
         with:
           name: workbench-build-${{ steps.ci.outputs.source-sha }}
@@ -50,10 +57,50 @@ jobs:
           github-token: ${{ github.token }}
           path: 90-System/workbench/outputs/release-build
       - name: Restore build and install the locked release tools
+        if: env.RELEASE_UNVALIDATED_DRAFT409 != 'true'
         run: |
           tar -xzf outputs/release-build/workbench-build.tar.gz
           npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
-      - name: Verify every downloaded build file against the CI manifest
+      - name: Prepare empty study root for the unvalidated main build
+        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        env:
+          DRAFT409_STUDY_ROOT: ${{ runner.temp }}/draft409-empty-study
+        run: |
+          mkdir "$DRAFT409_STUDY_ROOT"
+          echo "STUDY_ROOT=$DRAFT409_STUDY_ROOT" >> "$GITHUB_ENV"
+      - name: Install locked dependencies for this unvalidated main build
+        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Build this exact main without tests
+        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_WRITE_LOGS: "false"
+        run: npm run build
+      - name: Record this fresh build as unvalidated
+        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        env:
+          RELEASE_PR_HEAD_SHA: ${{ steps.ci.outputs.pr-head-sha }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {regressionProvenance} from './scripts/node-regression.mjs';
+          const record={...regressionProvenance(process.cwd(),process.env,true),prHeadSha:process.env.RELEASE_PR_HEAD_SHA,validationScope:'unvalidated',fullRegression:false,testsRun:false};
+          fs.mkdirSync('outputs/release-build/regression',{recursive:true});
+          fs.writeFileSync('outputs/release-build/regression/build.json',JSON.stringify(record,null,2)+'\n');
+          console.log(JSON.stringify({actualCheckout:record.actualCheckout,gitTree:record.gitTree,prHeadSha:record.prHeadSha,validationScope:record.validationScope,fullRegression:false,testsRun:false}));
+          NODE
+      - name: Save this fresh unvalidated build manifest
+        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unvalidated-draft409-build-manifest-${{ github.sha }}
+          path: 90-System/workbench/outputs/release-build/regression/build.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify source identity and every build file against its manifest
         env:
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
@@ -76,7 +123,7 @@ jobs:
           retention-days: 7
       # No new DDL in this release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
-      - name: Enable maintenance, prepare owner and smoke, retain assets and select version
+      - name: Enable maintenance, retain assets and select version
         id: release
         env:
           GH_TOKEN: ${{ github.token }}

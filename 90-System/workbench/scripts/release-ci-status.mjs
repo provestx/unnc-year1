@@ -4,7 +4,87 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const integration = "codex/1.1-integration";
+const draft409Branch = "codex/1.1-draft409-fix";
+// Filled with the actual draft PR number before this exception can be used.
+const draft409PullRequest = 0;
 const hash = (value) => /^[a-f0-9]{40}$/.test(value ?? "");
+function githubRead({ repository, token, request = fetch }) {
+  return async (route) => {
+    const response = await request(
+      `https://api.github.com/repos/${repository}/${route}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      },
+    );
+    if (!response.ok)
+      throw new Error(`GitHub CI read failed: HTTP ${response.status}`);
+    return response.json();
+  };
+}
+
+// This fixed PR is a user-authorized, unvalidated release. It has no CI run or
+// tested artifact. The fresh build, manifest and public commit all identify M.
+export async function verifiedDraft409Build({
+  sha,
+  repository,
+  token,
+  request = fetch,
+}) {
+  if (
+    !hash(sha) ||
+    repository !== "provestx/unnc-year1" ||
+    !Number.isSafeInteger(draft409PullRequest) ||
+    draft409PullRequest <= 0
+  )
+    throw new Error("Invalid release source");
+  const get = githubRead({ repository, token, request });
+  if ((await get("git/ref/heads/main")).object?.sha !== sha)
+    throw new Error("Release commit is no longer current main");
+  const pr = await get(`pulls/${draft409PullRequest}`);
+  if (
+    pr.number !== draft409PullRequest ||
+    pr.merged !== true ||
+    !pr.merged_at ||
+    pr.merge_commit_sha !== sha ||
+    pr.base?.ref !== "main" ||
+    pr.head?.ref !== draft409Branch ||
+    pr.base?.repo?.full_name !== repository ||
+    pr.head?.repo?.full_name !== repository ||
+    !hash(pr.head?.sha)
+  )
+    throw new Error("Final merged pull request provenance did not read back");
+  const prHeadSha = pr.head.sha;
+  const source = await get(`git/commits/${prHeadSha}`);
+  const promoted = await get(`git/commits/${sha}`);
+  if (
+    source.sha !== prHeadSha ||
+    !hash(source.tree?.sha) ||
+    promoted.sha !== sha ||
+    promoted.tree?.sha !== source.tree.sha
+  )
+    throw new Error("Merged main tree differs from the tested integration source");
+  if (
+    (await get(`git/ref/heads/${draft409Branch}`)).object?.sha !== prHeadSha ||
+    (await get("git/ref/heads/main")).object?.sha !== sha
+  )
+    throw new Error("Release branch changed during provenance verification");
+  return {
+    sha,
+    mainSha: sha,
+    prHeadSha,
+    tree: source.tree.sha,
+    validationScope: "unvalidated",
+    fullRegression: false,
+    testsRun: false,
+    runId: null,
+    artifactId: null,
+  };
+}
 const validationPolicies = {
   "targeted-linux": {
     workflow: "release-targeted-validation.yml",
@@ -35,22 +115,7 @@ export async function verifiedBuild({
     !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "")
   )
     throw new Error("Invalid release source");
-  const get = async (route) => {
-    const response = await request(
-      `https://api.github.com/repos/${repository}/${route}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-        },
-        redirect: "error",
-        signal: AbortSignal.timeout(30000),
-      },
-    );
-    if (!response.ok)
-      throw new Error(`GitHub CI read failed: HTTP ${response.status}`);
-    return response.json();
-  };
+  const get = githubRead({ repository, token, request });
   const current = await get(`git/ref/heads/${branch}`);
   sha ??= current.object?.sha;
   if (!hash(sha) || current.object?.sha !== sha)
@@ -147,20 +212,45 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const result = await verifiedBuild({
+    const options = {
       sha: process.env.RELEASE_SOURCE_BRANCH
         ? undefined
         : process.env.GITHUB_SHA,
       branch: process.env.RELEASE_SOURCE_BRANCH || "main",
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
-    });
+    };
+    let unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
+    if (
+      process.argv[2] === "--promotion-provenance" &&
+      draft409PullRequest > 0 &&
+      options.branch === "main" &&
+      hash(options.sha) &&
+      options.repository === "provestx/unnc-year1"
+    ) {
+      const associated = await githubRead(options)(
+        `commits/${options.sha}/pulls?per_page=100`,
+      );
+      unvalidated = associated.some(
+        (pr) =>
+          pr.number === draft409PullRequest &&
+          pr.merge_commit_sha === options.sha &&
+          pr.head?.ref === draft409Branch &&
+          pr.base?.ref === "main" &&
+          pr.merged_at,
+      );
+    }
+    const result = await (unvalidated
+      ? verifiedDraft409Build(options)
+      : verifiedBuild(options));
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `run-id=${result.runId}\nartifact-id=${result.artifactId}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\n`,
+      `run-id=${result.runId ?? ""}\nartifact-id=${result.artifactId ?? ""}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\npr-head-sha=${result.prHeadSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\n`,
     );
     console.log(
-      result.mainSha
+      result.validationScope === "unvalidated"
+        ? `Unvalidated fixed hotfix provenance: main/build ${result.sha}; PR head ${result.prHeadSha}; tree ${result.tree}; validationScope=unvalidated; testsRun=false; fullRegression=false; no CI run or artifact used.`
+        : result.mainSha
         ? `Candidate promotion provenance: source ${result.sha}; main ${result.mainSha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}. No main tests were rerun.`
         : `Integration source ${result.sha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}`,
     );

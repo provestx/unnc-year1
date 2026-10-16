@@ -1,5 +1,13 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-16：PDF 修复后真实草稿冒烟409，按用户要求暂停后续验证
+
+- H `dbf53d4b8cd852f086889a48415ab2de75d913ec` 的 Linux 定向 [38925598981](https://github.com/provestx/unnc-year1/actions/runs/38925598981) 成功：docs5/5、runtime215/215、13Node148/148、实际构建PDF1/1、focus8/8，零skip，三个child0/null/null；类型/lint/格式/build通过。fullRegression=false，不冒称完整回归。PR50合并为 M `add4c12fc069202208db0da91b01481b274c3c84`，同tree `8c1912d03b139ba9386c7b30c9148c6396a62cfc`，仅上传38926483027三job成功、没有切流。
+- 本次唯一发布 [38926935522](https://github.com/provestx/unnc-year1/actions/runs/38926935522) / job117060774266失败：`phase=ordinary-account-smoke; code=SMOKE_HTTP_FAILED; message=Smoke /api/local/v2/intake/draft failed: HTTP 409; maintenance=enabled; live=candidate-1.1-verified; rollback=disabled-for-this-release; cleanup=retired-audit-links-preserved`。原PDF本人receipt解析门通过，新的失败发生在draft；真实识别/批改完整验收未通过，不能说零调用或免费重试。后备注销/保持维护/释放自身lease均success，公开GET确认1.1/H及maintenance=true、维护中文正常。
+- 写入前TimeTravel+完整D1导出成功；私有7天artifact12057875015，81088bytes，ZIP SHA256 `ea19b444f37fa161fd3456d2e86af8cccfbb0b28239c3cac02c3479dc1c79a03`，2026-10-23T15:49:26Z到期，未下载内容。发布日志本地文件SHA256 `1012083bafe44f75dd9a7bc7b2a3b33b67d51fec67c5871660bfcf3c0b596328`，证据JSON `805e0f1f39d7a6a6e71bd898b0dffe2a0a73e1fd9e13f84dc4e3d832f6a3f274`。
+- 源码存在明确风险：smoke在awaiting_confirmation且draft为空时未查看后台modelJob，就以另一随机operation请求draft；后台自动识别可能已占锁、改revision或已发送。409可能在预发送guard、首CAS或末CAS，原HTTP日志未保存业务code与被拒请求revision；必须先读取该专用已退役样本的结构/计数/结算状态，不能把清理后快照当作失败瞬间，也不能据猜测重发模型。
+- 用户23:53要求合盖暂停，已停止本地和生产；当时补记因连接关闭失败，未虚报写入成功。本条在重连后补写。用户随后00:04明确“修完直接推送发布，不再进行其他验证”；仅本次当前409最小修复的一次未验证发布获准，不加跑测试或单独上传验证，不借旧green/产物，不新增付费AI验收；保留必要freshbuild、精确来源、备份、维护和部署回读，成功后由provest本人验收并亲手开放，失败即停不重跑/回滚。
+
 ## 2026-10-16：首发真实 PDF 来源冒烟未通过，候选保持维护
 
 - 用户明确同意本轮Linux定向覆盖；H `d3afc39d8b7bb4bc0c2a12a3cabf307df4d993ad` 的 [38919869990](https://github.com/provestx/unnc-year1/actions/runs/38919869990) 实际docs5/5、runtime215/215、受影响Node89/89、真实焦点8/8，零skip，两child0/null/null，类型/lint/格式/fresh build通过。fullRegression=false，不改旧两轮全套失败。构建artifact12053129843，ZIP SHA256 `bbd95ddc1c227cb782626b00a3c50be76d39832724ad9e3116df7ee4eb6012e4`；provenance12054650285，ZIP `4b5ceb364cb411aacbb3bcdd284e571ba3c537683e7a4cedd8a446115f9789c0`。
