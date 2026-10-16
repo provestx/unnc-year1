@@ -192,6 +192,9 @@ test("temporary upload workflow has only a user click and cannot call deployment
   assert.match(yaml, /--inspect/);
   assert.match(yaml, /--serialize/);
   assert.match(yaml, /--upload/);
+  assert.doesNotMatch(yaml, /RELEASE_SOURCE_BRANCH/);
+  assert.match(yaml, /main-sha: \$\{\{ steps\.ci\.outputs\.main-sha \}\}/);
+  assert.match(upload, /RELEASE_PROMOTED_MAIN_SHA/);
   assert.match(yaml, /candidate-source/);
   assert.match(
     yaml,

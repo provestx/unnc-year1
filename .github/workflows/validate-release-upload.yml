@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       source-sha: ${{ steps.ci.outputs.source-sha }}
+      main-sha: ${{ steps.ci.outputs.main-sha }}
       run-id: ${{ steps.ci.outputs.run-id }}
       tree: ${{ steps.ci.outputs.tree }}
     defaults:
@@ -39,17 +40,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Resolve exact integration SHA and successful original CI artifact
+      - name: Verify merged main promotion and its exact tested source CI artifact
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_SOURCE_BRANCH: ${{ inputs.source_ref }}
         run: node scripts/release-ci-status.mjs
       - name: Trusted main GET only, save names/types and active ID fingerprint
         env:
           UPLOAD_OPERATION: ${{ inputs.operation }}
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+          RELEASE_PROMOTED_MAIN_SHA: ${{ steps.ci.outputs.main-sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-upload-validation.mjs --inspect
       - uses: actions/upload-artifact@v4
@@ -125,8 +126,10 @@ jobs:
           path: 90-System/workbench/outputs/upload-validation-work
       - name: Trusted main only POST and GET; no candidate checkout/install/execution
         env:
+          GH_TOKEN: ${{ github.token }}
           UPLOAD_OPERATION: ${{ inputs.operation }}
           RELEASE_SOURCE_SHA: ${{ needs.inspect.outputs.source-sha }}
+          RELEASE_PROMOTED_MAIN_SHA: ${{ needs.inspect.outputs.main-sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-upload-validation.mjs --upload
       - name: Save names, types and boolean observations, including unconfirmed reads
