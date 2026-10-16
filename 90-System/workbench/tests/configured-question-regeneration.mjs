@@ -326,4 +326,71 @@ test("configured production regenerates missing questions from confirmed origina
   });
   assert.equal(sends.length, 4);
   assert.equal(cleanObjects.size, 0);
+  // The source can fail after the running job CAS but before provider entry.
+  // That server-known zero-send failure remains retryable with a new op.
+  const interrupted = await uploadWithoutQuestions(
+    "Pre-provider source failure",
+  );
+  const interruptedInput = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    materialVersionId: interrupted.receipt.materialVersionId,
+  };
+  const prepare = f.DB.prepare;
+  let sourceReads = 0;
+  f.DB.prepare = (sql) => {
+    const statement = prepare(sql);
+    if (!sql.startsWith("SELECT\n v.version_id")) return statement;
+    return {
+      bind(...bindings) {
+        const bound = statement.bind(...bindings);
+        return {
+          async first(...args) {
+            if (++sourceReads === 2)
+              throw new Error("SYNTHETIC_POST_CAS_SOURCE_READ_FAILURE");
+            return bound.first(...args);
+          },
+        };
+      },
+    };
+  };
+  let beforeProvider;
+  try {
+    beforeProvider = await call(ALICE, "/materials/regenerate-questions", {
+      method: "POST",
+      input: interruptedInput,
+    });
+  } finally {
+    f.DB.prepare = prepare;
+  }
+  assert.ok(sourceReads >= 2);
+  assert.equal(beforeProvider.state, "committed");
+  assert.equal(beforeProvider.modelJob.state, "failed");
+  assert.equal(
+    sends.length,
+    5,
+    "post-CAS source read failure invoked no transport",
+  );
+  const persisted = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(interrupted.receipt.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(persisted.workDeadline, null);
+  assert.deepEqual(beforeProvider.draft, interrupted.draft.draft);
+  const recovered = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: { ...interruptedInput, operationId: crypto.randomUUID() },
+  });
+  assert.equal(recovered.modelJob.state, "complete");
+  assert.equal(recovered.draft.value.recallQuestions.length, 5);
+  assert.equal(
+    sends.length,
+    6,
+    "explicit new operation sends once after source recovery",
+  );
 });
