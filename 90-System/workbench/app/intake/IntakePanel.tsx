@@ -25,6 +25,7 @@ import {
   createIntakeClient,
   IntakeClientError,
   IntakeSession,
+  ForegroundIntakeChain,
   type IntakeClient,
 } from "../../lib/intake/client";
 import "./intake.css";
@@ -208,7 +209,9 @@ function OwnedIntakePanel({
     () => new IntakeSession(client, { courses: exactCourses, accountId }),
   );
   const [, render] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [actionBusy, setBusy] = useState(false);
+  const [foregroundBusy, setForegroundBusy] = useState(false);
+  const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
   const [pollFailure, setPollFailure] = useState<{
     code: string;
@@ -229,6 +232,12 @@ function OwnedIntakePanel({
     input: Parameters<IntakeClient["cancel"]>[0];
   } | null>(null);
   const inProgress = useRef(false);
+  const foregroundChain = useRef<ForegroundIntakeChain | null>(null);
+  const foregroundRequest = useRef<{
+    chain: ForegroundIntakeChain;
+    input: Parameters<IntakeClient["draft"]>[0];
+  } | null>(null);
+  const refreshing = useRef(false);
   const alive = useRef(true);
   const [refreshedConflict, setRefreshedConflict] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -335,7 +344,7 @@ function OwnedIntakePanel({
   useEffect(() => {
     if (
       !status ||
-      busy ||
+      actionBusy ||
       (!["staged", "validating", "parsing"].includes(status.state) &&
         !["queued", "running"].includes(status.modelJob?.state ?? ""))
     )
@@ -356,6 +365,10 @@ function OwnedIntakePanel({
         const stopped =
           failures >= 4 ||
           ["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(code);
+        if (["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(code)) {
+          foregroundChain.current?.stop();
+          setError(safeError(failure));
+        }
         setPollFailure({ code, stopped });
         // Retry only the read. Never repeat upload, model dispatch or settlement.
         if (!stopped)
@@ -370,7 +383,7 @@ function OwnedIntakePanel({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [status, busy, session]);
+  }, [status, actionBusy, session]);
 
   useEffect(() => {
     if (!editable || !draft || activeCourseId === undefined) return;
@@ -393,12 +406,11 @@ function OwnedIntakePanel({
     }
     session.setEditedDraft(next);
     // The editor lives in the external IntakeSession; reflect its local update.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     render((value) => value + 1);
   }, [draft, editable, activeCourseId, exactCourses, session]);
 
   const run = async (action: () => Promise<void>) => {
-    if (inProgress.current) return;
+    if (inProgress.current || foregroundRequest.current) return;
     inProgress.current = true;
     setBusy(true);
     setError(null);
@@ -451,12 +463,26 @@ function OwnedIntakePanel({
           intakeId: status.intakeId,
         },
       };
+      // An uncertain foreground dispatch is recovered by reads, never replayed.
+      if (action === "draft" && foregroundChain.current?.pending) {
+        await session.load(status.intakeId);
+        return;
+      }
+      const previousReceipt = status.receipt;
+      foregroundChain.current?.stop();
+      foregroundChain.current = null;
       setPendingOperation(operation);
       try {
         const next = await client[action](operation.input);
         if (!alive.current) return;
         session.applyStatus(next);
         setPendingOperation(null);
+        if (action === "resume" && accountId)
+          foregroundChain.current = new ForegroundIntakeChain(
+            next,
+            accountId,
+            previousReceipt,
+          );
       } catch (failure) {
         if (
           alive.current &&
@@ -470,13 +496,84 @@ function OwnedIntakePanel({
         throw failure;
       }
     });
-  const refresh = () =>
-    run(async () => {
-      if (!status) return;
+  const refresh = async () => {
+    if (!status || refreshing.current) return;
+    refreshing.current = true;
+    try {
       await session.load(status.intakeId);
       setPollFailure(null);
       setRefreshedConflict(session.hasConflict);
+    } catch (failure) {
+      if (alive.current) setError(safeError(failure));
+    } finally {
+      refreshing.current = false;
+      if (alive.current) render((value) => value + 1);
+    }
+  };
+
+  useEffect(() => {
+    const chain = foregroundChain.current;
+    if (
+      !chain ||
+      !status ||
+      actionBusy ||
+      inProgress.current ||
+      !canUpload ||
+      pending
+    )
+      return;
+    let input: Parameters<IntakeClient["draft"]>[0] | null;
+    try {
+      input = chain.take(status);
+    } catch (failure) {
+      void Promise.resolve().then(() => {
+        if (alive.current && foregroundChain.current === chain)
+          setError(safeError(failure));
+      });
+      return;
+    }
+    if (!input) {
+      if (chain.complete) {
+        foregroundRequest.current = null;
+        void Promise.resolve().then(() => {
+          if (!alive.current || foregroundChain.current !== chain) return;
+          setForegroundBusy(false);
+          setPendingOperation(null);
+          setError(null);
+        });
+      }
+      return;
+    }
+    // take() marks this exact phase sent synchronously, including StrictMode.
+    const request = { chain, input };
+    foregroundRequest.current = request;
+    void Promise.resolve().then(async () => {
+      if (!alive.current || foregroundRequest.current !== request) return;
+      setForegroundBusy(true);
+      setPendingOperation({ action: "draft", input });
+      setError(null);
+      try {
+        const next = await client.draft(input);
+        if (!alive.current || foregroundRequest.current !== request) return;
+        chain.observe(next);
+        session.applyStatus(next);
+        if (!chain.pending) setPendingOperation(null);
+      } catch (failure) {
+        if (!alive.current || foregroundRequest.current !== request) return;
+        const error = safeError(failure);
+        // Definite auth/input/revision rejections stop the chain. A 503 may
+        // follow committed work, so uncertain replies permit only GET recovery.
+        chain.reject(error);
+        setError(error);
+      } finally {
+        if (alive.current && foregroundRequest.current === request) {
+          foregroundRequest.current = null;
+          setForegroundBusy(false);
+          render((value) => value + 1);
+        }
+      }
     });
+  }, [status, actionBusy, canUpload, pending, client, session]);
   const confirm = () =>
     run(async () => {
       if (
@@ -550,6 +647,11 @@ function OwnedIntakePanel({
               }
               if (!alive.current) return;
               session.applyStatus(next);
+              if (accountId)
+                foregroundChain.current = new ForegroundIntakeChain(
+                  next,
+                  accountId,
+                );
               setPendingUpload(null);
               setFile(null);
               if (fileInput.current) fileInput.current.value = "";
@@ -718,11 +820,16 @@ function OwnedIntakePanel({
             )}
             <button
               type="button"
-              disabled={busy}
+              disabled={actionBusy}
               onClick={() => void refresh()}
             >
               读取最新状态
             </button>
+            {intakeId && !foregroundChain.current && (
+              <p className="intake-notice">
+                已恢复上次上传的只读状态；刷新页面不会自动重新识别，也不会自动退额。
+              </p>
+            )}
           </div>
           {session.retainedEdits && (
             <details className="intake-notice">
@@ -1015,7 +1122,9 @@ function OwnedIntakePanel({
           )}
           {pendingOperation && (
             <p className="intake-notice">
-              本次处理尚无有效回执。请重试同一次操作，核对完成后再上传其他资料。
+              {foregroundChain.current?.pending
+                ? "本次处理结果尚未确认，正在读取进度；不会自动重发或退额。请保留本页。"
+                : "本次处理尚无有效回执。请重试同一次操作，核对完成后再上传其他资料。"}
             </p>
           )}
           {session.hasConflict && (
@@ -1046,20 +1155,27 @@ function OwnedIntakePanel({
                 <button
                   type="button"
                   disabled={
-                    busy ||
+                    (foregroundChain.current?.pending ? actionBusy : busy) ||
                     !canUpload ||
                     (status.modelJob?.state === "unknown" &&
-                      pendingOperation.action !== "cancel")
+                      pendingOperation.action !== "cancel" &&
+                      !foregroundChain.current?.pending)
                   }
-                  onClick={() => void performOperation(pendingOperation.action)}
+                  onClick={() =>
+                    foregroundChain.current?.pending
+                      ? void refresh()
+                      : void performOperation(pendingOperation.action)
+                  }
                 >
-                  {busy
-                    ? "正在处理…"
-                    : pendingOperation.action === "cancel"
-                      ? "重试同一次取消"
-                      : pendingOperation.action === "resume"
-                        ? "重试同一次恢复"
-                        : "重试同一次整理"}
+                  {foregroundChain.current?.pending
+                    ? "读取本次处理结果"
+                    : busy
+                      ? "正在处理…"
+                      : pendingOperation.action === "cancel"
+                        ? "重试同一次取消"
+                        : pendingOperation.action === "resume"
+                          ? "重试同一次恢复"
+                          : "重试同一次整理"}
                 </button>
               )}
               {!pendingOperation &&
