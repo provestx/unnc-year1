@@ -65,7 +65,12 @@ import { IntakeError } from "../lib/intake/errors";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
 import { legacyModelRound } from "./model-egress";
 import { DailyUsageError } from "./intake/daily-usage";
-import { runSiteWrite, siteWriteFailureResponse } from "./access/site-writes";
+import { runSiteWrite } from "./access/site-writes";
+import {
+  hasSiteMaintenance,
+  readSiteMaintenance,
+  siteMaintenanceResponse,
+} from "./access/site-maintenance";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import {
   assertMaintenanceOpen,
@@ -1365,13 +1370,24 @@ export async function cloudRequest(
       return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
     });
   } catch (error) {
-    if (error instanceof ReleaseMaintenanceError) {
-      const response = await siteWriteFailureResponse(env.DB);
-      if (response) return response;
+    if (
+      error instanceof ReleaseMaintenanceError &&
+      hasSiteMaintenance(env.DB)
+    ) {
+      const state = await readSiteMaintenance(env.DB).catch(() => null);
+      if (state?.enabled) return siteMaintenanceResponse(state);
     }
     if (new URL(request.url).pathname.startsWith("/api/local/v2/"))
       return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
-    return accountJson({ error: "系统维护中，请稍后重试" }, 503);
+    const response = accountJson(
+      {
+        error: "服务暂时不可用，请稍后重试。填写内容仍保留。",
+        retryable: true,
+      },
+      503,
+    );
+    response.headers.set("Retry-After", "1");
+    return response;
   }
 }
 
