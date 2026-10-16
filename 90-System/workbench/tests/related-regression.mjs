@@ -1,0 +1,163 @@
+// Real disposable Git histories and child Node processes; no production calls.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { selectRelatedRegression } from "../scripts/related-regression.mjs";
+
+const runner = fileURLToPath(
+  new URL("../scripts/related-regression.mjs", import.meta.url),
+);
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-related-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cwd = path.join(root, "90-System/workbench");
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Fixture",
+    GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+    GIT_COMMITTER_NAME: "Fixture",
+    GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+  };
+  const git = (...args) =>
+    execFileSync("git", args, { cwd: root, env, encoding: "utf8" }).trim();
+  const write = (name, value) => {
+    const target = path.resolve(cwd, name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, value);
+  };
+  write("lib/concept.mjs", "export const value = 1;\n");
+  write(
+    "tests/fixtures/source.mjs",
+    'export {value} from "../../lib/concept.mjs";\n',
+  );
+  write(
+    "tests/consumer.mjs",
+    'import {value} from "./fixtures/source.mjs"; if(value<1)process.exit(9);\n',
+  );
+  write(
+    "tests/preflight/literal.mjs",
+    'const source = "./lib/concept.mjs"; console.log(source);\n',
+  );
+  for (const name of [
+    "unrelated",
+    "audit-docs",
+    "regression-selectors",
+    "related-regression",
+  ])
+    write(`tests/${name}.mjs`, "// Disposable independent suite.\n");
+  write("tests/browser/never.mjs", 'throw Error("BROWSER_MUST_NOT_RUN");\n');
+  git("init", "-q");
+  const commit = () => {
+    git("add", ".");
+    git("commit", "-q", "-m", "fixture");
+    return git("rev-parse", "HEAD");
+  };
+  const base = commit();
+  const child = (head, extra = {}) =>
+    spawnSync(process.execPath, [runner], {
+      cwd,
+      env: {
+        ...env,
+        NODE_TEST_CONTEXT: "child-v8",
+        RELATED_BASE_SHA: base,
+        RELATED_HEAD_SHA: head,
+        ...extra,
+      },
+      encoding: "utf8",
+      timeout: 15000,
+    });
+  return { root, cwd, write, git, commit, base, child };
+}
+
+test("changed source and fixtures select transitive Node consumers and literal preflight", (t) => {
+  const f = fixture(t);
+  f.write("lib/concept.mjs", "export const value = 2;\n");
+  let head = f.commit();
+  const selected = selectRelatedRegression({ cwd: f.cwd, base: f.base, head });
+  assert.deepEqual(selected.selectedFiles, [
+    "tests/consumer.mjs",
+    "tests/preflight/literal.mjs",
+  ]);
+  assert.equal(selected.fullNode, false);
+  assert.match(selected.browser, /^not-run/);
+  const base = head;
+  f.write("tests/fixtures/source.mjs", "export const value = 3;\n");
+  head = f.commit();
+  assert.deepEqual(
+    selectRelatedRegression({ cwd: f.cwd, base, head }).selectedFiles,
+    ["tests/consumer.mjs"],
+  );
+});
+
+test("changed tests execute and propagate real failure despite inherited Node test context", (t) => {
+  const f = fixture(t);
+  f.write(
+    "tests/failure.mjs",
+    'console.error("RELATED_FAILURE_SENTINEL");process.exit(23);\n',
+  );
+  const head = f.commit(),
+    result = f.child(head);
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /RELATED_FAILURE_SENTINEL/);
+  assert.doesNotMatch(result.stdout + result.stderr, /BROWSER_MUST_NOT_RUN/);
+  const line = result.stdout
+    .split("\n")
+    .find((value) => value.startsWith("RELATED_REGRESSION_RESULT "));
+  assert.deepEqual(
+    JSON.parse(line.slice(line.indexOf(" ") + 1)).selectedFiles,
+    ["tests/failure.mjs"],
+  );
+});
+
+test("frontend/empty changes report type-format only; docs and workflow select minimal suites", (t) => {
+  const f = fixture(t);
+  assert.equal(
+    selectRelatedRegression({ cwd: f.cwd, base: f.base, head: f.base }).reason,
+    "type-format-only",
+  );
+  f.write(
+    "app/page.tsx",
+    "export default function Page(){return <h1>你好</h1>}\n",
+  );
+  let head = f.commit();
+  assert.deepEqual(
+    selectRelatedRegression({ cwd: f.cwd, base: f.base, head }).selectedFiles,
+    [],
+  );
+  assert.equal(f.child(head).status, 0);
+  let base = head;
+  f.write("docs/change.md", "# Documentation\n");
+  head = f.commit();
+  assert.deepEqual(
+    selectRelatedRegression({ cwd: f.cwd, base, head }).selectedFiles,
+    ["tests/audit-docs.mjs"],
+  );
+  base = head;
+  f.write("../../.github/workflows/check.yml", "name: fixture\n");
+  head = f.commit();
+  assert.deepEqual(
+    selectRelatedRegression({ cwd: f.cwd, base, head }).selectedFiles,
+    ["tests/regression-selectors.mjs", "tests/related-regression.mjs"],
+  );
+});
+
+test("missing/malformed base and absent required suite fail instead of silently skipping", (t) => {
+  const f = fixture(t);
+  assert.notEqual(
+    f.child(f.base, { RELATED_BASE_SHA: "f".repeat(40) }).status,
+    0,
+  );
+  assert.notEqual(f.child(f.base, { RELATED_BASE_SHA: "--all" }).status, 0);
+  f.write("scripts/tool.mjs", "// runner change\n");
+  fs.unlinkSync(path.join(f.cwd, "tests/regression-selectors.mjs"));
+  assert.throws(
+    () =>
+      selectRelatedRegression({ cwd: f.cwd, base: f.base, head: f.commit() }),
+    /missing or outside whitelist/,
+  );
+});

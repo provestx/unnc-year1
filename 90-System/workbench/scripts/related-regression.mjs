@@ -1,0 +1,206 @@
+// Feature changes run related Node suites; integration/main retain full runners.
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const sha = /^[a-f0-9]{40}$/;
+const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
+const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
+const domains = [
+  [
+    /^(?:cloud\/intake|lib\/intake)\//,
+    [
+      "stage2-intake-lifecycle",
+      "stage2-intake-client",
+      "private-question-regeneration",
+    ],
+  ],
+  [
+    /^(?:cloud\/learning|lib\/learning)\//,
+    ["stage3-learning-service", "private-original-learning"],
+  ],
+  [
+    /^(?:cloud\/materials|lib\/materials)\//,
+    ["first-batch-courses", "private-course-source-scope"],
+  ],
+  [
+    /^(?:cloud\/access|lib\/access)\/|^cloud\/accounts\.ts$/,
+    ["native-account-policy-1-1", "stage2-access-identity-d1"],
+  ],
+  [
+    /^cloud\/(?:production-|model-|worker\.ts|handler\.ts|stage2-)/,
+    ["runtime-configuration-1-1", "stage2-router"],
+  ],
+  [/^lib\/stage2-contracts\.ts$/, ["stage2-contracts", "stage2-router"]],
+  [
+    /^cloud\/(?:schema\.sql|migrations\/)/,
+    ["stage2-schema", "stage8-production-migrations"],
+  ],
+  [
+    /^package(?:-lock)?\.json$/,
+    ["regression-selectors", "runtime-configuration-1-1"],
+  ],
+];
+
+export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
+  if (!sha.test(base ?? "") || !sha.test(head ?? ""))
+    throw new Error(
+      "RELATED_BASE_SHA and RELATED_HEAD_SHA must be full commit SHAs",
+    );
+  cwd = fs.realpathSync(cwd);
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      timeout: 10000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+  const root = git("rev-parse", "--show-toplevel").trim();
+  for (const ref of [base, head]) git("cat-file", "-e", `${ref}^{commit}`);
+  const prefix = path.relative(root, cwd).split(path.sep).join("/");
+  const relative = (file) =>
+    path.relative(cwd, path.join(root, file)).split(path.sep).join("/");
+  const changedPaths = git("diff", "--name-only", "-z", `${base}...${head}`)
+    .split("\0")
+    .filter(Boolean)
+    .sort();
+  const tracked = git("ls-files", "-z").split("\0").filter(Boolean);
+  // git ls-files runs at cwd and returns app-relative tracked paths.
+  const files = new Set([...tracked, ...changedPaths.map(relative)]);
+  const tests = tracked
+    .filter(
+      (file) => suite.test(file) && fs.lstatSync(path.join(cwd, file)).isFile(),
+    )
+    .sort();
+  const selected = new Map();
+  const add = (file, reason) => {
+    if (!tests.includes(file))
+      throw new Error("Related suite missing or outside whitelist: " + file);
+    selected.set(file, [...(selected.get(file) ?? []), reason]);
+  };
+  const mandatory = (name, reason) => add(`tests/${name}.mjs`, reason);
+  const graph = new Map();
+  for (const file of tracked.filter((file) => code.test(file))) {
+    const full = path.join(cwd, file);
+    if (!fs.existsSync(full) || !fs.lstatSync(full).isFile()) continue;
+    const references = new Set();
+    const text = fs.readFileSync(full, "utf8");
+    const literal =
+      /["'`](\.{1,2}\/[^"'`\s]+|@\/[^"'`\s]+|(?:cloud|lib|app|hooks|components|scripts|tests)\/[^"'`\s]+)["'`]/g;
+    for (const [, ref] of text.matchAll(literal)) {
+      const value = ref.replace(/^@\//, "./");
+      for (const candidate of [
+        path.join(path.dirname(file), value),
+        path.normalize(value),
+      ])
+        for (const ext of ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"])
+          if (files.has(candidate + ext)) references.add(candidate + ext);
+    }
+    graph.set(file, references);
+  }
+  const docsOnly =
+    changedPaths.length > 0 &&
+    changedPaths.every((file) => /\.(?:md|txt)$/.test(file));
+  for (const changed of changedPaths) {
+    if (docsOnly) continue;
+    const file = relative(changed);
+    const mapped = domains.filter(([pattern]) => pattern.test(file));
+    if (suite.test(file) && tests.includes(file))
+      add(file, `changed-test:${changed}`);
+    // Bounded domain seams avoid the near-global handler imports in fixtures.
+    for (const test of mapped.length ? [] : tests) {
+      const seen = new Set(),
+        pending = [test];
+      while (pending.length) {
+        const next = pending.pop();
+        if (seen.has(next)) continue;
+        seen.add(next);
+        if (next === file) {
+          add(test, `dependency:${changed}`);
+          break;
+        }
+        pending.push(...(graph.get(next) ?? []));
+      }
+    }
+    for (const [, names] of mapped)
+      for (const name of names) mandatory(name, `domain:${changed}`);
+    if (file.startsWith("scripts/") || changed.startsWith(".github/workflows/"))
+      for (const name of ["regression-selectors", "related-regression"])
+        mandatory(name, `runner-policy:${changed}`);
+  }
+  if (docsOnly) mandatory("audit-docs", "documentation-only");
+  const selectedFiles = [...selected.keys()].sort();
+  if (selectedFiles.length > 100)
+    throw new Error(
+      "Related suite budget exceeds 100; use integration validation",
+    );
+  return {
+    base,
+    head,
+    appPrefix: prefix,
+    changedPaths,
+    selectedFiles,
+    reasons: Object.fromEntries([...selected].sort()),
+    reason: selectedFiles.length ? "related-node-tests" : "type-format-only",
+    fullNode: false,
+    browser: "not-run; full integration/main browser validation required",
+  };
+}
+
+export function runRelatedRegression({
+  cwd = process.cwd(),
+  env = process.env,
+} = {}) {
+  const report = selectRelatedRegression({
+    cwd,
+    base: env.RELATED_BASE_SHA,
+    head: env.RELATED_HEAD_SHA,
+  });
+  console.log("RELATED_REGRESSION_SELECTION " + JSON.stringify(report));
+  let status = 0;
+  if (report.selectedFiles.length) {
+    const childEnv = { ...env };
+    delete childEnv.NODE_TEST_CONTEXT;
+    const result = spawnSync(
+      process.execPath,
+      ["--test", "--test-concurrency=1", ...report.selectedFiles],
+      {
+        cwd,
+        env: childEnv,
+        stdio: "inherit",
+        timeout: 300000,
+      },
+    );
+    status =
+      result.error || result.signal || result.status === null
+        ? 1
+        : result.status;
+    report.signal = result.signal ?? null;
+    report.spawnError = result.error?.code ?? null;
+  }
+  report.exitCode = status;
+  console.log("RELATED_REGRESSION_RESULT " + JSON.stringify(report));
+  if (env.REGRESSION_EVIDENCE_DIR) {
+    const directory = path.resolve(cwd, env.REGRESSION_EVIDENCE_DIR);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "related-regression.json"),
+      JSON.stringify(report, null, 2) + "\n",
+    );
+  }
+  return status;
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  try {
+    if (process.argv.length !== 2)
+      throw new Error("Use RELATED_BASE_SHA and RELATED_HEAD_SHA");
+    process.exitCode = runRelatedRegression();
+  } catch (error) {
+    console.error("RELATED_REGRESSION_FAILED " + error.message);
+    process.exitCode = 1;
+  }
+}
