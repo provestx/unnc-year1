@@ -2,7 +2,7 @@
   "schemaVersion": "unnc-b-metadata-input-audit-v1",
   "recordedAtUtc": "2026-10-16T03:27:54.725Z",
   "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-  "authority": "Current authorized Secret-name/type metadata plus historical derivation; incomplete preservedMetadata and no approval",
+  "authority": "Current actual sanitized metadata from human-run five read-only GETs; unsigned proposal pending independent review and user confirmation",
   "derivedHistoricalMetadata": {
     "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
   },
@@ -34,28 +34,7 @@
     ],
     "currentMatchesHistorical": true
   },
-  "missingMetadata": [
-    {
-      "field": "nonBindingSettingsSha256",
-      "requiredValue": "canonical SHA256 of actual Worker settings object excluding only bindings",
-      "missingInput": "actual GET /workers/scripts/unncstudy-workbench/settings non-binding fields; source configuration is not the complete API object"
-    },
-    {
-      "field": "routesSha256",
-      "requiredValue": "canonical SHA256 of {routes: sorted full routes response,domains:sorted full domains response,subdomain:actual subdomain object}",
-      "missingInput": "production environment routes, Worker domains and subdomain actual metadata; source domain strings omit server metadata"
-    },
-    {
-      "field": "cronSha256",
-      "requiredValue": "canonical SHA256 of sorted actual schedules.schedules rows",
-      "missingInput": "actual GET /workers/scripts/unncstudy-workbench/schedules metadata; configured cron text cannot establish complete actual row objects"
-    },
-    {
-      "field": "assetRetentionSha256",
-      "requiredValue": "canonical SHA256 of {binding: full projected ASSETS descriptor including its raw-input fingerprint,settings: actual settings.assets or null}",
-      "missingInput": "Full current ASSETS projected descriptor now available; actual settings.assets still missing"
-    }
-  ],
+  "missingMetadata": [],
   "scopeExamined": [
     "existing B1 sanitized actual receipts",
     "existing B1B2 evidence files and safe-package copies",
@@ -66,16 +45,399 @@
     "metadataCalculation": "90-System/workbench/scripts/production-resource-metadata-reader.mjs:236-252"
   },
   "notPerformed": [
-    "credential reads",
+    "agent credential access",
     "new login or token",
     "product changes",
     "approval registration",
     "new official package",
     "GO",
-    "model calls"
+    "model calls",
+    "R2 operations"
   ],
-  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "updatedAtUtc": "2026-10-16T04:57:35.482Z",
   "observedCurrentMetadata": {
+    "nonBindingSettingsSha256": "a095379b895260f945acf4f6660d27043b41ec49e37791d4765b833c49d1194c",
+    "routesSha256": "3d408aab89a86d24d89c917936626c1502bf62115cc8260425a84950d7fc638c",
+    "cronSha256": "a079da185e6d41d2c1c297c7589eb47ad792fd4677749e9f476f34cd7302c2ca",
+    "assetRetentionSha256": "979356a66f154ed79c2c542f3f012033eb3d2e47eae800f765ec0aba2f5bb62d",
     "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
-  }
+  },
+  "currentSettingsBindings": [
+    {
+      "name": "ACCOUNTS_ENABLED",
+      "type": "plain_text",
+      "text": "true",
+      "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+    },
+    {
+      "name": "ASSETS",
+      "type": "assets",
+      "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+    },
+    {
+      "name": "DB",
+      "type": "d1",
+      "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+    },
+    {
+      "name": "GRADER_API_KEY",
+      "type": "secret_text"
+    },
+    {
+      "name": "GRADER_MODEL",
+      "type": "secret_text"
+    },
+    {
+      "name": "IMPORT_ROUTINE_TOKEN",
+      "type": "secret_text"
+    },
+    {
+      "name": "LOGIN_PASSWORD_HASH",
+      "type": "secret_text"
+    },
+    {
+      "name": "PREVIEW_PASSWORD_HASH",
+      "type": "secret_text"
+    },
+    {
+      "name": "REGISTRATION_PASSWORD_HASH",
+      "type": "secret_text"
+    },
+    {
+      "name": "ROUTINE_FIRE",
+      "type": "durable_object_namespace",
+      "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+      "class_name": "RoutineFire",
+      "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+    },
+    {
+      "name": "SESSION_SECRET",
+      "type": "secret_text"
+    }
+  ],
+  "metadataGetObservation": [
+    {
+      "path": "/workers/scripts/unncstudy-workbench/settings",
+      "startedAt": "2026-10-16T04:43:00.928Z",
+      "finishedAt": "2026-10-16T04:43:01.757Z"
+    },
+    {
+      "path": "/workers/scripts/unncstudy-workbench/schedules",
+      "startedAt": "2026-10-16T04:43:01.757Z",
+      "finishedAt": "2026-10-16T04:43:02.435Z"
+    },
+    {
+      "path": "/workers/services/unncstudy-workbench/environments/production/routes?show_zonename=true",
+      "startedAt": "2026-10-16T04:43:02.436Z",
+      "finishedAt": "2026-10-16T04:43:04.319Z"
+    },
+    {
+      "path": "/workers/domains?service=unncstudy-workbench&environment=production",
+      "startedAt": "2026-10-16T04:43:04.319Z",
+      "finishedAt": "2026-10-16T04:43:05.000Z"
+    },
+    {
+      "path": "/workers/services/unncstudy-workbench/environments/production/subdomain",
+      "startedAt": "2026-10-16T04:43:05.001Z",
+      "finishedAt": "2026-10-16T04:43:05.520Z"
+    }
+  ],
+  "bindingProposal": {
+    "schemaVersion": "unnc-reviewed-resource-binding-proposal-v1",
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "workerName": "unncstudy-workbench",
+    "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+    "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+    "baseline": {
+      "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+      "workerName": "unncstudy-workbench",
+      "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "activeVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+      "snapshotSha256": "d4c83a755ca0384fb1dc2079d1530bab65e04804fa4b774aa586a537beae3552",
+      "fileAssetsCount": 63,
+      "previewAssetsCount": 26,
+      "assetsRoutingMetadataAvailable": false,
+      "protectedTaskState": {
+        "version": 1,
+        "tables": {
+          "personal": {
+            "present": true,
+            "count": 1,
+            "sha256": "142164bc79c7725a3858bdf2fbb6003fcfee3dea9a2c504018f1b4b610825852"
+          },
+          "task_cache": {
+            "present": true,
+            "count": 0,
+            "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "task_operations": {
+            "present": true,
+            "count": 0,
+            "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "task_checks": {
+            "present": true,
+            "count": 6,
+            "sha256": "127fdb605784168c6536b927797742f56b09229343547530ae6e10ca5de014b0"
+          },
+          "account_task_content": {
+            "present": true,
+            "count": 0,
+            "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "task_sync_state": {
+            "present": true,
+            "count": 0,
+            "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "task_versions": {
+            "present": true,
+            "count": 0,
+            "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+          },
+          "site_tasks": {
+            "present": true,
+            "count": 1,
+            "sha256": "ad4e4a8cd206457e7e342a74c1c9ff94658a9212b005809060a5f2c52590f931"
+          },
+          "site_task_receipts": {
+            "present": true,
+            "count": 11,
+            "sha256": "756422f76528311fa77fe9fe410b70c4f42eb19a59914ebffddfbdc8ee66ce4e"
+          }
+        },
+        "view": {
+          "tasks": 94,
+          "completed": 36,
+          "saved": 11,
+          "legacyPending": 0,
+          "mapped": 94,
+          "unmapped": 0
+        }
+      },
+      "bindings": [
+        {
+          "name": "ACCOUNTS_ENABLED",
+          "type": "plain_text",
+          "text": "true",
+          "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets",
+          "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+          "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+        },
+        {
+          "name": "GRADER_API_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "GRADER_MODEL",
+          "type": "secret_text"
+        },
+        {
+          "name": "IMPORT_ROUTINE_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "LOGIN_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "PREVIEW_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "REGISTRATION_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "ROUTINE_FIRE",
+          "type": "durable_object_namespace",
+          "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+          "class_name": "RoutineFire",
+          "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+        },
+        {
+          "name": "SESSION_SECRET",
+          "type": "secret_text"
+        }
+      ],
+      "publicVersion": "v0.5.13",
+      "publicCommit": "0253f5106e8957aedf013c3d57788352908371a2",
+      "latestVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+      "settingsBindings": [
+        {
+          "name": "ACCOUNTS_ENABLED",
+          "type": "plain_text",
+          "text": "true",
+          "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets",
+          "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+          "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+        },
+        {
+          "name": "GRADER_API_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "GRADER_MODEL",
+          "type": "secret_text"
+        },
+        {
+          "name": "IMPORT_ROUTINE_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "LOGIN_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "PREVIEW_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "REGISTRATION_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "ROUTINE_FIRE",
+          "type": "durable_object_namespace",
+          "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+          "class_name": "RoutineFire",
+          "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+        },
+        {
+          "name": "SESSION_SECRET",
+          "type": "secret_text"
+        }
+      ]
+    },
+    "preservedMetadata": {
+      "nonBindingSettingsSha256": "a095379b895260f945acf4f6660d27043b41ec49e37791d4765b833c49d1194c",
+      "routesSha256": "3d408aab89a86d24d89c917936626c1502bf62115cc8260425a84950d7fc638c",
+      "cronSha256": "a079da185e6d41d2c1c297c7589eb47ad792fd4677749e9f476f34cd7302c2ca",
+      "assetRetentionSha256": "979356a66f154ed79c2c542f3f012033eb3d2e47eae800f765ec0aba2f5bb62d",
+      "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
+    },
+    "additions": [
+      {
+        "name": "MATERIAL_ORIGINALS",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-originals"
+      },
+      {
+        "name": "MATERIAL_CLEAN",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-clean"
+      },
+      {
+        "name": "STAGE2_ACCESS_ENABLED",
+        "type": "plain_text",
+        "text": "true"
+      },
+      {
+        "name": "STAGE2_MAINTENANCE_ENABLED",
+        "type": "plain_text",
+        "text": "false"
+      }
+    ],
+    "expectedBindings": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets",
+        "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+      },
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "MATERIAL_CLEAN",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-clean",
+        "fingerprint": "d516cbb4dbb1900393fb0b1b8a9d8f7a11e1db6c054a1f0bb183defa80413b57"
+      },
+      {
+        "name": "MATERIAL_ORIGINALS",
+        "type": "r2_bucket",
+        "bucket_name": "unncstudy-private-originals",
+        "fingerprint": "fdeb5a81341bf18f9f7ce64d45516dee4d8e8be55b9c3e4c27a57769960e6467"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace",
+        "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+        "class_name": "RoutineFire",
+        "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      },
+      {
+        "name": "STAGE2_ACCESS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "221cf568f7de152ea7cf4012ca77f0b30a9ab3fc27398ab24a3543be5938a1ae"
+      },
+      {
+        "name": "STAGE2_MAINTENANCE_ENABLED",
+        "type": "plain_text",
+        "text": "false",
+        "fingerprint": "8246761c97266426204447967466d19a92cd015ed4ab552b86ced1942b7def22"
+      }
+    ],
+    "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687"
+  },
+  "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "userRunMetadataInputSha256": "834b08cc79e3398fbded31ea883c9effd25cd592d34d029cd3f9fd4c9278bb80"
 }

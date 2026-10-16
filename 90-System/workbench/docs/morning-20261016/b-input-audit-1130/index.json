@@ -1,34 +1,41 @@
 {
-  "schemaVersion": "unnc-b-incomplete-review-material-index-v1",
+  "schemaVersion": "unnc-b-pending-review-material-index-v1",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
-  "createdAtUtc": "2026-10-16T03:35:26.661670+00:00",
+  "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
   "productionConsumable": false,
+  "independentReviewPending": true,
+  "userConfirmationPending": true,
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+  "actionSha256": {
+    "candidate": "6d284cee0f71d883c1302ec7ed20b6b5763beca9247bc1e121a15e89b27ca42e",
+    "applied": "f26d2d8ce12b391f66d463f350174be823b753c80f29bc1c97ee2b040b26a454"
+  },
   "files": [
     {
       "path": "applied-incomplete-draft.json",
-      "bytes": 2420,
-      "sha256": "19f44c7cbd56480382f5a3736e558a7eefaa95f8cba183673317992248bb4f6e"
+      "bytes": 2476,
+      "sha256": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8"
     },
     {
       "path": "baseline-partial-historical.json",
-      "bytes": 21100,
-      "sha256": "c6660aa20028e8316f692c49401982dae28a84ac20a60c56372698c973a7cf5e"
+      "bytes": 22931,
+      "sha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723"
     },
     {
       "path": "candidate-incomplete-draft.json",
-      "bytes": 2422,
-      "sha256": "b6ed13fc9b5323123bf9a0106888fbeaa56e00449b47444517025cbf69dfbe1e"
+      "bytes": 2478,
+      "sha256": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b"
     },
     {
       "path": "collection-status.json",
-      "bytes": 6476,
-      "sha256": "06086e1068812ec4be78d1095e7c0feedf5f82824bcddd2cf7f83bbc462044e3"
+      "bytes": 7954,
+      "sha256": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57"
     },
     {
       "path": "metadata-partial-historical.json",
-      "bytes": 3843,
-      "sha256": "2fc0ce72686a119a63dab95b145b9e911966ddc0953060d02b294e3e1124d370"
+      "bytes": 15117,
+      "sha256": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba"
     }
-  ],
-  "updatedAtUtc": "2026-10-16T04:10+00:00"
+  ]
 }

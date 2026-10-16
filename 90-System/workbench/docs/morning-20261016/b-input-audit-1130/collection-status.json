@@ -1,8 +1,8 @@
 {
   "schemaVersion": "unnc-b-readonly-collection-status-v1",
-  "updatedAtUtc": "2026-10-16T04:09+00:00",
+  "updatedAtUtc": "2026-10-16T04:57:35.482Z",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
-  "status": "AUTHORIZED_REMAINING_READS_COMPLETED_METADATA_AUTH_ENTRY_BLOCKED",
+  "status": "READONLY_INPUTS_COMPLETE_ACTIONS_PENDING_INDEPENDENT_REVIEW",
   "directUserAuthorizationReceived": true,
   "previousAutomaticRejections": {
     "readonly": 2,
@@ -50,14 +50,8 @@
     "permissionWaitingSeparate": "Most wall time before direct user confirmation was authorization waiting; no15-minute budget reset was assumed."
   },
   "remainingAuthorizedTaskSELECTs": [],
-  "minimumAdditionalReadsNotPerformed": [
-    "Cloudflare Worker settings GET",
-    "Cloudflare Worker schedules GET",
-    "Cloudflare production routes GET",
-    "Cloudflare Worker domains GET",
-    "Cloudflare production subdomain GET"
-  ],
-  "actualAdditionalMetadataReadTransport": "BLOCKED: no supported general OAuthGET in Wrangler4.92 public CLI/SDK. Need an already allowed authenticated request provider for five fixed metadataGETs returning fourpreservedMetadata hashes and fullsafe settingsBindings. No auth patch/token/session inspection/new credential.",
+  "minimumAdditionalReadsNotPerformed": [],
+  "actualAdditionalMetadataReadTransport": "Completed by human-run private script; five fixed Cloudflare GETs, only hashes and safe descriptors retained; agent did not access credentials",
   "draftsProductionConsumable": false,
   "notPerformed": {
     "productionWrites": 0,
@@ -70,15 +64,16 @@
   "publication": {
     "target": "provestx/unnc-year1 codex/stage9-restore-approval-draft-20261015",
     "directlyAuthorized": true,
-    "SSH22": "connection closed; settings unchanged",
-    "normalPushPending": true,
-    "lastVerifiedRemote": "b0423d07b2d30e060e1adde9f9df54824bd010cb",
-    "lastPublicationTransport": "Connected GitHub interface; normal fast-forward, force=false, expected-old719014e; original7JSON only"
+    "transport": "Connected GitHub interface; normal fast-forward with expected old commit",
+    "expectedBaseCommit": "b38fe79962612db3375e78f0c7512a8da19b89ef"
   },
   "launcher": {
-    "expiresAtBeijing": "2026-10-16 13:00",
-    "checkpointBeijing": "2026-10-16 12:30",
-    "restartByUserOnly": true
+    "expiresAtBeijing": "2026-10-16 23:59",
+    "restartByUserOnly": true,
+    "userReportedStartedAtBeijing": "2026-10-16 12:43",
+    "processLiveness": "Not confirmed from PID/program-only snapshot at12:44; safe metadata success confirmed; subsequent Mac disconnection reported",
+    "lastObservedGoPresent": false,
+    "lastObservedR2ResultPresent": false
   },
   "remainingTaskTablesObservation": {
     "startedAtUtc": "2026-10-16T04:05:17.981Z",
@@ -155,5 +150,42 @@
     "actualD1StartedAtUtc": "2026-10-16T04:05:17.981Z",
     "actualD1FinishedAtUtc": "2026-10-16T04:05:27.928Z",
     "publicFinishedAtUtc": "2026-10-16T04:05:29.727Z"
-  }
+  },
+  "metadataGetObservation": [
+    {
+      "path": "/workers/scripts/unncstudy-workbench/settings",
+      "startedAt": "2026-10-16T04:43:00.928Z",
+      "finishedAt": "2026-10-16T04:43:01.757Z"
+    },
+    {
+      "path": "/workers/scripts/unncstudy-workbench/schedules",
+      "startedAt": "2026-10-16T04:43:01.757Z",
+      "finishedAt": "2026-10-16T04:43:02.435Z"
+    },
+    {
+      "path": "/workers/services/unncstudy-workbench/environments/production/routes?show_zonename=true",
+      "startedAt": "2026-10-16T04:43:02.436Z",
+      "finishedAt": "2026-10-16T04:43:04.319Z"
+    },
+    {
+      "path": "/workers/domains?service=unncstudy-workbench&environment=production",
+      "startedAt": "2026-10-16T04:43:04.319Z",
+      "finishedAt": "2026-10-16T04:43:05.000Z"
+    },
+    {
+      "path": "/workers/services/unncstudy-workbench/environments/production/subdomain",
+      "startedAt": "2026-10-16T04:43:05.001Z",
+      "finishedAt": "2026-10-16T04:43:05.520Z"
+    }
+  ],
+  "currentPreservedMetadata": {
+    "nonBindingSettingsSha256": "a095379b895260f945acf4f6660d27043b41ec49e37791d4765b833c49d1194c",
+    "routesSha256": "3d408aab89a86d24d89c917936626c1502bf62115cc8260425a84950d7fc638c",
+    "cronSha256": "a079da185e6d41d2c1c297c7589eb47ad792fd4677749e9f476f34cd7302c2ca",
+    "assetRetentionSha256": "979356a66f154ed79c2c542f3f012033eb3d2e47eae800f765ec0aba2f5bb62d",
+    "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
+  },
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+  "formalUnsignedActionObjectsGenerated": true
 }

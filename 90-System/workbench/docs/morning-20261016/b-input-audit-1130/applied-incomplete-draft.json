@@ -1,14 +1,12 @@
 {
-  "documentKind": "INCOMPLETE_NON_CONSUMABLE_REVIEW_DRAFT",
+  "documentKind": "COMPLETE_UNSIGNED_ACTION_PENDING_REVIEW_NON_CONSUMABLE",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
   "createdAtUtc": "2026-10-16T03:35:26.661670+00:00",
   "independentReviewPending": true,
   "userConfirmationPending": true,
   "authorityCreated": false,
   "bindingApplied": false,
-  "missingFields": [
-    "proposalSha256"
-  ],
+  "missingFields": [],
   "actionDraft": {
     "schemaVersion": "unnc-reviewed-resource-binding-action-v1",
     "action": "add-exact-material-r2-bindings",
@@ -16,7 +14,7 @@
     "workerName": "unncstudy-workbench",
     "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
     "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-    "proposalSha256": null,
+    "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
     "phase": "applied",
     "expiresAt": 1792166340000,
     "additions": [
@@ -57,5 +55,5 @@
   },
   "approvedAtFieldInActionSchema": false,
   "phaseMeaning": "Future candidate/applied verification phase; this draft does not record an observed or already applied change",
-  "updatedAtUtc": "2026-10-16T03:49+00:00"
+  "updatedAtUtc": "2026-10-16T04:57:35.482Z"
 }

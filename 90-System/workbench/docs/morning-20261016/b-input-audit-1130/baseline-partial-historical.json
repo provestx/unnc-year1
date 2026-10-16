@@ -125,7 +125,61 @@
       }
     ],
     "publicVersion": "v0.5.13",
-    "publicCommit": "0253f5106e8957aedf013c3d57788352908371a2"
+    "publicCommit": "0253f5106e8957aedf013c3d57788352908371a2",
+    "settingsBindings": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets",
+        "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+      },
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace",
+        "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+        "class_name": "RoutineFire",
+        "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      }
+    ]
   },
   "fieldProvenance": {
     "accountId": {
@@ -312,10 +366,9 @@
     "independentApprovalGranted": false
   },
   "notEstablishedAsObservedBaselineFields": [
-    "latestVersionId",
-    "settingsBindings"
+    "latestVersionId"
   ],
-  "updatedAtUtc": "2026-10-16T04:09:48.805Z",
+  "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
   "currentWorkerObservation": {
     "observedAt": [
       {
@@ -592,11 +645,10 @@
   "reviewableExpectedBaselineMeaning": {
     "kind": "Reviewable expected baseline, not a complete fresh observation",
     "expectedNotObservedFields": [
-      "latestVersionId",
-      "settingsBindings"
+      "latestVersionId"
     ],
     "latestVersionIdConstraint": "Expected latestVersionId equals observed activeVersionId; existing runtime must read and strictly compare",
-    "settingsBindingsConstraint": "Expected settingsBindings equals observed full safe bindings; existing runtime must read and strictly compare",
+    "settingsBindingsConstraint": "Actual five-GET settingsBindings strictly equals observed full safe active-version bindings; existing runtime must read and strictly compare again",
     "historicalExpectedFields": [
       "snapshotSha256",
       "fileAssetsCount",
@@ -619,5 +671,14 @@
     "validated": true,
     "meaning": "Baseline shape and self-consistency only, not authorization of candidate publish or fresh facts",
     "liveObservationPerformedByThisStep": false
+  },
+  "currentSettingsBindingsObservation": {
+    "observedAt": {
+      "path": "/workers/scripts/unncstudy-workbench/settings",
+      "startedAt": "2026-10-16T04:43:00.928Z",
+      "finishedAt": "2026-10-16T04:43:01.757Z"
+    },
+    "matchesActiveVersionBindings": true,
+    "inputSha256": "834b08cc79e3398fbded31ea883c9effd25cd592d34d029cd3f9fd4c9278bb80"
   }
 }

@@ -1,108 +1,84 @@
 {
-  "status": "HOLD_FIVE_METADATA_GET_AUTHENTICATED_ENTRY",
-  "updatedAt": "2026-10-16T04:10+00:00",
+  "status": "BINDING_ACTIONS_READY_FOR_CLAUDE_REVIEW",
+  "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
-  "mainSha": "92337cd929c0790a08482e007c675690eee987c0",
+  "lastVerifiedMainSha": "92337cd929c0790a08482e007c675690eee987c0",
+  "productionConsumable": false,
   "CI": {
     "runId": 38842241385,
-    "status": "completed",
     "conclusion": "success",
     "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
     "receiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb"
   },
-  "window": {
-    "startsAtUtc": "2026-10-16T03:20:00Z",
-    "expiresAtUtc": "2026-10-16T15:59:00Z",
-    "beijing": "2026-10-16 11:20-23:59",
-    "receivedByParent": true,
-    "source": "Parent-relayed11:29 user transcript and11:25 signal",
-    "signalBranchSha": "e466170cec46e74d23788b61f7f50c96dda48242",
-    "signalBlobSha": "179b6a0fd6f405590d302f006e61f04bcca538e1",
-    "acceptedByAutomaticMacReview": true,
-    "draftDeadlineBeijing": "2026-10-16 11:59"
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+  "actionSha256": {
+    "candidate": "6d284cee0f71d883c1302ec7ed20b6b5763beca9247bc1e121a15e89b27ca42e",
+    "applied": "f26d2d8ce12b391f66d463f350174be823b753c80f29bc1c97ee2b040b26a454"
   },
-  "bindingDrafts": {
-    "notConsumable": true,
-    "formalProposalGenerated": false,
-    "formalApprovalOriginalsGenerated": false,
-    "candidateAndAppliedMissing": [
-      "proposalSha256"
-    ],
-    "historicalBaselineFieldsAvailable": 9,
-    "historicalPreservedMetadataHashesAvailable": 1,
-    "freshSuccessfulObservations": "deployments/current activeversion/Secretnames; personalSELECT completed, taskproof not completed",
-    "files": [
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
-        "sha256": "19f44c7cbd56480382f5a3736e558a7eefaa95f8cba183673317992248bb4f6e"
-      },
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
-        "sha256": "c6660aa20028e8316f692c49401982dae28a84ac20a60c56372698c973a7cf5e"
-      },
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
-        "sha256": "b6ed13fc9b5323123bf9a0106888fbeaa56e00449b47444517025cbf69dfbe1e"
-      },
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
-        "sha256": "06086e1068812ec4be78d1095e7c0feedf5f82824bcddd2cf7f83bbc462044e3"
-      },
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
-        "sha256": "0f126274b52b6fcc28dd39b2cc38341abc8d6879393255e02f43f905ae3d48ba"
-      },
-      {
-        "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
-        "sha256": "2fc0ce72686a119a63dab95b145b9e911966ddc0953060d02b294e3e1124d370"
-      }
-    ],
-    "baselineFieldsAvailable": 10,
-    "currentWorkerBindingCount": 11,
-    "currentPreservedMetadataHashesAvailable": 1,
-    "reviewableExpectedBaselineFields": 14,
-    "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-    "baselineMeaning": "12 observed/historical fields plus2 explicit reviewed equality expectations:latest=active andsettingsBindings=completebindings. Historical personal/taskview remains expected;8 current tasktable hashes matched it; not a current full9table proof. Existing runtime complete read and exact comparison mandatory.",
-    "publicBuild": {
-      "version": "v0.5.13",
-      "commit": "0253f5106e8957aedf013c3d57788352908371a2",
-      "observedAtUtc": "2026-10-16T04:05:29.727Z"
-    },
-    "eightRemainingTaskSELECTs": "completed in one command; all8count/hash exact equal historical expected; personal not re-read"
+  "expiresAt": 1792166340000,
+  "windowBeijing": "2026-10-16 11:20-23:59",
+  "metadataObservedAtUtc": {
+    "startedAt": "2026-10-16T04:43:00.928Z",
+    "finishedAt": "2026-10-16T04:43:05.520Z"
   },
-  "blockers": [
+  "bindingCount": 11,
+  "preservedMetadataHashCount": 5,
+  "files": [
     {
-      "kind": "five-metadata-GET-authenticated-entry",
-      "approvedReadScope": true,
-      "missingHashes": [
-        "nonBindingSettingsSha256",
-        "routesSha256",
-        "cronSha256",
-        "assetRetentionSha256"
-      ],
-      "paths": [
-        "/workers/scripts/unncstudy-workbench/settings",
-        "/workers/scripts/unncstudy-workbench/schedules",
-        "/workers/services/unncstudy-workbench/environments/production/routes?show_zonename=true",
-        "/workers/domains?service=unncstudy-workbench&environment=production",
-        "/workers/services/unncstudy-workbench/environments/production/subdomain"
-      ],
-      "additionalSafeOutput": "settingsBindings full safe projection",
-      "minimumAction": "Provide an already allowed authenticated request provider for these5GETs, returning4hashes andsettingsBindings via existing metadatareader. Wrangler4.92 publicCLI/SDK has no generalOAuthGET. No token/session inspection, authpatch, new credential or permission."
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+      "bytes": 2476,
+      "sha256": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+      "bytes": 22931,
+      "sha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+      "bytes": 2478,
+      "sha256": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+      "bytes": 7954,
+      "sha256": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+      "bytes": 15117,
+      "sha256": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+      "bytes": 1493,
+      "sha256": "2801c2635525da9fbc16dfb6e80bb56e9a5f64284c86ba40a54b7afd759611c2"
     }
   ],
-  "nextStep": "Complete five authorized metadataGETs through an existing allowed authenticated reader; fill proposalSha256 using existing pure components, Claude BINDING-APPROVED and user confirmation, sameM package. Then one synthetic-question/answer realAI grading acceptance only and existing main/package checks before GO. No full rehearsal.",
+  "baselineMeaning": "14-field reviewed expected baseline. latest=active remains explicit expected equality. Personal/taskview remains historical B2 expected;8 freshly read task tables matched it. Not a current full9-table proof; existing runtime must read and compare all9.",
+  "publicBuild": {
+    "url": "https://unncstudy.online/api/public/app-version",
+    "startedAtUtc": "2026-10-16T04:05:27.932Z",
+    "finishedAtUtc": "2026-10-16T04:05:29.727Z",
+    "version": "v0.5.13",
+    "commit": "0253f5106e8957aedf013c3d57788352908371a2"
+  },
+  "inventoryMeaning": "Fixed7-field expected bucket policy digests; not live R2 inventory receipts. Runtime must GET and match them.",
+  "authorityCreated": false,
+  "bindingApplied": false,
+  "independentReviewPending": true,
+  "userConfirmationPending": true,
   "safety": {
+    "newAIcalls": 0,
     "AIcallsUsed": 2,
     "AIcallsMaximum": 5,
     "unknownAttemptsRetained": 2,
     "refundOrResend": false,
-    "newAIcallsThisStep": 0,
     "GO": false,
-    "R2Reads": false,
-    "R2Writes": false,
-    "productionWrites": false,
-    "newFormalPackage": false,
-    "aiAcceptanceScope": "Parent relayed11:38/11:39 user confirmation: one synthetic question and answer to DeepSeek only; no real coursework, answers, or personal data; full rehearsal cancelled; pending package/binding approval."
-  }
+    "R2Operations": 0,
+    "productionWrites": 0,
+    "newFormalPackage": false
+  },
+  "nextStep": "Claude BINDING-APPROVED then explicit user confirmation, sameM package refresh and one synthetic question/answer AI acceptance before GO. No full rehearsal."
 }
