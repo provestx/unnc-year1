@@ -2,7 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { runtimeFixture, OWNER } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  OWNER,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 async function configured(t, { enabled = true } = {}) {
@@ -130,10 +134,7 @@ test("configured 1.1 rejects new preview login and both historical signed and op
           ? { body: '{"role":"admin","canSync":true,"owner":"personal"}' }
           : {}),
       });
-      assert.ok(
-        [401, 403, 404].includes(response.status),
-        path + " " + response.status,
-      );
+      assert.equal(response.status, 401, path + " " + response.status);
     }
     assert.equal(
       await f.api.resolveAccountIdentity(
@@ -242,11 +243,63 @@ test("provest authenticates with its native UUID and client role fields cannot i
   const principal = await (await f.call("/api/local/v2/me", { cookie })).json();
   assert.equal(principal.accountId, OWNER);
   assert.equal(principal.role, "platform_owner");
+  const aliceCookie = "__Host-workbench=" + f.tokens.get(ALICE);
+  const aliceMe = await (
+    await f.call("/auth/me", { cookie: aliceCookie })
+  ).json();
+  assert.equal(aliceMe.account.id, ALICE);
+  const forgedHeaders = {
+    "X-Role": "admin",
+    "X-Owner": OWNER,
+    "X-Workbench-CSRF": aliceMe.csrfToken,
+  };
   const forged = await f.call(
     "/api/local/data?username=provest&role=admin&canSync=true",
-    { headers: { "X-Role": "admin", "X-Owner": OWNER } },
+    { cookie: aliceCookie, headers: forgedHeaders },
   );
-  assert.equal(forged.status, 401);
+  assert.equal(forged.status, 200);
+  const ownData = await forged.json();
+  assert.equal(ownData.account.id, ALICE);
+  assert.equal(ownData.userRole, "user");
+  assert.notEqual(ownData.canSync, true);
+  const alicePrincipal = await (
+    await f.call("/api/local/v2/me", {
+      cookie: aliceCookie,
+      headers: forgedHeaders,
+    })
+  ).json();
+  assert.equal(alicePrincipal.accountId, ALICE);
+  assert.equal(alicePrincipal.role, "user");
+  assert.ok(
+    alicePrincipal.capabilities.every(
+      (capability) => !/^(?:business|platform):/.test(capability),
+    ),
+  );
+  assert.equal(
+    (
+      await f.call("/api/local/v2/admin/maintenance", {
+        cookie: aliceCookie,
+        headers: forgedHeaders,
+      })
+    ).status,
+    403,
+  );
+  for (const path of ["/api/local/sync", "/api/local/sessions/import"])
+    assert.equal(
+      (
+        await f.call(path, {
+          cookie: aliceCookie,
+          method: "POST",
+          headers: forgedHeaders,
+          body: JSON.stringify({ role: "admin", owner: OWNER, canSync: true }),
+        })
+      ).status,
+      403,
+    );
+  assert.equal(
+    await f.DB.prepare("SELECT count(*) n FROM cloud_sync").first("n"),
+    0,
+  );
   assert.notEqual((await f.login("provest", "synthetic-admin")).status, 303);
 });
 

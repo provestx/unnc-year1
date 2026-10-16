@@ -435,9 +435,11 @@ export class D1DailyUsage {
         !sha256.safeParse(outcome.resultHash).success)
     )
       throw new DailyUsageError("INVALID_INPUT", 400);
+    const chargedCost = state === "not_sent" ? 0 : (cost ?? null);
     if (
       row.state === state &&
-      row.charged_cost_micros === (cost ?? null) &&
+      (row.charged_cost_micros === chargedCost ||
+        (state === "not_sent" && row.charged_cost_micros === null)) &&
       row.result_hash === (outcome.resultHash ?? null)
     )
       return this.receipt(row, true);
@@ -451,7 +453,7 @@ export class D1DailyUsage {
       this.statement(
         "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=?,settled_at=? WHERE attempt_id=? AND state=?",
         state,
-        cost ?? null,
+        chargedCost,
         outcome.resultHash ?? null,
         (this.options.now?.() ?? new Date()).toISOString(),
         row.attemptId,
@@ -461,7 +463,7 @@ export class D1DailyUsage {
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ? AND result_hash IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
         row.attemptId,
         state,
-        cost ?? null,
+        chargedCost,
         outcome.resultHash ?? null,
       ),
     ]);

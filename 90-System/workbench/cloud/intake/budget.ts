@@ -139,7 +139,9 @@ const reservationSchema = requestSchema
     } = reservation;
     if (
       (chargedCostMicros !== undefined &&
-        (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
+        ((state !== "consumed" &&
+          !(state === "not_sent" && chargedCostMicros === 0)) ||
+          chargedCostMicros > reservedCostMicros)) ||
       !validResource(r) ||
       digest !== (await requestHash(r)) ||
       !Number.isFinite(Date.parse(reservedAt)) ||
