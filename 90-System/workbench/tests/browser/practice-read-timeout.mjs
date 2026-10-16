@@ -93,6 +93,10 @@ async function login(page) {
     await page.getByLabel("用户名").fill("admin");
     await page.getByLabel("密码").fill("synthetic-admin-only");
     await page.getByRole("button", { name: "进入工作台" }).click();
+    await page.waitForSelector(".page-heading");
+    const me = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(me.status(), 200);
+    assert.equal((await me.json()).account.role, "admin");
     authenticatedCookies = await ctx.cookies(worker.url);
   }
   await page.waitForSelector(".page-heading");

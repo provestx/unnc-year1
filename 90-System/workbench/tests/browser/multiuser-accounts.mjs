@@ -655,7 +655,7 @@ try {
       await shot(page, "account-disabled-desktop.png");
       await page.goto(url + "/courses?course=MATH&ctab=practice");
       await page
-        .getByText("练习提交暂未开放。可以只读查看属于此账号的课程练习记录。", {
+        .getByText("尚未确认本人的私人练习权限，可以只读查看旧版练习记录。", {
           exact: true,
         })
         .waitFor();

@@ -11,6 +11,11 @@
 - 原失败七文件保留旧管理员兼容覆盖，普通学术正向路径转为真正 configured native Worker、D1、R2、登录及持久化；preview 拒绝另作反向断言。受影响七文件在各自干净本地提交完整通过：workbench 21、practice-refresh 11、practice-prompt-once 10、tasks-and-archives 12、task-details 15、privacy 5、practice-delete 9。公共夹具 PDF 必须把 UTF-8 字符串转为 Buffer 后编码 base64，不能使用字符串 toString('base64') 冒充有效 PDF。旧 build 来源如实记为与失败 H 产品树相同的 2e34，最终集成另构建，不冒称本段是新 H 完整 CI。
 - Claude 四项建议同批处理：维护关闭时普通暂时性注册 503 不误报维护，保留输入且手动重试先刷新 CSRF；发布异常只输出固定 phase/code/消息，未知 message/stack/原响应不回显；刷新后采纳服务端原生成 opId 并继续查询、未知不重发；静默复核暂时失败保留已确认页面、焦点及草稿，仅一次重试，真实身份/权限失效仍清空。最终集成复验和完整 CI 结果后补，不把计划记作通过。
 - 新增 403 scope 回归首跑 4 pass / 1 fail，是测试在真实导航后读取已销毁 ElementHandle，不能证明业务清理；改用原 document MutationObserver 在离开前报告私有输入断开及隐藏，沿用已有 401 证明方式，context destroyed 不算通过。随后 session 9/9、scope 5/5；focus 7 pass / 1 个已有 macOS 无头真实切标签事件限制 skip，明确保留。受影响 focus 和新注册暂时失败文件加入完整 browser selector，原选择不删除，共 33 文件。
+- 集成新构建 a9c3c53 的完整本地浏览器复验先发现两个旧 silent-503 遮罩假设：practice-refresh 原 11 项中 10 pass / 1 fail；navigation 同类项经扫描确认。仅更新对应测试契约，保留原 DOM、输入、焦点、离开确认、轻量刷新和不调用旧入账路径，新增 503/网络/原 15 秒 deadline 下仅一次退避；完整 refresh 11/11、navigation 12/12。未改产品或时限，已知 401/403 及显式 pageshow 的清理覆盖保留。
+- 继续执行的 practice-read-timeout 原 7 项中 1 pass / 6 fail，复用夹具 Cookie 的 /auth/me 实际为 401。已确认 helper 在登录 click 后、真实页面与 Cookie 就绪前缓存；最小加四行，等待 page-heading 并检查实际 /auth/me200/admin 后再缓存，复用仍严格要求200/admin。原七项正文不变，完整 7/7、页面错误与外部请求均0。扫描其余33文件没有第二处当前同类提前缓存；这是本地先发现的问题，不冒称新CI已通过。
+- site-tasks 的角色数组还遗漏一个 preview 正向登录假设：原前六项通过，第七项等待 page-heading 超时。只把数组内 preview 分离为真实 legacy 登录303之后前端回登录、私人详情与伪造管理员保存403；Alice/Bob原隔离、admin任务原样、最后桌面与375px列表/看板/日历全保。完整8/8，旧Notion调用/重复key/真实账号写入均0；configured preview401仍由真正native策略套件覆盖，不混淆两个运行模式。
+- multiuser 原套件在旧“练习提交暂未开放”精确文案处停止；当前页面已按本批要求改为“尚未确认本人的私人练习权限，可以只读查看旧版练习记录。”。仅对齐这一句精确预期，原本人隔离/旧写403/冷与热PDF401清空/有效Bob文档503保留全不动，完整20/20、页面错误0、18张截图。Bob账号内测banner仍存在，源码与实际证据均要求1，未因名称含preview误删该断言。
+- 后续本地阶段六套件的 clean-source 守卫在协调器尚未提交测试修复时明确拒绝执行；保留该守卫，统一提交后在干净新SHA执行。三个旧浏览器脚本硬编码Linux的/usr/bin/chromium，在Darwin正文前启动失败；仅同既有runner约定读取CHROMIUM_EXECUTABLE、Linux默认不变，不替换Chromium或测试实现。intake原有PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH用实际本地浏览器路径配置，不改测试时限或业务断言；这些属于本地预检未执行，不计通过，也不是新CI失败。
 
 ## 2026-10-16：隔离启动测试仍要求旧候选版本
 
@@ -218,7 +223,7 @@
 
 ## 2026-10-16：仅本次 1.1 首批的最终 CI 与发布授权
 
-- 用户新授权：首批集中为一个最终 `codex/1.1-integration → main` PR；最终 head H 的一次完整 CI 全绿且 Claude 最终审查没有 🔴 后，助手在 GitHub 合并。main 合并提交 M 只做 promotion 来源核验，必须与 H 的 tree 精确一致、来自该已合并 PR，并复用 H 原始产物；不得把 M 的 promotion 核验记作 M 完整测试通过。最终 run、H、实际 checkout、M、tree 和产物哈希在真实执行后补记，本段不是 CI 或发布成功证据。
+- 用户新授权：首批集中为一个最终 `codex/1.1-integration → main` PR；原条件为最终 head H 的一次完整 CI 全绿且 Claude 最终审查没有 🔴。2026-10-16 22:02北京时间用户明确“越过这个关卡合并吧”，仅取消因Claude不可用而无法取得的新SHA人工放行；全部本地阻断修完、集中一个新H完整CI全绿后助手才能在GitHub合并，不能以旧H绿灯代替。main 合并提交 M 只做 promotion 来源核验，必须与 H 的 tree 精确一致、来自该已合并 PR，并复用 H 原始产物；不得把 M 的 promotion 核验记作 M 完整测试通过。最终 run、H、实际 checkout、M、tree 和产物哈希在真实执行后补记，本段不是 CI 或发布成功证据。
 - 本次交付顺序：来源核验后，经 GitHub 工作流完成仅上传验证，通过后立即发布，中间不夹其他工作。普通用户无需 Merge 或 Run workflow；最后由 `provest` 本人登录验收并亲手关闭维护。上传验证、发布或 smoke 失败继续维护，不自动回滚；应急 1.0 只在明确要求回滚时使用。
 - 验证与范围：旧失败／未启动 run 不重跑、未执行不计通过，实质代码变化须对应新的 H 验证；复用 H 产物不得重建或绕过来源检查。生产动作仍只经 GitHub 工作流，Mac 不执行生产命令；本次授权不改变后续常规发布规则，也不授权清空数据、owner 正式同步、网页额度设置或 R2 字节备份等第二批工作。
 

@@ -551,32 +551,80 @@ try {
     },
   );
   await check(
-    "账号校验503期间隐藏任务操作且不启动旧轮询，同账号重新确认后恢复手动读取",
+    "静默账号校验503保留任务与焦点，仅重试一次且不启动旧轮询，同账号确认后仍可手动读取",
     async () => {
+      const previousTaskReads = taskReads,
+        previousFullReads = fullReads,
+        previousAuthReads = authReads;
+      await lp.getByRole("button", { name: "刷新任务", exact: true }).focus();
+      await lp
+        .locator(".task-center-card")
+        .first()
+        .evaluate((element) => {
+          window.__silentTaskCard = element;
+          window.__silentTaskFocus = document.activeElement;
+        });
       authMode = "fail";
+      const failed = lp.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/me" &&
+          response.status() === 503,
+      );
       await lp.evaluate(() => {
         const now = Date.now.bind(Date);
         Date.now = () => now() + 60_001;
         window.dispatchEvent(new Event("focus"));
       });
-      await lp
-        .getByRole("heading", { name: "无法确认当前账号", exact: true })
-        .waitFor();
-      const previousTaskReads = taskReads,
-        previousFullReads = fullReads;
+      await (await failed).finished();
       assert.equal(
         await lp
           .getByRole("button", { name: "刷新任务", exact: true })
           .isVisible(),
-        false,
+        true,
       );
-      await lp.clock.runFor(60100);
+      const retried = lp.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/me" &&
+          response.status() === 503,
+      );
+      await lp.clock.runFor(1100);
+      await (await retried).finished();
+      await lp.clock.runFor(59000);
+      assert.equal(
+        authReads,
+        previousAuthReads + 2,
+        "A silent check retries exactly once and stops",
+      );
+      assert.equal(
+        await lp.locator("#workbench-session-validation").count(),
+        0,
+      );
+      assert.equal(
+        await lp.evaluate(
+          () =>
+            window.__silentTaskCard ===
+              document.querySelector(".task-center-card") &&
+            window.__silentTaskCard.isConnected &&
+            document.activeElement === window.__silentTaskFocus &&
+            !document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            ) &&
+            !document.documentElement.hasAttribute(
+              "data-workbench-session-hidden",
+            ),
+        ),
+        true,
+      );
       assert.equal(retiredRequests, 0);
       assert.equal(taskReads, previousTaskReads);
       authMode = "normal";
-      await lp
-        .getByRole("button", { name: "重新检查会话", exact: true })
-        .click();
+      const confirmed = lp.waitForResponse("**/auth/me");
+      await lp.evaluate(() => {
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 60_001;
+        window.dispatchEvent(new Event("focus"));
+      });
+      await (await confirmed).finished();
       await lp.locator(".task-center-card").first().waitFor();
       await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await waitForTaskReads(previousTaskReads + 1);

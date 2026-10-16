@@ -653,7 +653,7 @@ try {
     },
   );
   await check(
-    "503同账号会话暂停后恢复仍保留未保存答案和离开确认",
+    "静默503、网络失败和超时仅退避一次，同账号复核保留原作答DOM和离开确认",
     async ({ page }) => {
       await login(page);
       await begin(page);
@@ -663,48 +663,143 @@ try {
           json: { error: "Synthetic recovery draft failure" },
         }),
       );
-      await page
-        .getByLabel("我的回答")
-        .fill("Synthetic same-account retained answer");
+      const input = page.getByLabel("我的回答");
+      let value = "Synthetic same-account retained answer";
+      await input.fill(value);
       await page
         .getByText("保存失败：Synthetic recovery draft failure")
         .waitFor();
+      const original = await input.elementHandle();
       const { events } = dialogsFor(page);
-      await page.route("**/auth/me", (route) =>
-        route.fulfill({
-          status: 503,
-          json: { error: "Synthetic session temporarily unavailable" },
-        }),
-      );
-      await page.clock.setFixedTime(new Date(Date.now() + 61_000));
-      const revalidated = page.waitForResponse(
+      const preserved = async () => {
+        assert.equal(
+          await original.evaluate(
+            (element) =>
+              element ===
+              document.querySelector('textarea[id^="recall-answer-"]'),
+          ),
+          true,
+        );
+        assert.equal(await input.inputValue(), value);
+        assert.equal(await input.isVisible(), true);
+        assert.equal(await input.isEnabled(), true);
+        assert.equal(
+          await page.locator("#workbench-session-validation").count(),
+          0,
+        );
+        assert.equal(
+          await page
+            .getByRole("heading", { name: "无法确认当前账号", exact: true })
+            .count(),
+          0,
+        );
+        assert.equal(
+          await page.evaluate(
+            () =>
+              document.documentElement.hasAttribute(
+                "data-workbench-revalidating",
+              ) ||
+              document.documentElement.hasAttribute(
+                "data-workbench-session-hidden",
+              ),
+          ),
+          false,
+        );
+        await input.click();
+        assert.equal(
+          await input.evaluate((element) => element === document.activeElement),
+          true,
+        );
+        assert.equal(await documentProtected(page), true);
+        assert.equal(events.length, 0);
+      };
+      for (const mode of ["503", "network", "timeout"]) {
+        let calls = 0;
+        await page.route("**/auth/me", (route) => {
+          calls++;
+          if (mode === "503")
+            return route.fulfill({
+              status: 503,
+              json: { error: "Synthetic session temporarily unavailable" },
+            });
+          if (mode === "network") return route.abort("failed");
+          // Keep the real fetch pending so its unchanged 15-second deadline aborts it.
+        });
+        if (mode === "timeout") {
+          await page.clock.install({ time: new Date(Date.now() + 300_000) });
+          await page.clock.pauseAt(new Date(Date.now() + 361_000));
+          const first = page.waitForRequest(
+            (request) => new URL(request.url()).pathname === "/auth/me",
+          );
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          await first;
+          const firstAbort = page.waitForEvent("requestfailed", {
+            predicate: (request) =>
+              new URL(request.url()).pathname === "/auth/me",
+          });
+          await page.clock.runFor(15_000);
+          await firstAbort;
+          await preserved();
+          const retry = page.waitForRequest(
+            (request) => new URL(request.url()).pathname === "/auth/me",
+          );
+          await page.clock.runFor(1000);
+          await retry;
+          const secondAbort = page.waitForEvent("requestfailed", {
+            predicate: (request) =>
+              new URL(request.url()).pathname === "/auth/me",
+          });
+          await page.clock.runFor(15_000);
+          await secondAbort;
+          await page.clock.runFor(5000);
+        } else {
+          await page.clock.setFixedTime(
+            new Date(Date.now() + (mode === "503" ? 61_000 : 181_000)),
+          );
+          const retry =
+            mode === "503"
+              ? page.waitForResponse(
+                  (response) =>
+                    new URL(response.url()).pathname === "/auth/me" &&
+                    response.status() === 503 &&
+                    calls === 2,
+                )
+              : page.waitForEvent("requestfailed", {
+                  predicate: (request) =>
+                    new URL(request.url()).pathname === "/auth/me" &&
+                    calls === 2,
+                });
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          await retry;
+          // More than another backoff interval must not start a third request.
+          await page.waitForTimeout(1200);
+        }
+        assert.equal(
+          calls,
+          2,
+          mode + " must make only the focus request and one delayed retry",
+        );
+        await preserved();
+        value += " " + mode;
+        await input.fill(value);
+        await page.unroute("**/auth/me");
+      }
+      // A subsequent eligible focus reads the genuine same-account session.
+      const recovered = page.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === "/auth/me" &&
-          response.status() === 503,
+          response.status() === 200,
       );
+      await page.clock.runFor(61_000);
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await revalidated;
-      await page
-        .getByRole("heading", { name: "无法确认当前账号", exact: true })
-        .waitFor();
-      assert.equal(events.length, 0);
-      await page.unroute("**/auth/me");
-      await page
-        .getByRole("button", { name: "重新检查会话", exact: true })
-        .click();
-      await page.getByLabel("我的回答").waitFor();
-      assert.equal(
-        await page.getByLabel("我的回答").inputValue(),
-        "Synthetic same-account retained answer",
-      );
-      assert.equal(await documentProtected(page), true);
+      const response = await recovered;
+      assert.equal((await response.json()).account.role, "admin");
+      await preserved();
       await nav(page, "课程与资料");
       assert.equal(events.length, 1);
       assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
-      assert.equal(
-        await page.getByLabel("我的回答").inputValue(),
-        "Synthetic same-account retained answer",
-      );
+      assert.equal(await input.inputValue(), value);
+      // Genuine identity rejection/change remains covered by session-revalidation.mjs.
     },
   );
   await check(

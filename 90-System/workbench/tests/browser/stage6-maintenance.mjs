@@ -122,7 +122,7 @@ test(
       expectedSourceRevision: before.head,
     });
     browser = await chromium.launch({
-      executablePath: "/usr/bin/chromium",
+      executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
       headless: true,
       args: ["--no-sandbox", "--disable-dev-shm-usage"],
     });
