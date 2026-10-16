@@ -77,6 +77,10 @@ test("changed source and fixtures select transitive Node consumers and literal p
   const f = fixture(t);
   f.write("lib/concept.mjs", "export const value = 2;\n");
   let head = f.commit();
+  assert.throws(
+    () => selectRelatedRegression({ cwd: f.cwd, base: f.base, head: f.base }),
+    /actual checkout/,
+  );
   const selected = selectRelatedRegression({ cwd: f.cwd, base: f.base, head });
   assert.deepEqual(selected.selectedFiles, [
     "tests/consumer.mjs",

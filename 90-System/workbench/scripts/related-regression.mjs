@@ -58,6 +58,9 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
     });
   const root = git("rev-parse", "--show-toplevel").trim();
   for (const ref of [base, head]) git("cat-file", "-e", `${ref}^{commit}`);
+  const actualCheckout = git("rev-parse", "HEAD").trim();
+  if (actualCheckout !== head)
+    throw new Error("Related head differs from actual checkout HEAD");
   const prefix = path.relative(root, cwd).split(path.sep).join("/");
   const relative = (file) =>
     path.relative(cwd, path.join(root, file)).split(path.sep).join("/");
@@ -138,6 +141,7 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
   return {
     base,
     head,
+    actualCheckout,
     appPrefix: prefix,
     changedPaths,
     selectedFiles,
