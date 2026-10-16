@@ -5,6 +5,7 @@ import {
   INTAKE_TRANSITIONS,
   confirmationSchema,
   intakeOperationSchema,
+  regenerateQuestionsSchema,
   uuid,
   sha256,
   uploadMediaSchema,
@@ -66,6 +67,11 @@ import type {
   StoredVersion,
 } from "./ports";
 
+import {
+  readPrivateOriginalSnapshot,
+  privateOriginalSnapshotChecks,
+} from "../learning/private-source";
+
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PAGES = 2000;
 const versionSchema = z
@@ -97,6 +103,7 @@ const uploadSchema = z
 const routes = {
   upload: "/intake/upload",
   draft: "/intake/draft",
+  regenerate: "/materials/regenerate-questions",
   confirm: "/intake/confirm",
   cancel: "/intake/cancel",
   resume: "/intake/resume",
@@ -242,7 +249,10 @@ export class IntakeService implements IntakePort {
       const job = current.status.modelJob;
       if (
         current.workDeadline &&
-        current.status.state === "awaiting_confirmation" &&
+        Date.parse(current.workDeadline) > this.now().getTime() &&
+        (current.status.state === "awaiting_confirmation" ||
+          (current.status.state === "committed" &&
+            job?.intent === "recall_questions")) &&
         job?.operationId === input.operationId &&
         job.state === "running" &&
         job.revision === current.status.revision &&
@@ -690,8 +700,8 @@ export class IntakeService implements IntakePort {
     logIntakeFailure("intake_background", error, previous.status.intakeId);
     const next = this.next(
       previous,
-      previous.status.state === "awaiting_confirmation"
-        ? "awaiting_confirmation"
+      ["awaiting_confirmation", "committed"].includes(previous.status.state)
+        ? previous.status.state
         : "failed",
     );
     next.workDeadline = null;
@@ -707,8 +717,11 @@ export class IntakeService implements IntakePort {
           this.options.provider.mode === "approved_live" ? "unknown" : "failed",
         revision: next.status.revision,
       };
-    next.status.draft = null;
-    next.draft = null;
+    if (previous.status.state !== "committed") {
+      next.status.draft = null;
+      next.draft = null;
+      delete next.draftCompletion;
+    }
     return this.options.repository.change(previous, next);
   }
   private parseOperation(input: Operation & { intakeId: string }) {
@@ -720,36 +733,104 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     raw: Operation & { intakeId: string },
   ): Promise<IntakeStatus> {
+    return this.draftAttempt(principal, raw);
+  }
+  async regenerateQuestions(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus> {
+    const input = regenerateQuestionsSchema.parse(raw);
+    const owner = account(principal, "own:uploads:write");
+    const receipt = await this.options.repository.receipt(
+      owner,
+      input.materialVersionId,
+    );
+    if (!receipt) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const previous = await this.own(principal, receipt.intakeId);
+    return this.draftAttempt(
+      principal,
+      {
+        contractVersion: CONTRACT_VERSION,
+        operationId: input.operationId,
+        intakeId: receipt.intakeId,
+        expectedRevision: previous.status.revision,
+      },
+      { versionId: input.materialVersionId, hash: await requestHash(input) },
+    );
+  }
+  private async draftAttempt(
+    principal: TrustedPrincipal,
+    raw: Operation & { intakeId: string },
+    regenerate?: { versionId: string; hash: string },
+  ): Promise<IntakeStatus> {
+    const route = regenerate ? routes.regenerate : routes.draft;
     const owner = account(principal, "own:uploads:write"),
       input = this.parseOperation(raw),
-      hash = await requestHash(input);
+      hash = regenerate?.hash ?? (await requestHash(input));
+    const source = regenerate
+      ? await readPrivateOriginalSnapshot(
+          this.options.repository.db,
+          owner,
+          regenerate.versionId,
+          { ...this.options.repository.options, allowQuestionGeneration: true },
+        )
+      : null;
+    if (regenerate) {
+      if (!source || source.row.intakeId !== input.intakeId)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const bytes = await this.options.storage.get(
+        source.original.original.privateStorageKey,
+      );
+      if (
+        !bytes ||
+        bytes.byteLength !== source.receipt.byteLength ||
+        (await bytesHash(bytes)) !== source.receipt.serverSha256
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
     const replay = await this.replayStatus(
       principal,
       owner,
-      routes.draft,
+      route,
       input,
       hash,
       true,
     );
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
-    this.unexpired(previous);
+    if (!regenerate) this.unexpired(previous);
+    if (regenerate && previous.status.modelJob?.state === "unknown")
+      return clone(previous.status);
+    if (
+      regenerate &&
+      previous.workDeadline &&
+      Date.parse(previous.workDeadline) <= this.now().getTime()
+    ) {
+      await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
+      return clone((await this.own(principal, input.intakeId)).status);
+    }
+    if (regenerate && previous.draft?.value.recallQuestions?.length)
+      return clone(previous.status);
+    const sourceChecks = source
+      ? [
+          ...privateOriginalSnapshotChecks(
+            source,
+            this.options.repository.options,
+          ),
+          ...((await this.options.confirmationIdentityChecks?.(principal)) ??
+            []),
+        ]
+      : [];
     if (
       previous.workDeadline ||
       previous.status.modelJob?.state === "unknown" ||
       previous.status.revision !== input.expectedRevision ||
-      previous.status.state !== "awaiting_confirmation" ||
+      previous.status.state !==
+        (regenerate ? "committed" : "awaiting_confirmation") ||
       !previous.parsedRevision ||
       !previous.status.receipt
     )
-      return this.replayConflict(
-        principal,
-        owner,
-        routes.draft,
-        input,
-        hash,
-        true,
-      );
+      return this.replayConflict(principal, owner, route, input, hash, true);
     const working = this.next(previous);
     working.status.attempt += 1;
     working.workDeadline = new Date(
@@ -761,28 +842,28 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: working.status.revision,
       attempt: working.status.attempt,
+      ...(regenerate ? { intent: "recall_questions" as const } : {}),
     };
     if (
-      !(await this.options.repository.change(previous, working, {
-        ...this.op(
-          owner,
-          routes.draft,
-          input.operationId,
-          hash,
-          null,
-          "pending",
-        ),
-        intakeId: input.intakeId,
-      }))
+      !(await this.options.repository.change(
+        previous,
+        working,
+        {
+          ...this.op(owner, route, input.operationId, hash, null, "pending"),
+          intakeId: input.intakeId,
+        },
+        sourceChecks,
+      ))
     )
-      return this.replayConflict(
-        principal,
-        owner,
-        routes.draft,
-        input,
-        hash,
-        true,
-      );
+      return this.replayConflict(principal, owner, route, input, hash, true);
+    const workingSource = regenerate
+      ? await readPrivateOriginalSnapshot(
+          this.options.repository.db,
+          owner,
+          regenerate.versionId,
+          { ...this.options.repository.options, allowQuestionGeneration: true },
+        )
+      : null;
     const next = this.next(working);
     const controller = new AbortController();
     this.controllers.set(input.intakeId, controller);
@@ -810,7 +891,7 @@ export class IntakeService implements IntakePort {
         Object.hasOwn(rawDraft, "visualPages")
           ? await validateVisualDraft(rawDraft, context)
           : null;
-      if (visual)
+      if (visual && !regenerate)
         next.pages = working.pages.map(
           (page, index) => visual.visualPages[index] ?? page,
         );
@@ -818,7 +899,19 @@ export class IntakeService implements IntakePort {
         visual?.draft ?? rawDraft,
         visual ? { ...context, extractedPages: next.pages } : context,
       );
-      next.draft = { revision: crypto.randomUUID(), value: draft };
+      if (regenerate && !draft.recallQuestions?.length)
+        throw new IntakeError("UNSAFE_OUTPUT", 422);
+      const value =
+        regenerate && working.draft
+          ? { ...working.draft.value, recallQuestions: draft.recallQuestions }
+          : draft;
+      next.draft = { revision: crypto.randomUUID(), value };
+      next.draftCompletion = {
+        draftRevision: next.draft.revision,
+        operationId: input.operationId,
+        route,
+        attempt: working.status.attempt,
+      };
       next.status.draft = clone(next.draft);
       next.workDeadline = null;
       next.status.modelJob = {
@@ -833,8 +926,18 @@ export class IntakeService implements IntakePort {
           : new IntakeError("UNSAFE_OUTPUT", 422);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
       next.status.draft =
-        safe.code === "USAGE_LIMIT" ? clone(working.status.draft) : null;
-      next.draft = safe.code === "USAGE_LIMIT" ? clone(working.draft) : null;
+        regenerate ||
+        safe.code === "USAGE_LIMIT" ||
+        error instanceof ModelNotSentError
+          ? clone(working.status.draft)
+          : null;
+      next.draft =
+        regenerate ||
+        safe.code === "USAGE_LIMIT" ||
+        error instanceof ModelNotSentError
+          ? clone(working.draft)
+          : null;
+      if (!next.draft) delete next.draftCompletion;
       next.workDeadline = null;
       next.status.modelJob = {
         ...working.status.modelJob,
@@ -851,14 +954,18 @@ export class IntakeService implements IntakePort {
       if (this.controllers.get(input.intakeId) === controller)
         this.controllers.delete(input.intakeId);
     }
-    const op = this.op(
-      owner,
-      routes.draft,
-      input.operationId,
-      hash,
-      next.status,
-    );
-    if (!(await this.options.repository.change(working, next, op)))
+    const op = this.op(owner, route, input.operationId, hash, next.status);
+    const checks = workingSource
+      ? [
+          ...privateOriginalSnapshotChecks(
+            workingSource,
+            this.options.repository.options,
+          ),
+          ...((await this.options.confirmationIdentityChecks?.(principal)) ??
+            []),
+        ]
+      : [];
+    if (!(await this.options.repository.change(working, next, op, checks)))
       throw new IntakeError("REVISION_CONFLICT", 409);
     return clone(next.status);
   }

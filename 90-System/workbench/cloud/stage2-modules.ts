@@ -363,6 +363,8 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      regenerateQuestions: (actor, input) =>
+        safe(() => intake.regenerateQuestions(actor, input)),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       status: (actor, id) => safe(() => intake.status(actor, id)),
       draft: (actor, input) => safe(() => intake.draft(actor, input)),

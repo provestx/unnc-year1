@@ -150,3 +150,11 @@
 - 修复：默认直接把端口 `0` 交给 Miniflare，由运行时一次性绑定；从已有 `ISOLATED_FIXED_RUNTIME_READY` 日志读取实际地址后再检查 HTTP 就绪。保留显式 `TEST_PORT`、原启动时限、非零退出与原业务断言；不通过重跑旧失败 run 碰运气。历史 UI 夹具同时明确为本地 `isolated-local` 并加载 0002–0005 基础账号表，用于保留旧组件回归；不作为 1.1 configured 原生账号验收。
 - 验证：本地同一构建并发启动 3 个独立 Worker，实际端口互异、登录页全部 HTTP 200；关闭后逐一核对临时目录已删除、原监听地址请求均拒绝连接。Node 24.19.0 / macOS；记录为本地启动与清理验证，不替代该失败文件或新候选完整 CI，前 25 个旧 pass 也不能补记为本候选全绿。
 - 下次最小检查：测试服务需要动态端口时由最终运行时直接绑定 `0` 并返回实际地址，不把“探测后关闭”的端口当作预留；验证并发启动、真实 HTTP 就绪和完整清理，随后在新 SHA 完整执行受影响的浏览器文件并记录实际结果。
+
+## 2026-10-16：1.1 runtime 的 Worker mock 缺少新增导出
+
+- Run：[38899559015](https://github.com/provestx/unnc-year1/actions/runs/38899559015)，候选/event/Node 实际 checkout 均 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e`；job `116968147023`，Node `v24.21.0`，锁 SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
+- 类型：测试装配。`tests/production-runtime.mjs` 的 handler mock 仅导出 cloudRequest，Worker 新增导入 sessionRole 后 esbuild 报 No matching export，文件正文未执行；release runtime 203 项中 202 pass / 1 文件级 fail，docs 4 pass，后续完整 Node / TypeScript / lint 未执行。
+- 修复：mock 增加同接口 sessionRole；前两项旧 R2 审批／冻结 schema 控制流改为 1.1 configured 启动不读审批、缺资源仍保留旧路由，以及畸形维护状态明确 503。该测试只证明合成 Worker 边界，真实本地 D1 / R2 及两空号完整学术链由独立 configured integration suite 覆盖。
+- 验证：完整 production-runtime 10/10 通过，匹配源码 build 完成；合入 PR38 浏览器 fixture 的显式隔离种子和端口 0 原子绑定，完整 release preflight 与首浏览器结果随新候选补记。未重跑旧 head；新 head CI 当前遇账户 Billing 外部阻断，尚未执行。
+- 下次最小检查：Worker 新增导出依赖时同步检查 esbuild mock 的导出，并运行完整受影响文件；旧 release 审批测试不能替代当前 configured 生产契约。

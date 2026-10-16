@@ -61,6 +61,7 @@ export const modelJobSchema = z
     ]),
     revision: z.string().min(1).max(120),
     attempt: z.number().int().min(0).max(1000000),
+    intent: z.literal("recall_questions").optional(),
   })
   .strict();
 const workReference = {
@@ -77,6 +78,13 @@ export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
 export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+export const regenerateQuestionsSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: uuid,
+    materialVersionId: uuid,
+  })
+  .strict();
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
 const timestamp = z.string().datetime({ offset: true });
@@ -330,6 +338,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     module: "B",
     capability: "authenticated",
     scope: "exact-version",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/regenerate-questions",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
   },
 ];
 
@@ -761,6 +776,10 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  regenerateQuestions?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus>;
   upload(
     principal: TrustedPrincipal,
     input: {

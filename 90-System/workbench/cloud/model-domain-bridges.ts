@@ -55,6 +55,7 @@ import {
 } from "./model-execution";
 
 export type IntakeModelContext = {
+  committedQuestionGeneration?: true;
   actor: TrustedPrincipal;
   operationId: string;
   attemptId: string;
@@ -347,10 +348,21 @@ function bridge(
       });
       const upstream =
         resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
-      if (input.document?.visualPageCount !== undefined && !resolved.images)
+      const committedQuestions = resolved.committedQuestionGeneration === true;
+      if (
+        committedQuestions &&
+        (resolved.image || resolved.images || resolved.upstreamOcr)
+      )
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        !committedQuestions &&
+        input.document?.visualPageCount !== undefined &&
+        !resolved.images
+      )
         throw new IntakeError("INVALID_INPUT");
       if (
         input.document?.sourceUnit === "image" &&
+        !committedQuestions &&
         !resolved.image &&
         (!upstream ||
           upstream.realm !== realm ||
