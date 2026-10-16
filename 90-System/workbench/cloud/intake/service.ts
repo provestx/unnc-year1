@@ -30,7 +30,6 @@ import {
   bytesHash,
   canonical,
   requestHash,
-  visualImageRef,
   validId,
 } from "../../lib/intake/primitives";
 import {
@@ -56,6 +55,7 @@ import {
   IntakeRepository,
   type IntakeOperation,
   type Statement,
+  type VisualUploadArtifact,
 } from "./repository";
 import type {
   DocumentParser,
@@ -452,11 +452,16 @@ export class IntakeService implements IntakePort {
     // Index the object intent BEFORE writing bytes, including a nullable intake
     // link. A put/DB failure leaves a durable cleanup record, never an orphan.
     await this.options.repository.stageArtifact(record);
+    const visualArtifacts: VisualUploadArtifact[] = [];
     try {
       for (const [index, bytes] of (input.images ?? []).entries()) {
-        const ref = visualImageRef(owner, id, index + 1);
-        await this.options.repository.stageCleanArtifact(record, ref);
-        await this.options.storage.put(ref, bytes);
+        const artifact =
+          await this.options.repository.stageVisualUploadArtifact(
+            record,
+            index + 1,
+          );
+        visualArtifacts.push(artifact);
+        await this.options.storage.put(artifact.privateRef, bytes);
       }
       await this.options.storage.put(
         record.original.privateStorageKey,
@@ -465,6 +470,7 @@ export class IntakeService implements IntakePort {
       await this.options.repository.create(
         record,
         this.op(owner, routes.upload, input.operationId, hash, status),
+        visualArtifacts,
       );
     } catch {
       // A rejected response does not prove D1 rolled back. Read the operation
