@@ -9,6 +9,10 @@ const draft409Branch = "codex/1.1-draft409-fix";
 const draft409PullRequest = 51;
 const timeoutUiBranch = "codex/1.1-timeout-upload-ui";
 const timeoutUiPullRequest = 52;
+const timeoutUiSources = [
+  [timeoutUiPullRequest, timeoutUiBranch],
+  [57, "codex/1.1-course-ui-evidence"],
+];
 export function unvalidatedReleaseMode(env = process.env) {
   const draft409 = env.RELEASE_UNVALIDATED_DRAFT409 === "true";
   const timeoutUi = env.RELEASE_UNVALIDATED_TIMEOUT_UI === "true";
@@ -94,8 +98,28 @@ async function verifiedFixedBuild(
 }
 export const verifiedDraft409Build = (options) =>
   verifiedFixedBuild(options, draft409PullRequest, draft409Branch);
-export const verifiedTimeoutUiBuild = (options) =>
-  verifiedFixedBuild(options, timeoutUiPullRequest, timeoutUiBranch);
+export const verifiedTimeoutUiBuild = async (options) => {
+  if (!hash(options.sha) || options.repository !== "provestx/unnc-year1")
+    throw new Error("Invalid release source");
+  const associated = await githubRead(options)(
+    `commits/${options.sha}/pulls?per_page=100`,
+  );
+  const matches = Array.isArray(associated)
+    ? associated.filter(
+        (pr) =>
+          timeoutUiSources.some(
+            ([number, branch]) =>
+              pr.number === number && pr.head?.ref === branch,
+          ) &&
+          pr.merge_commit_sha === options.sha &&
+          pr.base?.ref === "main" &&
+          pr.merged_at,
+      )
+    : [];
+  if (matches.length !== 1)
+    throw new Error("Main must match exactly one fixed UI release source");
+  return verifiedFixedBuild(options, matches[0].number, matches[0].head.ref);
+};
 export const verifiedReleaseSource = (options, env = process.env) => {
   const mode = unvalidatedReleaseMode(env);
   return mode === "timeout-ui"
@@ -252,7 +276,11 @@ if (
       );
       for (const [number, branch, fixedMode] of [
         [draft409PullRequest, draft409Branch, "draft409"],
-        [timeoutUiPullRequest, timeoutUiBranch, "timeout-ui"],
+        ...timeoutUiSources.map(([number, branch]) => [
+          number,
+          branch,
+          "timeout-ui",
+        ]),
       ])
         if (
           associated.some(

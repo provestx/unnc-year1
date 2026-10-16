@@ -194,10 +194,11 @@ test("explicit full mode accepts its original jobs on manual runs, never calls t
   );
 });
 
-test("only the two fixed merged hotfix PRs can use their own no-CI release mode", async () => {
+test("only fixed merged release PRs can use their own no-CI release mode", async () => {
   for (const [number, branch, flag] of [
     [51, "codex/1.1-draft409-fix", "RELEASE_UNVALIDATED_DRAFT409"],
     [52, "codex/1.1-timeout-upload-ui", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    [57, "codex/1.1-course-ui-evidence", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
   ]) {
     for (const invalid of [
       null,
@@ -205,7 +206,14 @@ test("only the two fixed merged hotfix PRs can use their own no-CI release mode"
       { sourceMoved: true },
       { treeMismatch: true },
       { pr: { number: 99 } },
+      { pr: { number: 55 } },
+      { pr: { number: 56 } },
+      { pr: { number: number === 52 ? 57 : 52 } },
       { pr: { merged: false } },
+      { pr: { merged_at: null } },
+      ...(flag === "RELEASE_UNVALIDATED_TIMEOUT_UI"
+        ? [{ duplicate: true }]
+        : []),
       {
         pr: {
           head: { ref: "other", sha: source, repo: { full_name: repository } },
