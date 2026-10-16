@@ -1,5 +1,5 @@
-# Temporary GET/SELECT-only evidence for one authorized synthetic sample.
-name: 只读诊断发布后上传样本
+# User approved this one existing-log query, maximum three POST calls.
+name: 只读查询一次上传调用日志
 on:
   workflow_dispatch:
 permissions:
@@ -13,256 +13,123 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: SELECT fixed synthetic sample timing and structure only
+      - name: Query only the approved existing upload invocation
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-                    const report={scope:'fixed-post-timeout-synthetic-20261016',snapshotKind:'current-upload-structure',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
-          const codes=new Set(['MISSING_RUNNER_CREDENTIAL','D1_REQUEST_UNAVAILABLE','D1_RESPONSE_INVALID','D1_HTTP_ERROR','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','SAMPLE_NOT_UNIQUE','STRUCTURE_INVALID','DIAGNOSTIC_UNAVAILABLE']);
-          class SafeFailure extends Error {
-            constructor(code,status=null) { super(code); this.code=code; this.status=status; }
-          }
-          const integer=(value,min=0,max=1000000)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
-          const states=new Set(['staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed','unrecognized']);
-          const failures=new Set(['none','unrecognized','AUTH_REQUIRED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','REVISION_CONFLICT','IDEMPOTENCY_CONFLICT','UPLOAD_REQUIRED','UNSAFE_OUTPUT','MODEL_DISABLED','USAGE_LIMIT','RECLAIMED','UNAVAILABLE','SOURCE_UNAVAILABLE','GRADE_UNCERTAIN']);
-          const modelStates=new Set(['none','unrecognized','queued','running','complete','failed','unknown','cancelled']);
-          const callStates=new Set(['pending','complete','unknown','unrecognized']);
-          const outcomes=new Set(['none','unrecognized','succeeded','invalid_response','failed','timeout']);
-          const billings=new Set(['none','unrecognized','reported','unknown','not_sent']);
-          const usageStates=new Set(['prepared','reserved','sent','settled','unknown','not_sent','imported','unrecognized']);
-          const exactKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
-          const list=(raw,keys,valid)=>{
-            const values=JSON.parse(raw);
-            if(!Array.isArray(values)||values.length>100||!values.every(value=>exactKeys(value,keys)&&valid(value))) throw new SafeFailure('STRUCTURE_INVALID');
-            return values;
-          };
-          // Fixed SQL and bindings only. Identifiers, source text, email, keys,
-          // hashes, receipts and full payloads are never SELECT projections.
-          // User explicitly authorized this diagnostic-only branch commit and manual run.
-          // No artifact is exported; only the validated enum/count/boolean report is logged.
-          const sql=`WITH sample AS (
-            SELECT i.* FROM material_intakes i
-            JOIN auth_users u ON u.id=i.owner_id
-            WHERE u.username=? COLLATE NOCASE AND u.role='user'
-              AND i.retention_until=?
-              AND json_extract(i.payload,'$.uploadedAt')>=? AND json_extract(i.payload,'$.uploadedAt')<?
-              AND json_extract(i.payload,'$.status.document.mediaType')='image/png'
-              AND json_extract(i.payload,'$.filename')='timeout-verification-math.png'
-              AND json_extract(i.payload,'$.byteLength')=5936
-              AND json_extract(i.payload,'$.ownerId')=u.id
-              AND json_extract(i.payload,'$.status.intakeId')=i.intake_id
-              AND json_extract(i.payload,'$.status.retentionUntil')=i.retention_until
-            LIMIT 2
-          ), drafts AS (
-            SELECT d.* FROM material_intake_operations d JOIN sample s ON d.intake_id=s.intake_id AND d.actor_id=s.owner_id
-            WHERE d.route='/intake/draft'
-          ), calls AS (
-            SELECT c.* FROM material_model_calls c JOIN sample s ON c.intake_id=s.intake_id
-          ), executions AS (
-            SELECT w.payload FROM workbench_snapshot w JOIN sample s
-              ON w.id='stage2-budget:execution.'||s.owner_id||'.'||json_extract(s.payload,'$.status.modelJob.operationId')
-          ), call_usage AS (
-            SELECT a.* FROM ai_daily_usage a WHERE a.attempt_id IN (
-              SELECT attempt_id FROM calls UNION SELECT json_extract(payload,'$.attemptId') FROM executions
-            )
-          ) SELECT
-            strftime('%Y-%m-%dT%H:%M:%fZ','now') AS snapshotAt,
-            CASE WHEN i.state IN ('staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed') THEN i.state ELSE 'unrecognized' END AS state,
-            i.attempt AS attempt,
-            CASE WHEN i.state IN ('staged','validating') THEN 1 ELSE 0 END AS parsePendingEligible,
-            CASE WHEN i.state='awaiting_confirmation' AND json_extract(i.payload,'$.status.modelJob.state')='queued' THEN 1 ELSE 0 END AS draftPendingEligible,
-            CASE WHEN json_extract(i.payload,'$.status.modelJob.attempt')=i.attempt THEN 1 ELSE 0 END AS jobAttemptMatches,
-            CASE WHEN json_type(i.payload,'$.status.modelJob.operationId')='text' THEN 1 ELSE 0 END AS jobOperationPresent,
-            CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='stage2-budget:deepseek.images-disabled' AND length(payload)>0) THEN 1 ELSE 0 END AS imageStopPresent,
-            (SELECT COUNT(*) FROM executions) AS executionCount,
-            CASE WHEN (SELECT COUNT(*) FROM executions)=0 THEN 'none' WHEN (SELECT json_extract(payload,'$.state') FROM executions) IN ('claimed','reserved','dispatch_intent','captured','complete','not_sent','unknown') THEN (SELECT json_extract(payload,'$.state') FROM executions) ELSE 'unrecognized' END AS executionState,
-            CASE WHEN EXISTS(SELECT 1 FROM executions WHERE json_type(payload,'$.receipt.capture')='object') THEN 1 ELSE 0 END AS executionCapturePresent,
-            CASE WHEN (SELECT json_extract(payload,'$.failurePhase') FROM executions) IN ('send_authorization','identity_revalidation','image_policy') THEN (SELECT json_extract(payload,'$.failurePhase') FROM executions) WHEN (SELECT json_type(payload,'$.failurePhase') FROM executions) IS NULL THEN 'none' ELSE 'unrecognized' END AS executionFailurePhase,
-            CASE WHEN (SELECT json_extract(payload,'$.result.billing') FROM executions) IN ('reported','unknown','not_sent') THEN (SELECT json_extract(payload,'$.result.billing') FROM executions) WHEN (SELECT json_type(payload,'$.result.billing') FROM executions) IS NULL THEN 'none' ELSE 'unrecognized' END AS executionBilling,
-            CASE WHEN (SELECT json_extract(payload,'$.result.outcome') FROM executions) IN ('succeeded','invalid_response','failed','timeout') THEN (SELECT json_extract(payload,'$.result.outcome') FROM executions) WHEN (SELECT json_type(payload,'$.result.outcome') FROM executions) IS NULL THEN 'none' ELSE 'unrecognized' END AS executionOutcome,
-            CASE WHEN EXISTS(SELECT 1 FROM executions WHERE json_type(payload,'$.result.providerHttpStatus')='integer' AND json_extract(payload,'$.result.providerHttpStatus') BETWEEN 100 AND 599) THEN (SELECT json_extract(payload,'$.result.providerHttpStatus') FROM executions) ELSE NULL END AS executionHttpStatus,
-            CASE WHEN EXISTS(SELECT 1 FROM executions WHERE json_type(payload,'$.result.usage')='object') THEN 1 ELSE 0 END AS executionUsagePresent,
-            CASE WHEN EXISTS(SELECT 1 FROM executions WHERE json_type(payload,'$.receipt')='object') THEN 1 ELSE 0 END AS executionReceiptPresent,
-            CAST(ROUND((julianday((SELECT json_extract(payload,'$.start.startedAt') FROM executions))-julianday(json_extract(i.payload,'$.uploadedAt')))*86400000) AS INTEGER) AS modelStartedAfterUploadMs,
-            CAST(ROUND((julianday((SELECT MIN(sent_at) FROM call_usage))-julianday(json_extract(i.payload,'$.uploadedAt')))*86400000) AS INTEGER) AS sentAfterUploadMs,
-            CASE WHEN json_type(i.payload,'$.parseAttempts')='integer' THEN json_extract(i.payload,'$.parseAttempts') ELSE NULL END AS parseAttempts,
-            CASE WHEN json_type(i.payload,'$.status.receipt')='object' THEN 1 ELSE 0 END AS receiptPresent,
-            CASE WHEN json_type(i.payload,'$.status.receipt')='object' AND json_extract(i.payload,'$.status.receipt.accountId')=i.owner_id THEN 1 ELSE 0 END AS receiptMatchesOwner,
-            CASE WHEN json_type(i.payload,'$.status.failure.code') IS NULL OR json_type(i.payload,'$.status.failure.code')='null' THEN 'none' WHEN json_extract(i.payload,'$.status.failure.code') IN ('AUTH_REQUIRED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','REVISION_CONFLICT','IDEMPOTENCY_CONFLICT','UPLOAD_REQUIRED','UNSAFE_OUTPUT','MODEL_DISABLED','USAGE_LIMIT','RECLAIMED','UNAVAILABLE','SOURCE_UNAVAILABLE','GRADE_UNCERTAIN') THEN json_extract(i.payload,'$.status.failure.code') ELSE 'unrecognized' END AS failureCode,
-            CASE WHEN json_type(i.payload,'$.status.failure.retryable') IN ('true','false') THEN json_extract(i.payload,'$.status.failure.retryable') ELSE NULL END AS retryable,
-            CASE WHEN json_type(i.payload,'$.status.document.unitCount')='integer' THEN json_extract(i.payload,'$.status.document.unitCount') ELSE NULL END AS unitCount,
-            CASE WHEN json_type(i.payload,'$.pages')='array' THEN json_array_length(i.payload,'$.pages') ELSE NULL END AS pagesLength,
-            CASE WHEN json_type(i.payload,'$.parsedRevision')='text' THEN 1 ELSE 0 END AS parsedRevisionPresent,
-            CASE WHEN json_type(i.payload,'$.draft')='object' THEN 1 ELSE 0 END AS storedDraftPresent,
-            CASE WHEN json_type(i.payload,'$.status.draft')='object' THEN 1 ELSE 0 END AS statusDraftPresent,
-            CASE WHEN json_type(i.payload,'$.draft.value.recallQuestions')='array' THEN json_array_length(i.payload,'$.draft.value.recallQuestions') ELSE NULL END AS storedRecallCount,
-            CASE WHEN json_type(i.payload,'$.status.draft.value.recallQuestions')='array' THEN json_array_length(i.payload,'$.status.draft.value.recallQuestions') ELSE NULL END AS statusRecallCount,
-            CASE WHEN json_extract(i.payload,'$.draft.revision')=json_extract(i.payload,'$.status.draft.revision') THEN 1 ELSE 0 END AS draftRevisionsMatch,
-            CASE WHEN json_type(i.payload,'$.status.modelJob.state') IS NULL OR json_type(i.payload,'$.status.modelJob.state')='null' THEN 'none' WHEN json_extract(i.payload,'$.status.modelJob.state') IN ('queued','running','complete','failed','unknown','cancelled') THEN json_extract(i.payload,'$.status.modelJob.state') ELSE 'unrecognized' END AS modelJobState,
-            CASE WHEN json_type(i.payload,'$.status.modelJob.attempt')='integer' THEN json_extract(i.payload,'$.status.modelJob.attempt') ELSE NULL END AS modelJobAttempt,
-            CASE WHEN json_extract(i.payload,'$.status.modelJob.revision')=i.revision THEN 1 ELSE 0 END AS jobRevisionMatches,
-            CASE WHEN json_type(i.payload,'$.workDeadline')='text' THEN 1 ELSE 0 END AS workDeadlinePresent,
-            CASE WHEN julianday(json_extract(i.payload,'$.workDeadline')) IS NOT NULL THEN 1 ELSE 0 END AS workDeadlineValid,
-            CASE WHEN julianday(json_extract(i.payload,'$.workDeadline')) IS NOT NULL THEN CASE WHEN julianday(json_extract(i.payload,'$.workDeadline'))<=julianday('now') THEN 1 ELSE 0 END ELSE NULL END AS workDeadlineExpiredNow,
-            CASE WHEN json_type(i.payload,'$.draftCompletion')='object' THEN 1 ELSE 0 END AS draftCompletionPresent,
-            CASE WHEN json_extract(i.payload,'$.draftCompletion.draftRevision')=json_extract(i.payload,'$.draft.revision')
-              AND json_extract(i.payload,'$.draftCompletion.operationId')=json_extract(i.payload,'$.status.modelJob.operationId')
-              AND json_extract(i.payload,'$.draftCompletion.attempt')=json_extract(i.payload,'$.status.modelJob.attempt') AND EXISTS(
-              SELECT 1 FROM drafts d WHERE d.operation_id=json_extract(i.payload,'$.draftCompletion.operationId')
-              AND d.route=json_extract(i.payload,'$.draftCompletion.route') AND d.state='complete'
-              AND json_extract(d.receipt,'$.modelJob.state')='complete'
-              AND json_extract(d.receipt,'$.modelJob.operationId')=d.operation_id
-              AND json_extract(d.receipt,'$.modelJob.attempt')=json_extract(i.payload,'$.draftCompletion.attempt')
-              AND json_extract(d.receipt,'$.draft.revision')=json_extract(i.payload,'$.draft.revision')
-              AND json_extract(d.receipt,'$.draft.value')=json_extract(i.payload,'$.draft.value')
-            ) THEN 1 ELSE 0 END AS draftCompletionMatches,
-            (SELECT COUNT(*) FROM calls) AS modelCallCount,
-            (SELECT COUNT(*) FROM calls c WHERE json_extract(c.payload,'$.attemptId')=c.attempt_id AND json_extract(c.payload,'$.intakeId')=c.intake_id) AS callIdentityMatchesCount,
-            (SELECT COUNT(*) FROM calls c WHERE json_extract(c.payload,'$.operationId')=json_extract(i.payload,'$.status.modelJob.operationId')) AS callJobOperationMatchesCount,
-            (SELECT COUNT(*) FROM calls c LEFT JOIN ai_daily_usage a ON a.attempt_id=c.attempt_id WHERE a.attempt_id IS NULL) AS usageMissingCount,
-            (SELECT json_group_array(json_object('route',route,'state',state,'receiptState',receiptState,'receiptJobState',receiptJobState,'count',n,'receiptDraftCount',receiptDraftCount)) FROM (
-              SELECT route,CASE WHEN state IN ('pending','complete') THEN state ELSE 'unrecognized' END state,
-                CASE WHEN json_extract(receipt,'$.state') IN ('staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed') THEN json_extract(receipt,'$.state') WHEN receipt IS NULL THEN 'none' ELSE 'unrecognized' END receiptState,
-                CASE WHEN json_extract(receipt,'$.modelJob.state') IN ('queued','running','complete','failed','unknown','cancelled') THEN json_extract(receipt,'$.modelJob.state') WHEN json_type(receipt,'$.modelJob.state') IS NULL THEN 'none' ELSE 'unrecognized' END receiptJobState,
-                COUNT(*) n,SUM(CASE WHEN json_type(receipt,'$.draft')='object' THEN 1 ELSE 0 END) receiptDraftCount
-              FROM drafts GROUP BY route,2,3,4
-            )) AS draftOperations,
-            (SELECT json_group_array(json_object('state',state,'outcome',outcome,'billing',billing,'code',code,'httpStatus',httpStatus,'count',n)) FROM (
-              SELECT CASE WHEN state IN ('pending','complete','unknown') THEN state ELSE 'unrecognized' END state,
-                CASE WHEN json_extract(payload,'$.outcome') IN ('succeeded','invalid_response','failed','timeout') THEN json_extract(payload,'$.outcome') WHEN json_type(payload,'$.outcome') IS NULL THEN 'none' ELSE 'unrecognized' END outcome,
-                CASE WHEN json_extract(payload,'$.billing') IN ('reported','unknown','not_sent') THEN json_extract(payload,'$.billing') WHEN json_type(payload,'$.billing') IS NULL THEN 'none' ELSE 'unrecognized' END billing,
-                CASE WHEN json_extract(payload,'$.code') IN ('AUTH_REQUIRED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','REVISION_CONFLICT','IDEMPOTENCY_CONFLICT','UPLOAD_REQUIRED','UNSAFE_OUTPUT','MODEL_DISABLED','USAGE_LIMIT','RECLAIMED','UNAVAILABLE','SOURCE_UNAVAILABLE','GRADE_UNCERTAIN') THEN json_extract(payload,'$.code') WHEN json_type(payload,'$.code') IS NULL OR json_type(payload,'$.code')='null' THEN 'none' ELSE 'unrecognized' END code,
-                CASE WHEN json_type(payload,'$.providerHttpStatus')='integer' AND json_extract(payload,'$.providerHttpStatus') BETWEEN 100 AND 599 THEN json_extract(payload,'$.providerHttpStatus') ELSE NULL END httpStatus,
-                COUNT(*) n FROM calls GROUP BY 1,2,3,4,5
-            )) AS modelCalls,
-            (SELECT json_group_array(json_object('purpose',purpose,'state',state,'count',n,'questions',questions,'reservedCostMicros',reservedCostMicros,'chargedCostMicros',chargedCostMicros,'chargedNonNullCount',chargedNonNullCount,'sentCount',sentCount)) FROM (
-              SELECT CASE WHEN purpose IN ('practice','upload') THEN purpose ELSE 'unrecognized' END purpose,
-                CASE WHEN state IN ('prepared','reserved','sent','settled','unknown','not_sent','imported') THEN state ELSE 'unrecognized' END state,
-                COUNT(*) n,SUM(questions) questions,SUM(reserved_cost_micros) reservedCostMicros,
-                SUM(charged_cost_micros) chargedCostMicros,COUNT(charged_cost_micros) chargedNonNullCount,
-                SUM(CASE WHEN sent_at IS NOT NULL THEN 1 ELSE 0 END) sentCount
-              FROM call_usage GROUP BY 1,2
-            )) AS usage
-          FROM sample i`;
-          // Username is the account observed in the original authenticated photo tab, not the earlier owner assumption.
-          const params=['provestx','2026-10-23T18:08:50.596Z','2026-10-16T18:08:00.000Z','2026-10-16T18:10:00.000Z'];
-          try {
-            if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/codex/diagnose-timeout-20261016'||!process.env.CLOUDFLARE_API_TOKEN) throw new SafeFailure('MISSING_RUNNER_CREDENTIAL');
-            let response;
-            report.queryCount=1;
-            try {
-              response=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query',{
-                method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
-                headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},
-                body:JSON.stringify({sql,params}),
-              });
-            } catch { throw new SafeFailure('D1_REQUEST_UNAVAILABLE'); }
-            report.httpStatus=response.status;
-            if(!response.ok) throw new SafeFailure('D1_HTTP_ERROR',response.status);
-            let body;
-            try { body=await response.json(); } catch { throw new SafeFailure('D1_RESPONSE_INVALID',response.status); }
-            if(body?.success!==true||!Array.isArray(body.result)||body.result.length!==1||body.result[0]?.success!==true) throw new SafeFailure('D1_QUERY_REJECTED',response.status);
-            const result=body.result[0];
-            if(result.meta?.rows_written!==0||result.meta?.changed_db!==false) throw new SafeFailure('D1_READ_ONLY_UNCONFIRMED',response.status);
-            Object.assign(report,{readOnly:{rowsWritten:0,changedDb:false,rowsRead:integer(result.meta.rows_read,0,Number.MAX_SAFE_INTEGER)?result.meta.rows_read:null},matchedCount:Array.isArray(result.results)?Math.min(result.results.length,2):null});
-            if(!Array.isArray(result.results)||result.results.length!==1) throw new SafeFailure('SAMPLE_NOT_UNIQUE',response.status);
-            const rows=result.results.map(row=>{
-              const flags=['executionUsagePresent','executionReceiptPresent','parsePendingEligible','draftPendingEligible','jobAttemptMatches','jobOperationPresent','imageStopPresent','executionCapturePresent','receiptPresent','receiptMatchesOwner','parsedRevisionPresent','storedDraftPresent','statusDraftPresent','draftRevisionsMatch','jobRevisionMatches','workDeadlinePresent','workDeadlineValid','draftCompletionPresent','draftCompletionMatches'];
-              const nullableCounts=['modelStartedAfterUploadMs','sentAfterUploadMs','parseAttempts','unitCount','pagesLength','storedRecallCount','statusRecallCount','modelJobAttempt'];
-              const counts=['executionCount','attempt','modelCallCount','callIdentityMatchesCount','callJobOperationMatchesCount','usageMissingCount'];
-              const keys=['executionFailurePhase','executionBilling','executionOutcome','executionHttpStatus','executionState','snapshotAt','state','failureCode','retryable','modelJobState','workDeadlineExpiredNow','draftOperations','modelCalls','usage',...flags,...nullableCounts,...counts];
-              if(!exactKeys(row,keys)||!['none','unrecognized','send_authorization','identity_revalidation','image_policy'].includes(row.executionFailurePhase)||!billings.has(row.executionBilling)||!outcomes.has(row.executionOutcome)||(row.executionHttpStatus!==null&&!integer(row.executionHttpStatus,100,599))||!['none','unrecognized','claimed','reserved','dispatch_intent','captured','complete','not_sent','unknown'].includes(row.executionState)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(row.snapshotAt)||!states.has(row.state)||!failures.has(row.failureCode)||!modelStates.has(row.modelJobState)||!flags.every(key=>[0,1].includes(row[key]))||!nullableCounts.every(key=>row[key]===null||integer(row[key]))||!counts.every(key=>integer(row[key]))||![null,0,1].includes(row.retryable)||![null,0,1].includes(row.workDeadlineExpiredNow)) throw new SafeFailure('STRUCTURE_INVALID',response.status);
-              const draftOperations=list(row.draftOperations,['route','state','receiptState','receiptJobState','count','receiptDraftCount'],v=>v.route==='/intake/draft'&&['pending','complete','unrecognized'].includes(v.state)&&(states.has(v.receiptState)||v.receiptState==='none')&&modelStates.has(v.receiptJobState)&&integer(v.count,1)&&integer(v.receiptDraftCount,0,v.count));
-              const modelCalls=list(row.modelCalls,['state','outcome','billing','code','httpStatus','count'],v=>callStates.has(v.state)&&outcomes.has(v.outcome)&&billings.has(v.billing)&&failures.has(v.code)&&(v.httpStatus===null||integer(v.httpStatus,100,599))&&integer(v.count,1));
-              const usage=list(row.usage,['purpose','state','count','questions','reservedCostMicros','chargedCostMicros','chargedNonNullCount','sentCount'],v=>['practice','upload','unrecognized'].includes(v.purpose)&&usageStates.has(v.state)&&integer(v.count,1)&&integer(v.questions,0,Number.MAX_SAFE_INTEGER)&&integer(v.reservedCostMicros,0,Number.MAX_SAFE_INTEGER)&&(v.chargedCostMicros===null||integer(v.chargedCostMicros,0,Number.MAX_SAFE_INTEGER))&&integer(v.chargedNonNullCount,0,v.count)&&integer(v.sentCount,0,v.count)&&(v.chargedNonNullCount===0)===(v.chargedCostMicros===null));
-              return {executionFailurePhase:row.executionFailurePhase,executionBilling:row.executionBilling,executionOutcome:row.executionOutcome,executionHttpStatus:row.executionHttpStatus,executionState:row.executionState,snapshotAt:row.snapshotAt,state:row.state,failureCode:row.failureCode,retryable:row.retryable===null?null:row.retryable===1,modelJobState:row.modelJobState,workDeadlineExpiredNow:row.workDeadlineExpiredNow===null?null:row.workDeadlineExpiredNow===1,...Object.fromEntries(flags.map(key=>[key,row[key]===1])),...Object.fromEntries([...nullableCounts,...counts].map(key=>[key,row[key]])),draftOperations,modelCalls,usage};
-            });
-            Object.assign(report,{status:'success',code:'SAMPLE_STRUCTURE_READ',matchedCount:1,sentAtMeaning:'local-send-marker-not-provider-receipt',chargedMeaning:'sum-of-known-charges-only-null-is-unknown',readOnly:{rowsWritten:0,changedDb:false,rowsRead:integer(result.meta.rows_read,0,Number.MAX_SAFE_INTEGER)?result.meta.rows_read:null},rows});
-          } catch(error) {
-            report.status='failed';
-            report.code=error instanceof SafeFailure&&codes.has(error.code)?error.code:'DIAGNOSTIC_UNAVAILABLE';
-            if(error instanceof SafeFailure&&integer(error.status,100,599)) report.httpStatus=error.status;
-            process.exitCode=1;
-          } finally {
-            // No exception message, stack, API body or source object is logged.
-            try {
-              console.log(JSON.stringify(report));
-            } catch {
-              console.log(JSON.stringify({status:'failed',code:'DIAGNOSTIC_OUTPUT_UNAVAILABLE'}));
-              process.exitCode=1;
-            }
-          }
-          NODE
-      - name: GET active Worker runtime limits and settings only
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          node --input-type=module <<'NODE'
-          // Runner-only read diagnosis. No retries, production writes or raw responses.
-          // Supply CLOUDFLARE_API_TOKEN from the existing GitHub Secret; never print it.
-          const accountId = "b47e61f0f5f8d4c78c85f941a07ffa50";
-          const workerName = "unncstudy-workbench";
-          const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`;
-          const checks = [];
+          // REVIEW ONLY: do not dispatch until the user approves the GET/SELECT exception.
+          // At most 3 metadata/query POSTs; no retries, saved query, tail, logging change,
+          // application endpoint, D1/R2 write, model request or raw telemetry output.
+          // Official schemas verified 2026-10-16:
+          // https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/methods/keys/
+          // https://developers.cloudflare.com/api/resources/workers/subresources/observability/subresources/telemetry/methods/query/
+          // https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil
+          const endpoint = "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/observability/telemetry";
+          const worker = "unncstudy-workbench";
+          const timeframe = Object.freeze({
+            from: Date.parse("2026-10-16T18:08:35Z"),
+            to: Date.parse("2026-10-16T18:09:40Z"),
+          });
+          const fields = Object.freeze({
+            service: ["$metadata.service", "string"],
+            trigger: ["$metadata.trigger", "string"],
+            type: ["$metadata.type", "string"],
+            message: ["$metadata.message", "string"],
+            outcome: ["$workers.outcome", "string"],
+            cpu: ["$workers.cpuTimeMs", "number"],
+            wall: ["$workers.wallTimeMs", "number"],
+          });
+          const outcomes = new Set(["ok", "canceled", "exception", "unknown", "exceededCpu"]);
+          const cancellation = "waitUntil() tasks did not complete within the allowed time after invocation end and have been cancelled.";
+          // The keys endpoint verifies every field/type before either aggregate query.
+          // This accepts the documented trigger display forms, never a different route.
+          const triggerPattern = "^POST (?:https://unncstudy[.]online)?/api/local/v2/intake/upload(?:[?].*)?$";
           const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-          const has = (value, key) => object(value) && Object.hasOwn(value, key);
-          const cpu = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
-          const usage = (value) => ["standard", "bundled", "unbound"].includes(value) ? value : null;
-          const age = (value) => {
-            if (typeof value !== "string") return null;
-            const time = Date.parse(value), elapsed = Date.now() - time;
-            return Number.isFinite(time) && elapsed >= 0 ? Math.floor(elapsed / 1000) : null;
-          };
-          const diagnosticError = (code) => Object.assign(new Error(), { diagnosticCode: code });
-          const codes = new Set(["RUNNER_REQUIRED", "TOKEN_UNAVAILABLE", "CF_GET_FAILED", "CF_RESPONSE_INVALID", "DEPLOYMENT_UNCONFIRMED", "VERSION_SHAPE_UNCONFIRMED", "SETTINGS_SHAPE_UNCONFIRMED"]);
-          async function get(route, label, token) {
-            const record = { route: label, httpStatus: null, shape: {} };
-            checks.push(record);
-            const response = await fetch(`${base}${route}`, {
-              method: "GET",
-              headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-              redirect: "error",
-              signal: AbortSignal.timeout(15000),
+          const numeric = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+          const safeError = (code) => Object.assign(new Error(), { diagnosticCode: code });
+          const codes = new Set(["RUNNER_SCOPE_REQUIRED", "TOKEN_UNAVAILABLE", "REQUEST_LIMIT", "TELEMETRY_HTTP_FAILED", "TELEMETRY_JSON_INVALID", "TELEMETRY_SHAPE_UNKNOWN", "REQUIRED_KEYS_UNCONFIRMED", "QUERY_DRY_UNCONFIRMED", "QUERY_NOT_COMPLETE", "QUERY_AGGREGATES_UNKNOWN", "OUTCOME_UNRECOGNIZED", "INVOCATION_NOT_FOUND"]);
+          const checks = [];
+          const fieldPresence = {};
+          function filter(name, operation, value) {
+            return { key: fields[name][0], type: fields[name][1], operation, value };
+          }
+          async function post(route, label, body, token) {
+            if (checks.length >= 3 || !["keys", "query"].includes(route)) throw safeError("REQUEST_LIMIT");
+            const check = { stage: label, httpStatus: null };
+            checks.push(check);
+            const response = await fetch(`${endpoint}/${route}`, {
+              method: "POST", redirect: "error", signal: AbortSignal.timeout(20000),
+              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+              body: JSON.stringify(body),
             });
-            record.httpStatus = response.status;
-            if (!response.ok) throw diagnosticError("CF_GET_FAILED");
-            let body;
-            try { body = await response.json(); }
-            catch { throw diagnosticError("CF_RESPONSE_INVALID"); }
-            record.shape = { envelopeObject: object(body), successTrue: body?.success === true, resultObject: object(body?.result) };
-            if (!object(body) || body.success !== true || !object(body.result)) throw diagnosticError("CF_RESPONSE_INVALID");
-            return { result: body.result, record };
+            check.httpStatus = response.status;
+            if (!response.ok) throw safeError("TELEMETRY_HTTP_FAILED");
+            let envelope;
+            try { envelope = await response.json(); }
+            catch { throw safeError("TELEMETRY_JSON_INVALID"); }
+            if (!object(envelope) || envelope.success !== true) throw safeError("TELEMETRY_SHAPE_UNKNOWN");
+            return envelope.result;
+          }
+          function aggregateRows(result, aliases, grouped) {
+            if (!object(result) || !object(result.run) || result.run.dry !== true) throw safeError("QUERY_DRY_UNCONFIRMED");
+            if (result.run.status !== "COMPLETED") throw safeError("QUERY_NOT_COMPLETE");
+            if (!Array.isArray(result.calculations) || result.calculations.length !== aliases.length) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+            const seen = new Set(), rows = new Map();
+            for (const calculation of result.calculations) {
+              if (!object(calculation) || !aliases.includes(calculation.alias) || seen.has(calculation.alias) || !Array.isArray(calculation.aggregates)) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+              seen.add(calculation.alias);
+              for (const aggregate of calculation.aggregates) {
+                if (!object(aggregate) || !numeric(aggregate.count) || !numeric(aggregate.sampleInterval) || aggregate.sampleInterval < 1 || !numeric(aggregate.value)) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+                const groups = aggregate.groups ?? [];
+                if (!Array.isArray(groups) || groups.length !== (grouped ? 1 : 0)) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+                const outcome = grouped ? groups[0]?.value : "all";
+                if (grouped && (groups[0]?.key !== fields.outcome[0] || !outcomes.has(outcome))) throw safeError("OUTCOME_UNRECOGNIZED");
+                const row = rows.get(outcome) ?? { ...(grouped ? { outcome } : {}), sampled: false };
+                if (Object.hasOwn(row, calculation.alias)) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+                row[calculation.alias] = aggregate.value;
+                row.sampled ||= aggregate.sampleInterval > 1;
+                rows.set(outcome, row);
+              }
+            }
+            for (const row of rows.values()) if (!aliases.every((alias) => Object.hasOwn(row, alias))) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+            return [...rows.values()];
+          }
+          function query(label, filters, calculations, groupBys = []) {
+            return { queryId: `unnc-upload-timeout-${label}-20261016`, timeframe,
+              dry: true, chartType: "aggregate", ignoreSeries: true, limit: 10,
+              view: "calculations", parameters: { filters, filterCombination: "and", calculations, groupBys, limit: 10 } };
           }
           try {
-            if (process.env.GITHUB_ACTIONS !== "true") throw diagnosticError("RUNNER_REQUIRED");
+            if (process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_REPOSITORY !== "provestx/unnc-year1" || process.env.GITHUB_REF !== "refs/heads/codex/diagnose-timeout-20261016" || process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") throw safeError("RUNNER_SCOPE_REQUIRED");
             const token = process.env.CLOUDFLARE_API_TOKEN;
-            if (typeof token !== "string" || !token) throw diagnosticError("TOKEN_UNAVAILABLE");
-            const { result: deploymentResult, record: deploymentCheck } = await get("/deployments", "deployments", token);
-            const deployments = deploymentResult.deployments;
-            const current = Array.isArray(deployments) ? deployments[0] : undefined;
-            const versions = current?.versions;
-            Object.assign(deploymentCheck, {
-              count: Array.isArray(deployments) ? deployments.length : null,
-              activeVersionCount: Array.isArray(versions) ? versions.length : null,
-              deploymentAgeSeconds: age(current?.created_on),
-            });
-            Object.assign(deploymentCheck.shape, { deploymentsArray: Array.isArray(deployments), createdOnPresent: has(current, "created_on"), singleFullTrafficVersion: Array.isArray(versions) && versions.length === 1 && versions[0]?.percentage === 100 });
-            const versionId = versions?.[0]?.version_id;
-            if (!deploymentCheck.shape.singleFullTrafficVersion || typeof versionId !== "string" || !/^[a-f0-9-]{36}$/.test(versionId)) throw diagnosticError("DEPLOYMENT_UNCONFIRMED");
-            const { result: version, record: versionCheck } = await get(`/versions/${encodeURIComponent(versionId)}`, "active-version", token);
-            const runtime = version.resources?.script_runtime;
-            Object.assign(versionCheck.shape, { resourcesObject: object(version.resources), scriptRuntimeObject: object(runtime), limitsObject: object(runtime?.limits), cpuMsPresent: has(runtime?.limits, "cpu_ms"), usageModelPresent: has(runtime, "usage_model"), metadataObject: object(version.metadata), metadataCreatedOnPresent: has(version.metadata, "created_on"), activeVersionMatches: version.id === versionId });
-            Object.assign(versionCheck, { cpu_ms: cpu(runtime?.limits?.cpu_ms), usage_model: usage(runtime?.usage_model), versionAgeSeconds: age(version.metadata?.created_on) });
-            if (!object(runtime) || !versionCheck.shape.activeVersionMatches) throw diagnosticError("VERSION_SHAPE_UNCONFIRMED");
-            const { result: settings, record: settingsCheck } = await get("/settings", "settings", token);
-            const observability = settings.observability;
-            Object.assign(settingsCheck.shape, { limitsObject: object(settings.limits), cpuMsPresent: has(settings.limits, "cpu_ms"), usageModelPresent: has(settings, "usage_model"), observabilityObject: object(observability), headSamplingRatePresent: has(observability, "head_sampling_rate"), logsObject: object(observability?.logs), logsSamplingRatePresent: has(observability?.logs, "head_sampling_rate") });
-            Object.assign(settingsCheck, { cpu_ms: cpu(settings.limits?.cpu_ms), usage_model: usage(settings.usage_model), observabilityEnabled: typeof observability?.enabled === "boolean" ? observability.enabled : null, invocationLogsEnabled: typeof observability?.logs?.invocation_logs === "boolean" ? observability.logs.invocation_logs : null });
-            console.log(JSON.stringify({ status: "completed", requestCount: checks.length, checks }));
+            if (typeof token !== "string" || !token) throw safeError("TOKEN_UNAVAILABLE");
+            const keys = await post("keys", "keys", {
+              from: timeframe.from, to: timeframe.to, limit: 100,
+              filters: [filter("service", "eq", worker)],
+              keyNeedle: { value: "^\\$(?:metadata[.](?:service|trigger|type|message)|workers[.](?:outcome|cpuTimeMs|wallTimeMs))$", isRegex: true, matchCase: false },
+            }, token);
+            if (!Array.isArray(keys) || keys.some((row) => !object(row) || typeof row.key !== "string" || !["string", "number", "boolean"].includes(row.type))) throw safeError("TELEMETRY_SHAPE_UNKNOWN");
+            for (const [name, [key, type]] of Object.entries(fields)) fieldPresence[name] = keys.filter((row) => row.key === key && row.type === type).length === 1;
+            if (Object.values(fieldPresence).some((present) => !present)) throw safeError("REQUIRED_KEYS_UNCONFIRMED");
+            const scope = [filter("service", "eq", worker), filter("trigger", "regex", triggerPattern)];
+            const counts = await post("query", "outcome-aggregates", query("outcome", [...scope, filter("type", "eq", "cf-worker-event")], [
+              { operator: "count", alias: "eventCount" },
+              { operator: "max", key: fields.cpu[0], keyType: "number", alias: "cpuMaxMs" },
+              { operator: "max", key: fields.wall[0], keyType: "number", alias: "wallMaxMs" },
+            ], [{ type: "string", value: fields.outcome[0] }]), token);
+            const rows = aggregateRows(counts, ["eventCount", "cpuMaxMs", "wallMaxMs"], true);
+            if (!rows.length || rows.reduce((sum, row) => sum + row.eventCount, 0) === 0) throw safeError("INVOCATION_NOT_FOUND");
+            const warning = await post("query", "platform-cancel-warning", query("warning", [...scope, filter("message", "eq", cancellation)], [{ operator: "count", alias: "eventCount" }]), token);
+            const warnings = aggregateRows(warning, ["eventCount"], false);
+            if (warnings.length > 1) throw safeError("QUERY_AGGREGATES_UNKNOWN");
+            console.log(JSON.stringify({ status: "completed", requestCount: checks.length, checks, fieldPresence,
+              invocationOutcomes: rows, singleUnsampledInvocation: rows.length === 1 && rows[0].eventCount === 1 && !rows[0].sampled, platformCancelWarningSeen: (warnings[0]?.eventCount ?? 0) > 0,
+              cancellationAbsenceConclusive: false }));
           } catch (error) {
-            const code = codes.has(error?.diagnosticCode) ? error.diagnosticCode : error?.name === "TimeoutError" ? "GET_TIMEOUT" : "GET_UNAVAILABLE";
-            console.log(JSON.stringify({ status: "failed", code, requestCount: checks.length, checks }));
+            const code = codes.has(error?.diagnosticCode) ? error.diagnosticCode : error?.name === "TimeoutError" ? "TELEMETRY_TIMEOUT" : "TELEMETRY_UNAVAILABLE";
+            console.log(JSON.stringify({ status: "failed", code, requestCount: checks.length, checks, fieldPresence }));
             process.exitCode = 1;
           }
           NODE
+
