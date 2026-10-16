@@ -4,6 +4,10 @@ import {
 } from "./access/legacy-owner";
 import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
+  hasSiteMaintenance,
+  readSiteMaintenance,
+} from "./access/site-maintenance";
+import {
   assertMaintenanceOpen,
   bindReleaseMaintenance,
   hasProductionReleaseMaintenance,
@@ -126,6 +130,7 @@ export function createStage2Runtime(
     "createModules"
   > & {
     productionAuthority?: ProductionAssemblyAuthority;
+    configuredProduction?: boolean;
     productionModelPorts?: ModelDomainPorts;
     productionOwnerAuthority?: ProductionOwnerOperationAuthority;
     productionBackground?: "queue" | "durable_outbox";
@@ -147,7 +152,11 @@ export function createStage2Runtime(
   options = Object.freeze({ ...options });
   if (env.STAGE2_ACCESS_ENABLED !== "true")
     throw new AccessError("UNAVAILABLE", 503, true);
-  if (!isolatedAccountMode(env) && !options.productionAuthority)
+  if (
+    !isolatedAccountMode(env) &&
+    !options.productionAuthority &&
+    !options.configuredProduction
+  )
     throw new AccessError("UNAVAILABLE", 503, true);
   if (options.productionAuthority) {
     assertProductionBinding(env, options.productionAuthority);
@@ -164,7 +173,11 @@ export function createStage2Runtime(
     else if (options.productionModelPorts)
       throw new AccessError("MODEL_DISABLED", 503);
   }
-  if (options.productionModelPorts && !options.productionAuthority)
+  if (
+    options.productionModelPorts &&
+    !options.productionAuthority &&
+    !options.configuredProduction
+  )
     throw new AccessError("MODEL_DISABLED", 503);
   if (options.productionOwnerAuthority) {
     if (!options.productionAuthority) throw new AccessError("UNAVAILABLE", 503);
@@ -191,6 +204,7 @@ export function createStage2Runtime(
     throw new AccessError("UNAVAILABLE", 503, true);
   if (
     options.productionBackground &&
+    !options.configuredProduction &&
     (!options.productionAuthority ||
       productionAssemblyReview(options.productionAuthority, env.DB)
         .backgroundKind !== options.productionBackground)
@@ -255,12 +269,16 @@ export function createStage2Runtime(
     readOwnData: loadOwn,
     createModules(ports) {
       modules = options.createModules(ports);
-      if (options.productionAuthority && options.productionModelPorts) {
-        assertReviewedProductionModelPorts(
-          options.productionAuthority,
-          env.DB,
-          options.productionModelPorts,
-        );
+      if (
+        (options.productionAuthority || options.configuredProduction) &&
+        options.productionModelPorts
+      ) {
+        if (options.productionAuthority)
+          assertReviewedProductionModelPorts(
+            options.productionAuthority,
+            env.DB,
+            options.productionModelPorts,
+          );
         assertReviewedStage2Modules(modules, options.productionModelPorts);
       } else if (
         modules.provider.mode === "approved_live" ||
@@ -430,7 +448,9 @@ export async function reconcileScheduledStage2(
   const production = productionRuntimes.get(runtime);
   const dryRun = production
     ? (await maintenanceSnapshot(env.DB)).state !== "open"
-    : env.STAGE2_MAINTENANCE_ENABLED !== "true";
+    : hasSiteMaintenance(env.DB)
+      ? (await readSiteMaintenance(env.DB)).enabled
+      : env.STAGE2_MAINTENANCE_ENABLED !== "true";
   return runtime.reconcile(dryRun);
 }
 

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { IntakeError, ProviderHttpError } from "../lib/intake/errors";
+import {
+  IntakeError,
+  ProviderHttpError,
+  ModelNotSentError,
+} from "../lib/intake/errors";
 import type { ModelExecutionOptions } from "./model-execution";
 import { parseStrictModelJson } from "./model-response";
 import { DEEPSEEK_REQUEST_LIMITS, screenshotContent } from "./intake/deepseek";
@@ -73,7 +77,7 @@ export function createProductionDeepSeekTransport(
   const send = options.fetch ?? globalThis.fetch;
   if (!env || typeof send !== "function")
     throw new IntakeError("MODEL_DISABLED", 503);
-  return async (body, signal) => {
+  return async (body, signal, beforeSend) => {
     try {
       if (
         typeof body !== "string" ||
@@ -120,9 +124,9 @@ export function createProductionDeepSeekTransport(
       });
       textSourceSchema.parse(parseStrictModelJson(text, maxBytes));
     } catch {
-      throw new IntakeError("INVALID_INPUT", 400);
+      throw new ModelNotSentError("INVALID_INPUT", 400);
     }
-    if (signal.aborted) throw unavailable();
+    if (signal.aborted) throw new ModelNotSentError();
     let key: string | undefined;
     try {
       // Read the existing secret only after the executor enters actual dispatch.
@@ -131,8 +135,9 @@ export function createProductionDeepSeekTransport(
       if (typeof key !== "string" || !/^[\x21-\x7e]{1,1024}$/.test(key))
         throw new Error();
     } catch {
-      throw new IntakeError("MODEL_DISABLED", 503);
+      throw new ModelNotSentError("MODEL_DISABLED");
     }
+    let sent = false;
     let abort!: () => void;
     const aborted = new Promise<never>((_resolve, reject) => {
       abort = () => reject(unavailable());
@@ -141,6 +146,10 @@ export function createProductionDeepSeekTransport(
     try {
       const pending = Promise.resolve().then(async () => {
         if (signal.aborted) throw unavailable();
+        // The queued provider dispatch may itself cross Beijing midnight.
+        // Recheck the reserved day/month synchronously beside the actual fetch.
+        beforeSend?.();
+        sent = true;
         const response = await send(endpoint, {
           method: "POST",
           headers: {
@@ -178,6 +187,7 @@ export function createProductionDeepSeekTransport(
       return await Promise.race([pending, aborted]);
     } catch (error) {
       // Never expose provider exceptions, response bodies, URLs or the secret.
+      if (!sent) throw new ModelNotSentError();
       throw error instanceof ProviderHttpError ? error : unavailable();
     } finally {
       signal.removeEventListener("abort", abort);

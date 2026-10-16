@@ -8,7 +8,7 @@ import {
   type TrustedPrincipal,
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
 import {
   validateDraftInput,
   validateVisualDraft,
@@ -23,7 +23,7 @@ import {
   type ValidatedGrade,
 } from "../lib/learning/domain";
 import { strictGradeValidator } from "../lib/learning/validation";
-import { learningModelHash } from "./learning/model";
+import { learningModelHash, LearningModelFailure } from "./learning/model";
 import {
   assertLearningSourceText,
   learningSourceFingerprint,
@@ -508,7 +508,11 @@ function bridge(
         signal,
         actorHash,
       });
-      const receipt = await send(prepared, signal);
+      const receipt = await send(prepared, signal).catch((error) => {
+        if (error instanceof ModelNotSentError)
+          throw new LearningModelFailure("not_sent");
+        throw error;
+      });
       return strictGradeValidator.validate(receipt.output, input);
     },
   });

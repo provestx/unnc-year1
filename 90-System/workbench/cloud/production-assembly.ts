@@ -14,7 +14,11 @@ import {
   type Stage2WorkJob,
 } from "../lib/stage2-contracts";
 import { bindAccountLifecycle } from "./access/account-lifecycle";
-import { isolatedAccountMode, type AccountEnv } from "./accounts";
+import {
+  configureNativeAccountPolicy,
+  isolatedAccountMode,
+  type AccountEnv,
+} from "./accounts";
 import {
   withProductionReleaseMaintenance,
   maintenanceSnapshot,
@@ -52,6 +56,9 @@ import {
   bindProductionLegacyOwnerBridge,
   readLegacyOwnerBinding,
 } from "./access/legacy-owner";
+import { bindSiteMaintenance } from "./access/site-maintenance";
+import { createConfiguredProductionModelDomainPorts } from "./production-model-ports";
+import { createD1PrivateLearningSource } from "./learning/private-source";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -85,7 +92,8 @@ export function productionModelDomainServices(env: AccountEnv) {
   const services = modelServices.get(env);
   const runtime = stage2Runtime(env);
   const scope = assemblyScopes.get(env);
-  if (!services || !runtime || !scope) throw closed();
+  if (!services || !runtime || (!scope && !configuredRuntimes.has(env)))
+    throw closed();
   return services;
 }
 const registrations = new WeakMap<
@@ -103,6 +111,111 @@ const assemblyScopes = new WeakMap<
 >();
 const closed = () =>
   new Error("Reviewed production wiring unavailable; admission closed");
+
+const configuredRuntimes = new WeakSet<AccountEnv>();
+const configuredInstalling = new WeakMap<AccountEnv, Promise<Stage2Runtime>>();
+// 1.1 production wiring uses deployed configuration and existing D1 identity
+// records. Historical review loaders remain offline compatibility code only.
+export async function ensureConfiguredProductionRuntime(
+  env: AccountEnv & {
+    MATERIAL_ORIGINALS?: R2Bucket;
+    MATERIAL_CLEAN?: R2Bucket;
+    GRADER_API_KEY?: string;
+  },
+): Promise<Stage2Runtime | undefined> {
+  if (!isolatedAccountMode(env) && env.DB) configureNativeAccountPolicy(env.DB);
+  if (isolatedAccountMode(env) || env.STAGE2_ACCESS_ENABLED !== "true")
+    return stage2Runtime(env);
+  if (
+    env.ACCOUNTS_ENABLED !== "true" ||
+    !env.DB ||
+    !env.MATERIAL_ORIGINALS ||
+    !env.MATERIAL_CLEAN ||
+    env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
+  )
+    throw new Error("Production bindings unavailable");
+  const existing = stage2Runtime(env);
+  if (existing) return existing;
+  const pending = configuredInstalling.get(env);
+  if (pending) return pending;
+  const install = (async () => {
+    bindSiteMaintenance(env.DB);
+    bindAccountLifecycle(env.DB, []);
+    let services: ProductionModelServices | undefined;
+    const models = await createConfiguredProductionModelDomainPorts(env, {
+      identity: () => {
+        if (!services) throw closed();
+        return services.identity;
+      },
+      materials: () => {
+        if (!services) throw closed();
+        return services.materials;
+      },
+    });
+    const originals = new R2PrivateStorage(env.MATERIAL_ORIGINALS!);
+    const clean = new R2PrivateStorage(env.MATERIAL_CLEAN!);
+    const privateLearningSource = createD1PrivateLearningSource(
+      env.DB,
+      originals,
+      { materialLifecycle: true },
+    );
+    const select = (key: string) =>
+      key.startsWith("original/") || key.startsWith("visual/")
+        ? originals
+        : key.startsWith("clean/")
+          ? clean
+          : (() => {
+              throw closed();
+            })();
+    const runtime = createStage2Runtime(env, {
+      configuredProduction: true,
+      productionBackground: "durable_outbox",
+      productionModelPorts: models,
+      createModules(ports) {
+        const modules = createStage2Modules(env.DB, ports, {
+          storage: {
+            get: (key) => select(key).get(key),
+            async put(key, bytes) {
+              await assertMaintenanceOpen(env.DB);
+              await select(key).put(key, bytes);
+            },
+            async remove(key) {
+              await assertMaintenanceOpen(env.DB);
+              await select(key).remove(key);
+            },
+          },
+          parser: createIntakeDocumentParser({ deferImageRecognition: true }),
+          dispatcher: {
+            async enqueue(job) {
+              stage2WorkJobSchema.parse({ kind: "parse", ...job });
+              await assertMaintenanceOpen(env.DB);
+            },
+          },
+          async enqueueWork(job) {
+            stage2WorkJobSchema.parse(job);
+            await assertMaintenanceOpen(env.DB);
+          },
+          provider: models.draftProvider,
+          modelDomainPorts: models,
+          learning: { model: models.learningModel },
+          privateLearningSource,
+          materialLifecycle: true,
+        });
+        services = { identity: ports.identity, materials: modules.materials };
+        return modules;
+      },
+    });
+    configuredRuntimes.add(env);
+    modelServices.set(env, services!);
+    return runtime;
+  })();
+  configuredInstalling.set(env, install);
+  try {
+    return await install;
+  } finally {
+    configuredInstalling.delete(env);
+  }
+}
 export async function productionSchemaHash(db: D1Database): Promise<string> {
   const result = await db
     .prepare(

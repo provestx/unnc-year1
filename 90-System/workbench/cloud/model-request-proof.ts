@@ -11,14 +11,15 @@ import {
   deepSeekUsageCostMicros,
   screenshotContent,
 } from "./intake/deepseek";
+import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
 export type ModelRequestEvidence = {
   evidenceRef: string;
   modelVersion: string;
   priceVersion: string;
-  checkedAt: string;
-  expiresAt: string;
+  checkedAt?: string;
+  expiresAt?: string;
   purposes: readonly ModelPurpose[];
   bound:
     | {
@@ -234,8 +235,10 @@ export async function modelActorHash(actor: TrustedPrincipal): Promise<string> {
 function fresh(state: AuthorityFacts, now: number) {
   if (
     !Number.isSafeInteger(now) ||
-    now < Date.parse(state.evidence.checkedAt) ||
-    now >= Date.parse(state.evidence.expiresAt)
+    (state.evidence.checkedAt !== undefined &&
+      now < Date.parse(state.evidence.checkedAt)) ||
+    (state.evidence.expiresAt !== undefined &&
+      now >= Date.parse(state.evidence.expiresAt))
   )
     fail();
 }
@@ -264,7 +267,7 @@ export function createSyntheticModelProofAuthority(
   if (
     !map.size ||
     new Set(checked.purposes).size !== checked.purposes.length ||
-    Date.parse(checked.expiresAt) <= Date.parse(checked.checkedAt)
+    Date.parse(checked.expiresAt!) <= Date.parse(checked.checkedAt!)
   )
     fail("INVALID_INPUT");
   const token = Object.freeze({}) as ModelProofAuthority;
@@ -287,6 +290,60 @@ export function createReviewedModelProofAuthority(
   if (!state || state.realm !== "reviewed") return fail();
   const token = Object.freeze({}) as ModelProofAuthority;
   authorities.set(token, state);
+  return token;
+}
+
+// Code configuration supplies monetary bounds, not release permission. Request
+// identity, source, whole-round budget and pre-send proofs still apply unchanged.
+export async function createConfiguredModelEvidenceRoot(
+  templates: readonly ModelTemplate[],
+): Promise<ReviewedModelEvidenceRoot> {
+  const catalogue = DEEPSEEK_CNY_CATALOGUE;
+  const boundDigest = await bytesHash(
+    encoder.encode("utf8-byte-upper-bound-plus-512-framing-v1"),
+  );
+  const priceDigest = await requestHash(catalogue.rates);
+  const map = new Map<string, ModelTemplate>();
+  for (const template of templates) {
+    if (
+      !template.id ||
+      map.has(template.id) ||
+      !template.text ||
+      !["intake_draft", "private_learning_grade"].includes(template.purpose)
+    )
+      return fail("INVALID_INPUT");
+    map.set(template.id, Object.freeze({ ...template }));
+  }
+  if (map.size !== 2) return fail("INVALID_INPUT");
+  const token = Object.freeze({}) as ReviewedModelEvidenceRoot;
+  reviewedRoots.set(token, {
+    realm: "reviewed",
+    templates: map,
+    evidence: Object.freeze<ModelRequestEvidence>({
+      evidenceRef: "platform-ai-budget",
+      modelVersion: catalogue.modelVersion,
+      priceVersion: catalogue.version,
+      purposes: ["intake_draft", "private_learning_grade"],
+      bound: {
+        kind: "complete_encoder",
+        evidenceSha256: boundDigest,
+        completeAcceptedBillableInput: true,
+        countUpperTokens: (body: Uint8Array) => body.length + 512,
+      },
+      settlement: {
+        currency: "CNY",
+        peakUncachedInputMicrosPerMillion: catalogue.rates.inputPeakCacheMiss,
+        peakOutputMicrosPerMillion: catalogue.rates.outputPeak,
+        outputIncludesReasoning: true,
+        roundingQuantumMicros: 1,
+        minimumChargeMicros: 0,
+        fixedRequestChargeMicros: 0,
+        noOtherChargesInSupportedScope: true,
+        evidenceSha256: priceDigest,
+      },
+      maxOutputTokens: 8192,
+    }),
+  });
   return token;
 }
 
@@ -843,7 +900,8 @@ export function issueModelExecutionPermit(
   if (
     !Number.isSafeInteger(expiry) ||
     expiry <= now ||
-    expiry > Date.parse(state.authority.evidence.expiresAt)
+    (state.authority.evidence.expiresAt !== undefined &&
+      expiry > Date.parse(state.authority.evidence.expiresAt))
   )
     return fail();
   const permit = Object.freeze({}) as ModelExecutionPermit;

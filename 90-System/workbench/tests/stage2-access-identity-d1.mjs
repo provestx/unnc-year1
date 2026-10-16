@@ -186,6 +186,63 @@ test("Miniflare assignment persists exact receipt, two grants and audit; simulta
     "administrator",
   );
 });
+test("native owner and administrators retain the same private learning capabilities and UUID ownership as users", async (t) => {
+  const f = await setup(t);
+  const student = (await a.readAccountAuthority(f.DB, USER)).principal;
+  const owner = (await a.readAccountAuthority(f.DB, OWNER)).principal;
+  await f.manager.assign(f.principal, f.input);
+  const administrator = (await a.readAccountAuthority(f.DB, USER)).principal;
+  for (const principal of [student, owner, administrator]) {
+    assert.deepEqual(
+      principal.capabilities.filter((capability) =>
+        capability.startsWith("own:"),
+      ),
+      a.OWN_CAPABILITIES,
+    );
+    assert.equal(principal.dataOwner, principal.accountId);
+  }
+  assert.equal(owner.role, "platform_owner");
+  assert.equal(administrator.role, "administrator");
+  assert.equal(student.capabilities.includes("business:body:read"), false);
+  assert.equal(owner.capabilities.includes("business:body:read"), true);
+  assert.equal(owner.capabilities.includes("platform:admins:assign"), true);
+  assert.equal(
+    administrator.capabilities.includes("platform:admins:assign"),
+    false,
+  );
+  const session = await a.accountAuth(
+    new Request("https://synthetic.invalid/auth/me", {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    { DB: f.DB, ACCOUNTS_ENABLED: "true", STAGE2_ACCESS_ENABLED: "true" },
+    { legacyRole: async () => null, destination: () => "/" },
+  );
+  const body = await session.response.json();
+  assert.equal(body.account.id, OWNER);
+  assert.equal(body.account.role, "user");
+  assert.equal(body.accountPreview, true);
+  assert.equal(
+    (
+      await f.DB.prepare("SELECT role FROM auth_users WHERE id=?")
+        .bind(OWNER)
+        .first()
+    ).role,
+    "user",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) n FROM account_legacy_owner_map",
+      ).first()
+    ).n,
+    0,
+  );
+  assert.equal(await a.readAccountAuthority(f.DB, "legacy:admin"), null);
+  assert.equal(
+    await a.readAccountAuthority(f.DB, "77777777-7777-4777-8777-777777777777"),
+    null,
+  );
+});
 test("Miniflare old reset ticket stays invalid after promotion and demotion", async (t) => {
   const f = await setup(t);
   await f.DB.prepare("UPDATE auth_users SET password_hash=? WHERE id=?")

@@ -1,5 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
+  hasSiteMaintenance,
+  assertSiteMaintenanceOpen,
+  siteMaintenanceOpenChecks,
+} from "./site-maintenance";
+import {
   productionAssemblyReview,
   type ProductionAssemblyAuthority,
 } from "../production-authority";
@@ -237,6 +242,7 @@ function snapshotCheck(
 export async function maintenanceOpenChecks(
   db: D1Database,
 ): Promise<readonly ReleaseSqlCheck[]> {
+  if (hasSiteMaintenance(db)) return siteMaintenanceOpenChecks(db);
   if (!bindings.has(db)) return [];
   const snapshot = await capturedSnapshot(db);
   if (snapshot.deploymentRevision !== boundFor(db).config.deploymentRevision)
@@ -244,6 +250,7 @@ export async function maintenanceOpenChecks(
   return [snapshotCheck(snapshot, "open")];
 }
 export async function assertMaintenanceOpen(db: D1Database): Promise<void> {
+  if (hasSiteMaintenance(db)) return assertSiteMaintenanceOpen(db);
   if (!bindings.has(db)) return;
   const captured = await capturedSnapshot(db);
   const current = await currentSnapshot(db);

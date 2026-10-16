@@ -48,6 +48,8 @@ import {
   safeShell,
   accountJson,
   csrfToken,
+  emptyAccountData,
+  hasNativeAccountPolicy,
   resolveAccountIdentity,
   type Identity,
 } from "./accounts";
@@ -1448,7 +1450,8 @@ async function cloudRequestInMaintenanceEpoch(
       const role: SessionRole | null =
         username === "admin" && hash === env.LOGIN_PASSWORD_HASH
           ? "admin"
-          : username === "preview" &&
+          : !hasNativeAccountPolicy(env.DB) &&
+              username === "preview" &&
               !!env.PREVIEW_PASSWORD_HASH &&
               hash === env.PREVIEW_PASSWORD_HASH
             ? "preview"
@@ -1491,7 +1494,7 @@ async function cloudRequestInMaintenanceEpoch(
     identity?.role || (await sessionRole(request, env.SESSION_SECRET!));
   if (role === "user")
     return accountJson({ error: "此账号预览暂未开放这项功能" }, 403);
-  if (!role)
+  if (!role || (hasNativeAccountPolicy(env.DB) && role === "preview"))
     return url.pathname.startsWith("/api/")
       ? json({ error: "请先登录工作台" }, 401)
       : new Response(null, {
@@ -1533,6 +1536,26 @@ async function cloudRequestInMaintenanceEpoch(
     });
   if (url.pathname.startsWith("/__private/"))
     return json({ error: "请从课程资料入口打开" }, 404);
+  // The password-admin account is a recovery identity. Academic data and model
+  // routes now belong exclusively to native UUID accounts through v2 services.
+  if (
+    hasNativeAccountPolicy(env.DB) &&
+    request.method === "GET" &&
+    ["/api/local/data", "/api/local/tasks/data"].includes(url.pathname)
+  )
+    return accountJson({
+      ...emptyAccountData(),
+      userRole: "admin",
+      account: { id: "legacy:admin", username: "admin", role: "admin" },
+      accountPreview: false,
+      recoveryOnly: true,
+      storageMode: "cloud",
+    });
+  if (hasNativeAccountPolicy(env.DB) && url.pathname.startsWith("/api/local/"))
+    return accountJson(
+      { error: "旧 admin 仅作恢复入口，请登录本人账号使用学习功能" },
+      403,
+    );
   if (
     role === "preview" &&
     url.pathname === "/api/local/preview/grade" &&

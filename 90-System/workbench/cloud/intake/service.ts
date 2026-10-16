@@ -32,7 +32,11 @@ import {
   visualImageRef,
   validId,
 } from "../../lib/intake/primitives";
-import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
+import {
+  IntakeError,
+  ModelNotSentError,
+  logIntakeFailure,
+} from "../../lib/intake/errors";
 import { inspectDocument } from "../../lib/intake/parsing";
 import {
   validateSelection,
@@ -836,7 +840,8 @@ export class IntakeService implements IntakePort {
         ...working.status.modelJob,
         state:
           this.options.provider.mode === "approved_live" &&
-          safe.code === "UNAVAILABLE"
+          safe.code === "UNAVAILABLE" &&
+          !(error instanceof ModelNotSentError)
             ? "unknown"
             : "failed",
         revision: next.status.revision,
