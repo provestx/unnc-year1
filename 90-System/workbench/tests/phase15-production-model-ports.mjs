@@ -1233,6 +1233,14 @@ for (const boundary of [
       let clock = Date.parse(boundary),
         sends = 0,
         crossed = false;
+      const reservedAt = clock;
+      const oldDay = boundary.slice(0, 10);
+      const oldLedger = new f.api.D1DailyUsage(f.DB, {
+        now: () => new Date(reservedAt),
+      });
+      const beforeRemaining = await oldLedger.remaining(`native:${ALICE}`);
+      assert.equal(beforeRemaining.day, oldDay);
+      assert.deepEqual((await f.pool()).reservations, []);
       await f.alter(input, (record) => {
         record.workDeadline = new Date(clock + 60000).toISOString();
         record.status.retentionUntil = new Date(clock + 86400000).toISOString();
@@ -1296,13 +1304,47 @@ for (const boundary of [
       assert.equal(crossed, true);
       assert.equal(sends, phase === "fetch_started" ? 1 : 0);
       const usage = await f.DB.prepare(
-        "SELECT state,sent_at,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
+        "SELECT attempt_id,day,state,sent_at,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
       ).first();
       assert.equal(
         usage.state,
         phase === "fetch_started" ? "unknown" : "not_sent",
       );
       assert.equal(usage.sent_at === null, phase !== "fetch_started");
+      assert.equal(usage.day, oldDay);
+      assert.ok(usage.reserved_cost_micros > 0);
+      assert.equal(
+        usage.charged_cost_micros,
+        phase === "fetch_started" ? null : 0,
+      );
+      const pool = await f.pool();
+      assert.equal(pool.reservations.length, 1);
+      assert.equal(pool.reservations[0].attemptId, usage.attempt_id);
+      assert.equal(
+        pool.reservations[0].reservedCostMicros,
+        usage.reserved_cost_micros,
+      );
+      assert.equal(
+        pool.reservations[0].state,
+        phase === "fetch_started" ? "unknown" : "not_sent",
+      );
+      assert.equal(
+        pool.reservations[0].chargedCostMicros,
+        phase === "fetch_started" ? undefined : 0,
+      );
+      // Query the production money accounting at the original day, rather
+      // than mistaking the new day's empty allowance for a released reserve.
+      const oldRemaining = await oldLedger.remaining(`native:${ALICE}`);
+      const held = phase === "fetch_started" ? usage.reserved_cost_micros : 0;
+      assert.equal(oldRemaining.day, oldDay);
+      assert.equal(
+        oldRemaining.dailyCostMicros,
+        beforeRemaining.dailyCostMicros - held,
+      );
+      assert.equal(
+        oldRemaining.monthlyCostMicros,
+        beforeRemaining.monthlyCostMicros - held,
+      );
       const call = await f.DB.prepare(
         "SELECT state,payload FROM material_model_calls",
       ).first();
@@ -1310,12 +1352,30 @@ for (const boundary of [
         JSON.parse(call.payload).billing,
         phase === "fetch_started" ? "unknown" : "not_sent",
       );
-      await assert.rejects(pair.draftProvider.classify(input));
+      const nextLedger = new f.api.D1DailyUsage(f.DB, {
+        now: () => new Date(clock),
+      });
+      const beforeReplay = await nextLedger.remaining(`native:${ALICE}`);
+      assert.notEqual(beforeReplay.day, oldDay);
+      await assert.rejects(pair.draftProvider.classify(input), (error) =>
+        phase === "fetch_started"
+          ? error.code === "UNAVAILABLE"
+          : error.name === "ModelNotSentError",
+      );
       assert.equal(sends, phase === "fetch_started" ? 1 : 0);
       const replay = await f.DB.prepare(
-        "SELECT state,sent_at,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
+        "SELECT attempt_id,day,state,sent_at,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
       ).first();
       assert.deepEqual(replay, usage);
+      assert.deepEqual(await f.pool(), pool);
+      assert.deepEqual(
+        await nextLedger.remaining(`native:${ALICE}`),
+        beforeReplay,
+      );
+      assert.deepEqual(
+        await oldLedger.remaining(`native:${ALICE}`),
+        oldRemaining,
+      );
     });
   }
 }

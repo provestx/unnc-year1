@@ -719,6 +719,14 @@ test("known not-sent refunds questions and money once, while a reported whole-ro
   assert.equal(refund.remaining.questions, 100);
   assert.equal(refund.remaining.dailyCostMicros, 10_000_000);
   assert.equal(
+    f.db.db
+      .prepare(
+        "SELECT charged_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+      )
+      .get(input.attemptId).charged_cost_micros,
+    0,
+  );
+  assert.equal(
     (await f.ledger.settle(input, { billing: "not_sent" })).replayed,
     true,
   );
@@ -744,6 +752,30 @@ test("known not-sent refunds questions and money once, while a reported whole-ro
   await denied(
     f.ledger.settle(next, { billing: "reported", chargedCostMicros: 2081 }),
     "ATTEMPT_REPLAY",
+  );
+});
+
+test("historical not-sent rows with a nullable charge still replay as a zero-cost refund without rewriting evidence", async (t) => {
+  const f = fixture(t),
+    input = request();
+  await f.ledger.reserve(input);
+  await f.ledger.settle(input, { billing: "not_sent" });
+  f.db.db
+    .prepare(
+      "UPDATE ai_daily_usage SET charged_cost_micros=NULL WHERE attempt_id=?",
+    )
+    .run(input.attemptId);
+  const before = f.db.db
+    .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+    .get(input.attemptId);
+  const replay = await f.ledger.settle(input, { billing: "not_sent" });
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.remaining.dailyCostMicros, 10_000_000);
+  assert.deepEqual(
+    f.db.db
+      .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .get(input.attemptId),
+    before,
   );
 });
 test("sent or unknown work cannot refund or resend; its monthly hold survives the reset of Beijing daily allowances", async (t) => {
@@ -815,6 +847,7 @@ test("queued work cannot use yesterday's permit; a confirmed not-sent attempt re
       ...stopped,
       day: "2026-10-15",
       state: "reserved",
+      charged_cost_micros: null,
       reserved_at: "2026-10-14T16:00:00.000Z",
       sent_at: null,
       settled_at: null,
