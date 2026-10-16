@@ -56,6 +56,21 @@ const activeStates = [
   "parsing",
   "awaiting_confirmation",
 ];
+// Capacity only: expired, draftless model work stays intact and uncertain.
+// Missing/noncanonical dates or either retained draft keep occupying a slot.
+// The one parameter is a server timestamp, shared by reads and batch guards.
+const activeCapacitySql = `state IN ('staged','validating','parsing','awaiting_confirmation')
+  AND COALESCE(
+    state='awaiting_confirmation'
+    AND json_extract(payload,'$.status.state')=state
+    AND json_extract(payload,'$.status.modelJob.state')='running'
+    AND COALESCE(json_type(payload,'$.draft'),'null')='null'
+    AND COALESCE(json_type(payload,'$.status.draft'),'null')='null'
+    AND json_type(payload,'$.workDeadline')='text'
+    AND length(json_extract(payload,'$.workDeadline'))=24
+    AND strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(payload,'$.workDeadline'),'+0 seconds')=json_extract(payload,'$.workDeadline')
+    AND json_extract(payload,'$.workDeadline')<=?,
+    0)=0`;
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
 const checkpoint = (
@@ -146,9 +161,10 @@ export class IntakeRepository implements MaterialReadRepository {
         ],
       },
       checkpoint(
-        "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5 AND (SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600",
+        `(SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5 AND (SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600`,
         [
           record.ownerId,
+          record.uploadedAt,
           record.ownerId,
           record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
         ],
@@ -223,14 +239,14 @@ export class IntakeRepository implements MaterialReadRepository {
       this.cas(previous, next),
       this.recordCheckpoint(next),
     ];
-    const activates =
-      !activeStates.includes(previous.status.state) &&
-      activeStates.includes(next.status.state);
-    if (activates)
+    // Also fence an excluded expired row gaining a draft or renewed work while
+    // its SQL state stays active; it must not become a sixth editable task.
+    const checksCapacity = activeStates.includes(next.status.state);
+    if (checksCapacity)
       writes.push(
         checkpoint(
-          "(SELECT count(*) FROM material_intakes WHERE owner_id=? AND state IN ('staged','validating','parsing','awaiting_confirmation'))<=5",
-          [next.ownerId],
+          `(SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5`,
+          [next.ownerId, next.touchedAt],
         ),
       );
     if (next.status.receipt && !next.status.receipt.materialVersionId) {
@@ -287,9 +303,14 @@ export class IntakeRepository implements MaterialReadRepository {
       const current = await this.load(previous.status.intakeId);
       if (current?.status.revision !== previous.status.revision) return false;
       if (
-        activates &&
-        (await this.usage(next.ownerId, next.uploadedAt.slice(0, 10))).active >=
-          5
+        checksCapacity &&
+        (
+          await this.usage(
+            next.ownerId,
+            next.uploadedAt.slice(0, 10),
+            next.touchedAt,
+          )
+        ).active >= 5
       )
         throw new IntakeError("INVALID_INPUT", 413);
       throw new IntakeError("UNAVAILABLE", 503, true);
@@ -792,12 +813,13 @@ export class IntakeRepository implements MaterialReadRepository {
   async usage(
     ownerId: string,
     day: string,
+    now = new Date().toISOString(),
   ): Promise<{ active: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        "SELECT count(CASE WHEN state IN ('staged','validating','parsing','awaiting_confirmation') THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?",
+        `SELECT count(CASE WHEN ${activeCapacitySql} THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?`,
       )
-      .bind(day + "T00:00:00.000Z", ownerId)
+      .bind(now, day + "T00:00:00.000Z", ownerId)
       .first<{ active: number; bytes: number }>();
     return row || { active: 0, bytes: 0 };
   }
