@@ -1,0 +1,119 @@
+.practice-upload-card-inline[open] {
+  display: contents;
+}
+.practice-upload-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 20px;
+}
+.practice-upload-toolbar > button {
+  min-height: 44px;
+  gap: 8px;
+}
+.practice-upload-card {
+  position: fixed;
+  inset: 0;
+  width: min(760px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 24px 80px #102f2440;
+}
+.practice-upload-card[open] {
+  animation: practice-upload-enter 160ms ease-out;
+}
+.practice-upload-card::backdrop {
+  background: #0c241d66;
+}
+html:has(.practice-upload-card:modal) {
+  overflow: hidden;
+}
+.practice-upload-card-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.practice-upload-card-heading[hidden] {
+  display: none;
+}
+.practice-upload-card-heading h2 {
+  font-size: 22px;
+  font-weight: 600;
+}
+.practice-upload-card-heading p {
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.practice-upload-card-heading > button {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+}
+.workspace .learning-page dialog.practice-upload-card > .intake-panel {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.practice-upload-card .intake-header h2 {
+  display: none;
+}
+.practice-upload-card button {
+  min-height: 44px;
+}
+html:is(
+    [data-workbench-revalidating],
+    [data-workbench-session-hidden],
+    [data-workbench-maintenance]
+  )
+  .practice-upload-card {
+  visibility: hidden !important;
+  pointer-events: none !important;
+  animation: none !important;
+}
+html:is(
+    [data-workbench-revalidating],
+    [data-workbench-session-hidden],
+    [data-workbench-maintenance]
+  )
+  .practice-upload-card::backdrop {
+  background: transparent;
+}
+@keyframes practice-upload-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 640px) {
+  .practice-upload-card {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+  .workspace
+    .learning-page
+    dialog.practice-upload-card
+    .intake-panel
+    :is(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .practice-upload-card[open] {
+    animation: none;
+  }
+}

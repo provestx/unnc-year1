@@ -9,6 +9,8 @@ import {
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
+import { PracticeUploadCard } from "../components/practice-upload-card";
+import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
@@ -48,6 +50,7 @@ const course = z
   })
   .strict();
 type WorkspaceProps = {
+  presentation?: "courses" | "practice";
   principal: TrustedPrincipal;
   csrfToken: string;
   mode: "disabled" | "synthetic" | "approved_live";
@@ -95,6 +98,7 @@ export function Stage2Workspace(props: WorkspaceProps) {
   );
 }
 function WorkspaceSession({
+  presentation = "courses",
   principal,
   csrfToken,
   mode,
@@ -418,42 +422,29 @@ function WorkspaceSession({
       })
       .catch(() => setError("保存已确认，本人任务读取未完成，请刷新核对。"));
   };
+  const selectMaterial = (item: OwnedMaterial) => {
+    if (item.materialVersionId === previewVersion) return;
+    if (
+      !leavePrompts.current.request({
+        sources: [
+          "learning",
+          ...protection.current.materials.contents.map((content) => content.id),
+        ],
+        destructive: true,
+        message:
+          "当前课件有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
+        confirm: (message: string) => window.confirm(message),
+      })
+    )
+      return;
+    setSelectedMaterial(item);
+    setReceipt(null);
+    setTasks([]);
+  };
   return (
     <section className="stage2-workspace">
       <AdminTargetView principal={principal} csrfToken={csrfToken} />
-      {mode === "synthetic" ? (
-        <p className="stage2-preview-notice">
-          隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
-        </p>
-      ) : mode === "approved_live" ? (
-        <p className="stage2-preview-notice">
-          AI 识别已启用；原件保持私有，确认后再保存资料。
-        </p>
-      ) : (
-        <p className="stage2-preview-notice">
-          AI 草稿服务尚未启用。上传原件保持私有，未验证内容不会共享。
-        </p>
-      )}
       {error && <p role="alert">{error}</p>}
-      {coursesError && (
-        <div>
-          <p role="alert">{coursesError}</p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={coursesBusy}
-            aria-busy={coursesBusy}
-            onClick={() => {
-              if (readLocks.current.courses) return;
-              readLocks.current.courses = true;
-              setCoursesBusy(true);
-              setCoursesRetry((value) => value + 1);
-            }}
-          >
-            {coursesBusy ? "正在重新读取课程目录…" : "重新读取课程目录"}
-          </Button>
-        </div>
-      )}
       {libraryError && (
         <div>
           <p role="alert">{libraryError}</p>
@@ -492,51 +483,104 @@ function WorkspaceSession({
           </Button>
         </div>
       )}
-      <IntakePanel
-        principal={principal}
-        csrfToken={csrfToken}
-        exactCourses={courses}
-        onCourseCreated={(course) => {
-          setCourses((previous) => [
-            ...previous.filter((item) => item.courseId !== course.courseId),
-            course,
-          ]);
-          onCourseCreated?.();
-          onChanged();
-        }}
-        onCommitted={committed}
-        onProtectionChange={protectIntake}
-      />
+      <PracticeUploadCard
+        floating={presentation === "practice"}
+        canUpload={canUseIntake(principal, "own:uploads:write")}
+      >
+        {mode === "synthetic" ? (
+          <p className="stage2-preview-notice">
+            隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
+          </p>
+        ) : mode === "approved_live" ? (
+          <p className="stage2-preview-notice">
+            AI 识别已启用；原件保持私有，确认后再保存资料。
+          </p>
+        ) : (
+          <p className="stage2-preview-notice">
+            AI 草稿服务尚未启用。上传原件保持私有，未验证内容不会共享。
+          </p>
+        )}
+        {coursesError && (
+          <div>
+            <p role="alert">{coursesError}</p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={coursesBusy}
+              aria-busy={coursesBusy}
+              onClick={() => {
+                if (readLocks.current.courses) return;
+                readLocks.current.courses = true;
+                setCoursesBusy(true);
+                setCoursesRetry((value) => value + 1);
+              }}
+            >
+              {coursesBusy ? "正在重新读取课程目录…" : "重新读取课程目录"}
+            </Button>
+          </div>
+        )}
+        <IntakePanel
+          principal={principal}
+          csrfToken={csrfToken}
+          exactCourses={courses}
+          onCourseCreated={(course) => {
+            setCourses((previous) => [
+              ...previous.filter((item) => item.courseId !== course.courseId),
+              course,
+            ]);
+            onCourseCreated?.();
+            onChanged();
+          }}
+          onCommitted={committed}
+          onProtectionChange={protectIntake}
+        />
+      </PracticeUploadCard>
+      {presentation === "practice" && library.length > 0 && (
+        <section className="practice-material-picker" aria-label="选择练习课件">
+          <label>
+            练习课件
+            <select
+              aria-label="练习课件"
+              value={
+                library.some(
+                  (item) => item.materialVersionId === previewVersion,
+                )
+                  ? previewVersion
+                  : ""
+              }
+              onChange={(event) => {
+                const item = library.find(
+                  (item) => item.materialVersionId === event.target.value,
+                );
+                if (item) selectMaterial(item);
+              }}
+            >
+              <option value="" disabled>
+                选择已上传的课件
+              </option>
+              {library.map((item) => (
+                <option
+                  key={item.materialVersionId}
+                  value={item.materialVersionId}
+                >
+                  {item.filename}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
+        </section>
+      )}
       {library.length > 0 && (
-        <section aria-label="本人已上传课件">
+        <section
+          aria-label="本人已上传课件"
+          hidden={presentation === "practice"}
+        >
           <h3>已上传的课件</h3>
           <ul>
             {library.map((item) => (
               <li key={item.materialVersionId}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (item.materialVersionId === previewVersion) return;
-                    if (
-                      !leavePrompts.current.request({
-                        sources: [
-                          "learning",
-                          ...protection.current.materials.contents.map(
-                            (content) => content.id,
-                          ),
-                        ],
-                        destructive: true,
-                        message:
-                          "当前课件有未保存的作答或待核对操作，切换课件可能丢失本页状态。是否继续？",
-                        confirm: (message: string) => window.confirm(message),
-                      })
-                    )
-                      return;
-                    setSelectedMaterial(item);
-                    setReceipt(null);
-                    setTasks([]);
-                  }}
-                >
+                <button type="button" onClick={() => selectMaterial(item)}>
                   {item.filename}
                 </button>
               </li>
@@ -545,7 +589,7 @@ function WorkspaceSession({
         </section>
       )}
       {selectedMaterial && (
-        <section aria-label="当前本人课件">
+        <section aria-label="当前本人课件" hidden={presentation === "practice"}>
           <h3>{selectedMaterial.filename}</h3>
           {withdrawnPreview === selectedMaterial.materialVersionId ? (
             <p role="alert">
@@ -562,7 +606,11 @@ function WorkspaceSession({
         </section>
       )}
       {receipt && (
-        <section className="stage2-receipt" aria-label="本人入库结果">
+        <section
+          className="stage2-receipt"
+          aria-label="本人入库结果"
+          hidden={presentation === "practice"}
+        >
           <h3>入库已确认</h3>
           {withdrawnPreview === receipt.materialVersionId ? (
             <p role="alert">

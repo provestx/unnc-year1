@@ -400,15 +400,16 @@ export class IntakeService implements IntakePort {
           : inspected.mediaType.includes("wordprocessingml")
             ? "document"
             : "image";
+    const stamp = this.timestamp();
     const usage = await this.options.repository.usage(
       owner,
-      this.timestamp().slice(0, 10),
+      stamp.slice(0, 10),
+      stamp,
     );
     if (usage.active >= 5 || usage.bytes + uploadByteLength > 100 * 1024 * 1024)
       throw new IntakeError("INVALID_INPUT", 413);
     const id = crypto.randomUUID(),
-      originalId = crypto.randomUUID(),
-      stamp = this.timestamp();
+      originalId = crypto.randomUUID();
     const status: IntakeStatus = {
       contractVersion: CONTRACT_VERSION,
       intakeId: id,
@@ -495,9 +496,11 @@ export class IntakeService implements IntakePort {
           input.bytes.length,
         );
       }
+      const currentStamp = this.timestamp();
       const currentUsage = await this.options.repository.usage(
         owner,
-        this.timestamp().slice(0, 10),
+        currentStamp.slice(0, 10),
+        currentStamp,
       );
       if (
         currentUsage.active >= 5 ||
