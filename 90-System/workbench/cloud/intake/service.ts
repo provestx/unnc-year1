@@ -551,7 +551,20 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
   ): Promise<IntakeStatus> {
-    return clone((await this.own(principal, intakeId)).status);
+    const record = await this.own(principal, intakeId);
+    const status = clone(record.status);
+    if (
+      status.state === "awaiting_confirmation" &&
+      status.modelJob?.state === "running" &&
+      record.workDeadline &&
+      Date.parse(record.workDeadline) <= this.now().getTime()
+    ) {
+      // A lost worker can leave a persisted claim after its deadline. This is
+      // only a read projection: neither a free retry nor proof of zero usage.
+      status.modelJob.state = "unknown";
+      status.failure = { code: "UNAVAILABLE", retryable: false };
+    }
+    return status;
   }
 
   // Server dispatcher entry, never a user-supplied parse result. No production

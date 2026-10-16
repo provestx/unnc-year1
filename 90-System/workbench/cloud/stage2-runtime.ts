@@ -35,6 +35,7 @@ import {
   type Stage2WorkJob,
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
+import { logIntakeFailure } from "../lib/intake/errors";
 import type { PrivateLearningService } from "./learning/service";
 import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
 import { bindAccountNamePolicy } from "./access/account-names";
@@ -328,25 +329,34 @@ export function createStage2Runtime(
           new URL(request.url).pathname,
         )
       ) {
+        let step: Parameters<typeof logIntakeFailure>[0] = "intake_dispatch";
+        let intakeId: string | undefined;
         const work = response
           .clone()
           .json()
           .then(async (status) => {
             const parsed = jobSchema.strip().safeParse(status);
             if (!parsed.success) return;
+            intakeId = parsed.data.intakeId;
+            step = "intake_parse";
             await runtime.process({ kind: "parse", ...parsed.data });
+            step = "intake_dispatch";
             const draft = (
               await modules.background.pendingJobs(parsed.data.intakeId)
             ).find(
               (job) =>
                 job.kind === "draft" && job.intakeId === parsed.data.intakeId,
             );
-            if (draft) await runtime.process(draft);
+            if (draft) {
+              step = "intake_draft";
+              await runtime.process(draft);
+            }
           })
-          .catch(() => undefined);
+          .catch((error) => logIntakeFailure(step, error, intakeId));
         try {
           waitUntil(work);
-        } catch {
+        } catch (error) {
+          logIntakeFailure("intake_wait_until", error, intakeId);
           /* The committed outbox remains recoverable. */
         }
       }

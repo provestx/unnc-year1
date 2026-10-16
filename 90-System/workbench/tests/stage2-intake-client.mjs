@@ -611,6 +611,53 @@ test("a queued 202 acknowledgement never counts as a saved confirmation", async 
   );
 });
 
+test("queued, running and uncertain jobs cannot confirm retained edits or create a POST", async () => {
+  for (const state of ["queued", "running", "unknown"]) {
+    let posts = 0;
+    const controller = session(async () => {
+      posts++;
+      assert.fail("An unsettled model job must not submit a confirmation");
+    });
+    controller.applyStatus(
+      status({
+        modelJob: {
+          operationId: ID.otherOperation,
+          state,
+          revision: "intake-2",
+          attempt: 1,
+        },
+      }),
+    );
+    assert.ok(controller.editedDraft);
+    await assert.rejects(controller.confirm(), rejectsCode("INVALID_INPUT"));
+    assert.equal(controller.pendingConfirmation, null);
+    assert.equal(posts, 0);
+  }
+});
+test("an uncertain job cannot prevent replaying an already pending confirmation receipt", async () => {
+  const bodies = [];
+  const controller = session(async (_url, init) => {
+    bodies.push(init.body);
+    if (bodies.length === 1) throw new TypeError("Synthetic lost response");
+    return json(await receipt(JSON.parse(init.body)));
+  });
+  await assert.rejects(controller.confirm(), rejectsCode("NETWORK_ERROR"));
+  controller.applyStatus(
+    status({
+      modelJob: {
+        operationId: ID.otherOperation,
+        state: "unknown",
+        revision: "intake-2",
+        attempt: 1,
+      },
+    }),
+  );
+  await controller.confirm();
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1], bodies[0]);
+  assert.equal(controller.pendingConfirmation, null);
+  assert.ok(controller.receipt);
+});
 test("lost confirmation response retries the identical operation and body while edits stay locked", async () => {
   const bodies = [];
   const controller = session(async (_url, init) => {
