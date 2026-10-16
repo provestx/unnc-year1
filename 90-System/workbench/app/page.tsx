@@ -72,6 +72,7 @@ import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { canUsePrivateLearning } from "@/lib/learning/client";
+import type { CourseIdentity } from "@/lib/stage2-contracts";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -118,6 +119,12 @@ export default function Workbench() {
     [checkingTask, setCheckingTask] = useState<string | null>(null),
     [taskReadError, setTaskReadError] = useState("");
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
+  const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
+  const [privateCourses, setPrivateCourses] = useState<{
+    scope: string;
+    courses: readonly CourseIdentity[];
+  } | null>(null);
+  const [showLegacyHistory, setShowLegacyHistory] = useState(false);
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
     ),
@@ -382,6 +389,15 @@ export default function Workbench() {
         [...stage2.principal.capabilities].sort(),
       ])
     : "unconfirmed";
+  const updateCourseCatalog = useCallback(
+    (courses: readonly CourseIdentity[]) =>
+      setPrivateCourses({ scope: stage2ScopeKey, courses }),
+    [stage2ScopeKey],
+  );
+  const courseCreated = useCallback(
+    () => setCourseCatalogRevision((value) => value + 1),
+    [],
+  );
   const canWriteStage2Tasks =
     stage2?.principal.kind === "account" &&
     stage2.principal.capabilities.includes("own:tasks:write") &&
@@ -415,6 +431,8 @@ export default function Workbench() {
       setData(null);
       setAccountSession(null);
       setStage2Confirmation(null);
+      setPrivateCourses(null);
+      setShowLegacyHistory(false);
       setOpenedSession(null);
       setSessionUnconfirmed(false);
       setSessionValidationPending(true);
@@ -1824,6 +1842,9 @@ export default function Workbench() {
                       mode={stage2.mode}
                       learningEnabled
                       learningMode={stage2.mode}
+                      courseRevision={courseCatalogRevision}
+                      onCoursesChanged={updateCourseCatalog}
+                      onCourseCreated={courseCreated}
                       onChanged={() => void refreshTasks()}
                       onProtectionChange={onIntakeProtection}
                     />
@@ -1833,6 +1854,12 @@ export default function Workbench() {
                     data={data}
                     principal={stage2?.principal ?? null}
                     csrfToken={accountSession?.csrfToken}
+                    privateCourses={
+                      privateCourses?.scope === stage2ScopeKey
+                        ? privateCourses.courses
+                        : []
+                    }
+                    onCourseCreated={courseCreated}
                     onChanged={() => void refreshTasks()}
                     onHistory={openHistory}
                     location={location}
@@ -1852,6 +1879,26 @@ export default function Workbench() {
                       onProtectionChange={onHistoryProtection}
                     />
                   )}
+                {view === "history" && isAccountPreview && (
+                  <details
+                    open={showLegacyHistory}
+                    onToggle={(event) =>
+                      setShowLegacyHistory(event.currentTarget.open)
+                    }
+                  >
+                    <summary>旧版练习记录（只读）</summary>
+                    {showLegacyHistory && (
+                      <HistoryView
+                        data={data}
+                        location={location}
+                        navigate={navigate}
+                        onPractice={() => navigate({ view: "practice" })}
+                        learningOpen={learningOpen}
+                        onCourseBack={backToHistory}
+                      />
+                    )}
+                  </details>
+                )}
                 {view === "history" && !isAccountPreview && (
                   <HistoryView
                     data={data}

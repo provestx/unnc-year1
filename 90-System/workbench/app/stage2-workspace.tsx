@@ -55,6 +55,9 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
   onChanged: () => void;
+  courseRevision?: number;
+  onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
+  onCourseCreated?: () => void;
   onProtectionChange: (
     value: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -100,7 +103,11 @@ function WorkspaceSession({
   learningEnabled = false,
   learningMode = "disabled",
   materialLifecycleEnabled = false,
+  courseRevision = 0,
+  onCoursesChanged,
+  onCourseCreated,
 }: WorkspaceProps) {
+  const courseScope = JSON.stringify(principal);
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
@@ -369,6 +376,7 @@ function WorkspaceSession({
           .parse(await response.json());
         if (alive) {
           setCourses(parsed.courses);
+          onCoursesChanged?.(parsed.courses);
           setCoursesError("");
         }
       })
@@ -386,7 +394,7 @@ function WorkspaceSession({
       controller.abort();
       locks.courses = false;
     };
-  }, [principal, coursesRetry]);
+  }, [courseScope, coursesRetry, courseRevision, onCoursesChanged]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
     setSelectedMaterial(null);
@@ -493,6 +501,7 @@ function WorkspaceSession({
             ...previous.filter((item) => item.courseId !== course.courseId),
             course,
           ]);
+          onCourseCreated?.();
           onChanged();
         }}
         onCommitted={committed}
