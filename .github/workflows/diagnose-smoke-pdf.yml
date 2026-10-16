@@ -1,0 +1,131 @@
+# Review-only draft for failed publish run 38920994704. No release integration.
+# GitHub must register this workflow on the default branch before UI Run appears.
+name: 只读诊断首发冒烟 PDF
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: SELECT the one retired synthetic PDF sample; never return source content
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DIAGNOSTIC_PATH: ${{ runner.temp }}/smoke-pdf-diagnostic/structure.json
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const output=process.env.DIAGNOSTIC_PATH;
+          const report={scope:'fixed-retired-release-smoke-pdf',failedRun:38920994704,status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
+          const codes=new Set(['MISSING_RUNNER_CREDENTIAL','D1_REQUEST_UNAVAILABLE','D1_RESPONSE_INVALID','D1_HTTP_ERROR','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','SAMPLE_NOT_UNIQUE','STRUCTURE_INVALID','DIAGNOSTIC_UNAVAILABLE']);
+          class SafeFailure extends Error {
+            constructor(code,status=null) { super(code); this.code=code; this.status=status; }
+          }
+          const integer=(value,min=0,max=1000000)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
+          const states=new Set(['staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed','unrecognized']);
+          const failures=new Set(['none','unrecognized','AUTH_REQUIRED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','REVISION_CONFLICT','IDEMPOTENCY_CONFLICT','UPLOAD_REQUIRED','UNSAFE_OUTPUT','MODEL_DISABLED','USAGE_LIMIT','RECLAIMED','UNAVAILABLE','SOURCE_UNAVAILABLE','GRADE_UNCERTAIN']);
+          const modelStates=new Set(['none','unrecognized','queued','running','complete','failed','unknown','cancelled']);
+          // Fixed SQL and bindings only. Identifiers, source text, email, keys,
+          // hashes, receipts and full payloads are never SELECT projections.
+          const sql=`SELECT
+            CASE WHEN i.state IN ('staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed') THEN i.state ELSE 'unrecognized' END AS state,
+            i.attempt AS attempt,
+            CASE WHEN json_type(i.payload,'$.parseAttempts')='integer' THEN json_extract(i.payload,'$.parseAttempts') ELSE NULL END AS parseAttempts,
+            CASE WHEN json_type(i.payload,'$.status.receipt')='object' THEN 1 ELSE 0 END AS receiptPresent,
+            CASE WHEN json_type(i.payload,'$.status.receipt')='object' AND json_extract(i.payload,'$.status.receipt.accountId')=i.owner_id THEN 1 ELSE 0 END AS receiptMatchesOwner,
+            CASE WHEN json_type(i.payload,'$.status.failure.code') IS NULL OR json_type(i.payload,'$.status.failure.code')='null' THEN 'none' WHEN json_extract(i.payload,'$.status.failure.code') IN ('AUTH_REQUIRED','FORBIDDEN','NOT_FOUND','INVALID_INPUT','REVISION_CONFLICT','IDEMPOTENCY_CONFLICT','UPLOAD_REQUIRED','UNSAFE_OUTPUT','MODEL_DISABLED','USAGE_LIMIT','RECLAIMED','UNAVAILABLE','SOURCE_UNAVAILABLE','GRADE_UNCERTAIN') THEN json_extract(i.payload,'$.status.failure.code') ELSE 'unrecognized' END AS failureCode,
+            CASE WHEN json_type(i.payload,'$.status.failure.retryable') IN ('true','false') THEN json_extract(i.payload,'$.status.failure.retryable') ELSE NULL END AS retryable,
+            CASE WHEN json_type(i.payload,'$.status.document.unitCount')='integer' THEN json_extract(i.payload,'$.status.document.unitCount') ELSE NULL END AS unitCount,
+            CASE WHEN json_type(i.payload,'$.pages')='array' THEN json_array_length(i.payload,'$.pages') ELSE NULL END AS pagesLength,
+            CASE WHEN json_type(i.payload,'$.status.modelJob.state') IS NULL OR json_type(i.payload,'$.status.modelJob.state')='null' THEN 'none' WHEN json_extract(i.payload,'$.status.modelJob.state') IN ('queued','running','complete','failed','unknown','cancelled') THEN json_extract(i.payload,'$.status.modelJob.state') ELSE 'unrecognized' END AS modelJobState,
+            (SELECT COUNT(*) FROM material_model_calls c WHERE c.intake_id=i.intake_id) AS modelCallCount
+          FROM material_intake_operations o
+          JOIN material_intakes i ON i.intake_id=o.intake_id AND i.owner_id=o.actor_id
+          JOIN auth_users u ON u.id=o.actor_id AND u.id=i.owner_id
+          WHERE o.operation_id=? AND o.route=?
+            AND json_extract(i.payload,'$.uploadedAt')>=?
+            AND json_extract(i.payload,'$.uploadedAt')<=?
+            AND json_extract(i.payload,'$.filename')=?
+            AND json_extract(i.payload,'$.ownerId')=u.id
+            AND json_extract(i.payload,'$.status.intakeId')=i.intake_id
+            AND u.role='user' AND u.student_email=u.id||'@example.invalid'
+            AND length(u.username)=15 AND substr(u.username,1,4)='smk_'
+            AND substr(u.username,5) NOT GLOB '*[^a-f0-9]*'
+          LIMIT 2`;
+          const params=['03c2db6f-fcf2-42d2-9f3f-b481e7c50ed4','/intake/upload','2026-10-16T15:04:50.000Z','2026-10-16T15:08:17.999Z','release-smoke.pdf'];
+          async function publicShape(endpoint,maintenance=false) {
+            let response;
+            try {
+              // Public endpoints receive no Authorization, cookie or D1 token.
+              response=await fetch(`https://unncstudy.online${endpoint}`,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});
+            } catch { return {httpStatus:null,code:'PUBLIC_GET_UNAVAILABLE'}; }
+            if(!response.ok) return {httpStatus:response.status,code:'PUBLIC_GET_HTTP_ERROR'};
+            let body;
+            try { body=await response.json(); } catch { return {httpStatus:response.status,code:'PUBLIC_GET_JSON_INVALID'}; }
+            return maintenance
+              ? {httpStatus:response.status,enabled:typeof body?.enabled==='boolean'?body.enabled:null,shapeValid:typeof body?.enabled==='boolean'}
+              : {httpStatus:response.status,shapeValid:typeof body?.version==='string'&&typeof body?.commit==='string'};
+          }
+          try {
+            if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/main'||!process.env.CLOUDFLARE_API_TOKEN) throw new SafeFailure('MISSING_RUNNER_CREDENTIAL');
+            let response;
+            report.queryCount=1;
+            try {
+              response=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query',{
+                method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+                headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},
+                body:JSON.stringify({sql,params}),
+              });
+            } catch { throw new SafeFailure('D1_REQUEST_UNAVAILABLE'); }
+            report.httpStatus=response.status;
+            if(!response.ok) throw new SafeFailure('D1_HTTP_ERROR',response.status);
+            let body;
+            try { body=await response.json(); } catch { throw new SafeFailure('D1_RESPONSE_INVALID',response.status); }
+            if(body?.success!==true||!Array.isArray(body.result)||body.result.length!==1||body.result[0]?.success!==true) throw new SafeFailure('D1_QUERY_REJECTED',response.status);
+            const result=body.result[0];
+            if(result.meta?.rows_written!==0||result.meta?.changed_db!==false) throw new SafeFailure('D1_READ_ONLY_UNCONFIRMED',response.status);
+            if(!Array.isArray(result.results)||result.results.length>1) throw new SafeFailure('SAMPLE_NOT_UNIQUE',response.status);
+            const rows=result.results.map(row=>{
+              const keys=['state','attempt','parseAttempts','receiptPresent','receiptMatchesOwner','failureCode','retryable','unitCount','pagesLength','modelJobState','modelCallCount'];
+              if(Object.keys(row).length!==keys.length||!keys.every(key=>Object.hasOwn(row,key))||!states.has(row.state)||!integer(row.attempt)||!(row.parseAttempts===null||integer(row.parseAttempts))||![0,1].includes(row.receiptPresent)||![0,1].includes(row.receiptMatchesOwner)||!failures.has(row.failureCode)||![null,0,1].includes(row.retryable)||!(row.unitCount===null||integer(row.unitCount,1,2000))||!(row.pagesLength===null||integer(row.pagesLength,0,2000))||!modelStates.has(row.modelJobState)||!integer(row.modelCallCount)) throw new SafeFailure('STRUCTURE_INVALID',response.status);
+              return {state:row.state,attempt:row.attempt,parseAttempts:row.parseAttempts,receiptPresent:row.receiptPresent===1,receiptMatchesOwner:row.receiptMatchesOwner===1,failureCode:row.failureCode,retryable:row.retryable===null?null:row.retryable===1,unitCount:row.unitCount,pagesLength:row.pagesLength,modelJobState:row.modelJobState,modelCallCount:row.modelCallCount};
+            });
+            Object.assign(report,{status:'success',code:rows.length?'SAMPLE_STRUCTURE_READ':'NO_MATCH',matchedCount:rows.length,readOnly:{rowsWritten:0,changedDb:false,rowsRead:integer(result.meta.rows_read,0,Number.MAX_SAFE_INTEGER)?result.meta.rows_read:null},rows});
+            report.publicVersion=await publicShape('/api/public/app-version');
+            report.maintenance=await publicShape('/api/public/maintenance',true);
+          } catch(error) {
+            report.status='failed';
+            report.code=error instanceof SafeFailure&&codes.has(error.code)?error.code:'DIAGNOSTIC_UNAVAILABLE';
+            if(error instanceof SafeFailure&&integer(error.status,100,599)) report.httpStatus=error.status;
+            process.exitCode=1;
+          } finally {
+            // No exception message, stack, API body or source object is logged.
+            try {
+              fs.mkdirSync(path.dirname(output),{recursive:true});
+              fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
+              console.log(JSON.stringify(report));
+            } catch {
+              console.log(JSON.stringify({status:'failed',code:'DIAGNOSTIC_OUTPUT_UNAVAILABLE'}));
+              process.exitCode=1;
+            }
+          }
+          NODE
+      - name: Save structural diagnostic only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-pdf-structure-${{ github.run_id }}
+          path: ${{ runner.temp }}/smoke-pdf-diagnostic/structure.json
+          if-no-files-found: ignore
+          retention-days: 7

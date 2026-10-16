@@ -39,6 +39,7 @@ export const browserRegressionNames = Object.freeze([
   "registration-transient",
   "native-course-navigation-ui",
   "frontend-focus-usability",
+  "production-smoke-pdf",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

@@ -83,6 +83,10 @@ jobs:
             'tests/release-upload-isolation.mjs',
             'tests/release-safe-diagnostics.mjs',
             'tests/regression-selectors.mjs',
+            'tests/stage2-intake-parsing.mjs',
+            'tests/stage2-worker-parsing.mjs',
+            'tests/stage8-production-assembly.mjs',
+            'tests/native-account-policy-1-1.mjs',
           ];
           const evidence=regressionEvidence('targeted-node',files,{cwd:process.cwd(),env:process.env});
           Object.assign(evidence.report,{validationScope:'targeted-linux',fullRegression:false});
@@ -121,20 +125,26 @@ jobs:
         run: tar -czf outputs/workbench-build.tar.gz dist
       - name: Retained frontend fixture preparation
         run: node scripts/prepare-retained-test-build.mjs 2>&1 | tee outputs/targeted/retained-fixture.log
-      - name: Real browser focus and tab return checks
+      - name: Actual built Worker PDF source and browser focus checks
         run: |
           node --input-type=module <<'NODE' 2>&1 | tee outputs/targeted/browser.log
           import {spawnSync} from 'node:child_process';
           import {childOutcome,regressionEvidence} from './scripts/node-regression.mjs';
-          const files=['tests/browser/frontend-focus-usability.mjs'];
+          const files=['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs'];
           const evidence=regressionEvidence('targeted-browser',files,{cwd:process.cwd(),env:process.env,includeBuild:true});
           Object.assign(evidence.report,{validationScope:'targeted-linux',fullRegression:false});
           const childEnv={...process.env};
           delete childEnv.NODE_TEST_CONTEXT;
-          const outcome=childOutcome(spawnSync(process.execPath,files,{cwd:process.cwd(),env:childEnv,stdio:'inherit',timeout:180000}));
-          evidence.report.commands.push({executable:process.execPath,args:files,...outcome});
-          console.log('TARGETED_BROWSER_RESULT '+JSON.stringify({files,...outcome}));
-          process.exitCode=evidence.finish(outcome.exitCode);
+          let exitCode=0;
+          for(const file of files){
+            const args=[file];
+            const outcome=childOutcome(spawnSync(process.execPath,args,{cwd:process.cwd(),env:childEnv,stdio:'inherit',timeout:180000}));
+            evidence.report.commands.push({executable:process.execPath,args,...outcome});
+            evidence.save();
+            console.log('TARGETED_BROWSER_RESULT '+JSON.stringify({file,...outcome}));
+            if(outcome.exitCode!==0){exitCode=outcome.exitCode;break;}
+          }
+          process.exitCode=evidence.finish(exitCode);
           NODE
       - name: Save successful original build for manual release
         uses: actions/upload-artifact@v4
@@ -149,9 +159,9 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
-          const record={validationScope:'targeted-linux',fullRegression:false,sourceSha:process.env.GITHUB_SHA,status:'success',browserFiles:['tests/browser/frontend-focus-usability.mjs']};
+          const record={validationScope:'targeted-linux',fullRegression:false,sourceSha:process.env.GITHUB_SHA,status:'success',browserFiles:['tests/browser/production-smoke-pdf.mjs','tests/browser/frontend-focus-usability.mjs']};
           fs.writeFileSync('outputs/targeted/result.json',JSON.stringify(record,null,2)+'\n');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Linux 定向验证成功：${record.sourceSha}。仅执行受影响 Node 文件、发布 preflight、静态检查及真实焦点 8 项；其余完整 Node/浏览器套件本次未执行。构建与 manifest 均来自该源码。\n`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Linux 定向验证成功：${record.sourceSha}。仅执行受影响 Node 文件、发布 preflight、静态检查、实际构建 PDF 来源验证及真实焦点 8 项；其余完整 Node/浏览器套件本次未执行。构建与 manifest 均来自该源码。\n`);
           console.log(JSON.stringify(record));
           NODE
       - name: Save actual targeted results, logs, provenance and focus reports
