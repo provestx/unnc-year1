@@ -303,7 +303,11 @@ async function trigger(page, event, advance = true) {
         get: () => "visible",
       });
       window.__allowSessionProbe = true;
-      if (name === "focus") window.dispatchEvent(new Event("focus"));
+      if (name === "pageshow")
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      else if (name === "focus") window.dispatchEvent(new Event("focus"));
       else document.dispatchEvent(new Event("visibilitychange"));
       window.__allowSessionProbe = false;
     },
@@ -352,22 +356,31 @@ async function cleared(page) {
   );
   await concealed(page);
 }
-async function recovered(page, context, username) {
+async function recovered(
+  page,
+  context,
+  username,
+  { silent = false, alreadyEnded = false } = {},
+) {
   // Capture actual HTTP identity before delivery: a trusted change navigates
   // immediately and Chrome can evict its response body during that navigation.
-  const verified = await heldAuth(page);
+  const verified = alreadyEnded ? null : await heldAuth(page);
   try {
-    await page
-      .getByRole("button", { name: "重新检查会话", exact: true })
-      .click();
-    await verified.arrival;
-    verified.release();
-    assert.deepEqual(await verified.finish(), {
-      status: 200,
-      account: username,
-    });
+    if (verified) {
+      if (silent) await trigger(page, "focus");
+      else
+        await page
+          .getByRole("button", { name: "重新检查会话", exact: true })
+          .click();
+      await verified.arrival;
+      verified.release();
+      assert.deepEqual(await verified.finish(), {
+        status: 200,
+        account: username,
+      });
+    }
   } finally {
-    await verified.close();
+    await verified?.close();
   }
   if (username === "bob_demo") {
     await page.waitForURL((url) => url.pathname === "/auth/login");
@@ -434,6 +447,7 @@ async function heldAuth(page, milliseconds) {
       completed = resolve;
     });
   const handler = async (route) => {
+    if (started) return route.continue();
     started = true;
     entered(Date.now());
     if (milliseconds) timer = setTimeout(release, milliseconds);
@@ -807,7 +821,7 @@ try {
     await check(
       "BroadcastChannel unavailable: " +
         event +
-        " 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob",
+        " 的 auth/me 503 保留旧 Alice DOM，一次重试后停止；可信切号才销毁并登录 Bob",
       async () => {
         const { context, page } = await aliceTab();
         let hits = 0;
@@ -827,6 +841,9 @@ try {
             await page.locator(".task-rich-body").innerText(),
             /ALICE_ONLY_SYNTHETIC/,
           );
+          await page.locator(".task-rich-body").evaluate((element) => {
+            window.__retainedTask = element;
+          });
           const prior = hits,
             responsePromise = page.waitForResponse(
               (response) =>
@@ -841,16 +858,49 @@ try {
             hits > prior,
             "The triggered auth validation must hit the fault",
           );
-          await cleared(page);
+          await page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === "/auth/me" &&
+              response.status() === 503,
+          );
+          await page.waitForTimeout(1200);
+          assert.equal(
+            hits,
+            prior + 2,
+            "The focus check gets exactly one automatic retry",
+          );
+          assert.equal(
+            await page.locator("#workbench-session-validation").count(),
+            0,
+          );
+          assert.equal(await page.locator(".task-rich-body").isVisible(), true);
+          assert.equal(
+            await page.evaluate(
+              () =>
+                window.__retainedTask ===
+                  document.querySelector(".task-rich-body") &&
+                window.__retainedTask.isConnected,
+            ),
+            true,
+          );
+          assert.equal(
+            await page
+              .locator(
+                "html[data-workbench-revalidating],html[data-workbench-session-hidden]",
+              )
+              .count(),
+            0,
+          );
           await page.unroute("**/auth/me", fault);
-          await recovered(page, context, "bob_demo");
+          await recovered(page, context, "bob_demo", { silent: true });
           cases.push({
             trigger: event,
             broadcastChannel: false,
             fault: "page.route injected HTTP 503",
             sharedCookieAccount: current,
             authFailureStatus: 503,
-            visiblePrivateNodesAfterFailure: 0,
+            retainedPriorAccountDomWhileUnavailable: true,
+            automaticRetryCount: 1,
             recoveredAccount: "bob_demo",
             previousAccountRestored: false,
           });
@@ -860,7 +910,7 @@ try {
       },
     );
   await check(
-    "BroadcastChannel unavailable: 网络失败遮盖私有树，同账号重试保留原 PDF 输入、canvas 与焦点",
+    "BroadcastChannel unavailable: 网络失败仅静默重试一次，保留同一 PDF 输入、canvas 与焦点",
     async () => {
       const { context, page } = await alicePdfTab();
       let hits = 0;
@@ -877,8 +927,13 @@ try {
         await trigger(page, "focus");
         await failurePromise;
         assert.ok(hits > 0);
-        await cleared(page);
-        await sameMountedPdf(page);
+        await page.waitForEvent(
+          "requestfailed",
+          (request) => new URL(request.url()).pathname === "/auth/me",
+        );
+        await page.waitForTimeout(1200);
+        assert.equal(hits, 2);
+        await silentPending(page);
         // Account-mode logout remains reachable while hidden. Missing CSRF
         // reaches the actual Worker and gets 403, preserving this login.
         const logoutStatus = await page.evaluate(async () => {
@@ -888,14 +943,15 @@ try {
         assert.equal(logoutStatus, 403);
         await backendAccount(context, "alice_demo");
         await page.unroute("**/auth/me", fault);
-        await recovered(page, context, "alice_demo");
+        await recovered(page, context, "alice_demo", { silent: true });
         cases.push({
           trigger: "focus",
           broadcastChannel: false,
           fault: "page.route injected network abort",
-          visiblePrivateNodesAfterFailure: 0,
+          privatePortalRemainedVisible: true,
+          automaticRetryCount: 1,
           recoveredAccount: "alice_demo",
-          restoredOnlyAfterVerifiedSession: true,
+          priorConfirmedIdentityRetainedWithoutAcceptingNewIdentity: true,
           sameMountedInputAndCanvas: true,
           retainedUnsubmittedInput: "7",
           logoutWithoutCsrfReachedAccountWorkerStatus: 403,
@@ -1254,7 +1310,7 @@ try {
     "late-task",
   );
   await check(
-    "合成 admin 503 复核失败才遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+    "合成 admin 显式 bfcache 503 复核遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
     async () => {
       const worker = await testWorker(),
         context = await browser.newContext({
@@ -1372,7 +1428,7 @@ try {
             json: { error: "Synthetic session verification unavailable" },
           });
         await page.route("**/auth/me", fault);
-        await trigger(page, "focus");
+        await trigger(page, "pageshow");
         await cleared(page);
         await sameMountedAnswer(page);
         await page.waitForFunction(
@@ -1463,7 +1519,7 @@ try {
     },
   );
   await check(
-    "60 秒节流静默复核保留 PDF portal 与输入：同账号成功无加载遮罩，20 秒挂起在 15 秒失败后才遮盖",
+    "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
     async () => {
       const normal = await alicePdfTab(),
         held = await heldAuth(normal.page);
@@ -1521,16 +1577,23 @@ try {
         await trigger(stale.page, "focus");
         const started = await timeout.arrival;
         await silentPending(stale.page);
-        await stale.page
-          .locator(".session-unconfirmed[role=alert]")
-          .waitFor({ timeout: 18000 });
+        await stale.page.waitForEvent("requestfailed", {
+          predicate: (request) =>
+            new URL(request.url()).pathname === "/auth/me",
+          timeout: 18000,
+        });
         const elapsed = Date.now() - started;
         assert.ok(
           elapsed >= 14000 && elapsed < 19000,
           "15-second auth timeout must precede the held 20-second response",
         );
-        await cleared(stale.page);
-        await sameMountedPdf(stale.page);
+        await silentPending(stale.page);
+        // The delayed response is aborted, while the single fresh retry reads
+        // the real shared Bob cookie. Only that known identity change clears.
+        await stale.page.waitForURL(
+          (destination) => destination.pathname === "/auth/login",
+        );
+        assert.equal(await stale.page.locator(privateSelectors).count(), 0);
         const heldResult = await timeout.finish();
         assert.equal(
           heldResult.aborted,
@@ -1539,12 +1602,15 @@ try {
         );
         assert.equal(heldResult.status, 200);
         assert.equal(heldResult.account, "bob_demo");
-        await recovered(stale.page, stale.context, "bob_demo");
+        await recovered(stale.page, stale.context, "bob_demo", {
+          alreadyEnded: true,
+        });
         cases.push({
           trigger: "focus",
           fault: "controlled actual HTTP auth/me held for 20000ms",
           privatePortalVisibleDuringSilentPending: true,
-          portalConcealedAfterTimeout: true,
+          portalConcealedAfterTimeout: false,
+          freshRetryConfirmedChangedIdentityAndCleared: true,
           sameAccountRetainedInputAndCanvas: true,
           retainedUnsubmittedInput: "7",
           timeoutElapsedMs: elapsed,

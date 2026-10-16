@@ -602,20 +602,33 @@ test(
     retained(await probe(page, fileSelector), before);
 
     control.status = 503;
+    const beforeUnavailable = control.meCount;
     await focus(page);
-    await page
-      .getByRole("heading", { name: "无法确认当前账号", exact: true })
-      .waitFor();
+    await ready(page);
     const suspended = await probe(page, fileSelector);
     retained(suspended, before);
-    assert.equal(suspended.hidden, true);
-    assert.equal(suspended.sessionHidden, true);
-    assert.equal(suspended.inert, true);
-    assert.equal(suspended.pending, true);
+    assert.equal(suspended.hidden, false);
+    assert.equal(suspended.sessionHidden, false);
+    assert.equal(suspended.inert, false);
+    assert.equal(suspended.pending, false);
+    await page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/me" &&
+        response.status() === 503,
+    );
+    await page.waitForTimeout(1200);
+    assert.equal(
+      control.meCount,
+      beforeUnavailable + 2,
+      "One focus check retries once and then stops",
+    );
+    assert.equal(
+      await page.locator("#workbench-session-validation").count(),
+      0,
+    );
+    retained(await probe(page, fileSelector), before);
     control.status = 200;
-    await page
-      .getByRole("button", { name: "重新检查会话", exact: true })
-      .click();
+    await focus(page);
     await ready(page);
     retained(await probe(page, fileSelector), before);
     assert.equal((await probe(page, fileSelector)).hidden, false);
@@ -747,13 +760,71 @@ test(
       mutations: control.mutations,
       heldAfterAuth: true,
       sameScopeRetained: true,
-      temporary503RetainedHidden: true,
+      temporary503RetainedVisible: true,
+      automaticUnavailableRetries: 1,
       grantAndCapsReset: true,
       expired401Cleared: true,
       terminalClear: clear.proof,
     });
   },
 );
+
+test("known v2 403 clears the mounted private file input after a silent focus check", async (t) => {
+  const { page, control } = await subject(t);
+  await selected(page, "SYNTHETIC_FORBIDDEN_SCOPE_SELECTED.pdf");
+  const input = await page.locator(fileSelector).elementHandle();
+  assert.ok(input);
+  const cleared = deferred();
+  await page.exposeBinding("__reportForbiddenScopeClear", (_, proof) =>
+    cleared.resolve(proof),
+  );
+  await input.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.isConnected) return;
+      observer.disconnect();
+      void window.__reportForbiddenScopeClear({
+        connected: element.isConnected,
+        privateInputCount: document.querySelectorAll(
+          ".intake-panel input[type=file]",
+        ).length,
+        hidden: document.documentElement.hasAttribute(
+          "data-workbench-session-hidden",
+        ),
+      });
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  control.loginHold = { arrived: deferred(), release: deferred() };
+  releases.add(() => control.loginHold.release.resolve());
+  control.status = 403;
+  await focus(page);
+  await control.loginHold.arrived.promise;
+  let timer;
+  const proof = await Promise.race([
+    cleared.promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("No 403 old-document clear proof")),
+        5000,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+  assert.deepEqual(proof, {
+    connected: false,
+    privateInputCount: 0,
+    hidden: true,
+  });
+  control.loginHold.release.resolve();
+  await page.waitForURL(
+    (destination) => destination.pathname === "/auth/login",
+  );
+  assert.equal(await page.locator(fileSelector).count(), 0);
+  assert.equal(control.mutations.length, 0);
+  checks.push({ case: "known-403", privateInputCleared: true });
+});
 
 test(
   "actual intake draft textarea retains selection, focus, scroll and unsaved text across held same-principal validation",
