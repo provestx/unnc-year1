@@ -27,6 +27,7 @@ import {
 import {
   account,
   bytesHash,
+  canonical,
   requestHash,
   visualImageRef,
   validId,
@@ -791,7 +792,7 @@ export class IntakeService implements IntakePort {
         intakeId: input.intakeId,
         extractedPages: working.pages,
         document: working.status.document,
-        courses: await this.options.repository.courses(),
+        courses: await this.options.repository.courses(owner),
         signal: controller.signal,
         operationId: input.operationId,
       };
@@ -898,7 +899,7 @@ export class IntakeService implements IntakePort {
       intakeId: input.intakeId,
       extractedPages: previous.pages,
       document: previous.status.document,
-      courses: await this.options.repository.courses(),
+      courses: await this.options.repository.courses(owner),
     };
     const selection = await validateSelection(
       { classification: input.classification, tasks: input.tasks },
@@ -906,6 +907,15 @@ export class IntakeService implements IntakePort {
       previous.draft?.value,
     );
     const courseId = selection.classification.courseId!;
+    const course = await this.options.repository.confirmationCourse(
+      owner,
+      courseId,
+    );
+    if (
+      canonical(course.course) !==
+      canonical(context.courses.find((item) => item.courseId === courseId))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
     const existing = await this.options.repository.findVersion(
       courseId,
       previous.original.serverSha256,
@@ -1121,6 +1131,7 @@ export class IntakeService implements IntakePort {
         "pending",
       ),
       taskPlan: plan,
+      course,
       taskChecks: this.options.taskChecks?.(plan) || [],
       identityChecks:
         (await this.options.confirmationIdentityChecks?.(principal)) ?? [],

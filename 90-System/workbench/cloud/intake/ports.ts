@@ -72,7 +72,7 @@ export interface MaterialReadRepository {
     versionId: string,
   ): Promise<string | null>;
   originalAvailable?(ownerId: string, originalId: string): Promise<boolean>;
-  courses(): Promise<readonly CourseIdentity[]>;
+  courses(ownerId?: string): Promise<readonly CourseIdentity[]>;
   version(id: string): Promise<StoredVersion | null>;
   original(id: string): Promise<StoredOriginal | null>;
   receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;

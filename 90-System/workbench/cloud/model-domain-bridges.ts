@@ -128,7 +128,7 @@ const courses = z
         academicYear: z.string().regex(/^\d{4}-\d{4}$/),
         term: z.enum(["semester_1", "semester_2", "summer", "other"]),
         name: z.string().min(1).max(200),
-        code: z.string().min(1).max(50),
+        code: z.string().max(50),
         aliases: z
           .array(
             z

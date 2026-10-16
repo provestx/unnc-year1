@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { uuid, type CourseIdentity, type DataOwner } from "../stage2-contracts";
+import {
+  CONTRACT_VERSION,
+  uuid,
+  sha256,
+  type CourseIdentity,
+  type DataOwner,
+} from "../stage2-contracts";
 import { IntakeError } from "../intake/errors";
 
 type Term = CourseIdentity["term"];
@@ -15,6 +21,13 @@ const originalText = (maximum: number) =>
       (value) => value.trim().length > 0 && !forbiddenControls.test(value),
     );
 const canonicalUuid = uuid.transform((value) => value.toLowerCase());
+export const privateCourseScopeSchema = z
+  .object({
+    courseId: canonicalUuid,
+    ownerId: canonicalUuid,
+    requestHash: sha256,
+  })
+  .strict();
 const termSchema = z.enum(["semester_1", "semester_2", "summer", "other"]);
 const academicYearSchema = z
   .string()
@@ -35,10 +48,13 @@ const courseSchema = z
     name: originalText(200).transform((value) =>
       value.normalize("NFC").trim().replace(/\s+/gu, " "),
     ),
-    code: originalText(40)
-      .transform((value) => value.trim())
-      .pipe(z.string().regex(/^[A-Za-z0-9]+$/))
-      .transform((value) => value.toUpperCase()),
+    code: z.union([
+      z.literal(""),
+      originalText(40)
+        .transform((value) => value.trim())
+        .pipe(z.string().regex(/^[A-Za-z0-9]+$/))
+        .transform((value) => value.toUpperCase()),
+    ]),
     aliases: z.array(aliasSchema).max(100),
   })
   .strict()
@@ -48,6 +64,22 @@ const courseSchema = z
     );
     return new Set(keys).size === keys.length;
   });
+
+export const courseCreationSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: canonicalUuid,
+    name: originalText(200),
+    code: z
+      .string()
+      .max(40)
+      .regex(/^[A-Za-z0-9]*$/)
+      .optional(),
+    academicYear: academicYearSchema,
+    term: termSchema,
+  })
+  .strict();
+export type CourseCreation = z.infer<typeof courseCreationSchema>;
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);

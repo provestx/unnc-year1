@@ -16,7 +16,10 @@ import {
   requestHash,
 } from "../../lib/intake/primitives";
 import { validatedStatus } from "../../lib/intake/status";
-import { validateCourseIdentity } from "../../lib/materials/courses";
+import {
+  privateCourseScopeSchema,
+  validateCourseIdentity,
+} from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
 
@@ -167,11 +170,10 @@ export async function readPrivateOriginalSnapshot(
     const record = recordSchema.parse(JSON.parse(row.intakePayload));
     const status = validatedStatus(record.status, ownerId, row.intakeId);
     const course = validateCourseIdentity(JSON.parse(row.coursePayload));
-    if (row.scopePayload) {
-      const scope = z
-        .object({ courseId: uuid, ownerId: uuid, requestHash: sha256 })
-        .strict()
-        .parse(JSON.parse(row.scopePayload));
+    if (row.scopePayload !== null) {
+      const scope = privateCourseScopeSchema.parse(
+        JSON.parse(row.scopePayload),
+      );
       if (scope.courseId !== row.courseId || scope.ownerId !== ownerId)
         throw denied();
     }
@@ -321,7 +323,7 @@ export function privateOriginalSnapshotChecks(
     {
       sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM (${snapshotSql}) current
       WHERE versionId=? AND versionRevision=? AND versionHash=? AND versionPayload=?
-      AND courseId=? AND coursePayload=? AND COALESCE(scopePayload,'')=?
+      AND courseId=? AND coursePayload=? AND scopePayload IS ?
       AND receiptId=? AND receiptPayload=? AND committedAt=? AND revokedAt IS NULL
       AND originalId=? AND originalRevision=? AND originalPayload=?
       AND intakeId=? AND intakeRevision=? AND intakeState='committed' AND intakePayload=?) THEN 1 ELSE 0 END`,
@@ -334,7 +336,7 @@ export function privateOriginalSnapshotChecks(
         r.versionPayload,
         r.courseId,
         r.coursePayload,
-        r.scopePayload ?? "",
+        r.scopePayload,
         r.receiptId,
         r.receiptPayload,
         r.committedAt,
