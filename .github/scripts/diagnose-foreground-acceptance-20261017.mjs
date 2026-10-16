@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const REF='refs/heads/codex/diagnose-intake-quota-20261017';
 const ENDPOINT='https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query';
-const report={scope:'fixed-foreground-acceptance-20261017',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',queryCount:0,httpStatus:null};
+const report={scope:'fixed-foreground-retention-acceptance-20261017',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',queryCount:0,httpStatus:null};
 class SafeFailure extends Error { constructor(code){super(code);this.code=code;} }
 const codes=new Set(['RUNNER_SCOPE_REQUIRED','D1_REQUEST_UNAVAILABLE','D1_HTTP_ERROR','D1_RESPONSE_INVALID','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','STRUCTURE_INVALID']);
 const intakeStates=['staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed'];
@@ -20,7 +20,7 @@ const http=(payload,key)=>`CASE WHEN json_type(${payload},'${key}')='integer' AN
 const sql=`WITH matched AS (
   SELECT i.* FROM material_intakes i JOIN auth_users u ON u.id=i.owner_id
   WHERE u.username='provestx'
-    AND json_extract(i.payload,'$.uploadedAt')='2026-10-16T20:05:00.930Z'
+    AND json_extract(i.payload,'$.status.retentionUntil')='2026-10-23T20:05:00.930Z'
 ), sample AS (
   SELECT * FROM matched WHERE (SELECT COUNT(*) FROM matched)=1
 ), operations AS (
@@ -59,6 +59,7 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'deadlineExpired',CASE WHEN julianday(json_extract(s.payload,'$.workDeadline')) IS NOT NULL
       THEN CASE WHEN julianday(json_extract(s.payload,'$.workDeadline'))<=julianday('now') THEN 1 ELSE 0 END ELSE NULL END,
     'touchedAfterUploadMs',${delta("json_extract(s.payload,'$.touchedAt')")},
+    'retentionBaseAfterUploadMs',CAST(ROUND((julianday(json_extract(s.payload,'$.status.retentionUntil'))-7-julianday(json_extract(s.payload,'$.uploadedAt')))*86400000) AS INTEGER),
     'deadlineAfterUploadMs',${delta("json_extract(s.payload,'$.workDeadline')")},
     'snapshotAfterUploadMs',${delta("strftime('%Y-%m-%dT%H:%M:%fZ','now')")}
   ) FROM sample s) AS intake,
@@ -146,7 +147,7 @@ try{
     intake=clean(intake,{state:enumeration(intakeStates),modelJobState:enumeration(jobStates),failureCode:enumeration(failureCodes),
       attempt:integer,jobAttempt:count,parseAttempts:count,parsedRevisionPresent:bit,pageCount:count,unitCount:count,
       draftPresent:bit,statusDraftPresent:bit,draftCompletionPresent:bit,draftRecallCount:count,statusDraftRecallCount:count,draftCompletionMatches:bit,deadlinePresent:bit,deadlineValid:bit,deadlineExpired:nullable(bit),
-      touchedAfterUploadMs:timing,deadlineAfterUploadMs:timing,snapshotAfterUploadMs:timing});
+      touchedAfterUploadMs:timing,retentionBaseAfterUploadMs:timing,deadlineAfterUploadMs:timing,snapshotAfterUploadMs:timing});
     const operations=list(raw.operations,{route:enumeration(['/intake/upload','/intake/draft','/intake/confirm','/intake/cancel','/intake/resume','/intake/regenerate']),
       state:enumeration(['pending','complete']),receiptState:enumeration(intakeStates),receiptJobState:enumeration(jobStates),count:integer});
     const modelCalls=list(raw.modelCalls,{...common,state:enumeration(['pending','complete','unknown']),usagePresent:bit,
