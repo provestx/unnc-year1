@@ -407,6 +407,11 @@ async function subject(t, actor = ALICE) {
   t.after(async () => {
     control.hold?.release.resolve();
     control.loginHold?.release.resolve();
+    const focusCheck = focusChecks.get(page);
+    if (focusCheck) {
+      await focusCheck;
+      focusChecks.delete(page);
+    }
     if (!page.isClosed()) {
       const storage = await page.evaluate(async () => ({
         local: Object.entries(localStorage),

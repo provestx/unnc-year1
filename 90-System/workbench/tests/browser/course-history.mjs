@@ -848,14 +848,17 @@ try {
         await q.getByText("正在读取练习记录…", { exact: true }).waitFor();
         await q.clock.fastForward(15001);
         await q
-          .getByRole("alert")
+          .locator(".history-error[role=alert]")
           .filter({ hasText: "读取记录超时" })
           .waitFor();
         assert.equal(
           await q.locator(".history-list").getAttribute("aria-busy"),
           "false",
         );
-        await q.getByRole("button", { name: "重试", exact: true }).click();
+        await q
+          .locator(".history-error")
+          .getByRole("button", { name: "重试", exact: true })
+          .click();
         await records(q, 2);
         release();
         await q.unrouteAll({ behavior: "wait" });
