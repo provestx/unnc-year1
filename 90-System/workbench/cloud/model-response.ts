@@ -1,10 +1,15 @@
 import { IntakeError } from "../lib/intake/errors";
+import {
+  unsafeModelOutput,
+  type ModelOutputReason,
+} from "../lib/model-output-diagnostics";
 
-const unsafe = (): never => {
-  throw new IntakeError("UNSAFE_OUTPUT");
-};
-const insist: (condition: unknown) => asserts condition = (condition) => {
-  if (!condition) unsafe();
+const unsafe = (): never => unsafeModelOutput("json_structure");
+const insist: (
+  condition: unknown,
+  reason?: ModelOutputReason,
+) => asserts condition = (condition, reason = "json_structure") => {
+  if (!condition) unsafeModelOutput(reason);
 };
 
 // Adapted from the reviewed acceptance scanner. Decode keys before comparing
@@ -15,7 +20,7 @@ export function parseStrictModelJson(
   maxBytes = 128_000,
 ): Record<string, unknown> {
   insist(typeof raw === "string");
-  insist(new TextEncoder().encode(raw).byteLength <= maxBytes);
+  insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
   let i = 0,
     nodes = 0;
   const ws = () => {
@@ -41,7 +46,7 @@ export function parseStrictModelJson(
     return unsafe();
   };
   const value = (depth: number): void => {
-    insist(++nodes <= 6000 && depth <= 8);
+    insist(++nodes <= 6000 && depth <= 8, "json_depth");
     ws();
     if (raw[i] === '"') {
       string();
@@ -58,7 +63,7 @@ export function parseStrictModelJson(
       for (;;) {
         ws();
         const key = string();
-        insist(!keys.has(key));
+        insist(!keys.has(key), "json_duplicate_key");
         keys.add(key);
         ws();
         insist(raw[i++] === ":");
@@ -90,7 +95,8 @@ export function parseStrictModelJson(
       );
     insist(token !== null);
     i += token[0].length;
-    if (/^-?\d/.test(token[0])) insist(Number.isFinite(Number(token[0])));
+    if (/^-?\d/.test(token[0]))
+      insist(Number.isFinite(Number(token[0])), "json_number");
   };
   value(0);
   ws();
@@ -103,6 +109,7 @@ export function parseStrictModelJson(
   }
   insist(
     parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+    "json_root",
   );
   return parsed as Record<string, unknown>;
 }
@@ -117,7 +124,7 @@ export async function readModelResponse(
   const length = response.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) {
     void response.body?.cancel().catch(() => undefined);
-    return unsafe();
+    return unsafeModelOutput("json_size");
   }
   const reader = response.body?.getReader();
   insist(reader);
@@ -135,14 +142,14 @@ export async function readModelResponse(
       const chunk = await Promise.race([reader.read(), aborted]);
       if (chunk.done) break;
       bytes += chunk.value.byteLength;
-      insist(bytes <= maxBytes);
+      insist(bytes <= maxBytes, "json_size");
       raw += decoder.decode(chunk.value, { stream: true });
     }
     raw += decoder.decode();
     return parseStrictModelJson(raw, maxBytes);
   } catch (error) {
     if (error instanceof IntakeError) throw error;
-    return unsafe();
+    return unsafeModelOutput("response_encoding");
   } finally {
     signal.removeEventListener("abort", abort);
     void reader.cancel().catch(() => undefined);
@@ -153,8 +160,15 @@ export async function readModelResponse(
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function only(value: Record<string, unknown>, keys: readonly string[]) {
-  insist(Object.keys(value).every((key) => keys.includes(key)));
+function only(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  reason: ModelOutputReason,
+) {
+  insist(
+    Object.keys(value).every((key) => keys.includes(key)),
+    reason,
+  );
 }
 
 export function modelResponseContent(
@@ -166,44 +180,68 @@ export function modelResponseContent(
   // is optional in synthetic fixtures; model is always required and exact.
   // Usage remains observational: missing/unsupported usage is unknown.
   // https://api-docs.deepseek.com/api/create-chat-completion/
-  only(body, [
-    "id",
-    "object",
-    "created",
-    "model",
-    "choices",
-    "usage",
-    "system_fingerprint",
-  ]);
-  insist(body.model === expectedModel);
-  if ("id" in body) insist(typeof body.id === "string");
-  if ("object" in body) insist(body.object === "chat.completion");
+  only(
+    body,
+    [
+      "id",
+      "object",
+      "created",
+      "model",
+      "choices",
+      "usage",
+      "system_fingerprint",
+    ],
+    "envelope_root_fields",
+  );
+  insist(body.model === expectedModel, "envelope_model");
+  if ("id" in body) insist(typeof body.id === "string", "envelope_metadata");
+  if ("object" in body)
+    insist(body.object === "chat.completion", "envelope_metadata");
   if ("created" in body)
-    insist(Number.isSafeInteger(body.created) && (body.created as number) >= 0);
+    insist(
+      Number.isSafeInteger(body.created) && (body.created as number) >= 0,
+      "envelope_metadata",
+    );
   if ("system_fingerprint" in body)
-    insist(typeof body.system_fingerprint === "string");
-  insist(Array.isArray(body.choices) && body.choices.length === 1);
+    insist(typeof body.system_fingerprint === "string", "envelope_metadata");
+  insist(
+    Array.isArray(body.choices) && body.choices.length === 1,
+    "envelope_choices",
+  );
   const choice: unknown = body.choices[0];
-  insist(record(choice));
-  only(choice, ["index", "finish_reason", "message", "logprobs"]);
-  insist(choice.finish_reason === "stop");
-  if ("index" in choice) insist(choice.index === 0);
-  if ("logprobs" in choice) insist(choice.logprobs === null);
+  insist(record(choice), "envelope_choices");
+  only(
+    choice,
+    ["index", "finish_reason", "message", "logprobs"],
+    "envelope_choice_fields",
+  );
+  insist(choice.finish_reason === "stop", "envelope_finish");
+  if ("index" in choice) insist(choice.index === 0, "envelope_choices");
+  if ("logprobs" in choice)
+    insist(choice.logprobs === null, "envelope_choices");
   const message = choice.message;
-  insist(record(message));
-  only(message, ["role", "content", "reasoning_content", "tool_calls"]);
-  if ("role" in message) insist(message.role === "assistant");
+  insist(record(message), "envelope_message");
+  only(
+    message,
+    ["role", "content", "reasoning_content", "tool_calls"],
+    "envelope_message_fields",
+  );
+  if ("role" in message)
+    insist(message.role === "assistant", "envelope_message");
   if ("reasoning_content" in message)
     insist(
       message.reasoning_content === null || message.reasoning_content === "",
+      "envelope_reasoning",
     );
   if ("tool_calls" in message)
     insist(
       Array.isArray(message.tool_calls) && message.tool_calls.length === 0,
+      "envelope_tools",
     );
   insist(
     typeof message.content === "string" &&
       message.content.length <= maxCharacters,
+    "envelope_content",
   );
   return message.content;
 }

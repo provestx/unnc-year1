@@ -651,14 +651,31 @@ for (const kind of ["intake", "learning_session"]) {
     assert.equal(f.call().state, "complete");
   });
   test(`${kind}: valid response usage settles before rejecting truncated or invalid output, and replay never resends`, async (t) => {
-    for (const choice of [
-      { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
-      { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
-      {
-        finish_reason: "stop",
-        message: { content: JSON.stringify({ ownerId: "PRIVATE_BAD_OUTPUT" }) },
-      },
+    const logs = [];
+    t.mock.method(console, "error", (line) => logs.push(JSON.parse(line)));
+    for (const [choice, validationStage, reason] of [
+      [
+        { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
+        "envelope",
+        "envelope_finish",
+      ],
+      [
+        { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
+        "inner_json",
+        "json_structure",
+      ],
+      [
+        {
+          finish_reason: "stop",
+          message: {
+            content: JSON.stringify({ ownerId: "PRIVATE_BAD_OUTPUT" }),
+          },
+        },
+        "business",
+        undefined,
+      ],
     ]) {
+      logs.length = 0;
       const f = await fixture(t, kind);
       let sends = 0;
       const transport = api.createProductionDeepSeekTransport(
@@ -683,6 +700,13 @@ for (const kind of ["intake", "learning_session"]) {
       assert.equal(result.outcome, "failed");
       assert.equal(result.code, "UNAVAILABLE");
       assert.ok(!JSON.stringify(result).includes("PRIVATE"));
+      const validation = logs.filter(
+        (entry) => entry.phase === "response_validation",
+      );
+      assert.equal(validation.length, 1);
+      assert.equal(validation[0].validationStage, validationStage);
+      assert.equal(validation[0].reason, reason);
+      assert.ok(!JSON.stringify(logs).includes("PRIVATE"));
     }
   });
 }

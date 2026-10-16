@@ -420,8 +420,8 @@ function bridge(
                   text:
                     sourceText +
                     (resolved.images
-                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Recognition requires user review.`
-                      : '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Recognition requires user review.'),
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every classification/task evidence and recall question source must include unit "page". Recognition requires user review.`
+                      : '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every classification/task evidence and recall question source must include unit "image", never omit unit or use "page". Recognition requires user review.'),
                   originalSha256: resolved.originalSha256,
                 }
               : {
