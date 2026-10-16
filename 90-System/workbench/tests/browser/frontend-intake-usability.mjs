@@ -12,7 +12,10 @@ import { execFileSync } from "node:child_process";
 const app = path.resolve(import.meta.dirname, "../..");
 const phase = process.env.FRONTEND_INTAKE_PHASE ?? "after";
 assert.ok(["before", "after"].includes(phase));
-const evidence = path.join(app, "docs/evidence/frontend-usability");
+const evidence = path.resolve(
+  process.env.FRONTEND_INTAKE_EVIDENCE_DIR ??
+    path.join(app, "docs/evidence/frontend-usability"),
+);
 fs.mkdirSync(evidence, { recursive: true });
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-intake-usability-"));
 const require = createRequire(path.join(app, "package.json"));
@@ -110,6 +113,27 @@ function status(state = "awaiting_confirmation") {
       state === "failed" ? { code: "UNAVAILABLE", retryable: true } : null,
     retentionUntil: "2099-10-20T09:00:00.000Z",
   };
+}
+
+function foregroundStatus(state) {
+  const value = status();
+  value.revision = state === "staged" ? "upload-1" : state + "-2";
+  value.attempt = state === "staged" ? 0 : state === "queued" ? 1 : 2;
+  if (state === "staged") {
+    value.state = "staged";
+    value.receipt = null;
+  } else {
+    value.modelJob = {
+      operationId: ID.freshTask,
+      state,
+      revision: value.revision,
+      attempt: value.attempt,
+    };
+    if (state === "unknown")
+      value.failure = { code: "UNAVAILABLE", retryable: false };
+  }
+  if (state !== "complete") value.draft = null;
+  return value;
 }
 
 const canonical = (value) => {
@@ -222,6 +246,11 @@ const server = http.createServer(async (request, response) => {
     if (request.method === "GET") {
       fixture.reads += 1;
       if (
+        scenario === "foreground-mismatch" &&
+        fixture.current.modelJob?.state === "complete"
+      )
+        fixture.current.receipt.serverSha256 = "e".repeat(64);
+      if (
         (scenario === "poll-recovery" && fixture.reads === 1) ||
         (scenario === "poll-exhausted" && fixture.reads <= 4)
       ) {
@@ -256,6 +285,11 @@ const server = http.createServer(async (request, response) => {
         item.method === "POST",
     ).length;
     if (action === "upload") {
+      if (scenario.startsWith("foreground-")) {
+        fixture.current = foregroundStatus("staged");
+        sendJson(response, fixture.current, 201);
+        return;
+      }
       fixture.current = status(
         ["cancelled", "failed"].includes(scenario)
           ? scenario
@@ -285,6 +319,25 @@ const server = http.createServer(async (request, response) => {
         fixture.current.receipt.intakeId = ID.secondIntake;
       }
       sendJson(response, fixture.current, 201);
+    } else if (action === "draft" && scenario.startsWith("foreground-")) {
+      const input = JSON.parse(body);
+      assert.equal(input.intakeId, ID.intake);
+      if (sameActionCount === 1) {
+        assert.equal(input.expectedRevision, "upload-1");
+        fixture.current = foregroundStatus("queued");
+        if (scenario === "foreground-lost-parse") unavailable(response);
+        else sendJson(response, fixture.current);
+      } else {
+        assert.equal(sameActionCount, 2, "Never resend the model operation");
+        assert.equal(input.operationId, ID.freshTask);
+        assert.equal(input.expectedRevision, "queued-2");
+        fixture.current = foregroundStatus(
+          scenario === "foreground-unknown" ? "unknown" : "complete",
+        );
+        if (["foreground-lost-draft", "foreground-mismatch"].includes(scenario))
+          unavailable(response);
+        else sendJson(response, fixture.current);
+      }
     } else if (action === "confirm") {
       const input = JSON.parse(body);
       fixture.current = status("committed");
@@ -312,10 +365,17 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   const scenario = url.pathname.slice(1);
-  const initial = scenario === "committed" ? status("committed") : null;
+  const initial = scenario.startsWith("foreground-restored-")
+    ? foregroundStatus(scenario.split("-").at(-1))
+    : scenario === "committed"
+      ? status("committed")
+      : null;
   states.set(scenario, { current: initial, reads: 0 });
   const fixture = JSON.stringify({
-    principal,
+    principal:
+      scenario === "foreground-owner"
+        ? { ...principal, role: "platform_owner" }
+        : principal,
     exactCourses:
       scenario === "catalog-later"
         ? []
@@ -409,12 +469,17 @@ async function open(scenario, width = 360) {
     return route.continue();
   });
   const page = await context.newPage();
+  if (scenario.startsWith("foreground-")) page.setDefaultTimeout(8000);
   page.on("pageerror", (error) => errors.push(error.message));
-  if (scenario.startsWith("poll-") || scenario === "course-before-draft")
+  if (
+    scenario.startsWith("poll-") ||
+    scenario.startsWith("foreground-") ||
+    scenario === "course-before-draft"
+  )
     await page.clock.install();
   await page.goto(origin + "/" + scenario);
   await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
-  if (scenario === "committed")
+  if (scenario === "committed" || scenario.startsWith("foreground-restored-"))
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
       .waitFor();
@@ -483,6 +548,94 @@ async function assertClean({ page, external, errors }) {
     })),
     { local: [], session: [], databases: [] },
   );
+}
+
+for (const scenario of [
+  "foreground-user",
+  "foreground-owner",
+  "foreground-lost-parse",
+  "foreground-lost-draft",
+]) {
+  test(`${scenario}: one upload automatically advances two authenticated POST phases and unlocks only the matching draft`, async () => {
+    const opened = await open(scenario);
+    const { page, context } = opened;
+    try {
+      if (scenario.includes("lost")) {
+        await page.getByRole("alert").waitFor();
+        await page.clock.runFor(2100);
+      }
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      assert.equal(posts(scenario, "upload").length, 1);
+      assert.equal(posts(scenario, "draft").length, 2);
+      const [parse, draft] = posts(scenario, "draft").map((item) =>
+        JSON.parse(item.body),
+      );
+      assert.notEqual(parse.operationId, draft.operationId);
+      assert.equal(parse.expectedRevision, "upload-1");
+      assert.equal(draft.operationId, ID.freshTask);
+      assert.equal(draft.expectedRevision, "queued-2");
+      await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .click();
+      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      assert.equal(posts(scenario, "confirm").length, 1);
+      assert.equal(posts(scenario, "draft").length, 2);
+      await assertClean(opened);
+      results.push({ scenario, parsePosts: 1, draftPosts: 1, saved: true });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const state of ["queued", "running", "unknown"]) {
+  test(`restored ${state} is read-only and never establishes a foreground send chain`, async () => {
+    const scenario = "foreground-restored-" + state;
+    const opened = await open(scenario);
+    try {
+      await opened.page.clock.runFor(10000);
+      assert.ok(states.get(scenario).reads >= 1);
+      assert.equal(
+        requests.filter(
+          (item) => item.scenario === scenario && item.method === "POST",
+        ).length,
+        0,
+      );
+      await assertClean(opened);
+      results.push({ scenario, sends: 0 });
+    } finally {
+      await opened.context.close();
+    }
+  });
+}
+
+for (const scenario of ["foreground-unknown", "foreground-mismatch"]) {
+  test(`${scenario} never retries the model or unlocks a confirmation`, async () => {
+    const opened = await open(scenario);
+    const { page, context } = opened;
+    try {
+      if (scenario === "foreground-mismatch") {
+        await page.getByRole("alert").waitFor();
+        await page.clock.runFor(2100);
+      } else
+        await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+      await page.clock.runFor(60000);
+      assert.equal(posts(scenario, "draft").length, 2);
+      assert.equal(posts(scenario, "confirm").length, 0);
+      assert.equal(
+        await page
+          .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+          .evaluateAll((buttons) => buttons.some((button) => !button.disabled)),
+        false,
+      );
+      assert.equal(await page.evaluate(() => window.__protected), true);
+      await assertClean(opened);
+      results.push({ scenario, draftPosts: 1, saved: false });
+    } finally {
+      await context.close();
+    }
+  });
 }
 
 test("saved receipt offers keyboard continuation and preserves the host result", async () => {

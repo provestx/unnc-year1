@@ -296,7 +296,7 @@ export function createIntakeClient(
             : body
               ? JSON.stringify(body)
               : undefined,
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(path === "draft" ? 150000 : 30000),
       });
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
@@ -416,6 +416,181 @@ export function canUseIntake(
     Array.isArray(principal.capabilities) &&
     principal.capabilities.includes(capability),
   );
+}
+
+// A page-memory intent, created only after this page's upload/resume succeeds.
+// Reading a stored intake never creates permission to dispatch model work.
+export class ForegroundIntakeChain {
+  private readonly initial: IntakeStatus;
+  private readonly parseAttempt: number;
+  private parseSent = false;
+  private modelSent = false;
+  private halted = false;
+  private done = false;
+  private queued: {
+    input: IntakeOperation;
+    attempt: number;
+    receipt: NonNullable<IntakeStatus["receipt"]>;
+  } | null = null;
+  private outstanding: IntakeOperation | null = null;
+
+  constructor(
+    status: IntakeStatus,
+    private readonly accountId: string,
+    private readonly previousReceipt: IntakeStatus["receipt"] = null,
+    private readonly newOperationId = () => crypto.randomUUID(),
+  ) {
+    if (!uuid.safeParse(accountId).success) throw invalidInput();
+    this.initial = copy(validatedIntakeStatus(status, undefined, accountId));
+    this.parseAttempt = status.attempt + (status.state === "staged" ? 1 : 0);
+    if (
+      !["staged", "validating", "awaiting_confirmation"].includes(
+        status.state,
+      ) ||
+      status.draft ||
+      status.failure ||
+      (status.modelJob && status.modelJob.state !== "queued")
+    )
+      this.halted = true;
+  }
+
+  get pending(): IntakeOperation | null {
+    return this.outstanding ? copy(this.outstanding) : null;
+  }
+  get complete(): boolean {
+    return this.done;
+  }
+  stop(): void {
+    this.halted = true;
+  }
+  reject(error: IntakeClientError): void {
+    // A 503 can arrive after a committed operation lost its response. Its exact
+    // phase remains sent; only a matching GET may establish the next phase.
+    if (
+      [401, 403, 404, 409, 422].includes(error.status ?? 0) ||
+      !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(error.code)
+    )
+      this.stop();
+  }
+  private sameOriginal(
+    left: NonNullable<IntakeStatus["receipt"]>,
+    right: NonNullable<IntakeStatus["receipt"]>,
+  ): boolean {
+    return (
+      left.originalId === right.originalId &&
+      left.accountId === right.accountId &&
+      left.intakeId === right.intakeId &&
+      left.serverSha256 === right.serverSha256 &&
+      left.byteLength === right.byteLength
+    );
+  }
+  observe(value: IntakeStatus): void {
+    const status = validatedIntakeStatus(
+      value,
+      this.initial.intakeId,
+      this.accountId,
+    );
+    if (this.halted || this.done) return;
+    if (
+      status.failure ||
+      ["failed", "cancelled", "reclaim_pending", "reclaimed"].includes(
+        status.state,
+      ) ||
+      status.modelJob?.state === "unknown"
+    ) {
+      this.stop();
+      return;
+    }
+    const job = status.modelJob;
+    if (
+      !this.queued &&
+      (this.parseSent || this.initial.modelJob?.state === "queued") &&
+      status.state === "awaiting_confirmation" &&
+      job?.state === "queued"
+    ) {
+      if (
+        !status.receipt ||
+        status.draft ||
+        status.attempt !== this.parseAttempt ||
+        job.attempt !== status.attempt ||
+        job.revision !== status.revision ||
+        job.intent ||
+        (this.previousReceipt &&
+          !this.sameOriginal(this.previousReceipt, status.receipt))
+      ) {
+        this.stop();
+        throw invalid();
+      }
+      this.queued = {
+        input: {
+          contractVersion: CONTRACT_VERSION,
+          operationId: job.operationId,
+          intakeId: status.intakeId,
+          expectedRevision: status.revision,
+        },
+        attempt: status.attempt,
+        receipt: copy(status.receipt),
+      };
+      this.outstanding = null;
+    }
+    if (this.queued && this.modelSent && job?.state === "complete") {
+      if (
+        status.state !== "awaiting_confirmation" ||
+        !status.receipt ||
+        !this.sameOriginal(this.queued.receipt, status.receipt) ||
+        status.receipt.receiptId !== this.queued.receipt.receiptId ||
+        job.operationId !== this.queued.input.operationId ||
+        job.attempt !== this.queued.attempt + 1 ||
+        status.attempt !== job.attempt ||
+        job.revision !== status.revision ||
+        job.intent ||
+        !status.draft
+      ) {
+        this.stop();
+        throw invalid();
+      }
+      this.done = true;
+      this.outstanding = null;
+    }
+  }
+  take(status: IntakeStatus): IntakeOperation | null {
+    this.observe(status);
+    if (this.halted || this.done) return null;
+    if (
+      !this.parseSent &&
+      !this.queued &&
+      ["staged", "validating"].includes(this.initial.state) &&
+      status.state === this.initial.state &&
+      status.revision === this.initial.revision &&
+      status.attempt === this.initial.attempt &&
+      !status.modelJob
+    ) {
+      this.parseSent = true;
+      this.outstanding = {
+        contractVersion: CONTRACT_VERSION,
+        operationId: this.newOperationId(),
+        intakeId: status.intakeId,
+        expectedRevision: status.revision,
+      };
+      return copy(this.outstanding);
+    }
+    if (
+      this.queued &&
+      !this.modelSent &&
+      status.state === "awaiting_confirmation" &&
+      status.modelJob?.state === "queued" &&
+      status.modelJob.operationId === this.queued.input.operationId &&
+      status.revision === this.queued.input.expectedRevision &&
+      status.attempt === this.queued.attempt &&
+      status.receipt?.receiptId === this.queued.receipt.receiptId &&
+      this.sameOriginal(this.queued.receipt, status.receipt)
+    ) {
+      this.modelSent = true;
+      this.outstanding = copy(this.queued.input);
+      return copy(this.outstanding);
+    }
+    return null;
+  }
 }
 
 const blankDraft = (): AiDraft => ({
