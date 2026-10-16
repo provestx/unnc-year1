@@ -11,8 +11,12 @@ import {
   requireDispatch,
   releaseConfig,
   productionOrigin,
-  ReleaseOperationError,
 } from "./release-backup.mjs";
+import {
+  releaseFailure,
+  releaseFailureText,
+  addFailureDiagnostic,
+} from "./release-safe-diagnostics.mjs";
 import {
   readActiveVersion,
   uploadRetained,
@@ -128,7 +132,12 @@ export async function publishRelease({
 }) {
   let active, candidate, result, failure;
   let phase = "read-current-release";
-  const config = releaseConfig(path.join(backupDirectory, "selection"));
+  let config;
+  try {
+    config = releaseConfig(path.join(backupDirectory, "selection"));
+  } catch (cause) {
+    throw releaseFailure(cause, "prepare-selection-config");
+  }
   const guardedQuery = async (...args) => {
     await assertLease();
     return query(...args);
@@ -136,24 +145,33 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
+    phase = "capture-emergency-point";
     await recordEmergency({ active, query: guardedQuery, readPublic });
     phase = "enable-maintenance";
     await maintenance(guardedQuery, true);
     await assertLease();
-    phase = "prepare-owner-and-smoke";
+    phase = "prepare-owner";
     await bindOwner({ query: guardedQuery, apply: true });
+    phase = "prepare-smoke";
     const credentials = await prepareSmoke(guardedQuery);
     phase = "upload-retained-version";
     candidate = await upload({ active, sha });
     await assertLease();
+    phase = "verify-promoted-main";
     await assertMain();
     phase = "select-version";
     try {
       await select(candidate, config);
-    } catch {
+    } catch (cause) {
       // Cloudflare can apply traffic before the command response is lost.
-      if ((await readActive()).id !== candidate)
-        throw new Error("Candidate traffic selection was not confirmed");
+      if ((await readActive()).id !== candidate) {
+        const error = releaseFailure(
+          new Error("Candidate traffic selection was not confirmed"),
+          phase,
+        );
+        addFailureDiagnostic(error, cause, phase);
+        throw error;
+      }
     }
     if ((await readActive()).id !== candidate)
       throw new Error("Candidate traffic did not read back");
@@ -205,9 +223,8 @@ export async function publishRelease({
     } catch {
       /* A missing response cannot establish whether traffic changed. */
     }
-    failure = new Error(
-      `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? "enabled" : "unconfirmed"}; live ${live}; rollback ${rollback}${cause instanceof ReleaseOperationError ? `; ${cause.message}` : ""}`,
-    );
+    failure = releaseFailure(cause, phase);
+    failure.message = `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? "enabled" : "unconfirmed"}; live ${live}; rollback ${rollback}; ${failure.message}`;
     failure.release = {
       status: "failed",
       phase,
@@ -222,18 +239,17 @@ export async function publishRelease({
     const cleanup = await cleanupSmoke(guardedQuery);
     if (failure) failure.release.cleanup = cleanup.status;
     else result.cleanup = cleanup.status;
-  } catch {
+  } catch (cause) {
     if (!failure) {
-      failure = new Error(
-        "Release failed during smoke-account-cleanup; maintenance enabled",
-      );
+      failure = releaseFailure(cause, "smoke-account-cleanup");
+      failure.message = `Release failed during smoke-account-cleanup; maintenance enabled; ${failure.message}`;
       failure.release = {
         status: "failed",
         phase: "smoke-account-cleanup",
         maintenance: "enabled",
         live: "candidate-1.1-verified",
       };
-    }
+    } else addFailureDiagnostic(failure, cause, "smoke-account-cleanup");
     failure.release.cleanup = "unconfirmed";
     failure.message += "; cleanup=unconfirmed";
   }
@@ -256,18 +272,23 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  let phase = "authorize-dispatch";
   try {
     requireDispatch();
+    phase = "verify-source";
     const mainSha = process.env.GITHUB_SHA,
       sha = process.env.RELEASE_SOURCE_SHA,
       tree = process.env.RELEASE_SOURCE_TREE;
     if (!/^[a-f0-9]{40}$/.test(sha ?? "") || !/^[a-f0-9]{40}$/.test(tree ?? ""))
       throw new Error("Reviewed tested source identity is required");
+    phase = "verify-tested-build";
     const build = verifyTestedBuild({ sha, tree });
     if (process.argv[2] === "--verify-build")
       console.log(JSON.stringify(build));
     else {
+      phase = "verify-backup";
       assertBackup(process.env.RELEASE_BACKUP_DIR, mainSha);
+      phase = "publish-release";
       const result = await publishRelease({
         sha,
         mainSha,
@@ -277,6 +298,7 @@ if (
           await lease("renew", process.env.UNNC_LEASE_OWNER);
         },
       });
+      phase = "write-summary";
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
         `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
@@ -284,15 +306,17 @@ if (
       console.log(JSON.stringify(result));
     }
   } catch (error) {
-    const message = error.release
-      ? error.message
-      : "Release preflight failed before traffic selection; inspect the saved CI and backup evidence";
+    const message = releaseFailureText(error, phase);
     console.error(message);
-    if (process.env.GITHUB_STEP_SUMMARY)
-      fs.appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `${message}\n本次失败不自动回滚；保持维护并按上述 live 状态修复。只有用户明确要求回滚后才运行应急流程。\n`,
-      );
+    try {
+      if (process.env.GITHUB_STEP_SUMMARY)
+        fs.appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          `${message}\n本次失败不自动回滚；保持维护并按上述 live 状态修复。只有用户明确要求回滚后才运行应急流程。\n`,
+        );
+    } catch (summaryError) {
+      console.error(releaseFailureText(summaryError, "write-summary"));
+    }
     process.exitCode = 1;
   }
 }
