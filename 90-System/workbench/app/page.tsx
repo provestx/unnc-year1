@@ -79,6 +79,7 @@ import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
 import "./course-workspace.css";
+import "./practice-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
@@ -378,6 +379,7 @@ export default function Workbench() {
     useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  const isLearningView = view === "courses" || view === "practice";
   const setView = (view: string) => navigate({ view });
   // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
   const isPreview = data?.userRole === "preview";
@@ -1387,7 +1389,12 @@ export default function Workbench() {
           </header>
           <main
             className={
-              "workspace" + (view === "courses" ? " course-workspace" : "")
+              "workspace" +
+              (view === "courses"
+                ? " course-workspace"
+                : view === "practice"
+                  ? " practice-workspace"
+                  : "")
             }
           >
             <SiteMaintenance
@@ -1461,16 +1468,16 @@ export default function Workbench() {
               <div
                 className={
                   "account-preview-banner" +
-                  (view === "courses" ? " account-course-banner" : "")
+                  (isLearningView ? " account-learning-banner" : "")
                 }
                 role="status"
               >
                 <strong>
-                  {view === "courses" ? "我的学习空间" : "账号系统 · 内测"}
+                  {isLearningView ? "我的学习空间" : "账号系统 · 内测"}
                 </strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  {view === "courses"
+                  {isLearningView
                     ? "。课程资料、作答和学习记录保存到本人账号。"
                     : "。作答和评分保存到本人的网站账号。可从课程资料或回忆练习入口保存、恢复作答；AI 可用情况以练习中的提示为准。"}
                 </p>
@@ -1484,11 +1491,13 @@ export default function Workbench() {
                 >
                   <div>
                     <div className="eyebrow">
-                      {view === "courses"
+                      {isLearningView
                         ? [
                             data.week && data.week !== "未登记"
                               ? data.week
-                              : "课程学习",
+                              : view === "practice"
+                                ? "回忆学习"
+                                : "课程学习",
                             data.today,
                             data.today ? "北京时间" : "",
                           ]
@@ -1529,6 +1538,74 @@ export default function Workbench() {
                     <p className="page-description">{pageDescriptions[view]}</p>
                   </div>
                 </div>
+                {view === "practice" && (
+                  <section className="practice-overview" aria-label="练习流程">
+                    <ol className="course-workflow">
+                      <li>
+                        <span>01</span>
+                        <div>
+                          <strong>
+                            {isAccountPreview ? "选择课件" : "选择课程"}
+                          </strong>
+                          <p>新开一轮，或继续已保存的练习</p>
+                        </div>
+                        <BookOpen size={20} aria-hidden="true" />
+                      </li>
+                      <li>
+                        <span>02</span>
+                        <div>
+                          <strong>回忆与保存</strong>
+                          <p>独立作答，用自己的话表达</p>
+                        </div>
+                        <Brain size={20} aria-hidden="true" />
+                      </li>
+                      <li>
+                        <span>03</span>
+                        <div>
+                          <strong>批改与反馈</strong>
+                          <p>先保存作答，再核对反馈</p>
+                        </div>
+                        <CircleCheck size={20} aria-hidden="true" />
+                      </li>
+                    </ol>
+                    <div className="practice-overview-actions">
+                      <p>
+                        {isAccountPreview
+                          ? "选择已上传的课件开始，或继续已保存的个人练习。"
+                          : "先选择课程与模式，再开始这一轮回忆。"}
+                      </p>
+                      <div>
+                        {isAccountPreview && learningOpen && (
+                          <Button variant="outline" asChild>
+                            <a href="#personal-practice">我的练习</a>
+                          </Button>
+                        )}
+                        <Button variant="outline" asChild>
+                          <a
+                            href={locationHref({
+                              ...locationDefaults,
+                              view: "courses",
+                            })}
+                            onClick={(event) => {
+                              if (
+                                event.button === 0 &&
+                                !event.metaKey &&
+                                !event.ctrlKey &&
+                                !event.shiftKey &&
+                                !event.altKey
+                              ) {
+                                event.preventDefault();
+                                navigate({ view: "courses" });
+                              }
+                            }}
+                          >
+                            浏览课程资料
+                          </a>
+                        </Button>
+                      </div>
+                    </div>
+                  </section>
+                )}
                 {view === "today" && isAccountPreview && (
                   <AccountToday
                     data={data}

@@ -1,0 +1,67 @@
+{
+  "provenance": {
+    "sha": "0c55ff1609097991106e0c5b911421ccc8f5dfe2",
+    "status": "M 90-System/workbench/app/course-workspace.css\n M 90-System/workbench/app/learning/PrivateLearningPanel.tsx\n M 90-System/workbench/app/page.tsx\n M 90-System/workbench/components/workbench-page-transition.tsx\n?? 90-System/workbench/app/practice-workspace.css\n?? 90-System/workbench/tests/browser/practice-visual-flow.mjs",
+    "phase": "after-final",
+    "captureOnly": false,
+    "node": "v24.21.0",
+    "sourceHashes": {
+      "app/page.tsx": "caced89ad576748db842d45aa73b5311b07c94c5101381af0a8ca06ba0a50cbd",
+      "app/globals.css": "4f2c414d3ce9ae325246c240da082d9a76f0655f23f4dfa50a5548730d4becc7",
+      "app/course-workspace.css": "01b821e3afe8d6476a51cd47fc964970773c0b62e716a80a90e7306a2d3ebfcd",
+      "app/learning/PrivateLearningPanel.tsx": "17982a2e549c4f67f931b1f270f0716b8c29484245407f31a323a3970478dcc8",
+      "components/workbench-page-transition.tsx": "bcaa4209df79652d6401499a3f2699ae330d2c7b3ae6306a6c171cc17e2baa64",
+      "hooks/use-workbench-location.ts": "7965ca2a0544ff30122135bdd6039257077c8b00a878202975c5409ae29c0272",
+      "tests/browser/practice-visual-flow.mjs": "b89758db9f3e572d3d697db48c0e18c7c48dc0830fd2fd40d47e00819adfca6c",
+      "dist/server/index.js": "7360d9fe9ce17112ec17cf767f6256d1a491fa043d72283625ef3845f7634d04"
+    },
+    "limitations": "Built local Workbench and synthetic native accounts only. Uploaded source processing uses a declared local model protocol stub. Grade responses may be controlled for UI-only unknown/disabled observations. No real AI, production, CI, or physical-device acceptance is claimed.",
+    "browser": "155.0.8059.82",
+    "executablePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  },
+  "checks": [
+    "1280px练习编辑器无溢出、主控件44px、字体16px，刷新保留同节点焦点选区和草稿",
+    "390px练习编辑器无溢出、主控件44px、字体16px，刷新保留同节点焦点选区和草稿",
+    "320px练习编辑器和主控件可操作，数据刷新保留输入",
+    "真实保存后显示最新作答，保存控件和答案输入保持可用",
+    "减少动态效果仍可导航，练习不创建页面动画",
+    "隐私和维护门禁立即隐藏练习且不清除同一草稿节点",
+    "状态未知的受控批改只发送一次，保留已保存和未保存作答并禁用重发",
+    "模型禁用的受控响应不自动重发，保留当前和已保存的答案"
+  ],
+  "screenshots": [
+    "after-final-1280-empty.png",
+    "after-final-1280-materials.png",
+    "after-final-1280-answer.png",
+    "after-final-390-empty.png",
+    "after-final-390-materials.png",
+    "after-final-390-answer.png",
+    "after-final-320-answer.png",
+    "after-final-1280-saved.png",
+    "after-final-390-saved.png",
+    "after-final-390-unknown.png",
+    "after-final-1280-disabled.png"
+  ],
+  "pageErrors": [],
+  "externalRequests": [],
+  "gradeRequests": [],
+  "controlledGradeRequests": [
+    {
+      "scenario": "unknown",
+      "payload": {
+        "operationId": "e65fc50d-f49a-46e3-8b55-7502921717eb",
+        "sessionId": "22ba7c5e-0f06-4c5b-87ce-cfbeea0cf153",
+        "expectedRevision": "a2324549-8ea7-4ce6-a9d5-4e1904c3f752"
+      }
+    },
+    {
+      "scenario": "disabled",
+      "payload": {
+        "contractVersion": "unnc-stage2-v1",
+        "operationId": "8fc09afb-cdba-4879-803f-566901b562fe",
+        "sessionId": "fe68a6c1-c4be-47a0-83f8-bfc934ee948b",
+        "expectedRevision": "0ac8c8d3-6905-4017-9490-0643e31a886f"
+      }
+    }
+  ]
+}

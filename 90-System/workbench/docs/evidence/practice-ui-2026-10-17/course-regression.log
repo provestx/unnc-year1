@@ -1,0 +1,27 @@
+PASS 真实导航和浏览器返回保持容器，原生过渡同时淡出旧页和淡入新页
+PASS 输入筛选只更新URL，不触发切页动画且保持输入节点和焦点
+RAPID [{"name":"今天","path":"/","page":"tasks:::"},{"name":"课程与资料","path":"/courses","page":"tasks:::"},{"name":"回忆练习","path":"/practice/mastery","page":"tasks:::"},{"name":"今天","path":"/","page":"tasks:::"}]
+PASS 快速切换后页面可见、动画收敛且容器没有重挂载
+PASS 减少动态效果设置不创建页面动画，路由仍正常切换
+PASS 隐私和维护门禁立即隐藏过渡快照并停止原生过渡
+PASS 不支持原生过渡时使用短淡入，减少动态效果时跳过回退动画
+PASS 320px页面没有横向溢出，手机菜单和页面入口可操作
+PASS 390px页面没有横向溢出，手机菜单和页面入口可操作
+PASS 新建课程默认折叠，展开和折叠保持同一输入草稿
+PASS 上传锚点与浏览器返回保持课程路由和同一文件草稿
+PASS 真实合成普通账号的课程与练习在390px无溢出并保留作答焦点
+{
+  "captureOnly": false,
+  "checks": 11,
+  "screenshots": [
+    "after-practice-desktop-today.png",
+    "after-practice-desktop-courses.png",
+    "after-practice-desktop-practice.png",
+    "after-practice-mobile-390-courses.png",
+    "after-practice-mobile-320-today.png",
+    "after-practice-mobile-390-today.png",
+    "after-practice-native-mobile-390-courses.png",
+    "after-practice-native-desktop-courses.png",
+    "after-practice-native-mobile-390-practice.png"
+  ]
+}

@@ -103,7 +103,12 @@ export function WorkbenchPageTransition({
   return (
     <div
       className={
-        "workbench-page" + (location.view === "courses" ? " course-page" : "")
+        "workbench-page" +
+        (location.view === "courses"
+          ? " course-page learning-page"
+          : location.view === "practice"
+            ? " practice-page learning-page"
+            : "")
       }
       data-page={pageKey(location)}
     >

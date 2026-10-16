@@ -1,0 +1,15 @@
+{
+  "app/page.tsx": "caced89ad576748db842d45aa73b5311b07c94c5101381af0a8ca06ba0a50cbd",
+  "app/globals.css": "4f2c414d3ce9ae325246c240da082d9a76f0655f23f4dfa50a5548730d4becc7",
+  "app/course-workspace.css": "01b821e3afe8d6476a51cd47fc964970773c0b62e716a80a90e7306a2d3ebfcd",
+  "app/practice-workspace.css": "f2a7eeb013a8de009ec5759528bc7be76a4afb5324f06cecb7d0c56f22fb681e",
+  "app/learning/PrivateLearningPanel.tsx": "17982a2e549c4f67f931b1f270f0716b8c29484245407f31a323a3970478dcc8",
+  "components/workbench-page-transition.tsx": "bcaa4209df79652d6401499a3f2699ae330d2c7b3ae6306a6c171cc17e2baa64",
+  "hooks/use-workbench-location.ts": "7965ca2a0544ff30122135bdd6039257077c8b00a878202975c5409ae29c0272",
+  "tests/browser/practice-visual-flow.mjs": "cb6cf2da779f73084f083765f56ce9c196fafef984e2bbd55ec4220d0eaa66f6",
+  "dist/server/index.js": "7360d9fe9ce17112ec17cf767f6256d1a491fa043d72283625ef3845f7634d04",
+  "dist/client/_next/static/css/index.CyARKO7T.css": "38920ef4323413d8c4564879cd1b99b3a56fdd038e77ea944a36435c1cc0103e",
+  "dist/client/_next/static/css/page.C1E5vs5H.css": "41be3cda4d9e3e6a8b9045a98df9942f3d9890fafc1e995b7c722df4e100d3c9",
+  "dist/server/_next/static/css/index.CyARKO7T.css": "38920ef4323413d8c4564879cd1b99b3a56fdd038e77ea944a36435c1cc0103e",
+  "dist/server/ssr/_next/static/css/page.C1E5vs5H.css": "41be3cda4d9e3e6a8b9045a98df9942f3d9890fafc1e995b7c722df4e100d3c9"
+}

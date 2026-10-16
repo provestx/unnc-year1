@@ -1,0 +1,811 @@
+{
+  "provenance": {
+    "sha": "0c55ff1609097991106e0c5b911421ccc8f5dfe2",
+    "status": "M 90-System/workbench/app/course-workspace.css\n M 90-System/workbench/app/learning/PrivateLearningPanel.tsx\n M 90-System/workbench/app/page.tsx\n M 90-System/workbench/components/workbench-page-transition.tsx\n?? 90-System/workbench/app/practice-workspace.css\n?? 90-System/workbench/tests/browser/practice-visual-flow.mjs",
+    "browser": "155.0.8059.82",
+    "executablePath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "node": "v24.21.0",
+    "label": "after",
+    "headless": true,
+    "sources": {
+      "app/page.tsx": "caced89ad576748db842d45aa73b5311b07c94c5101381af0a8ca06ba0a50cbd",
+      "hooks/use-stage2-access.ts": "11b541517ff7e1bdb8a1835d8cb2a18ac4c76cc6369807facfb98e6361a5b418",
+      "components/workbench-loading-screen.tsx": "d3b5e9d9880fdeb65feb007b33c1d95b63fbb261582f59e7f4aa665493172aba",
+      "tests/browser/frontend-focus-usability.mjs": "6122bf04c4103d5100cc7d35899d0d914819e8e5a26d7222f00f6199067c227e",
+      "dist/server/index.js": "deec1f2f7fc0fdc97d4e8737335e751770693e8d68b25573a84b482a95418b6c",
+      "dist/server/BUILD_ID": "8e7ce20fc6d48212a435f6372260bdd553434154c721264e714dfbd0190d7271"
+    },
+    "limitations": "Built Workbench UI; admin uses real synthetic Worker auth. Independent account UI uses explicit synthetic auth/data/v2 bridge. This is not auth integration acceptance. OS app switching is represented by blur/focus; real browser tab activation is also exercised.",
+    "builtPageChunks": {
+      "page-BCUJvOdi.js": "3aa6fbb341c2f0f0b02bccc8168ed509cbda6863c6d5bdfbe8aca3fbb2db9dae"
+    }
+  },
+  "checks": [
+    {
+      "name": "focus",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "visibilitychange",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "focus",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "visibilitychange",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "real-browser-tab-return",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          }
+        ]
+      },
+      "eventStarted": true,
+      "tabEvents": [
+        {
+          "name": "blur",
+          "visibility": "visible",
+          "trusted": true
+        },
+        {
+          "name": "focus",
+          "visibility": "visible",
+          "trusted": true
+        }
+      ],
+      "background": {
+        "visibility": "visible",
+        "focused": false
+      },
+      "trustedTransition": true,
+      "pass": true
+    },
+    {
+      "name": "silent-error-one-retry-and-same-account-recovery",
+      "failedRequests": 2,
+      "failed": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "recovered": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "SYNTHETIC_UNSAVED_FOCUS_ANSWER",
+        "files": [],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "hidden",
+            "trusted": false
+          },
+          {
+            "name": "visibilitychange",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": true
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "focus",
+      "before": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "C:\\fakepath\\synthetic-focus.pdf",
+        "files": [
+          "synthetic-focus.pdf"
+        ],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": []
+      },
+      "pending": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "C:\\fakepath\\synthetic-focus.pdf",
+        "files": [
+          "synthetic-focus.pdf"
+        ],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "after": {
+        "loader": false,
+        "sameInput": true,
+        "originalConnected": true,
+        "value": "C:\\fakepath\\synthetic-focus.pdf",
+        "files": [
+          "synthetic-focus.pdf"
+        ],
+        "scrollY": 320,
+        "sameUrl": true,
+        "visible": true,
+        "events": [
+          {
+            "name": "blur",
+            "visibility": "visible",
+            "trusted": false
+          },
+          {
+            "name": "focus",
+            "visibility": "visible",
+            "trusted": false
+          }
+        ]
+      },
+      "pass": true
+    },
+    {
+      "name": "initial-blur-eventually-completes-once",
+      "pass": true,
+      "sameScreen": true
+    }
+  ],
+  "errors": [],
+  "external": [],
+  "transportCancellations": [],
+  "bridgeFailures": []
+}
