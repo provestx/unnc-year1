@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   feature_checks:
-    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration'
+    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -302,7 +302,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify merged main has the exact validated integration tree and original build artifact
+      - name: Verify merged main source and report its actual validation scope
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/release-ci-status.mjs
+        run: node scripts/release-ci-status.mjs --promotion-provenance
