@@ -1,36 +1,92 @@
 {
   "schemaVersion": "unnc-ready-to-publish-v1",
   "status": "READY-TO-PUBLISH",
-  "createdAtUtc": "2026-10-16T06:50:05.644Z",
-  "sourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
-  "mainSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
-  "manifestSha256": "ea24448a79c90ce467c1fe25066d860ac4ba8bec07da70c46730bcb2d488dab0",
+  "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "mainSha": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "manifestSha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b",
   "recordCount": 18,
   "verifiedCount": 18,
-  "deploymentKey": "release-reviews/deployments/3f6729af8e3b6eaa55db13ac125cc24c6c617c3b.json",
+  "deploymentKey": "release-reviews/deployments/662a8e404a0e31bdb3bf97b32fb0e7a21621b623.json",
+  "deploymentSha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd",
   "expiresAt": 1792166340000,
   "publishTriggered": false,
   "publishOperator": "Claude",
   "sourceCi": {
-    "runId": 38842241385,
+    "runId": 38858599001,
     "conclusion": "success",
-    "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
-    "freshStatusObservedAtUtc": "2026-10-16T05:26:51Z",
-    "immutableTestReceiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb",
-    "historicalForUserApprovedWorkflowFixtureOnlyChange": true,
+    "actualCheckout": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "immutableTestReceiptSha256": "c908d3bfac481ab360e77987fa80f1e9d0ec5e3ad7d2b5e614591e29b9363eb6",
+    "nodeTests": 2507,
+    "browserTests": 33,
     "currentCandidateCiClaimedSuccess": false,
-    "releaseSource": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+    "releaseSource": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+    "reuseApprovedByExactCodeAndPackageReview": true,
+    "publishWorkflowFullTestsRequired": true
+  },
+  "affectedCodeValidation": {
+    "targetedTestFile": "90-System/workbench/tests/stage8-production-migrations.mjs",
+    "tests": 46,
+    "passed": 46,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationSeconds": 15.053,
+    "nodeExitCode": 0,
+    "eslintExitCode": 0,
+    "prettierExitCode": 0,
+    "gitDiffCheckExitCode": 0,
+    "fixtureMode": "Local isolated SQLite and Miniflare D1 with explicit loopback permission; no production or model requests"
   },
   "bindingApproval": {
-    "draftCommit": "2db0113b5bd6b2dd8df292d54d9c6ab1077635b2",
-    "signalCommit": "41faff4678535f614de2ded2ace3ea34491223f7",
-    "signalBlobSha": "0c8c2821b82b8379a9b5058a1855391d49e508ac",
-    "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-    "proposalSha256": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa",
-    "candidateActionSha256": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53",
-    "appliedActionSha256": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a",
-    "userConfirmationReference": "14:0x user-authorized workflow-only fast flow; Claude 41faff4 confirms source-only rebind",
-    "proposalWholeObjectCanonicalSha256": "74fe3c72a605cf16f06bc48caf376a864e108d401ac69c4d43de929d29539966"
+    "draftCommit": "352c2f30d147b78f5253e9ffe07a9e21a9811962",
+    "signalCommit": "c0b70de700d65dabf8bd2df1056016c9e4457b30",
+    "signalBlobSha": "577fc08adda8ba3e37c9a6f7c0b0baf88176cc83",
+    "actualObservedAtUtc": "2026-10-16T08:22:14Z",
+    "resourceBaselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+    "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676",
+    "proposalWholeObjectCanonicalSha256": "a0d76a95db9a5317309096e14169b419e2f22cee0c1f2ca2ef86c60461396901",
+    "candidateActionSha256": "213d8ab24e37276de6e5ecb64e113fd6055aeb477db94192475966f05e76ceef",
+    "appliedActionSha256": "2b8e59af68e182fad8dd4a61342691b2046490a42a3b85e7faeca329aba119a0",
+    "userConfirmationReference": "User explicitly requested GO for662a8e4 after c0b70de package/binding approval; source-only rebind preconfirmed"
+  },
+  "newBaseline": {
+    "snapshotAvailableAtUtc": "2026-10-16T07:45:03.253Z",
+    "size": 344385,
+    "sha256": "7520ec4ffd6d5bf817768234ff857ea94c4ad20c7c95299aa25b81205db64d72",
+    "databaseName": "unncstudy-personal",
+    "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+    "sqlKeptPrivate": true,
+    "sqlUploaded": false,
+    "fullSqlBodyIncluded": false,
+    "metadataSha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1",
+    "typedSnapshotDigest": "e6fc9a832657bdc0f88c8bf6c1ff9f8385f85902097bc3ca038d14fa99b156ef",
+    "tables": 22,
+    "rows": 400,
+    "foreignKeyViolations": 0,
+    "historicalExportSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "reusedForReviewedTargetRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+    "leaseRows": 0,
+    "normalizationPerformed": false
+  },
+  "offlineVerification": {
+    "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+    "passed": true,
+    "recordCount": 18,
+    "scriptBlobCount": 55,
+    "assemblyManifestHash": "37e894ae2a42c48edd50e963c7bf3aacdf5ef2fd28e19503709c45ff8c7020c2",
+    "deploymentSha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd",
+    "baselineTables": 22,
+    "baselineRows": 400,
+    "initLeaseOwner": "publish-662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+    "openLeaseOwner": "production-open:0b209541-36b0-4bd0-999b-fb8c8461f9a1",
+    "expiresAt": 1792166340000,
+    "readyToPublish": false,
+    "sqlExecutionCount": 0,
+    "CloudflareOperations": 0,
+    "productionWrites": 0,
+    "modelCallsPerformedByVerification": 0,
+    "verifiedAtUtc": "2026-10-16T08:12:58.023Z",
+    "receiptSha256": "b43b1ecc5af9d6276d9051e61bff2c944dbb60876adde6b25bd474b36a098762"
   },
   "singleSyntheticAiAcceptance": {
     "applicationRoute": "/api/local/sessions/grade",
@@ -68,369 +124,94 @@
     "startedAtUtc": "2026-10-16T05:17:29.059Z",
     "finishedAtUtc": "2026-10-16T05:17:30.960Z",
     "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
-    "reusedForReleaseSource": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "reusedForReleaseSource": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
     "newModelSubmissions": 0
   },
   "go": {
-    "createdAtUtc": "2026-10-16T06:17:46.860Z",
-    "sha256": "29c0b7d3f300eba9194d5a95e8cab2c2850dd6cc87dd92246d5b72253b00e48b",
-    "userAuthorization": "Explicit user request and matching Claude signal 41faff4 for source 3f6729af",
-    "revalidatedAtUtc": "2026-10-16T06:50:05.644Z",
-    "reusedExistingExactMatch": true
+    "createdAtUtc": "2026-10-16T08:23:40.282Z",
+    "sha256": "5494b39ac9b24506db4f53f83311803b5ac49573602799cff86a5ca859565233",
+    "userAuthorization": "Explicit human GO instruction for662a8e4 and matching c0b70de exact package approval",
+    "matchingExistingUserProcessCount": 1,
+    "userProcessPid": 73074,
+    "keychainScriptStartedByAgent": false,
+    "credentialReadByAgent": false
   },
-  "r2ResultSha256": "977112ee294c538ed8d9441ad1367eca48a4ff7a4fdd09cb345fdb8245c7857b",
-  "r2Upload": {
-    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
-    "targetBucket": "unncstudy-private-originals",
-    "status": "completed",
-    "startedAtUtc": "2026-10-16T06:45:49.679Z",
-    "finishedAtUtc": "2026-10-16T06:49:39.062Z",
-    "attemptedPutCount": 18,
-    "verifiedCount": 18,
-    "retryCount": 1,
-    "getRetryCount": 3,
-    "getAttempts": [
-      {
-        "key": "release-reviews/evidence/schema/97252ca89ee1cd4e6527945b1a58f32574f3393de058353920988138fdd3234a.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/nativeIdentity/194c6557e8e8cca28a05e40438d4946b7594e034af2ff22bf7e83241b7b18c16.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/privateResources/de78c24d8a448d23d1a3ec152358171a8fe50b2f4dc71117a5e58baec0e6776e.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/backgroundRecovery/0166e24d2a9a2e65de6335d069418535bc18aed11e4d72f788232e0f6497395e.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 1
-      },
-      {
-        "key": "release-reviews/evidence/backgroundRecovery/0166e24d2a9a2e65de6335d069418535bc18aed11e4d72f788232e0f6497395e.json",
-        "attempt": 2,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 1
-      },
-      {
-        "key": "release-reviews/evidence/backgroundRecovery/0166e24d2a9a2e65de6335d069418535bc18aed11e4d72f788232e0f6497395e.json",
-        "attempt": 3,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 1
-      },
-      {
-        "key": "release-reviews/evidence/backgroundRecovery/0166e24d2a9a2e65de6335d069418535bc18aed11e4d72f788232e0f6497395e.json",
-        "attempt": 4,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/completeBackupRestore/718f2456e85fc4089ea9e30f415fc229a46562c7df84cccde4807ad0c6701541.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/permissionAudit/162eb55cf552fbaedf0a20fa399cc707ac23d880f850744faa1ab2406c797627.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/sourceValidation/1117eaba060518be4aa2c855664f35e1c7cdacbfaaff26a504550e4b6e024535.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/modelExecution/05b52cde60c1e0d2d1dcbffca7c2cd29d98a76f22b755c71aa89472f99b22533.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/assembly/production-3f6729a-1404-assembly.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/admission/production-3f6729a-1404-initialize.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/admission-operations/0dc33d06-bf2e-41c8-a7cb-71a6ef241297.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/admission/production-3f6729a-1404-open.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/admission-operations/0b209541-36b0-4bd0-999b-fb8c8461f9a1.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/model/production-3f6729a-1404-model.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/migration/production-3f6729a-1404-migrations.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      },
-      {
-        "key": "release-reviews/deployments/3f6729af8e3b6eaa55db13ac125cc24c6c617c3b.json",
-        "attempt": 1,
-        "actualStatus": null,
-        "cfErrorCode": null,
-        "exitCode": 0
-      }
-    ],
-    "records": [
-      {
-        "key": "release-reviews/evidence/schema/97252ca89ee1cd4e6527945b1a58f32574f3393de058353920988138fdd3234a.json",
-        "size": 4788,
-        "sha256": "75c35388bc0b17d3cb92ca27075cb2d92941cdb9f0d71f2ec3c853aeeaa01536",
-        "startedAt": "2026-10-16T06:45:49.694Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:46:01.350Z"
-      },
-      {
-        "key": "release-reviews/evidence/nativeIdentity/194c6557e8e8cca28a05e40438d4946b7594e034af2ff22bf7e83241b7b18c16.json",
-        "size": 1181,
-        "sha256": "f4190a277821c00eee32fec2701b990884350fec8ba91ff998980a87157eea13",
-        "startedAt": "2026-10-16T06:46:01.355Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:46:12.973Z"
-      },
-      {
-        "key": "release-reviews/evidence/privateResources/de78c24d8a448d23d1a3ec152358171a8fe50b2f4dc71117a5e58baec0e6776e.json",
-        "size": 2516,
-        "sha256": "54052a0567d3f2bf08e72ff61def601cebec0a6c12650f292d491ab98a643e05",
-        "startedAt": "2026-10-16T06:46:12.975Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:46:22.971Z"
-      },
-      {
-        "key": "release-reviews/evidence/backgroundRecovery/0166e24d2a9a2e65de6335d069418535bc18aed11e4d72f788232e0f6497395e.json",
-        "size": 1457,
-        "sha256": "c592280e21b9e107e970cef337f20742f1ecbe9da3ba1bd4321030238b524432",
-        "startedAt": "2026-10-16T06:46:22.973Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:46:58.719Z"
-      },
-      {
-        "key": "release-reviews/evidence/completeBackupRestore/718f2456e85fc4089ea9e30f415fc229a46562c7df84cccde4807ad0c6701541.json",
-        "size": 4341,
-        "sha256": "440a780b62538ba827655de2cb9de1ea503e3f8f7b255d813e9306b5cfb1fe47",
-        "startedAt": "2026-10-16T06:46:58.720Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:47:14.316Z"
-      },
-      {
-        "key": "release-reviews/evidence/permissionAudit/162eb55cf552fbaedf0a20fa399cc707ac23d880f850744faa1ab2406c797627.json",
-        "size": 9179,
-        "sha256": "8a830c9837d803b55b0f28856e82e1e1da93dfb9b9727620f3a337408e55c0e1",
-        "startedAt": "2026-10-16T06:47:14.320Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:47:24.385Z"
-      },
-      {
-        "key": "release-reviews/evidence/sourceValidation/1117eaba060518be4aa2c855664f35e1c7cdacbfaaff26a504550e4b6e024535.json",
-        "size": 15961,
-        "sha256": "8271503af834eb03fbf984612868c1c63add5ca7707d01305945c8a6129316ab",
-        "startedAt": "2026-10-16T06:47:24.388Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:47:31.965Z"
-      },
-      {
-        "key": "release-reviews/evidence/modelExecution/05b52cde60c1e0d2d1dcbffca7c2cd29d98a76f22b755c71aa89472f99b22533.json",
-        "size": 2063,
-        "sha256": "4253ed297a86ef8b1fc6d84b9ae51b7b4d152235e62abbfd673c3a347368e11e",
-        "startedAt": "2026-10-16T06:47:31.968Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:47:38.385Z"
-      },
-      {
-        "key": "release-reviews/assembly/production-3f6729a-1404-assembly.json",
-        "size": 1657,
-        "sha256": "6e8a678758b70808b523f373f4f489dc1ca5d5e98e15c03212219828bba6e1a0",
-        "startedAt": "2026-10-16T06:47:38.387Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:47:49.737Z"
-      },
-      {
-        "key": "release-reviews/admission/production-3f6729a-1404-initialize.json",
-        "size": 5759,
-        "sha256": "fefe3e7b1cdf3b6618e24bc9c67491e779fa58be5c5d1ba93b16619832f4ebb5",
-        "startedAt": "2026-10-16T06:47:49.742Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:48:06.597Z"
-      },
-      {
-        "key": "release-reviews/admission-operations/0dc33d06-bf2e-41c8-a7cb-71a6ef241297.json",
-        "size": 5759,
-        "sha256": "fefe3e7b1cdf3b6618e24bc9c67491e779fa58be5c5d1ba93b16619832f4ebb5",
-        "startedAt": "2026-10-16T06:48:06.604Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:48:18.669Z"
-      },
-      {
-        "key": "release-reviews/admission/production-3f6729a-1404-open.json",
-        "size": 7469,
-        "sha256": "79ef89e6e982217369051015f690eb970ed97927861032af183ba112004a1255",
-        "startedAt": "2026-10-16T06:48:18.675Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:48:28.397Z"
-      },
-      {
-        "key": "release-reviews/admission-operations/0b209541-36b0-4bd0-999b-fb8c8461f9a1.json",
-        "size": 7469,
-        "sha256": "79ef89e6e982217369051015f690eb970ed97927861032af183ba112004a1255",
-        "startedAt": "2026-10-16T06:48:28.400Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:48:38.347Z"
-      },
-      {
-        "key": "release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
-        "size": 2120,
-        "sha256": "c6837bf91656e873607d4529a2a3767307b2e5cfb0afdea5a1014285952ca0fe",
-        "startedAt": "2026-10-16T06:48:38.350Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:48:49.257Z"
-      },
-      {
-        "key": "release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
-        "size": 2838,
-        "sha256": "5c23a8cc3a41398adaa40a0d54a41849863281043e88c2d29f9e994127376422",
-        "startedAt": "2026-10-16T06:48:49.261Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:49:01.205Z"
-      },
-      {
-        "key": "release-reviews/model/production-3f6729a-1404-model.json",
-        "size": 1344,
-        "sha256": "364207c4540a07cfd4a9680305f87ff45bbb43ce2cffe56190879f3d72d31ee8",
-        "startedAt": "2026-10-16T06:49:01.210Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:49:16.499Z"
-      },
-      {
-        "key": "release-reviews/migration/production-3f6729a-1404-migrations.json",
-        "size": 15656,
-        "sha256": "f3730ca8853bb61fb0aa86e48b8f80b5be2a17898d6ef8afbc0afe393f8a4ffb",
-        "startedAt": "2026-10-16T06:49:16.503Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:49:26.768Z"
-      },
-      {
-        "key": "release-reviews/deployments/3f6729af8e3b6eaa55db13ac125cc24c6c617c3b.json",
-        "size": 7063,
-        "sha256": "3a080588227d315bd5f224f61f9628fb0d5cb9253b46821f81e84efaf6efca65",
-        "startedAt": "2026-10-16T06:49:26.778Z",
-        "status": "verified",
-        "putExitCode": 0,
-        "getExitCode": 0,
-        "finishedAt": "2026-10-16T06:49:39.060Z"
-      }
-    ],
-    "priorStoppedAttempt": {
-      "receiptSha256": "02ae20dc14e3cbfd98c970e748f03675b80ead7b6a3861ed0c5c88828bfd0157",
-      "attemptedPutCount": 1,
-      "verifiedCount": 0,
-      "firstPutExitCode": 0,
-      "firstGetExitCode": 1
+  "candidateExecutionModules": {
+    "nativeOpen": {
+      "sha256": "af055d5a61dfc56957554f531cda430ceedef5a89c31638690f5706acbb04f3f",
+      "size": 9528
     },
-    "authorizedRetryRound": 1
+    "budgetHelper": {
+      "sha256": "83c9be82fe4f49de7402e29e0be2326a9b92e0e6232d2e0354462fa35811ec7a",
+      "size": 8611,
+      "mode": "0o600"
+    }
   },
   "workerDeploymentTriggered": false,
   "d1ProductionWritesPerformed": false,
   "secretChangesPerformed": false,
-  "readyToPublish": true
+  "readyToPublish": true,
+  "createdAtUtc": "2026-10-16T08:48:27Z",
+  "r2Evidence": {
+    "originalUploadReceiptSha256": "9b0790324c6c0c1c3211de8ab7b05a3e0c868c1d968cf0a004b74c34ea32eb6c",
+    "originalUploadReceiptBytes": 11281,
+    "singleDeploymentRecoveryReceiptSha256": "5aa98fba6c97a2208575692cbb7fb36720eddf0ac79ce135b24a874eff80d3bd",
+    "singleDeploymentRecoveryReceiptBytes": 847,
+    "verifiedOriginalRecords": 17,
+    "verifiedRecoveryRecords": 1,
+    "totalUniqueVerifiedRecords": 18,
+    "originalFailedPutPreserved": true
+  },
+  "r2Upload": {
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "targetBucket": "unncstudy-private-originals",
+    "status": "completed",
+    "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+    "manifestSha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b",
+    "verifiedCount": 18,
+    "initialAttemptedPutCount": 18,
+    "additionalSingleObjectPutCount": 1,
+    "totalAttemptedPutCount": 19,
+    "successfulMatchingGetCount": 18,
+    "original17Rewritten": false,
+    "singleObjectRecovery": {
+      "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+      "manifestSha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b",
+      "key": "release-reviews/deployments/662a8e404a0e31bdb3bf97b32fb0e7a21621b623.json",
+      "size": 7063,
+      "expectedSha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd",
+      "status": "verified",
+      "startedAt": "2026-10-16T08:44:55.599Z",
+      "finishedAt": "2026-10-16T08:45:03.084Z",
+      "rounds": [
+        {
+          "attempt": 1,
+          "put": {
+            "exitCode": 0,
+            "actualStatus": null,
+            "cfErrorCode": null
+          },
+          "get": {
+            "exitCode": 0,
+            "actualStatus": null,
+            "cfErrorCode": null,
+            "size": 7063,
+            "sha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd",
+            "match": true
+          }
+        }
+      ],
+      "receiptSha256": "5aa98fba6c97a2208575692cbb7fb36720eddf0ac79ce135b24a874eff80d3bd"
+    },
+    "authorization": "Human explicitly allowed only the hash-matching final deployment object up to3 PUT/GET rounds; actual1 round. No other object retried."
+  },
+  "postPublishExecution": {
+    "userRanStandaloneRetry": true,
+    "standaloneProcessExited": true,
+    "activePublishOpenWaiter": false,
+    "budgetInitializationPerformed": false,
+    "reviewedOpenPerformed": false,
+    "requiresUserStartedWaitOnlyProcessForLiveR2": true,
+    "credentialSessionReusedFromExitedProcess": false
+  }
 }
