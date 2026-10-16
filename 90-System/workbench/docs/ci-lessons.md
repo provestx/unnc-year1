@@ -207,3 +207,9 @@
 
 - 不是 CI run：最终提交前本地 release preflight，docs5项通过，runtime在 production-task-preflight 文件装配时报 node:async_hooks/node:crypto 无法按 browser 目标解析，其余195项通过，不能计整组绿灯。新增维护守卫使实际 site-tasks 依赖服务端 Node 兼容模块；预检 helper 和对应测试仍沿用 browser bundle 目标。
 - 最小修复：这两个 Node 侧装配点改为 platform=node；保留实际 task service、只读 adapter、固定 SELECT 白名单、隐私拒绝和全部原断言。完整该文件20/20通过；随后重跑整组发布预检。未放宽权限、测试断言或时限，未连接生产。
+
+## 2026-10-16：最终浏览器首文件仍假设 preview 可以登录
+
+- Run：[38907122537](https://github.com/provestx/unnc-year1/actions/runs/38907122537)，候选/event/browser实际checkout均 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；browser job `116993378780`。Node v24.21.0 / Ubuntu24.04.5，原lock保持；Worker构建成功。浏览器31文件的首文件 workbench.mjs 在 :975 `context("preview",375)` 登录后等待 .page-heading 原8000ms超时，child status1/signal null/spawnError null/exit1，后30文件未执行；Node组仍运行，不能预判整体结论。
+- 类型：旧产品测试假设与当前移除preview要求冲突；首文件此前检查已成功，但不能抵消文件失败。已交前端修复并扫描同套旧preview依赖；不得恢复生产preview、伪装admin、放宽时限或删移动端/草稿/权限覆盖。确切新测试与验证结果完成后补写，不把计划当修复证据。
+- 实际job日志UTF-8 SHA256 `1b10065f89f266e48a34d4d778f253007cc5806d93a0c3c3bf3ada62caeb6333`。原run不rerun；新源码或测试提交必须按新SHA验证，当前H禁止合并或发布。
