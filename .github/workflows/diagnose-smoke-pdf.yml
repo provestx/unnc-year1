@@ -1,5 +1,5 @@
 # Review and install with the companion script; no automatic trigger.
-name: 只读 check-01 PDF 诊断 2026-10-17
+name: 只读 Safari 精确上传时间诊断 2026-10-17
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: check01-20261017-${{ github.run_id }}
-          path: ${{ runner.temp }}/check01-20261017/structure.json
+          name: safari-upload-time-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/safari-upload-time-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3

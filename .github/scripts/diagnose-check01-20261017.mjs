@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 const REF='refs/heads/codex/diagnose-intake-quota-20261017';
 const ENDPOINT='https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query';
-const report={scope:'fixed-check01-owner-20261017',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',queryCount:0,httpStatus:null};
+const report={scope:'fixed-safari-upload-time-20261017',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',queryCount:0,httpStatus:null};
 class SafeFailure extends Error { constructor(code){super(code);this.code=code;} }
 const codes=new Set(['RUNNER_SCOPE_REQUIRED','D1_REQUEST_UNAVAILABLE','D1_HTTP_ERROR','D1_RESPONSE_INVALID','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','STRUCTURE_INVALID']);
 const intakeStates=['staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed'];
@@ -19,8 +19,8 @@ const http=(payload,key)=>`CASE WHEN json_type(${payload},'${key}')='integer' AN
 // projected. Multiple matches produce only their count; details use sample.
 const sql=`WITH matched AS (
   SELECT i.* FROM material_intakes i JOIN auth_users u ON u.id=i.owner_id
-  WHERE u.username='provest' AND json_extract(i.payload,'$.filename')='check-01.pdf'
-    AND json_extract(i.payload,'$.uploadedAt')>='2026-10-16T19:08:20.000Z'
+  WHERE u.username='provest'
+    AND json_extract(i.payload,'$.uploadedAt')='2026-10-16T19:23:08.486Z'
 ), sample AS (
   SELECT * FROM matched WHERE (SELECT COUNT(*) FROM matched)=1
 ), operations AS (
@@ -159,7 +159,7 @@ finally{
   // No exceptions, stacks, raw SQL/API objects, source content or environment.
   const output=JSON.stringify(report,null,2)+'\n';
   try{
-    if(process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_TEMP){const file=path.join(process.env.RUNNER_TEMP,'check01-20261017','structure.json');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,output);}
+    if(process.env.GITHUB_ACTIONS==='true'&&process.env.RUNNER_TEMP){const file=path.join(process.env.RUNNER_TEMP,'safari-upload-time-20261017','structure.json');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,output);}
     console.log(output);
   }catch{console.log('{"status":"failed","code":"OUTPUT_UNAVAILABLE"}');process.exitCode=1;}
 }
