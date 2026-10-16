@@ -30,6 +30,7 @@ const resetHtml =
   '<input name="confirmPassword" type="password" minlength="8" maxlength="128" required>';
 
 function release({
+  version = expectedVersion,
   patch = () => ({}),
   config = {},
   frozenClock = false,
@@ -41,7 +42,7 @@ function release({
     counts = new Map();
   const options = {
     domain: "release-synthetic.invalid",
-    expectedVersion,
+    expectedVersion: version,
     expectedCommit,
     now: () => (frozenClock ? 0 : elapsed),
     sleep: async (ms) => {
@@ -70,14 +71,14 @@ function release({
       elapsed += change.elapsedMs || 0;
       if (change.error) throw change.error;
       const headers = new Headers({
-        "X-Workbench-Version": expectedVersion,
+        "X-Workbench-Version": version,
         "X-Workbench-Commit": expectedCommit,
       });
       let status = 200,
         body = "synthetic login";
       if (route === routes[0])
         body = JSON.stringify({
-          version: expectedVersion,
+          version,
           commit: expectedCommit,
         });
       if (route === "/auth/register") {
@@ -176,6 +177,15 @@ test("directly imported verifier accepts all exact readonly endpoints without wa
     routes.map((route) => route.split("?")[0]),
   );
   assert.ok(result.logs.at(-1).includes(expectedCommit));
+});
+
+test("public verification accepts the 1.1 candidate and preserves historical version compatibility", async () => {
+  for (const version of ["1.1", "v0.5.13"]) {
+    const result = release({ version });
+    await result.verify();
+    assert.deepEqual(result.calls, routes);
+    assert.equal(result.elapsed(), 0);
+  }
 });
 
 test("new metadata with old registration headers converges without changing expected SHA", async () => {
