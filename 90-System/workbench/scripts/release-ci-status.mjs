@@ -13,6 +13,7 @@ const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
   [57, "codex/1.1-course-ui-evidence"],
   [60, "codex/1.1-intake-fast-preflight"],
+  [63, "codex/1.1-practice-dialog-release"],
 ];
 export function unvalidatedReleaseMode(env = process.env) {
   const draft409 = env.RELEASE_UNVALIDATED_DRAFT409 === "true";
