@@ -767,27 +767,6 @@ export class IntakeService implements IntakePort {
     const owner = account(principal, "own:uploads:write"),
       input = this.parseOperation(raw),
       hash = regenerate?.hash ?? (await requestHash(input));
-    const source = regenerate
-      ? await readPrivateOriginalSnapshot(
-          this.options.repository.db,
-          owner,
-          regenerate.versionId,
-          { ...this.options.repository.options, allowQuestionGeneration: true },
-        )
-      : null;
-    if (regenerate) {
-      if (!source || source.row.intakeId !== input.intakeId)
-        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const bytes = await this.options.storage.get(
-        source.original.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.byteLength !== source.receipt.byteLength ||
-        (await bytesHash(bytes)) !== source.receipt.serverSha256
-      )
-        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    }
     const replay = await this.replayStatus(
       principal,
       owner,
@@ -811,6 +790,29 @@ export class IntakeService implements IntakePort {
     }
     if (regenerate && previous.draft?.value.recallQuestions?.length)
       return clone(previous.status);
+    if (regenerate && !previous.draft)
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const source = regenerate
+      ? await readPrivateOriginalSnapshot(
+          this.options.repository.db,
+          owner,
+          regenerate.versionId,
+          { ...this.options.repository.options, allowQuestionGeneration: true },
+        )
+      : null;
+    if (regenerate) {
+      if (!source || source.row.intakeId !== input.intakeId)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const bytes = await this.options.storage.get(
+        source.original.original.privateStorageKey,
+      );
+      if (
+        !bytes ||
+        bytes.byteLength !== source.receipt.byteLength ||
+        (await bytesHash(bytes)) !== source.receipt.serverSha256
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
     const sourceChecks = source
       ? [
           ...privateOriginalSnapshotChecks(
@@ -856,18 +858,26 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
-    const workingSource = regenerate
-      ? await readPrivateOriginalSnapshot(
-          this.options.repository.db,
-          owner,
-          regenerate.versionId,
-          { ...this.options.repository.options, allowQuestionGeneration: true },
-        )
-      : null;
+    let workingSource: Awaited<ReturnType<typeof readPrivateOriginalSnapshot>> =
+      null;
+    let providerStarted = false;
     const next = this.next(working);
     const controller = new AbortController();
     this.controllers.set(input.intakeId, controller);
     try {
+      workingSource = regenerate
+        ? await readPrivateOriginalSnapshot(
+            this.options.repository.db,
+            owner,
+            regenerate.versionId,
+            {
+              ...this.options.repository.options,
+              allowQuestionGeneration: true,
+            },
+          )
+        : null;
+      if (regenerate && !workingSource)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       if (
         this.options.provider.provider !== "deepseek" ||
         this.options.provider.mode === "disabled"
@@ -881,6 +891,7 @@ export class IntakeService implements IntakePort {
         signal: controller.signal,
         operationId: input.operationId,
       };
+      providerStarted = true;
       const rawDraft = await this.withTimeout(
         this.options.provider.classify(context),
         controller,
@@ -901,10 +912,9 @@ export class IntakeService implements IntakePort {
       );
       if (regenerate && !draft.recallQuestions?.length)
         throw new IntakeError("UNSAFE_OUTPUT", 422);
-      const value =
-        regenerate && working.draft
-          ? { ...working.draft.value, recallQuestions: draft.recallQuestions }
-          : draft;
+      const value = regenerate
+        ? { ...working.draft!.value, recallQuestions: draft.recallQuestions }
+        : draft;
       next.draft = { revision: crypto.randomUUID(), value };
       next.draftCompletion = {
         draftRevision: next.draft.revision,
@@ -920,21 +930,24 @@ export class IntakeService implements IntakePort {
         revision: next.status.revision,
       };
     } catch (error) {
+      // A failed local source/context read precedes provider dispatch. It is
+      // known not-sent; genuine provider uncertainty remains fenced below.
+      const notSent = !providerStarted || error instanceof ModelNotSentError;
       const safe =
         error instanceof IntakeError
           ? error
-          : new IntakeError("UNSAFE_OUTPUT", 422);
+          : new IntakeError(
+              providerStarted ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
+              providerStarted ? 422 : 503,
+              !providerStarted,
+            );
       next.status.failure = { code: safe.code, retryable: safe.retryable };
       next.status.draft =
-        regenerate ||
-        safe.code === "USAGE_LIMIT" ||
-        error instanceof ModelNotSentError
+        regenerate || safe.code === "USAGE_LIMIT" || notSent
           ? clone(working.status.draft)
           : null;
       next.draft =
-        regenerate ||
-        safe.code === "USAGE_LIMIT" ||
-        error instanceof ModelNotSentError
+        regenerate || safe.code === "USAGE_LIMIT" || notSent
           ? clone(working.draft)
           : null;
       if (!next.draft) delete next.draftCompletion;
@@ -944,7 +957,7 @@ export class IntakeService implements IntakePort {
         state:
           this.options.provider.mode === "approved_live" &&
           safe.code === "UNAVAILABLE" &&
-          !(error instanceof ModelNotSentError)
+          !notSent
             ? "unknown"
             : "failed",
         revision: next.status.revision,
@@ -955,12 +968,14 @@ export class IntakeService implements IntakePort {
         this.controllers.delete(input.intakeId);
     }
     const op = this.op(owner, route, input.operationId, hash, next.status);
-    const checks = workingSource
+    const checks = regenerate
       ? [
-          ...privateOriginalSnapshotChecks(
-            workingSource,
-            this.options.repository.options,
-          ),
+          ...(workingSource && !next.status.failure
+            ? privateOriginalSnapshotChecks(
+                workingSource,
+                this.options.repository.options,
+              )
+            : []),
           ...((await this.options.confirmationIdentityChecks?.(principal)) ??
             []),
         ]
