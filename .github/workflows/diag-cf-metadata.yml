@@ -1,0 +1,46 @@
+# Temporary read-only diagnostic (GET only, no writes).
+name: diag-cf-metadata
+on:
+  push:
+    branches: [claude/vigilant-johnson-ltcqu1]
+    paths: [.github/workflows/diag-cf-metadata.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare active version bindings with settings bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          cd 90-System/workbench
+          cat > "$RUNNER_TEMP/d.mjs" <<'JS'
+          import path from "node:path";
+          import { isDeepStrictEqual } from "node:util";
+          const { projectProductionBindingDescriptors: p } = await import(path.join(process.cwd(), "scripts/production-release-state.mjs"));
+          const R = "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench";
+          const get = async (u) => (await (await fetch(R + u, { headers: { Authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN } })).json()).result;
+          for (let i = 0; i < 3; i++) {
+            const dep = await get("/deployments");
+            const vs = await get("/versions");
+            const active = dep.deployments[0].versions;
+            const v = await get("/versions/" + active[0].version_id);
+            const s = await get("/settings");
+            const a = p(v.resources.bindings), b = p(s.bindings);
+            console.log("round", i, "active", JSON.stringify(active), "latest", vs.items[0].id, "equal", isDeepStrictEqual(a, b));
+            const names = (x) => x.map((y) => y.name + ":" + y.type);
+            console.log(" version:", names(a).join(","));
+            console.log(" settings:", names(b).join(","));
+            for (const x of a) { const y = b.find((z) => z.name === x.name); if (!isDeepStrictEqual(x, y)) console.log(" DIFF", x.name, "version=", JSON.stringify({ ...x, text: undefined }), "settings=", JSON.stringify(y && { ...y, text: undefined })); }
+            for (const y of b) if (!a.find((x) => x.name === y.name)) console.log(" ONLY-IN-SETTINGS", y.name, y.type);
+            await new Promise((r) => setTimeout(r, 3000));
+          }
+          JS
+          node "$RUNNER_TEMP/d.mjs"
