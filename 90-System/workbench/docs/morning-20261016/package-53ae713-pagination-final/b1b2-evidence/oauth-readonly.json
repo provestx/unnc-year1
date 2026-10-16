@@ -1,0 +1,150 @@
+{
+  "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+  "worker": "unncstudy-workbench",
+  "authentication": "existing OAuth only; token/key environment removed without reading values",
+  "actions": [
+    {
+      "action": "list current Worker deployments",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/node_modules/wrangler/bin/wrangler.js",
+        "deployments",
+        "list",
+        "--name",
+        "unncstudy-workbench",
+        "--json",
+        "--config",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b1b2-2330/existing-production-wrangler.json"
+      ],
+      "startedAt": "2026-10-15T16:20:47.302837+00:00",
+      "finishedAt": "2026-10-15T16:20:50.784992+00:00",
+      "elapsedSeconds": 3.481936166,
+      "exitCode": 0,
+      "rawOutputRetained": false
+    },
+    {
+      "action": "read current version binding metadata",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/node_modules/wrangler/bin/wrangler.js",
+        "versions",
+        "view",
+        "1e91bb68-1287-458b-8fca-af4c444a5afe",
+        "--name",
+        "unncstudy-workbench",
+        "--json",
+        "--config",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b1b2-2330/existing-production-wrangler.json"
+      ],
+      "startedAt": "2026-10-15T16:20:50.786153+00:00",
+      "finishedAt": "2026-10-15T16:20:55.882596+00:00",
+      "elapsedSeconds": 5.096436124999999,
+      "exitCode": 0,
+      "rawOutputRetained": false
+    },
+    {
+      "action": "list Secret names only",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-main-8b8f6ed/90-System/workbench/node_modules/wrangler/bin/wrangler.js",
+        "secret",
+        "list",
+        "--name",
+        "unncstudy-workbench",
+        "--format",
+        "json",
+        "--config",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/b1b2-2330/existing-production-wrangler.json"
+      ],
+      "startedAt": "2026-10-15T16:20:55.883457+00:00",
+      "finishedAt": "2026-10-15T16:21:01.630281+00:00",
+      "elapsedSeconds": 5.746832958000001,
+      "exitCode": 0,
+      "rawOutputRetained": false
+    }
+  ],
+  "productionWrites": 0,
+  "R2Writes": 0,
+  "B3Started": false,
+  "status": "B1 read-only checks passed",
+  "currentDeployment": {
+    "id": "03d3be12-fb52-4326-9137-0156c7e40bf3",
+    "createdOn": "2026-10-12T11:09:59.663809Z",
+    "versions": [
+      {
+        "versionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+        "percentage": 100
+      }
+    ]
+  },
+  "versionBindings": [
+    {
+      "versionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+      "bindings": [
+        {
+          "name": "ACCOUNTS_ENABLED",
+          "type": "plain_text"
+        },
+        {
+          "name": "ASSETS",
+          "type": "assets"
+        },
+        {
+          "name": "DB",
+          "type": "d1",
+          "id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+        },
+        {
+          "name": "GRADER_API_KEY",
+          "type": "secret_text"
+        },
+        {
+          "name": "GRADER_MODEL",
+          "type": "secret_text"
+        },
+        {
+          "name": "IMPORT_ROUTINE_TOKEN",
+          "type": "secret_text"
+        },
+        {
+          "name": "LOGIN_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "PREVIEW_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "REGISTRATION_PASSWORD_HASH",
+          "type": "secret_text"
+        },
+        {
+          "name": "ROUTINE_FIRE",
+          "type": "durable_object_namespace"
+        },
+        {
+          "name": "SESSION_SECRET",
+          "type": "secret_text"
+        }
+      ]
+    }
+  ],
+  "secretNames": [
+    "GRADER_API_KEY",
+    "GRADER_MODEL",
+    "IMPORT_ROUTINE_TOKEN",
+    "LOGIN_PASSWORD_HASH",
+    "PREVIEW_PASSWORD_HASH",
+    "REGISTRATION_PASSWORD_HASH",
+    "SESSION_SECRET"
+  ],
+  "requiredSecretNames": [
+    "GRADER_API_KEY",
+    "LOGIN_PASSWORD_HASH",
+    "PREVIEW_PASSWORD_HASH",
+    "REGISTRATION_PASSWORD_HASH",
+    "SESSION_SECRET"
+  ],
+  "missingRequiredSecretNames": [],
+  "B1Passed": true
+}

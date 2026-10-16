@@ -1,21 +1,21 @@
 {
   "schemaVersion": "unnc-b-pending-review-material-index-v1",
-  "sourceCommit": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "sourceCommit": "53ae713d14d40202ebfe6c1bc4a970d597020685",
   "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
   "productionConsumable": false,
   "independentReviewPending": true,
   "userConfirmationPending": true,
   "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-  "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676",
+  "proposalSha256": "80a9d5cae741e54e4453bfedca3fe31b6f5c40555576a0d3d1c1504fb89f956d",
   "actionSha256": {
-    "candidate": "213d8ab24e37276de6e5ecb64e113fd6055aeb477db94192475966f05e76ceef",
-    "applied": "2b8e59af68e182fad8dd4a61342691b2046490a42a3b85e7faeca329aba119a0"
+    "candidate": "7a30dd2180dcb94ff3b6df4d2ee1d9c552c8c384eae59a456433a3380072108d",
+    "applied": "84c4fc9daf9796eebfadae9056edc1961620b4eccda6c9925fe30587ecfdd7a2"
   },
   "files": [
     {
       "path": "applied-incomplete-draft.json",
       "bytes": 2476,
-      "sha256": "328f9b67291943747c66b3d9611c4096bc58054a4a4ce19a46c2f4fbd48c81e8"
+      "sha256": "a51baaf5bd5a08c0c468217240ded22f81a0c0a928f4ca2a0f1791564c149d17"
     },
     {
       "path": "baseline-partial-historical.json",
@@ -25,17 +25,17 @@
     {
       "path": "candidate-incomplete-draft.json",
       "bytes": 2478,
-      "sha256": "5545146d6594dc8485219d1e7a7aaebc19dc28997fedacd3cfc2b62e3226fddd"
+      "sha256": "d21fda317a82d0c97d6123d12bff06b07fb300278fad198e7648aff15590ad28"
     },
     {
       "path": "collection-status.json",
       "bytes": 7954,
-      "sha256": "fbe789b586211d808418b9e32bcf7bd2aa859cd5f3a556407163b458a5c15c96"
+      "sha256": "4d023cd1c53360f774a65fe48a7b2b6a0f88fcda9f418744db63e2c11f7628c7"
     },
     {
       "path": "metadata-partial-historical.json",
       "bytes": 15117,
-      "sha256": "2e18c696612e4f87adc196bc9b9cae8c7602f6db4dd7f5588e4d93604fe40dd3"
+      "sha256": "16ca4a5453ca1548d97fbbcf9c39750228eff7c8f9b752d89ea11f520e364cc7"
     }
   ]
 }

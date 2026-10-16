@@ -1,7 +1,7 @@
 {
   "schemaVersion": "unnc-b-readonly-collection-status-v1",
   "updatedAtUtc": "2026-10-16T04:57:35.482Z",
-  "sourceCommit": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "sourceCommit": "53ae713d14d40202ebfe6c1bc4a970d597020685",
   "status": "READONLY_INPUTS_COMPLETE_ACTIONS_PENDING_INDEPENDENT_REVIEW",
   "directUserAuthorizationReceived": true,
   "previousAutomaticRejections": {
@@ -186,6 +186,6 @@
     "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
   },
   "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-  "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676",
+  "proposalSha256": "80a9d5cae741e54e4453bfedca3fe31b6f5c40555576a0d3d1c1504fb89f956d",
   "formalUnsignedActionObjectsGenerated": true
 }

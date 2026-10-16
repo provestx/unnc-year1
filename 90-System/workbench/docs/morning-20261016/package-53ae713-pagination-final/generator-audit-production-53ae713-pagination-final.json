@@ -1,0 +1,44 @@
+{
+  "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+  "startedAtUtc": "2026-10-16T09:35:22.878Z",
+  "actions": [
+    {
+      "kind": "G2",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/stage9-open-schema-bootstrap-20261016/90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/inputs-53ae713d14d40202ebfe6c1bc4a970d597020685-production-53ae713-pagination-final/production-reviews.input.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-53ae713-pagination-final"
+      ],
+      "startedAtUtc": "2026-10-16T09:35:22.878Z",
+      "finishedAtUtc": "2026-10-16T09:35:23.213Z",
+      "exitCode": 0,
+      "stdoutSha256": "1e4e923c0856b2cfdf6db3dcaba576568ba02de0aebb9174c9b06530bc346fdc",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "kind": "G3",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/stage9-open-schema-bootstrap-20261016/90-System/workbench/scripts/prepare-platform-budget.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-53ae713-pagination-final/release-reviews/deployments/53ae713d14d40202ebfe6c1bc4a970d597020685.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/inputs-53ae713d14d40202ebfe6c1bc4a970d597020685-production-53ae713-pagination-final/platform-budget-preparation.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g3-output-production-53ae713-pagination-final"
+      ],
+      "startedAtUtc": "2026-10-16T09:35:23.214Z",
+      "finishedAtUtc": "2026-10-16T09:35:23.425Z",
+      "exitCode": 0,
+      "stdoutSha256": "909e8621a9d46f345a20f2a608cb9f0f7d3fc7f02a020c3d9617ae305bca1d81",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "productionOperations": 0,
+  "modelCalls": 0,
+  "canonicalManifestChanged": false,
+  "finishedAtUtc": "2026-10-16T09:35:23.426Z",
+  "manifestPath": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/runtime-upload-manifest-production-53ae713-pagination-final.json",
+  "manifestSha256": "c2b3514987c0618ad06628802c259bbde7a3a3ae58f571cdb399b19b7b2549fa",
+  "deploymentSha256": "07074ea6d6dd6b17f7fd422b2f4cd9d88554536f499fe47ac633fc8c10035fc4",
+  "g2": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-53ae713-pagination-final",
+  "g3": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g3-output-production-53ae713-pagination-final"
+}

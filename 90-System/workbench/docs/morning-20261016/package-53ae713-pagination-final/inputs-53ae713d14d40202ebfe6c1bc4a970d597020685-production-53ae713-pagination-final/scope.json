@@ -1,0 +1,573 @@
+{
+  "scope": {
+    "schemaVersion": "unnc-production-approved-package-scope-v1",
+    "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+    "resourceIds": {
+      "database": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+      "originals": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-originals",
+      "clean": "r2:b47e61f0f5f8d4c78c85f941a07ffa50:unncstudy-private-clean",
+      "background": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6"
+    },
+    "initialClosedRevision": "4cc057eb-47f8-428d-a868-e61e0b7c5375",
+    "operationId": "0dc33d06-bf2e-41c8-a7cb-71a6ef241297",
+    "openOperationId": "0b209541-36b0-4bd0-999b-fb8c8461f9a1",
+    "openRevision": "32540b16-3dc3-46fe-a8a4-0611027817ce",
+    "deploymentRevision": "production-3f6729a-1404",
+    "approvedAt": 1792130932109,
+    "expiresAt": 1792166340000,
+    "runtimeExpiresAt": 1801411199000,
+    "policyHash": "dfe0b8a185dafc702b18ba5f90ebaa9befb0373077cf40a3e3cc9c417aa88ff3",
+    "modelEvidenceDigest": "15718c69e10d5884866eeab929ac4cb2830ba4f36fb3f620744a54e540a08d86",
+    "modelApprovalDigest": "153fee1c5107174630fb24bc900f8d5e03f296d8846f51be14e4e481009b38c8",
+    "templates": [
+      {
+        "id": "production-intake-v1",
+        "purpose": "intake_draft",
+        "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+      },
+      {
+        "id": "production-learning-grade-v1",
+        "purpose": "private_learning_grade",
+        "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+      }
+    ],
+    "modelDispatch": {
+      "kind": "reviewed",
+      "bindingDigest": "99c9e5be6a0d3ea36664b31cfbd9cc18572c4683aac91c836ef0b16daa75427a",
+      "budgetDigest": "ed90d0f4cfe1de9cd4ee626df731a89ac63f6b67ba0c3913981b7c4f3cd22f7c",
+      "evidenceDigest": "7ecd0ccfd49e9e2190a84e69ef814c4828ca9bb1f36aa66485101252602320b5"
+    },
+    "evidenceDigests": {
+      "schema": "26c7555d4be9b05bed513907c001a0fbbc2ec6e68dcae8347b2ff311e823d326",
+      "nativeIdentity": "37e7a656002b7ed0aded18d2af67c145ec518ab89dff49757835663f4f0a327e",
+      "privateResources": "e7cf11c88d85a480f5ce519673e08c39ad451c1319592a4e30c7217f9400cf16",
+      "backgroundRecovery": "183517aab453d0f3d26bfd45a833182cd2917a0abecec99433c6024bf27d2840",
+      "completeBackupRestore": "f816524ff4c5abe571576a670eeb1bd9dbafbfc26c690c165c3ed87ab6bb8946",
+      "permissionAudit": "4e5bcfff158169c7ba839854fd22869679ee13dcb4da16644e025ca124c374e6",
+      "sourceValidation": "17339f270605b458e3622486665882388112d2202e6fb630add18807cd7b0473",
+      "modelExecution": "7ecd0ccfd49e9e2190a84e69ef814c4828ca9bb1f36aa66485101252602320b5"
+    },
+    "initialSchemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+    "expectedMigratedProductionSchemaHash": "28960fa6d2265ad039cb3e232e86d65104a13874cee78fdaabe7d7f05aeebaba",
+    "initialDataSnapshotDigest": "e6fc9a832657bdc0f88c8bf6c1ff9f8385f85902097bc3ca038d14fa99b156ef",
+    "freshProductionExport": {
+      "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+      "historicalExportSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "sourceExport": {
+        "file": "production-full.sql",
+        "bytes": 344385,
+        "sha256": "7520ec4ffd6d5bf817768234ff857ea94c4ad20c7c95299aa25b81205db64d72"
+      },
+      "initialSchemaHash": "407092f4c15361241b0fe612cae75f3329d933fba012b627d18f93405c5db258",
+      "initialDataSnapshotDigest": "e6fc9a832657bdc0f88c8bf6c1ff9f8385f85902097bc3ca038d14fa99b156ef",
+      "tableCount": 22,
+      "totalRowCount": 400,
+      "baselineMetadataSha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1",
+      "localDerivation": {
+        "startedAt": "2026-10-16T07:46:51.620Z",
+        "finishedAt": "2026-10-16T07:46:51.638Z",
+        "memoryOnly": true,
+        "remoteOperations": 0,
+        "extensionsDisabled": true,
+        "authorizerAvailable": true
+      },
+      "exportReceipt": {
+        "file": "export-metadata.json",
+        "rawFileSha256": "bd164d7c86e8c339e7bf24e3c2dcb7f359f39ad6f38c22e2497315269d80f727"
+      }
+    },
+    "historicalB1B2SourceRevision": "8b8f6ed876687f5579a88d423b80af2b8ac098d8",
+    "codeApprovalSignalSha": "9777875f8fafc388e64d4451d1290f433ee1afaf",
+    "productionExecutionPerformed": false,
+    "currentCandidateEvidence": {
+      "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+      "ciSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "sourceCiRelation": {
+        "kind": "user-approved-pagination-only-successor",
+        "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+        "ciSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+        "sourceTree": "0d9bb77129eca7a8251895ee4bb7df16f3848c03",
+        "ciTree": "8dc5af0fa521e2f4e2d138f9153399f5fda43917",
+        "sourceParents": [
+          "662a8e404a0e31bdb3bf97b32fb0e7a21621b623"
+        ],
+        "reviewedParent": {
+          "commit": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+          "tree": "daacce742f9d5326e367db50a75cd965fa37a6a0",
+          "parents": [
+            "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+          ]
+        },
+        "changedPaths": [
+          "90-System/workbench/scripts/production-resource-metadata-reader.mjs",
+          "90-System/workbench/tests/phase12-production-resource-metadata.mjs"
+        ],
+        "reviewedFilePins": [
+          {
+            "path": "90-System/workbench/scripts/production-resource-metadata-reader.mjs",
+            "sha256": "d8844098f31c3b85e7f383294197423701877390ecaad134a83d0ae9258a1543"
+          },
+          {
+            "path": "90-System/workbench/tests/phase12-production-resource-metadata.mjs",
+            "sha256": "f7f73a96bc6bb7a5a616d40894cbde801f818365e69531157d2549d95e5d0af9"
+          }
+        ],
+        "parentChangedPaths": [
+          "90-System/workbench/scripts/production-migration-ledger.mjs",
+          "90-System/workbench/tests/stage8-production-migrations.mjs"
+        ],
+        "reviewedParentFilePins": [
+          {
+            "path": "90-System/workbench/scripts/production-migration-ledger.mjs",
+            "sha256": "f8e67cebd31ce4873d0518f1a0d618ec07e28af7cd6fd043cf0dcbe0c86435fe"
+          },
+          {
+            "path": "90-System/workbench/tests/stage8-production-migrations.mjs",
+            "sha256": "f4ac6ae8d0ea3f1f9c6017e1dfd5be979c079347b70ff644ebe7b24366e9d413"
+          }
+        ],
+        "sourceApprovalKind": "actual-Claude-authored-FIX-plus-MAIN-READY-signal",
+        "fastFlowAuthorizationRow": "| 17:3x | FIX + MAIN-READY 53ae713d14d40202ebfe6c1bc4a970d597020685 | 发布 run 38875957630 在部署前失败（生产未动、租约已释放）：production-resource-metadata-reader 拒绝任何分页响应，而生产 Worker 有 88 个版本/部署，/deployments 与 /versions 返回 9 页。Claude 用只读诊断确认 10 个接口全部 200、权限无问题、活动版本仍为 1e91bb68。修复（Claude 编写）：只有这两个只取最新一项的列表允许分页，其余接口照旧拒绝；加测试（88 条/9 页；无修复时失败）；release-preflight 全绿。main 已快进到 53ae713。D1 只读核对：非易变表与 662a8e4 包基线一致（cloud_sessions 7、cloud_reviews 6、practice_archives 2、workbench_snapshot 13、23 表含 _cf_KV）。请：沿用 352c2f3 的 B 基线（不重拍），按 53ae713 重建包与绑定原件（只换 sourceCommit 及派生摘要），推上来 → 我核对写 PACKAGE-APPROVED → GO=53ae713… → 你代跑钥匙串脚本写 R2 并读回 → READY → 我触发发布。全程不叫用户，除非 Mac 上确实需要用户本人操作，那时只给一句具体动作 |",
+        "ciRun": 38858599001,
+        "newCandidateCiClaimedSuccess": false,
+        "priorPublish": {
+          "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+          "run": 38875957630,
+          "workflowConclusion": "failure",
+          "evidence": "Actual approval signal row; not successful full CI"
+        },
+        "gitNoReplaceObjects": true,
+        "gitNoLazyFetch": true
+      },
+      "newCandidateCiClaimedSuccess": false,
+      "ciReuseScope": "S exact full CI38858599001 retained for the separately reviewed F-to-H pagination successor; neither H full CI nor successful F publish workflow is claimed",
+      "bindingDeltaEvidenceSha256": "f242ae93ecda12512c5cf03870d7af4462af4302a7e0a509f76f7860d9663a0e",
+      "bindingDeltaPublicFactsProvenance": {
+        "kind": "supplied-public-facts-for-independent-Claude-package-review",
+        "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+        "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+        "workerName": "unncstudy-workbench",
+        "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "proposalSha256": "80a9d5cae741e54e4453bfedca3fe31b6f5c40555576a0d3d1c1504fb89f956d",
+        "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+        "protectedTaskStateSha256": "c419830242ef452255ebdd2da48c075c992e52312d913586189ad932dd82522c",
+        "preservedMetadata": {
+          "nonBindingSettingsSha256": "a095379b895260f945acf4f6660d27043b41ec49e37791d4765b833c49d1194c",
+          "routesSha256": "3d408aab89a86d24d89c917936626c1502bf62115cc8260425a84950d7fc638c",
+          "cronSha256": "a079da185e6d41d2c1c297c7589eb47ad792fd4677749e9f476f34cd7302c2ca",
+          "assetRetentionSha256": "979356a66f154ed79c2c542f3f012033eb3d2e47eae800f765ec0aba2f5bb62d",
+          "authSecretMetadataSha256": "c8849b3b87816eb2bb14c4f793142b1fac98efd10e5603f4c69099b81213be0d"
+        },
+        "inventoryReceiptSha256": {
+          "unncstudy-private-originals": "288642d80a3ccfa6c89b68f99ecf4a5ed417fa03110da24e355042d006c09be0",
+          "unncstudy-private-clean": "ac9e3628203d78e5517ae886e9e35fc830893254e3c2213d648d15d128322068"
+        },
+        "structureAndDigestsValidated": true,
+        "livePublicFactsVerifiedByThisParser": false,
+        "independentClaudePackageReviewVerifiedByThisParser": false
+      },
+      "ciRun": 38858599001,
+      "ciUrl": "https://github.com/provestx/unnc-year1/actions/runs/38858599001",
+      "ciStatus": "completed",
+      "ciConclusion": "success",
+      "ciUpdatedAt": "2026-10-16T06:21:54Z",
+      "ciEvidenceCheckedAt": "2026-10-16T09:31:54Z",
+      "ciEvidenceSha256": "83ae90f521b93dbf0c98d17181e0cedc6f1bf2713ede26c066b65a2607373303",
+      "actualCheckouts": {
+        "node": {
+          "actualCheckout": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+          "eventSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+          "ref": "refs/heads/codex/stage9-production-plan",
+          "event": "push",
+          "node": "v24.21.0",
+          "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+        },
+        "browser": {
+          "actualCheckout": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+          "eventSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+          "ref": "refs/heads/codex/stage9-production-plan",
+          "event": "push",
+          "node": "v24.21.0",
+          "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+        }
+      },
+      "nodeTests": {
+        "tests": 2507,
+        "suites": 0,
+        "pass": 2507,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0,
+        "duration_ms": 1291586.278949
+      },
+      "nodeGuardExit": {
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      "browserFileCount": 29,
+      "browserTAP": {
+        "tests": 33,
+        "pass": 33,
+        "fail": 0,
+        "cancelled": 0,
+        "skipped": 0,
+        "todo": 0
+      },
+      "codeApprovalSignalSha": "9777875f8fafc388e64d4451d1290f433ee1afaf",
+      "codeApprovalRow": "| 17:3x | FIX + MAIN-READY 53ae713d14d40202ebfe6c1bc4a970d597020685 | 发布 run 38875957630 在部署前失败（生产未动、租约已释放）：production-resource-metadata-reader 拒绝任何分页响应，而生产 Worker 有 88 个版本/部署，/deployments 与 /versions 返回 9 页。Claude 用只读诊断确认 10 个接口全部 200、权限无问题、活动版本仍为 1e91bb68。修复（Claude 编写）：只有这两个只取最新一项的列表允许分页，其余接口照旧拒绝；加测试（88 条/9 页；无修复时失败）；release-preflight 全绿。main 已快进到 53ae713。D1 只读核对：非易变表与 662a8e4 包基线一致（cloud_sessions 7、cloud_reviews 6、practice_archives 2、workbench_snapshot 13、23 表含 _cf_KV）。请：沿用 352c2f3 的 B 基线（不重拍），按 53ae713 重建包与绑定原件（只换 sourceCommit 及派生摘要），推上来 → 我核对写 PACKAGE-APPROVED → GO=53ae713… → 你代跑钥匙串脚本写 R2 并读回 → READY → 我触发发布。全程不叫用户，除非 Mac 上确实需要用户本人操作，那时只给一句具体动作 |",
+      "mainReadyRow": "| 17:3x | FIX + MAIN-READY 53ae713d14d40202ebfe6c1bc4a970d597020685 | 发布 run 38875957630 在部署前失败（生产未动、租约已释放）：production-resource-metadata-reader 拒绝任何分页响应，而生产 Worker 有 88 个版本/部署，/deployments 与 /versions 返回 9 页。Claude 用只读诊断确认 10 个接口全部 200、权限无问题、活动版本仍为 1e91bb68。修复（Claude 编写）：只有这两个只取最新一项的列表允许分页，其余接口照旧拒绝；加测试（88 条/9 页；无修复时失败）；release-preflight 全绿。main 已快进到 53ae713。D1 只读核对：非易变表与 662a8e4 包基线一致（cloud_sessions 7、cloud_reviews 6、practice_archives 2、workbench_snapshot 13、23 表含 _cf_KV）。请：沿用 352c2f3 的 B 基线（不重拍），按 53ae713 重建包与绑定原件（只换 sourceCommit 及派生摘要），推上来 → 我核对写 PACKAGE-APPROVED → GO=53ae713… → 你代跑钥匙串脚本写 R2 并读回 → READY → 我触发发布。全程不叫用户，除非 Mac 上确实需要用户本人操作，那时只给一句具体动作 |",
+      "codeApprovalObservedAt": "2026-10-16T09:31:02Z",
+      "mainObserved": {
+        "sha": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+        "observedAt": "2026-10-16T09:31:02Z",
+        "signalBranchSha": "9777875f8fafc388e64d4451d1290f433ee1afaf"
+      },
+      "mainEqualsCandidateAtThatObservation": true,
+      "signalEvidenceSha256": "682978a1c4db0b1718b97c8bd71a00a6264497014ff5fbf43d05e7327ef1dbc9",
+      "productionReadiness": "HOLD: offline inputs are not package approval, local rehearsal, GO, staging or selection authority",
+      "humanHardDeadlineBeijing": "2026-10-16 23:59",
+      "expiresAt": 1792166340000,
+      "baselineMetadataSha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1"
+    },
+    "openLeaseBinding": {
+      "leaseOwner": "production-open:0b209541-36b0-4bd0-999b-fb8c8461f9a1",
+      "operationId": "0b209541-36b0-4bd0-999b-fb8c8461f9a1",
+      "predicate": {
+        "sql": "SELECT CASE WHEN COUNT(*)=1 AND MIN(CASE WHEN id='study' AND owner=? AND typeof(expires_at)='integer' AND expires_at>=unixepoch()*1000+1000 AND expires_at<=unixepoch()*1000+2700000+1000 THEN 1 ELSE 0 END)=1 THEN 1 ELSE 0 END FROM study_writer_lease",
+        "bindings": [
+          "production-open:0b209541-36b0-4bd0-999b-fb8c8461f9a1"
+        ]
+      },
+      "predicateDigest": "e4bb1cdbbd7f03e9d6eb19b688770edf76b03774f391f19ad514f1ef39411583",
+      "ttlMs": 2700000,
+      "roundingAllowanceMs": 1000,
+      "phaseCorrection": "Open requires its exact active operator lease; initialize permits only its separately bound migration run lease."
+    },
+    "openPredicateDepthBinding": {
+      "checkIndexZeroBased": 23,
+      "sourceRevision": "53ae713d14d40202ebfe6c1bc4a970d597020685",
+      "originalSqlSha256": "44f7f5a29bb4e4fc429992d7b7a542482878b58580df79d13ba17b4c9ae17656",
+      "proposalSqlSha256": "e34b3600cd07fcee3f447081242860cdb4ef82c863982f30156ef2c8ca846129",
+      "insertedParentheses": 68,
+      "andOperandCount": 35,
+      "bindingCount": 9,
+      "priorProposalCheckDigest": "5a0d31d1071e7b5de8a39d75eb644975e7788379fc9ab93754a949d7ae109ff6",
+      "equivalenceEvidenceDigest": "41c500c5f6d5c78d0f2b6fff06a2764f466fc50b5c94106899f2ba90f241c44d",
+      "equivalenceEvidenceSha256": "3e5095345f31955940df2e27a20f767f1811f6e67f05cf0b6941bc2d65790528",
+      "localMiniflareD1EvidenceDigest": "dbe9061c8ecc77b0114c699d9e79485c8c136ff84fc63774629b0e8ce6f7e1c0",
+      "localMiniflareD1EvidenceSha256": "ac90f4ede1981bc48b032d7db19416ee8e754dd66029fa7e2db0544d933e6c4b",
+      "bindingRule": "Balanced SQL bytes retained; all current parameter positions rebound to this source, deployment, manifest and operations.",
+      "change": "Parentheses-only balanced binary association of the same 35 existing top-level AND operands; all nested OR/AND terms remain byte-identical.",
+      "readiness": "HOLD pending exact package/binding review; user-authorized product-unchanged fast-flow does not repeat AI/rehearsal",
+      "historicalProofSourceRevision": "9e24dcb0b06b82250086b22ac0fc18b71451b2fe"
+    },
+    "userConfirmation": {
+      "sentinel": "Sentinel_eddb2dbd6f8881918f81825a4c9b703e",
+      "userConfirmedAtBeijingMinute": "2026-10-16 13:08",
+      "approvedAtMeaning": "Actual offline approval-material registration time; human message time is reported only to minute precision",
+      "windowStartsAtUtc": "2026-10-16T03:20:00Z",
+      "windowExpiresAtUtc": "2026-10-16T15:59:00Z"
+    },
+    "sourceBlobs": [
+      {
+        "path": "90-System/workbench/scripts/account-preview.mjs",
+        "gitBlob": "dc4b87b0b675b0e0fd6c85a7a3cb624a5ff43559",
+        "localBlob": "dc4b87b0b675b0e0fd6c85a7a3cb624a5ff43559"
+      },
+      {
+        "path": "90-System/workbench/scripts/account-task-export.mjs",
+        "gitBlob": "bce01542c3b2f5d52ef81699b2e2803318e6f919",
+        "localBlob": "bce01542c3b2f5d52ef81699b2e2803318e6f919"
+      },
+      {
+        "path": "90-System/workbench/scripts/browser-regression.mjs",
+        "gitBlob": "98b71f55411d803aa806b4c07d7254bf4dd41cf5",
+        "localBlob": "98b71f55411d803aa806b4c07d7254bf4dd41cf5"
+      },
+      {
+        "path": "90-System/workbench/scripts/build-verified.sh",
+        "gitBlob": "6c69cf3ad6855c25c312b67f02fd1afffb97b63d",
+        "localBlob": "6c69cf3ad6855c25c312b67f02fd1afffb97b63d"
+      },
+      {
+        "path": "90-System/workbench/scripts/connector-preview/connector-preview-session.mjs",
+        "gitBlob": "fd5f89356a48d643dfdee5ef88ec922de356d424",
+        "localBlob": "fd5f89356a48d643dfdee5ef88ec922de356d424"
+      },
+      {
+        "path": "90-System/workbench/scripts/connector-preview/host-binding.mjs",
+        "gitBlob": "88e6efb56e6ceb044dd3c9127d26960b5bb9c5e9",
+        "localBlob": "88e6efb56e6ceb044dd3c9127d26960b5bb9c5e9"
+      },
+      {
+        "path": "90-System/workbench/scripts/connector-preview/protocol.mjs",
+        "gitBlob": "6476ba302de4ee408ba549fc0d790861185dd919",
+        "localBlob": "6476ba302de4ee408ba549fc0d790861185dd919"
+      },
+      {
+        "path": "90-System/workbench/scripts/execution-profile.mjs",
+        "gitBlob": "37e9d4af58258f17af326fd44ebc11735809156a",
+        "localBlob": "37e9d4af58258f17af326fd44ebc11735809156a"
+      },
+      {
+        "path": "90-System/workbench/scripts/install-ci.mjs",
+        "gitBlob": "cfd93cd5a143981123a47252dddb7b227465bcfd",
+        "localBlob": "cfd93cd5a143981123a47252dddb7b227465bcfd"
+      },
+      {
+        "path": "90-System/workbench/scripts/install-ci.sh",
+        "gitBlob": "7b4a810e1663afb4572d167eb78e09b3db07be10",
+        "localBlob": "7b4a810e1663afb4572d167eb78e09b3db07be10"
+      },
+      {
+        "path": "90-System/workbench/scripts/install-pnpm.sh",
+        "gitBlob": "573ecdb89461a5922386ec9ccf5a83504fa9caae",
+        "localBlob": "573ecdb89461a5922386ec9ccf5a83504fa9caae"
+      },
+      {
+        "path": "90-System/workbench/scripts/launch-local.mjs",
+        "gitBlob": "121f902a1bfc6b138ab5954d4ae04b94c68c4b5c",
+        "localBlob": "121f902a1bfc6b138ab5954d4ae04b94c68c4b5c"
+      },
+      {
+        "path": "90-System/workbench/scripts/local-study-website-policy.mjs",
+        "gitBlob": "107886cc8b81b8b063cdf4a9ab9b256f937353dc",
+        "localBlob": "107886cc8b81b8b063cdf4a9ab9b256f937353dc"
+      },
+      {
+        "path": "90-System/workbench/scripts/migrate-cloud.mjs",
+        "gitBlob": "4bef2ffbc7b147794385778b4a1b2f65fd0078f0",
+        "localBlob": "4bef2ffbc7b147794385778b4a1b2f65fd0078f0"
+      },
+      {
+        "path": "90-System/workbench/scripts/node-regression.mjs",
+        "gitBlob": "b75cc41da80c2a2bdb939dbb076063c2b3f2d9af",
+        "localBlob": "b75cc41da80c2a2bdb939dbb076063c2b3f2d9af"
+      },
+      {
+        "path": "90-System/workbench/scripts/npm-install.mjs",
+        "gitBlob": "233b60405d06d33f4dbc05102bb825e06ed25d1c",
+        "localBlob": "233b60405d06d33f4dbc05102bb825e06ed25d1c"
+      },
+      {
+        "path": "90-System/workbench/scripts/password-reset.mjs",
+        "gitBlob": "b1cef6d2055152b3e117986069e0686bdd5b08e1",
+        "localBlob": "b1cef6d2055152b3e117986069e0686bdd5b08e1"
+      },
+      {
+        "path": "90-System/workbench/scripts/patch-production-config.mjs",
+        "gitBlob": "fe9ff8689d29c1db0b54966ea0cf4fbc76e49205",
+        "localBlob": "fe9ff8689d29c1db0b54966ea0cf4fbc76e49205"
+      },
+      {
+        "path": "90-System/workbench/scripts/pnpm-install.mjs",
+        "gitBlob": "578099b8bcf110fbf7db559a64249789db272fc6",
+        "localBlob": "578099b8bcf110fbf7db559a64249789db272fc6"
+      },
+      {
+        "path": "90-System/workbench/scripts/prepare-cloud.mjs",
+        "gitBlob": "60508ac635adc4e1ad2cb68c18a91ff6b1d90778",
+        "localBlob": "60508ac635adc4e1ad2cb68c18a91ff6b1d90778"
+      },
+      {
+        "path": "90-System/workbench/scripts/prepare-platform-budget.mjs",
+        "gitBlob": "81e3ab601a8e2731136ea584c9768c6552f1ed70",
+        "localBlob": "81e3ab601a8e2731136ea584c9768c6552f1ed70"
+      },
+      {
+        "path": "90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "gitBlob": "36dc1dd56599e923d0dbb32b10ac2100dd69bde0",
+        "localBlob": "36dc1dd56599e923d0dbb32b10ac2100dd69bde0"
+      },
+      {
+        "path": "90-System/workbench/scripts/prepare-retained-test-build.mjs",
+        "gitBlob": "623b093fb0893e23f208a53b226526dffc88d0d6",
+        "localBlob": "623b093fb0893e23f208a53b226526dffc88d0d6"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-entry-verification.mjs",
+        "gitBlob": "975a7dcec6b119f0926370202fa8d3667f893fc3",
+        "localBlob": "975a7dcec6b119f0926370202fa8d3667f893fc3"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-migration-ledger.mjs",
+        "gitBlob": "e3478e5ff86a60d5f1e9fb001b6bdc20fde5c14a",
+        "localBlob": "e3478e5ff86a60d5f1e9fb001b6bdc20fde5c14a"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-release-state.mjs",
+        "gitBlob": "f5be4f6be76fc4e01462af63baa90f4e4aa56269",
+        "localBlob": "f5be4f6be76fc4e01462af63baa90f4e4aa56269"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-resource-metadata-reader.mjs",
+        "gitBlob": "7017c88279686bd744c05cfbd7d3b2a512c142ce",
+        "localBlob": "7017c88279686bd744c05cfbd7d3b2a512c142ce"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-schema-preparation.mjs",
+        "gitBlob": "a857907fae068ed2ad8edfc8df519fed892bdb64",
+        "localBlob": "a857907fae068ed2ad8edfc8df519fed892bdb64"
+      },
+      {
+        "path": "90-System/workbench/scripts/production-task-preflight.mjs",
+        "gitBlob": "7d9f5a5c274a67be676b6bbd172c84a3488a8278",
+        "localBlob": "7d9f5a5c274a67be676b6bbd172c84a3488a8278"
+      },
+      {
+        "path": "90-System/workbench/scripts/public-release-verification.mjs",
+        "gitBlob": "2487c7c49e5ba759d9b3c3c9c748ab66e7a2995f",
+        "localBlob": "2487c7c49e5ba759d9b3c3c9c748ab66e7a2995f"
+      },
+      {
+        "path": "90-System/workbench/scripts/publish-cloud.mjs",
+        "gitBlob": "1aa601eeee4977fbfe4034f1a0d8a3afe742a25c",
+        "localBlob": "1aa601eeee4977fbfe4034f1a0d8a3afe742a25c"
+      },
+      {
+        "path": "90-System/workbench/scripts/pull-reviews.mjs",
+        "gitBlob": "d6e5c00bb3b8cd099d790ce796f4eaee2de0a100",
+        "localBlob": "d6e5c00bb3b8cd099d790ce796f4eaee2de0a100"
+      },
+      {
+        "path": "90-System/workbench/scripts/release-version.mjs",
+        "gitBlob": "16681f04af6a02bad6bce75b6e38fa102e758010",
+        "localBlob": "16681f04af6a02bad6bce75b6e38fa102e758010"
+      },
+      {
+        "path": "90-System/workbench/scripts/remote-code-release.mjs",
+        "gitBlob": "6cc3664218c588c400694eb73fa2a88835f1578f",
+        "localBlob": "6cc3664218c588c400694eb73fa2a88835f1578f"
+      },
+      {
+        "path": "90-System/workbench/scripts/retain-production-assets.mjs",
+        "gitBlob": "41c989fd17eac39dba4704df165f1e77cc713d0c",
+        "localBlob": "41c989fd17eac39dba4704df165f1e77cc713d0c"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-migration-execution.mjs",
+        "gitBlob": "46b04e0902869b128bbf1e596c27c970f0b28392",
+        "localBlob": "46b04e0902869b128bbf1e596c27c970f0b28392"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-migration-lease.mjs",
+        "gitBlob": "c05e6e33be56d9b590b27ae3aacf2a32c83a26c0",
+        "localBlob": "c05e6e33be56d9b590b27ae3aacf2a32c83a26c0"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-open-execution.mjs",
+        "gitBlob": "acf1ae9a2b7f1150afdaf0c03d7423e81f2230fd",
+        "localBlob": "acf1ae9a2b7f1150afdaf0c03d7423e81f2230fd"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-publish-command.mjs",
+        "gitBlob": "b69ef885a573cd9448ac3ac13482e907902d0401",
+        "localBlob": "b69ef885a573cd9448ac3ac13482e907902d0401"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-release-file-ports.mjs",
+        "gitBlob": "7ff6ace486edfe6919c12ad575842695955ebfb9",
+        "localBlob": "7ff6ace486edfe6919c12ad575842695955ebfb9"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-release-loader.mjs",
+        "gitBlob": "a9e753bd6970c468a53300d59758da979937b9cb",
+        "localBlob": "a9e753bd6970c468a53300d59758da979937b9cb"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-resource-binding-delta.mjs",
+        "gitBlob": "a33aaa0b49a8815e5294e9800974d25dc82c27fb",
+        "localBlob": "a33aaa0b49a8815e5294e9800974d25dc82c27fb"
+      },
+      {
+        "path": "90-System/workbench/scripts/reviewed-version-content-reader.mjs",
+        "gitBlob": "7d803e2e8274648230bdc3cb893c265c215bac8a",
+        "localBlob": "7d803e2e8274648230bdc3cb893c265c215bac8a"
+      },
+      {
+        "path": "90-System/workbench/scripts/run-framework.mjs",
+        "gitBlob": "f3edcaeb6fcf4ac85430f70735d5d140fa17093d",
+        "localBlob": "f3edcaeb6fcf4ac85430f70735d5d140fa17093d"
+      },
+      {
+        "path": "90-System/workbench/scripts/sites-env.mjs",
+        "gitBlob": "ff3d12f1965c64fcb00ddf4c7c40403e780bfb65",
+        "localBlob": "ff3d12f1965c64fcb00ddf4c7c40403e780bfb65"
+      },
+      {
+        "path": "90-System/workbench/scripts/sites-env.sh",
+        "gitBlob": "728416424d5d2f4c9a746d53621668225645356c",
+        "localBlob": "728416424d5d2f4c9a746d53621668225645356c"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage2-preview.mjs",
+        "gitBlob": "161bc7b05d426eaef53e19df9a8eccde947cefe7",
+        "localBlob": "161bc7b05d426eaef53e19df9a8eccde947cefe7"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage2-schema-plan.mjs",
+        "gitBlob": "15255e0c4f441e9042c67db6ab8c04d7c970dc46",
+        "localBlob": "15255e0c4f441e9042c67db6ab8c04d7c970dc46"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage2-worker-verify.mjs",
+        "gitBlob": "70ec4f93d254bd78d36940f840ffb161e1554740",
+        "localBlob": "70ec4f93d254bd78d36940f840ffb161e1554740"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage3-schema-plan.mjs",
+        "gitBlob": "9187de6d6ad4146aba84679fa80f249388278988",
+        "localBlob": "9187de6d6ad4146aba84679fa80f249388278988"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage5-release-plan.mjs",
+        "gitBlob": "459a1d8b4a9f9cb25b87ec937022e01ff8ffa0a5",
+        "localBlob": "459a1d8b4a9f9cb25b87ec937022e01ff8ffa0a5"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage5-release-preflight-readonly.mjs",
+        "gitBlob": "c599ef30f16cc65dd0cca9b63435d0e6fc3f3f1a",
+        "localBlob": "c599ef30f16cc65dd0cca9b63435d0e6fc3f3f1a"
+      },
+      {
+        "path": "90-System/workbench/scripts/stage6-production-package.mjs",
+        "gitBlob": "90e9c521286d049a60a7f527f3357137b573be91",
+        "localBlob": "90e9c521286d049a60a7f527f3357137b573be91"
+      },
+      {
+        "path": "90-System/workbench/scripts/staged-build-provenance.mjs",
+        "gitBlob": "39d32534d4485679d543ac74c09e3f73e6cf44fa",
+        "localBlob": "39d32534d4485679d543ac74c09e3f73e6cf44fa"
+      },
+      {
+        "path": "90-System/workbench/scripts/upload-retained-code-version.mjs",
+        "gitBlob": "c7a36368d1d6e215b8aff6eefec90e43387f9417",
+        "localBlob": "c7a36368d1d6e215b8aff6eefec90e43387f9417"
+      }
+    ],
+    "b1b2EvidenceHashes": {
+      "baseline-metadata.json": "767d24204051b26f549c24cf12cc0e266dd8203ab2805575582f0fe90e81bfac",
+      "export-receipt.json": "ba9151f5967978317c300eda52acdc5881c6fc9cb5adf43d93d05a4a30104d1b",
+      "oauth-readonly.json": "cd438cde531a7611e19c6c34428912473cc61cb44478d4406883050872057381",
+      "r2-list.json": "ea3be96624c25674ef307eaa1c67e4175e4b3a172a3e76b5c3a2fd04dda2eb3a"
+    },
+    "initializeLeaseBinding": {
+      "migrationApprovalId": "production-3f6729a-1404-migrations",
+      "leaseOwner": "publish-53ae713d14d40202ebfe6c1bc4a970d597020685",
+      "predicate": {
+        "sql": "SELECT CASE WHEN (SELECT COUNT(*) FROM study_writer_lease WHERE id IS NOT 'study' OR owner IS NOT ?)=0 THEN 1 ELSE 0 END",
+        "bindings": [
+          "publish-53ae713d14d40202ebfe6c1bc4a970d597020685"
+        ]
+      },
+      "predicateDigest": "3911fa93a53b9a4db88212a421db378cff59cbc974c5014826d483d2d5e9edff",
+      "rule": "Exclude only this approved migration operation study row; preserve every other typed row. No release gap or count<=1 allowance."
+    },
+    "baselineMetadataSha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1",
+    "baselineReplacementScope": "User-approved exact H pagination successor; retained reviewed F-v2 typed baseline, IDs/openowner/tag/approvedAt/expiry/policy, migration owner is publish-H"
+  },
+  "manifestHash": "cdb2f7bcb80c1607de22deb0ea7798406287dcc571faeedd73ad5a3303dcc95c"
+}
