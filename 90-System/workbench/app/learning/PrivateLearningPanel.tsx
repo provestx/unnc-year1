@@ -355,13 +355,17 @@ function BoundPrivateLearningPanel({
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
   return (
-    <section aria-label="我的私人练习" className="private-learning-panel">
+    <section
+      id="personal-practice"
+      aria-label="我的私人练习"
+      className="private-learning-panel"
+    >
       <h3>我的练习</h3>
       <p>作答、评分和掌握情况保存到本人网站账号。</p>
       <p>
         上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
       </p>
-      <p role="status">
+      <p role="status" className="learning-quota">
         {remaining
           ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
           : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。"}
@@ -390,7 +394,7 @@ function BoundPrivateLearningPanel({
         </button>
       )}
       {initial && (
-        <fieldset disabled={locked}>
+        <fieldset disabled={locked} className="learning-question-picker">
           <legend>选择此课件的验证初始题（最多 20 题）</legend>
           {initial.questions.map((q, index) => (
             <label key={q.questionId} style={{ display: "block" }}>
@@ -435,7 +439,7 @@ function BoundPrivateLearningPanel({
       {!initial && materialVersionId && (
         <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
       )}
-      <div aria-label="本人练习历史">
+      <div aria-label="本人练习历史" className="learning-history">
         <h4>已保存的练习</h4>
         <button
           type="button"
@@ -465,7 +469,7 @@ function BoundPrivateLearningPanel({
         )}
       </div>
       {session && (
-        <div aria-label="当前个人练习">
+        <div aria-label="当前个人练习" className="learning-current">
           <p>
             {session.state === "archived"
               ? "此练习已归档，可在保留期内恢复。"
@@ -491,13 +495,13 @@ function BoundPrivateLearningPanel({
               ))}
             </select>
           </label>
-          {question && <p>{question.prompt}</p>}
+          {question && <p className="learning-question">{question.prompt}</p>}
           {latestAnswer && (
-            <div>
+            <div className="learning-saved-answer">
               <h4>最近保存的本人作答</h4>
               <p style={{ whiteSpace: "pre-wrap" }}>{latestAnswer.text}</p>
               {latestAnswer.grade && (
-                <p>
+                <p className="learning-grade">
                   评分：
                   {
                     {
@@ -525,6 +529,7 @@ function BoundPrivateLearningPanel({
           <label>
             我的新作答{" "}
             <textarea
+              className="learning-answer"
               value={answer}
               maxLength={8000}
               disabled={
@@ -586,14 +591,18 @@ function BoundPrivateLearningPanel({
           </div>
           {session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent" ? (
-            <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+            <p role="status" className="learning-job-state">
+              此前批改发送状态待核对，暂不能重新批改。
+            </p>
           ) : session.job?.state === "failed" &&
             session.job.delivery === "not_sent" ? (
-            <p role="status">
+            <p role="status" className="learning-job-state">
               本轮批改未发送，已保存和当前作答仍保留。核对剩余额度后可重试。
             </p>
           ) : grading ? (
-            <p role="status">批改处理中，可稍后重新打开此练习核对结果。</p>
+            <p role="status" className="learning-job-state">
+              批改处理中，可稍后重新打开此练习核对结果。
+            </p>
           ) : null}
         </div>
       )}
