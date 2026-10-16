@@ -150,6 +150,10 @@ export function createProductionDeepSeekTransport(
         // Recheck the reserved day/month synchronously beside the actual fetch.
         beforeSend?.();
         sent = true;
+        // Invocation is not proof that the provider received the request.
+        console.info(
+          JSON.stringify({ step: "model_execution", phase: "fetch_enter" }),
+        );
         const response = await send(endpoint, {
           method: "POST",
           headers: {
@@ -163,6 +167,17 @@ export function createProductionDeepSeekTransport(
           credentials: "omit",
           cache: "no-store",
         });
+        console.info(
+          JSON.stringify({
+            step: "model_execution",
+            phase: "fetch_response",
+            ...(Number.isInteger(response.status) &&
+            response.status >= 100 &&
+            response.status <= 599
+              ? { status: response.status }
+              : {}),
+          }),
+        );
         const length = response.headers.get("content-length");
         if (!response.ok) {
           void response.body?.cancel().catch(() => undefined);

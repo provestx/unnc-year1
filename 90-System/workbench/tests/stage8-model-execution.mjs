@@ -444,13 +444,14 @@ test("actual dispatch CAS acknowledgment loss never sends, refunds or issues ano
   };
   await assert.rejects(
     execute(f.executor({ guard: f.guard(store) }), r),
-    /LOST_DISPATCH_ACK/,
+    rejected("UNAVAILABLE"),
   );
   await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
   assert.equal(f.sends(), 0);
   const pool = await f.pool();
   assert.ok(pool.reservations[0].dispatchedAt);
-  assert.equal(pool.reservations[0].state, "reserved");
+  assert.equal(pool.reservations[0].state, "unknown");
+  assert.equal(pool.reservations[0].reservedCostMicros, 1000000);
 });
 test("lost settlement acknowledgment restores exact result without provider resend", async (t) => {
   const f = await fixture(t),
@@ -473,7 +474,7 @@ test("lost settlement acknowledgment restores exact result without provider rese
   };
   await assert.rejects(
     execute(f.executor({ guard: f.guard(store) }), r),
-    /LOST_SETTLE_ACK/,
+    rejected("UNAVAILABLE"),
   );
   const persisted = (
     await f.db.prepare("SELECT payload FROM material_model_calls").first()
@@ -691,7 +692,8 @@ test("late grant/source invalidation or permit expiry after dispatch keeps reser
     await assert.rejects(execute(f.executor({ revalidate }), r));
     assert.equal(f.sends(), 0);
     assert.ok((await f.pool()).reservations[0].dispatchedAt);
-    assert.equal((await f.pool()).reservations[0].state, "reserved");
+    assert.equal((await f.pool()).reservations[0].state, "unknown");
+    assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
     await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
   }
 });
