@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-export async function testWorker() {
+export async function testWorker(options = {}) {
   const app = path.resolve(import.meta.dirname, "../.."),
     temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-browser-"));
   const env = {
@@ -246,6 +246,15 @@ export async function testWorker() {
     },
   });
   const configPath = path.join(temp, "wrangler.json");
+  await options.configure?.({
+    temp,
+    config,
+    snapshot,
+    files,
+    pdf,
+    publicRevision,
+    seedPath: path.join(temp, "seed.sql"),
+  });
   fs.writeFileSync(configPath, JSON.stringify(config));
   const wrangler = path.join(app, "node_modules/wrangler/bin/wrangler.js"),
     persist = path.join(temp, "state");
@@ -277,7 +286,7 @@ export async function testWorker() {
   const server = spawn(
     process.execPath,
     [
-      path.join(app, "tests/browser/worker-runtime.mjs"),
+      options.runtime ?? path.join(app, "tests/browser/worker-runtime.mjs"),
       configPath,
       persist,
       String(port),
