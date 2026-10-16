@@ -16,10 +16,7 @@ import {
   requestHash,
 } from "../../lib/intake/primitives";
 import { validatedStatus } from "../../lib/intake/status";
-import {
-  privateCourseScopeSchema,
-  validateCourseIdentity,
-} from "../../lib/materials/courses";
+import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
 
@@ -169,14 +166,12 @@ export async function readPrivateOriginalSnapshot(
     const receipt = receiptSchema.parse(JSON.parse(row.receiptPayload));
     const record = recordSchema.parse(JSON.parse(row.intakePayload));
     const status = validatedStatus(record.status, ownerId, row.intakeId);
-    const course = validateCourseIdentity(JSON.parse(row.coursePayload));
-    if (row.scopePayload !== null) {
-      const scope = privateCourseScopeSchema.parse(
-        JSON.parse(row.scopePayload),
-      );
-      if (scope.courseId !== row.courseId || scope.ownerId !== ownerId)
-        throw denied();
-    }
+    const course = projectCourseCatalog(
+      JSON.parse(row.coursePayload),
+      row.scopePayload,
+      ownerId,
+    );
+    if (!course) throw denied();
     const statusReceipt = { ...receipt };
     Reflect.deleteProperty(statusReceipt, "revokedAt");
     if (

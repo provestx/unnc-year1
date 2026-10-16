@@ -21,13 +21,6 @@ const originalText = (maximum: number) =>
       (value) => value.trim().length > 0 && !forbiddenControls.test(value),
     );
 const canonicalUuid = uuid.transform((value) => value.toLowerCase());
-export const privateCourseScopeSchema = z
-  .object({
-    courseId: canonicalUuid,
-    ownerId: canonicalUuid,
-    requestHash: sha256,
-  })
-  .strict();
 const termSchema = z.enum(["semester_1", "semester_2", "summer", "other"]);
 const academicYearSchema = z
   .string()
@@ -64,6 +57,60 @@ const courseSchema = z
     );
     return new Set(keys).size === keys.length;
   });
+
+// 1.0 reads every course_catalog row. Keep only an opaque, valid placeholder
+// there; actual private metadata is stored in a namespace 1.0 never reads.
+export function privateCourseCatalog(courseId: string): CourseIdentity {
+  return courseSchema.parse({
+    courseId,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+    aliases: [],
+  });
+}
+export function isPrivateCourseCatalog(course: CourseIdentity): boolean {
+  const placeholder = privateCourseCatalog(course.courseId);
+  return (
+    course.academicYear === placeholder.academicYear &&
+    course.term === placeholder.term &&
+    course.name === placeholder.name &&
+    course.code === placeholder.code &&
+    course.aliases.length === 0
+  );
+}
+export const privateCourseScopeSchema = z
+  .object({
+    courseId: canonicalUuid,
+    ownerId: canonicalUuid,
+    requestHash: sha256,
+    course: courseSchema,
+  })
+  .strict()
+  .refine((scope) => scope.courseId === scope.course.courseId);
+
+// A placeholder never becomes a legacy course when its private row is absent
+// or malformed. A genuine legacy catalog entry keeps its existing DTO.
+export function projectCourseCatalog(
+  catalog: unknown,
+  scopePayload: string | null,
+  ownerId?: string,
+): CourseIdentity | null {
+  const course = courseSchema.parse(catalog);
+  if (scopePayload === null)
+    return isPrivateCourseCatalog(course) ? null : course;
+  try {
+    const scope = privateCourseScopeSchema.parse(JSON.parse(scopePayload));
+    return isPrivateCourseCatalog(course) &&
+      scope.courseId === course.courseId &&
+      scope.ownerId === ownerId
+      ? scope.course
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export const courseCreationSchema = z
   .object({

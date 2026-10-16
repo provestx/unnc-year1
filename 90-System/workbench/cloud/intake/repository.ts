@@ -8,7 +8,7 @@ import type {
 import { IntakeError } from "../../lib/intake/errors";
 import {
   privateCourseScopeSchema,
-  validateCourseIdentity,
+  projectCourseCatalog,
 } from "../../lib/materials/courses";
 import type {
   IntakeRecord,
@@ -617,12 +617,18 @@ export class IntakeRepository implements MaterialReadRepository {
         payload: string;
         scopePayload: string | null;
       }>();
-    return result.results.flatMap((row) =>
-      ownedCourseScope(row.scopePayload, ownerId, row.courseId)
-        ? [validateCourseIdentity(JSON.parse(row.payload))]
-        : [],
-    );
+    return result.results.flatMap((row) => {
+      const course = projectCourseCatalog(
+        JSON.parse(row.payload),
+        row.scopePayload,
+        ownerId,
+      );
+      if (course && course.courseId !== row.courseId)
+        throw new IntakeError("UNAVAILABLE", 503);
+      return course ? [course] : [];
+    });
   }
+
   async confirmationCourse(
     ownerId: string,
     courseId: string,
@@ -638,8 +644,13 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string; scopePayload: string | null }>();
     if (!row || !ownedCourseScope(row.scopePayload, ownerId, courseId))
       throw new IntakeError("FORBIDDEN", 403);
-    const course = validateCourseIdentity(JSON.parse(row.payload));
-    if (course.courseId !== courseId) throw new IntakeError("UNAVAILABLE", 503);
+    const course = projectCourseCatalog(
+      JSON.parse(row.payload),
+      row.scopePayload,
+      ownerId,
+    );
+    if (!course || course.courseId !== courseId)
+      throw new IntakeError("UNAVAILABLE", 503);
     return { course, payload: row.payload, scopePayload: row.scopePayload };
   }
   async version(id: string): Promise<StoredVersion | null> {
