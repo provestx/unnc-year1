@@ -48,6 +48,12 @@ export type IntakeRecord = {
   pages: readonly ParsedPage[];
   parsedRevision: string | null;
   draft: { revision: string; value: AiDraft } | null;
+  draftCompletion?: {
+    draftRevision: string;
+    operationId: string;
+    route: "/intake/draft" | "/materials/regenerate-questions";
+    attempt: number;
+  };
   touchedAt: string;
   uploadedAt: string;
   parseAttempts: number;

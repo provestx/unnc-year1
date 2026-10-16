@@ -22,6 +22,7 @@ import {
   confirmationSchema,
   eligibilitySchema,
   intakeOperationSchema,
+  regenerateQuestionsSchema,
   uuid,
   type AdminAuditPort,
   type BodyReaderPort,
@@ -292,6 +293,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
     requireAdapter(adapters.learning);
+  else if (route.path.endsWith("/materials/regenerate-questions"))
+    requireAdapter(adapters.intake?.regenerateQuestions);
   else if (route.path.startsWith("/api/local/v2/materials/"))
     requireAdapter(adapters.materials);
 }
@@ -430,6 +433,13 @@ async function dispatch(
       ),
     );
   }
+  if (path === "/api/local/v2/materials/regenerate-questions")
+    return json(
+      await requireAdapter(adapters.intake?.regenerateQuestions)(
+        principal,
+        parsed(regenerateQuestionsSchema, await readJson(request)),
+      ),
+    );
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
     if (path.endsWith("/status"))
