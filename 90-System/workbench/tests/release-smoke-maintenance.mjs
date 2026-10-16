@@ -9,6 +9,7 @@ import {
   BOB,
   OWNER,
 } from "./fixtures/stage2-runtime-fixture.mjs";
+import { textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const state = {
@@ -17,7 +18,7 @@ const state = {
   estimatedRestoreAt: "今晚 23:00",
   retryAfter: 30,
 };
-async function fixture(t) {
+async function fixture(t, { fetchWire } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
       'export * from "./cloud/production-assembly.ts";export * from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";',
@@ -36,12 +37,20 @@ async function fixture(t) {
     "0012-ai-daily-usage.sql",
   ])
     for (const sql of stage3SchemaPlan(name).statements) await f.run(sql);
+  const objects = new Map();
   const bucket = {
-    async get() {
-      assert.fail("this test has no material objects");
+    async get(key) {
+      const bytes = objects.get(key);
+      return bytes
+        ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
+        : null;
     },
-    async put() {
-      assert.fail("no material upload");
+    async put(key, bytes) {
+      objects.set(key, Uint8Array.from(bytes));
+      return { key };
+    },
+    async delete(key) {
+      objects.delete(key);
     },
   };
   Object.assign(f.env, {
@@ -53,7 +62,31 @@ async function fixture(t) {
     MATERIAL_ORIGINALS: bucket,
     MATERIAL_CLEAN: { ...bucket },
   });
-  await api.ensureConfiguredProductionRuntime(f.env);
+  if (fetchWire) {
+    f.env.GRADER_API_KEY = "SYNTHETIC_CONTROLLED_WIRE";
+    const policy = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
+    delete policy.intakeIds;
+    delete policy.resourceScopes;
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: await api.requestHash(policy),
+        revision: 0,
+        reservations: [],
+      }),
+    );
+  }
+  const originalFetch = globalThis.fetch;
+  let production;
+  try {
+    if (fetchWire) globalThis.fetch = fetchWire;
+    production = await api.ensureConfiguredProductionRuntime(f.env);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  const background = [];
   const request = (
     path,
     { cookie = "", method = "GET", body, headers = {} } = {},
@@ -74,7 +107,7 @@ async function fixture(t) {
     });
   const dispatch = (req) =>
     api.withSiteMaintenanceRequest(req, f.env, api.sessionRole, () =>
-      api.cloudRequest(req, f.env),
+      api.cloudRequest(req, f.env, (work) => background.push(work)),
     );
   const call = (path, options) => dispatch(request(path, options));
   const form = async (path, fields) => {
@@ -124,6 +157,9 @@ async function fixture(t) {
   return {
     ...f,
     scopedRequest: f.request,
+    production,
+    background,
+    objects,
     api,
     request,
     dispatch,
@@ -359,4 +395,119 @@ test("malformed maintenance state closes ordinary writes while native owner can 
     assert.equal((await repaired.json()).enabled, false);
     assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
   }
+});
+
+test("smoke upload background stays in its validated request while scheduler remains closed", async (t) => {
+  const sends = [];
+  const f = await fixture(t, {
+    fetchWire: async (url, init) => {
+      assert.equal(url, "https://api.deepseek.com/chat/completions");
+      const input = JSON.parse(
+        JSON.parse(JSON.parse(init.body).messages[1].content).source,
+      );
+      sends.push(input);
+      const output = {
+        schemaVersion: "unnc-stage2-v1",
+        classification: {
+          courseId: input.courses[0].courseId,
+          academicYear: input.courses[0].academicYear,
+          term: input.courses[0].term,
+          officialWeek: null,
+          materialType: "lecture",
+          title: "Synthetic smoke source",
+          confidence: "high",
+          evidence: [{ page: 1, excerpt: input.extractedPages[0].text }],
+        },
+        tasks: [],
+        warnings: [],
+        recallQuestions: [
+          {
+            prompt: "Explain the opportunity cost of a choice.",
+            sources: [{ page: 1, excerpt: input.extractedPages[0].text }],
+          },
+        ],
+      };
+      return Response.json({
+        model: "deepseek-flash",
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { role: "assistant", content: JSON.stringify(output) },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+  });
+  await f.run("DELETE FROM course_catalog");
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.set(state);
+  await f.register();
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Own smoke source"))).status,
+    200,
+  );
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic-smoke.pdf");
+  form.set(
+    "file",
+    new Blob([
+      textPdf(
+        "Opportunity cost is the value of the next best alternative forgone when a choice is made.",
+      ),
+    ]),
+    "synthetic-smoke.pdf",
+  );
+  const req = await f.scopedRequest(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  const uploaded = await f.dispatch(req);
+  assert.equal(uploaded.status, 200, await uploaded.clone().text());
+  const status = await uploaded.json();
+  assert.ok(f.background.length > 0);
+  await Promise.all(f.background.splice(0));
+  const draft = await (
+    await f.native(ALICE, "/intake/status?intakeId=" + status.intakeId)
+  ).json();
+  assert.equal(draft.modelJob.state, "complete", JSON.stringify(draft));
+  assert.equal(sends.length, 1);
+  const confirm = await f.native(
+    ALICE,
+    "/intake/confirm",
+    f.confirmation(draft),
+  );
+  assert.equal(confirm.status, 200, await confirm.clone().text());
+  const receipt = await confirm.json();
+  const questions = await f.native(
+    ALICE,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId,
+  );
+  assert.equal(questions.status, 200);
+  assert.equal((await questions.json()).provenance, "private_original");
+  assert.equal(
+    (await f.native(BOB, "/courses", f.course("Ordinary remains closed")))
+      .status,
+    503,
+  );
+  await assert.rejects(
+    f.production.reconcile(false),
+    (error) => error.code === "MAINTENANCE_CLOSED",
+  );
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
 });
