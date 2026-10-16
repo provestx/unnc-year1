@@ -142,3 +142,11 @@
 - Run：[38894457364](https://github.com/provestx/unnc-year1/actions/runs/38894457364)，候选 `837e328f8ba40254d76f8a2a2035de69e6463a77`，PR 实际 checkout `debebe402ed8bba839b33bae3a45e914f62581f0`。类型：代码格式。
 - 已确认：仅 `scripts/diag-1-1.mjs` 未经项目 Prettier；依赖安装成功，非测试断言或环境故障。修复用锁定依赖的 Prettier 格式化该文件，再 `--check`；后续 run 结果另补。
 - 下次最小检查：临时脚本同样必须先运行对应 Prettier 检查；node --check 不能证明格式通过。
+
+## 2026-10-16：浏览器 Worker 启动的端口释放与重新绑定窗口
+
+- Run：[38897581900](https://github.com/provestx/unnc-year1/actions/runs/38897581900)，PR32；source、candidate、actual checkout 均为 `4c76a8d400579e2bb8b9ff78835b2117c5243389`，browser job [116961665587](https://github.com/provestx/unnc-year1/actions/runs/38897581900/job/116961665587)。类型：测试夹具启动失败。
+- 已确认：前 25 个 browser 文件通过；第 26 个 `stage6-workspace-recovery.mjs` 在 before 阶段启动 Worker 时返回 `ERR_ADDRESS_IN_USE 127.0.0.1:34439`，4 个用例正文均未执行，不计通过。旧 `testWorker()` 先 `net.listen(0)` 取得空闲端口、关闭监听，再让 Miniflare 绑定同一端口；两次绑定之间存在已确认的竞争窗口。实际占用者未知，不能归因“偶发”或共享 runner。
+- 修复：默认直接把端口 `0` 交给 Miniflare，由运行时一次性绑定；从已有 `ISOLATED_FIXED_RUNTIME_READY` 日志读取实际地址后再检查 HTTP 就绪。保留显式 `TEST_PORT`、原启动时限、非零退出与原业务断言；不通过重跑旧失败 run 碰运气。历史 UI 夹具同时明确为本地 `isolated-local` 并加载 0002–0005 基础账号表，用于保留旧组件回归；不作为 1.1 configured 原生账号验收。
+- 验证：本地同一构建并发启动 3 个独立 Worker，实际端口互异、登录页全部 HTTP 200；关闭后逐一核对临时目录已删除、原监听地址请求均拒绝连接。Node 24.19.0 / macOS；记录为本地启动与清理验证，不替代该失败文件或新候选完整 CI，前 25 个旧 pass 也不能补记为本候选全绿。
+- 下次最小检查：测试服务需要动态端口时由最终运行时直接绑定 `0` 并返回实际地址，不把“探测后关闭”的端口当作预留；验证并发启动、真实 HTTP 就绪和完整清理，随后在新 SHA 完整执行受影响的浏览器文件并记录实际结果。
