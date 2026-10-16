@@ -1,85 +1,13 @@
 // Real HTTP checks only. A missing verified smoke source is a failure, never a
 // substitute fixture pass. The first release grades once; later runs opt in.
-import { randomBytes, randomUUID } from "node:crypto";
-import { hashPassword } from "../cloud/account-crypto.mjs";
-import {
-  productionOrigin,
-  requireDispatch,
-  ReleaseOperationError,
-} from "./release-backup.mjs";
+import { randomUUID } from "node:crypto";
+import { productionOrigin, ReleaseOperationError } from "./release-backup.mjs";
 
-export const smokeAccount = Object.freeze({
-  id: "7ec3f346-0888-4f31-9f30-cf8e014ccb59",
-  username: "release_smoke",
-});
+import { smokeAccount } from "./release-smoke-account.mjs";
+export { smokeAccount, prepareSmokeAccount } from "./release-smoke-account.mjs";
 import { prepareSmokeSource } from "./release-smoke-source.mjs";
 export { prepareSmokeSource, smokeSourcePdf } from "./release-smoke-source.mjs";
 const contractVersion = "unnc-stage2-v1";
-export async function prepareSmokeAccount(query) {
-  requireDispatch();
-  const { id, username } = smokeAccount;
-  const existing = await query(
-    "SELECT id,username,role FROM auth_users WHERE id=? OR username=?",
-    [id, username],
-  );
-  if (
-    existing.results.some(
-      (row) =>
-        row.id !== id || row.username !== username || row.role !== "user",
-    )
-  )
-    throw new Error(
-      "Smoke account name or UUID conflicts; existing accounts were not changed",
-    );
-  const privileged = await query(
-    "SELECT (SELECT count(*) FROM platform_owner WHERE user_id=?) + (SELECT count(*) FROM account_capability_grants WHERE user_id=? AND (capability LIKE 'business:%' OR capability LIKE 'platform:%') AND revoked_at IS NULL) AS count",
-    [id, id],
-  );
-  if (Number(privileged.results[0]?.count) !== 0)
-    throw new Error("Smoke account must have no management authority");
-  // This credential belongs only to the dedicated test account. Never emit it,
-  // write it to a file, or read an existing account's password hash.
-  const password = randomBytes(32).toString("base64url");
-  const passwordHash = await hashPassword(password);
-  await query(
-    "INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,?,'user',?,'release-smoke@example.invalid') ON CONFLICT(id) DO UPDATE SET password_hash=excluded.password_hash WHERE auth_users.username=excluded.username AND auth_users.role='user'",
-    [id, username, passwordHash, Date.now()],
-  );
-  await query(
-    "INSERT INTO account_profiles(user_id,display_username) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING",
-    [id, username],
-  );
-  const empty = {
-    today: "",
-    end: "",
-    week: "未登记",
-    readAt: "",
-    project: "发布冒烟专用账号",
-    storageMode: "cloud",
-    courses: [],
-    questions: [],
-    tasks: [],
-    sessions: [],
-    feedback: [],
-    recordings: null,
-    cloudSync: null,
-    sync: {
-      notionReadAt: null,
-      notionComplete: true,
-      notionTotal: 0,
-      localAlignedAt: null,
-      recordingsCheckedAt: null,
-      liveConfigured: false,
-      differences: 0,
-    },
-  };
-  await query(
-    "INSERT INTO user_workbench_snapshots(user_id,payload) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING",
-    [id, JSON.stringify(empty)],
-  );
-  return { ...smokeAccount, password };
-}
-
 export async function smokeRelease({
   credentials,
   expectedCommit,
@@ -89,7 +17,9 @@ export async function smokeRelease({
 }) {
   if (
     !credentials ||
-    credentials.id !== smokeAccount.id ||
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+      credentials.id ?? "",
+    ) ||
     credentials.username !== smokeAccount.username
   )
     throw new Error("Only the dedicated non-admin smoke account is allowed");

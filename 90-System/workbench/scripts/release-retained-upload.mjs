@@ -11,6 +11,11 @@ import {
   wrangler,
 } from "./release-backup.mjs";
 
+import {
+  releaseVariables,
+  candidateConfiguration,
+} from "./release-candidate-config.mjs";
+export { releaseVariables } from "./release-candidate-config.mjs";
 const workerRoute = `/workers/scripts/${workerName}`;
 export async function readActiveVersion(read = cloudflare) {
   // Shape evidenced by real GET /deployments and /versions/{id}, run 38894367042.
@@ -117,7 +122,16 @@ export async function uploadRetained({
       )
     )
       throw new Error("Required existing production bindings are missing");
-    metadata.bindings = names.map((name) => ({ name, type: "inherit" }));
+    metadata.bindings = [
+      ...names
+        .filter((name) => !Object.hasOwn(releaseVariables, name))
+        .map((name) => ({ name, type: "inherit" })),
+      ...Object.entries(releaseVariables).map(([name, text]) => ({
+        name,
+        type: "plain_text",
+        text,
+      })),
+    ];
     metadata.keep_bindings = [
       "plain_text",
       "json",
@@ -135,6 +149,11 @@ export async function uploadRetained({
     );
     if (typeof result?.id !== "string")
       throw new Error("Version upload returned no candidate ID");
+    const candidate = await read(
+      `${workerRoute}/versions/${encodeURIComponent(result.id)}`,
+    );
+    if (!candidateConfiguration(active.version, candidate).valid)
+      throw new Error("Uploaded candidate configuration did not read back");
     return result.id;
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });

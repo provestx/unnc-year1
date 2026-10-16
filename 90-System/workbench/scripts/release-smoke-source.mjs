@@ -119,6 +119,8 @@ export async function prepareSmokeSource({
     classification: {
       ...state.draft.value.classification,
       courseId: course.courseId,
+      academicYear: course.academicYear,
+      term: course.term,
     },
     tasks: [],
   });

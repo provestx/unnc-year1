@@ -17,6 +17,7 @@ import {
 import {
   uploadRetained,
   readActiveVersion,
+  releaseVariables,
 } from "../scripts/release-retained-upload.mjs";
 import {
   publishRelease,
@@ -28,6 +29,7 @@ import { emergencyRollback } from "../scripts/release-emergency-rollback.mjs";
 import { setReleaseMaintenance } from "../scripts/release-maintenance-setting.mjs";
 
 const sha = "1".repeat(40);
+const smokeId = "77777777-7777-4777-8777-777777777777";
 // Unit tests for decision branches complement the separately recorded real
 // diagnostic run; these do not claim production validation or real smoke.
 function github({
@@ -147,6 +149,9 @@ function publication(
     smokeFailure = false,
     rollbackLostResponse = false,
     unexpected = false,
+    prepareFailure = false,
+    uploadFailure = false,
+    cleanupFailure = false,
   } = {},
 ) {
   const directory = fs.mkdtempSync(
@@ -189,12 +194,18 @@ function publication(
       bindOwner: async () => {
         phases.push("owner");
       },
-      prepareSmoke: async () => ({
-        ...smokeAccount,
-        password: "ephemeral-only",
-      }),
+      prepareSmoke: async () => {
+        if (prepareFailure) throw new Error("Preparation response lost");
+        return { ...smokeAccount, id: smokeId, password: "ephemeral-only" };
+      },
+      cleanupSmoke: async () => {
+        phases.push("cleanup");
+        if (cleanupFailure) throw new Error("Lease lost");
+        return { status: "retired-audit-links-preserved" };
+      },
       upload: async () => {
         phases.push("upload");
+        if (uploadFailure) throw new Error("Upload response lost");
         return "candidate";
       },
       assertMain: async () => {
@@ -213,7 +224,7 @@ function publication(
       readPublic: async () => {},
       smoke: async (input) => {
         smokeModes.push(input.ai);
-        assert.equal(maintenance.at(-1), false);
+        assert.equal(maintenance.at(-1), true);
         if (unexpected) current = { id: "another-operator", version: {} };
         if (smokeFailure) throw new Error("smoke failed");
         return { ai: "disabled" };
@@ -221,17 +232,21 @@ function publication(
     },
   };
 }
-test("release closes maintenance before preparation, reuses upload, and opens only before ordinary smoke", async (t) => {
+test("release keeps maintenance enabled throughout ordinary smoke and owner acceptance", async (t) => {
   const run = publication(t);
-  assert.equal((await publishRelease(run.options)).status, "published");
-  assert.deepEqual(run.maintenance, [true, false]);
+  assert.equal(
+    (await publishRelease(run.options)).status,
+    "published-awaiting-owner-acceptance",
+  );
+  assert.deepEqual(run.maintenance, [true, true]);
   assert.deepEqual(run.phases, [
     "recovery",
     "closed",
     "owner",
     "upload",
     "main-rechecked",
-    "open",
+    "closed",
+    "cleanup",
   ]);
   assert.deepEqual(run.selections, ["candidate"]);
   assert.deepEqual(run.smokeModes, [true]);
@@ -243,16 +258,19 @@ test("subsequent 1.1 release keeps optional real AI grading off by default", asy
 });
 test("lost deploy response is resolved by actual traffic readback", async (t) => {
   const run = publication(t, { lostResponse: true });
-  assert.equal((await publishRelease(run.options)).status, "published");
+  assert.equal(
+    (await publishRelease(run.options)).status,
+    "published-awaiting-owner-acceptance",
+  );
   assert.deepEqual(run.selections, ["candidate"]);
 });
-test("first 1.1 smoke failure immediately recloses and never automatically selects 1.0", async (t) => {
+test("first 1.1 smoke failure stays closed and never automatically selects 1.0", async (t) => {
   const run = publication(t, { smokeFailure: true });
   await assert.rejects(
     publishRelease(run.options),
     /ordinary-account-smoke.*maintenance enabled.*not-attempted/,
   );
-  assert.deepEqual(run.maintenance, [true, false, true]);
+  assert.deepEqual(run.maintenance, [true, true]);
   assert.deepEqual(run.selections, ["candidate"]);
 });
 test("later failed release can return to maintenance-aware 1.1 despite a lost rollback response", async (t) => {
@@ -276,6 +294,28 @@ test("release failure does not overwrite an unexpected operator-selected version
     /unexpected-live-version-no-override/,
   );
   assert.deepEqual(run.selections, ["candidate"]);
+});
+test("preparation or upload failure revokes the smoke exception and keeps maintenance enabled", async (t) => {
+  for (const failure of ["prepareFailure", "uploadFailure"]) {
+    const run = publication(t, { [failure]: true });
+    await assert.rejects(publishRelease(run.options), (error) => {
+      assert.equal(error.release.live, "previous-1.0");
+      assert.equal(error.release.cleanup, "retired-audit-links-preserved");
+      return true;
+    });
+    assert.ok(run.maintenance.every(Boolean));
+    assert.equal(run.phases.at(-1), "cleanup");
+    assert.deepEqual(run.selections, []);
+  }
+});
+test("failed cleanup cannot be reported as a successful publish or deleted account", async (t) => {
+  const run = publication(t, { cleanupFailure: true });
+  await assert.rejects(publishRelease(run.options), (error) => {
+    assert.equal(error.release.cleanup, "unconfirmed");
+    assert.equal(error.release.phase, "smoke-account-cleanup");
+    return true;
+  });
+  assert.ok(run.maintenance.every(Boolean));
 });
 test("maintenance toggle preserves owner-provided message and recovery estimate", async () => {
   let payload = JSON.stringify({
@@ -360,13 +400,21 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
   const json = async (route, input) => {
     seen.push(route.split("?")[0]);
     if (route.endsWith("/courses"))
-      return input ? { course: { courseId: "course" } } : { courses: [] };
+      return input
+        ? {
+            course: {
+              courseId: "course",
+              academicYear: "2026-2027",
+              term: "other",
+            },
+          }
+        : { courses: [] };
     if (route.includes("/status?"))
       return {
         state: "awaiting_confirmation",
         intakeId: "intake",
         revision: "parsed",
-        receipt: { accountId: smokeAccount.id },
+        receipt: { accountId: smokeId },
       };
     if (route.endsWith("/draft"))
       return {
@@ -374,12 +422,21 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
         revision: "recognized",
         draft: {
           revision: "draft",
-          value: { classification: { title: "Opportunity cost" } },
+          value: {
+            classification: {
+              title: "Opportunity cost",
+              courseId: null,
+              academicYear: null,
+              term: null,
+            },
+          },
         },
       };
     if (route.endsWith("/confirm")) {
       assert.deepEqual(input.tasks, []);
       assert.equal(input.classification.courseId, "course");
+      assert.equal(input.classification.academicYear, "2026-2027");
+      assert.equal(input.classification.term, "other");
       return { saved: true, materialVersionId: "material" };
     }
     if (route.includes("/initial-questions?"))
@@ -388,7 +445,7 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
   };
   const set = await prepareSmokeSource({
     json,
-    accountId: smokeAccount.id,
+    accountId: smokeId,
     wait: async () => {},
     call: async (route, form) => {
       assert.equal(route, "/api/local/v2/intake/upload");
@@ -548,14 +605,31 @@ test("real Wrangler serialization retains assets and inherits every existing bin
     sha,
     configPath,
     read: async (_route, init) => {
+      if (!init)
+        return {
+          resources: {
+            bindings: names.map((name) =>
+              Object.hasOwn(releaseVariables, name)
+                ? { name, type: "plain_text", text: releaseVariables[name] }
+                : { name },
+            ),
+            script_runtime: { assets: { run_worker_first: true } },
+          },
+        };
       assert.equal(init.method, "POST");
       const metadata = JSON.parse(init.body.get("metadata"));
       assert.equal(metadata.keep_assets, true);
       assert.equal(metadata.assets.config.run_worker_first, true);
-      assert.deepEqual(
-        metadata.bindings,
-        names.map((name) => ({ name, type: "inherit" })),
-      );
+      assert.deepEqual(metadata.bindings, [
+        ...names
+          .filter((name) => !Object.hasOwn(releaseVariables, name))
+          .map((name) => ({ name, type: "inherit" })),
+        ...Object.entries(releaseVariables).map(([name, text]) => ({
+          name,
+          type: "plain_text",
+          text,
+        })),
+      ]);
       assert.equal(JSON.stringify(metadata).includes("LOCAL_FIXTURE"), false);
       return { id: "candidate" };
     },

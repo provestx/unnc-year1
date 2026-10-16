@@ -21,6 +21,7 @@ import {
 } from "./release-retained-upload.mjs";
 import { setReleaseMaintenance } from "./release-maintenance-setting.mjs";
 import { prepareSmokeAccount, smokeRelease } from "./release-smoke.mjs";
+import { cleanupSmokeAccount } from "./release-smoke-account.mjs";
 
 export const EMERGENCY_KEY = "release:emergency-1.0";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -143,6 +144,7 @@ export async function publishRelease({
   select = selectVersion,
   maintenance = setReleaseMaintenance,
   prepareSmoke = prepareSmokeAccount,
+  cleanupSmoke = cleanupSmokeAccount,
   smoke = smokeRelease,
   readPublic = publicVersion,
   bindOwner = bindNativeOwner,
@@ -156,19 +158,25 @@ export async function publishRelease({
 }) {
   let active,
     candidate,
-    selectionAttempted = false;
+    selectionAttempted = false,
+    result,
+    failure;
   let phase = "read-current-release";
   const config = releaseConfig(path.join(backupDirectory, "selection"));
+  const guardedQuery = async (...args) => {
+    await assertLease();
+    return query(...args);
+  };
   try {
     await assertLease();
     active = await readActive();
-    await recordEmergency({ active, query, readPublic });
+    await recordEmergency({ active, query: guardedQuery, readPublic });
     phase = "enable-maintenance";
-    await maintenance(query, true);
+    await maintenance(guardedQuery, true);
     await assertLease();
     phase = "prepare-owner-and-smoke";
-    await bindOwner({ query, apply: true });
-    const credentials = await prepareSmoke(query);
+    await bindOwner({ query: guardedQuery, apply: true });
+    const credentials = await prepareSmoke(guardedQuery);
     phase = "upload-retained-version";
     candidate = await upload({ active, sha });
     await assertLease();
@@ -187,21 +195,29 @@ export async function publishRelease({
     phase = "public-version-readback";
     await readPublic({ expectedCommit: sha, attempts: 12 });
     await assertLease();
-    await maintenance(query, false);
     phase = "ordinary-account-smoke";
-    const result = await smoke({
+    const smokeResult = await smoke({
       credentials,
       expectedCommit: sha,
       ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
     });
-    return { status: "published", commit: sha, smoke: result };
+    // The registered ordinary account is the sole academic maintenance
+    // exception. Owner acceptance and public reopening remain separate.
+    phase = "confirm-maintenance";
+    await maintenance(guardedQuery, true);
+    result = {
+      status: "published-awaiting-owner-acceptance",
+      commit: sha,
+      maintenance: "enabled",
+      smoke: smokeResult,
+    };
   } catch (cause) {
-    // Reclose immediately, including ordinary-account smoke failures. A first
-    // release stays on 1.1; only the separate emergency workflow selects 1.0.
+    // Never open public writes, including ordinary-account smoke failures.
+    // Only the separate emergency workflow can select the old 1.0 release.
     let maintenanceConfirmed = false;
     try {
       await assertLease();
-      await maintenance(query, true);
+      await maintenance(guardedQuery, true);
       maintenanceConfirmed = true;
     } catch {
       /* Report explicitly below. */
@@ -228,17 +244,52 @@ export async function publishRelease({
         rollback = "unconfirmed";
       }
     }
-    const error = new Error(
-      `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? "enabled" : "unconfirmed"}; rollback ${rollback}${cause instanceof ReleaseOperationError ? `; ${cause.message}` : ""}`,
+    let live = "unconfirmed";
+    try {
+      const current = await readActive();
+      if (candidate && current.id === candidate) {
+        await readPublic({ expectedCommit: sha, attempts: 2 });
+        live = "candidate-1.1-verified";
+      } else if (active && current.id === active.id) {
+        live = revision(active) ? "previous-1.1" : "previous-1.0";
+      } else live = "unexpected-version-no-override";
+    } catch {
+      /* A missing response cannot establish whether traffic changed. */
+    }
+    failure = new Error(
+      `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? "enabled" : "unconfirmed"}; live ${live}; rollback ${rollback}${cause instanceof ReleaseOperationError ? `; ${cause.message}` : ""}`,
     );
-    error.release = {
+    failure.release = {
       status: "failed",
       phase,
       maintenance: maintenanceConfirmed ? "enabled" : "unconfirmed",
       rollback,
+      live,
     };
-    throw error;
   }
+  // Includes preparation/upload/selection/smoke errors. The preparation helper
+  // also cleans internally if INSERT applied but credentials never returned.
+  try {
+    const cleanup = await cleanupSmoke(guardedQuery);
+    if (failure) failure.release.cleanup = cleanup.status;
+    else result.cleanup = cleanup.status;
+  } catch {
+    if (!failure) {
+      failure = new Error(
+        "Release failed during smoke-account-cleanup; maintenance enabled",
+      );
+      failure.release = {
+        status: "failed",
+        phase: "smoke-account-cleanup",
+        maintenance: "enabled",
+        live: "candidate-1.1-verified",
+      };
+    }
+    failure.release.cleanup = "unconfirmed";
+    failure.message += "; cleanup=unconfirmed";
+  }
+  if (failure) throw failure;
+  return result;
 }
 
 function assertBackup(directory, sha) {
@@ -273,7 +324,7 @@ if (
       });
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `发布成功：${result.commit}；首页、登录及专用普通账号练习保存已回读。AI 批改：${result.smoke.ai}。\n`,
+        `1.1 已发布，等待 owner 验收：${result.commit}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
       );
       console.log(JSON.stringify(result));
     }

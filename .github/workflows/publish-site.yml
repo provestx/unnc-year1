@@ -79,6 +79,11 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RELEASE_AI_SMOKE: ${{ inputs.ai_smoke && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
+      - name: Revoke temporary smoke sessions and login, retain audit links
+        if: always() && steps.lease.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-smoke-account.mjs --cleanup
       - name: Keep maintenance enabled if the release command failed or was interrupted
         if: always() && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:

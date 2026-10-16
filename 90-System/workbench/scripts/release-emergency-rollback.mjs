@@ -78,7 +78,7 @@ if (
     });
     fs.appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      `紧急恢复完成：1.0，commit ${result.commit}。数据库与私人资产均保留；恢复前完整备份见本 run 的 7 天 artifact。\n`,
+      `紧急恢复完成：1.0，commit ${result.commit}。数据库与私人资产均保留；恢复前完整备份见本 run 的 7 天 artifact。\n回滚后的课程列表可能显示通用 Private course 占位，不含私人课程真实名称或代码。\n`,
     );
     console.log(JSON.stringify(result));
   } catch {
