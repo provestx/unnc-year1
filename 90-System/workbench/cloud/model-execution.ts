@@ -77,6 +77,8 @@ type RecordState = {
   start?: Start;
   result?: Result;
   receipt?: ModelExecutionReceipt;
+  failurePhase?:
+    "send_authorization" | "identity_revalidation" | "image_policy";
 };
 export type ModelExecutionOptions = {
   store: ModelExecutionStore;
@@ -459,19 +461,45 @@ function executor(
       let usageSettled = false;
       let transportEntered = false;
       let transportStarted = false;
+      let interrupted = false;
+      let preflightPhase: RecordState["failurePhase"] = "send_authorization";
+      const deadline = AbortSignal.timeout(timeout);
+      const signal = control?.signal
+        ? AbortSignal.any([deadline, control.signal])
+        : deadline;
+      const beforeDeadline = async (work: () => Promise<void>) => {
+        const expired = () => {
+          interrupted = true;
+          return new IntakeError("UNAVAILABLE", 503, true);
+        };
+        if (signal.aborted) throw expired();
+        let abort!: () => void;
+        const aborted = new Promise<never>((_resolve, reject) => {
+          abort = () => reject(expired());
+          signal.addEventListener("abort", abort, { once: true });
+        });
+        try {
+          // Abandoning a delayed D1/R2 check never resumes the caller's send
+          // path. Its late acknowledgment remains financially uncertain.
+          await Promise.race([work(), aborted]);
+          if (signal.aborted) throw expired();
+        } finally {
+          signal.removeEventListener("abort", abort);
+        }
+      };
       let result: Result;
       try {
-        await ledger.beforeSend(start);
+        await beforeDeadline(() => ledger.beforeSend!(start));
         // Identity/source checks and the dispatch acknowledgment can cross a
         // Beijing day or month while the provider has still received nothing.
-        await checkIdentity();
+        preflightPhase = "identity_revalidation";
+        await beforeDeadline(checkIdentity);
         recheckConsumedModelPermit(request, permit, now());
-        const deadline = AbortSignal.timeout(timeout);
-        const signal = control?.signal
-          ? AbortSignal.any([deadline, control.signal])
-          : deadline;
-        if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
-          return disabled();
+        preflightPhase = "image_policy";
+        await beforeDeadline(async () => {
+          if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
+            return disabled();
+        });
         // No await may separate the final Beijing day/month check from the
         // provider call: identity, source and image checks can cross midnight.
         options.guard.assertSendPeriod(start);
@@ -588,6 +616,7 @@ function executor(
         const finishedAt = new Date(now()).toISOString();
         let notSent = false;
         if (
+          !interrupted &&
           !usageSettled &&
           !transportStarted &&
           (!transportEntered || error instanceof ModelNotSentError)
@@ -601,7 +630,7 @@ function executor(
             /* Uncertain reset acknowledgments retain the reservation. */
           }
         }
-        if (!notSent && !transportEntered) throw error;
+        if (!notSent && !transportEntered && !interrupted) throw error;
         result = {
           ...start,
           finishedAt,
@@ -622,6 +651,7 @@ function executor(
       const entry: RecordState = {
         ...record,
         result,
+        ...(interrupted ? { failurePhase: preflightPhase } : {}),
         ...(receipt ? { receipt } : {}),
         state: receipt
           ? "captured"

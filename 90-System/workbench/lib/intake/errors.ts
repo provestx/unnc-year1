@@ -29,7 +29,14 @@ export class ModelNotSentError extends IntakeError {
   }
 }
 export function logIntakeFailure(
-  step: "assembly" | "deepseek" | "intake_background",
+  step:
+    | "assembly"
+    | "deepseek"
+    | "intake_background"
+    | "intake_dispatch"
+    | "intake_parse"
+    | "intake_draft"
+    | "intake_wait_until",
   error: unknown,
   intakeId?: string,
 ) {

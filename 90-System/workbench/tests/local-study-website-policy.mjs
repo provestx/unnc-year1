@@ -110,7 +110,7 @@ test("study pushes cannot trigger a website publish while independent study sche
   assert.match(publish, /run: node scripts\/release-1-1\.mjs/);
   assert.doesNotMatch(
     publish,
-    /node-regression\.mjs|browser-regression\.mjs|npm run build/,
+    /run: node scripts\/(?:node|browser)-regression\.mjs/,
   );
   assert.match(backup, /cron: '45 23 \* \* \*'/);
   assert.match(backup, /cron: '45 14 \* \* \*'/);

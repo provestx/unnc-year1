@@ -175,6 +175,10 @@ function OwnedIntakePanel({
   const [, render] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<IntakeClientError | null>(null);
+  const [pollFailure, setPollFailure] = useState<{
+    code: string;
+    stopped: boolean;
+  } | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
   const [protectionId] = useState(() => crypto.randomUUID());
@@ -203,7 +207,8 @@ function OwnedIntakePanel({
     pending ||
     pendingUpload ||
     pendingOperation ||
-    session.retainedEdits,
+    session.retainedEdits ||
+    status?.modelJob?.state === "unknown",
   );
   // Exact editor/selection/operation changes are tracked inside this private
   // component. The host receives only a page-memory instance/version token.
@@ -299,16 +304,31 @@ function OwnedIntakePanel({
     )
       return;
     let active = true;
-    const timer = window.setTimeout(() => {
-      void session.load(status.intakeId).then(
-        () => {
-          if (active) render((value) => value + 1);
-        },
-        (failure: unknown) => {
-          if (active) setError(safeError(failure));
-        },
-      );
-    }, 2000);
+    let failures = 0;
+    let timer: number;
+    const poll = async () => {
+      try {
+        await session.load(status.intakeId);
+        if (!active) return;
+        setPollFailure(null);
+        render((value) => value + 1);
+      } catch (failure) {
+        if (!active) return;
+        failures += 1;
+        const code = safeError(failure).code;
+        const stopped =
+          failures >= 4 ||
+          ["AUTH_REQUIRED", "FORBIDDEN", "NOT_FOUND"].includes(code);
+        setPollFailure({ code, stopped });
+        // Retry only the read. Never repeat upload, model dispatch or settlement.
+        if (!stopped)
+          timer = window.setTimeout(
+            poll,
+            Math.min(2000 * 2 ** failures, 16000),
+          );
+      }
+    };
+    timer = window.setTimeout(poll, 2000);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -349,6 +369,7 @@ function OwnedIntakePanel({
       if (
         !status ||
         !canUpload ||
+        (status.modelJob?.state === "unknown" && action !== "cancel") ||
         pending ||
         (pendingOperation && pendingOperation.action !== action)
       )
@@ -391,11 +412,17 @@ function OwnedIntakePanel({
     run(async () => {
       if (!status) return;
       await session.load(status.intakeId);
+      setPollFailure(null);
       setRefreshedConflict(session.hasConflict);
     });
   const confirm = () =>
     run(async () => {
-      if (!canConfirm || pendingOperation) return;
+      if (
+        !canConfirm ||
+        pendingOperation ||
+        (!pending && status?.modelJob?.state === "unknown")
+      )
+        return;
       const receipt = await session.confirm();
       if (alive.current) onCommitted?.(receipt);
     });
@@ -415,7 +442,9 @@ function OwnedIntakePanel({
                 ? "草稿等待处理"
                 : status.modelJob?.state === "running"
                   ? "正在整理草稿"
-                  : stateLabels[status.state]}
+                  : status.modelJob?.state === "unknown"
+                    ? "处理异常，结果待确认"
+                    : stateLabels[status.state]}
           </span>
         )}
       </header>
@@ -525,7 +554,21 @@ function OwnedIntakePanel({
                 </>
               )}
             </p>
-            {status.failure && (
+            {status.modelJob?.state === "unknown" && (
+              <p className="intake-notice" role="status">
+                处理异常，结果待确认。资料仍保留，请读取最新状态核对；为避免重复识别，不会自动重发，也不会自动退额。
+              </p>
+            )}
+            {pollFailure && (
+              <p className="intake-error" role="alert">
+                暂时无法读取处理进度，以上是最后确认的状态。
+                {pollFailure.stopped
+                  ? "自动读取已暂停，请点击“读取最新状态”；不会重新识别。"
+                  : "正在稍后重新读取；不会重新识别。"}{" "}
+                <span className="intake-error-code">{pollFailure.code}</span>
+              </p>
+            )}
+            {status.failure && status.modelJob?.state !== "unknown" && (
               <p>
                 {errors[status.failure.code] ??
                   "文件处理未完成，可以读取最新状态或重新处理。"}{" "}
@@ -916,7 +959,12 @@ function OwnedIntakePanel({
               {pendingOperation && (
                 <button
                   type="button"
-                  disabled={busy || !canUpload}
+                  disabled={
+                    busy ||
+                    !canUpload ||
+                    (status.modelJob?.state === "unknown" &&
+                      pendingOperation.action !== "cancel")
+                  }
                   onClick={() => void performOperation(pendingOperation.action)}
                 >
                   {busy
@@ -937,7 +985,8 @@ function OwnedIntakePanel({
                       busy ||
                       !canConfirm ||
                       session.hasConflict ||
-                      (!pending && !draft?.classification.courseId)
+                      (!pending &&
+                        (!editable || !draft?.classification.courseId))
                     }
                     onClick={() => void confirm()}
                   >
@@ -986,7 +1035,12 @@ function OwnedIntakePanel({
                 ["failed", "cancelled"].includes(status.state) && (
                   <button
                     type="button"
-                    disabled={busy || !canUpload || Boolean(pending)}
+                    disabled={
+                      busy ||
+                      !canUpload ||
+                      Boolean(pending) ||
+                      status.modelJob?.state === "unknown"
+                    }
                     onClick={() => void performOperation("resume")}
                   >
                     重新验证并恢复

@@ -620,6 +620,9 @@ export class IntakeSession {
       if (
         !status ||
         status.state !== "awaiting_confirmation" ||
+        ["queued", "running", "unknown"].includes(
+          status.modelJob?.state ?? "",
+        ) ||
         !status.receipt ||
         !this.editedDraft ||
         !this.draftRevision

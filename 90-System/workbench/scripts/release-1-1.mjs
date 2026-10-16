@@ -1,5 +1,5 @@
 // User-dispatched production release. Normal releases reuse validated builds.
-// The explicit draft409 exception is unvalidated and performs no model smoke.
+// The two fixed hotfix exceptions perform no CI or model smoke.
 // Traffic changes only after the complete recovery artifact is saved.
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,10 @@ import { pathToFileURL } from "node:url";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { bindNativeOwner } from "./bind-native-owner.mjs";
-import { verifiedBuild, verifiedDraft409Build } from "./release-ci-status.mjs";
+import {
+  verifiedReleaseSource,
+  unvalidatedReleaseMode,
+} from "./release-ci-status.mjs";
 import {
   requireDispatch,
   releaseConfig,
@@ -120,9 +123,8 @@ export async function publishRelease({
   bindOwner = bindNativeOwner,
   recordEmergency = rememberEmergencyVersion,
   assertMain = async () => {
-    const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
-    const verify = unvalidated ? verifiedDraft409Build : verifiedBuild;
-    const promoted = await verify({
+    const unvalidated = Boolean(unvalidatedReleaseMode());
+    const promoted = await verifiedReleaseSource({
       sha: mainSha,
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
@@ -138,11 +140,34 @@ export async function publishRelease({
     return promoted;
   },
 }) {
-  const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
+  const mode = unvalidatedReleaseMode();
+  const unvalidated = Boolean(mode);
+  const preserveMaintenance = mode === "timeout-ui";
   const validation = unvalidated
     ? { validationScope: "unvalidated", testsRun: false, fullRegression: false }
     : {};
-  let active, candidate, result, failure, promotion;
+  let active, candidate, result, failure, promotion, originalMaintenance;
+  const readMaintenance = async () => {
+    const row = await guardedQuery(
+      "SELECT payload FROM task_sync_state WHERE id=?",
+      ["site:maintenance"],
+    );
+    if (!Array.isArray(row.results) || row.results.length > 1)
+      throw new Error("Maintenance setting did not read back");
+    const payload = row.results[0]?.payload ?? null;
+    const parsed = payload === null ? { enabled: false } : JSON.parse(payload);
+    if (typeof parsed?.enabled !== "boolean")
+      throw new Error("Maintenance setting did not read back");
+    return { payload, enabled: parsed.enabled };
+  };
+  const confirmMaintenance = async () => {
+    if (!preserveMaintenance) return maintenance(guardedQuery, true);
+    if (
+      !originalMaintenance ||
+      (await readMaintenance()).payload !== originalMaintenance.payload
+    )
+      throw new Error("Maintenance setting did not read back");
+  };
   let phase = "read-current-release";
   let config;
   try {
@@ -160,10 +185,14 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
+    if (preserveMaintenance) {
+      phase = "confirm-maintenance";
+      originalMaintenance = await readMaintenance();
+    }
     phase = "capture-emergency-point";
     await recordEmergency({ active, query: guardedQuery, readPublic });
-    phase = "enable-maintenance";
-    await maintenance(guardedQuery, true);
+    phase = preserveMaintenance ? "confirm-maintenance" : "enable-maintenance";
+    await confirmMaintenance();
     await assertLease();
     let credentials;
     if (!unvalidated) {
@@ -208,18 +237,26 @@ export async function publishRelease({
     // The registered ordinary account is the sole academic maintenance
     // exception. Owner acceptance and public reopening remain separate.
     phase = "confirm-maintenance";
-    await maintenance(guardedQuery, true);
+    await confirmMaintenance();
     result = {
       status: unvalidated
         ? "published-unverified-awaiting-owner-acceptance"
         : "published-awaiting-owner-acceptance",
       commit: sha,
       ...(unvalidated
-        ? { buildSourceSha: sha, prHeadSha: promotion?.prHeadSha, ...validation }
+        ? {
+            buildSourceSha: sha,
+            prHeadSha: promotion?.prHeadSha,
+            ...validation,
+          }
         : { testedSourceSha: sha }),
       promotedMainSha: mainSha,
       sourceTree: tree,
-      maintenance: "enabled",
+      maintenance:
+        preserveMaintenance && !originalMaintenance.enabled
+          ? "disabled"
+          : "enabled",
+      ...(preserveMaintenance ? { maintenancePreserved: true } : {}),
       smoke: smokeResult,
     };
   } catch (cause) {
@@ -228,7 +265,7 @@ export async function publishRelease({
     let maintenanceConfirmed = false;
     try {
       await assertLease();
-      await maintenance(guardedQuery, true);
+      await confirmMaintenance();
       maintenanceConfirmed = true;
     } catch {
       /* Report explicitly below. */
@@ -249,35 +286,46 @@ export async function publishRelease({
       /* A missing response cannot establish whether traffic changed. */
     }
     failure = releaseFailure(cause, phase);
-    failure.message = `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? "enabled" : "unconfirmed"}; live ${live}; rollback ${rollback}; ${failure.message}`;
+    failure.message = `Release failed during ${phase}; maintenance ${maintenanceConfirmed ? (preserveMaintenance && !originalMaintenance.enabled ? "disabled" : "enabled") : "unconfirmed"}; live ${live}; rollback ${rollback}; ${failure.message}`;
     failure.release = {
       status: "failed",
       phase,
-      maintenance: maintenanceConfirmed ? "enabled" : "unconfirmed",
+      maintenance: maintenanceConfirmed
+        ? preserveMaintenance && !originalMaintenance.enabled
+          ? "disabled"
+          : "enabled"
+        : "unconfirmed",
+      ...(preserveMaintenance
+        ? { maintenancePreserved: maintenanceConfirmed }
+        : {}),
       rollback,
       live,
     };
   }
   // Includes preparation/upload/selection/smoke errors. The preparation helper
   // also cleans internally if INSERT applied but credentials never returned.
-  try {
-    const cleanup = await cleanupSmoke(guardedQuery);
-    if (failure) failure.release.cleanup = cleanup.status;
-    else result.cleanup = cleanup.status;
-  } catch (cause) {
-    if (!failure) {
-      failure = releaseFailure(cause, "smoke-account-cleanup");
-      failure.message = `Release failed during smoke-account-cleanup; maintenance enabled; ${failure.message}`;
-      failure.release = {
-        status: "failed",
-        phase: "smoke-account-cleanup",
-        maintenance: "enabled",
-        live: "candidate-1.1-verified",
-      };
-    } else addFailureDiagnostic(failure, cause, "smoke-account-cleanup");
-    failure.release.cleanup = "unconfirmed";
-    failure.message += "; cleanup=unconfirmed";
-  }
+  if (preserveMaintenance) {
+    if (failure) failure.release.cleanup = "not-created";
+    else result.cleanup = "not-created";
+  } else
+    try {
+      const cleanup = await cleanupSmoke(guardedQuery);
+      if (failure) failure.release.cleanup = cleanup.status;
+      else result.cleanup = cleanup.status;
+    } catch (cause) {
+      if (!failure) {
+        failure = releaseFailure(cause, "smoke-account-cleanup");
+        failure.message = `Release failed during smoke-account-cleanup; maintenance enabled; ${failure.message}`;
+        failure.release = {
+          status: "failed",
+          phase: "smoke-account-cleanup",
+          maintenance: "enabled",
+          live: "candidate-1.1-verified",
+        };
+      } else addFailureDiagnostic(failure, cause, "smoke-account-cleanup");
+      failure.release.cleanup = "unconfirmed";
+      failure.message += "; cleanup=unconfirmed";
+    }
   if (failure) {
     if (unvalidated)
       failure.release = {
@@ -306,7 +354,9 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
+  const mode = unvalidatedReleaseMode();
+  const unvalidated = Boolean(mode);
+  const preserveMaintenance = mode === "timeout-ui";
   let phase = "authorize-dispatch";
   try {
     requireDispatch();
@@ -351,7 +401,7 @@ if (
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
-          ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行测试或学术/AI smoke，维护全程开启。验收后由 owner 本人开放网站。\n`
+          ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
           : `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
       );
       console.log(JSON.stringify(result));
@@ -366,7 +416,7 @@ if (
       if (process.env.GITHUB_STEP_SUMMARY)
         fs.appendFileSync(
           process.env.GITHUB_STEP_SUMMARY,
-          `${message}\n本次失败不自动回滚；保持维护并按上述 live 状态修复。只有用户明确要求回滚后才运行应急流程。\n`,
+          `${message}\n本次失败不自动回滚；${preserveMaintenance ? "未改写维护设置，停止并报告。" : "保持维护并按上述 live 状态修复。"}只有用户明确要求回滚后才运行应急流程。\n`,
         );
     } catch (summaryError) {
       console.error(releaseFailureText(summaryError, "write-summary"));

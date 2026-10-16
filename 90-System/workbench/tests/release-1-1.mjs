@@ -432,13 +432,8 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
       return {
         state: "awaiting_confirmation",
         intakeId: "intake",
-        revision: "parsed",
-        receipt: { accountId: smokeId },
-      };
-    if (route.endsWith("/draft"))
-      return {
-        intakeId: "intake",
         revision: "recognized",
+        receipt: { accountId: smokeId },
         draft: {
           revision: "draft",
           value: {
@@ -477,21 +472,39 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
   });
   assert.equal(set.questions[0].questionId, "question");
   assert.ok(
-    seen.indexOf("/api/local/v2/intake/draft") <
-      seen.indexOf("/api/local/v2/intake/confirm"),
+    !seen.includes("/api/local/v2/intake/draft") &&
+      seen.indexOf("/api/local/v2/intake/status") <
+        seen.indexOf("/api/local/v2/intake/confirm"),
   );
 });
-test("manual publish workflow downloads CI build and never rebuilds or replays historical migrations", () => {
+test("manual publish reuses tested builds except the two fixed no-CI main builds", () => {
   const workflow = fs.readFileSync(
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
   assert.match(workflow, /actions\/download-artifact@v4/);
   assert.match(workflow, /retention-days: 7/);
+  assert.match(
+    workflow,
+    /RELEASE_UNVALIDATED_BUILD:.*inputs\.unvalidated_draft409 \|\| inputs\.unvalidated_timeout_ui/,
+  );
+  const buildStep = workflow.slice(
+    workflow.indexOf("- name: Build this exact main without tests"),
+    workflow.indexOf("- name: Record this fresh build"),
+  );
+  assert.match(buildStep, /if: env\.RELEASE_UNVALIDATED_BUILD == 'true'/);
+  assert.match(buildStep, /run: npm run build/);
+  for (const name of [
+    "- name: Revoke temporary",
+    "- name: Keep maintenance enabled",
+  ]) {
+    const step = workflow.slice(workflow.indexOf(name)).split("- name:")[1];
+    assert.match(step, /env\.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true'/);
+  }
   assert.match(workflow, /release-maintenance-setting\.mjs --close/);
   assert.doesNotMatch(
     workflow,
-    /npm run build|node-regression\.mjs|browser-regression\.mjs|migrations apply|approve_1_0_bindings/,
+    /run: (?:node scripts\/(?:node|browser)-regression\.mjs)|migrations apply|approve_1_0_bindings/,
   );
   assert.ok(
     workflow.indexOf("Save private recovery artifact") <
@@ -714,4 +727,88 @@ test("the automatically uploaded smoke PDF is readable by the actual production 
     read.pages[0].text,
     /Opportunity cost is the value of the next best alternative/,
   );
+});
+
+test("PR52 preserves the complete maintenance setting on success and failure without account cleanup", async (t) => {
+  const before = process.env.RELEASE_UNVALIDATED_TIMEOUT_UI;
+  process.env.RELEASE_UNVALIDATED_TIMEOUT_UI = "true";
+  t.after(() =>
+    before === undefined
+      ? delete process.env.RELEASE_UNVALIDATED_TIMEOUT_UI
+      : (process.env.RELEASE_UNVALIDATED_TIMEOUT_UI = before),
+  );
+  for (const enabled of [true, false])
+    for (const outcome of [
+      "success",
+      "upload",
+      "select",
+      "changed",
+      "invalid",
+      "missing",
+    ]) {
+      const run = publication(t, { previous11: true });
+      const original = JSON.stringify({
+        enabled,
+        message: "网站正在升级",
+        estimatedRestoreAt: "今晚",
+        retryAfter: 123,
+        ownerExtra: "retain",
+      });
+      let payload =
+        outcome === "invalid" ? "private invalid metadata" : original;
+      run.options.query = async (sql, params) => {
+        assert.match(sql, /^SELECT payload FROM task_sync_state/);
+        assert.deepEqual(params, ["site:maintenance"]);
+        return outcome === "missing" ? {} : { results: [{ payload }] };
+      };
+      for (const key of [
+        "maintenance",
+        "bindOwner",
+        "prepareSmoke",
+        "cleanupSmoke",
+        "smoke",
+      ])
+        run.options[key] = async () =>
+          assert.fail(
+            "PR52 must not write maintenance or account state or run AI",
+          );
+      const upload = run.options.upload,
+        select = run.options.select;
+      run.options.upload = async (...args) => {
+        if (outcome === "upload") throw Error("Upload response lost");
+        return upload(...args);
+      };
+      run.options.select = async (...args) => {
+        if (outcome === "select") throw Error("Selection response lost");
+        await select(...args);
+        if (outcome === "changed")
+          payload = JSON.stringify({
+            enabled: !enabled,
+            message: "owner changed it",
+          });
+      };
+      if (outcome === "success") {
+        const result = await publishRelease(run.options);
+        assert.equal(result.maintenance, enabled ? "enabled" : "disabled");
+        assert.equal(result.maintenancePreserved, true);
+        assert.equal(result.cleanup, "not-created");
+        assert.equal(result.testsRun, false);
+      } else
+        await assert.rejects(publishRelease(run.options), (error) => {
+          assert.equal(error.release.cleanup, "not-created");
+          assert.equal(
+            error.release.maintenancePreserved,
+            !["changed", "invalid", "missing"].includes(outcome),
+          );
+          return true;
+        });
+      assert.equal(
+        payload,
+        outcome === "changed"
+          ? JSON.stringify({ enabled: !enabled, message: "owner changed it" })
+          : outcome === "invalid"
+            ? "private invalid metadata"
+            : original,
+      );
+    }
 });

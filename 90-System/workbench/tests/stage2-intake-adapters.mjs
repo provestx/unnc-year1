@@ -245,6 +245,17 @@ test("failure JSON logs exclude credentials, source, response, user and Error se
       Object.assign(new Error(), privateFields),
       "PRIVATE_USER",
     );
+    for (const step of [
+      "intake_dispatch",
+      "intake_parse",
+      "intake_draft",
+      "intake_wait_until",
+    ])
+      logIntakeFailure(
+        step,
+        Object.assign(new Error(), privateFields),
+        intakeId,
+      );
   } finally {
     console.error = original;
   }
@@ -252,6 +263,12 @@ test("failure JSON logs exclude credentials, source, response, user and Error se
     { step: "assembly", code: "UNAVAILABLE" },
     { step: "deepseek", code: "HTTP_4XX", status: 429, intakeId },
     { step: "intake_background", code: "UNAVAILABLE" },
+    ...[
+      "intake_dispatch",
+      "intake_parse",
+      "intake_draft",
+      "intake_wait_until",
+    ].map((step) => ({ step, code: "UNAVAILABLE", intakeId })),
   ]);
   assert.equal(
     lines.some((line) => line.includes("PRIVATE") || /[\r\n]/.test(line)),

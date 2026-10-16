@@ -608,6 +608,60 @@ test("failed database create and failed immediate object deletion retain a durab
     1,
   );
 });
+test("status projects an expired running draft as uncertain without writes, model calls or settling its reservation", async () => {
+  const s = await ready();
+  const record = await repo.load(s.intakeId);
+  record.workDeadline = "2026-10-12T12:02:00.000Z";
+  record.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "running",
+    revision: s.revision,
+    attempt: s.attempt,
+  };
+  const payload = JSON.stringify(record);
+  d1.db
+    .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+    .run(payload, s.intakeId);
+  const reservation = JSON.stringify({ state: "dispatch_intent", sent: true });
+  d1.db
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .run("synthetic-held-model-reservation", reservation);
+  const writes = d1.db.prepare("SELECT total_changes() n").get().n;
+  assert.deepEqual(
+    await service.status(principal(), s.intakeId),
+    record.status,
+  );
+  clock = new Date(record.workDeadline);
+  const projected = await service.status(principal(), s.intakeId);
+  assert.deepEqual(projected, {
+    ...record.status,
+    modelJob: { ...record.status.modelJob, state: "unknown" },
+    failure: { code: "UNAVAILABLE", retryable: false },
+  });
+  assert.deepEqual(await service.status(principal(), s.intakeId), projected);
+  projected.modelJob.state = "cancelled";
+  assert.equal(
+    (await service.status(principal(), s.intakeId)).modelJob.state,
+    "unknown",
+  );
+  assert.equal(
+    d1.db
+      .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+      .get(s.intakeId).payload,
+    payload,
+  );
+  assert.equal(
+    d1.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .get("synthetic-held-model-reservation").payload,
+    reservation,
+  );
+  assert.equal(d1.db.prepare("SELECT total_changes() n").get().n, writes);
+  assert.equal(calls, 0);
+  await assert.rejects(service.status(principal(bobId), s.intakeId), {
+    code: "NOT_FOUND",
+  });
+});
 test("expired model claim is explicitly recovered without retry or resurrection from a late result", async () => {
   let unblock;
   provider.classify = async () => {
@@ -623,7 +677,13 @@ test("expired model claim is explicitly recovered without retry or resurrection 
   while (!unblock) await new Promise((r) => setImmediate(r));
   clock = new Date("2026-10-12T12:03:00Z");
   assert.deepEqual(await service.recoverExpiredWork(), [s.intakeId]);
-  assert.equal((await service.status(principal(), s.intakeId)).failure, null);
+  const projected = await service.status(principal(), s.intakeId);
+  assert.equal(projected.modelJob.state, "unknown");
+  assert.deepEqual(projected.failure, {
+    code: "UNAVAILABLE",
+    retryable: false,
+  });
+  assert.equal((await repo.load(s.intakeId)).status.modelJob.state, "running");
   await service.recoverExpiredWork(false);
   const recovered = await service.status(principal(), s.intakeId);
   assert.equal(recovered.failure.code, "UNAVAILABLE");

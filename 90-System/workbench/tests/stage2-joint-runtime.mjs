@@ -376,6 +376,72 @@ test("D1: a winner between B receipt lookup and native A prepare returns that ex
   }
 });
 
+test("request-local background errors log the failed phase without private exception fields or model retries", async (t) => {
+  for (const phase of ["parse", "draft"]) {
+    await t.test(phase, async (t) => {
+      let calls = 0;
+      const f = await runtimeFixture(t, {
+        runtime: "SQLite",
+        provider: {
+          ...syntheticProvider,
+          async classify(input) {
+            calls++;
+            return syntheticProvider.classify(input);
+          },
+        },
+      });
+      const process = f.instance.process;
+      f.instance.process = async (job) => {
+        if (job.kind === phase)
+          throw Object.assign(new Error("PRIVATE_SOURCE_AND_PROVIDER_DETAIL"), {
+            username: "PRIVATE_USER",
+            credential: "PRIVATE_CREDENTIAL",
+            toJSON() {
+              assert.fail("Private errors must never be serialized");
+            },
+          });
+        return process(job);
+      };
+      const form = new FormData();
+      form.set("contractVersion", "unnc-stage2-v1");
+      form.set("operationId", crypto.randomUUID());
+      form.set("filename", "synthetic.pdf");
+      form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+      const logs = [],
+        pending = [];
+      const original = console.error;
+      console.error = (line) => logs.push(JSON.parse(line));
+      let staged;
+      try {
+        const response = await f.api.cloudRequest(
+          await f.request(ALICE, "/intake/upload", { method: "POST", form }),
+          f.env,
+          (work) => pending.push(work),
+        );
+        assert.equal(response.status, 200);
+        staged = await response.json();
+        await Promise.all(pending);
+      } finally {
+        console.error = original;
+      }
+      assert.deepEqual(logs, [
+        {
+          step: `intake_${phase}`,
+          code: "UNAVAILABLE",
+          intakeId: staged.intakeId,
+        },
+      ]);
+      assert.equal(JSON.stringify(logs).includes("PRIVATE"), false);
+      assert.equal(calls, 0);
+      const status = await statusOf(f, staged.intakeId);
+      assert.equal(
+        status.state,
+        phase === "parse" ? "staged" : "awaiting_confirmation",
+      );
+      assert.equal(status.draft, null);
+    });
+  }
+});
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: simultaneous confirmation retries and duplicate uploader yield one version and first contributor`, async (t) => {
     const f = await runtimeFixture(t, { runtime });
