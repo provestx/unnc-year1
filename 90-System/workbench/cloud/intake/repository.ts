@@ -1,4 +1,5 @@
-import { uuid } from "../../lib/stage2-contracts";
+import { sha256, uuid } from "../../lib/stage2-contracts";
+import { requestHash, visualImageRef } from "../../lib/intake/primitives";
 import type {
   ConfirmationReceipt,
   TaskWritePlan,
@@ -49,6 +50,10 @@ export type IntakeOperation = {
   receipt: unknown;
   intakeId?: string | null;
 };
+export type VisualUploadArtifact = Readonly<{
+  artifactId: string;
+  privateRef: string;
+}>;
 const json = (value: unknown) => JSON.stringify(value);
 const activeStates = [
   "staged",
@@ -145,8 +150,66 @@ export class IntakeRepository implements MaterialReadRepository {
       ],
     };
   }
-  async create(record: IntakeRecord, op: IntakeOperation): Promise<void> {
+  private async visualUploadArtifacts(
+    record: IntakeRecord,
+  ): Promise<readonly VisualUploadArtifact[]> {
+    if (record.images === undefined) return [];
+    if (
+      !Array.isArray(record.images) ||
+      !record.images.length ||
+      record.images.length > 8 ||
+      record.status.document?.mediaType !== "application/pdf" ||
+      record.images.some(
+        (image) =>
+          !image ||
+          !sha256.safeParse(image.sha256).success ||
+          !Number.isSafeInteger(image.byteLength) ||
+          image.byteLength < 1 ||
+          !["image/png", "image/jpeg"].includes(image.mediaType),
+      ) ||
+      record.images.reduce((bytes, image) => bytes + image.byteLength, 0) >
+        8 * 1024 * 1024
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const manifestHash = await requestHash({
+      domain: "unnc-visual-upload-artifacts-v1",
+      ownerId: record.ownerId,
+      intakeId: record.status.intakeId,
+      original: record.original,
+      retentionUntil: record.status.retentionUntil,
+      images: record.images,
+    });
+    return Promise.all(
+      record.images.map(async (_, index) => {
+        const hash = await requestHash({ manifestHash, page: index + 1 });
+        return {
+          artifactId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+          privateRef: visualImageRef(
+            record.ownerId,
+            record.status.intakeId,
+            index + 1,
+          ),
+        };
+      }),
+    );
+  }
+  async create(
+    record: IntakeRecord,
+    op: IntakeOperation,
+    visualArtifacts: readonly VisualUploadArtifact[] = [],
+  ): Promise<void> {
     const s = record.status;
+    const expected = await this.visualUploadArtifacts(record);
+    if (
+      expected.length !== visualArtifacts.length ||
+      expected.some(
+        (artifact, index) =>
+          artifact.artifactId !== visualArtifacts[index].artifactId ||
+          artifact.privateRef !== visualArtifacts[index].privateRef,
+      )
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const prefix = `visual/${record.ownerId}/${s.intakeId}/`;
     await this.batch([
       {
         sql: "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
@@ -190,13 +253,51 @@ export class IntakeRepository implements MaterialReadRepository {
         ],
       },
       {
-        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND formal_ref IS NULL AND intake_id IS NULL AND state='pending'",
-        bindings: [s.intakeId, record.original.originalId, record.ownerId],
+        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND formal_ref IS NULL AND intake_id IS NULL AND state='pending'",
+        bindings: [
+          s.intakeId,
+          record.original.originalId,
+          record.ownerId,
+          record.original.privateStorageKey,
+        ],
       },
       checkpoint(
-        "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND state='temporary')",
-        [record.original.originalId, s.intakeId, record.ownerId],
+        "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND private_ref=? AND state='temporary' AND formal_ref IS NULL)",
+        [
+          record.original.originalId,
+          s.intakeId,
+          record.ownerId,
+          record.original.privateStorageKey,
+        ],
       ),
+      // The namespace count detects omitted/extra intents. Only the exact
+      // manifest-bound IDs below may be adopted; a prefix never grants ownership.
+      checkpoint(
+        "(SELECT count(*) FROM material_intake_artifacts WHERE substr(private_ref,1,?)=?)=?",
+        [prefix.length, prefix, expected.length],
+      ),
+      ...expected.flatMap((artifact): Statement[] => [
+        {
+          sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND intake_id IS NULL AND state='pending' AND formal_ref IS NULL",
+          bindings: [
+            s.intakeId,
+            artifact.artifactId,
+            record.ownerId,
+            artifact.privateRef,
+            s.retentionUntil,
+          ],
+        },
+        checkpoint(
+          "changes()=1 AND EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='temporary' AND formal_ref IS NULL)",
+          [
+            artifact.artifactId,
+            s.intakeId,
+            record.ownerId,
+            artifact.privateRef,
+            s.retentionUntil,
+          ],
+        ),
+      ]),
     ]);
   }
   private cas(previous: IntakeRecord, next: IntakeRecord): Statement {
@@ -706,6 +807,26 @@ export class IntakeRepository implements MaterialReadRepository {
       .bind(versionId)
       .all<{ payload: string }>();
     return result.results.map((row) => JSON.parse(row.payload));
+  }
+  async stageVisualUploadArtifact(
+    record: IntakeRecord,
+    page: number,
+  ): Promise<VisualUploadArtifact> {
+    const artifact = (await this.visualUploadArtifacts(record))[page - 1];
+    if (!Number.isSafeInteger(page) || !artifact)
+      throw new IntakeError("INVALID_INPUT");
+    await this.db
+      .prepare(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL)",
+      )
+      .bind(
+        artifact.artifactId,
+        record.ownerId,
+        artifact.privateRef,
+        record.status.retentionUntil,
+      )
+      .run();
+    return artifact;
   }
   async stageCleanArtifact(record: IntakeRecord, ref: string): Promise<string> {
     const id = crypto.randomUUID();
