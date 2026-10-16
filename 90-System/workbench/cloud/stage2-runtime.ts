@@ -135,6 +135,7 @@ export function createStage2Runtime(
     productionModelPorts?: ModelDomainPorts;
     productionOwnerAuthority?: ProductionOwnerOperationAuthority;
     productionBackground?: "queue" | "durable_outbox";
+    requestDrivenIntake?: boolean;
     namePolicy?: ReturnType<typeof createIdentityNamePolicy>;
     legacyOwnerBridge?: LegacyOwnerBridge;
     accountLifecycle?: { syntheticAccountIds: readonly string[] };
@@ -322,6 +323,7 @@ export function createStage2Runtime(
       );
       if (!response) return null;
       if (
+        !options.requestDrivenIntake &&
         waitUntil &&
         response.ok &&
         request.method === "POST" &&
@@ -384,6 +386,7 @@ export function createStage2Runtime(
           legacy.success ? { kind: "parse", ...legacy.data } : raw,
         );
         if (!job.success) throw new AccessError("INVALID_INPUT", 422);
+        if (options.requestDrivenIntake) return false;
         return modules.background.process(job.data);
       });
     },
@@ -394,6 +397,8 @@ export function createStage2Runtime(
         if (env.STAGE2_ACCESS_ENABLED !== "true")
           throw new AccessError("UNAVAILABLE", 503, true);
         if (!dryRun) await assertMaintenanceOpen(env.DB);
+        // Foreground intake never scans, recovers or sends historical outbox work.
+        if (options.requestDrivenIntake) return [];
         await modules.background.recoverExpiredWork(dryRun);
         const jobs = await modules.background.pendingJobs();
         if (!dryRun)

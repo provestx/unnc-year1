@@ -169,10 +169,12 @@ export async function ensureConfiguredProductionRuntime(
             })();
     const runtime = createStage2Runtime(env, {
       configuredProduction: true,
+      requestDrivenIntake: true,
       productionBackground: "durable_outbox",
       productionModelPorts: models,
       createModules(ports) {
         const modules = createStage2Modules(env.DB, ports, {
+          requestDrivenIntake: true,
           storage: {
             get: (key) => select(key).get(key),
             async put(key, bytes) {
@@ -414,12 +416,14 @@ async function construct(
     let services: ProductionModelServices | undefined;
     const runtime = createStage2Runtime(env, {
       productionAuthority: authority,
+      requestDrivenIntake: true,
       productionBackground: review.backgroundKind,
       productionModelPorts: modelDomainPorts,
       productionOwnerAuthority: ownerAuthority,
       namePolicy,
       createModules(ports) {
         const modules = createStage2Modules(env.DB, ports, {
+          requestDrivenIntake: true,
           storage: {
             async get(key) {
               productionAssemblyReview(authority, env.DB);
