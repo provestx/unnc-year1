@@ -22,6 +22,7 @@ import {
   bindingDeclarations,
 } from "./release-candidate-config.mjs";
 import { verifyTestedBuild } from "./release-tested-build.mjs";
+import { verifiedBuild } from "./release-ci-status.mjs";
 const route = `/workers/scripts/${workerName}`;
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const canonical = (value) => JSON.stringify(value);
@@ -54,6 +55,7 @@ async function assertLatest(active, read) {
 export async function captureUploadContext({
   sha,
   tree,
+  mainSha,
   readActive = readActiveVersion,
   readPublic = publicVersion,
   read = cloudflare,
@@ -63,10 +65,33 @@ export async function captureUploadContext({
   return {
     sourceCommit: sha,
     sourceTree: tree,
+    promotedMainSha: mainSha,
     activeFingerprint: digest(active.id),
     publicVersion: await readPublic(),
     bindingStructure: bindings(active.version),
   };
+}
+export async function verifyUploadPromotion({
+  sha,
+  tree,
+  mainSha,
+  verify = verifiedBuild,
+}) {
+  if (
+    !/^[a-f0-9]{40}$/.test(mainSha ?? "") ||
+    !/^[a-f0-9]{40}$/.test(tree ?? "")
+  )
+    throw new Error(
+      "Reviewed main promotion identity is required before upload",
+    );
+  const result = await verify({
+    sha: mainSha,
+    repository: process.env.GITHUB_REPOSITORY,
+    token: process.env.GH_TOKEN,
+  });
+  if (result.sha !== sha || result.tree !== tree || result.mainSha !== mainSha)
+    throw new Error("Main promotion changed before upload");
+  return result;
 }
 export async function serializeUploadOnly({
   context,
@@ -210,6 +235,7 @@ if (
           await captureUploadContext({
             sha,
             tree: process.env.RELEASE_SOURCE_TREE,
+            mainSha: process.env.RELEASE_PROMOTED_MAIN_SHA,
           }),
         ),
       );
@@ -230,18 +256,31 @@ if (
       const context = load("context.json"),
         multipart = load("multipart.json"),
         bytes = fs.readFileSync(file("multipart.bin"));
+      if (
+        context.promotedMainSha !== process.env.RELEASE_PROMOTED_MAIN_SHA ||
+        context.promotedMainSha !== process.env.GITHUB_SHA
+      )
+        throw new Error(
+          "Reviewed main promotion identity is required before upload",
+        );
       if (digest(bytes) !== multipart.sha256)
         throw new Error("Prepared upload checksum failed");
       const result = await validateUpload({
         sha,
         context,
-        upload: () =>
-          postPreparedUpload({
+        upload: async () => {
+          await verifyUploadPromotion({
+            sha,
+            tree: context.sourceTree,
+            mainSha: context.promotedMainSha,
+          });
+          return postPreparedUpload({
             bytes,
             contentType: multipart.contentType,
             context,
             sha,
-          }),
+          });
+        },
         writeReport: async (report) => {
           fs.mkdirSync("outputs/upload-validation", { recursive: true });
           fs.writeFileSync(
@@ -264,7 +303,7 @@ if (
     } else throw new Error("Unsupported validation phase");
   } catch (error) {
     const safe =
-      /^(?:Candidate configuration validation failed|Candidate upload-only annotation did not read back|Active production changed|Post-upload live verification unconfirmed|Latest version is not the active release|Prepared upload safety metadata failed)/.test(
+      /^(?:Candidate configuration validation failed|Candidate upload-only annotation did not read back|Active production changed|Post-upload live verification unconfirmed|Latest version is not the active release|Prepared upload safety metadata failed|Main promotion changed before upload|Reviewed main promotion identity is required before upload)/.test(
         error.message,
       );
     console.error(

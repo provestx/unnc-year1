@@ -9,6 +9,7 @@ import {
   postPreparedUpload,
   serializeUploadOnly,
   validationMessage,
+  verifyUploadPromotion,
 } from "../scripts/release-upload-validation.mjs";
 import { bindingDeclarations } from "../scripts/release-candidate-config.mjs";
 const sha = "1".repeat(40);
@@ -19,6 +20,34 @@ const structure = [
   "MATERIAL_CLEAN",
   "SESSION_SECRET",
 ].map((name) => ({ name, type: "synthetic" }));
+
+test("token-bearing upload rechecks the exact promoted main/source/tree before POST", async () => {
+  const mainSha = "2".repeat(40),
+    tree = "3".repeat(40);
+  const verify = async (options) => {
+    assert.equal(options.sha, mainSha);
+    assert.equal(options.branch, undefined); // default main promotion, no source-only bypass
+    return { sha, mainSha, tree };
+  };
+  assert.equal(
+    (await verifyUploadPromotion({ sha, mainSha, tree, verify })).sha,
+    sha,
+  );
+  for (const override of [
+    { sha: "4".repeat(40) },
+    { mainSha: "4".repeat(40) },
+    { tree: "4".repeat(40) },
+  ])
+    await assert.rejects(
+      verifyUploadPromotion({
+        sha,
+        mainSha,
+        tree,
+        verify: async () => ({ sha, mainSha, tree, ...override }),
+      }),
+      /promotion changed/,
+    );
+});
 
 test("actual child serializer receives no production credentials or candidate build hooks", async (t) => {
   const directory = fs.mkdtempSync(
