@@ -1852,7 +1852,7 @@ export default function Workbench() {
                       onProtectionChange={onHistoryProtection}
                     />
                   )}
-                {view === "history" && (
+                {view === "history" && !isAccountPreview && (
                   <HistoryView
                     data={data}
                     location={location}

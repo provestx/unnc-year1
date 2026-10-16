@@ -16,6 +16,7 @@ import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import { QuestionRegeneration } from "./materials/QuestionRegeneration";
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
@@ -110,6 +111,7 @@ function WorkspaceSession({
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [questionRevision, setQuestionRevision] = useState(0);
   const [libraryRetry, setLibraryRetry] = useState(0);
   const [coursesRetry, setCoursesRetry] = useState(0);
   const [originalRetry, setOriginalRetry] = useState(0);
@@ -612,12 +614,26 @@ function WorkspaceSession({
           }}
         />
       )}
+      {learningEnabled &&
+        previewVersion &&
+        previewVersion !== withdrawnPreview &&
+        principal.kind === "account" &&
+        principal.capabilities.includes("own:uploads:write") && (
+          <QuestionRegeneration
+            key={previewVersion}
+            accountId={principal.accountId}
+            csrfToken={csrfToken}
+            materialVersionId={previewVersion}
+            onReady={() => setQuestionRevision((value) => value + 1)}
+          />
+        )}
       {learningEnabled && (
         <PrivateLearningPanel
           principal={principal}
           csrfToken={csrfToken}
           materialVersionId={previewVersion}
           mode={learningMode}
+          initialRevision={questionRevision}
           onProtectionChange={protectLearning}
         />
       )}

@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
-import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
+import { ALICE, OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
@@ -208,6 +208,7 @@ before(
     worker = await testWorker();
     bridge = await startStage2Preview({
       learning: true,
+      ownerPreview: true,
       runtime: "D1",
       mode: "synthetic",
       expectedSourceRevision: sourceBefore.head,
@@ -273,7 +274,7 @@ after(async () => {
   if (bridge) assert.deepEqual(bridge.failures, []);
 });
 
-async function subject(t) {
+async function subject(t, actor = ALICE) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
   });
@@ -302,9 +303,13 @@ async function subject(t) {
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  const token = bridge.fixture.tokens.get(ALICE);
+  const token = bridge.fixture.tokens.get(actor);
   const session = {
-    account: { id: ALICE, username: "provestx", role: "user" },
+    account: {
+      id: actor,
+      username: actor === OWNER ? "owner_demo" : "provestx",
+      role: "user",
+    },
     csrfToken: await bridge.fixture.api.tokenHash("csrf:" + token),
     accountPreview: true,
   };
@@ -418,6 +423,37 @@ async function subject(t) {
   await page.locator(fileSelector).waitFor();
   await ready(page);
   return { page, control };
+}
+
+for (const [actor, role] of [
+  [ALICE, "user"],
+  [OWNER, "platform_owner"],
+]) {
+  test(`native ${role} history uses only private learning and does not read legacy history`, async (t) => {
+    const { page, control } = await subject(t, actor);
+    assert.equal(control.principal.role, role);
+    const legacyReads = [];
+    page.on("request", (request) => {
+      if (
+        /^\/api\/local\/history(?:[/?]|$)/.test(new URL(request.url()).pathname)
+      )
+        legacyReads.push(request.url());
+    });
+    await page.getByRole("link", { name: "练习记录", exact: true }).click();
+    const panel = page.getByRole("region", {
+      name: "我的私人练习",
+      exact: true,
+    });
+    await panel.waitFor();
+    await panel.getByText("暂无练习记录。", { exact: true }).waitFor();
+    assert.equal(await page.locator(".history-view").count(), 0);
+    assert.equal(
+      await page.getByText("练习暂未开放", { exact: true }).count(),
+      0,
+    );
+    assert.deepEqual(legacyReads, []);
+    checks.push({ case: "native-history-only", role, legacyReads });
+  });
 }
 async function ready(page) {
   const check = focusChecks.get(page);
