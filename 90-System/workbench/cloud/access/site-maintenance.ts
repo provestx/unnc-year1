@@ -8,12 +8,48 @@ import {
   type AccountEnv,
 } from "../accounts";
 import { readAccountAuthority } from "./grants";
+import { accountLifecycleEnabled } from "./account-lifecycle";
+import { uuid } from "../../lib/stage2-contracts";
 import {
   ReleaseMaintenanceError,
   type ReleaseSqlCheck,
 } from "../../lib/access/release-maintenance";
 
 export const SITE_MAINTENANCE_KEY = "site:maintenance";
+export const RELEASE_SMOKE_KEY = "site:release-smoke";
+const smokeSchema = z
+  .object({
+    accountId: uuid,
+    username: z.literal("release_smoke"),
+    expiresAt: z.string().datetime(),
+  })
+  .strict();
+type SmokeContext = {
+  accountId: string;
+  sessionHash: string;
+  registration: string;
+};
+const currentTime =
+  "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const currentSession = `s.expires_at>${currentTime}
+  AND s.last_seen_at>${currentTime}-86400000 AND s.created_at<=${currentTime}
+  AND s.expires_at<=s.created_at+604800000`;
+function smokePermission(db: D1Database, smoke: SmokeContext) {
+  return {
+    sql: `EXISTS(SELECT 1 FROM task_sync_state r JOIN auth_users u ON u.id=?
+      JOIN auth_sessions s ON s.user_id=u.id WHERE r.id=? AND r.payload=?
+      AND julianday(json_extract(r.payload,'$.expiresAt'))>julianday('now')
+      AND u.username='release_smoke' AND u.role='user'
+      AND s.token_hash=? AND s.role='user' AND ${currentSession}
+      ${accountLifecycleEnabled(db) ? "AND NOT EXISTS(SELECT 1 FROM account_lifecycle a WHERE a.user_id=u.id AND a.state!='active')" : ""})`,
+    bindings: [
+      smoke.accountId,
+      RELEASE_SMOKE_KEY,
+      smoke.registration,
+      smoke.sessionHash,
+    ],
+  };
+}
 const stateSchema = z
   .object({
     enabled: z.boolean(),
@@ -30,7 +66,9 @@ const normal: SiteMaintenance = {
   retryAfter: 60,
 };
 const configured = new WeakSet<object>();
-const contexts = new AsyncLocalStorage<ReadonlyMap<object, boolean>>();
+const contexts = new AsyncLocalStorage<
+  ReadonlyMap<object, boolean | SmokeContext>
+>();
 export const hasSiteMaintenance = (db: object) => configured.has(db);
 export function bindSiteMaintenance(db: D1Database) {
   configured.add(db);
@@ -42,15 +80,31 @@ export async function readSiteMaintenance(
     .prepare("SELECT payload FROM task_sync_state WHERE id=?")
     .bind(SITE_MAINTENANCE_KEY)
     .first<{ payload: string }>();
-  return row ? stateSchema.parse(JSON.parse(row.payload)) : { ...normal };
+  if (!row) return { ...normal };
+  try {
+    const parsed = stateSchema.safeParse(JSON.parse(row.payload));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // A malformed control row closes ordinary writes but cannot lock recovery
+    // administrators out of the authenticated maintenance-setting route.
+  }
+  return { ...normal, enabled: true };
 }
 export async function siteMaintenanceWriteAllowed(
   db: D1Database,
 ): Promise<boolean> {
+  if (!hasSiteMaintenance(db)) return true;
+  const context = contexts.getStore()?.get(db);
+  if (context === true || !(await readSiteMaintenance(db)).enabled) return true;
+  if (!context) return false;
+  const permission = smokePermission(db, context);
   return (
-    !hasSiteMaintenance(db) ||
-    contexts.getStore()?.get(db) === true ||
-    !(await readSiteMaintenance(db)).enabled
+    (
+      await db
+        .prepare(`SELECT CASE WHEN ${permission.sql} THEN 1 ELSE 0 END allowed`)
+        .bind(...permission.bindings)
+        .first<{ allowed: number }>()
+    )?.allowed === 1
   );
 }
 export async function assertSiteMaintenanceOpen(db: D1Database) {
@@ -62,10 +116,17 @@ export function siteMaintenanceOpenChecks(
 ): readonly ReleaseSqlCheck[] {
   if (!hasSiteMaintenance(db) || contexts.getStore()?.get(db) === true)
     return [];
+  const context = contexts.getStore()?.get(db);
+  const smoke =
+    context && context !== true ? smokePermission(db, context) : null;
   return [
     {
-      sql: "SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) OR EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_type(payload,'$.enabled')='false') THEN 1 ELSE 0 END",
-      bindings: [SITE_MAINTENANCE_KEY, SITE_MAINTENANCE_KEY],
+      sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) OR EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.enabled')='false' ELSE 0 END)${smoke ? " OR " + smoke.sql : ""} THEN 1 ELSE 0 END`,
+      bindings: [
+        SITE_MAINTENANCE_KEY,
+        SITE_MAINTENANCE_KEY,
+        ...(smoke?.bindings ?? []),
+      ],
     },
   ];
 }
@@ -195,12 +256,7 @@ export async function withSiteMaintenanceRequest<T>(
         { error: "维护说明格式不正确" },
         { status: 422, headers },
       );
-    const currentTime =
-      "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
     const sessionHash = await tokenHash(identity.token);
-    const currentSession = `s.expires_at>${currentTime}
-      AND s.last_seen_at>${currentTime}-86400000 AND s.created_at<=${currentTime}
-      AND s.expires_at<=s.created_at+604800000`;
     const management =
       identity.role === "admin"
         ? identity.legacy
@@ -239,11 +295,52 @@ export async function withSiteMaintenanceRequest<T>(
       );
     return Response.json(await readSiteMaintenance(env.DB), { headers });
   }
+  let smoke: SmokeContext | undefined;
+  if (
+    state.enabled &&
+    !admin &&
+    identity?.role === "user" &&
+    !identity.legacy &&
+    identity.usernameNormalized === "release_smoke" &&
+    /^v2\.[a-f0-9]{64}$/.test(identity.token)
+  ) {
+    const registered = await env.DB.prepare(
+      "SELECT payload FROM task_sync_state WHERE id=?",
+    )
+      .bind(RELEASE_SMOKE_KEY)
+      .first<{ payload: string }>();
+    let candidate: unknown;
+    try {
+      candidate = registered ? JSON.parse(registered.payload) : null;
+    } catch {
+      candidate = null;
+    }
+    const parsed = smokeSchema.safeParse(candidate);
+    if (
+      parsed.success &&
+      parsed.data.accountId === identity.id &&
+      Date.parse(parsed.data.expiresAt) > Date.now()
+    ) {
+      const context = {
+        accountId: identity.id,
+        sessionHash: await tokenHash(identity.token),
+        registration: registered!.payload,
+      };
+      const permission = smokePermission(env.DB, context);
+      const allowed = await env.DB.prepare(
+        `SELECT CASE WHEN ${permission.sql} THEN 1 ELSE 0 END allowed`,
+      )
+        .bind(...permission.bindings)
+        .first<{ allowed: number }>();
+      if (allowed?.allowed === 1) smoke = context;
+    }
+  }
   const authentication = path === "/auth/login" || path === "/auth/logout";
   const read = ["GET", "HEAD", "OPTIONS"].includes(request.method);
   if (
     state.enabled &&
     !admin &&
+    !smoke &&
     !authentication &&
     (!read ||
       (!path.startsWith("/api/") &&
@@ -252,6 +349,6 @@ export async function withSiteMaintenanceRequest<T>(
   )
     return siteMaintenanceResponse(state, read, request.method === "HEAD");
   const next = new Map(contexts.getStore());
-  next.set(env.DB, admin);
+  next.set(env.DB, admin || smoke || false);
   return contexts.run(next, work);
 }

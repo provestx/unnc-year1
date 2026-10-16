@@ -13,8 +13,10 @@ import {
   bindSiteMaintenance,
   withSiteMaintenanceRequest,
   siteMaintenanceResponse,
+  readSiteMaintenance,
 } from "./access/site-maintenance";
 import { logIntakeFailure } from "../lib/intake/errors";
+import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -92,47 +94,65 @@ export default {
       logIntakeFailure("assembly", error);
     }
     try {
-      return await withSiteMaintenanceRequest(
-        request,
-        env,
-        sessionRole,
-        async () => {
-          const response = await cloudRequest(
-            request,
-            env,
-            ctx.waitUntil?.bind(ctx),
-          );
-          if (response) return versioned(response);
-          const path = url.pathname;
-          const pageRequest = isAppPage(path)
-            ? new Request(new URL("/" + url.search, url), request)
-            : request;
-          const result =
-            path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
-              ? await env.ASSETS.fetch(request)
-              : await handler.fetch(pageRequest, env, ctx);
-          const headers = new Headers(result.headers);
-          headers.set("X-Robots-Tag", "noindex, nofollow");
-          headers.set("Cache-Control", "private, no-store");
-          headers.set("Vary", "Cookie");
-          headers.set("X-Content-Type-Options", "nosniff");
-          return versioned(
-            new Response(result.body, { status: result.status, headers }),
-          );
-        },
+      return versioned(
+        await withSiteMaintenanceRequest(
+          request,
+          env,
+          sessionRole,
+          async () => {
+            const response = await cloudRequest(
+              request,
+              env,
+              ctx.waitUntil?.bind(ctx),
+            );
+            if (response) return versioned(response);
+            const path = url.pathname;
+            const pageRequest = isAppPage(path)
+              ? new Request(new URL("/" + url.search, url), request)
+              : request;
+            const result =
+              path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
+                ? await env.ASSETS.fetch(request)
+                : await handler.fetch(pageRequest, env, ctx);
+            const headers = new Headers(result.headers);
+            headers.set("X-Robots-Tag", "noindex, nofollow");
+            headers.set("Cache-Control", "private, no-store");
+            headers.set("Vary", "Cookie");
+            headers.set("X-Content-Type-Options", "nosniff");
+            return versioned(
+              new Response(result.body, { status: result.status, headers }),
+            );
+          },
+        ),
       );
     } catch (error) {
       logIntakeFailure("assembly", error);
+      if (error instanceof ReleaseMaintenanceError && env.DB) {
+        const state = await readSiteMaintenance(env.DB).catch(() => null);
+        if (state?.enabled)
+          return versioned(
+            siteMaintenanceResponse(
+              state,
+              !url.pathname.startsWith("/api/"),
+              request.method === "HEAD",
+            ),
+          );
+      }
       return versioned(
-        siteMaintenanceResponse(
+        new Response(
+          request.method === "HEAD"
+            ? null
+            : JSON.stringify({
+                error: "服务暂时不可用，请稍后重试。你的草稿仍保留在当前页面。",
+              }),
           {
-            enabled: true,
-            message: "服务暂时不可用，请稍后重试。你的草稿仍保留在当前页面。",
-            estimatedRestoreAt: "稍后",
-            retryAfter: 60,
+            status: 500,
+            headers: {
+              "Content-Type": "application/json;charset=utf-8",
+              "Cache-Control": "private, no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
           },
-          !url.pathname.startsWith("/api/"),
-          request.method === "HEAD",
         ),
       );
     }
