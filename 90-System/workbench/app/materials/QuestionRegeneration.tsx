@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { regenerateQuestions } from "../../lib/materials/question-client";
 import { IntakeClientError } from "../../lib/intake/client";
+import { createLearningClient } from "../../lib/learning/client";
 
 const failures: Record<string, string> = {
   USAGE_LIMIT: "本次生成未开始：AI 额度已用完，请在次日或下月再试。",
@@ -19,6 +20,7 @@ export function QuestionRegeneration(props: {
   csrfToken: string;
   materialVersionId: string;
   onReady: () => void;
+  initialRevision?: number;
 }) {
   const operation = useRef<string | null>(null);
   const running = useRef(false);
@@ -27,11 +29,38 @@ export function QuestionRegeneration(props: {
   const [pending, setPending] = useState(false);
   const [complete, setComplete] = useState(false);
   const [message, setMessage] = useState("");
+  const [questions, setQuestions] = useState<
+    "loading" | "empty" | "present" | "unavailable"
+  >("loading");
+  const [readRetry, setReadRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
     return () => controller.abort();
   }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void createLearningClient({
+      accountId: props.accountId,
+      csrfToken: props.csrfToken,
+      signal: controller.signal,
+    })
+      .initial(props.materialVersionId)
+      .then((initial) => {
+        if (!controller.signal.aborted)
+          setQuestions(initial?.questions.length ? "present" : "empty");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setQuestions("unavailable");
+      });
+    return () => controller.abort();
+  }, [
+    props.accountId,
+    props.csrfToken,
+    props.materialVersionId,
+    props.initialRevision,
+    readRetry,
+  ]);
   const generate = async () => {
     const controller = scope.current;
     if (!controller || running.current) return;
@@ -50,6 +79,8 @@ export function QuestionRegeneration(props: {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
+      if (status.modelJob?.intent === "recall_questions")
+        operation.current = status.modelJob.operationId;
       if (status.draft?.value.recallQuestions?.length) {
         setPending(false);
         setComplete(true);
@@ -85,6 +116,22 @@ export function QuestionRegeneration(props: {
       if (!controller.signal.aborted) setBusy(false);
     }
   };
+  if (questions === "loading" || questions === "present") return null;
+  if (questions === "unavailable")
+    return (
+      <section aria-label="补充回忆题">
+        <p role="status">暂时无法核对已有回忆题，请先重新读取。</p>
+        <button
+          type="button"
+          onClick={() => {
+            setQuestions("loading");
+            setReadRetry((value) => value + 1);
+          }}
+        >
+          核对已有回忆题
+        </button>
+      </section>
+    );
   return (
     <section className="stage2-card" aria-label="补充回忆题">
       <h3>回忆题</h3>

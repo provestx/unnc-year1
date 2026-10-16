@@ -114,8 +114,7 @@ export async function regenerateQuestions(input: {
     status.state !== "committed" ||
     status.receipt?.materialVersionId !== input.materialVersionId ||
     (!status.draft?.value.recallQuestions?.length &&
-      (status.modelJob?.operationId !== input.operationId ||
-        status.modelJob.intent !== "recall_questions"))
+      status.modelJob?.intent !== "recall_questions")
   )
     throw invalid();
   return status;
