@@ -375,30 +375,83 @@ try {
   } finally {
     await held.close();
   }
-  // A genuine unavailable check remains visible and recoverable; the draft
-  // must remain identity-bound and mounted behind its privacy suspension.
-  const failureHandler = (route) =>
-    deliver(route, {
+  // An unavailable silent check keeps only the prior confirmed identity and
+  // draft usable. It retries once; server-side authorization still owns writes.
+  await page.locator(selector).focus();
+  const focusBefore = await page.locator(selector).evaluate((input) => ({
+    start: input.selectionStart,
+    end: input.selectionEnd,
+  }));
+  let failedRequests = 0;
+  const failureHandler = (route) => {
+    failedRequests++;
+    return deliver(route, {
       status: 503,
       json: { error: "SYNTHETIC_SESSION_CHECK_UNAVAILABLE" },
     });
+  };
   await page.route("**/auth/me", failureHandler);
+  const firstFailure = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 503,
+  );
   await trigger(page, "focus");
-  await page.locator(".session-unconfirmed").waitFor();
+  await firstFailure;
+  await page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 503,
+  );
+  await page.waitForTimeout(1200);
+  assert.equal(failedRequests, 2);
+  assert.equal(await page.locator(selector).isVisible(), true);
+  assert.equal(
+    await page
+      .locator(
+        "html[data-workbench-revalidating],html[data-workbench-session-hidden]",
+      )
+      .count(),
+    0,
+  );
+  assert.deepEqual(
+    await page.locator(selector).evaluate((input) => ({
+      start: input.selectionStart,
+      end: input.selectionEnd,
+    })),
+    focusBefore,
+  );
+  assert.equal(
+    await page
+      .locator(selector)
+      .evaluate((input) => document.activeElement === input),
+    true,
+  );
   const failed = await probe(page, selector);
-  await capture(page, "honest-session-check-error");
+  await capture(page, "silent-session-check-unavailable-retained");
   await page.unroute("**/auth/me", failureHandler);
-  await page.getByRole("button", { name: "重新检查会话", exact: true }).click();
+  const fresh = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 200,
+  );
+  await trigger(page, "focus");
+  await fresh;
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   const recovered = await probe(page, selector);
   checks.push({
-    name: "honest-error-and-same-account-recovery",
+    name: "silent-error-one-retry-and-same-account-recovery",
+    failedRequests,
     failed,
     recovered,
     pass:
       failed.originalConnected &&
+      failed.sameInput &&
+      failed.visible &&
+      !failed.loader &&
+      failed.value === before.value &&
       recovered.sameInput &&
       recovered.value === before.value,
   });

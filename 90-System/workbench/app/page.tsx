@@ -83,6 +83,7 @@ const nav = [
 ];
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
+const SILENT_SESSION_RETRY_MS = 1000;
 // Keep the mounted editor state while hiding every private portal as well as
 // the main tree. Only the separate, public validation status remains visible.
 const sessionValidationCss = `html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance) *, html[data-workbench-maintenance] body > :not(#workbench-maintenance), html[data-workbench-maintenance] body > :not(#workbench-maintenance) * { visibility: hidden !important; pointer-events: none !important; }`;
@@ -822,9 +823,15 @@ export default function Workbench() {
   useEffect(() => {
     let active = true,
       validationSequence = 0,
-      validationController: AbortController | null = null;
-    const validate = async (silent = false) => {
+      validationController: AbortController | null = null,
+      silentRetry: ReturnType<typeof setTimeout> | null = null;
+    const validate = async (
+      silent = false,
+      retryOnce = true,
+    ): Promise<void> => {
       if (sessionEnded.current) return;
+      if (silentRetry) clearTimeout(silentRetry);
+      silentRetry = null;
       lastSessionValidation.current = Date.now();
       if (!silent) {
         concealSession();
@@ -835,6 +842,22 @@ export default function Workbench() {
         sequence = ++validationSequence;
       validationController = controller;
       const current = () => active && sequence === validationSequence;
+      const unavailable = () => {
+        if (!current() || sessionEnded.current) return;
+        if (silent && confirmedSession.current) {
+          // A transport failure adds no new identity evidence. Keep only the
+          // previously confirmed account/scope and its mounted drafts usable;
+          // every write still revalidates the current cookie/CSRF on the server.
+          // One delayed retry belongs to this focus check, never to mutations.
+          if (retryOnce)
+            silentRetry = setTimeout(() => {
+              silentRetry = null;
+              void validate(true, false);
+            }, SILENT_SESSION_RETRY_MS);
+          return;
+        }
+        suspendSession();
+      };
       const pausedForMaintenance = (response: Response) => {
         if (
           response.status !== 503 ||
@@ -854,7 +877,7 @@ export default function Workbench() {
       };
       const timeout = setTimeout(() => {
         controller.abort();
-        if (current() && !sessionEnded.current) suspendSession();
+        unavailable();
       }, 15000);
       try {
         const response = await fetch("/auth/me", {
@@ -934,7 +957,7 @@ export default function Workbench() {
       } catch (error) {
         if (current() && !controller.signal.aborted && !sessionEnded.current) {
           if (error instanceof Stage2IdentityError) login();
-          else suspendSession();
+          else unavailable();
         }
       } finally {
         clearTimeout(timeout);
@@ -967,6 +990,7 @@ export default function Workbench() {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
+      if (silentRetry) clearTimeout(silentRetry);
       validationController?.abort();
       cancelFocusRestore.current?.();
       cancelFocusRestore.current = null;
