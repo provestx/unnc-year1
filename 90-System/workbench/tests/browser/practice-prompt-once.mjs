@@ -1,13 +1,16 @@
-// Actual built local Worker/D1; all accounts, answers and downloads are synthetic.
+// Real configured native Worker/D1/R2 plus isolated legacy-admin regression.
+// Accounts/files are synthetic; only the external model protocol is controlled.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
 const worker = await testWorker();
+const native = await startNativeFixture();
 const browser = await chromium.launch({
   headless: true,
   executablePath:
@@ -44,7 +47,8 @@ async function check(name, run) {
   });
   await ctx.route("**/*", (route) => {
     const origin = new URL(route.request().url()).origin;
-    if (origin === new URL(worker.url).origin) return route.continue();
+    if ([worker.url, native.url].some((url) => origin === new URL(url).origin))
+      return route.continue();
     externalRequests.push(origin);
     return route.abort();
   });
@@ -69,7 +73,7 @@ async function check(name, run) {
     await ctx.close();
   }
 }
-async function login(page, role = "preview") {
+async function login(page, role = "admin") {
   const ctx = page.context(),
     stored = cookies.get(role);
   if (stored) {
@@ -84,6 +88,10 @@ async function login(page, role = "preview") {
     await page.getByLabel("用户名").fill(role);
     await page.getByLabel("密码").fill(`synthetic-${role}-only`);
     await page.getByRole("button", { name: "进入工作台", exact: true }).click();
+    await page.waitForSelector(".page-heading");
+    const response = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).account.role, role);
     cookies.set(role, await ctx.cookies(worker.url));
   }
   await page.waitForSelector(".page-heading");
@@ -104,29 +112,6 @@ async function refresh(page) {
       !document.querySelector('button[aria-label="重新读取网站资料"]').disabled,
   );
 }
-async function previewFinished(page, value) {
-  await login(page);
-  await begin(page);
-  await answer(page).fill(value);
-  await page.getByRole("button", { name: "结束本轮", exact: true }).click();
-  await page
-    .getByRole("button", { name: "导出本轮回答到本机", exact: true })
-    .waitFor();
-}
-async function exported(page, value) {
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page
-      .getByRole("button", { name: "导出本轮回答到本机", exact: true })
-      .click(),
-  ]);
-  assert.equal(await download.failure(), null);
-  assert.ok(fs.readFileSync(await download.path(), "utf8").includes(value));
-}
-async function noPersistence(page, writes) {
-  assert.deepEqual(writes, []);
-  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage)), []);
-}
 async function failWrites(page) {
   await page.route("**/api/local/sessions", (route) =>
     route.fulfill({
@@ -134,18 +119,6 @@ async function failWrites(page) {
       json: { error: "Synthetic prompt save failure" },
     }),
   );
-}
-async function injectDrill(page) {
-  await page.route("**/api/local/data", async (route) => {
-    const response = await route.fetch(),
-      value = await response.json();
-    value.questions[0] = {
-      ...value.questions[0],
-      mastery: "模糊",
-      drillQuestions: ["Synthetic two-slot drill prompt"],
-    };
-    await route.fulfill({ response, json: value });
-  });
 }
 async function adminDirty(page, value) {
   await answer(page).fill(value);
@@ -184,102 +157,173 @@ async function expectAnswer(page, value) {
   );
 }
 
+async function beginNative(page, ctx, username = "native_alice") {
+  await native.login(page, username);
+  const source = await native.seedLearning(ctx);
+  const panel = await native.openLearning(page, source);
+  const response = await native.api(ctx, "/api/local/v2/learning/history");
+  assert.equal(response.status(), 200);
+  const { history } = await response.json();
+  const sessionId = history[0].sessionId;
+  const stored = await nativeSession(ctx, sessionId);
+  assert.equal(
+    stored.source.selection.materialVersionId,
+    source.materialVersionId,
+  );
+  return { panel, source, sessionId };
+}
+async function nativeSession(ctx, sessionId) {
+  const response = await native.api(
+    ctx,
+    "/api/local/v2/learning/session?sessionId=" + sessionId,
+  );
+  assert.equal(response.status(), 200, await response.text());
+  return (await response.json()).session;
+}
+async function saveNative(panel, value) {
+  await panel.getByLabel("我的新作答").fill(value);
+  const persisted = panel
+    .page()
+    .waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/learning/answer" &&
+        response.request().method() === "POST",
+    );
+  await panel
+    .getByRole("button", { name: "保存本题作答", exact: true })
+    .click();
+  assert.equal((await persisted).status(), 200);
+  await panel
+    .page()
+    .waitForFunction(
+      () =>
+        document.querySelector(".private-learning-panel textarea")?.value ===
+        "",
+    );
+  await panel.getByText(value, { exact: true }).waitFor();
+  await panel.page().waitForFunction(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return !event.defaultPrevented;
+  });
+}
+
 try {
   await check(
-    "preview截图按钮：导出零弹框，返回列表取消后再返回仅一框且回答可重开",
-    async ({ page, dialogs, writes }) => {
-      const value = "Synthetic screenshot finished preview answer";
-      await previewFinished(page, value);
+    "已删除preview真实登录拒绝，截图不包含私人练习或写入入口",
+    async ({ ctx, page, dialogs, writes }) => {
+      await page.goto(native.url + "/auth/login");
+      await page.getByLabel("用户名", { exact: true }).fill("preview");
+      await page
+        .getByLabel("密码", { exact: true })
+        .fill("synthetic-preview-only");
+      const rejected = page.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === "/auth/login" &&
+          r.request().method() === "POST",
+      );
+      await page
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .click();
+      assert.equal((await rejected).status(), 401);
+      assert.equal(
+        (await ctx.request.get(native.url + "/auth/me")).status(),
+        401,
+      );
+      assert.equal(
+        (
+          await ctx.request.get(native.url + "/api/local/v2/learning/history")
+        ).status(),
+        401,
+      );
+      assert.equal(await page.locator(".private-learning-panel").count(), 0);
       const directory =
         process.env.BROWSER_EVIDENCE_DIR ||
         fs.mkdtempSync(path.join(os.tmpdir(), "unnc-prompt-once-evidence-"));
       fs.mkdirSync(directory, { recursive: true });
-      const screenshot = path.join(
-        directory,
-        "synthetic-preview-finished-prompt-once.png",
-      );
+      const screenshot = path.join(directory, "synthetic-preview-rejected.png");
       await page.screenshot({ path: screenshot, fullPage: true });
       screenshots.push({
         path: screenshot,
         synthetic: true,
         description:
-          "Synthetic fixture preview finished page, not the original user screenshot",
+          "Real configured Worker rejected removed preview credentials",
       });
-      writes.length = 0;
-      await exported(page, value);
+      assert.deepEqual(writes, ["/auth/login"]);
       assert.equal(dialogs.length, 0);
-      const back = page.getByRole("button", {
-        name: "返回练习列表",
-        exact: true,
-      });
-      await back.click();
-      assert.equal(dialogs.length, 1);
-      assert.equal(await back.isVisible(), true);
-      await back.click();
-      assert.equal(dialogs.length, 1);
-      await page
-        .getByRole("button", { name: "开始掌握检测", exact: true })
-        .waitFor();
-      await page.locator(".practice-aside .saved-session").first().click();
-      await exported(page, value);
-      await nav(page, "课程与资料");
-      await nav(page, "任务中心");
-      await nav(page, "掌握检测");
-      assert.equal(dialogs.length, 1);
-      assert.equal(await documentProtected(page), true);
-      await noPersistence(page, writes);
     },
   );
   await check(
-    "preview选择好返回后各页面继续切换不重复提示，已完成回答仍在内存",
-    async ({ page, dialogs, writes, decide }) => {
-      const value = "Synthetic accepted finished preview answer";
-      await previewFinished(page, value);
-      writes.length = 0;
-      decide(true);
-      await page
-        .getByRole("button", { name: "返回练习列表", exact: true })
+    "普通账号已保存作答和AI评分刷新可读回，已保存内容不触发离开确认",
+    async ({ ctx, page, dialogs }) => {
+      const { panel, source, sessionId } = await beginNative(page, ctx);
+      await saveNative(panel, "Native saved and graded answer");
+      await panel
+        .getByRole("button", { name: "AI 批改已保存作答", exact: true })
         .click();
-      assert.equal(dialogs.length, 1);
-      await nav(page, "课程与资料");
-      await nav(page, "掌握检测");
-      await page.locator(".practice-aside .saved-session").first().click();
-      await exported(page, value);
-      await nav(page, "任务中心");
-      assert.equal(dialogs.length, 1);
-      await noPersistence(page, writes);
+      await panel
+        .getByText("本人的练习记录已保存并核对。", { exact: true })
+        .waitFor();
+      await panel
+        .getByLabel("本人练习历史")
+        .getByRole("button", { name: /^练习 1 ·/ })
+        .click();
+      await panel
+        .getByText("评分：正确。Synthetic fixture feedback", { exact: true })
+        .waitFor();
+      assert.equal(dialogs.length, 0);
+      assert.equal(await documentProtected(page), false);
+      const stored = await nativeSession(ctx, sessionId);
+      assert.equal(stored.answers[0].text, "Native saved and graded answer");
+      assert.equal(stored.answers[0].grade.verdict, "correct");
+      await page.reload();
+      const restored = await native.openLearning(page, source, {
+        start: false,
+      });
+      await restored
+        .getByLabel("本人练习历史")
+        .getByRole("button", { name: /^练习 1 ·/ })
+        .click();
+      await restored
+        .getByText("Native saved and graded answer", { exact: true })
+        .waitFor();
+      await restored
+        .getByText("评分：正确。Synthetic fixture feedback", { exact: true })
+        .waitFor();
+      assert.equal(dialogs.length, 0);
     },
   );
   await check(
-    "preview同脏答案跨页面只提示一次，实际修改后再次提示并保留取消输入",
-    async ({ page, dialogs, writes }) => {
-      await login(page);
-      await begin(page);
-      writes.length = 0;
-      await answer(page).fill("Synthetic first preview revision");
-      await nav(page, "课程与资料");
+    "普通账号同脏作答换题只提示一次，修改内容才可重新明确接受替换",
+    async ({ ctx, page, dialogs, decide }) => {
+      const { panel } = await beginNative(page, ctx);
+      const input = panel.getByLabel("我的新作答"),
+        selector = panel.getByLabel("选择题目");
+      const ids = await selector
+        .locator("option")
+        .evaluateAll((xs) => xs.map((x) => x.value));
+      assert.ok(ids.length >= 2);
+      await input.fill("Native unchanged cancelled draft");
+      await selector.selectOption(ids[1]);
       assert.equal(dialogs.length, 1);
-      assert.ok(new URL(page.url()).pathname.startsWith("/practice/"));
-      await nav(page, "课程与资料");
-      assert.equal(new URL(page.url()).pathname, "/courses");
-      await nav(page, "掌握检测");
       assert.equal(
-        await answer(page).inputValue(),
-        "Synthetic first preview revision",
+        await input.inputValue(),
+        "Native unchanged cancelled draft",
       );
-      await refresh(page);
-      await nav(page, "任务中心");
-      await nav(page, "掌握检测");
+      decide(true);
+      await selector.selectOption(ids[1]);
       assert.equal(dialogs.length, 1);
-      await answer(page).fill("Synthetic second preview revision");
-      await nav(page, "课程与资料");
+      assert.equal(await selector.inputValue(), ids[0]);
+      assert.equal(
+        await input.inputValue(),
+        "Native unchanged cancelled draft",
+      );
+      await input.fill("Native newly confirmed replacement");
+      await selector.selectOption(ids[1]);
       assert.equal(dialogs.length, 2);
-      assert.equal(
-        await answer(page).inputValue(),
-        "Synthetic second preview revision",
-      );
-      assert.equal(await documentProtected(page), true);
-      await noPersistence(page, writes);
+      assert.equal(await selector.inputValue(), ids[1]);
+      assert.equal(await input.inputValue(), "");
+      assert.equal(await documentProtected(page), false);
     },
   );
   await check(
@@ -297,13 +341,14 @@ try {
       });
       await login(page);
       await begin(page);
+      await failWrites(page);
       writes.length = 0;
-      await answer(page).fill("Synthetic retained mastery slot");
+      await adminDirty(page, "Synthetic retained mastery slot");
       await nav(page, "精细追问");
       await page
         .getByRole("button", { name: "开始精细追问", exact: true })
         .click();
-      await answer(page).fill("Synthetic retained drill slot");
+      await adminDirty(page, "Synthetic retained drill slot");
       await nav(page, "课程与资料");
       assert.equal(dialogs.length, 1);
       await nav(page, "课程与资料");
@@ -317,7 +362,7 @@ try {
         await answer(page).inputValue(),
         "Synthetic retained drill slot",
       );
-      await answer(page).fill("Synthetic revised drill slot");
+      await adminDirty(page, "Synthetic revised drill slot");
       await nav(page, "任务中心");
       assert.equal(dialogs.length, 2);
       await nav(page, "任务中心");
@@ -328,7 +373,12 @@ try {
       );
       await nav(page, "课程与资料");
       assert.equal(dialogs.length, 2);
-      await noPersistence(page, writes);
+      assert.ok(writes.length >= 2);
+      assert.ok(writes.every((route) => route === "/api/local/sessions"));
+      assert.deepEqual(
+        await page.evaluate(() => Object.keys(localStorage)),
+        [],
+      );
     },
   );
   await check(
@@ -347,7 +397,12 @@ try {
         .getByText("Synthetic prompt save failure", { exact: false })
         .first()
         .waitFor();
+      await page.clock.setFixedTime(new Date(Date.now() + 61_000));
+      const revalidated = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
+      );
       await page.evaluate(() => dispatchEvent(new Event("focus")));
+      assert.equal((await revalidated).status(), 200);
       await page.waitForFunction(
         () =>
           !document.documentElement.hasAttribute("data-workbench-revalidating"),
@@ -442,208 +497,121 @@ try {
     },
   );
   await check(
-    "preview追问同答案检查、失败重试和新增attempt不重新允许提示",
-    async ({ page, dialogs, writes }) => {
-      await injectDrill(page);
-      let calls = 0;
-      await page.route("**/api/local/preview/drill-answer", async (route) => {
-        calls++;
-        const input = route.request().postDataJSON();
-        await route.fulfill(
-          calls === 2
-            ? {
-                status: 503,
-                json: { error: "Synthetic drill retry failure" },
-              }
-            : {
-                json: {
-                  answer: input.items[input.index].answer,
-                  checkedAt: new Date().toISOString(),
-                  verdict: "部分正确",
-                  gaps: "Synthetic gap",
-                  misconceptions: "",
-                  keyPoints: ["Synthetic unchanged answer point " + calls],
-                  uncertain: "",
-                },
-              },
-        );
+    "普通账号批改响应丢失核对同一操作，失败重试不清除新输入或重复批改",
+    async ({ ctx, page, dialogs }) => {
+      const { panel, sessionId } = await beginNative(page, ctx);
+      await saveNative(panel, "Native saved answer before retry");
+      await panel
+        .getByLabel("我的新作答")
+        .fill("Native unsaved draft beside grading");
+      const attempts = [];
+      await page.route("**/api/local/v2/learning/grade", async (route) => {
+        attempts.push(route.request().postDataJSON());
+        const response = await route.fetch();
+        if (attempts.length === 1)
+          await route.fulfill({
+            status: 503,
+            json: { error: "Synthetic lost grade response" },
+          });
+        else await route.fulfill({ response });
       });
-      await login(page);
-      await nav(page, "精细追问");
-      await page
-        .getByRole("button", { name: "开始精细追问", exact: true })
+      await panel
+        .getByRole("button", { name: "AI 批改已保存作答", exact: true })
         .click();
-      writes.length = 0;
-      await answer(page).fill("Synthetic unchanged checked drill answer");
-      await nav(page, "课程与资料");
-      assert.equal(dialogs.length, 1);
-      await nav(page, "课程与资料");
-      await nav(page, "精细追问");
-      await page
-        .getByRole("button", { name: "提交并查看要点", exact: true })
-        .click();
-      const checkAgain = page.getByRole("button", {
-        name: "补答并检查",
+      const retry = panel.getByRole("button", {
+        name: "继续核对原操作",
         exact: true,
       });
-      await checkAgain.waitFor();
-      await page
-        .getByText("Synthetic unchanged answer point 1", { exact: true })
-        .waitFor();
-      await nav(page, "课程与资料");
-      assert.equal(dialogs.length, 1);
-      await nav(page, "精细追问");
-      await checkAgain.click();
-      await page
-        .getByRole("alert")
-        .filter({ hasText: "Synthetic drill retry failure" })
-        .waitFor();
-      await checkAgain.click();
-      await page
-        .getByText("Synthetic unchanged answer point 3", { exact: true })
-        .waitFor();
-      await page.waitForFunction(() => {
-        const button = [...document.querySelectorAll("button")].find(
-          (button) => button.textContent.trim() === "补答并检查",
-        );
-        return !!button && !button.disabled;
-      });
-      await nav(page, "任务中心");
-      await nav(page, "精细追问");
-      assert.equal(dialogs.length, 1);
-      assert.equal(calls, 3);
+      await retry.waitFor();
       assert.equal(
-        await answer(page).inputValue(),
-        "Synthetic unchanged checked drill answer",
+        await panel.getByLabel("我的新作答").inputValue(),
+        "Native unsaved draft beside grading",
       );
+      await retry.click();
+      await retry.waitFor({ state: "hidden" });
+      assert.equal(attempts.length, 2);
+      assert.deepEqual(attempts[0], attempts[1]);
+      assert.equal(
+        await panel.getByLabel("我的新作答").inputValue(),
+        "Native unsaved draft beside grading",
+      );
+      assert.equal(dialogs.length, 0);
       assert.equal(await documentProtected(page), true);
-      assert.deepEqual(
-        writes,
-        Array(3).fill("/api/local/preview/drill-answer"),
+      const stored = await nativeSession(ctx, sessionId);
+      assert.equal(stored.answers.length, 1);
+      assert.equal(stored.answers[0].grade.verdict, "correct");
+      assert.equal(stored.job.state, "complete");
+    },
+  );
+  await check(
+    "普通账号归档取消和重复点击不丢稿，改内容明确接受后归档且保存答案保留",
+    async ({ ctx, page, dialogs, decide }) => {
+      const { panel, sessionId } = await beginNative(page, ctx);
+      await saveNative(panel, "Native saved answer before archive");
+      await panel
+        .getByLabel("我的新作答")
+        .fill("Native archive cancelled draft");
+      const archive = panel.getByRole("button", {
+        name: "归档练习",
+        exact: true,
+      });
+      await archive.click();
+      assert.equal(dialogs.length, 1);
+      decide(true);
+      await archive.click();
+      assert.equal(dialogs.length, 1);
+      assert.equal(
+        await panel.getByLabel("我的新作答").inputValue(),
+        "Native archive cancelled draft",
+      );
+      assert.equal((await nativeSession(ctx, sessionId)).state, "active");
+      await panel
+        .getByLabel("我的新作答")
+        .fill("Native archive newly accepted draft");
+      await archive.click();
+      await panel
+        .getByRole("button", { name: "恢复练习", exact: true })
+        .waitFor();
+      assert.equal(dialogs.length, 2);
+      assert.equal((await nativeSession(ctx, sessionId)).state, "archived");
+      await panel
+        .getByText("Native saved answer before archive", { exact: true })
+        .waitFor();
+    },
+  );
+  await check(
+    "真实普通账号可在本人网站练习，不能向旧正式入账接口自报admin写入",
+    async ({ ctx, page, dialogs, writes }) => {
+      const { panel, sessionId } = await beginNative(page, ctx, "native_bob");
+      writes.length = 0;
+      await saveNative(panel, "Native Bob private persisted answer");
+      assert.equal(await documentProtected(page), false);
+      assert.equal(dialogs.length, 0);
+      const session = await nativeSession(ctx, sessionId);
+      assert.equal(session.ownerId, native.users.native_bob.id);
+      assert.equal(
+        session.answers[0].text,
+        "Native Bob private persisted answer",
+      );
+      const forged = await native.api(ctx, "/api/local/sessions", {
+        role: "admin",
+        owner: "personal",
+        items: [],
+      });
+      assert.equal(forged.status(), 403);
+      assert.ok(writes.includes("/api/local/v2/learning/answer"));
+      assert.ok(
+        !writes.some((route) =>
+          [
+            "/api/local/sync",
+            "/api/local/sessions/import",
+            "/api/local/preview/drill-answer",
+          ].includes(route),
+        ),
       );
       assert.deepEqual(
         await page.evaluate(() => Object.keys(localStorage)),
         [],
-      );
-    },
-  );
-  await check(
-    "preview追问未提交草稿在掌握完成返回列表后仍可继续，不能被begin覆盖",
-    async ({ page, dialogs, writes }) => {
-      await injectDrill(page);
-      await login(page);
-      await nav(page, "精细追问");
-      await page
-        .getByRole("button", { name: "开始精细追问", exact: true })
-        .click();
-      writes.length = 0;
-      await answer(page).fill(
-        "Synthetic unsubmitted drill must survive mastery list",
-      );
-      await begin(page);
-      await answer(page).fill("Synthetic finished mastery beside drill draft");
-      await page.getByRole("button", { name: "结束本轮", exact: true }).click();
-      const back = page.getByRole("button", {
-        name: "返回练习列表",
-        exact: true,
-      });
-      await back.click();
-      assert.equal(dialogs.length, 1);
-      await back.click();
-      assert.equal(dialogs.length, 1);
-      await nav(page, "精细追问");
-      await expectAnswer(
-        page,
-        "Synthetic unsubmitted drill must survive mastery list",
-      );
-      assert.equal(
-        await page
-          .getByRole("button", { name: "开始精细追问", exact: true })
-          .count(),
-        0,
-      );
-      assert.equal(await answer(page).isEnabled(), true);
-      assert.equal(await documentProtected(page), true);
-      await nav(page, "掌握检测");
-      await page.locator(".practice-aside .saved-session").first().click();
-      await exported(page, "Synthetic finished mastery beside drill draft");
-      assert.equal(dialogs.length, 1);
-      await noPersistence(page, writes);
-    },
-  );
-  await check(
-    "普通账号合成UI保持练习禁用，不出现离开提示或练习写请求",
-    async ({ page, dialogs, writes }) => {
-      // Frontend identity projection only; real registered-account authentication
-      // and server isolation remain covered by multiuser-accounts.mjs.
-      const accountId = "33333333-3333-4333-8333-333333333333",
-        username = "Prompt_User_1";
-      let trustedIdentityChecks = 0;
-      await login(page, "admin");
-      await page.route("**/auth/me", async (route) => {
-        const response = await route.fetch(),
-          value = await response.json();
-        value.account = {
-          ...value.account,
-          id: accountId,
-          role: "user",
-          username,
-        };
-        value.accountPreview = true;
-        await route.fulfill({ response, json: value });
-      });
-      await page.route("**/api/local/v2/me", async (route) => {
-        assert.equal(route.request().method(), "GET");
-        trustedIdentityChecks += 1;
-        await route.fulfill({
-          json: {
-            contractVersion: "unnc-stage2-v1",
-            kind: "account",
-            accountId,
-            dataOwner: accountId,
-            username,
-            role: "user",
-            capabilities: [],
-            grantRevision: "synthetic-prompt-readonly-1",
-          },
-        });
-      });
-      await page.route("**/api/local/data", async (route) => {
-        const response = await route.fetch(),
-          value = await response.json();
-        value.account = {
-          ...value.account,
-          id: accountId,
-          role: "user",
-          username,
-        };
-        value.userRole = "user";
-        value.accountPreview = true;
-        await route.fulfill({ response, json: value });
-      });
-      writes.length = 0;
-      await page.reload();
-      await page.getByText("我的课程空间", { exact: true }).first().waitFor();
-      await page
-        .locator(".account-preview-banner")
-        .getByText(username, { exact: true })
-        .waitFor();
-      await page.goto(worker.url + "/practice/mastery");
-      await page
-        .getByRole("heading", { name: "回忆练习与批改暂未开放", exact: true })
-        .waitFor();
-      assert.equal(
-        await page
-          .getByRole("button", { name: "开始掌握检测", exact: true })
-          .count(),
-        0,
-      );
-      assert.equal(await documentProtected(page), false);
-      assert.equal(dialogs.length, 0);
-      assert.deepEqual(writes, []);
-      assert.ok(
-        trustedIdentityChecks > 0,
-        "trusted user identity must be checked",
       );
     },
   );
@@ -667,4 +635,5 @@ try {
 } finally {
   await browser.close();
   await worker.close({ failed: process.exitCode === 1 });
+  await native.close({ failed: process.exitCode === 1 });
 }
