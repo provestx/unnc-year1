@@ -337,8 +337,10 @@ function BoundPrivateLearningPanel({
   return (
     <section aria-label="我的私人练习" className="private-learning-panel">
       <h3>我的练习</h3>
-      <p>作答、评分和掌握情况保存到本人网站账号，不同步到本地或 Notion。</p>
-      <p>内测阶段管理员可以查看你的作答，用于改进</p>
+      <p>作答、评分和掌握情况保存到本人网站账号。</p>
+      <p>
+        上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
+      </p>
       <p role="status">
         {remaining
           ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`

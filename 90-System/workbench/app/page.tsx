@@ -54,6 +54,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CoursesView, PracticeView, SyncView } from "./workbench-views";
 import { AccountTasksView } from "./account/tasks-view";
+import { AccountStatusView } from "./account/status-view";
+import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import { SiteMaintenance } from "./account/site-maintenance";
 import { Stage2Workspace } from "./stage2-workspace";
 import {
   useStage2Access,
@@ -78,9 +81,10 @@ const nav = [
   { id: "sync", label: "同步与状态", icon: Link2 },
 ];
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+const SESSION_RECHECK_INTERVAL_MS = 60_000;
 // Keep the mounted editor state while hiding every private portal as well as
 // the main tree. Only the separate, public validation status remains visible.
-const sessionValidationCss = `html[data-workbench-revalidating] body > :not(#workbench-session-validation), html[data-workbench-revalidating] body > :not(#workbench-session-validation) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-validation), html[data-workbench-session-hidden] body > :not(#workbench-session-validation) * { visibility: hidden !important; pointer-events: none !important; }`;
+const sessionValidationCss = `html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance) *, html[data-workbench-maintenance] body > :not(#workbench-maintenance), html[data-workbench-maintenance] body > :not(#workbench-maintenance) * { visibility: hidden !important; pointer-events: none !important; }`;
 type ValidationFocus = {
   element: HTMLElement;
   start?: number | null;
@@ -88,13 +92,12 @@ type ValidationFocus = {
   direction?: "forward" | "backward" | "none" | null;
 };
 type AccountSession = {
-  account: { id: string; username: string; role: "admin" | "preview" | "user" };
+  account: { id: string; username: string; role: "admin" | "user" };
   csrfToken: string;
   accountPreview: boolean;
 };
 const accountFeatures: Record<string, string> = {
   practice: "回忆练习与批改",
-  sync: "云端同步",
 };
 function time(s: string | null | undefined) {
   return s
@@ -114,6 +117,7 @@ export default function Workbench() {
     [busy, setBusy] = useState(false),
     [checkingTask, setCheckingTask] = useState<string | null>(null),
     [taskReadError, setTaskReadError] = useState("");
+  const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
     ),
@@ -136,6 +140,7 @@ export default function Workbench() {
     restoredTaskFocus = useRef<object | null>(null),
     validationFocus = useRef<ValidationFocus | null>(null),
     cancelFocusRestore = useRef<(() => void) | null>(null),
+    lastSessionValidation = useRef(0),
     confirmedSession = useRef(false),
     confirmedAccountSession = useRef<AccountSession | null>(null),
     retrySessionValidation = useRef<(() => Promise<void>) | null>(null);
@@ -206,7 +211,14 @@ export default function Workbench() {
         if (!revokesSession)
           return Promise.reject(new Error("正在确认当前账号，请确认后重试。"));
       }
-      return previousFetch.call(window, input, init);
+      return previousFetch.call(window, input, init).then((response) => {
+        if (
+          response.status === 503 &&
+          response.headers.get("X-Workbench-Maintenance") === "1"
+        )
+          window.dispatchEvent(new Event("workbench-maintenance"));
+        return response;
+      });
     };
     window.fetch = guardedFetch;
     const interactionEvents = [
@@ -247,7 +259,11 @@ export default function Workbench() {
     // protect document exits, but cannot block another page's navigation.
     const { from, to } = transition;
     if (from.view === "practice")
-      return to.view !== "practice" && !!protections.current.practice;
+      return (
+        to.view !== "practice" &&
+        (!!protections.current.practice || !!protections.current.intake)
+      );
+    if (from.view === "history") return !!protections.current.history;
     if (from.view === "tasks") return !!protections.current.tasks;
     if (from.view === "courses")
       return !!protections.current.course || !!protections.current.intake;
@@ -273,10 +289,20 @@ export default function Workbench() {
       registerProtection("intake", value, contents),
     [registerProtection],
   );
+  const onHistoryProtection = useCallback(
+    (value: boolean, content = "") =>
+      registerProtection("history", value, [{ id: "history-draft", content }]),
+    [registerProtection],
+  );
   const confirmLeave = useCallback(
     (source: string, message: string, destructive: boolean, ids?: string[]) => {
       const allowed = leavePrompts.current.request({
-        sources: source === "course" ? ["course", "intake"] : [source],
+        sources:
+          source === "course"
+            ? ["course", "intake"]
+            : source === "practice"
+              ? ["practice", "intake"]
+              : [source],
         ids,
         destructive,
         message,
@@ -311,7 +337,7 @@ export default function Workbench() {
   const confirmNavigation = useCallback(
     ({ from, to }: NavigationTransition) => {
       const retainsEditor =
-        from.view === "practice" ||
+        (from.view === "practice" && !protections.current.intake) ||
         (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
         (from.view === "courses" &&
           to.view === "courses" &&
@@ -395,13 +421,40 @@ export default function Workbench() {
     });
     window.location.assign(new URL("/auth/login", window.location.origin).href);
   }, []);
+  const concealSession = useCallback(() => {
+    cancelFocusRestore.current?.();
+    cancelFocusRestore.current = null;
+    if (!document.documentElement.hasAttribute("data-workbench-revalidating")) {
+      const element = document.activeElement;
+      if (
+        element instanceof HTMLElement &&
+        (!validationFocus.current ||
+          (element !== document.body &&
+            !element.closest("#workbench-session-validation")))
+      ) {
+        validationFocus.current = { element };
+        if (
+          element instanceof HTMLInputElement ||
+          element instanceof HTMLTextAreaElement
+        )
+          validationFocus.current = {
+            element,
+            start: element.selectionStart,
+            end: element.selectionEnd,
+            direction: element.selectionDirection,
+          };
+      }
+    }
+    document.documentElement.dataset.workbenchRevalidating = "true";
+    document.documentElement.dataset.workbenchSessionHidden = "true";
+  }, []);
   const suspendSession = useCallback(() => {
     // Retain the mounted, identity-bound editor memory behind the privacy gate.
     // Only an authenticated expiry or account change destroys those editors.
-    document.documentElement.dataset.workbenchSessionHidden = "true";
+    concealSession();
     setSessionUnconfirmed(true);
     setSessionValidationPending(false);
-  }, []);
+  }, [concealSession]);
   const onArchived = useCallback((id: string, archived: boolean) => {
     setArchivedSessionIds((ids) =>
       archived
@@ -752,41 +805,35 @@ export default function Workbench() {
     let active = true,
       validationSequence = 0,
       validationController: AbortController | null = null;
-    const validate = async () => {
+    const validate = async (silent = false) => {
       if (sessionEnded.current) return;
-      cancelFocusRestore.current?.();
-      cancelFocusRestore.current = null;
-      if (
-        !document.documentElement.hasAttribute("data-workbench-revalidating")
-      ) {
-        const element = document.activeElement;
-        if (
-          element instanceof HTMLElement &&
-          (!validationFocus.current ||
-            (element !== document.body &&
-              !element.closest("#workbench-session-validation")))
-        ) {
-          validationFocus.current = { element };
-          if (
-            element instanceof HTMLInputElement ||
-            element instanceof HTMLTextAreaElement
-          )
-            validationFocus.current = {
-              element,
-              start: element.selectionStart,
-              end: element.selectionEnd,
-              direction: element.selectionDirection,
-            };
-        }
+      lastSessionValidation.current = Date.now();
+      if (!silent) {
+        concealSession();
+        setSessionValidationPending(true);
       }
-      document.documentElement.dataset.workbenchRevalidating = "true";
-      document.documentElement.dataset.workbenchSessionHidden = "true";
-      setSessionValidationPending(true);
       validationController?.abort();
       const controller = new AbortController(),
         sequence = ++validationSequence;
       validationController = controller;
       const current = () => active && sequence === validationSequence;
+      const pausedForMaintenance = (response: Response) => {
+        if (
+          response.status !== 503 ||
+          response.headers.get("X-Workbench-Maintenance") !== "1"
+        )
+          return false;
+        // A maintenance response carries no evidence that identity changed.
+        // The maintenance portal blocks submission while editor memory stays.
+        if (current() && !sessionEnded.current) {
+          setSessionValidationPending(false);
+          if (confirmedSession.current) {
+            setSessionUnconfirmed(false);
+            revealSession();
+          }
+        }
+        return true;
+      };
       const timeout = setTimeout(() => {
         controller.abort();
         if (current() && !sessionEnded.current) suspendSession();
@@ -799,6 +846,7 @@ export default function Workbench() {
         });
         if (!current() || controller.signal.aborted || sessionEnded.current)
           return;
+        if (pausedForMaintenance(response)) return;
         if (response.status === 401 || response.status === 403) {
           login();
           return;
@@ -810,10 +858,13 @@ export default function Workbench() {
             typeof session?.account?.id !== "string" ||
             !session.account.id ||
             typeof session.account.username !== "string" ||
-            !session.account.username ||
-            !["admin", "preview", "user"].includes(session.account.role)
+            !session.account.username
           )
             throw new Error("无法确认当前账号");
+          if (!["admin", "user"].includes(session.account.role)) {
+            login();
+            return;
+          }
           if (
             sessionIdentity.current &&
             session.account.id !== sessionIdentity.current
@@ -838,6 +889,7 @@ export default function Workbench() {
               credentials: "same-origin",
               signal: controller.signal,
             });
+            if (pausedForMaintenance(accessResponse)) return;
             access = await readStage2Access(accessResponse, session.account.id);
             if (!current() || controller.signal.aborted || sessionEnded.current)
               return;
@@ -868,9 +920,11 @@ export default function Workbench() {
         }
       } finally {
         clearTimeout(timeout);
+        if (validationController === controller) validationController = null;
       }
     };
-    retrySessionValidation.current = validate;
+    const retry = () => validate();
+    retrySessionValidation.current = retry;
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         readSequence.current++;
@@ -880,7 +934,13 @@ export default function Workbench() {
       }
     };
     const onVisible = () => {
-      if (document.visibilityState === "visible") void validate();
+      if (
+        document.visibilityState === "visible" &&
+        !validationController &&
+        Date.now() - lastSessionValidation.current >=
+          SESSION_RECHECK_INTERVAL_MS
+      )
+        void validate(confirmedSession.current);
     };
     void validate();
     window.addEventListener("workbench-auth-expired", login);
@@ -895,14 +955,14 @@ export default function Workbench() {
       delete document.documentElement.dataset.workbenchRevalidating;
       delete document.documentElement.dataset.workbenchSessionHidden;
       validationFocus.current = null;
-      if (retrySessionValidation.current === validate)
+      if (retrySessionValidation.current === retry)
         retrySessionValidation.current = null;
       window.removeEventListener("workbench-auth-expired", login);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [login, refresh, suspendSession, revealSession]);
+  }, [login, refresh, suspendSession, revealSession, concealSession]);
   useEffect(() => {
     const context = (
       document as Document & {
@@ -1080,6 +1140,7 @@ export default function Workbench() {
         aria-hidden={initialLoading || undefined}
         inert={
           initialLoading ||
+          maintenanceBlocked ||
           sessionValidationPending ||
           sessionUnconfirmed ||
           undefined
@@ -1106,6 +1167,7 @@ export default function Workbench() {
                     view={view}
                     practiceMode={practiceMode}
                     accountPreview={isAccountPreview}
+                    learningOpen={learningOpen}
                     onNavigate={(view, mode) =>
                       navigate({
                         view,
@@ -1193,7 +1255,11 @@ export default function Workbench() {
                   </strong>
                 </>
               ) : (
-                <strong>{nav.find((n) => n.id === view)?.label}</strong>
+                <strong>
+                  {view === "sync" && isAccountPreview
+                    ? "我的状态"
+                    : nav.find((n) => n.id === view)?.label}
+                </strong>
               )}
             </div>
             {!data ? (
@@ -1263,6 +1329,21 @@ export default function Workbench() {
             )}
           </header>
           <main className="workspace">
+            <SiteMaintenance
+              canManage={
+                accountSession?.account.role === "admin" ||
+                stage2?.principal.role === "platform_owner"
+              }
+              canBypass={
+                accountSession?.account.role === "admin" ||
+                stage2?.principal.role === "platform_owner" ||
+                stage2?.principal.role === "administrator"
+              }
+              recovery={accountSession?.account.role === "admin"}
+              csrfToken={accountSession?.csrfToken ?? ""}
+              showControls={view === "sync"}
+              onBlocked={setMaintenanceBlocked}
+            />
             {data?.readWarnings?.map((warning, i) => (
               <p
                 key={warning.area + ":" + i}
@@ -1320,8 +1401,8 @@ export default function Workbench() {
                 <strong>账号系统 · 内测</strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  。作答和评分保存到本人的网站账号，不同步到本地或
-                  Notion。可从课程资料或回忆练习入口保存、恢复作答；AI
+                  。作答和评分保存到本人的网站账号。
+                  可从课程资料或回忆练习入口保存、恢复作答；AI
                   可用情况以练习中的提示为准。
                 </p>
               </div>
@@ -1360,7 +1441,9 @@ export default function Workbench() {
                           ? practiceMode === "drill"
                             ? "回忆练习 · 精细追问"
                             : "回忆练习 · 掌握检测"
-                          : nav.find((n) => n.id === view)?.label}
+                          : view === "sync" && isAccountPreview
+                            ? "我的状态"
+                            : nav.find((n) => n.id === view)?.label}
                     </h1>
                   </div>
                 </div>
@@ -1758,6 +1841,17 @@ export default function Workbench() {
                     onConfirmLeave={confirmCourseLeave}
                   />
                 )}{" "}
+                {view === "history" &&
+                  isAccountPreview &&
+                  stage2 &&
+                  accountSession?.csrfToken && (
+                    <PrivateLearningPanel
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      mode={stage2.mode}
+                      onProtectionChange={onHistoryProtection}
+                    />
+                  )}
                 {view === "history" && (
                   <HistoryView
                     data={data}
@@ -1798,6 +1892,15 @@ export default function Workbench() {
                       onCourses={() => navigate({ view: "courses" })}
                     />
                   )}{" "}
+                {view === "sync" && isAccountPreview && (
+                  <AccountStatusView
+                    key={stage2ScopeKey}
+                    access={stage2}
+                    csrfToken={accountSession?.csrfToken ?? null}
+                    onPractice={() => navigate({ view: "practice" })}
+                    onHistory={openHistory}
+                  />
+                )}
                 {view === "sync" && !isAccountPreview && (
                   <SyncView data={data} onChanged={() => void refresh()} />
                 )}
@@ -1810,7 +1913,7 @@ export default function Workbench() {
                       : "本地资料读取于"}{" "}
                   {time(data.readAt)}
                   <span>
-                    {isAccountPreview ? "账号系统预览" : "个人工作台"} ·{" "}
+                    {isAccountPreview ? "我的学习空间" : "个人工作台"} ·{" "}
                     {appVersion}
                   </span>
                 </footer>
@@ -1938,7 +2041,7 @@ function AccountToday({
           </h2>
           <p>
             {data.courses.length
-              ? "查看课程与资料，体验账号之间独立的数据空间。"
+              ? "继续上传资料、练习，或查看已保存的作答记录。"
               : "先新建一门课程，再上传资料。核对识别结果并保存后，就可以开始练习。"}
           </p>
         </div>
@@ -1965,7 +2068,7 @@ function AccountToday({
             </div>
             <div>
               <span>使用状态</span>
-              <strong className="account-readonly-label">只读预览</strong>
+              <strong className="account-readonly-label">可保存与练习</strong>
             </div>
           </div>
           <Button onClick={onCourses}>
@@ -1979,14 +2082,14 @@ function AccountToday({
             课程、文件和练习记录均为空。切换账号后，会读取切换后账号自己的空间。
           </p>
           <Button variant="outline" onClick={onCourses}>
-            查看课程空间
+            新建我的第一门课程
           </Button>
         </div>
       )}
       {data.tasks.length > 0 && (
         <section className="account-task-section">
           <h2>我的任务</h2>
-          <p>只读查看属于此账号的任务与正文。</p>
+          <p>查看和管理自己的待办，完成后可在任务中勾选。</p>
           {data.tasks.map((task, index) => (
             <TaskRow
               key={taskRouteId(task) || index}
@@ -2012,8 +2115,7 @@ function AccountFeatureUnavailable({
         <Layers size={25} />
       </div>
       <h2>{feature}暂未开放</h2>
-      <p>本次预览支持注册、登录、退出，以及查看自己的课程、资料和练习历史。</p>
-      <p>这个功能将在完成多用户适配后开放。</p>
+      <p>暂时无法确认练习权限，请刷新页面重试。已保存的资料和作答仍会保留。</p>
       <Button variant="outline" onClick={onCourses}>
         查看我的课程
       </Button>
@@ -2024,11 +2126,13 @@ function WorkbenchNavigation({
   view,
   practiceMode,
   accountPreview = false,
+  learningOpen = false,
   onNavigate,
 }: {
   view: string;
   practiceMode: RecallMode;
   accountPreview?: boolean;
+  learningOpen?: boolean;
   onNavigate: (view: string, mode?: RecallMode) => void;
 }) {
   const { setOpenMobile } = useSidebar();
@@ -2040,16 +2144,16 @@ function WorkbenchNavigation({
     <>
       {nav.map((n) => (
         <SidebarMenuItem key={n.id}>
-          {accountPreview && accountFeatures[n.id] ? (
+          {accountPreview && n.id === "practice" && !learningOpen ? (
             <SidebarMenuButton
               disabled
               aria-disabled="true"
               className="nav-item account-nav-disabled"
-              title={accountFeatures[n.id] + "暂未开放"}
+              title="正在确认练习权限"
             >
               <n.icon />
               <span>{n.label}</span>
-              <small>未开放</small>
+              <small>权限待确认</small>
             </SidebarMenuButton>
           ) : (
             <SidebarMenuButton
@@ -2074,7 +2178,9 @@ function WorkbenchNavigation({
                 aria-current={view === n.id ? "page" : undefined}
               >
                 <n.icon />
-                <span>{n.label}</span>
+                <span>
+                  {accountPreview && n.id === "sync" ? "我的状态" : n.label}
+                </span>
               </a>
             </SidebarMenuButton>
           )}

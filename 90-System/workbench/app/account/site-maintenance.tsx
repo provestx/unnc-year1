@@ -1,0 +1,226 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { z } from "zod";
+import { createPortal } from "react-dom";
+import { Button } from "@/components/ui/button";
+
+const maintenanceSchema = z.object({
+  enabled: z.boolean(),
+  message: z.string().max(300),
+  retryAfter: z.number().int().min(1).max(86400),
+  estimatedRestoreAt: z.string().min(1).max(100).default("稍后"),
+});
+type Maintenance = z.infer<typeof maintenanceSchema>;
+export function SiteMaintenance({
+  canManage,
+  canBypass,
+  recovery = false,
+  csrfToken,
+  showControls,
+  onBlocked,
+}: {
+  canManage: boolean;
+  canBypass: boolean;
+  recovery?: boolean;
+  csrfToken: string;
+  showControls: boolean;
+  onBlocked: (blocked: boolean) => void;
+}) {
+  const [value, setValue] = useState<Maintenance | null>(null);
+  const [message, setMessage] = useState("");
+  const [estimatedRestoreAt, setEstimatedRestoreAt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const read = useCallback(async (signal?: AbortSignal) => {
+    const response = await fetch("/api/public/maintenance", {
+      cache: "no-store",
+      signal: signal ?? AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error("暂时无法读取维护状态，请重试。");
+    return maintenanceSchema.parse(await response.json());
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const accept = (current: Maintenance) => {
+      setValue(current);
+      setMessage(current.message);
+      setEstimatedRestoreAt(current.estimatedRestoreAt);
+    };
+    void read(controller.signal)
+      .then(accept)
+      .catch(() => {});
+    const received = () => {
+      // The API header already confirms maintenance. Keep drafts mounted even
+      // if the follow-up public status request is temporarily unavailable.
+      setValue((current) => ({
+        enabled: true,
+        message: current?.message ?? "",
+        retryAfter: current?.retryAfter ?? 60,
+        estimatedRestoreAt: current?.estimatedRestoreAt ?? "稍后",
+      }));
+      void read(controller.signal)
+        .then(setValue)
+        .catch(() => {});
+    };
+    window.addEventListener("workbench-maintenance", received);
+    return () => {
+      controller.abort();
+      window.removeEventListener("workbench-maintenance", received);
+    };
+  }, [read]);
+  const blocked = value?.enabled === true && !canBypass;
+  useEffect(() => {
+    if (blocked) document.documentElement.dataset.workbenchMaintenance = "true";
+    else delete document.documentElement.dataset.workbenchMaintenance;
+    onBlocked(blocked);
+    return () => {
+      delete document.documentElement.dataset.workbenchMaintenance;
+      onBlocked(false);
+    };
+  }, [blocked, onBlocked]);
+  async function refresh() {
+    setBusy(true);
+    try {
+      const current = await read();
+      setValue(current);
+      setMessage(current.message);
+      setEstimatedRestoreAt(current.estimatedRestoreAt);
+      setError("");
+    } catch {
+      setError("暂时无法读取维护状态，请重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function update(enabled: boolean) {
+    if (!value || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/local/v2/admin/maintenance", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrfToken,
+        },
+        body: JSON.stringify({
+          enabled,
+          message: message.trim(),
+          retryAfter: value.retryAfter,
+          estimatedRestoreAt: estimatedRestoreAt.trim() || "稍后",
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new Error("维护设置未确认，请刷新状态后重试。");
+      const current = await read();
+      if (
+        current.enabled !== enabled ||
+        current.message !== message.trim() ||
+        current.estimatedRestoreAt !== (estimatedRestoreAt.trim() || "稍后")
+      )
+        throw new Error("维护设置未确认，请刷新状态后重试。");
+      setValue(current);
+      setMessage(current.message);
+      setEstimatedRestoreAt(current.estimatedRestoreAt);
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "维护设置未确认，请刷新状态后重试。",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (blocked)
+    return createPortal(
+      <div
+        id="workbench-maintenance"
+        className="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center bg-background p-6"
+        role="alert"
+        aria-label="网站维护中"
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <style>{`body > :not(#workbench-maintenance), body > :not(#workbench-maintenance) * { visibility: hidden !important; pointer-events: none !important; }`}</style>
+        <section className="max-w-lg space-y-4">
+          <h1>网站正在升级，预计{value.estimatedRestoreAt}恢复</h1>
+          {value.message && <p>{value.message}</p>}
+          <p>
+            未保存的内容保留在当前页面。请不要刷新或关闭页面；恢复后可以重新提交。
+          </p>
+          {error && <p>{error}</p>}
+          <Button disabled={busy} onClick={() => void refresh()}>
+            {busy ? "正在检查…" : "检查是否恢复"}
+          </Button>
+        </section>
+      </div>,
+      document.body,
+    );
+  if (!canManage || !showControls) return null;
+  return (
+    <section className="account-today space-y-3" aria-label="维护设置">
+      <h2>网站维护</h2>
+      {recovery && (
+        <p>恢复管理：此入口用于故障恢复，日常学习请登录本人账号。</p>
+      )}
+      <p>维护期间普通账号暂停使用，owner 和管理员仍可验收。关闭后恢复使用。</p>
+      <p role="status">
+        {value
+          ? value.enabled
+            ? "维护已开启"
+            : "网站正常开放"
+          : "维护状态待确认"}
+      </p>
+      <label className="block">
+        预计恢复时间
+        <input
+          className="block w-full rounded border p-2"
+          maxLength={100}
+          value={estimatedRestoreAt}
+          placeholder="例如：今晚 22:00 或稍后"
+          disabled={!value || busy}
+          onChange={(event) => setEstimatedRestoreAt(event.target.value)}
+        />
+      </label>
+      <label className="block">
+        维护说明（可选）
+        <input
+          className="block w-full rounded border p-2"
+          maxLength={300}
+          value={message}
+          disabled={!value || busy}
+          onChange={(event) => setMessage(event.target.value)}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={!value || busy}
+          onClick={() => value && void update(!value.enabled)}
+        >
+          {busy
+            ? "正在确认…"
+            : value?.enabled
+              ? "结束维护，恢复使用"
+              : "开启维护"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={!value || busy}
+          onClick={() => value && void update(value.enabled)}
+        >
+          保存维护说明
+        </Button>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() => void refresh()}
+        >
+          刷新维护状态
+        </Button>
+      </div>
+    </section>
+  );
+}
