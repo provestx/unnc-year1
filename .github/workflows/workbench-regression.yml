@@ -255,6 +255,7 @@ jobs:
           path: |
             90-System/workbench/outputs/regression/*
             90-System/workbench/outputs/account-preview/phase2/
+            90-System/workbench/outputs/frontend-focus/
             /tmp/stage6-focus-scope-*.json
           if-no-files-found: error
           retention-days: 7
