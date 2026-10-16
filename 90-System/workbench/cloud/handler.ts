@@ -1370,12 +1370,22 @@ export async function cloudRequest(
       return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
     });
   } catch (error) {
-    if (
-      error instanceof ReleaseMaintenanceError &&
-      hasSiteMaintenance(env.DB)
-    ) {
-      const state = await readSiteMaintenance(env.DB).catch(() => null);
-      if (state?.enabled) return siteMaintenanceResponse(state);
+    if (error instanceof ReleaseMaintenanceError) {
+      if (hasSiteMaintenance(env.DB)) {
+        const state = await readSiteMaintenance(env.DB).catch(() => null);
+        if (state?.enabled) return siteMaintenanceResponse(state);
+      } else if (hasReleaseMaintenance(env.DB)) {
+        const state = await maintenanceSnapshot(env.DB).catch(() => null);
+        if (state?.state === "closed") {
+          const response = accountJson(
+            { error: "系统维护中，请稍后重试" },
+            503,
+          );
+          response.headers.set("Retry-After", "60");
+          response.headers.set("X-Workbench-Maintenance", "1");
+          return response;
+        }
+      }
     }
     if (new URL(request.url).pathname.startsWith("/api/local/v2/"))
       return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
