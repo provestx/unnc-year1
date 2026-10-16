@@ -1,0 +1,48 @@
+// Shares the runtime's existing D1 setting; there is no release epoch or receipt.
+import { pathToFileURL } from "node:url";
+export async function setReleaseMaintenance(query, enabled) {
+  const before = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    "site:maintenance",
+  ]);
+  const previous = before.results?.[0]?.payload
+    ? JSON.parse(before.results[0].payload)
+    : {};
+  const payload = JSON.stringify({
+    enabled,
+    message:
+      typeof previous.message === "string"
+        ? previous.message
+        : "正在更新，请稍后重试。你的草稿仍保留在当前页面。",
+    estimatedRestoreAt: previous.estimatedRestoreAt || "稍后",
+    retryAfter: previous.retryAfter ?? 60,
+  });
+  await query(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    ["site:maintenance", payload],
+  );
+  const read = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    "site:maintenance",
+  ]);
+  if (read.results?.[0]?.payload !== payload)
+    throw new Error("Maintenance setting did not read back");
+  return JSON.parse(payload);
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const { requireDispatch } = await import("./release-backup.mjs");
+    const { d1 } = await import("../../cloud-backup/cloud-api.mjs");
+    const { lease } = await import("../../cloud-backup/lease.mjs");
+    requireDispatch();
+    if (process.argv[2] !== "--close")
+      throw new Error("Unsupported maintenance action");
+    await lease("assert", process.env.UNNC_LEASE_OWNER);
+    await setReleaseMaintenance(d1, true);
+    console.log("Release failure maintenance enabled and read back");
+  } catch {
+    console.error("Failure maintenance could not be confirmed");
+    process.exitCode = 1;
+  }
+}

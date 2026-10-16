@@ -26,6 +26,7 @@ function fixture({
   badFlag = false,
   missingFlags = false,
   dropBinding = false,
+  badResource,
 } = {}) {
   const version = (desired) => ({
     annotations: { "workers/message": validationMessage(sha) },
@@ -94,6 +95,13 @@ function fixture({
         if (route.endsWith("/versions")) return { items: [{ id: "live" }] };
         const candidate = version(true);
         if (dropBinding) candidate.resources.bindings.shift();
+        if (badResource) {
+          const row = candidate.resources.bindings.find(
+            (item) => item.name === badResource,
+          );
+          row[row.type === "d1" ? "database_id" : "bucket_name"] =
+            "DIFFERENT_SYNTHETIC_RESOURCE";
+        }
         if (badFlag)
           candidate.resources.bindings.find(
             (row) => row.name === "ACCOUNTS_ENABLED",
@@ -149,6 +157,8 @@ test("unexpected live change or an incorrect activation flag cannot pass diagnos
     { changed: true },
     { badFlag: true },
     { dropBinding: true },
+    { badResource: "DB" },
+    { badResource: "MATERIAL_ORIGINALS" },
   ]) {
     const run = fixture(options);
     await assert.rejects(validateUpload(run.options));
