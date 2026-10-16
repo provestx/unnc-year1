@@ -8,6 +8,11 @@ on:
         type: boolean
         default: false
         required: false
+      unvalidated_timeout_ui:
+        description: "仅 PR52 上传超时修复：构建 main，免 GitHub CI/smoke，保持完整维护设置"
+        type: boolean
+        default: false
+        required: false
       ai_smoke:
         description: "以后发布额外进行一次真实 AI 批改（首次识别与批改自动完成）"
         type: boolean
@@ -29,6 +34,8 @@ jobs:
       UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
       RELEASE_UNVALIDATED_DRAFT409: ${{ inputs.unvalidated_draft409 && 'true' || 'false' }}
+      RELEASE_UNVALIDATED_TIMEOUT_UI: ${{ inputs.unvalidated_timeout_ui && 'true' || 'false' }}
+      RELEASE_UNVALIDATED_BUILD: ${{ (inputs.unvalidated_draft409 || inputs.unvalidated_timeout_ui) && 'true' || 'false' }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -49,7 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-ci-status.mjs
       - name: Download the original tested Worker build
-        if: env.RELEASE_UNVALIDATED_DRAFT409 != 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD != 'true'
         uses: actions/download-artifact@v4
         with:
           name: workbench-build-${{ steps.ci.outputs.source-sha }}
@@ -57,22 +64,22 @@ jobs:
           github-token: ${{ github.token }}
           path: 90-System/workbench/outputs/release-build
       - name: Restore build and install the locked release tools
-        if: env.RELEASE_UNVALIDATED_DRAFT409 != 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD != 'true'
         run: |
           tar -xzf outputs/release-build/workbench-build.tar.gz
           npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
       - name: Prepare empty study root for the unvalidated main build
-        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
         env:
           DRAFT409_STUDY_ROOT: ${{ runner.temp }}/draft409-empty-study
         run: |
           mkdir "$DRAFT409_STUDY_ROOT"
           echo "STUDY_ROOT=$DRAFT409_STUDY_ROOT" >> "$GITHUB_ENV"
       - name: Install locked dependencies for this unvalidated main build
-        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
         run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
       - name: Build this exact main without tests
-        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
         env:
           CLOUDFLARE_DEPLOY: "1"
           CLOUDFLARE_CF_FETCH_ENABLED: "false"
@@ -80,7 +87,7 @@ jobs:
           WRANGLER_WRITE_LOGS: "false"
         run: npm run build
       - name: Record this fresh build as unvalidated
-        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
         env:
           CLOUDFLARE_DEPLOY: "1"
           CLOUDFLARE_CF_FETCH_ENABLED: "false"
@@ -97,10 +104,10 @@ jobs:
           console.log(JSON.stringify({actualCheckout:record.actualCheckout,gitTree:record.gitTree,prHeadSha:record.prHeadSha,validationScope:record.validationScope,fullRegression:false,testsRun:false}));
           NODE
       - name: Save this fresh unvalidated build manifest
-        if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
+        if: env.RELEASE_UNVALIDATED_BUILD == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: unvalidated-draft409-build-manifest-${{ github.sha }}
+          name: ${{ inputs.unvalidated_timeout_ui && 'unvalidated-timeout-ui' || 'unvalidated-draft409' }}-build-manifest-${{ github.sha }}
           path: 90-System/workbench/outputs/release-build/regression/build.json
           if-no-files-found: error
           retention-days: 7
@@ -127,7 +134,7 @@ jobs:
           retention-days: 7
       # No new DDL in this release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
-      - name: Enable maintenance, retain assets and select version
+      - name: Apply the selected maintenance policy, retain assets and select version
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,12 +144,12 @@ jobs:
           RELEASE_AI_SMOKE: ${{ inputs.ai_smoke && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
       - name: Revoke temporary smoke sessions and login, retain audit links
-        if: always() && steps.lease.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
+        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && steps.lease.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-smoke-account.mjs --cleanup
       - name: Keep maintenance enabled if the release command failed or was interrupted
-        if: always() && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
+        if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-maintenance-setting.mjs --close

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { verifiedBuild } from "../scripts/release-ci-status.mjs";
+import {
+  verifiedBuild,
+  verifiedReleaseSource,
+  unvalidatedReleaseMode,
+} from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
   tree = "3".repeat(40),
@@ -15,12 +19,14 @@ function fixture(options = {}) {
       ? ["node_regression", "browser_regression", "regression"]
       : ["targeted_validation"];
   let mainReads = 0;
+  const ref = options.fixed?.branch ?? branch,
+    number = options.fixed?.number ?? 99;
   const pr = {
-    number: 99,
+    number,
     merged_at: "2026-10-16T14:00:00Z",
     merged: true,
     merge_commit_sha: main,
-    head: { ref: branch, sha: source, repo: { full_name: repository } },
+    head: { ref, sha: source, repo: { full_name: repository } },
     base: { ref: "main", repo: { full_name: repository } },
     ...options.pr,
   };
@@ -33,13 +39,13 @@ function fixture(options = {}) {
           sha: ++mainReads > 1 && options.movedMain ? "9".repeat(40) : main,
         },
       };
-    else if (route === `git/ref/heads/${branch}`)
+    else if (route === `git/ref/heads/${ref}`)
       value = {
         object: { sha: options.sourceMoved ? "9".repeat(40) : source },
       };
     else if (route === `commits/${main}/pulls?per_page=100`)
       value = options.duplicate ? [pr, pr] : [pr];
-    else if (route === "pulls/99") value = pr;
+    else if (route === `pulls/${number}`) value = pr;
     else if (route === `git/commits/${source}`)
       value = { sha: source, tree: { sha: tree } };
     else if (route === `git/commits/${main}`)
@@ -47,6 +53,7 @@ function fixture(options = {}) {
         sha: main,
         tree: { sha: options.treeMismatch ? "8".repeat(40) : tree },
       };
+    else if (options.fixed) throw Error("Fixed hotfix must not query CI");
     else if (route.startsWith(`actions/workflows/${workflow}/`))
       value = {
         workflow_runs: [
@@ -183,6 +190,62 @@ test("explicit full mode accepts its original jobs on manual runs, never calls t
         throw Error("Must reject before GitHub read");
       },
     }),
+    /Invalid release source/,
+  );
+});
+
+test("only the two fixed merged hotfix PRs can use their own no-CI release mode", async () => {
+  for (const [number, branch, flag] of [
+    [51, "codex/1.1-draft409-fix", "RELEASE_UNVALIDATED_DRAFT409"],
+    [52, "codex/1.1-timeout-upload-ui", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+  ]) {
+    for (const invalid of [
+      null,
+      { movedMain: true },
+      { sourceMoved: true },
+      { treeMismatch: true },
+      { pr: { number: 99 } },
+      { pr: { merged: false } },
+      {
+        pr: {
+          head: { ref: "other", sha: source, repo: { full_name: repository } },
+        },
+      },
+      {
+        pr: {
+          head: { ref: branch, sha: source, repo: { full_name: "other/fork" } },
+        },
+      },
+    ]) {
+      const operation = verifiedReleaseSource(
+        {
+          sha: main,
+          repository,
+          request: fixture({ fixed: { number, branch }, ...invalid }),
+        },
+        { [flag]: "true" },
+      );
+      if (invalid) await assert.rejects(operation);
+      else
+        assert.deepEqual(await operation, {
+          sha: main,
+          mainSha: main,
+          prHeadSha: source,
+          tree,
+          validationScope: "unvalidated",
+          fullRegression: false,
+          testsRun: false,
+          runId: null,
+          artifactId: null,
+        });
+    }
+  }
+  assert.throws(
+    () =>
+      unvalidatedReleaseMode({
+        RELEASE_UNVALIDATED_DRAFT409: "true",
+        RELEASE_UNVALIDATED_TIMEOUT_UI: "true",
+      }),
     /Invalid release source/,
   );
 });

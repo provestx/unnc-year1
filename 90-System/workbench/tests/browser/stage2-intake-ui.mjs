@@ -172,7 +172,9 @@ fs.writeFileSync(
 import { createRoot } from "react-dom/client";
 import { IntakePanel } from ${JSON.stringify(path.join(app, "app/intake/IntakePanel.tsx"))};
 window.__receipts = [];
-createRoot(document.getElementById("root")).render(
+const root = createRoot(document.getElementById("root"));
+window.__unmount = () => root.unmount();
+root.render(
   <IntakePanel {...window.__fixture}
     onCommitted={(receipt) => window.__receipts.push(receipt)}
     onProtectionChange={(value) => { window.__protected = value; }} />
@@ -191,6 +193,7 @@ await build({
 });
 
 const requests = [];
+const pollReads = new Map();
 const storedReceipts = new Map();
 let lostFirstResponse = false;
 function sendJson(response, value, status = 200) {
@@ -231,6 +234,43 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/status"
     ) {
       const status = fixtureStatus();
+      if (scenario.startsWith("poll-")) {
+        const count = (pollReads.get(scenario) ?? 0) + 1;
+        pollReads.set(scenario, count);
+        if (
+          (scenario === "poll-recovery" && count === 2) ||
+          (scenario === "poll-exhausted" && count > 1 && count <= 5)
+        ) {
+          sendJson(
+            response,
+            {
+              contractVersion: VERSION,
+              error: {
+                code: "UNAVAILABLE",
+                retryable: true,
+                requestId: "synthetic-read-loss",
+              },
+            },
+            503,
+          );
+          return;
+        }
+        if (
+          count === 1 ||
+          scenario === "poll-unknown" ||
+          scenario === "poll-unmount"
+        ) {
+          status.draft = null;
+          status.modelJob = {
+            operationId: ID.task,
+            state: count > 1 ? "unknown" : "running",
+            revision: "model-1",
+            attempt: 1,
+          };
+          if (count > 1)
+            status.failure = { code: "UNAVAILABLE", retryable: false };
+        }
+      }
       if (["new-course", "course-pending"].includes(scenario)) {
         status.draft.value.classification.courseId = null;
         status.draft.value.classification.courseSuggestion = {
@@ -248,6 +288,18 @@ const server = http.createServer(async (request, response) => {
       if (scenario === "invalid") {
         status.draft.value.classification.title = invalidSecret;
         status.draft.value.ownerId = ID.firstContributor;
+      }
+      if (scenario === "lost" && lostFirstResponse) {
+        status.state = "committed";
+        status.receipt.materialVersionId = ID.material;
+        status.receipt.committedAt = "2026-10-12T09:01:00.000Z";
+        status.draft = null;
+        status.modelJob = {
+          operationId: ID.task,
+          state: "unknown",
+          revision: "model-unknown",
+          attempt: 1,
+        };
       }
       sendJson(response, status);
       return;
@@ -386,6 +438,10 @@ const server = http.createServer(async (request, response) => {
     ![
       "new-course",
       "course-pending",
+      "poll-recovery",
+      "poll-unknown",
+      "poll-exhausted",
+      "poll-unmount",
       "restore",
       "invalid",
       "preview",
@@ -463,6 +519,7 @@ async function open(scenario) {
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
+  if (scenario.startsWith("poll-")) await page.clock.install();
   await page.goto(origin + "/" + scenario);
   await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
   return { context, page, external, errors };
@@ -888,6 +945,10 @@ test(
         true,
       );
       await page
+        .getByRole("button", { name: "读取最新状态", exact: true })
+        .click();
+      await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+      await page
         .getByRole("button", { name: "重试同一次确认", exact: true })
         .click();
       await page.getByText("已确认保存到网站", { exact: true }).waitFor();
@@ -970,3 +1031,80 @@ test(
     }
   },
 );
+
+for (const scenario of [
+  "poll-recovery",
+  "poll-unknown",
+  "poll-exhausted",
+  "poll-unmount",
+]) {
+  test(`${scenario} reads status without repeating model work`, async () => {
+    const { context, page, errors, external } = await open(scenario);
+    try {
+      await page.getByText("正在整理草稿", { exact: true }).waitFor();
+      const read = async (delay) => {
+        const response = page.waitForResponse(
+          (item) =>
+            item.request().method() === "GET" &&
+            item.url().includes("/intake/status"),
+        );
+        await page.clock.runFor(delay);
+        await response;
+      };
+      if (scenario === "poll-unmount") {
+        await page.evaluate(() => window.__unmount());
+      } else if (scenario === "poll-unknown") {
+        await read(2000);
+        await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+        assert.equal(
+          await page
+            .getByRole("button", {
+              name: "确认保存资料与所选待办",
+              exact: true,
+            })
+            .isDisabled(),
+          true,
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "尝试自动整理", exact: true })
+            .isDisabled(),
+          true,
+        );
+      } else {
+        for (const delay of scenario === "poll-exhausted"
+          ? [2000, 4000, 8000, 16000]
+          : [2000])
+          await read(delay);
+        await page.getByRole("alert").waitFor();
+        assert.match(
+          await page.getByRole("alert").innerText(),
+          /最后确认的状态/,
+        );
+        if (scenario === "poll-exhausted") {
+          await page.clock.runFor(60000);
+          assert.equal(pollReads.get(scenario), 5);
+          await page
+            .getByRole("button", { name: "读取最新状态", exact: true })
+            .click();
+        } else await read(4000);
+        await page.getByLabel("资料标题", { exact: true }).waitFor();
+        assert.equal(await page.getByRole("alert").count(), 0);
+      }
+      const reads = pollReads.get(scenario);
+      await page.clock.runFor(60000);
+      assert.equal(pollReads.get(scenario), reads);
+      assert.equal(
+        requests.filter(
+          (item) => item.scenario === scenario && item.method !== "GET",
+        ).length,
+        0,
+      );
+      await assertPrivateStorage(page);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -255,6 +255,9 @@ async function fixture(t, kind = "intake") {
     });
   return {
     raw,
+    intakeLedger,
+    guard,
+    store,
     body: api.requirePreparedModelRequest(prepared).body,
     execute: (transport, override) =>
       executor(transport, override).execute(prepared, quote, permit),
@@ -266,6 +269,86 @@ async function fixture(t, kind = "intake") {
         )
         .get(raw.attemptId),
   };
+}
+
+for (const phase of ["send authorization", "final identity check"]) {
+  test(`executor deadline bounds stalled ${phase} and never dispatches after late completion`, async (t) => {
+    const f = await fixture(t);
+    let release;
+    const stalled = new Promise((resolve) => {
+      release = resolve;
+    });
+    let checks = 0,
+      sends = 0,
+      notSentChecks = 0;
+    const confirmNotSent = f.guard.confirmNotSent.bind(f.guard);
+    f.guard.confirmNotSent = (...args) => {
+      notSentChecks++;
+      return confirmNotSent(...args);
+    };
+    const transport = api.createProductionDeepSeekTransport(
+      { GRADER_API_KEY: "synthetic-secret-only" },
+      {
+        fetch: async () => {
+          sends++;
+          return response();
+        },
+      },
+    );
+    const execution = f
+      .execute(transport, {
+        timeoutMs: 25,
+        ...(phase === "send authorization"
+          ? {
+              intakeLedger: {
+                begin: (start) => f.intakeLedger.begin(start),
+                beforeSend: () => stalled,
+                finish: (result) => f.intakeLedger.finish(result),
+              },
+            }
+          : {
+              revalidate: async () => {
+                if (++checks === 3) await stalled;
+              },
+            }),
+      })
+      .then(
+        () => ({ succeeded: true }),
+        (error) => error,
+      );
+    let timer;
+    const observed = await Promise.race([
+      execution,
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ pending: true }), 250);
+      }),
+    ]);
+    clearTimeout(timer);
+    release();
+    await execution;
+    await new Promise(setImmediate);
+    assert.equal(observed.code, "UNAVAILABLE");
+    assert.equal(sends, 0);
+    assert.equal(notSentChecks, 0);
+    await assert.rejects(f.execute(transport), rejected("UNAVAILABLE"));
+    assert.equal(sends, 0);
+    const held = (await f.pool()).reservations[0];
+    assert.equal(held.state, "unknown");
+    assert.equal(held.reservedCostMicros, 1000000);
+    const executionState = JSON.parse(
+      await f.store.read(
+        `execution.${f.raw.actor.accountId}.${f.raw.operationId}`,
+      ),
+    );
+    assert.equal(executionState.state, "unknown");
+    assert.equal(executionState.result.billing, "unknown");
+    assert.equal(
+      executionState.failurePhase,
+      phase === "send authorization"
+        ? "send_authorization"
+        : "identity_revalidation",
+    );
+  });
 }
 
 for (const kind of ["intake", "learning_session"]) {
