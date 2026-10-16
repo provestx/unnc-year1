@@ -130,3 +130,15 @@
 - 浏览器测试诊断：原成功路径现在等待标题或错误提示，并明确要求标题存在、错误提示不存在；超时同步记录当前阶段、该合成场景POST数及页面／console错误，原15秒和PDF／8 PNG／字节／存储隔离断言保留。Mac既有Chrome完整9/9通过；仅临时故障fixture加入已知危险OpenAction时，517ms内明确失败、posts0、INVALID_INPUT，而非误判成功或等到超时。该诊断并未证明或修复Ubuntu上的未知超时根因。
 - 提交前处理：仅修正上述两个CLI案例名称和更早拒绝消息，stage10另保留并强化敏感占位不回显检查；冻结C模块与其余API拒绝、非零退出、网络拦截及空目录断言不变。两个完整Node文件24/24通过。浏览器诊断补充标题可见性断言后，完整9/9再次通过；同一临时危险PDF负例503.278ms明确失败，fixture已清理。三个改动测试ESLint、Prettier及diff检查退出0，产品代码净增0。950完整CI证据摘要SHA256 `820785914d98fa79c2576162be657d516ecdeff76da927948e869abb9ab1937d`；这些本地结果不替代下一候选完整CI。
 - 下次最小检查：先追踪此测试真实等待与清理路径，在同一候选／构建／依赖上复现；只有证据支持的最小修复才能修改测试或产品。保留单个原件、前八页 PNG、字节／页数／账号隔离和状态回读断言。
+
+## 2026-10-16：1.1 只读实测发现没有 Wrangler 迁移登记表
+
+- Run：[38894367042](https://github.com/provestx/unnc-year1/actions/runs/38894367042)，候选/event/实际 checkout 均 `837e328f8ba40254d76f8a2a2035de69e6463a77`；只读生产诊断 job 116951185913。类型：部署前真实行为诊断。
+- 已确认：`sqlite_master` 没有 `d1_migrations`，直接 SELECT COUNT 返回 HTTP 400 / Cloudflare 7500。现有业务表存在，不能把未登记历史误当未应用迁移。修复先查 sqlite_master 中登记表数量；本批无 schema 迁移，不运行旧迁移全量 apply。其他真实 GET/SELECT 已成功，详见 [实测记录](1.1-production-observations.md)，本 run 不计全绿。
+- 下次最小检查：迁移工具更换先只读确认登记方式；Cloudflare 结构断言必须源自真实输出，不以本地替身证明。
+
+## 2026-10-16：临时诊断脚本首次提交缺格式化
+
+- Run：[38894457364](https://github.com/provestx/unnc-year1/actions/runs/38894457364)，候选 `837e328f8ba40254d76f8a2a2035de69e6463a77`，PR 实际 checkout `debebe402ed8bba839b33bae3a45e914f62581f0`。类型：代码格式。
+- 已确认：仅 `scripts/diag-1-1.mjs` 未经项目 Prettier；依赖安装成功，非测试断言或环境故障。修复用锁定依赖的 Prettier 格式化该文件，再 `--check`；后续 run 结果另补。
+- 下次最小检查：临时脚本同样必须先运行对应 Prettier 检查；node --check 不能证明格式通过。
