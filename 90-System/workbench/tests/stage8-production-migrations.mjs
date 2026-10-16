@@ -2095,6 +2095,52 @@ test("recovery route preserves copied lease without lease checks and resumes the
     7,
   );
 });
+test("preservation permits data churn only in five ephemeral auth tables while retaining their schemas", async (t) => {
+  const f = await fixture(t);
+  const snapshot = await migrationDataSnapshot(f.db);
+  for (const name of [
+    "auth_rate_limits",
+    "auth_form_tokens",
+    "auth_sessions",
+    "login_attempts",
+    "auth_password_reset_tokens",
+  ]) {
+    const changedData = structuredClone(snapshot);
+    const table = changedData.tables.find((row) => row.name === name);
+    assert.ok(table, name);
+    table.rowCount++;
+    table.contentHash = migrationDigest({ name, changedData: true });
+    assert.doesNotThrow(
+      () => assertMigrationDataPreserved(snapshot, changedData),
+      name,
+    );
+
+    const changedSchema = structuredClone(snapshot);
+    changedSchema.tables.find((row) => row.name === name).schemaHash =
+      migrationDigest({ name, changedSchema: true });
+    assert.throws(
+      () => assertMigrationDataPreserved(snapshot, changedSchema),
+      /old table/,
+      name,
+    );
+  }
+  for (const name of [
+    "workbench_snapshot",
+    "auth_users",
+    "auth_revoked_legacy",
+  ]) {
+    const changedData = structuredClone(snapshot);
+    const table = changedData.tables.find((row) => row.name === name);
+    assert.ok(table, name);
+    table.rowCount++;
+    table.contentHash = migrationDigest({ name, changedData: true });
+    assert.throws(
+      () => assertMigrationDataPreserved(snapshot, changedData),
+      /old table/,
+      name,
+    );
+  }
+});
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: complete old-table hashes retain lease, duplicates and storage types across registered migrations`, async (t) => {
     const f = await fixture(t, runtime);

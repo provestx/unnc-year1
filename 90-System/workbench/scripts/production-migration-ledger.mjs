@@ -224,10 +224,26 @@ export function assertMigrationDataPreserved(before, after) {
     if (
       new Set(names).size !== names.length ||
       new Set(before[key].map((row) => row.name)).size !== before[key].length ||
-      before[key].some(
-        (row) =>
-          !same(row, after[key].find((item) => item.name === row.name) ?? null),
-      )
+      before[key].some((row) => {
+        const actual = after[key].find((item) => item.name === row.name);
+        const temporaryAuthRows =
+          key === "tables" &&
+          [
+            "auth_rate_limits",
+            "auth_form_tokens",
+            "auth_sessions",
+            "login_attempts",
+            "auth_password_reset_tokens",
+          ].includes(row.name);
+        return !same(
+          temporaryAuthRows
+            ? { name: row.name, schemaHash: row.schemaHash }
+            : row,
+          temporaryAuthRows && actual
+            ? { name: actual.name, schemaHash: actual.schemaHash }
+            : (actual ?? null),
+        );
+      })
     )
       unavailable("old table rows or schema changed");
   }
