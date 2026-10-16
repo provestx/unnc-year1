@@ -22,8 +22,31 @@ const bob = "22222222-2222-4222-8222-222222222222";
 function databaseFile(directory) {
   const files = fs.readdirSync(directory, { recursive: true });
   const sqlite = files.filter((file) => file.endsWith(".sqlite"));
-  assert.equal(sqlite.length, 1, "One actual local D1 database required");
-  return path.join(directory, sqlite[0]);
+  const applications = sqlite.filter((file) => {
+    const db = new DatabaseSync(path.join(directory, file), { readOnly: true });
+    try {
+      const tables = db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+        .all()
+        .map((row) => row.name);
+      // Miniflare stores its alarm metadata beside the actual D1 database.
+      if (tables.length === 1 && tables[0] === "_cf_ALARM") return false;
+      assert.ok(
+        [
+          "auth_users",
+          "material_intakes",
+          "material_model_calls",
+          "ai_daily_usage",
+        ].every((table) => tables.includes(table)),
+        "Every other SQLite file must have the real application schema",
+      );
+      return true;
+    } finally {
+      db.close();
+    }
+  });
+  assert.equal(applications.length, 1, "One actual local D1 database required");
+  return path.join(directory, applications[0]);
 }
 
 test(

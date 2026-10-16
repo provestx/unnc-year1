@@ -12,6 +12,7 @@
 - 静态装配缺口：production-assembly两处普通createIntakeDocumentParser未接workerd专用worker-parsing.mjs，而后者显式绑定PDF.js WorkerMessageHandler；普通parser的非IntakeError异常被timed统一映射INVALID_INPUT。需要先读取线上专用小样状态闭合，再验证最小装配修复的真实构建入口，不能放松PDF安全检查。RELEASE_AI_SMOKE=false只控制可选grade，不关必需识别；当前active已1.1时原样false重试会跳过批改，原失败脚本尚未走到grade，故不能把该重试当作首次完整真实AI验收。
 - 两个隔离本地workerd的因果对照：ordinary factory对同一公开小样422/INVALID_INPUT，临时诊断bundle只对本公开小样取得原始cause `Setting up fake worker failed: No such module "pdf.worker.mjs"`；已有createWorkerDocumentParser则200、1页、487字符。最小产品改动仅production-assembly import及两处factory接线，worker适配器与PDF安全检查原样。新增实际构建PDF回归覆盖维护下可信普通smoke账号、正常账号拒写、来源归属/hash/字节/页数、识别确认、私有初始题、隔离及幂等重放；模型出口显式本地wire替身，不冒称真实付费模型验收。独立只读诊断workflow草稿仅选择首个失败run的已注销synthetic样本状态/计数，不自动运行；本地修复不等于新候选获准生产发布。
 - 本地候选 `9a471415f3d49fea68ce44e68479b98b9e60bfbd` fresh build成功；新实际Worker回归已完成PDF本人receipt/hash/1页及识别确认链，但其新增Bob读状态404期待错误：既有维护策略在业务归属校验前统一503。只改新增用例为精确503/UNAVAILABLE且无正文，明确这里只验证维护拒读，不冒称已执行业务404；现有业务隔离断言保持。相关13个Node文件实际148项，143pass/5fail，五项均同一未安装`/usr/bin/prlimit`的Darwin环境错误，未放松CPU/内存限制或加skip；新Linux定向仍须实际执行它们。本地TypeScript/lint/格式通过，不把这些本地分批证据称为CI全绿。
+- 下一本地候选 `cd713f443fd5dde69df9148c7326e4d073636906` fresh build成功；PDF来源、识别确认、维护拒绝和同操作重放已通过，新测试最后读取预算前却因把两个SQLite文件都当业务D1而退出1。只读实证另一个文件恰仅含`_cf_ALARM`元数据表；测试helper仅排除这一精确结构，其余每个文件必须包含四张所需业务表，最终业务D1必须恰一个，异常不吞，原计数断言保留。临时诊断副本完整1/1通过、child0（日志SHA256 `6e26c53e651b54ae18b81e650217a24b9da95fee44b0381f3b9aeb1de0fc7655`）；该结果不冒称最终新提交验证。产品接线未再改，未新增生产run或消耗0/1重试。
 
 ## 2026-10-16：新旧维护状态的响应归因与真实切标签夹具
 
