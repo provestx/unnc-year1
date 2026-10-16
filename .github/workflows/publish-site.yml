@@ -1,137 +1,88 @@
-# 本地学习资料不再自动发布到网站；只保留人工发起的代码发布入口。
-# 需要仓库 Secret：CLOUDFLARE_API_TOKEN（用户本人在 Cloudflare 创建并粘贴）。未配置时跳过发布、不报错。
+# Manual code release only; the tested CI artifact contains no study import.
 name: 发布学习工作台
-
 on:
   workflow_dispatch:
     inputs:
-      approve_1_0_bindings:
-        description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"
+      ai_smoke:
+        description: "以后发布额外进行一次真实 AI 批改（首次识别与批改自动完成）"
         type: boolean
         default: false
         required: false
-
-# 同一时间只发布一次，后到的排队，不取消正在进行的发布。
+permissions:
+  contents: read
+  actions: read
 concurrency:
   group: publish-site
   cancel-in-progress: false
-
-permissions:
-  contents: read
-
 jobs:
   publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
-      UNNC_LEASE_OWNER: publish-${{ github.sha }}
+      UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
+      RELEASE_BACKUP_DIR: ${{ runner.temp }}/release-backup
+      CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
     defaults:
       run:
         working-directory: 90-System/workbench
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: 90-System/workbench/package-lock.json
-
-      - name: 发布版本与文档预检
-        run: npm run test:release-docs
-
-      - name: 检查部署令牌
-        id: token
+      - name: Require successful Node and browser CI for this exact main commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-ci-status.mjs
+      - name: Download the original tested Worker build
+        uses: actions/download-artifact@v4
+        with:
+          name: workbench-build-${{ github.sha }}
+          run-id: ${{ steps.ci.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: 90-System/workbench/outputs/release-build
+      - name: Restore build and install the locked release tools
+        run: |
+          tar -xzf outputs/release-build/workbench-build.tar.gz
+          npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Verify every downloaded build file against the CI manifest
+        run: node scripts/release-1-1.mjs --verify-build
+      - name: Acquire shared study lease
+        id: lease
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "未配置 CLOUDFLARE_API_TOKEN，跳过发布。"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: 安装依赖
-        if: steps.token.outputs.ready == 'true'
-        run: npm ci
-
-      - name: 发布脚本定向预检
-        if: steps.token.outputs.ready == 'true'
-        run: npm run test:release-runtime
-
-      - name: 验证工作台代码与增量迁移
-        if: steps.token.outputs.ready == 'true'
-        run: |
-          node scripts/node-regression.mjs
-          npm exec tsc -- --noEmit
-
-      - name: 浏览器回归（隔离合成数据库）
-        if: steps.token.outputs.ready == 'true'
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture Time Travel and complete database export
         env:
-          CLOUDFLARE_DEPLOY: "1"
-          WRANGLER_SEND_METRICS: "false"
-          WRANGLER_WRITE_LOGS: "false"
-        run: |
-          npm exec playwright -- install --with-deps chromium
-          npm run build
-          node scripts/prepare-retained-test-build.mjs
-          node scripts/browser-regression.mjs
-
-      - name: 保存隔离浏览器失败日志
-        if: failure()
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact before any release mutation
         uses: actions/upload-artifact@v4
         with:
-          name: isolated-browser-worker-logs
-          path: |
-            /tmp/unnc-browser-failures/*
-            /tmp/unnc-site-task-browser-failures/*
-          if-no-files-found: ignore
+          name: release-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-backup/
+          if-no-files-found: error
           retention-days: 7
-
-      - name: 取得 D1 共享写入租约
-        if: steps.token.outputs.ready == 'true'
+      # No new DDL in this release. Production uses workbench_migration_journal;
+      # never replay the historical migration directory into the existing DB.
+      - name: Enable maintenance, prepare owner and smoke, retain assets and select version
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_AI_SMOKE: ${{ inputs.ai_smoke && 'true' || 'false' }}
+        run: node scripts/release-1-1.mjs
+      - name: Keep maintenance enabled if the release command failed or was interrupted
+        if: always() && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-        run: |
-          for attempt in $(seq 1 20); do
-            if node ../cloud-backup/lease.mjs acquire; then
-              exit 0
-            else
-              status=$?
-            fi
-            if [ "$status" -ne 75 ]; then exit "$status"; fi
-            echo "其他学习助手持有租约，30 秒后重试（$attempt/20）。"
-            sleep 30
-          done
-          echo "共享租约仍被占用，本次停止发布。"
-          exit 75
-
-      - name: 取得租约后核对最新 main
-        if: steps.token.outputs.ready == 'true'
-        run: |
-          git fetch origin main
-          if ! git diff --quiet "$GITHUB_SHA" origin/main -- 10-Semester-1 11-Semester-2 00-首页.md 金句.md 90-System/courses.md 90-System/academic-calendar.md 90-System/pending-items.md 90-System/Notion-Inbox 90-System/workbench .github/workflows/publish-site.yml; then
-            echo "main 的发布来源已更新，停止发布旧快照，交给最新排队任务。"
-            exit 75
-          fi
-
-      # 保留生产 ASSETS；新前端随 Worker 打包，绝不导入本地学习资料。
-      - name: 仅发布代码、保留已有资料并回读版本
-        if: steps.token.outputs.ready == 'true'
+        run: node scripts/release-maintenance-setting.mjs --close
+      - name: Release own study lease
+        if: always() && steps.lease.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
-          TZ: Asia/Shanghai
-          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}
-        run: node scripts/publish-cloud.mjs --code-only --retain-production-assets --yes
-
-      - name: 释放本轮 D1 租约
-        if: always() && steps.token.outputs.ready == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
         run: node ../cloud-backup/lease.mjs release
