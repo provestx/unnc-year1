@@ -836,14 +836,31 @@ try {
   const preview = await context(),
     p = preview.page;
   await check(
-    "旧 preview 深链不读取 admin 私有正文，任务详情 API 仍 403",
+    "旧 preview 返回登录页，深链不读取 admin 私有正文，任务详情 API 仍 403",
     async () => {
-      await login(p, "preview");
+      await p.goto(url + "/auth/login");
+      await p.getByLabel("用户名", { exact: true }).fill("preview");
+      await p.getByLabel("密码", { exact: true }).fill(credentials.preview);
+      const identity = p.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
+      );
+      await p.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await identity;
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       const start = requests.length;
       await p.goto(url + "/tasks/" + ids[0]);
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       await p
-        .getByRole("heading", { name: "私人任务详情仅对所属账号开放" })
+        .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
+      assert.equal(
+        await p.locator(".task-detail-view,.task-center-card").count(),
+        0,
+      );
       assert.deepEqual(
         requests
           .slice(start)

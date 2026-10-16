@@ -5,6 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 import { readCurrentVersion } from "../../build/version-plugin.mjs";
 import { fields as taskFields } from "../../lib/tasks.mjs";
 const { chromium } = await import(
@@ -19,7 +20,7 @@ const browser = await chromium.launch({
 const errors = [],
   results = [],
   concurrency = [];
-let concurrencyWorker;
+let concurrencyWorker, nativeWorker;
 const evidence = process.env.BROWSER_EVIDENCE_DIR;
 if (evidence) fs.mkdirSync(evidence, { recursive: true });
 async function context(role, width = 1280, target = worker) {
@@ -685,20 +686,43 @@ try {
     await noOverflow(mobile.page);
   });
   await mobile.ctx.close();
-  const preview = await context("preview", 375);
+  const preview = {
+    ctx: await browser.newContext({ viewport: { width: 375, height: 900 } }),
+  };
+  preview.page = await preview.ctx.newPage();
+  preview.page.setDefaultTimeout(10000);
   await check(
-    "preview不能新增、读取私人正文或归档，无Notion同步入口且不发写请求",
+    "旧 preview 返回登录页，不展示任务工作台；私人正文和归档仍拒绝，且不发业务写请求",
     async () => {
       let writes = 0;
       preview.page.on("request", (r) => {
         if (r.method() === "POST" && r.url().includes("/api/local/")) writes++;
       });
+      await preview.page.goto(worker.url + "/auth/login");
+      await preview.page.getByLabel("用户名").fill("preview");
+      await preview.page.getByLabel("密码").fill("synthetic-preview-only");
+      const identity = preview.page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
+      );
+      await preview.page.getByRole("button", { name: "进入工作台" }).click();
+      await identity;
+      await preview.page.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       await preview.page.goto(worker.url + "/?view=tasks");
-      await preview.page.getByRole("button", { name: "新增任务" }).waitFor();
-      assert.ok(
+      await preview.page.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
+      await preview.page.getByRole("button", { name: "进入工作台" }).waitFor();
+      assert.equal(
         await preview.page
-          .getByRole("button", { name: "新增任务" })
-          .isDisabled(),
+          .locator(".task-center-card,.history-record,.page-heading")
+          .count(),
+        0,
+      );
+      assert.equal(
+        await preview.page.getByRole("button", { name: "新增任务" }).count(),
+        0,
       );
       assert.equal(
         await preview.page
@@ -735,6 +759,210 @@ try {
     },
   );
   await preview.ctx.close();
+  await check(
+    "真实 configured native 使用 v2 保存本人任务，刷新持久化且 Bob 无法读取或更新 Alice 任务",
+    async () => {
+      nativeWorker = await startNativeFixture();
+      const alice = await browser.newContext(),
+        nativePage = await alice.newPage();
+      nativePage.setDefaultTimeout(10000);
+      nativePage.on("pageerror", (error) => errors.push(error.message));
+      const session = await nativeWorker.login(nativePage),
+        title = "NATIVE_ALICE_ONLY_SYNTHETIC saved task";
+      await nativePage.goto(nativeWorker.url + "/tasks");
+      await nativePage
+        .getByRole("button", { name: "新增任务", exact: true })
+        .click();
+      await nativePage.getByLabel("任务名称", { exact: true }).fill(title);
+      await nativePage
+        .getByLabel("任务截止", { exact: true })
+        .fill("2026-10-15");
+      const savedResponse = nativePage.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/local/v2/tasks/save" &&
+          response.request().method() === "POST",
+      );
+      await nativePage
+        .getByRole("button", { name: "保存任务", exact: true })
+        .click();
+      const saved = await savedResponse;
+      assert.equal(saved.status(), 200, await saved.text());
+      const receipt = await saved.json(),
+        input = saved.request().postDataJSON(),
+        card = nativePage
+          .locator(".task-center-card")
+          .filter({ hasText: title });
+      await card.waitFor();
+      assert.equal(await card.count(), 1);
+      assert.match(await card.innerText(), /已保存到网站/);
+      await nativePage.reload();
+      await card.waitFor();
+      assert.equal(await card.count(), 1);
+      const headers = {
+          Origin: nativeWorker.url,
+          "X-Workbench-CSRF": session.csrfToken,
+        },
+        replay = await alice.request.post(
+          nativeWorker.url + "/api/local/v2/tasks/save",
+          { headers, data: input },
+        );
+      assert.equal(replay.status(), 200, await replay.text());
+      assert.deepEqual(await replay.json(), receipt);
+      const stored = fixtureD1(
+        nativeWorker,
+        "SELECT id,payload FROM workbench_snapshot WHERE id='site-task-op:" +
+          nativeWorker.users.native_alice.id +
+          ":" +
+          receipt.operationId +
+          "'",
+      );
+      assert.equal(stored.length, 1);
+      assert.equal(
+        JSON.parse(stored[0].payload).ownerId,
+        nativeWorker.users.native_alice.id,
+      );
+      const taskState = () =>
+          fixtureD1(
+            nativeWorker,
+            "SELECT id,payload FROM workbench_snapshot WHERE id='site-tasks:" +
+              nativeWorker.users.native_alice.id +
+              "'",
+          ),
+        stateBefore = taskState();
+      assert.equal(stateBefore.length, 1);
+      const bob = await browser.newContext(),
+        bobPage = await bob.newPage(),
+        bobSession = await nativeWorker.login(bobPage, "native_bob");
+      await bobPage.goto(nativeWorker.url + "/tasks");
+      assert.equal(await bobPage.getByText(title, { exact: true }).count(), 0);
+      const denied = await bob.request.get(
+        nativeWorker.url + "/api/local/tasks/detail?id=" + receipt.task.pageId,
+      );
+      assert.equal(denied.status(), 404);
+      const update = await bob.request.post(
+        nativeWorker.url + "/api/local/v2/tasks/save",
+        {
+          headers: {
+            Origin: nativeWorker.url,
+            "X-Workbench-CSRF": bobSession.csrfToken,
+          },
+          data: {
+            opId: crypto.randomUUID(),
+            kind: "update",
+            pageId: receipt.task.pageId,
+            baseVersion: receipt.task.version,
+            patch: { title: "Forbidden Bob overwrite" },
+          },
+        },
+      );
+      assert.equal(update.status(), 422);
+      assert.deepEqual(taskState(), stateBefore);
+      assert.deepEqual(
+        fixtureD1(
+          nativeWorker,
+          "SELECT id,payload FROM workbench_snapshot WHERE id=" +
+            "'" +
+            stored[0].id +
+            "'",
+        ),
+        stored,
+      );
+      const legacyWrite = await alice.request.post(
+        nativeWorker.url + "/api/local/tasks/save",
+        { headers, data: input },
+      );
+      assert.equal(legacyWrite.status(), 403);
+      await alice.close();
+      await bob.close();
+    },
+  );
+  await check(
+    "真实 configured runtime 拒绝 preview 新登录及旧签名 cookie 的内容与批改 API",
+    async () => {
+      const denied = await browser.newContext(),
+        deniedPage = await denied.newPage();
+      await deniedPage.goto(nativeWorker.url + "/auth/login");
+      await deniedPage.getByLabel("用户名", { exact: true }).fill("preview");
+      await deniedPage
+        .getByLabel("密码", { exact: true })
+        .fill("synthetic-preview-only");
+      const login = deniedPage.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/login" &&
+          response.request().method() === "POST",
+      );
+      await deniedPage
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .click();
+      assert.equal((await login).status(), 401);
+      assert.equal(
+        await deniedPage.locator(".page-heading,.task-center-card").count(),
+        0,
+      );
+      // This is a cryptographically valid old-format token using only this
+      // random local fixture's synthetic key. The matching admin control proves
+      // rejection is the preview policy, rather than an invalid signature.
+      const key = JSON.parse(
+          fs.readFileSync(
+            path.join(nativeWorker.temp, "wrangler.json"),
+            "utf8",
+          ),
+        ).vars.SESSION_SECRET,
+        signed = (role) => {
+          const payload = role + "." + (Math.floor(Date.now() / 1000) + 3600);
+          return (
+            payload +
+            "." +
+            crypto.createHmac("sha256", key).update(payload).digest("hex")
+          );
+        },
+        recovery = await denied.request.get(nativeWorker.url + "/auth/me", {
+          headers: { Cookie: "__Host-workbench=" + signed("admin") },
+        });
+      assert.equal(recovery.status(), 200);
+      assert.equal((await recovery.json()).account.role, "admin");
+      const recoveryData = await denied.request.get(
+        nativeWorker.url + "/api/local/data",
+        {
+          headers: { Cookie: "__Host-workbench=" + signed("admin") },
+        },
+      );
+      assert.equal(recoveryData.status(), 200);
+      const recoveryBody = await recoveryData.json();
+      assert.equal(recoveryBody.account.id, "legacy:admin");
+      assert.equal(recoveryBody.recoveryOnly, true);
+      assert.deepEqual(recoveryBody.tasks, []);
+      const headers = {
+        Cookie: "__Host-workbench=" + signed("preview"),
+        Origin: nativeWorker.url,
+      };
+      for (const route of [
+        "/auth/me",
+        "/api/local/data",
+        "/api/local/tasks/detail?id=private-task",
+      ]) {
+        assert.equal(
+          (
+            await denied.request.get(nativeWorker.url + route, { headers })
+          ).status(),
+          401,
+        );
+      }
+      assert.equal(
+        (
+          await denied.request.post(
+            nativeWorker.url + "/api/local/sessions/grade",
+            {
+              headers,
+              data: {},
+            },
+          )
+        ).status(),
+        401,
+      );
+      await denied.close();
+    },
+  );
   assert.deepEqual(errors, []);
   if (evidence)
     fs.writeFileSync(
@@ -767,6 +995,7 @@ try {
     try {
       if (concurrencyWorker) await concurrencyWorker.close();
     } finally {
+      if (nativeWorker) await nativeWorker.close();
       await worker.close();
     }
   }
