@@ -1748,6 +1748,8 @@ export default function Workbench() {
                 {view === "courses" && (
                   <CoursesView
                     data={data}
+                    principal={stage2?.principal ?? null}
+                    csrfToken={accountSession?.csrfToken}
                     onChanged={() => void refreshTasks()}
                     onHistory={openHistory}
                     location={location}
@@ -1937,7 +1939,7 @@ function AccountToday({
           <p>
             {data.courses.length
               ? "查看课程与资料，体验账号之间独立的数据空间。"
-              : "新账号从空数据开始。本次预览没有添加课程入口。"}
+              : "先新建一门课程，再上传资料。核对识别结果并保存后，就可以开始练习。"}
           </p>
         </div>
       </div>

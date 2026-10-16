@@ -35,6 +35,9 @@ import {
 import { TasksView } from "./tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
+import { CourseCreator } from "./intake/CourseCreator";
+import { canUseIntake } from "../lib/intake/client";
+import type { TrustedPrincipal } from "../lib/stage2-contracts";
 
 const typeNames: Record<string, string> = {
   lecture: "课件",
@@ -81,6 +84,8 @@ const fileUrl = (path: string) =>
   "/api/local/file?path=" + encodeURIComponent(path);
 export function CoursesView({
   data,
+  principal,
+  csrfToken,
   onHistory,
   location,
   navigate: navigateLocation,
@@ -89,6 +94,8 @@ export function CoursesView({
   onConfirmLeave,
 }: {
   data: Data;
+  principal?: TrustedPrincipal | null;
+  csrfToken?: string;
   onProtectionChange?: (
     value: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -115,6 +122,8 @@ export function CoursesView({
   const selected =
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
+  const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
+  const [courseProtectionId] = useState(() => crypto.randomUUID());
   const taskProtection = useRef<{
       value: boolean;
       contents: Array<{ id: string; content: string }>;
@@ -123,9 +132,24 @@ export function CoursesView({
   const registerTaskProtection = useCallback(
     (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       taskProtection.current = { value, contents };
-      onProtectionChange?.(value, contents);
+      onProtectionChange?.(value || courseProtection.current.length > 0, [
+        ...contents,
+        ...courseProtection.current,
+      ]);
     },
     [onProtectionChange],
+  );
+  const registerCourseDraft = useCallback(
+    (content: string) => {
+      courseProtection.current = content
+        ? [{ id: courseProtectionId, content }]
+        : [];
+      onProtectionChange?.(taskProtection.current.value || Boolean(content), [
+        ...taskProtection.current.contents,
+        ...courseProtection.current,
+      ]);
+    },
+    [courseProtectionId, onProtectionChange],
   );
   const navigate = useCallback(
     (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
@@ -295,6 +319,13 @@ export function CoursesView({
         <p className="error-box" role="alert">
           {leaveError}
         </p>
+      )}
+      {canUseIntake(principal ?? null, "own:uploads:write") && (
+        <CourseCreator
+          csrfToken={csrfToken}
+          onDraftChange={registerCourseDraft}
+          onCreated={() => onChanged?.()}
+        />
       )}
       <div className="course-layout">
         <div className="course-grid">
@@ -671,7 +702,7 @@ export function CoursesView({
           </h3>
           <p>
             {accountPreview && !data.courses.length
-              ? "新账号默认没有课程、文件或练习记录。本次预览暂不提供添加课程入口。"
+              ? "先在上方新建课程，再上传课件；核对保存后，就能开始自己的练习。"
               : "课件、整理笔记和原始转录均可按文件名、周次和类型查找。"}
           </p>
         </div>
