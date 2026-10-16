@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { createHmac } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { verifyPublicRelease } from "../scripts/public-release-verification.mjs";
 import versionPlugin, {
@@ -41,6 +42,7 @@ await build({
             : null,
         );
         b.onLoad({ filter: /.*/, namespace: "runtime-mock" }, (args) => ({
+          resolveDir: app,
           contents:
             args.path === "cloudflare:workers"
               ? "export class DurableObject {}"
@@ -49,7 +51,7 @@ await build({
                 : args.path.startsWith("vinext/server/")
                   ? "export default {fetch:async()=>new Response('synthetic framework')}"
                   : args.path === "./handler"
-                    ? "export const sessionRole=async()=>null;export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null"
+                    ? `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`
                     : "export const taskConnected=env=>Boolean(env.NOTION_TOKEN&&env.NOTION_TASK_SYNC_ENABLED==='true');export const nightlyTasks=async(env,data,time)=>env.onNightly(data,time);",
         }));
       },
@@ -65,6 +67,15 @@ after(() => fs.rmSync(temp, { recursive: true, force: true }));
 function maintenanceDb(payload = null) {
   return {
     prepare(sql) {
+      if (
+        sql === "SELECT token_hash FROM auth_revoked_legacy WHERE token_hash=?"
+      )
+        return {
+          bind(hash) {
+            assert.match(hash, /^[a-f0-9]{64}$/);
+            return { first: async () => null };
+          },
+        };
       assert.equal(sql, "SELECT payload FROM task_sync_state WHERE id=?");
       return {
         bind(key) {
@@ -126,6 +137,46 @@ test("invalid maintenance state closes ordinary mutations without invoking cloud
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("X-Workbench-Maintenance"), "1");
   assert.equal(response.headers.get("X-Workbench-Commit"), syntheticCommit);
+});
+
+test("Worker maintenance uses the real signed legacy role verifier", async () => {
+  const secret = "SYNTHETIC_RUNTIME_SIGNATURE_ONLY";
+  const env = {
+    ACCOUNTS_ENABLED: "true",
+    SESSION_SECRET: secret,
+    DB: maintenanceDb(
+      JSON.stringify({
+        enabled: true,
+        message: "正在升级",
+        estimatedRestoreAt: "稍后",
+        retryAfter: 30,
+      }),
+    ),
+    onCloudRequest: () => new Response("verified legacy recovery"),
+  };
+  const signed = (role, key = secret) => {
+    const payload = role + "." + (Math.floor(Date.now() / 1000) + 3600);
+    return (
+      payload + "." + createHmac("sha256", key).update(payload).digest("hex")
+    );
+  };
+  const call = (token) =>
+    worker.fetch(
+      new Request("https://workbench.invalid/api/local/data", {
+        method: "POST",
+        headers: { Cookie: "__Host-workbench=" + token },
+      }),
+      env,
+      {},
+    );
+  assert.equal(
+    (await call(signed("admin", "WRONG_SYNTHETIC_KEY"))).status,
+    503,
+  );
+  assert.equal((await call(signed("preview"))).status, 503);
+  const allowed = await call(signed("admin"));
+  assert.equal(allowed.status, 200);
+  assert.equal(await allowed.text(), "verified legacy recovery");
 });
 
 test("unexpected downstream failures return plain 500 without claiming site maintenance", async () => {
