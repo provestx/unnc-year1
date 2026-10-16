@@ -252,7 +252,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regression-provenance-browser-${{ github.sha }}-${{ github.run_attempt }}
-          path: 90-System/workbench/outputs/regression/*
+          path: |
+            90-System/workbench/outputs/regression/*
+            90-System/workbench/outputs/account-preview/phase2/
+            /tmp/stage6-focus-scope-*.json
           if-no-files-found: error
           retention-days: 7
 
