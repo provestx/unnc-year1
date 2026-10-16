@@ -8,7 +8,7 @@ const SINCE = '2026-10-16T19:08:20.000Z';
 const SAMPLE_BYTES = 22_643;
 const ENDPOINT = 'https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query';
 const report = {
-  scope: 'fixed-intake-quota-20261017', utcDay: UTC_DAY, since: SINCE,
+  scope: 'fixed-owner-intake-quota-20261017', utcDay: UTC_DAY, since: SINCE,
   status: 'failed', code: 'DIAGNOSTIC_UNAVAILABLE', queryCount: 0,
   httpStatus: null, mutationPerformed: false, modelCalled: false,
 };
@@ -31,7 +31,11 @@ const deadlines = new Set(['none','invalid','expired','unexpired']);
 // Identifiers and payloads exist only inside CTEs. Only aggregates and closed
 // enums reach the response; no username, ID, hash, body or credential is output.
 const sql = `WITH target AS (
-  SELECT id FROM auth_users WHERE username='provestx'
+  SELECT id FROM auth_users WHERE username='provest'
+), compared AS (
+  SELECT u.id,CASE WHEN EXISTS(SELECT 1 FROM platform_owner p WHERE p.user_id=u.id)
+    THEN 'platform_owner' ELSE 'account_user' END AS role
+  FROM auth_users u WHERE u.username IN ('provest','provestx')
 ), owned AS (
   SELECT m.state,
     CASE WHEN json_valid(m.payload) THEN m.payload ELSE '{}' END AS payload,
@@ -62,6 +66,10 @@ const sql = `WITH target AS (
 )
 SELECT
   (SELECT COUNT(*) FROM target) AS accountMatchedCount,
+  (SELECT COUNT(DISTINCT id) FROM compared) AS comparedDistinctAccountCount,
+  (SELECT COUNT(*) FROM target t JOIN platform_owner p ON p.user_id=t.id) AS targetOwnerBindingCount,
+  (SELECT json_group_array(json_object('role',role,'count',count))
+    FROM (SELECT role,COUNT(*) AS count FROM compared GROUP BY role)) AS roleBuckets,
   (SELECT COUNT(*) FROM owned) AS ownedIntakeCount,
   (SELECT COALESCE(SUM(invalid_payload),0) FROM owned) AS invalidPayloadCount,
   (SELECT COUNT(*) FROM owned WHERE state IN ('staged','validating','parsing','awaiting_confirmation')) AS activeCount,
@@ -111,15 +119,19 @@ try {
   if (!Array.isArray(result.results) || result.results.length !== 1)
     throw new SafeFailure('AGGREGATE_SHAPE_INVALID');
   const raw = result.results[0];
-  const counts = ['accountMatchedCount','ownedIntakeCount','invalidPayloadCount','activeCount',
+  const counts = ['accountMatchedCount','comparedDistinctAccountCount','targetOwnerBindingCount',
+    'ownedIntakeCount','invalidPayloadCount','activeCount',
     'exactQuotaBytesSinceUtcDayStart','bytesWithinUtcOct16','matchingSampleCount','allRecentIntakeCount',
     'recentUsageCount','recentUploadUsageCount','recentOriginalReservedMicros','recentHeldMicros','recentSpentMicros'];
-  if (!exactKeys(raw,[...counts,'intakeBuckets','usageBuckets']) || !counts.every(key => integer(raw[key])))
+  if (!exactKeys(raw,[...counts,'roleBuckets','intakeBuckets','usageBuckets']) || !counts.every(key => integer(raw[key])))
     throw new SafeFailure('AGGREGATE_SHAPE_INVALID');
   if (raw.accountMatchedCount !== 1) throw new SafeFailure('ACCOUNT_NOT_UNIQUE');
-  let intakeBuckets,usageBuckets;
-  try { intakeBuckets = JSON.parse(raw.intakeBuckets); usageBuckets = JSON.parse(raw.usageBuckets); }
+  let roleBuckets,intakeBuckets,usageBuckets;
+  try { roleBuckets=JSON.parse(raw.roleBuckets); intakeBuckets = JSON.parse(raw.intakeBuckets); usageBuckets = JSON.parse(raw.usageBuckets); }
   catch { throw new SafeFailure('AGGREGATE_SHAPE_INVALID'); }
+  if (!Array.isArray(roleBuckets) || roleBuckets.length > 2 || !roleBuckets.every(row =>
+    exactKeys(row,['role','count']) && ['platform_owner','account_user'].includes(row.role)
+    && integer(row.count) && row.count > 0)) throw new SafeFailure('AGGREGATE_SHAPE_INVALID');
   if (!Array.isArray(intakeBuckets) || intakeBuckets.length > 400 || !intakeBuckets.every(row =>
     exactKeys(row,['state','modelState','deadlineState','count']) && states.has(row.state)
     && modelStates.has(row.modelState) && deadlines.has(row.deadlineState) && integer(row.count) && row.count > 0))
@@ -135,10 +147,11 @@ try {
     status: 'success', code: 'FIXED_INTAKE_QUOTA_READ',
     readOnly: {rowsWritten: 0,changedDb: false,rowsRead: integer(result.meta.rows_read) ? result.meta.rows_read : null},
     counts: Object.fromEntries(counts.map(key => [key,raw[key]])),
+    roleBuckets: roleBuckets.map(row => ({role:row.role,count:row.count})),
     intakeBuckets: intakeBuckets.map(row => ({state:row.state,modelState:row.modelState,deadlineState:row.deadlineState,count:row.count})),
     usageBuckets: usageBuckets.map(row => ({purpose:row.purpose,state:row.state,count:row.count,
       originalReservedMicros:row.originalReservedMicros,heldMicros:row.heldMicros,spentMicros:row.spentMicros})),
-    quotaSnapshot: {sampleBytes:SAMPLE_BYTES,activeLimit:5,dailyByteLimit:104_857_600,
+    quotaSnapshot: {comparisonSmallSampleBytes:SAMPLE_BYTES,activeLimit:5,dailyByteLimit:104_857_600,
       activeLimitReached,byteLimitWouldBeExceeded,
       quotaWouldReject: activeLimitReached || byteLimitWouldBeExceeded},
     semantics: {snapshotAfterRejectedUpload:true,activeIncludesAllDatesAndExpiredDeadlines:true,
@@ -153,7 +166,7 @@ try {
   const output = JSON.stringify(report,null,2) + '\n';
   try {
     if (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP) {
-      const file = path.join(process.env.RUNNER_TEMP,'intake-quota-20261017','aggregate.json');
+      const file = path.join(process.env.RUNNER_TEMP,'owner-intake-quota-20261017','aggregate.json');
       fs.mkdirSync(path.dirname(file),{recursive:true});
       fs.writeFileSync(file,output);
     }

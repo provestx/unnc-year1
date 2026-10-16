@@ -1,5 +1,5 @@
 # Review and install with the companion script; no automatic trigger.
-name: 只读上传配额核查 2026-10-17
+name: 只读 owner 上传配额核查 2026-10-17
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: intake-quota-20261017-${{ github.run_id }}
-          path: ${{ runner.temp }}/intake-quota-20261017/aggregate.json
+          name: owner-intake-quota-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/owner-intake-quota-20261017/aggregate.json
           if-no-files-found: ignore
           retention-days: 3
