@@ -201,6 +201,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [57, "codex/1.1-course-ui-evidence", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [60, "codex/1.1-intake-fast-preflight", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [63, "codex/1.1-practice-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    [65, "codex/1.1-safe-output-diagnostics", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
   ]) {
     for (const invalid of [
       null,
@@ -214,6 +215,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       { pr: { number: 59 } },
       { pr: { number: 61 } },
       { pr: { number: 62 } },
+      { pr: { number: 64 } },
       { pr: { number: number === 52 ? 57 : 52 } },
       { pr: { merged: false } },
       { pr: { merged_at: null } },

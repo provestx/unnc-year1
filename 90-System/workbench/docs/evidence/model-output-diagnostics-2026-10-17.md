@@ -10,3 +10,4 @@
 - 新诊断仅包含固定阶段、原因码，以及明确允许的 schema 路径和 issue 类型；不记录原字段名、值、正文或 Zod 原始消息；公共错误响应不增加诊断字段。异常仍按原路径抛出，usage、证据、安全、隔离和不确定预占规则不变。
 - 本地针对验证：`model-output-diagnostics`、`stage6-model-response-bounds`、`stage2-intake-ai`、`phase15-production-deepseek` 共 73/73，通过旧拒绝规则、来源单位、日志无正文、公共错误字段、已结算后拒绝与同操作重放不再发送检查；日志 `/tmp/unnc-safe-output-targeted-tests.log`。TypeScript 与定向 ESLint 通过。最终集成对应其实际源码另记；未新增真实 AI、生产日志 API 或数据写入。
 - 最终固定枚举过滤后的源码测试 **96/96** 通过（含实际本地 D1 production ports 23 项），零 skip；日志 `/tmp/unnc-safe-output-final-tests.log` SHA256 `862f7ade38e136914ff69e7dbc211b4974fffd13d2a42995f6349f1053e4ec20`。独立审查核对9文件哈希与补丁，无P1/P2；类型、lint、格式与diff检查通过。
+- 集成已发布练习页与容量 PR64 后，TypeScript、空 STUDY_ROOT cloud 构建通过；发布来源/原生容量/安全诊断定向 **45/45** 通过，零 skip。实际固定来源为 PR65 / `codex/1.1-safe-output-diagnostics`；中间 PR64 不可单独借用发布入口。保留 main/head/tree、每个构建文件、备份、维护、retain 与租约检查。GitHub CI 按用户要求跳过，没有称为全量回归。
