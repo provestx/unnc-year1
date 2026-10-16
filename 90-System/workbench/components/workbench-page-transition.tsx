@@ -1,0 +1,113 @@
+"use client";
+
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import type {
+  LocationPresentation,
+  NavigationTransition,
+  WorkbenchLocation,
+} from "@/hooks/use-workbench-location";
+
+function pageKey(location: WorkbenchLocation) {
+  return `${location.view}:${location.view === "practice" ? location.mode : ""}:${location.troute}:${location.hroute}`;
+}
+function concealed() {
+  return [
+    "data-workbench-revalidating",
+    "data-workbench-session-hidden",
+    "data-workbench-maintenance",
+  ].some((attribute) => document.documentElement.hasAttribute(attribute));
+}
+
+// Presentation runs only after the existing navigation guard accepts the move.
+// URL/history decisions remain synchronous. Never key or duplicate live editors.
+export function useWorkbenchPageTransition(): LocationPresentation {
+  const active = useRef<ViewTransition | null>(null);
+  const fallback = useRef<Animation | null>(null);
+  const revision = useRef(0);
+  const stop = useCallback(() => {
+    active.current?.skipTransition();
+    fallback.current?.cancel();
+  }, []);
+  const dispose = useCallback(() => {
+    revision.current++;
+    stop();
+  }, [stop]);
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const observer = new MutationObserver(() => {
+      if (concealed()) stop();
+    });
+    observer.observe(document.documentElement, { attributes: true });
+    reduced.addEventListener("change", stop);
+    window.addEventListener("blur", stop);
+    return () => {
+      dispose();
+      observer.disconnect();
+      reduced.removeEventListener("change", stop);
+      window.removeEventListener("blur", stop);
+    };
+  }, [stop, dispose]);
+  return useCallback(
+    (update: () => void, transition: NavigationTransition) => {
+      const request = ++revision.current;
+      stop();
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+      if (
+        pageKey(transition.from) === pageKey(transition.to) ||
+        reduced.matches ||
+        concealed() ||
+        document.visibilityState === "hidden"
+      ) {
+        update();
+        return;
+      }
+      if (document.startViewTransition) {
+        try {
+          const animation = document.startViewTransition(() => {
+            // A quick later navigation/filter wins over an older callback.
+            if (request === revision.current) flushSync(update);
+          });
+          active.current = animation;
+          // Skipped captures can reject ready; state still commits as normal.
+          void animation.ready.catch(() => {});
+          const clear = () => {
+            if (active.current === animation) active.current = null;
+          };
+          void animation.finished.then(clear, clear);
+          return;
+        } catch {
+          // An unavailable capture must never block an accepted navigation.
+        }
+      }
+      flushSync(update);
+      fallback.current =
+        document
+          .querySelector(".workbench-page")
+          ?.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+            duration: 160,
+            easing: "ease-out",
+          }) ?? null;
+    },
+    [stop],
+  );
+}
+
+export function WorkbenchPageTransition({
+  location,
+  children,
+}: {
+  location: WorkbenchLocation;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={
+        "workbench-page" + (location.view === "courses" ? " course-page" : "")
+      }
+      data-page={pageKey(location)}
+    >
+      {children}
+    </div>
+  );
+}

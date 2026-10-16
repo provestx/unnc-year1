@@ -18,9 +18,14 @@ type HistorySource = {
   index: number;
 };
 type TaskSource = HistorySource & { focusId: string };
+export type LocationPresentation = (
+  update: () => void,
+  transition: NavigationTransition,
+) => void;
 export function useWorkbenchLocation(
   protectedInput: (transition?: NavigationTransition) => boolean,
   confirmNavigation?: (transition: NavigationTransition) => boolean,
+  presentLocation?: LocationPresentation,
 ) {
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
   const current = useRef(locationDefaults),
@@ -28,11 +33,20 @@ export function useWorkbenchLocation(
     restoring = useRef<number | null>(null),
     restoreFrame = useRef(0),
     guard = useRef(protectedInput),
-    confirmation = useRef(confirmNavigation);
+    confirmation = useRef(confirmNavigation),
+    presentation = useRef(presentLocation);
   useEffect(() => {
     guard.current = protectedInput;
     confirmation.current = confirmNavigation;
-  }, [protectedInput, confirmNavigation]);
+    presentation.current = presentLocation;
+  }, [protectedInput, confirmNavigation, presentLocation]);
+  function commitLocation(next: WorkbenchLocation) {
+    const transition = { from: current.current, to: next };
+    current.current = next;
+    const update = () => setLocation(next);
+    if (presentation.current) presentation.current(update, transition);
+    else update();
+  }
   function mayNavigate(transition: NavigationTransition) {
     if (!guard.current(transition)) return true;
     return confirmation.current
@@ -115,8 +129,7 @@ export function useWorkbenchLocation(
         return;
       }
       index.current = nextIndex;
-      current.current = next;
-      setLocation(next);
+      commitLocation(next);
     }
     function unload(event: BeforeUnloadEvent) {
       if (guard.current()) {
@@ -200,8 +213,7 @@ export function useWorkbenchLocation(
         "",
         locationHref(next),
       );
-      current.current = next;
-      setLocation(next);
+      commitLocation(next);
       return true;
     },
     [],

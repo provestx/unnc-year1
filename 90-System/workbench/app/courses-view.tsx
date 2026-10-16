@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FolderOpen,
   ArrowLeft,
+  Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -163,6 +164,10 @@ export function CoursesView({
   const selected =
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
+  // A newly loaded private catalog entry has no snapshot statistics. Avoid
+  // presenting its empty adapter fields as confirmed material/question counts.
+  const catalogOnly = (id: string) =>
+    !snapshot.courses.some((course) => course.id === id);
   const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
   const [courseProtectionId] = useState(() => crypto.randomUUID());
   const taskProtection = useRef<{
@@ -362,14 +367,21 @@ export function CoursesView({
         </p>
       )}
       {canUseIntake(principal ?? null, "own:uploads:write") && (
-        <CourseCreator
-          csrfToken={csrfToken}
-          onDraftChange={registerCourseDraft}
-          onCreated={() => {
-            onCourseCreated?.();
-            onChanged?.();
-          }}
-        />
+        <details className="course-create-disclosure">
+          <summary>
+            <Plus size={17} aria-hidden="true" />
+            新建课程
+            <span>填写课程名称即可开始</span>
+          </summary>
+          <CourseCreator
+            csrfToken={csrfToken}
+            onDraftChange={registerCourseDraft}
+            onCreated={() => {
+              onCourseCreated?.();
+              onChanged?.();
+            }}
+          />
+        </details>
       )}
       <div className="course-layout">
         <div className="course-grid">
@@ -401,16 +413,26 @@ export function CoursesView({
               <h2>{c.name}</h2>
               <p>{c.code === "未知" ? "课程已登记" : c.code}</p>
               <div className="course-counts">
-                <span>{c.files.length} 份资料</span>
-                <span>
-                  {c.due
-                    ? `${c.due} 题待复习`
-                    : c.questions
-                      ? "本轮无到期题"
-                      : "尚未出回忆题"}
-                </span>
+                {accountPreview || catalogOnly(c.id) ? (
+                  <span>打开课程</span>
+                ) : (
+                  <>
+                    <span>{c.files.length} 份资料</span>
+                    <span>
+                      {c.due
+                        ? `${c.due} 题待复习`
+                        : c.questions
+                          ? "本轮无到期题"
+                          : "尚未出回忆题"}
+                    </span>
+                  </>
+                )}
               </div>
-              <div className="mastery-track" aria-label={`${c.name} 题目状态`}>
+              <div
+                className="mastery-track"
+                aria-label={`${c.name} 题目状态`}
+                hidden={accountPreview || catalogOnly(c.id)}
+              >
                 {Object.entries(c.mastery)
                   .filter(([, n]) => n > 0)
                   .map(([m, n]) => (
@@ -425,7 +447,13 @@ export function CoursesView({
             </button>
           ))}
         </div>
-        <div className="mastery-legend">
+        <div
+          className="mastery-legend"
+          hidden={
+            accountPreview ||
+            !data.courses.some((course) => course.questions > 0)
+          }
+        >
           {["未作答", "未掌握", "模糊", "掌握"].map((m) => (
             <span key={m}>
               <i className={"mastery-" + m} />
@@ -443,7 +471,9 @@ export function CoursesView({
         <section className="files-panel">
           <div className="section-heading">
             <div>
-              <div className="eyebrow">{selected.id}</div>
+              <div className="eyebrow">
+                {accountPreview ? selected.code || "我的课程" : selected.id}
+              </div>
               <h2>{selected.name}</h2>
             </div>
             <div className="course-history-actions">
@@ -640,7 +670,7 @@ export function CoursesView({
           )}
           {location.ctab === "materials" && (
             <>
-              <div className="files-toolbar">
+              <div className="files-toolbar" hidden={catalogOnly(selected.id)}>
                 <span>
                   {filtered.length} / {selected.files.length} 份资料
                 </span>
@@ -719,12 +749,16 @@ export function CoursesView({
                   <h3>
                     {selected.files.length
                       ? "没有匹配的资料"
-                      : "课程已登记，等待资料"}
+                      : catalogOnly(selected.id)
+                        ? "课程已准备好"
+                        : "课程已登记，等待资料"}
                   </h3>
                   <p>
                     {selected.files.length
                       ? "调整文件名关键词、周次或资料类型。"
-                      : "收到课程资料后，这里会显示对应文件。"}
+                      : catalogOnly(selected.id)
+                        ? "上传时请核对所属课程，已保存的课件与练习可在下方查看。"
+                        : "收到课程资料后，这里会显示对应文件。"}
                   </p>
                   {selected.files.length > 0 && (
                     <Button

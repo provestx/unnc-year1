@@ -248,7 +248,7 @@ async function open(t, role) {
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  await page.getByRole("heading", { name: "新建课程", exact: true }).waitFor();
+  await page.locator(".course-creator").waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
     await context.unrouteAll({ behavior: "wait" });
@@ -260,10 +260,34 @@ async function open(t, role) {
 for (const role of ["user", "platform_owner"]) {
   test(`native ${role} top-level creation refreshes private grid/upload choices; task and practice links remain usable`, async (t) => {
     const { page, requests } = await open(t, role);
+    const disclosure = page.locator("details.course-create-disclosure");
+    await disclosure.waitFor({ state: "attached" });
+    const summary = disclosure.locator(":scope > summary");
+    if (!(await disclosure.evaluate((element) => element.open)))
+      await summary.click();
     const creator = page.getByRole("region", { name: "新建课程", exact: true });
-    await creator
-      .getByLabel("课程名称", { exact: true })
-      .fill("Fresh Native Course");
+    const name = creator.getByLabel("课程名称", { exact: true });
+    await name.fill("Fresh Native Course");
+    await name.evaluate((element) => {
+      window.__courseCreationDraft = element;
+    });
+    await summary.click();
+    assert.equal(await disclosure.evaluate((element) => element.open), false);
+    await summary.click();
+    assert.equal(await name.inputValue(), "Fresh Native Course");
+    assert.equal(
+      await name.evaluate(
+        (element) => element === window.__courseCreationDraft,
+      ),
+      true,
+    );
+    assert.equal(
+      requests.filter(
+        (item) =>
+          item.path === "/api/local/v2/courses" && item.method === "POST",
+      ).length,
+      0,
+    );
     await creator
       .getByRole("button", { name: "创建课程", exact: true })
       .click();

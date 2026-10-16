@@ -67,20 +67,34 @@ import {
 import { HistoryView } from "./history-view";
 import { TaskDetailView } from "./task-detail-view";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
+import {
+  WorkbenchPageTransition,
+  useWorkbenchPageTransition,
+} from "@/components/workbench-page-transition";
 import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { canUsePrivateLearning } from "@/lib/learning/client";
+import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
+import "./course-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
-  { id: "tasks", label: "任务中心", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
   { id: "practice", label: "回忆练习", icon: Brain },
+  { id: "tasks", label: "任务中心", icon: CalendarDays },
   { id: "history", label: "练习记录", icon: History },
   { id: "sync", label: "同步与状态", icon: Link2 },
 ];
+const pageDescriptions: Record<string, string> = {
+  today: "先看今天的安排，再继续你的学习。",
+  courses: "浏览已有课程资料，或上传新资料并核对后保存。",
+  practice: "先独立回忆并保存作答，再查看批改与反馈。",
+  tasks: "安排下一步，按截止时间逐项完成。",
+  history: "回看已保存的作答与反馈，找到下一次练习的重点。",
+  sync: "查看学习状态、可用额度与连接情况。",
+};
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
 const SILENT_SESSION_RETRY_MS = 1000;
@@ -359,8 +373,9 @@ export default function Workbench() {
     },
     [confirmLeave],
   );
+  const presentLocation = useWorkbenchPageTransition();
   const { location, navigate, backToHistory, backToTaskSource } =
-    useWorkbenchLocation(protectedInput, confirmNavigation);
+    useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
   const view = location.view,
     practiceMode = location.mode as RecallMode;
   const setView = (view: string) => navigate({ view });
@@ -1204,7 +1219,7 @@ export default function Workbench() {
           <SidebarContent>
             <SidebarGroup>
               <SidebarGroupContent>
-                <SidebarMenu>
+                <SidebarMenu aria-label="主要导航">
                   <WorkbenchNavigation
                     view={view}
                     practiceMode={practiceMode}
@@ -1233,7 +1248,7 @@ export default function Workbench() {
               <span>PERSONAL WORKSPACE</span>
               <p>
                 {isAccountPreview
-                  ? "每个账号拥有独立的课程空间。"
+                  ? "整理资料，理解知识，反复练习。"
                   : "桌面学习，手机查看。"}
               </p>
             </div>
@@ -1281,7 +1296,7 @@ export default function Workbench() {
         <SidebarInset>
           <header className="topbar">
             <div>
-              <SidebarTrigger />
+              <SidebarTrigger aria-label="切换导航" />
               <span>第一学期</span>
               <span className="top-divider">/</span>
               {view === "practice" || view === "history" ? (
@@ -1370,7 +1385,11 @@ export default function Workbench() {
               </Button>
             )}
           </header>
-          <main className="workspace">
+          <main
+            className={
+              "workspace" + (view === "courses" ? " course-workspace" : "")
+            }
+          >
             <SiteMaintenance
               canManage={
                 accountSession?.account.role === "admin" ||
@@ -1439,25 +1458,45 @@ export default function Workbench() {
               </p>
             )}
             {isAccountPreview && (
-              <div className="account-preview-banner" role="status">
-                <strong>账号系统 · 内测</strong>
+              <div
+                className={
+                  "account-preview-banner" +
+                  (view === "courses" ? " account-course-banner" : "")
+                }
+                role="status"
+              >
+                <strong>
+                  {view === "courses" ? "我的学习空间" : "账号系统 · 内测"}
+                </strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  。作答和评分保存到本人的网站账号。
-                  可从课程资料或回忆练习入口保存、恢复作答；AI
-                  可用情况以练习中的提示为准。
+                  {view === "courses"
+                    ? "。课程资料、作答和学习记录保存到本人账号。"
+                    : "。作答和评分保存到本人的网站账号。可从课程资料或回忆练习入口保存、恢复作答；AI 可用情况以练习中的提示为准。"}
                 </p>
               </div>
             )}
             {!data ? null : (
-              <>
+              <WorkbenchPageTransition location={location}>
                 <div
                   className="page-heading"
                   hidden={view === "tasks" && !!location.troute}
                 >
                   <div>
                     <div className="eyebrow">
-                      {data.week} · {data.today} · 北京时间
+                      {view === "courses"
+                        ? [
+                            data.week && data.week !== "未登记"
+                              ? data.week
+                              : "课程学习",
+                            data.today,
+                            data.today ? "北京时间" : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : [data.week, data.today, data.today ? "北京时间" : ""]
+                            .filter(Boolean)
+                            .join(" · ")}
                       {data.importedAt && (
                         <>
                           {" "}
@@ -1487,6 +1526,7 @@ export default function Workbench() {
                             ? "我的状态"
                             : nav.find((n) => n.id === view)?.label}
                     </h1>
+                    <p className="page-description">{pageDescriptions[view]}</p>
                   </div>
                 </div>
                 {view === "today" && isAccountPreview && (
@@ -1855,6 +1895,79 @@ export default function Workbench() {
                     onConfirmLeave={confirmTaskLeave}
                   />
                 )}{" "}
+                {view === "courses" && (
+                  <section
+                    id="course-library"
+                    className="course-library"
+                    aria-label="课程与资料目录"
+                    tabIndex={-1}
+                  >
+                    <ol className="course-workflow" aria-label="资料学习流程">
+                      <li>
+                        <span>01</span>
+                        <div>
+                          <strong>整理课程</strong>
+                          <p>找到课程，准备学习资料</p>
+                        </div>
+                        <BookOpen size={20} aria-hidden="true" />
+                      </li>
+                      <li>
+                        <span>02</span>
+                        <div>
+                          <strong>上传与核对</strong>
+                          <p>核对识别结果后保存</p>
+                        </div>
+                        <CircleCheck size={20} aria-hidden="true" />
+                      </li>
+                      <li>
+                        <span>03</span>
+                        <div>
+                          <strong>阅读与练习</strong>
+                          <p>独立回忆，再查看反馈</p>
+                        </div>
+                        <Brain size={20} aria-hidden="true" />
+                      </li>
+                    </ol>
+                    <div className="course-section-heading">
+                      <div>
+                        <h2>我的课程</h2>
+                        <p>
+                          {canUseIntake(
+                            stage2?.principal ?? null,
+                            "own:uploads:write",
+                          )
+                            ? "打开课程查看资料，或在这里新建课程。"
+                            : "打开课程查看资料、任务与练习记录。"}
+                        </p>
+                      </div>
+                      {canUseIntake(
+                        stage2?.principal ?? null,
+                        "own:uploads:write",
+                      ) && (
+                        <Button variant="outline" asChild>
+                          <a href="#intake-title">上传新资料</a>
+                        </Button>
+                      )}
+                    </div>
+                    <CoursesView
+                      data={data}
+                      principal={stage2?.principal ?? null}
+                      csrfToken={accountSession?.csrfToken}
+                      privateCourses={
+                        privateCourses?.scope === stage2ScopeKey
+                          ? privateCourses.courses
+                          : []
+                      }
+                      onCourseCreated={courseCreated}
+                      onChanged={() => void refreshTasks()}
+                      onHistory={openHistory}
+                      location={location}
+                      navigate={navigate}
+                      onProtectionChange={onCourseProtection}
+                      onConfirmLeave={confirmCourseLeave}
+                    />
+                  </section>
+                )}
                 {(view === "courses" ||
                   (view === "practice" && isAccountPreview && learningOpen)) &&
                   stage2 &&
@@ -1873,25 +1986,6 @@ export default function Workbench() {
                       onProtectionChange={onIntakeProtection}
                     />
                   )}
-                {view === "courses" && (
-                  <CoursesView
-                    data={data}
-                    principal={stage2?.principal ?? null}
-                    csrfToken={accountSession?.csrfToken}
-                    privateCourses={
-                      privateCourses?.scope === stage2ScopeKey
-                        ? privateCourses.courses
-                        : []
-                    }
-                    onCourseCreated={courseCreated}
-                    onChanged={() => void refreshTasks()}
-                    onHistory={openHistory}
-                    location={location}
-                    navigate={navigate}
-                    onProtectionChange={onCourseProtection}
-                    onConfirmLeave={confirmCourseLeave}
-                  />
-                )}{" "}
                 {view === "history" &&
                   isAccountPreview &&
                   stage2 &&
@@ -1988,7 +2082,7 @@ export default function Workbench() {
                     {appVersion}
                   </span>
                 </footer>
-              </>
+              </WorkbenchPageTransition>
             )}
           </main>
         </SidebarInset>
@@ -2215,6 +2309,11 @@ function WorkbenchNavigation({
     <>
       {nav.map((n) => (
         <SidebarMenuItem key={n.id}>
+          {(n.id === "today" || n.id === "tasks") && (
+            <span className="nav-section-label">
+              {n.id === "today" ? "开始学习" : "安排与回顾"}
+            </span>
+          )}
           {accountPreview && n.id === "practice" && !learningOpen ? (
             <SidebarMenuButton
               disabled
