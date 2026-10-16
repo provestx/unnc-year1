@@ -68,8 +68,12 @@ export type Stage2Package = {
     versionId: string,
   ) => Promise<PersonalOriginal | null>;
   courses: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  createCourse?: (
+    principal: TrustedPrincipal,
+    input: unknown,
+  ) => Promise<{ contractVersion: string; course: CourseIdentity }>;
   provider: DraftProviderPort;
-  catalog: () => Promise<readonly CourseIdentity[]>;
+  catalog: (accountId?: string) => Promise<readonly CourseIdentity[]>;
   background: {
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
@@ -226,7 +230,7 @@ export function createStage2Runtime(
       const own = row ? (JSON.parse(row.payload) as Data) : emptyAccountData();
       if (!Array.isArray(own.tasks) || !Array.isArray(own.courses))
         throw new AccessError("UNAVAILABLE", 503, true);
-      const catalog = await modules.catalog();
+      const catalog = await modules.catalog(accountId);
       for (const course of catalog) {
         if (!uuid.safeParse(course.courseId).success)
           throw new AccessError("UNAVAILABLE", 503, true);

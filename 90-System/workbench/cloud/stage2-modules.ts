@@ -1,3 +1,4 @@
+import { createCourseCreation } from "./materials/course-creation";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { MaterialLifecycleService } from "./materials/lifecycle";
 import { projectContributor } from "./access/account-lifecycle";
@@ -366,13 +367,17 @@ export function createStage2Modules(
         }),
       bodyReader,
     },
-    courses: () =>
+    createCourse: createCourseCreation(db, ports.identity),
+    courses: (actor) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        return (await repository.courses(fresh.accountId)).map(
+          validateCourseIdentity,
+        );
+      }),
+    catalog: (accountId) =>
       safe(async () =>
-        (await repository.courses()).map(validateCourseIdentity),
-      ),
-    catalog: () =>
-      safe(async () =>
-        (await repository.courses()).map(validateCourseIdentity),
+        (await repository.courses(accountId)).map(validateCourseIdentity),
       ),
     background: {
       async process(job) {

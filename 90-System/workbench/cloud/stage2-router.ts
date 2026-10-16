@@ -51,6 +51,10 @@ export type Stage2Adapters = {
   audit?: AdminAuditPort;
   bodyReader?: BodyReaderPort;
   courses?: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
+  createCourse?: (
+    principal: TrustedPrincipal,
+    input: unknown,
+  ) => Promise<{ contractVersion: string; course: CourseIdentity }>;
   assignAdmin?: (
     principal: TrustedPrincipal,
     input: z.infer<typeof adminAssignmentSchema>,
@@ -279,7 +283,10 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(adapters.bodyReader);
   } else if (route.path.endsWith("/tasks/save"))
     requireAdapter(adapters.saveTask);
-  else if (route.path.endsWith("/courses")) requireAdapter(adapters.courses);
+  else if (route.path.endsWith("/courses"))
+    requireAdapter(
+      route.method === "POST" ? adapters.createCourse : adapters.courses,
+    );
   else if (route.path.startsWith("/api/local/v2/intake/"))
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
@@ -376,6 +383,13 @@ async function dispatch(
     });
   }
   if (path === "/api/local/v2/courses") {
+    if (request.method === "POST")
+      return json(
+        await requireAdapter(adapters.createCourse)(
+          principal,
+          await readJson(request),
+        ),
+      );
     query(url, z.object({}).strict());
     return json({
       contractVersion: CONTRACT_VERSION,
