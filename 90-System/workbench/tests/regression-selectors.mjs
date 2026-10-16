@@ -191,9 +191,9 @@ test("both runners turn a child signal or spawn error into failure", async (t) =
     );
   }
 });
-test("1.1 CI separates focused PR checks and complete integrated builds without production writes", () => {
+test("1.1 CI keeps focused PR checks and complete manual integration builds without production writes", () => {
   const workflow = readWorkflow("workbench-regression.yml");
-  assert.match(workflow, /branches: \[main, "codex\/1\.1-integration"\]/);
+  assert.match(workflow, /push:\n    branches: \[main\]/);
   assert.match(workflow, /pull_request:/);
   assert.match(workflow, /cancel-in-progress: true/);
   assert.match(workflow, /feature_checks:/);
@@ -213,7 +213,7 @@ test("1.1 CI separates focused PR checks and complete integrated builds without 
       workflow.indexOf("node scripts/prepare-retained-test-build.mjs"),
   );
 });
-test("parallel candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
+test("manual full candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
   const [candidate] = readWorkflow("workbench-regression.yml").split(
     "  # A single explicitly authorized release.",
   );
@@ -245,6 +245,7 @@ test("first-batch promotion reuses the exact tested tree without a second full r
   const workflow = readWorkflow("workbench-regression.yml");
   for (const name of ["node_regression", "browser_regression", "regression"]) {
     const block = workflow.split(`  ${name}:\n`)[1].split("    runs-on:")[0];
+    assert.match(block, /github.event_name == 'workflow_dispatch'/);
     assert.match(block, /github.ref == 'refs\/heads\/codex\/1\.1-integration'/);
     assert.doesNotMatch(block, /refs\/heads\/main/);
   }
@@ -256,4 +257,91 @@ test("first-batch promotion reuses the exact tested tree without a second full r
   assert.match(promotion, /github.ref == 'refs\/heads\/main'/);
   assert.match(promotion, /node scripts\/release-ci-status\.mjs/);
   assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
+});
+
+test("authorized targeted push validation names its limited scope and never runs full suites or production operations", () => {
+  const workflow = readWorkflow("release-targeted-validation.yml");
+  assert.match(workflow, /push:\n    branches: \["codex\/1\.1-integration"\]/);
+  assert.doesNotMatch(workflow, /workflow_dispatch:|pull_request:/);
+  assert.equal(
+    [...workflow.split("jobs:\n")[1].matchAll(/^  [a-z_]+:\n/gm)].length,
+    1,
+  );
+  assert.match(workflow, /jobs:\n  targeted_validation:\n/);
+  assert.match(
+    workflow,
+    /if: github.event_name == 'push' && github.ref == 'refs\/heads\/codex\/1\.1-integration'/,
+  );
+  assert.match(workflow, /runs-on: ubuntu-24\.04/);
+  assert.match(workflow, /permissions:\n  contents: read\n/);
+  assert.doesNotMatch(
+    workflow,
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy|continue-on-error|node scripts\/(?:node|browser)-regression\.mjs/,
+  );
+  assert.match(
+    workflow,
+    /validationScope:'targeted-linux',fullRegression:false/,
+  );
+  assert.match(workflow, /npm ci --workspaces=false/);
+  for (const command of [
+    "npm run test:release-docs",
+    "npm run test:release-runtime",
+    "npm exec tsc -- --noEmit",
+    "npm run lint",
+    "npm run format:check",
+    "npm run build",
+  ])
+    assert.ok(workflow.includes(command), command);
+  const selected = workflow
+    .split("const files=[\n")[1]
+    .split("          ];")[0]
+    .match(/tests\/[^']+\.mjs/g);
+  assert.deepEqual(selected, [
+    "tests/phase15-production-bootstrap.mjs",
+    "tests/ordinary-site-maintenance.mjs",
+    "tests/release-smoke-maintenance.mjs",
+    "tests/release-promotion.mjs",
+    "tests/release-1-1.mjs",
+    "tests/release-upload-validation.mjs",
+    "tests/release-upload-isolation.mjs",
+    "tests/release-safe-diagnostics.mjs",
+    "tests/regression-selectors.mjs",
+  ]);
+  for (const file of selected)
+    assert.ok(fs.statSync(path.join(app, file)).isFile());
+  assert.match(
+    workflow,
+    /const files=\['tests\/browser\/frontend-focus-usability\.mjs'\];/,
+  );
+  assert.match(workflow, /const executable=chromium\.executablePath\(\);/);
+  assert.match(workflow, /Complete Chromium executable is required/);
+  assert.equal(
+    [
+      ...workflow.matchAll(
+        /process\.exitCode=evidence\.finish\(outcome\.exitCode\)/g,
+      ),
+    ].length,
+    2,
+  );
+  assert.equal([...workflow.matchAll(/timeout:180000/g)].length, 2);
+  assert.match(workflow, /TARGETED_NODE_RESULT/);
+  assert.match(workflow, /TARGETED_BROWSER_RESULT/);
+  const prepare = workflow.indexOf(
+    "node scripts/prepare-retained-test-build.mjs",
+  );
+  assert.ok(workflow.indexOf("outputs/regression/build.json") < prepare);
+  assert.ok(
+    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") < prepare,
+  );
+  assert.ok(
+    workflow.indexOf(
+      "name: Save successful original build for manual release",
+    ) > workflow.indexOf("name: Real browser focus and tab return checks"),
+  );
+  assert.match(workflow, /name: workbench-build-\$\{\{ github.sha \}\}/);
+  assert.match(
+    workflow,
+    /name: Save actual targeted results, logs, provenance and focus reports\n        if: always\(\)/,
+  );
+  assert.match(workflow, /90-System\/workbench\/outputs\/frontend-focus\//);
 });

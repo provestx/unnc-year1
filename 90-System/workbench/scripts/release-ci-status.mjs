@@ -1,17 +1,35 @@
-// One full CI on the final integration source. Main promotion is provenance,
-// never a claim that the merge SHA reran those tests.
+// This first-batch release uses the user's authorized targeted Linux validation.
+// Keep full validation available explicitly; never relabel targeted as full CI.
+// Main promotion proves the same tree, not another test run on the merge SHA.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 const integration = "codex/1.1-integration";
 const hash = (value) => /^[a-f0-9]{40}$/.test(value ?? "");
+const validationPolicies = {
+  "targeted-linux": {
+    workflow: "release-targeted-validation.yml",
+    events: ["push"],
+    jobs: ["targeted_validation"],
+    fullRegression: false,
+  },
+  full: {
+    workflow: "workbench-regression.yml",
+    events: ["push", "workflow_dispatch"],
+    jobs: ["node_regression", "browser_regression", "regression"],
+    fullRegression: true,
+  },
+};
 export async function verifiedBuild({
   sha,
   branch = "main",
   repository,
   token,
   request = fetch,
+  validationScope = "targeted-linux",
 }) {
+  const policy = validationPolicies[validationScope];
   if (
+    !Object.hasOwn(validationPolicies, validationScope) ||
     (sha !== undefined && !hash(sha)) ||
     !["main", integration].includes(branch) ||
     !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "")
@@ -79,27 +97,32 @@ export async function verifiedBuild({
       );
   }
   const runs = await get(
-    `actions/workflows/workbench-regression.yml/runs?head_sha=${sha}&event=push&per_page=100`,
+    `actions/workflows/${policy.workflow}/runs?head_sha=${sha}&per_page=100`,
   );
   const run = runs.workflow_runs
     ?.filter(
-      (item) => item.head_sha === sha && item.head_branch === integration,
+      (item) =>
+        item.head_sha === sha &&
+        item.head_branch === integration &&
+        item.path === `.github/workflows/${policy.workflow}` &&
+        policy.events.includes(item.event),
     )
     .sort((a, b) => b.id - a.id)[0];
   if (!run || run.status !== "completed" || run.conclusion !== "success")
-    throw new Error("Final integration has no completed green full CI run");
+    throw new Error(
+      "Final integration has no successful exact-scope validation run",
+    );
   const jobs = await get(
     `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
   );
   if (
-    !["node_regression", "browser_regression", "regression"].every((name) =>
-      jobs.jobs?.some(
-        (job) => job.name === name && job.conclusion === "success",
-      ),
-    )
+    !policy.jobs.every((name) => {
+      const matches = jobs.jobs?.filter((job) => job.name === name) ?? [];
+      return matches.length === 1 && matches[0].conclusion === "success";
+    })
   )
     throw new Error(
-      "Both Node and browser regression must pass for this source SHA",
+      "Required exact-scope validation jobs must pass for this source SHA",
     );
   const artifacts = await get(`actions/runs/${run.id}/artifacts?per_page=100`);
   const artifact = artifacts.artifacts?.find(
@@ -109,7 +132,15 @@ export async function verifiedBuild({
     throw new Error("Tested source build artifact is missing or expired");
   if ((await get(`git/ref/heads/${branch}`)).object?.sha !== (mainSha ?? sha))
     throw new Error("Release branch changed during provenance verification");
-  return { runId: run.id, artifactId: artifact.id, sha, mainSha, tree };
+  return {
+    runId: run.id,
+    artifactId: artifact.id,
+    sha,
+    mainSha,
+    tree,
+    validationScope,
+    fullRegression: policy.fullRegression,
+  };
 }
 if (
   process.argv[1] &&
@@ -126,12 +157,12 @@ if (
     });
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `run-id=${result.runId}\nartifact-id=${result.artifactId}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\ntree=${result.tree}\n`,
+      `run-id=${result.runId}\nartifact-id=${result.artifactId}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\n`,
     );
     console.log(
       result.mainSha
-        ? `Candidate promotion provenance: tested source ${result.sha}; main ${result.mainSha}; tree ${result.tree}; full CI run ${result.runId}. No main tests were rerun.`
-        : `Full CI verified for integration source ${result.sha}; tree ${result.tree}; run ${result.runId}`,
+        ? `Candidate promotion provenance: source ${result.sha}; main ${result.mainSha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}. No main tests were rerun.`
+        : `Integration source ${result.sha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}`,
     );
   } catch (error) {
     console.error(error.message);

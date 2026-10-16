@@ -1,4 +1,4 @@
-# Manual code release only; the tested CI artifact contains no study import.
+# Manual code release only; the validated source build contains no study import.
 name: 发布学习工作台
 on:
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
         run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
-      - name: Verify merged main tree and the final integration source full CI
+      - name: Verify merged main tree and actual validation scope of the final integration source
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}

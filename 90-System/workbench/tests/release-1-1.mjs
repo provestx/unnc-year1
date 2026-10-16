@@ -51,6 +51,8 @@ function github({
                     id: 1,
                     head_sha: sha,
                     head_branch: "codex/1.1-integration",
+                    path: ".github/workflows/release-targeted-validation.yml",
+                    event: "push",
                     status: "completed",
                     conclusion,
                   },
@@ -58,11 +60,10 @@ function github({
               }
             : url.includes("/jobs?")
               ? {
-                  jobs: [
-                    "node_regression",
-                    "browser_regression",
-                    "regression",
-                  ].map((name) => ({ name, conclusion: job })),
+                  jobs: ["targeted_validation"].map((name) => ({
+                    name,
+                    conclusion: job,
+                  })),
                 }
               : {
                   artifacts: [
@@ -79,7 +80,15 @@ test("release reuses the successful exact integration source build", async () =>
       repository: "provestx/unnc-year1",
       request: github(),
     }),
-    { sha, mainSha: null, tree: "3".repeat(40), runId: 1, artifactId: 2 },
+    {
+      sha,
+      mainSha: null,
+      tree: "3".repeat(40),
+      runId: 1,
+      artifactId: 2,
+      validationScope: "targeted-linux",
+      fullRegression: false,
+    },
   );
 });
 test("failed, skipped, stale and missing CI evidence cannot publish", async () => {

@@ -27,6 +27,20 @@ function temporary(t) {
 test("only exact fixed diagnostics and constrained service status messages are emitted", () => {
   for (const [error, phase, code] of [
     [
+      new Error(
+        "Final integration has no successful exact-scope validation run",
+      ),
+      "verify-promoted-main",
+      "SOURCE_CI_NOT_GREEN",
+    ],
+    [
+      new Error(
+        "Required exact-scope validation jobs must pass for this source SHA",
+      ),
+      "verify-promoted-main",
+      "SOURCE_CI_NOT_GREEN",
+    ],
+    [
       new Error("Tested build does not belong to the release commit"),
       "verify-tested-build",
       "BUILD_IDENTITY_MISMATCH",

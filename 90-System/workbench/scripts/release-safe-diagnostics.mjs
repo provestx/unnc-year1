@@ -83,6 +83,8 @@ const groups = [
     [
       "Final integration has no completed green full CI run",
       "Both Node and browser regression must pass for this source SHA",
+      "Final integration has no successful exact-scope validation run",
+      "Required exact-scope validation jobs must pass for this source SHA",
       "Tested source build artifact is missing or expired",
     ],
   ],

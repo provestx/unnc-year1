@@ -1,9 +1,10 @@
 name: Workbench regression
 
-# Full regression runs once per integrated candidate; draft PRs get focused checks.
+# Full regression remains an explicit manual option; this batch uses the
+# separately named user-authorized targeted validation on integration pushes.
 on:
   push:
-    branches: [main, "codex/1.1-integration"]
+    branches: [main]
   pull_request:
     paths:
       - "90-System/workbench/**"
@@ -61,7 +62,7 @@ jobs:
         run: npm run format:check
       - name: TypeScript
         run: npm exec tsc -- --noEmit
-      - name: Related Node tests only; full Node and browser are deferred to integration
+      - name: Related Node tests only; complete regression remains a separate manual option
         env:
           RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -78,7 +79,7 @@ jobs:
           retention-days: 7
 
   node_regression:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -161,9 +162,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-
   browser_regression:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -271,10 +271,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-
   regression:
     needs: [node_regression, browser_regression]
-    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/codex/1.1-integration'
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1.1-integration'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -303,7 +302,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify merged main has the exact tested integration tree and original green artifact
+      - name: Verify merged main has the exact validated integration tree and original build artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/release-ci-status.mjs

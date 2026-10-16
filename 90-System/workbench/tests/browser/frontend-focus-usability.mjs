@@ -31,8 +31,10 @@ assert.ok(
 );
 const worker = await testWorker();
 const bridge = await startStage2Preview({ learning: true });
+const executablePath =
+  process.env.CHROMIUM_EXECUTABLE || chromium.executablePath();
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  executablePath,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
   headless: true,
 });
@@ -50,6 +52,7 @@ const provenance = {
     encoding: "utf8",
   }).trim(),
   browser: browser.version(),
+  executablePath,
   node: process.version,
   label,
   headless: true,

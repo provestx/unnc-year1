@@ -7,6 +7,13 @@ const source = "1".repeat(40),
   repository = "provestx/unnc-year1",
   branch = "codex/1.1-integration";
 function fixture(options = {}) {
+  const full = options.validationScope === "full",
+    workflow = full
+      ? "workbench-regression.yml"
+      : "release-targeted-validation.yml",
+    names = full
+      ? ["node_regression", "browser_regression", "regression"]
+      : ["targeted_validation"];
   let mainReads = 0;
   const pr = {
     number: 99,
@@ -40,13 +47,17 @@ function fixture(options = {}) {
         sha: main,
         tree: { sha: options.treeMismatch ? "8".repeat(40) : tree },
       };
-    else if (route.startsWith("actions/workflows/"))
+    else if (route.startsWith(`actions/workflows/${workflow}/`))
       value = {
         workflow_runs: [
           {
             id: 1,
             head_sha: source,
             head_branch: branch,
+            path: options.wrongWorkflow
+              ? ".github/workflows/other.yml"
+              : `.github/workflows/${workflow}`,
+            event: options.event ?? "push",
             status: "completed",
             conclusion: options.failed ? "failure" : "success",
           },
@@ -56,6 +67,8 @@ function fixture(options = {}) {
                   id: 2,
                   head_sha: source,
                   head_branch: branch,
+                  path: `.github/workflows/${workflow}`,
+                  event: options.event ?? "push",
                   status: "in_progress",
                 },
               ]
@@ -64,13 +77,10 @@ function fixture(options = {}) {
       };
     else if (route.includes("/jobs?"))
       value = {
-        jobs: ["node_regression", "browser_regression", "regression"].map(
+        jobs: (options.duplicateJob ? [...names, names[0]] : names).map(
           (name) => ({
             name,
-            conclusion:
-              options.skipped && name === "browser_regression"
-                ? "skipped"
-                : "success",
+            conclusion: options.skipped ? "skipped" : "success",
           }),
         ),
       };
@@ -100,6 +110,8 @@ test("promotion accepts exact tree and final merged PR, preserves the actually t
     tree,
     runId: 1,
     artifactId: 2,
+    validationScope: "targeted-linux",
+    fullRegression: false,
   });
   assert.notEqual(result.sha, result.mainSha);
 });
@@ -111,7 +123,15 @@ test("exact integration CI lookup has a source tree but does not claim main prom
       repository,
       request: fixture(),
     }),
-    { sha: source, mainSha: null, tree, runId: 1, artifactId: 2 },
+    {
+      sha: source,
+      mainSha: null,
+      tree,
+      runId: 1,
+      artifactId: 2,
+      validationScope: "targeted-linux",
+      fullRegression: false,
+    },
   );
 });
 test("moved refs, unmerged/fork/wrong PR, different tree and incomplete source CI cannot promote", async () => {
@@ -125,6 +145,10 @@ test("moved refs, unmerged/fork/wrong PR, different tree and incomplete source C
     { skipped: true },
     { wrongArtifact: true },
     { expired: true },
+    { event: "pull_request" },
+    { event: "workflow_dispatch" },
+    { wrongWorkflow: true },
+    { duplicateJob: true },
     { pr: { merged: false } },
     { pr: { merged_at: null } },
     { pr: { merge_commit_sha: "7".repeat(40) } },
@@ -138,4 +162,27 @@ test("moved refs, unmerged/fork/wrong PR, different tree and incomplete source C
     await assert.rejects(
       verifiedBuild({ sha: main, repository, request: fixture(options) }),
     );
+});
+test("explicit full mode accepts its original jobs on manual runs, never calls targeted coverage full", async () => {
+  const result = await verifiedBuild({
+    sha: source,
+    branch,
+    repository,
+    validationScope: "full",
+    request: fixture({ validationScope: "full", event: "workflow_dispatch" }),
+  });
+  assert.equal(result.validationScope, "full");
+  assert.equal(result.fullRegression, true);
+  await assert.rejects(
+    verifiedBuild({
+      sha: source,
+      branch,
+      repository,
+      validationScope: "unknown",
+      request: () => {
+        throw Error("Must reject before GitHub read");
+      },
+    }),
+    /Invalid release source/,
+  );
 });

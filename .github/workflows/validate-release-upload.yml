@@ -9,7 +9,7 @@ on:
         options: [validate-upload-only]
         required: true
       source_ref:
-        description: "最终 P1/P2 组合分支，须先全绿 CI"
+        description: "最终 P1/P2 组合分支，须通过本次获准的 Linux 定向验证"
         type: choice
         options: [codex/1.1-integration]
         required: true
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify merged main promotion and its exact tested source CI artifact
+      - name: Verify merged main promotion, actual validation scope and exact source build artifact
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
