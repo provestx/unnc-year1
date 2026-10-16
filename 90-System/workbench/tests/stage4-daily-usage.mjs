@@ -86,6 +86,213 @@ function finiteGuard(f, { intakeId, sessionId, ...policy }, resolve) {
     dailyUsage: { ledger: f.ledger, resolve },
   });
 }
+function runtimeGuard(f, policy, resolve) {
+  return new code.RuntimePlatformBudgetGuard({
+    policy: { ...code.RUNTIME_PLATFORM_BUDGET_POLICY, ...policy },
+    store: new code.D1BudgetStateStore(f.db),
+    now: () => new Date("2026-10-14T12:00:00Z"),
+    dailyUsage: { ledger: f.ledger, resolve },
+  });
+}
+test("configured runtime uses shared default limits without expiry, approval hashes or acceptance/call-count gates", async (t) => {
+  const f = fixture(t),
+    intakeId = crypto.randomUUID();
+  const guard = runtimeGuard(
+    f,
+    {
+      intakeIds: [intakeId],
+      expiresAt: "2020-01-01T00:00:00Z",
+      maxCalls: 1,
+      maxAcceptanceCostMicros: 1,
+      maxDailyCostMicros: 1,
+      maxTotalCostMicros: 1,
+    },
+    async () => ({ principalKey: `native:${aliceId}`, questions: 0 }),
+  );
+  const input = () => ({
+    attemptId: crypto.randomUUID(),
+    intakeId,
+    model: "deepseek-flash",
+    inputBytes: 100,
+    maxOutputTokens: 100,
+    budgetStage: "acceptance",
+  });
+  for (let i = 0; i < 10; i++) {
+    const current = input();
+    assert.equal(
+      (await guard.approveRequest(current)).reservedCostMicros,
+      1_000_000,
+    );
+    assert.equal(
+      JSON.parse(
+        f.db.db
+          .prepare(
+            "SELECT budget_binding FROM ai_daily_usage WHERE attempt_id=?",
+          )
+          .get(current.attemptId).budget_binding,
+      ).policyHash,
+      undefined,
+    );
+  }
+  await denied(guard.approveRequest(input()));
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).dailyCostMicros,
+    0,
+  );
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,
+    90_000_000,
+  );
+  assert.equal(
+    await guard.approveRequest({ ...input(), intakeId: crypto.randomUUID() }),
+    null,
+  );
+});
+test("configured runtime preserves an existing request binding across policy changes and never resends unknown attempts", async (t) => {
+  const f = fixture(t),
+    intakeId = crypto.randomUUID();
+  const resolve = async () => ({
+    principalKey: `native:${aliceId}`,
+    questions: 0,
+  });
+  const oldGuard = finiteGuard(
+    f,
+    { intakeId, sessionId: crypto.randomUUID(), perCallCostMicros: 900_000 },
+    resolve,
+  );
+  const input = {
+    attemptId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    intakeId,
+    model: "deepseek-flash",
+    inputBytes: 100,
+    maxOutputTokens: 100,
+  };
+  await oldGuard.approveRequest(input);
+  const before = f.db.db
+    .prepare(
+      "SELECT request_hash,budget_binding FROM ai_daily_usage WHERE attempt_id=?",
+    )
+    .get(input.attemptId);
+  const snapshot = f.db.db
+    .prepare("SELECT payload FROM workbench_snapshot")
+    .get().payload;
+  const guard = runtimeGuard(f, { intakeIds: [intakeId] }, resolve);
+  const approved = await guard.approveRequest(input);
+  assert.equal(approved.reservedCostMicros, 900_000);
+  const start = {
+    attemptId: input.attemptId,
+    operationId: input.operationId,
+    intakeId,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: "2026-10-14T12:00:00Z",
+    approvalId: approved.approvalId,
+    reservedCostMicros: approved.reservedCostMicros,
+  };
+  const ledger = guard.wrapLedger({
+    async begin() {},
+    async beforeSend() {},
+    async finish() {},
+  });
+  await ledger.begin(start);
+  await ledger.beforeSend(start);
+  await assert.rejects(ledger.beforeSend(start));
+  const result = {
+    ...start,
+    finishedAt: start.startedAt,
+    durationMs: 0,
+    outcome: "failed",
+    code: "UNAVAILABLE",
+    billing: "unknown",
+    usage: null,
+    providerRequestId: null,
+  };
+  await ledger.finish(result);
+  await ledger.finish(result);
+  assert.equal(await guard.approveRequest(input), null);
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).totalCostMicros,
+    99_100_000,
+  );
+  assert.deepEqual(
+    f.db.db
+      .prepare(
+        "SELECT request_hash,budget_binding FROM ai_daily_usage WHERE attempt_id=?",
+      )
+      .get(input.attemptId),
+    before,
+  );
+  assert.equal(
+    f.db.db.prepare("SELECT payload FROM workbench_snapshot").get().payload,
+    snapshot,
+  );
+});
+test("configured runtime keeps whole-round question and money admission atomic and refunds only known-unsent attempts", async (t) => {
+  const f = fixture(t),
+    sessionId = crypto.randomUUID();
+  let questions = 100;
+  const guard = runtimeGuard(
+    f,
+    { resourceScopes: [{ kind: "learning_session", id: sessionId }] },
+    async () => ({ principalKey: `native:${aliceId}`, questions }),
+  );
+  const input = {
+    attemptId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    resource: { kind: "learning_session", id: sessionId },
+    ownerId: aliceId,
+    payloadHash: "c".repeat(64),
+    sourceFingerprint: "d".repeat(64),
+    model: "deepseek-flash",
+    inputBytes: 100,
+    maxOutputTokens: 100,
+  };
+  const approved = await guard.approveResourceRequest(input);
+  questions = 1;
+  await denied(
+    guard.approveResourceRequest({ ...input, attemptId: crypto.randomUUID() }),
+  );
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).dailyCostMicros,
+    9_000_000,
+  );
+  const start = {
+    attemptId: input.attemptId,
+    operationId: input.operationId,
+    resource: input.resource,
+    ownerId: aliceId,
+    payloadHash: input.payloadHash,
+    sourceFingerprint: input.sourceFingerprint,
+    provider: "deepseek",
+    model: "deepseek-flash",
+    startedAt: "2026-10-14T12:00:00Z",
+    approvalId: approved.approvalId,
+    reservedCostMicros: approved.reservedCostMicros,
+  };
+  const ledger = guard.wrapResourceLedger({
+    async begin() {},
+    async beforeSend() {},
+    async finish() {},
+  });
+  const result = {
+    ...start,
+    finishedAt: start.startedAt,
+    durationMs: 0,
+    outcome: "failed",
+    code: "UNAVAILABLE",
+    billing: "not_sent",
+    usage: null,
+    providerRequestId: null,
+  };
+  await ledger.finish(result);
+  await ledger.finish(result);
+  assert.equal((await f.ledger.remaining(`native:${aliceId}`)).questions, 100);
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).dailyCostMicros,
+    10_000_000,
+  );
+});
 const request = (change = {}) => ({
   principalKey: `native:${aliceId}`,
   attemptId: crypto.randomUUID(),
@@ -97,6 +304,101 @@ const request = (change = {}) => ({
 });
 const denied = (promise, error = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: error });
+test("Beijing natural month uses retained historical rows from that month and resets only allowance at midnight", async (t) => {
+  const f = fixture(t);
+  for (const [day, cost] of [
+    ["2026-09-30", 100_000_000],
+    ["2026-10-01", 90_000_000],
+  ])
+    f.db.db
+      .prepare(
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,'legacy:admin','upload',?,0,?,?,'settled')",
+      )
+      .run(crypto.randomUUID(), day, "c".repeat(64), cost, cost);
+  f.now("2026-10-31T15:59:59.999Z");
+  const before = await f.ledger.remaining(`native:${aliceId}`);
+  assert.equal(before.monthlyCostMicros, 10_000_000);
+  const input = request({ reservedCostMicros: 7_000_000 });
+  await f.ledger.reserve(input);
+  f.now("2026-10-31T16:00:00.000Z");
+  await denied(f.ledger.beforeSend(input), "DAY_CHANGED");
+  const after = await f.ledger.remaining(input.principalKey);
+  assert.equal(after.day, "2026-11-01");
+  assert.equal(after.month, "2026-11");
+  assert.equal(after.monthlyCostMicros, 100_000_000);
+  await f.ledger.settle(input, { billing: "not_sent" });
+  const renewed = await f.ledger.reserve(input);
+  assert.equal(renewed.day, "2026-11-01");
+  assert.equal(renewed.remaining.monthlyCostMicros, 93_000_000);
+  assert.equal(
+    f.db.db
+      .prepare("SELECT COUNT(*) n FROM ai_daily_usage WHERE state='settled'")
+      .get().n,
+    2,
+  );
+});
+test("concurrent monthly admission reserves the whole round once and leaves denied questions uncharged", async (t) => {
+  const f = fixture(t);
+  f.db.db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-01','legacy:admin','upload',?,0,96000000,96000000,'settled')",
+    )
+    .run(crypto.randomUUID(), "c".repeat(64));
+  const replies = await Promise.allSettled([
+    f.ledger.reserve(request({ questions: 60, reservedCostMicros: 1_000_000 })),
+    f.ledger.reserve(
+      request({
+        principalKey: `native:${bobId}`,
+        questions: 60,
+        reservedCostMicros: 1_000_000,
+      }),
+    ),
+  ]);
+  assert.equal(replies.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(
+    replies.find((r) => r.status === "rejected").reason.code,
+    "USAGE_LIMIT",
+  );
+  assert.equal(
+    f.db.db.prepare("SELECT SUM(questions) q FROM ai_daily_usage").get().q,
+    60,
+  );
+  assert.equal(
+    (await f.ledger.remaining(`native:${aliceId}`)).monthlyCostMicros,
+    3_000_000,
+  );
+});
+test("uncertain sends never become refundable or resendable when monthly allowance resets", async (t) => {
+  const f = fixture(t),
+    input = request();
+  f.now("2026-10-31T15:59:59.000Z");
+  await f.ledger.reserve(input);
+  await f.ledger.beforeSend(input);
+  f.ledger.assertSendPeriod(input.attemptId);
+  f.now("2026-10-31T16:00:00.000Z");
+  assert.throws(() => f.ledger.assertSendPeriod(input.attemptId), {
+    code: "DAY_CHANGED",
+  });
+  await f.ledger.settle(input, { billing: "unknown" });
+  await denied(
+    f.ledger.settle(input, { billing: "not_sent" }),
+    "ATTEMPT_REPLAY",
+  );
+  await denied(f.ledger.beforeSend(input), "ATTEMPT_REPLAY");
+  assert.equal((await f.ledger.reserve(input)).state, "unknown");
+  assert.equal(
+    (await f.ledger.remaining(input.principalKey)).monthlyCostMicros,
+    100_000_000,
+  );
+  assert.equal(
+    f.db.db
+      .prepare(
+        "SELECT day,reserved_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+      )
+      .get(input.attemptId).day,
+    "2026-10-31",
+  );
+});
 test("whole-round question admission is atomic and uploads do not consume its hundred questions", async (t) => {
   const f = fixture(t),
     input = request({ questions: 100 });
@@ -179,7 +481,7 @@ test("a failed whole-round money admission does not use any of its questions", a
     0,
   );
 });
-test("the lifetime hundred yuan survives day rollover and insufficient recognition reserve stops practice", async (t) => {
+test("the monthly hundred yuan survives day rollover and insufficient recognition reserve stops practice", async (t) => {
   const f = fixture(t);
   f.db.db
     .prepare(
@@ -211,10 +513,12 @@ test("the lifetime hundred yuan survives day rollover and insufficient recogniti
   );
   assert.deepEqual(normal.remaining, {
     day: "2026-10-14",
+    month: "2026-10",
     questions: 99,
     practiceCostMicros: 0,
     dailyCostMicros: 9_500_000,
     totalCostMicros: 3_000_000,
+    monthlyCostMicros: 3_000_000,
   });
   await denied(boundary.ledger.reserve(request({ reservedCostMicros: 1 })));
   assert.deepEqual(
@@ -283,7 +587,7 @@ test("known not-sent refunds questions and money once, while a reported whole-ro
     "ATTEMPT_REPLAY",
   );
 });
-test("sent or unknown work cannot refund or resend; its lifetime hold survives the reset of Beijing daily allowances", async (t) => {
+test("sent or unknown work cannot refund or resend; its monthly hold survives the reset of Beijing daily allowances", async (t) => {
   const f = fixture(t),
     input = request({ questions: 2, reservedCostMicros: 7_000_000 });
   await f.ledger.reserve(input);
