@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   feature_checks:
-    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && github.head_ref != 'codex/1.1-draft409-fix'
+    if: github.event_name == 'pull_request' && github.head_ref != 'codex/1.1-integration' && !(github.head_ref == 'codex/1.1-draft409-fix' && github.event.pull_request.number == 51)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

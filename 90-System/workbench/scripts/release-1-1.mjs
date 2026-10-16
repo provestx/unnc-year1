@@ -1,12 +1,13 @@
-// User-dispatched production release. CI owns the build and all tests; this
-// runner changes traffic only after the complete recovery artifact is saved.
+// User-dispatched production release. Normal releases reuse validated builds.
+// The explicit draft409 exception is unvalidated and performs no model smoke.
+// Traffic changes only after the complete recovery artifact is saved.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { bindNativeOwner } from "./bind-native-owner.mjs";
-import { verifiedBuild } from "./release-ci-status.mjs";
+import { verifiedBuild, verifiedDraft409Build } from "./release-ci-status.mjs";
 import {
   requireDispatch,
   releaseConfig,
@@ -119,24 +120,38 @@ export async function publishRelease({
   bindOwner = bindNativeOwner,
   recordEmergency = rememberEmergencyVersion,
   assertMain = async () => {
-    const promoted = await verifiedBuild({
+    const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
+    const verify = unvalidated ? verifiedDraft409Build : verifiedBuild;
+    const promoted = await verify({
       sha: mainSha,
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
     });
-    if (promoted.sha !== sha || (tree && promoted.tree !== tree))
+    if (
+      promoted.sha !== sha ||
+      (tree && promoted.tree !== tree) ||
+      (unvalidated && (sha !== mainSha || !tree))
+    )
       throw new Error(
         "Reviewed tested source changed before traffic selection",
       );
+    return promoted;
   },
 }) {
-  let active, candidate, result, failure;
+  const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
+  const validation = unvalidated
+    ? { validationScope: "unvalidated", testsRun: false, fullRegression: false }
+    : {};
+  let active, candidate, result, failure, promotion;
   let phase = "read-current-release";
   let config;
   try {
     config = releaseConfig(path.join(backupDirectory, "selection"));
   } catch (cause) {
-    throw releaseFailure(cause, "prepare-selection-config");
+    const error = releaseFailure(cause, "prepare-selection-config");
+    if (unvalidated)
+      error.release = { status: "failed", buildSourceSha: sha, ...validation };
+    throw error;
   }
   const guardedQuery = async (...args) => {
     await assertLease();
@@ -150,15 +165,18 @@ export async function publishRelease({
     phase = "enable-maintenance";
     await maintenance(guardedQuery, true);
     await assertLease();
-    phase = "prepare-owner";
-    await bindOwner({ query: guardedQuery, apply: true });
-    phase = "prepare-smoke";
-    const credentials = await prepareSmoke(guardedQuery);
+    let credentials;
+    if (!unvalidated) {
+      phase = "prepare-owner";
+      await bindOwner({ query: guardedQuery, apply: true });
+      phase = "prepare-smoke";
+      credentials = await prepareSmoke(guardedQuery);
+    }
     phase = "upload-retained-version";
     candidate = await upload({ active, sha });
     await assertLease();
     phase = "verify-promoted-main";
-    await assertMain();
+    promotion = await assertMain();
     phase = "select-version";
     try {
       await select(candidate, config);
@@ -178,20 +196,27 @@ export async function publishRelease({
     phase = "public-version-readback";
     await readPublic({ expectedCommit: sha, attempts: 12 });
     await assertLease();
-    phase = "ordinary-account-smoke";
-    const smokeResult = await smoke({
-      credentials,
-      expectedCommit: sha,
-      ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
-    });
+    let smokeResult = { status: "not-run-user-requested", ai: "not-run" };
+    if (!unvalidated) {
+      phase = "ordinary-account-smoke";
+      smokeResult = await smoke({
+        credentials,
+        expectedCommit: sha,
+        ai: !revision(active) || process.env.RELEASE_AI_SMOKE === "true",
+      });
+    }
     // The registered ordinary account is the sole academic maintenance
     // exception. Owner acceptance and public reopening remain separate.
     phase = "confirm-maintenance";
     await maintenance(guardedQuery, true);
     result = {
-      status: "published-awaiting-owner-acceptance",
+      status: unvalidated
+        ? "published-unverified-awaiting-owner-acceptance"
+        : "published-awaiting-owner-acceptance",
       commit: sha,
-      testedSourceSha: sha,
+      ...(unvalidated
+        ? { buildSourceSha: sha, prHeadSha: promotion?.prHeadSha, ...validation }
+        : { testedSourceSha: sha }),
       promotedMainSha: mainSha,
       sourceTree: tree,
       maintenance: "enabled",
@@ -253,7 +278,16 @@ export async function publishRelease({
     failure.release.cleanup = "unconfirmed";
     failure.message += "; cleanup=unconfirmed";
   }
-  if (failure) throw failure;
+  if (failure) {
+    if (unvalidated)
+      failure.release = {
+        ...failure.release,
+        buildSourceSha: sha,
+        ...validation,
+        smoke: { status: "not-run-user-requested", ai: "not-run" },
+      };
+    throw failure;
+  }
   return result;
 }
 
@@ -272,6 +306,7 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const unvalidated = process.env.RELEASE_UNVALIDATED_DRAFT409 === "true";
   let phase = "authorize-dispatch";
   try {
     requireDispatch();
@@ -281,10 +316,24 @@ if (
       tree = process.env.RELEASE_SOURCE_TREE;
     if (!/^[a-f0-9]{40}$/.test(sha ?? "") || !/^[a-f0-9]{40}$/.test(tree ?? ""))
       throw new Error("Reviewed tested source identity is required");
-    phase = "verify-tested-build";
+    if (unvalidated && sha !== mainSha)
+      throw new Error("Invalid release source");
+    phase = unvalidated ? "verify-source" : "verify-tested-build";
     const build = verifyTestedBuild({ sha, tree });
     if (process.argv[2] === "--verify-build")
-      console.log(JSON.stringify(build));
+      console.log(
+        JSON.stringify(
+          unvalidated
+            ? {
+                ...build,
+                buildSourceSha: sha,
+                validationScope: "unvalidated",
+                testsRun: false,
+                fullRegression: false,
+              }
+            : build,
+        ),
+      );
     else {
       phase = "verify-backup";
       assertBackup(process.env.RELEASE_BACKUP_DIR, mainSha);
@@ -301,12 +350,17 @@ if (
       phase = "write-summary";
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
+        unvalidated
+          ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行测试或学术/AI smoke，维护全程开启。验收后由 owner 本人开放网站。\n`
+          : `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
       );
       console.log(JSON.stringify(result));
     }
   } catch (error) {
-    const message = releaseFailureText(error, phase);
+    const message =
+      (unvalidated
+        ? "未经验证发布；validationScope=unvalidated; testsRun=false; fullRegression=false; smoke=not-run-user-requested; "
+        : "") + releaseFailureText(error, phase);
     console.error(message);
     try {
       if (process.env.GITHUB_STEP_SUMMARY)

@@ -79,7 +79,13 @@ export async function prepareSmokeSource({
   let state = await uploaded.json();
   for (
     let attempt = 0;
-    attempt < 30 && ["staged", "validating", "parsing"].includes(state.state);
+    attempt < 30 &&
+    !state.failure &&
+    !["unknown", "failed", "cancelled"].includes(state.modelJob?.state) &&
+    (["staged", "validating", "parsing"].includes(state.state) ||
+      (state.state === "awaiting_confirmation" &&
+        !state.draft &&
+        ["queued", "running"].includes(state.modelJob?.state)));
     attempt++
   ) {
     await wait(2000);
@@ -91,6 +97,11 @@ export async function prepareSmokeSource({
     throw new Error(
       "Smoke source parsing did not produce this account's verified upload",
     );
+  if (
+    state.failure ||
+    ["unknown", "failed", "cancelled"].includes(state.modelJob?.state)
+  )
+    throw new Error("Smoke source real recognition did not complete");
   if (state.state === "committed" && state.receipt.materialVersionId) {
     const existing = await json(
       `/api/local/v2/materials/initial-questions?materialVersionId=${encodeURIComponent(state.receipt.materialVersionId)}`,
@@ -101,14 +112,9 @@ export async function prepareSmokeSource({
   }
   if (state.state !== "awaiting_confirmation")
     throw new Error("Smoke source parsing did not complete");
+  // Production already queues recognition after parsing. Never start another
+  // model operation while that request is running or its outcome is uncertain.
   if (!state.draft)
-    state = await json("/api/local/v2/intake/draft", {
-      contractVersion,
-      operationId: randomUUID(),
-      intakeId: state.intakeId,
-      expectedRevision: state.revision,
-    });
-  if (!state.draft || state.failure)
     throw new Error("Smoke source real recognition did not complete");
   const saved = await json("/api/local/v2/intake/confirm", {
     contractVersion,

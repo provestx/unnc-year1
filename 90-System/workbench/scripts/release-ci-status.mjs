@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 const integration = "codex/1.1-integration";
 const draft409Branch = "codex/1.1-draft409-fix";
 // Filled with the actual draft PR number before this exception can be used.
-const draft409PullRequest = 0;
+const draft409PullRequest = 51;
 const hash = (value) => /^[a-f0-9]{40}$/.test(value ?? "");
 function githubRead({ repository, token, request = fetch }) {
   return async (route) => {
@@ -67,7 +67,7 @@ export async function verifiedDraft409Build({
     promoted.sha !== sha ||
     promoted.tree?.sha !== source.tree.sha
   )
-    throw new Error("Merged main tree differs from the tested integration source");
+    throw new Error("Merged main tree differs from the fixed hotfix source");
   if (
     (await get(`git/ref/heads/${draft409Branch}`)).object?.sha !== prHeadSha ||
     (await get("git/ref/heads/main")).object?.sha !== sha

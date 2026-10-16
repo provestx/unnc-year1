@@ -82,6 +82,10 @@ jobs:
       - name: Record this fresh build as unvalidated
         if: env.RELEASE_UNVALIDATED_DRAFT409 == 'true'
         env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_WRITE_LOGS: "false"
           RELEASE_PR_HEAD_SHA: ${{ steps.ci.outputs.pr-head-sha }}
         run: |
           node --input-type=module <<'NODE'

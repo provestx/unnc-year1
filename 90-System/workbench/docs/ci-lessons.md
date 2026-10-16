@@ -7,6 +7,8 @@
 - 写入前TimeTravel+完整D1导出成功；私有7天artifact12057875015，81088bytes，ZIP SHA256 `ea19b444f37fa161fd3456d2e86af8cccfbb0b28239c3cac02c3479dc1c79a03`，2026-10-23T15:49:26Z到期，未下载内容。发布日志本地文件SHA256 `1012083bafe44f75dd9a7bc7b2a3b33b67d51fec67c5871660bfcf3c0b596328`，证据JSON `805e0f1f39d7a6a6e71bd898b0dffe2a0a73e1fd9e13f84dc4e3d832f6a3f274`。
 - 源码存在明确风险：smoke在awaiting_confirmation且draft为空时未查看后台modelJob，就以另一随机operation请求draft；后台自动识别可能已占锁、改revision或已发送。409可能在预发送guard、首CAS或末CAS，原HTTP日志未保存业务code与被拒请求revision；必须先读取该专用已退役样本的结构/计数/结算状态，不能把清理后快照当作失败瞬间，也不能据猜测重发模型。
 - 用户23:53要求合盖暂停，已停止本地和生产；当时补记因连接关闭失败，未虚报写入成功。本条在重连后补写。用户随后00:04明确“修完直接推送发布，不再进行其他验证”；仅本次当前409最小修复的一次未验证发布获准，不加跑测试或单独上传验证，不借旧green/产物，不新增付费AI验收；保留必要freshbuild、精确来源、备份、维护和部署回读，成功后由provest本人验收并亲手开放，失败即停不重跑/回滚。
+- 受限修复分支的必要真实诊断 [38930634953](https://github.com/provestx/unnc-year1/actions/runs/38930634953) / job117073417883成功，源码fbc906750925bb19d9270693eaa1ffcbbaa25d9f；固定SELECT1条/HTTP200/matched1/rows_written0/changed_dbfalse/rows_read47。清理后16:16:33Z快照：本人receipt/parsedRevision真、1页；awaiting_confirmation/attempt2、job running且revision一致，deadline有效但现已过期，无draft/completion；draft操作仅1条pending且与job一致。call1为complete/failed/not_sent/UNAVAILABLE，无providerHTTP；upload usage仍reserved/questions0/预占1000000 micro-CNY、实收NULL/sentCount0。只读未触发AI或写入，没有清除预占；当前快照不唯一还原409瞬间或提供方收费。最小客户端修复应等待既有queued/running，不另发draft；未知/失败/原时限到达则停止，不能借重发使其变绿。
+- 最小修复仅release smoke客户端：原30次×2秒轮询纳入已有queued/running识别，删除额外draft POST，failure/unknown/failed/cancelled即停；本人receipt、confirm及私有题源校验保留。未跑任何新增测试/检查/本地build。发布例外仅固定PR51及其分支，M/H必须同树、fresh build与manifest/公开commit均=M，明确unvalidated/testsRun=false，run/artifact不借旧值；跳过学术/AI smoke及owner重绑，不改权限/预算/状态机。旧call与usage分步结算可以留下已记not_sent但仍reserved的中间态，当前¥1为未释放预占，实收仍未知；本次不擅自改账或付费重试。
 
 ## 2026-10-16：首发真实 PDF 来源冒烟未通过，候选保持维护
 
