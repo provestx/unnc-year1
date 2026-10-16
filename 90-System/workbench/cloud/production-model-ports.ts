@@ -333,6 +333,8 @@ export async function createProductionModelDomainPorts(
     });
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
     if (committedQuestions) {
+      if (!record.pages.some((page) => page.text.trim()))
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       if (!env.MATERIAL_ORIGINALS || !status.receipt?.materialVersionId)
         return forbidden();
       const snapshot = await readPrivateOriginalSnapshot(

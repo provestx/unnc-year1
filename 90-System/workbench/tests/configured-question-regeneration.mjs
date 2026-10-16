@@ -27,10 +27,25 @@ async function learningSchema(f) {
 }
 
 test("configured production regenerates missing questions from confirmed original pages with quota and unknown replay protection", async (t) => {
+  const OriginalDate = Date;
+  const fixedNow = Date.now();
+  class FixedDate extends OriginalDate {
+    constructor(...args) {
+      super(...(args.length ? args : [fixedNow]));
+    }
+    static now() {
+      return fixedNow;
+    }
+  }
+  globalThis.Date = FixedDate;
+  t.after(() => {
+    globalThis.Date = OriginalDate;
+  });
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
+    r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"],
     enabled: false,
     origin: "https://runtime.example.invalid",
   });
@@ -41,8 +56,6 @@ test("configured production regenerates missing questions from confirmed origina
     "INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')",
     ALICE,
   );
-  const originalObjects = new Map(),
-    cleanObjects = new Map();
   const monetaryPolicy = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
   delete monetaryPolicy.intakeIds;
   delete monetaryPolicy.resourceScopes;
@@ -56,26 +69,13 @@ test("configured production regenerates missing questions from confirmed origina
       reservations: [],
     }),
   );
-  const bucket = (objects) => ({
-    async get(key) {
-      assert.doesNotMatch(key, /^release-reviews\//);
-      const bytes = objects.get(key);
-      return bytes
-        ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
-        : null;
-    },
-    async put(key, value) {
-      objects.set(key, Uint8Array.from(value));
-      return { key };
-    },
-    async delete(key) {
-      objects.delete(key);
-    },
-  });
   const sends = [];
   let omitRecallQuestions = false,
     loseResponse = false;
   const previousFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     const body = JSON.parse(init.body);
@@ -140,16 +140,11 @@ test("configured production regenerates missing questions from confirmed origina
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: bucket(originalObjects),
-    MATERIAL_CLEAN: bucket(cleanObjects),
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
     GRADER_API_KEY: "SYNTHETIC_ONLY",
   });
-  let runtime;
-  try {
-    runtime = await api.ensureConfiguredProductionRuntime(f.env);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
+  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
   const call = async (actor, route, options) => {
     const request = await f.request(actor, route, options);
     request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
@@ -325,7 +320,7 @@ test("configured production regenerates missing questions from confirmed origina
     input: { ...unknownInput, operationId: crypto.randomUUID() },
   });
   assert.equal(sends.length, 4);
-  assert.equal(cleanObjects.size, 0);
+  assert.equal((await f.r2.MATERIAL_CLEAN.list()).objects.length, 0);
   // The source can fail after the running job CAS but before provider entry.
   // That server-known zero-send failure remains retryable with a new op.
   const interrupted = await uploadWithoutQuestions(
@@ -392,5 +387,49 @@ test("configured production regenerates missing questions from confirmed origina
     sends.length,
     6,
     "explicit new operation sends once after source recovery",
+  );
+  // Historical OCR can have persisted an empty page snapshot. It remains a
+  // retained own material, but cannot support question generation or a charge.
+  const empty = await uploadWithoutQuestions("Empty stored OCR");
+  const emptyRow = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(empty.receipt.intakeId)
+    .first();
+  const emptyRecord = JSON.parse(emptyRow.payload);
+  emptyRecord.pages = emptyRecord.pages.map((page) => ({
+    ...page,
+    text: "   \n",
+  }));
+  emptyRecord.status.document.visualPageCount = 1;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(emptyRecord),
+    empty.receipt.intakeId,
+  );
+  const usageBefore = (
+    await f.DB.prepare("SELECT COUNT(*) n FROM ai_daily_usage").first()
+  ).n;
+  const sendsBefore = sends.length;
+  const unsupported = await requestAs(
+    ALICE,
+    "/materials/regenerate-questions",
+    {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: empty.receipt.materialVersionId,
+    },
+  );
+  assert.equal(unsupported.status, 403);
+  assert.equal((await unsupported.json()).error.code, "SOURCE_UNAVAILABLE");
+  assert.equal(
+    sends.length,
+    sendsBefore,
+    "empty stored OCR invokes no model transport",
+  );
+  assert.equal(
+    (await f.DB.prepare("SELECT COUNT(*) n FROM ai_daily_usage").first()).n,
+    usageBefore,
+    "empty stored OCR creates no reservation or charge",
   );
 });

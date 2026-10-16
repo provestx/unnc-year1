@@ -801,7 +801,11 @@ export class IntakeService implements IntakePort {
         )
       : null;
     if (regenerate) {
-      if (!source || source.row.intakeId !== input.intakeId)
+      if (
+        !source ||
+        source.row.intakeId !== input.intakeId ||
+        !source.pages.some((page) => page.text.trim())
+      )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       const bytes = await this.options.storage.get(
         source.original.original.privateStorageKey,
