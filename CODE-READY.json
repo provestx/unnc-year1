@@ -1,84 +1,91 @@
 {
-  "status": "BINDING_ACTIONS_READY_FOR_CLAUDE_REVIEW",
-  "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
-  "sourceCommit": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
-  "lastVerifiedMainSha": "92337cd929c0790a08482e007c675690eee987c0",
-  "productionConsumable": false,
-  "CI": {
-    "runId": 38842241385,
-    "conclusion": "success",
-    "actualCheckout": "92337cd929c0790a08482e007c675690eee987c0",
-    "receiptSha256": "30ac137dad064e06499c75d1517200fd3aed59018c92bb203ec53c72895cd9eb"
-  },
-  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-  "proposalSha256": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa",
-  "actionSha256": {
-    "candidate": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53",
-    "applied": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a"
-  },
-  "expiresAt": 1792166340000,
-  "windowBeijing": "2026-10-16 11:20-23:59",
-  "metadataObservedAtUtc": {
-    "startedAt": "2026-10-16T04:43:00.928Z",
-    "finishedAt": "2026-10-16T04:43:05.520Z"
-  },
-  "bindingCount": 11,
-  "preservedMetadataHashCount": 5,
-  "files": [
+  "schemaVersion": "unnc-code-ready-v1",
+  "status": "CODE-READY",
+  "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "parentSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+  "sourceBranch": "codex/stage9-production-plan",
+  "changeScope": "Exactly the preservation comparator and one regression test",
+  "changedFiles": [
     {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
-      "bytes": 2476,
-      "sha256": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09"
+      "path": "90-System/workbench/scripts/production-migration-ledger.mjs",
+      "additions": 20,
+      "deletions": 4,
+      "sha256": "f8e67cebd31ce4873d0518f1a0d618ec07e28af7cd6fd043cf0dcbe0c86435fe"
     },
     {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
-      "bytes": 22931,
-      "sha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723"
-    },
-    {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
-      "bytes": 2478,
-      "sha256": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955"
-    },
-    {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
-      "bytes": 7954,
-      "sha256": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826"
-    },
-    {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
-      "bytes": 15117,
-      "sha256": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a"
-    },
-    {
-      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
-      "bytes": 1493,
-      "sha256": "999441733a996de606b44067f79e26bc6e9a24fb985c34e66585f90b1d92ec9b"
+      "path": "90-System/workbench/tests/stage8-production-migrations.mjs",
+      "additions": 46,
+      "deletions": 0,
+      "sha256": "f4ac6ae8d0ea3f1f9c6017e1dfd5be979c079347b70ff644ebe7b24366e9d413"
     }
   ],
-  "baselineMeaning": "14-field reviewed expected baseline. latest=active remains explicit expected equality. Personal/taskview remains historical B2 expected;8 freshly read task tables matched it. Not a current full9-table proof; existing runtime must read and compare all9.",
-  "publicBuild": {
-    "url": "https://unncstudy.online/api/public/app-version",
-    "startedAtUtc": "2026-10-16T04:05:27.932Z",
-    "finishedAtUtc": "2026-10-16T04:05:29.727Z",
-    "version": "v0.5.13",
-    "commit": "0253f5106e8957aedf013c3d57788352908371a2"
+  "preservationPolicy": {
+    "structureOnlyTables": [
+      "auth_rate_limits",
+      "auth_form_tokens",
+      "auth_sessions",
+      "login_attempts",
+      "auth_password_reset_tokens"
+    ],
+    "comparedFields": [
+      "name",
+      "schemaHash"
+    ],
+    "allOtherTablesRetainFullRowComparison": true,
+    "objectsComparisonUnchanged": true,
+    "missingAndDuplicateGuardsUnchanged": true,
+    "authUsersAndRevokedLegacyRemainStrict": true
   },
-  "inventoryMeaning": "Fixed7-field expected bucket policy digests; not live R2 inventory receipts. Runtime must GET and match them.",
-  "authorityCreated": false,
-  "bindingApplied": false,
-  "independentReviewPending": true,
-  "userConfirmationPending": true,
-  "safety": {
-    "newAIcalls": 0,
-    "AIcallsUsed": 2,
-    "AIcallsMaximum": 5,
-    "unknownAttemptsRetained": 2,
-    "refundOrResend": false,
-    "GO": false,
-    "R2Operations": 0,
-    "productionWrites": 0,
-    "newFormalPackage": false
+  "validation": {
+    "targetedTestFile": "90-System/workbench/tests/stage8-production-migrations.mjs",
+    "tests": 46,
+    "passed": 46,
+    "failed": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "durationSeconds": 15.053,
+    "nodeExitCode": 0,
+    "eslintExitCode": 0,
+    "prettierExitCode": 0,
+    "gitDiffCheckExitCode": 0,
+    "fixtureMode": "Local isolated SQLite and Miniflare D1 with explicit loopback permission; no production or model requests"
   },
-  "nextStep": "Claude BINDING-APPROVED then explicit user confirmation, sameM package refresh and one synthetic question/answer AI acceptance before GO. No full rehearsal."
+  "fastFlow": {
+    "authorizationSignalCommit": "1bd9ec46aec7170af200a722b856f56e3dfe5b93",
+    "authorizationSignalBlob": "ffa9aa2ff3b468dd6b5738505acc325129a1c432",
+    "signalLabel": "15:5x",
+    "candidateCodeApprovalPending": true,
+    "mainFastForwardOperator": "Claude after exact code review",
+    "independentCandidateCiIsNotABlockingGate": true,
+    "publishWorkflowFullChecksRequired": true
+  },
+  "historicalCi": {
+    "runId": 38858599001,
+    "sourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "conclusion": "success",
+    "nodeTests": 2507,
+    "nodeFiles": 150,
+    "browserFiles": 29,
+    "browserTests": 33,
+    "evidenceSha256": "c908d3bfac481ab360e77987fa80f1e9d0ec5e3ad7d2b5e614591e29b9363eb6",
+    "newCandidateFullCiClaimedSuccess": false
+  },
+  "newBaseline": {
+    "snapshotAvailableAtUtc": "2026-10-16T07:45:03.253Z",
+    "size": 344385,
+    "sha256": "7520ec4ffd6d5bf817768234ff857ea94c4ad20c7c95299aa25b81205db64d72",
+    "databaseName": "unncstudy-personal",
+    "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+    "sqlKeptPrivate": true,
+    "sqlUploaded": false,
+    "fullSqlBodyIncluded": false
+  },
+  "newPackageStatus": "pending-reviewed-source-and-formal-generation",
+  "previousReadyManifestIsHistorical": "ea24448a79c90ce467c1fe25066d860ac4ba8bec07da70c46730bcb2d488dab0",
+  "newR2WritesPerformed": false,
+  "newGoGranted": false,
+  "publishTriggered": false,
+  "productionD1WritesPerformed": false,
+  "modelSubmissions": 0,
+  "expiresAt": 1792166340000
 }
