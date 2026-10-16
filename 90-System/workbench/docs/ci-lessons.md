@@ -187,3 +187,9 @@
 - 依赖与环境边界：独立 npm ci 安装 789 包；lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，Miniflare `4.20260515.0`、workerd `1.20260515.1`、Wrangler `4.92.0` 与 lock 一致。CI 为 Ubuntu 24.04.5 / Node `v24.21.0`；本地为 Darwin arm64 / Node `v24.19.0`，使用 Darwin workerd 包，不能称精确 Linux 重现。尝试独立获取 node-darwin-arm64@24.21.0 返回 ETARGET，不以另一 patch 版冒称同环境。
 - 尚未确认的独立失败：CI stage6 D1 用例在 fixture 首次 prepare 时抛 Miniflare `SynchronousFetcher.fetch` 的 `message?.id === id` 断言；本地该完整文件原样 15/15 通过，接线后再次包含在 23/23 中。每次 fixture 都有独立 API bundle / DB / Miniflare，t.after 返回 dispose Promise；文件使用 Node 默认进程隔离，未发现共享 wrapper 或提前 dispose 的证据。同步代理通知时序仅为待证候选，不记作 CI 根因，也不以课程修复声称已解决此断言。
 - 下次最小检查：新增模块方法必须在 actual HTTP assembly 完整转接，并运行两种真实持久层的原完整接口测试；代理断言应保留实际环境、堆栈和复现条件，不能用独立通过或重复旧 run 掩盖。未 rerun 旧 run、未执行生产或 CI 推送。
+
+## 2026-10-16：仅本次 1.1 首批的最终 CI 与发布授权
+
+- 用户新授权：首批集中为一个最终 `codex/1.1-integration → main` PR；最终 head H 的一次完整 CI 全绿且 Claude 最终审查没有 🔴 后，助手在 GitHub 合并。main 合并提交 M 只做 promotion 来源核验，必须与 H 的 tree 精确一致、来自该已合并 PR，并复用 H 原始产物；不得把 M 的 promotion 核验记作 M 完整测试通过。最终 run、H、实际 checkout、M、tree 和产物哈希在真实执行后补记，本段不是 CI 或发布成功证据。
+- 本次交付顺序：来源核验后，经 GitHub 工作流完成仅上传验证，通过后立即发布，中间不夹其他工作。普通用户无需 Merge 或 Run workflow；最后由 `provest` 本人登录验收并亲手关闭维护。上传验证、发布或 smoke 失败继续维护，不自动回滚；应急 1.0 只在明确要求回滚时使用。
+- 验证与范围：旧失败／未启动 run 不重跑、未执行不计通过，实质代码变化须对应新的 H 验证；复用 H 产物不得重建或绕过来源检查。生产动作仍只经 GitHub 工作流，Mac 不执行生产命令；本次授权不改变后续常规发布规则，也不授权清空数据、owner 正式同步、网页额度设置或 R2 字节备份等第二批工作。
