@@ -1788,7 +1788,7 @@ try {
       {
         version: readCurrentVersion(),
         passed: checks.length,
-        total: onlyCase ? 1 : 8,
+        total: onlyCase ? 1 : 9,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,
