@@ -202,3 +202,8 @@
 - 用户新授权：首批集中为一个最终 `codex/1.1-integration → main` PR；最终 head H 的一次完整 CI 全绿且 Claude 最终审查没有 🔴 后，助手在 GitHub 合并。main 合并提交 M 只做 promotion 来源核验，必须与 H 的 tree 精确一致、来自该已合并 PR，并复用 H 原始产物；不得把 M 的 promotion 核验记作 M 完整测试通过。最终 run、H、实际 checkout、M、tree 和产物哈希在真实执行后补记，本段不是 CI 或发布成功证据。
 - 本次交付顺序：来源核验后，经 GitHub 工作流完成仅上传验证，通过后立即发布，中间不夹其他工作。普通用户无需 Merge 或 Run workflow；最后由 `provest` 本人登录验收并亲手关闭维护。上传验证、发布或 smoke 失败继续维护，不自动回滚；应急 1.0 只在明确要求回滚时使用。
 - 验证与范围：旧失败／未启动 run 不重跑、未执行不计通过，实质代码变化须对应新的 H 验证；复用 H 产物不得重建或绕过来源检查。生产动作仍只经 GitHub 工作流，Mac 不执行生产命令；本次授权不改变后续常规发布规则，也不授权清空数据、owner 正式同步、网页额度设置或 R2 字节备份等第二批工作。
+
+## 2026-10-16：最终集成本地预检先发现服务端 bundle 目标漂移
+
+- 不是 CI run：最终提交前本地 release preflight，docs5项通过，runtime在 production-task-preflight 文件装配时报 node:async_hooks/node:crypto 无法按 browser 目标解析，其余195项通过，不能计整组绿灯。新增维护守卫使实际 site-tasks 依赖服务端 Node 兼容模块；预检 helper 和对应测试仍沿用 browser bundle 目标。
+- 最小修复：这两个 Node 侧装配点改为 platform=node；保留实际 task service、只读 adapter、固定 SELECT 白名单、隐私拒绝和全部原断言。完整该文件20/20通过；随后重跑整组发布预检。未放宽权限、测试断言或时限，未连接生产。
