@@ -11,6 +11,11 @@ import {
   type ErrorCode,
 } from "../stage2-contracts";
 import { IntakeError } from "./errors";
+import {
+  unsafeModelOutput,
+  unsafeModelSchema,
+  type ModelOutputReason,
+} from "../model-output-diagnostics";
 
 export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
 export const INTAKE_AI_LIMITS = {
@@ -29,7 +34,11 @@ const selectionSchema = z
   .strict();
 export type DraftSelection = z.infer<typeof selectionSchema>;
 const terms = new Set(["semester_1", "semester_2", "summer", "other"]);
-function fail(code: ErrorCode): never {
+function fail(
+  code: ErrorCode,
+  reason: ModelOutputReason = "output_structure",
+): never {
+  if (code === "UNSAFE_OUTPUT") return unsafeModelOutput(reason);
   throw new IntakeError(code);
 }
 function academicYear(value: string) {
@@ -58,17 +67,18 @@ function safeText(value: string, code: ErrorCode) {
         pattern.test(normalized.replace(/\s+/gu, " ")),
     )
   )
-    fail(code);
+    fail(code, "forbidden_text");
 }
 function boundedOutput(raw: unknown, code: ErrorCode) {
   let characters = 0;
   let nodes = 0;
   const seen = new Set<object>();
   const visit = (value: unknown, depth: number) => {
-    if (++nodes > 6000 || depth > 8) fail(code);
+    if (++nodes > 6000 || depth > 8) fail(code, "output_bound");
     if (typeof value === "string") {
       characters += value.length;
-      if (characters > INTAKE_AI_LIMITS.outputCharacters) fail(code);
+      if (characters > INTAKE_AI_LIMITS.outputCharacters)
+        fail(code, "output_bound");
       safeText(value, code);
     } else if (value && typeof value === "object") {
       if (seen.has(value)) fail(code);
@@ -99,7 +109,7 @@ function boundedOutput(raw: unknown, code: ErrorCode) {
     new TextEncoder().encode(JSON.stringify(raw)).byteLength >
     INTAKE_AI_LIMITS.outputBytes
   )
-    fail(code);
+    fail(code, "output_bound");
 }
 
 export function validateDraftInput(
@@ -171,7 +181,8 @@ function validateContents(
   confirming: boolean,
 ) {
   const c = selection.classification;
-  if (c.academicYear !== null && !academicYear(c.academicYear)) fail(code);
+  if (c.academicYear !== null && !academicYear(c.academicYear))
+    fail(code, "business_course");
   if (c.courseId !== null) {
     const course = input.courses.find(
       (candidate) => candidate.courseId === c.courseId,
@@ -181,14 +192,14 @@ function validateContents(
       (c.academicYear !== null && c.academicYear !== course.academicYear) ||
       (c.term !== null && c.term !== course.term)
     )
-      fail(code);
+      fail(code, "business_course");
   }
   if (
     confirming &&
     (c.courseId === null || c.academicYear === null || c.term === null)
   )
     fail(code);
-  if (!c.title.trim()) fail(code);
+  if (!c.title.trim()) fail(code, "business_title");
   const pages = new Map(
     input.extractedPages.map((page) => [page.page, page.text]),
   );
@@ -196,21 +207,19 @@ function validateContents(
     const unit = input.document?.sourceUnit ?? "page";
     for (const item of items) {
       const page = pages.get(item.page);
-      if (
-        !item.excerpt.trim() ||
-        page === undefined ||
-        !page.includes(item.excerpt) ||
-        (item.unit ?? "page") !== unit
-      )
-        fail(code);
+      if (!item.excerpt.trim()) fail(code, "evidence_blank");
+      if (page === undefined) fail(code, "evidence_page");
+      if (!page.includes(item.excerpt)) fail(code, "evidence_excerpt");
+      if ((item.unit ?? "page") !== unit) fail(code, "evidence_unit");
     }
   };
   evidence(c.evidence);
-  if (!confirming && c.confidence === "high" && !c.evidence.length) fail(code);
+  if (!confirming && c.confidence === "high" && !c.evidence.length)
+    fail(code, "business_confidence");
   const ids = new Set<string>();
   for (const task of selection.tasks) {
     const id = task.draftTaskId.toLowerCase();
-    if (ids.has(id) || !task.title.trim()) fail(code);
+    if (ids.has(id) || !task.title.trim()) fail(code, "business_task");
     ids.add(id);
     evidence(task.evidence);
     const { value, basis } = task.deadline;
@@ -218,7 +227,7 @@ function validateContents(
       (basis === "none" || basis === "needs_confirmation") !==
       (value === null)
     )
-      fail(code);
+      fail(code, "business_deadline");
     if (confirming && basis === "needs_confirmation") fail(code);
     // A source deadline must be literally supported, not an invented timestamp.
     // Ambiguous/natural-language dates stay needs_confirmation; an edited plan
@@ -227,7 +236,7 @@ function validateContents(
       basis === "source" &&
       !task.evidence.some((item) => item.excerpt.includes(value!))
     )
-      fail(code);
+      fail(code, "business_deadline");
   }
 }
 
@@ -236,7 +245,8 @@ export class StrictDraftValidator implements DraftValidationPort {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
     const parsed = aiDraftSchema.safeParse(raw);
-    if (!parsed.success) fail("UNSAFE_OUTPUT");
+    if (!parsed.success)
+      unsafeModelSchema("business_schema", parsed.error.issues);
     validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
     const pages = new Map(
       input.extractedPages.map((page) => [page.page, page]),
@@ -244,18 +254,19 @@ export class StrictDraftValidator implements DraftValidationPort {
     const prompts = new Set<string>();
     for (const question of parsed.data.recallQuestions ?? []) {
       if (!question.prompt.trim() || prompts.has(question.prompt))
-        fail("UNSAFE_OUTPUT");
+        fail("UNSAFE_OUTPUT", "business_question");
       prompts.add(question.prompt);
       for (const source of question.sources) {
         const page = pages.get(source.page);
+        if (!page) fail("UNSAFE_OUTPUT", "evidence_page");
+        if (!source.excerpt.trim()) fail("UNSAFE_OUTPUT", "evidence_blank");
+        if (!page.text.includes(source.excerpt))
+          fail("UNSAFE_OUTPUT", "evidence_excerpt");
         if (
-          !page ||
-          !source.excerpt.trim() ||
-          !page.text.includes(source.excerpt) ||
           (source.unit ?? "page") !==
-            (page.unit ?? input.document?.sourceUnit ?? "page")
+          (page.unit ?? input.document?.sourceUnit ?? "page")
         )
-          fail("UNSAFE_OUTPUT");
+          fail("UNSAFE_OUTPUT", "evidence_unit");
       }
     }
     return parsed.data;
@@ -293,14 +304,17 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     })
     .strict()
     .safeParse(raw);
+  if (!value.success) unsafeModelSchema("visual_schema", value.error.issues);
   if (
-    !value.success ||
     (!scanned && input.document?.sourceUnit !== "image") ||
-    (scanned && input.extractedPages.some((page) => page.text.trim())) ||
+    (scanned && input.extractedPages.some((page) => page.text.trim()))
+  )
+    fail("UNSAFE_OUTPUT", "visual_context");
+  if (
     !value.data.visualPages.some((page) => page.text) ||
     value.data.visualPages.some((page, index) => page.page !== index + 1)
   )
-    fail("UNSAFE_OUTPUT");
+    fail("UNSAFE_OUTPUT", "visual_pages");
   const context = {
     ...input,
     extractedPages: scanned

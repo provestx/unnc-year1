@@ -8,6 +8,10 @@ import {
 import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { parseStrictModelJson, modelResponseContent } from "./model-response";
 import {
+  modelOutputDiagnostic,
+  unsafeModelOutput,
+} from "../lib/model-output-diagnostics";
+import {
   APPROVED_PLATFORM_AI_LIMITS,
   assertBudgetStoreDatabase,
   platformBudgetGuardBinding,
@@ -72,6 +76,14 @@ type ExecutionPhase =
   | "capture_persist"
   | "ledger_finish"
   | "receipt_identity";
+type ValidationStage =
+  | "outer_json"
+  | "usage"
+  | "settlement"
+  | "envelope"
+  | "inner_json"
+  | "business"
+  | "output_bound";
 type RecordState = {
   requestHash: string;
   actorHash: string;
@@ -212,7 +224,11 @@ const failureCodes = new Set([
   "SOURCE_UNAVAILABLE",
   "GRADE_UNCERTAIN",
 ]);
-function logExecutionFailure(phase: ExecutionPhase, error: unknown) {
+function logExecutionFailure(
+  phase: ExecutionPhase,
+  error: unknown,
+  validationStage?: ValidationStage,
+) {
   let code = "UNAVAILABLE",
     status: number | undefined;
   try {
@@ -232,6 +248,9 @@ function logExecutionFailure(phase: ExecutionPhase, error: unknown) {
       phase,
       code,
       ...(status ? { status } : {}),
+      ...(phase === "response_validation" && validationStage
+        ? { validationStage, ...modelOutputDiagnostic(error) }
+        : {}),
     }),
   );
 }
@@ -589,6 +608,7 @@ function executor(
       let transportStarted = false;
       let interrupted = false;
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
+      let validationStage: ValidationStage | undefined;
       const signal = executionSignal(timeout, control?.signal);
       const preflight = (work: () => Promise<void>) =>
         beforeDeadline(work, signal, () => {
@@ -632,8 +652,10 @@ function executor(
         preflightPhase = "response_read";
         const bytes = await rawResponse(response, signal);
         preflightPhase = "response_validation";
+        validationStage = "outer_json";
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
+        validationStage = "usage";
         usage = reportedModelUsage(envelope);
         if (
           hasImages &&
@@ -668,6 +690,7 @@ function executor(
           candidateId && /^[a-z0-9_.:-]{1,120}$/i.test(candidateId)
             ? candidateId
             : null;
+        validationStage = "settlement";
         const settled = await options.verifySettlement({
           requestHash: request.requestHash,
           captureHash: responseSha256,
@@ -685,19 +708,20 @@ function executor(
         )
           return uncertain();
         usageSettled = true;
-        const output = await options.validateOutput(
-          parseStrictModelJson(
-            modelResponseContent(envelope, "deepseek-flash"),
-          ),
-          request,
-        );
+        validationStage = "envelope";
+        const content = modelResponseContent(envelope, "deepseek-flash");
+        validationStage = "inner_json";
+        const decoded = parseStrictModelJson(content);
+        validationStage = "business";
+        const output = await options.validateOutput(decoded, request);
+        validationStage = "output_bound";
         if (
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
           JSON.stringify(output).length > 48000
         )
-          throw new IntakeError("UNSAFE_OUTPUT");
+          unsafeModelOutput("output_bound");
         receipt = {
           requestHash: request.requestHash,
           attemptId: state.attemptId,
@@ -729,7 +753,7 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
-        logExecutionFailure(preflightPhase, error);
+        logExecutionFailure(preflightPhase, error, validationStage);
         if (!transportStarted) blocked = sessionFailure(error);
         const finishedAt = new Date(now()).toISOString();
         let notSent = false;
