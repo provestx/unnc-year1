@@ -66,6 +66,10 @@ test("candidate documentation preserves account isolation, archive and connectio
 test("rule and guide changes retain exact immutable originals in dated snapshots", () => {
   const originals = [
     [
+      "90-System/Versions/AGENTS/AGENTS-2026-10-16-3.md",
+      "9e1440044d7d49262a10925483bf19e7738af35126c6324ce71c032c32a55ac5",
+    ],
+    [
       "90-System/Versions/AGENTS/AGENTS-2026-10-16.md",
       "c3f7b14604c9655bc17d3b04e81619ad456a1dec0134a7b7dc126a3bfb24c417",
     ],
