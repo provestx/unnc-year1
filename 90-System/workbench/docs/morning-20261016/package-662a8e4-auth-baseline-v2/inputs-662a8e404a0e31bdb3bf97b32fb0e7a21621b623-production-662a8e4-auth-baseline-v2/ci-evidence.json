@@ -1,0 +1,766 @@
+{
+  "schemaVersion": "unnc-exact-ci-evidence-v1",
+  "checkedAt": "2026-10-16T08:02:47Z",
+  "sourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+  "run": {
+    "id": 38858599001,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38858599001",
+    "status": "completed",
+    "conclusion": "success",
+    "headSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "branch": "codex/stage9-production-plan",
+    "event": "push",
+    "attempt": 1,
+    "updatedAt": "2026-10-16T06:21:54Z",
+    "createdAt": "2026-10-16T05:58:30Z",
+    "workflow": ".github/workflows/workbench-regression.yml"
+  },
+  "node": {
+    "jobId": 116835544511,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38858599001/job/116835544511",
+    "conclusion": "success",
+    "checkout": {
+      "actualCheckout": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "eventSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "ref": "refs/heads/codex/stage9-production-plan",
+      "event": "push",
+      "node": "v24.21.0",
+      "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    "selectedFileCount": 150,
+    "selectedFiles": [
+      "tests/account-identity-names.mjs",
+      "tests/audit-backend.mjs",
+      "tests/audit-docs.mjs",
+      "tests/audit-navigation.mjs",
+      "tests/audit-recovery.mjs",
+      "tests/audit-sync.mjs",
+      "tests/audit-usage.mjs",
+      "tests/cloud-migration.mjs",
+      "tests/deepseek-cny-offline-bound.mjs",
+      "tests/history.mjs",
+      "tests/leave-prompt.mjs",
+      "tests/local-study-pre-push.mjs",
+      "tests/local-study-website-policy.mjs",
+      "tests/model-pricing-gate.mjs",
+      "tests/multiuser-accounts.mjs",
+      "tests/multiuser-history.mjs",
+      "tests/password-reset-cli.mjs",
+      "tests/password-reset-core.mjs",
+      "tests/password-reset-migration.mjs",
+      "tests/password-reset-worker.mjs",
+      "tests/password-reset.mjs",
+      "tests/phase12-legacy-assets-providers.mjs",
+      "tests/phase12-legacy-assets-reader.mjs",
+      "tests/phase12-legacy-provider-joint-helper.mjs",
+      "tests/phase12-legacy-provider-joint.mjs",
+      "tests/phase12-production-reader-provider-joint-helper.mjs",
+      "tests/phase12-production-reader-provider-joint.mjs",
+      "tests/phase12-production-resource-metadata.mjs",
+      "tests/phase12-reviewed-resource-binding-delta.mjs",
+      "tests/phase13-backup-d1-verifier.mjs",
+      "tests/phase13-native-backup-guard-helper.mjs",
+      "tests/phase13-native-backup-guard.mjs",
+      "tests/phase13-native-client-joint.mjs",
+      "tests/phase15-production-bootstrap-helper.mjs",
+      "tests/phase15-production-bootstrap.mjs",
+      "tests/phase15-production-deepseek-native.mjs",
+      "tests/phase15-production-deepseek.mjs",
+      "tests/phase15-production-model-ports.mjs",
+      "tests/phase15-production-owner.mjs",
+      "tests/platform-budget-preparation.mjs",
+      "tests/practice-lifecycle.mjs",
+      "tests/practice-read.mjs",
+      "tests/preflight/stage5-release-preflight-readonly.mjs",
+      "tests/preflight/stage6-production-package.mjs",
+      "tests/preview-account.mjs",
+      "tests/production-entry-verification.mjs",
+      "tests/production-release-state.mjs",
+      "tests/production-review-preparation.mjs",
+      "tests/production-runtime.mjs",
+      "tests/production-schema-preparation.mjs",
+      "tests/production-task-content.mjs",
+      "tests/production-task-preflight.mjs",
+      "tests/public-release-verification.mjs",
+      "tests/publish-private-assets.mjs",
+      "tests/recall-modes.mjs",
+      "tests/regression-selectors.mjs",
+      "tests/remote-code-release-operator.mjs",
+      "tests/remote-code-release.mjs",
+      "tests/retain-production-assets.mjs",
+      "tests/reviewed-production-open.mjs",
+      "tests/site-tasks.mjs",
+      "tests/stage10-legacy-assets-producer.mjs",
+      "tests/stage10-production-backup-aggregate.mjs",
+      "tests/stage10-publish-entry.mjs",
+      "tests/stage10-reviewed-publish-command.mjs",
+      "tests/stage10-reviewed-version-content-reader.mjs",
+      "tests/stage2-a-integration.mjs",
+      "tests/stage2-access-audit-fixture.mjs",
+      "tests/stage2-access-audit-worker.mjs",
+      "tests/stage2-access-audit.mjs",
+      "tests/stage2-access-identity-d1.mjs",
+      "tests/stage2-access-identity.mjs",
+      "tests/stage2-access-reset-fixture.mjs",
+      "tests/stage2-access-reset-worker.mjs",
+      "tests/stage2-access-reset.mjs",
+      "tests/stage2-access-tasks.mjs",
+      "tests/stage2-admin-directory.mjs",
+      "tests/stage2-contracts.mjs",
+      "tests/stage2-intake-adapters.mjs",
+      "tests/stage2-intake-ai.mjs",
+      "tests/stage2-intake-client.mjs",
+      "tests/stage2-intake-lifecycle.mjs",
+      "tests/stage2-intake-miniflare.mjs",
+      "tests/stage2-intake-parsing.mjs",
+      "tests/stage2-intake-storage-helper.mjs",
+      "tests/stage2-joint-runtime.mjs",
+      "tests/stage2-materials-access.mjs",
+      "tests/stage2-materials-candidates.mjs",
+      "tests/stage2-materials-contributions.mjs",
+      "tests/stage2-materials-courses.mjs",
+      "tests/stage2-materials-display.mjs",
+      "tests/stage2-materials-helper.mjs",
+      "tests/stage2-offline-recovery.mjs",
+      "tests/stage2-review-recovery.mjs",
+      "tests/stage2-router.mjs",
+      "tests/stage2-schema.mjs",
+      "tests/stage2-worker-parsing.mjs",
+      "tests/stage3-account-names.mjs",
+      "tests/stage3-integration-http.mjs",
+      "tests/stage3-learning-client.mjs",
+      "tests/stage3-learning-fixture.mjs",
+      "tests/stage3-learning-model.mjs",
+      "tests/stage3-learning-repository.mjs",
+      "tests/stage3-learning-service.mjs",
+      "tests/stage3-legacy-owner.mjs",
+      "tests/stage3-material-lifecycle.mjs",
+      "tests/stage4-daily-usage.mjs",
+      "tests/stage4-integration-http.mjs",
+      "tests/stage4-legacy-daily-usage.mjs",
+      "tests/stage4-material-lifecycle-client.mjs",
+      "tests/stage5-owner-rollback.mjs",
+      "tests/stage5-release-joint.mjs",
+      "tests/stage5-release-maintenance.mjs",
+      "tests/stage6-flow-confirmation-rejection.mjs",
+      "tests/stage6-intake-atomic.mjs",
+      "tests/stage6-maintenance-http.mjs",
+      "tests/stage6-material-lifecycle-recovery.mjs",
+      "tests/stage6-model-response-bounds.mjs",
+      "tests/stage6-preview-startup.mjs",
+      "tests/stage6-private-recovery.mjs",
+      "tests/stage6-production-metadata.mjs",
+      "tests/stage6-strict-model-output-d1.mjs",
+      "tests/stage6-strict-model-output.mjs",
+      "tests/stage7-ai-cost-seams.mjs",
+      "tests/stage7-calendar-timezone.mjs",
+      "tests/stage7-capture-binding.mjs",
+      "tests/stage7-learning-capacity-http.mjs",
+      "tests/stage7-learning-capacity.mjs",
+      "tests/stage7-learning-usage-observation.mjs",
+      "tests/stage7-r2-binding.mjs",
+      "tests/stage8-learning-model-ledger.mjs",
+      "tests/stage8-model-domain-bridges.mjs",
+      "tests/stage8-model-execution.mjs",
+      "tests/stage8-production-assembly.mjs",
+      "tests/stage8-production-backup-adapters.mjs",
+      "tests/stage8-production-backup.mjs",
+      "tests/stage8-production-migrations.mjs",
+      "tests/stage8-reviewed-model-root.mjs",
+      "tests/stage8-reviewed-release-file-ports.mjs",
+      "tests/stage8-reviewed-release-loader.mjs",
+      "tests/stage9-legacy-grader-bootstrap.mjs",
+      "tests/stage9-production-backup-projection.mjs",
+      "tests/stage9-production-resource-bindings.mjs",
+      "tests/stage9-v2-legacy-grader.mjs",
+      "tests/staged-build-provenance.mjs",
+      "tests/stale-grading-claim.mjs",
+      "tests/task-details.mjs",
+      "tests/tasks-and-archives.mjs",
+      "tests/upload-retained-code-version.mjs",
+      "tests/workbench-state.mjs"
+    ],
+    "containsV2AdminTest": true,
+    "containsLegacyBootstrapTest": true,
+    "containsReviewedOpenTest": true,
+    "finalTap": {
+      "tests": 2507,
+      "suites": 0,
+      "pass": 2507,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 1291586.278949
+    },
+    "finalGuardExit": {
+      "status": 0,
+      "signal": null,
+      "spawnError": null,
+      "exitCode": 0
+    },
+    "summaryFormat": "actual Node spec counters; outer guard result; nested synthetic guard fixture failures excluded"
+  },
+  "browser": {
+    "jobId": 116835544192,
+    "url": "https://github.com/provestx/unnc-year1/actions/runs/38858599001/job/116835544192",
+    "conclusion": "success",
+    "checkout": {
+      "actualCheckout": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "eventSha": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+      "ref": "refs/heads/codex/stage9-production-plan",
+      "event": "push",
+      "node": "v24.21.0",
+      "lockSha256": "76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86"
+    },
+    "selectedFileCount": 29,
+    "selectedFiles": [
+      "tests/browser/workbench.mjs",
+      "tests/browser/practice-refresh.mjs",
+      "tests/browser/practice-read-timeout.mjs",
+      "tests/browser/practice-close-confirmation.mjs",
+      "tests/browser/practice-prompt-once.mjs",
+      "tests/browser/tasks-and-archives.mjs",
+      "tests/browser/site-tasks.mjs",
+      "tests/browser/navigation.mjs",
+      "tests/browser/navigation-guard.mjs",
+      "tests/browser/practice-delete.mjs",
+      "tests/browser/privacy.mjs",
+      "tests/browser/multiuser-accounts.mjs",
+      "tests/browser/course-history.mjs",
+      "tests/browser/task-details.mjs",
+      "tests/browser/session-revalidation.mjs",
+      "tests/browser/password-reset.mjs",
+      "tests/browser/stage2-access-tasks-ui.mjs",
+      "tests/browser/stage2-access-audit-ui.mjs",
+      "tests/browser/stage2-access-assignment-ui.mjs",
+      "tests/browser/stage2-intake-ui.mjs",
+      "tests/browser/stage2-joint-preview.mjs",
+      "tests/browser/stage2-review-recovery.mjs",
+      "tests/browser/stage6-maintenance.mjs",
+      "tests/browser/stage6-focus-scope.mjs",
+      "tests/browser/stage7-draft-leave.mjs",
+      "tests/browser/stage6-workspace-recovery.mjs",
+      "tests/browser/stage6-material-lifecycle-recovery.mjs",
+      "tests/browser/stage6-private-recovery.mjs",
+      "tests/browser/stage7-material-integration.mjs"
+    ],
+    "resultCount": 29,
+    "allFilesSucceeded": true,
+    "tapTotals": {
+      "tests": 33,
+      "pass": 33,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    "tapSummaryBlockCount": 10,
+    "results": [
+      {
+        "file": "tests/browser/workbench.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-refresh.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-read-timeout.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-close-confirmation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-prompt-once.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/tasks-and-archives.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/site-tasks.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/navigation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/navigation-guard.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/practice-delete.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/privacy.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/multiuser-accounts.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/course-history.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/task-details.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/session-revalidation.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/password-reset.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-tasks-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-audit-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-access-assignment-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-intake-ui.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-joint-preview.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage2-review-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-maintenance.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-focus-scope.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage7-draft-leave.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-workspace-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-material-lifecycle-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage6-private-recovery.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      },
+      {
+        "file": "tests/browser/stage7-material-integration.mjs",
+        "status": 0,
+        "signal": null,
+        "spawnError": null,
+        "exitCode": 0
+      }
+    ]
+  },
+  "aggregate": {
+    "jobId": 116842305360,
+    "conclusion": "success",
+    "requiredStep": {
+      "name": "Require both exact-source regression jobs to succeed",
+      "status": "completed",
+      "conclusion": "success",
+      "number": 2
+    }
+  },
+  "jobs": [
+    {
+      "id": 116835544192,
+      "name": "browser_regression",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 38858599001,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Resolve isolated study root in step context",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Record actual checkout before installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Create empty synthetic study root for candidate validation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Clean dependency installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Record actual installed dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Install Chromium",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Build Worker",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Record built Worker manifest before retained test preparation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "Browser regression with isolated synthetic databases",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Save actual checkout, dependency and tested build evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Save isolated browser failure logs",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 14
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 27
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 28
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        }
+      ]
+    },
+    {
+      "id": 116835544511,
+      "name": "node_regression",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 38858599001,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        },
+        {
+          "name": "Resolve isolated study root in step context",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4
+        },
+        {
+          "name": "Record actual checkout before installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5
+        },
+        {
+          "name": "Create empty synthetic study root for candidate validation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6
+        },
+        {
+          "name": "Release version and documentation preflight",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7
+        },
+        {
+          "name": "Clean dependency installation",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8
+        },
+        {
+          "name": "Record actual installed dependencies",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9
+        },
+        {
+          "name": "Release script preflight",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10
+        },
+        {
+          "name": "Node regression",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11
+        },
+        {
+          "name": "TypeScript",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12
+        },
+        {
+          "name": "Lint",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13
+        },
+        {
+          "name": "Formatting",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14
+        },
+        {
+          "name": "Save actual checkout, dependency and tested build evidence",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15
+        },
+        {
+          "name": "Post Run actions/setup-node@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 29
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 30
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 31
+        }
+      ]
+    },
+    {
+      "id": 116842305360,
+      "name": "regression",
+      "status": "completed",
+      "conclusion": "success",
+      "run_id": 38858599001,
+      "logs_url": null,
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1
+        },
+        {
+          "name": "Require both exact-source regression jobs to succeed",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3
+        }
+      ]
+    },
+    {
+      "id": 116842335704,
+      "name": "stage-approved-release",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_id": 38858599001,
+      "logs_url": null,
+      "steps": null
+    },
+    {
+      "id": 116842337277,
+      "name": "publish-reviewed-release",
+      "status": "completed",
+      "conclusion": "skipped",
+      "run_id": 38858599001,
+      "logs_url": null,
+      "steps": null
+    }
+  ],
+  "evidenceScope": "Completed full regression evidence for prior source 3f6729af8e3b6eaa55db13ac125cc24c6c617c3b only. This is not a claim that a later five-table-guard candidate passed full CI. New-candidate use follows the exact authorized fast flow plus its own targeted tests and Claude CODE-APPROVED/MAIN-READY; no additional waiting gate is created here.",
+  "sourceFilesModified": false,
+  "remoteWritesPerformed": false,
+  "ciFailureReviewRequired": false,
+  "logEvidence": "Only safe checkout JSON, actual selected-file lists, final Node counters/outer guard, browser per-file results/counters, and job-step statuses extracted; raw logs not saved.",
+  "priorObservation": {
+    "checkedAt": "2026-10-16T07:53:09Z",
+    "evidenceSha256": "c908d3bfac481ab360e77987fa80f1e9d0ec5e3ad7d2b5e614591e29b9363eb6",
+    "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/ci-3f-38858599001-20261016T075309Z/exact-ci-status.json"
+  },
+  "actualCheckedAt": "2026-10-16T08:02:47Z",
+  "observedAtUtc": "2026-10-16T08:02:47Z",
+  "newCandidateCiClaim": false
+}

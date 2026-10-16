@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "unnc-source-only-binding-rebind-diff-v1",
+  "basePrivateCopy": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy",
+  "baseReviewedDraftRefs": [
+    "2db0113",
+    "7d5f1d6"
+  ],
+  "baseProvenance": "Parent verified original seven B documents unchanged across reviewed draft refs",
+  "oldSourceCommit": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+  "newSourceCommit": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "formalDiffs": {
+    "proposal": [
+      "/proposalSha256",
+      "/sourceCommit"
+    ],
+    "candidate": [
+      "/proposalSha256",
+      "/sourceCommit"
+    ],
+    "applied": [
+      "/proposalSha256",
+      "/sourceCommit"
+    ]
+  },
+  "invariants": {
+    "baselineUnchanged": true,
+    "preservedMetadataUnchanged": true,
+    "additionsUnchanged": true,
+    "inventoryUnchanged": true,
+    "expiryUnchanged": true,
+    "authorityRegistrationPerformed": false
+  },
+  "formalHashes": {
+    "proposal": {
+      "canonicalSha256": "a0d76a95db9a5317309096e14169b419e2f22cee0c1f2ca2ef86c60461396901",
+      "rawSha256": "2d9e551fec5ddcec274a0a2becc4e1696419232e2af6a095cbf37b435e24ec3e",
+      "bytes": 8895
+    },
+    "candidate": {
+      "canonicalSha256": "213d8ab24e37276de6e5ecb64e113fd6055aeb477db94192475966f05e76ceef",
+      "rawSha256": "75fc6046407d06763023b8d57de311baa49e251cbf65f36dde296eda6cc2c5e7",
+      "bytes": 1205
+    },
+    "applied": {
+      "canonicalSha256": "2b8e59af68e182fad8dd4a61342691b2046490a42a3b85e7faeca329aba119a0",
+      "rawSha256": "d617a86547ebc0c4cc16bd2cf21ea21f044258818a8a7c1f57a89aeaaad431b9",
+      "bytes": 1203
+    }
+  },
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676",
+  "evidence": {
+    "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-662a8e4-20261016/binding-delta-662a8e4.pending-review.json",
+    "sha256": "028116901c19a558efa4e4391978b81be4288639c2ca0a2c27f2c69bd41a9eeb",
+    "bytes": 12250
+  },
+  "files": [
+    {
+      "path": "CODE-READY.json",
+      "oldRawSha256": "7289947c725362114e147c98c7d7864545a53e4ce15e4c1deb28f3d195ba7e08",
+      "newRawSha256": "ffb71fe35a1f3420a9ef8fbed5e17cdb06dd893f7e39dd71137b41864b822a49",
+      "bytes": 3701,
+      "diffPaths": [
+        "/actionSha256/applied",
+        "/actionSha256/candidate",
+        "/files/0/sha256",
+        "/files/2/sha256",
+        "/files/3/sha256",
+        "/files/4/sha256",
+        "/files/5/sha256",
+        "/proposalSha256",
+        "/sourceCommit"
+      ]
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+      "oldRawSha256": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09",
+      "newRawSha256": "328f9b67291943747c66b3d9611c4096bc58054a4a4ce19a46c2f4fbd48c81e8",
+      "bytes": 2476,
+      "diffPaths": [
+        "/actionDraft/proposalSha256",
+        "/actionDraft/sourceCommit",
+        "/sourceCommit"
+      ]
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+      "oldRawSha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723",
+      "newRawSha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723",
+      "bytes": 22931,
+      "diffPaths": []
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+      "oldRawSha256": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955",
+      "newRawSha256": "5545146d6594dc8485219d1e7a7aaebc19dc28997fedacd3cfc2b62e3226fddd",
+      "bytes": 2478,
+      "diffPaths": [
+        "/actionDraft/proposalSha256",
+        "/actionDraft/sourceCommit",
+        "/sourceCommit"
+      ]
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+      "oldRawSha256": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826",
+      "newRawSha256": "fbe789b586211d808418b9e32bcf7bd2aa859cd5f3a556407163b458a5c15c96",
+      "bytes": 7954,
+      "diffPaths": [
+        "/proposalSha256",
+        "/sourceCommit"
+      ]
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+      "oldRawSha256": "999441733a996de606b44067f79e26bc6e9a24fb985c34e66585f90b1d92ec9b",
+      "newRawSha256": "112476bb253cab052dea6daced896ac0220a5d7f6921a5e3d65c10e6afa43710",
+      "bytes": 1493,
+      "diffPaths": [
+        "/actionSha256/applied",
+        "/actionSha256/candidate",
+        "/files/0/sha256",
+        "/files/2/sha256",
+        "/files/3/sha256",
+        "/files/4/sha256",
+        "/proposalSha256",
+        "/sourceCommit"
+      ]
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+      "oldRawSha256": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a",
+      "newRawSha256": "2e18c696612e4f87adc196bc9b9cae8c7602f6db4dd7f5588e4d93604fe40dd3",
+      "bytes": 15117,
+      "diffPaths": [
+        "/bindingProposal/proposalSha256",
+        "/bindingProposal/sourceCommit",
+        "/proposalSha256"
+      ]
+    }
+  ]
+}

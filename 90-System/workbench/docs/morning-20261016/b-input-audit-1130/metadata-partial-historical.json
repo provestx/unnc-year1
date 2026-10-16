@@ -147,7 +147,7 @@
     "schemaVersion": "unnc-reviewed-resource-binding-proposal-v1",
     "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
     "workerName": "unncstudy-workbench",
-    "sourceCommit": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+    "sourceCommit": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
     "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
     "baseline": {
       "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
@@ -435,9 +435,9 @@
         "fingerprint": "8246761c97266426204447967466d19a92cd015ed4ab552b86ced1942b7def22"
       }
     ],
-    "proposalSha256": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+    "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676"
   },
-  "proposalSha256": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa",
+  "proposalSha256": "12806c41feb46a360b69c41fd648e90f980963fefbcd3ca506e26c2691998676",
   "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
   "userRunMetadataInputSha256": "834b08cc79e3398fbded31ea883c9effd25cd592d34d029cd3f9fd4c9278bb80"
 }

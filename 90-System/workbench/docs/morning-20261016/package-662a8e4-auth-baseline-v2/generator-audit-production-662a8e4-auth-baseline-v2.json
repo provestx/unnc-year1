@@ -1,0 +1,44 @@
+{
+  "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "startedAtUtc": "2026-10-16T08:12:29.864Z",
+  "actions": [
+    {
+      "kind": "G2",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/stage9-open-schema-bootstrap-20261016/90-System/workbench/scripts/prepare-production-reviews.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/production-reviews.input.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-662a8e4-auth-baseline-v2"
+      ],
+      "startedAtUtc": "2026-10-16T08:12:29.865Z",
+      "finishedAtUtc": "2026-10-16T08:12:30.197Z",
+      "exitCode": 0,
+      "stdoutSha256": "069274112a70e657fc4e86596d76150d88ae51df633371086786fa80d16347e2",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "kind": "G3",
+      "command": [
+        "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/stage9-open-schema-bootstrap-20261016/90-System/workbench/scripts/prepare-platform-budget.mjs",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-662a8e4-auth-baseline-v2/release-reviews/deployments/662a8e404a0e31bdb3bf97b32fb0e7a21621b623.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/platform-budget-preparation.json",
+        "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g3-output-production-662a8e4-auth-baseline-v2"
+      ],
+      "startedAtUtc": "2026-10-16T08:12:30.197Z",
+      "finishedAtUtc": "2026-10-16T08:12:30.416Z",
+      "exitCode": 0,
+      "stdoutSha256": "555ba6c6179e2f9f30f7981d3ebdec59953e3453841b6327ad534c2a3298a823",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "productionOperations": 0,
+  "modelCalls": 0,
+  "canonicalManifestChanged": false,
+  "finishedAtUtc": "2026-10-16T08:12:30.417Z",
+  "manifestPath": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/runtime-upload-manifest-production-662a8e4-auth-baseline-v2.json",
+  "manifestSha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b",
+  "deploymentSha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd",
+  "g2": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g2-output-production-662a8e4-auth-baseline-v2",
+  "g3": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/g3-output-production-662a8e4-auth-baseline-v2"
+}

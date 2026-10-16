@@ -1,0 +1,237 @@
+{
+  "schemaVersion": "unnc-safe-production-review-package-v1",
+  "status": "HOLD",
+  "sourceRevision": "662a8e404a0e31bdb3bf97b32fb0e7a21621b623",
+  "ciSourceRevision": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+  "ciRun": 38858599001,
+  "newSourceFullCiClaimed": false,
+  "baselineSourceExportSha256": "7520ec4ffd6d5bf817768234ff857ea94c4ad20c7c95299aa25b81205db64d72",
+  "baselineMetadataSha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1",
+  "runtimeManifestSha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b",
+  "recordCount": 18,
+  "baselineTables": 22,
+  "baselineRows": 400,
+  "files": 40,
+  "entries": [
+    {
+      "path": "b1b2-evidence/baseline-metadata.json",
+      "size": 18381,
+      "sha256": "767d24204051b26f549c24cf12cc0e266dd8203ab2805575582f0fe90e81bfac"
+    },
+    {
+      "path": "b1b2-evidence/export-receipt.json",
+      "size": 1693,
+      "sha256": "ba9151f5967978317c300eda52acdc5881c6fc9cb5adf43d93d05a4a30104d1b"
+    },
+    {
+      "path": "b1b2-evidence/oauth-readonly.json",
+      "size": 4479,
+      "sha256": "cd438cde531a7611e19c6c34428912473cc61cb44478d4406883050872057381"
+    },
+    {
+      "path": "b1b2-evidence/r2-list.json",
+      "size": 1036,
+      "sha256": "ea3be96624c25674ef307eaa1c67e4175e4b3a172a3e76b5c3a2fd04dda2eb3a"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/admission-operations/0b209541-36b0-4bd0-999b-fb8c8461f9a1.json",
+      "size": 7469,
+      "sha256": "18a948ef3abfccd3c7bd38a4320a36a461b0e385e1dee8d4f781f6c80d8dc6bb"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/admission-operations/0dc33d06-bf2e-41c8-a7cb-71a6ef241297.json",
+      "size": 5759,
+      "sha256": "5e827a55cb8938bfac2a09cfdfffee3ca2c2d5dc59c7d1fc48ad8307b0ed9516"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/admission/production-3f6729a-1404-initialize.json",
+      "size": 5759,
+      "sha256": "5e827a55cb8938bfac2a09cfdfffee3ca2c2d5dc59c7d1fc48ad8307b0ed9516"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/admission/production-3f6729a-1404-open.json",
+      "size": 7469,
+      "sha256": "18a948ef3abfccd3c7bd38a4320a36a461b0e385e1dee8d4f781f6c80d8dc6bb"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/assembly/production-3f6729a-1404-assembly.json",
+      "size": 1657,
+      "sha256": "d50ce10226f6997dfa47350e4e82a47a2c2a9c17d645ba35a03f85a3d040b42c"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/deployments/662a8e404a0e31bdb3bf97b32fb0e7a21621b623.json",
+      "size": 7063,
+      "sha256": "2d0d654d294f856e80cbea207c5b8f8cf9dd53cd971206a342f95487a46cb5dd"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/backgroundRecovery/e4d717383f588444bd5e4ea72060d82570e1772c70c65f05d4e59243c659051c.json",
+      "size": 1425,
+      "sha256": "68075d580aad2b7f6c6e9aa47c93b9705a3cbb9c0f412b93f5f77bc34d7776d9"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/completeBackupRestore/37d314409a3e8896b255eb841208501e9e41eff0eff9edf4c1692f77a7223cf3.json",
+      "size": 3069,
+      "sha256": "63f09ba3f047897ef3491af0dbc12d51a5e7468d982df46ed3a52320ed458843"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/input_bound/b0a08d98e18149f16b5e7634f635f6bc146ee13b37d06a90dc3eebb84f9cd69b.json",
+      "size": 2120,
+      "sha256": "b7a74497e61275f6f5863f33262e026b81a4ed91f73beadbcc7f2a17d083f0c5"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/modelExecution/6fbbf8d3bfb0bb5cf11e11bac043d73582c72281f74606fc6c3328c7ea5ad3e3.json",
+      "size": 2063,
+      "sha256": "7ab1d8956027d1f9147c2f548d12ae760bdd3d437f6f982a7eac0d051e17f294"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/nativeIdentity/9e2aeed8dea6d477c319be8eac7425555d0bbd4167775539800f7294b1cb6b98.json",
+      "size": 1166,
+      "sha256": "cd10d1b9c5fd9673e86f06d5379ca1e42aa09baa3f81ac46160ad0a21c7500f6"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/permissionAudit/6299b73e0033021378b8a4af8505a3f6dbad867c1de5efb66d308ef9a7dfe413.json",
+      "size": 9858,
+      "sha256": "ee55bcbd2cfe9846fa9bcd468d65f3f2852e6e9990271fb6e1e4df35de12a502"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/privateResources/e4242252af20b92022915b4be8ded44c63c41432c53e495a7da597392a4441b5.json",
+      "size": 2516,
+      "sha256": "d422cc9aecc900fe8b16535a758beb7a029f5210d2a045228c27e0173f0d29cf"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/schema/edcc5ca8a39dbf437a9991b7cd2c614a89fa6b70233b1f6496aa39961826d255.json",
+      "size": 5772,
+      "sha256": "05fd275455955b652fc2bf2e412a978c501138d2106310b982b11353496793cf"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/settlement/9accf5a3b99a5ca54c5aaa6b4e1505d54f0c8d56319396c424094aa2167d485e.json",
+      "size": 2838,
+      "sha256": "33de49fe10c031fc134bfc736db1650dcbbe8209b81fea83d59f390bfcdcba2f"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/evidence/sourceValidation/8907720227253ada065ee0186ebec24deabbc9e6ac43d96d2d3d254b800bf364.json",
+      "size": 16468,
+      "sha256": "bdbc5514ad7e1bfd530d84c3973559b03d4d55a199fb83b07af179157bd7b6ef"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/migration/production-3f6729a-1404-migrations.json",
+      "size": 15656,
+      "sha256": "67adc3e94f6a1ff54c16a31a5642da36272a7b0bf76f1ce95f579dab4ca4b8e6"
+    },
+    {
+      "path": "g2-output-production-662a8e4-auth-baseline-v2/release-reviews/model/production-3f6729a-1404-model.json",
+      "size": 1344,
+      "sha256": "7db51d2d0ddcb12bbf8c208e83a6cf56e4757af880a48cca0f4c757578acd250"
+    },
+    {
+      "path": "g3-output-production-662a8e4-auth-baseline-v2/platform-budget-state.json",
+      "size": 153,
+      "sha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0"
+    },
+    {
+      "path": "g3-output-production-662a8e4-auth-baseline-v2/platform-budget-summary.json",
+      "size": 705,
+      "sha256": "11733b143a1cdc379f4cb66c84c82b230b28a58f708e1a7bb6cb3e9d82808912"
+    },
+    {
+      "path": "g3-output-production-662a8e4-auth-baseline-v2/platform-budget.sql",
+      "size": 483,
+      "sha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4"
+    },
+    {
+      "path": "generator-audit-production-662a8e4-auth-baseline-v2.json",
+      "size": 3097,
+      "sha256": "4db0f1a0b389adfb13cb843516faa7a59cb91f62256b4fe06561668571af0cec"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/authorization.json",
+      "size": 11107,
+      "sha256": "0a1f52bc59fa31ceb5fb40de7f3d9840e14bfe328241898340b0e44d843e8c95"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/baseline-metadata.json",
+      "size": 18249,
+      "sha256": "af55dd2c7ce95d20009389e767792e0bc6999a65471603d12f59d2b1e16f02e1"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/binding-delta-evidence.json",
+      "size": 12250,
+      "sha256": "028116901c19a558efa4e4391978b81be4288639c2ca0a2c27f2c69bd41a9eeb"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/ci-evidence.json",
+      "size": 24010,
+      "sha256": "e430ab39be4122254541366895a1701b363825c4573d8836ae4f8fc26396079c"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/expected-model-record.json",
+      "size": 1622,
+      "sha256": "b4c6a5a1476c883f441167c89cbb58af12e7ec3e886ba19fea3732fd0f759e74"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/platform-budget-preparation.json",
+      "size": 424,
+      "sha256": "9389259ee50758d902d1f6bf6bdd6c7b3a6dcfbf12410d0554d1cdc9af4a12fa"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/preparation-summary.json",
+      "size": 15694,
+      "sha256": "d5273762ec5b52e5903680c75071fd5ed421ae2e85f4cc5991db7f06415edf7c"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/production-reviews.input.json",
+      "size": 109105,
+      "sha256": "9bc04837becdf22fc1f9da05c4bcc60a3ef3d7a2f6eb99a0ee8be2c949f2a04f"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/scope.json",
+      "size": 28927,
+      "sha256": "1d56426c506628be99ac12d2c2616e34fb95bc41f1df15c2ca5520a3e4e3df2c"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/signal-evidence.json",
+      "size": 23098,
+      "sha256": "f501b5adee8e6dc5b889e6ecd58db857e67ba2afbbca950cdcbaa71239338fd6"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/templates/production-intake-v1.txt",
+      "size": 1801,
+      "sha256": "bf702323b39c91a31c71788ec0926ac71ce7383825bb91e4769f7c7b48c28cbb"
+    },
+    {
+      "path": "inputs-662a8e404a0e31bdb3bf97b32fb0e7a21621b623-production-662a8e4-auth-baseline-v2/templates/production-learning-grade-v1.txt",
+      "size": 3703,
+      "sha256": "4e164fe4956ea9f81dd9741f1ec21a0dd881cbb4011696f25222072aa429b593"
+    },
+    {
+      "path": "offline-verification-production-662a8e4-auth-baseline-v2.json",
+      "size": 667,
+      "sha256": "b43b1ecc5af9d6276d9051e61bff2c944dbb60876adde6b25bd474b36a098762"
+    },
+    {
+      "path": "runtime-upload-manifest-production-662a8e4-auth-baseline-v2.json",
+      "size": 5129,
+      "sha256": "f8b4ad36481bca56c661a2ea739f8ea23c5a7cb80ae9890d8705f794f6841e2b"
+    }
+  ],
+  "g3PreservedBytes": [
+    {
+      "name": "platform-budget.sql",
+      "oldSha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4",
+      "newSha256": "b89c046999630d75cf199ee982aae43ca6072b5a9ccf857012337b94d8862ea4",
+      "byteEqual": true
+    },
+    {
+      "name": "platform-budget-state.json",
+      "oldSha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0",
+      "newSha256": "1cf88c32616ed79bc868af7d9d483a53565d8d1adb17b5a840811f2dc947bfb0",
+      "byteEqual": true
+    }
+  ],
+  "preparationModelCalls": 0,
+  "productionWrites": 0,
+  "R2Operations": 0,
+  "GOGranted": false,
+  "canonicalRuntimeManifestChanged": false,
+  "createdAtUtc": "2026-10-16T08:13:28.651Z"
+}
