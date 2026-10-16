@@ -24,6 +24,7 @@ const VERSION = "unnc-stage2-v1";
 const ID = {
   account: "11111111-1111-4111-8111-111111111111",
   course: "22222222-2222-4222-8222-222222222222",
+  chosenCourse: "99999999-9999-4999-8999-999999999999",
   task: "33333333-3333-4333-8333-333333333333",
   freshTask: "44444444-4444-4444-8444-444444444444",
   intake: "55555555-5555-4555-8555-555555555555",
@@ -151,13 +152,17 @@ fs.writeFileSync(
 import { IntakePanel } from ${JSON.stringify(path.join(app, "app/intake/IntakePanel.tsx"))};
 window.__receipts = [];
 window.__intakeIds = [];
-createRoot(document.getElementById("root")).render(<>
+const root = createRoot(document.getElementById("root"));
+window.__unmount = () => root.unmount();
+const render = () => root.render(<>
   <IntakePanel {...window.__fixture}
     onCommitted={(receipt) => { window.__receipts.push(receipt); document.getElementById("saved-result").textContent = "已保存的资料 · " + receipt.materialVersionId; }}
     onIntakeIdChange={(id) => window.__intakeIds.push(id)}
     onProtectionChange={(value) => { window.__protected = value; }} />
   <p id="saved-result"></p>
-</>);`,
+</>);
+window.__setCourses = (courses) => { window.__fixture.exactCourses = courses; render(); };
+render();`,
 );
 await build({
   entryPoints: [path.join(temp, "harness.tsx")],
@@ -215,6 +220,31 @@ const server = http.createServer(async (request, response) => {
       body,
     });
     if (request.method === "GET") {
+      fixture.reads += 1;
+      if (
+        (scenario === "poll-recovery" && fixture.reads === 1) ||
+        (scenario === "poll-exhausted" && fixture.reads <= 4)
+      ) {
+        unavailable(response);
+        return;
+      }
+      if (
+        ["poll-recovery", "poll-exhausted", "course-before-draft"].includes(
+          scenario,
+        )
+      )
+        fixture.current = status();
+      if (scenario === "poll-unknown") {
+        fixture.current.modelJob.state = "unknown";
+        fixture.current.failure = { code: "UNAVAILABLE", retryable: false };
+      }
+      if (scenario === "lost-confirm" && fixture.current.state === "committed")
+        fixture.current.modelJob = {
+          operationId: ID.task,
+          state: "unknown",
+          revision: "model-unknown",
+          attempt: 1,
+        };
       sendJson(response, fixture.current);
       return;
     }
@@ -233,6 +263,23 @@ const server = http.createServer(async (request, response) => {
             ? "failed"
             : "awaiting_confirmation",
       );
+      if (
+        [
+          "poll-recovery",
+          "poll-exhausted",
+          "poll-unknown",
+          "course-before-draft",
+          "poll-unmount",
+        ].includes(scenario)
+      ) {
+        fixture.current.draft = null;
+        fixture.current.modelJob = {
+          operationId: ID.task,
+          state: "running",
+          revision: "model-1",
+          attempt: 1,
+        };
+      }
       if (sameActionCount > 1) {
         fixture.current.intakeId = ID.secondIntake;
         fixture.current.receipt.intakeId = ID.secondIntake;
@@ -266,10 +313,23 @@ const server = http.createServer(async (request, response) => {
   }
   const scenario = url.pathname.slice(1);
   const initial = scenario === "committed" ? status("committed") : null;
-  states.set(scenario, { current: initial });
+  states.set(scenario, { current: initial, reads: 0 });
   const fixture = JSON.stringify({
     principal,
-    exactCourses,
+    exactCourses:
+      scenario === "catalog-later"
+        ? []
+        : scenario === "course-before-draft"
+          ? [
+              ...exactCourses,
+              {
+                ...exactCourses[0],
+                courseId: ID.chosenCourse,
+                name: "My chosen course",
+                code: "MINE",
+              },
+            ]
+          : exactCourses,
     intakeId: initial?.intakeId,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
@@ -350,18 +410,34 @@ async function open(scenario, width = 360) {
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
+  if (scenario.startsWith("poll-") || scenario === "course-before-draft")
+    await page.clock.install();
   await page.goto(origin + "/" + scenario);
   await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
   if (scenario === "committed")
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
       .waitFor();
-  else if (scenario !== "new") {
+  else if (!["new", "catalog-later"].includes(scenario)) {
     await page.locator("input[type=file]").setInputFiles({
-      name: "synthetic-first.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from("%PDF-1.7\nSYNTHETIC_FIRST_ONLY\n%%EOF"),
+      name: "synthetic-first.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
     });
+    if (scenario === "course-before-draft") {
+      assert.equal(
+        await page
+          .getByRole("button", { name: "上传并读取", exact: true })
+          .isDisabled(),
+        true,
+      );
+      await page
+        .getByLabel("课程", { exact: true })
+        .selectOption(ID.chosenCourse);
+    }
     await page.getByRole("button", { name: "上传并读取", exact: true }).click();
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
@@ -440,9 +516,12 @@ test("saved receipt offers keyboard continuation and preserves the host result",
         /已保存的资料/,
       );
       await page.locator("input[type=file]").setInputFiles({
-        name: "synthetic-second.pdf",
-        mimeType: "application/pdf",
-        buffer: Buffer.from("%PDF-1.7\nSYNTHETIC_SECOND_ONLY\n%%EOF"),
+        name: "synthetic-second.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
       });
       await page
         .getByRole("button", { name: "上传并读取", exact: true })
@@ -603,5 +682,125 @@ test("a restored committed status alone does not offer a receipt-clearing reset"
     await assertClean(opened);
   } finally {
     await opened.context.close();
+  }
+});
+
+test("course selection precedes recognition and survives a different AI suggestion", async () => {
+  const opened = await open("course-before-draft");
+  const { page, context } = opened;
+  try {
+    assert.equal(
+      await page.getByLabel("课程", { exact: true }).inputValue(),
+      ID.chosenCourse,
+    );
+    await page.clock.runFor(2000);
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByLabel("课程", { exact: true }).inputValue(),
+      ID.chosenCourse,
+    );
+    await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+    assert.equal(
+      JSON.parse(posts("course-before-draft", "confirm")[0].body).classification
+        .courseId,
+      ID.chosenCourse,
+    );
+    assert.equal(posts("course-before-draft", "draft").length, 0);
+    await record(page, "course-before-draft");
+    await assertClean(opened);
+  } finally {
+    await context.close();
+  }
+});
+
+test("unknown results retain course controls without enabling confirmation or model retry", async () => {
+  const opened = await open("poll-unknown");
+  const { page, context } = opened;
+  try {
+    await page.clock.runFor(2000);
+    await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+    const courses = page.getByLabel("课程", { exact: true });
+    assert.equal(await courses.isEnabled(), true);
+    await courses.selectOption("__new__");
+    assert.equal(
+      await page.getByLabel("课程名称", { exact: true }).isEnabled(),
+      true,
+    );
+    await courses.selectOption(ID.course);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "尝试自动整理", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(await nextUpload(page).count(), 0);
+    await page.clock.runFor(60000);
+    assert.equal(states.get("poll-unknown").reads, 1);
+    assert.equal(
+      posts("poll-unknown", "draft").length +
+        posts("poll-unknown", "confirm").length +
+        posts("poll-unknown", "resume").length,
+      0,
+    );
+    await record(page, "unknown-result");
+    await assertClean(opened);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a later trusted course catalog enables upload without replacing the selected file", async () => {
+  const opened = await open("catalog-later");
+  const { page, context } = opened;
+  try {
+    await page.locator("input[type=file]").setInputFiles({
+      name: "course.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+    const upload = page.getByRole("button", {
+      name: "上传并读取",
+      exact: true,
+    });
+    assert.equal(await upload.isDisabled(), true);
+    await page.evaluate(
+      (courses) => window.__setCourses(courses),
+      exactCourses,
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="课程"]').value ===
+        "22222222-2222-4222-8222-222222222222",
+    );
+    assert.equal(await upload.isEnabled(), true);
+    assert.equal(
+      await page
+        .locator("input[type=file]")
+        .evaluate((input) => input.files[0].name),
+      "course.png",
+    );
+    assert.equal(
+      requests.filter((item) => item.scenario === "catalog-later").length,
+      0,
+    );
+    await upload.click();
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    assert.equal(posts("catalog-later", "upload").length, 1);
+    await assertClean(opened);
+  } finally {
+    await context.close();
   }
 });
