@@ -8,7 +8,7 @@ import {
 } from "./stage2-runtime";
 import { createStage2Modules } from "./stage2-modules";
 import { R2PrivateStorage } from "./intake/adapters";
-import { createIntakeDocumentParser } from "../lib/intake/parsing";
+import { createWorkerDocumentParser } from "../lib/intake/worker-parsing.mjs";
 import {
   stage2WorkJobSchema,
   type Stage2WorkJob,
@@ -184,7 +184,7 @@ export async function ensureConfiguredProductionRuntime(
               await select(key).remove(key);
             },
           },
-          parser: createIntakeDocumentParser({ deferImageRecognition: true }),
+          parser: createWorkerDocumentParser({ deferImageRecognition: true }),
           dispatcher: {
             async enqueue(job) {
               stage2WorkJobSchema.parse({ kind: "parse", ...job });
@@ -441,7 +441,7 @@ async function construct(
               await assertMaintenanceOpen(env.DB);
             },
           },
-          parser: createIntakeDocumentParser({ deferImageRecognition: true }),
+          parser: createWorkerDocumentParser({ deferImageRecognition: true }),
           dispatcher: { enqueue: (job) => enqueue({ kind: "parse", ...job }) },
           enqueueWork: enqueue,
           ...(modelDomainPorts

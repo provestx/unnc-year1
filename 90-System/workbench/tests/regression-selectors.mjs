@@ -100,11 +100,12 @@ test("actual Node CLI executes the previously omitted production-package failure
 });
 test("browser selection preserves all previous files and includes integrated recovery flows", () => {
   const selected = selectBrowserRegression(app);
-  assert.equal(selected.length, 33);
+  assert.equal(selected.length, 34);
   assert.equal(new Set(selected).size, selected.length);
   assert.ok(selected.includes("tests/browser/stage6-maintenance.mjs"));
   assert.ok(selected.includes("tests/browser/registration-transient.mjs"));
   assert.ok(selected.includes("tests/browser/frontend-focus-usability.mjs"));
+  assert.ok(selected.includes("tests/browser/production-smoke-pdf.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-focus-scope.mjs"));
   assert.ok(selected.includes("tests/browser/stage7-draft-leave.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-workspace-recovery.mjs"));
@@ -306,23 +307,29 @@ test("authorized targeted push validation names its limited scope and never runs
     "tests/release-upload-isolation.mjs",
     "tests/release-safe-diagnostics.mjs",
     "tests/regression-selectors.mjs",
+    "tests/stage2-intake-parsing.mjs",
+    "tests/stage2-worker-parsing.mjs",
+    "tests/stage8-production-assembly.mjs",
+    "tests/native-account-policy-1-1.mjs",
   ]);
   for (const file of selected)
     assert.ok(fs.statSync(path.join(app, file)).isFile());
   assert.match(
     workflow,
-    /const files=\['tests\/browser\/frontend-focus-usability\.mjs'\];/,
+    /const files=\['tests\/browser\/production-smoke-pdf\.mjs','tests\/browser\/frontend-focus-usability\.mjs'\];/,
   );
   assert.match(workflow, /const executable=chromium\.executablePath\(\);/);
   assert.match(workflow, /Complete Chromium executable is required/);
-  assert.equal(
-    [
-      ...workflow.matchAll(
-        /process\.exitCode=evidence\.finish\(outcome\.exitCode\)/g,
-      ),
-    ].length,
-    2,
+  assert.match(
+    workflow,
+    /process\.exitCode=evidence\.finish\(outcome\.exitCode\)/,
   );
+  assert.match(workflow, /for\(const file of files\)/);
+  assert.match(
+    workflow,
+    /if\(outcome\.exitCode!==0\)\{exitCode=outcome\.exitCode;break;\}/,
+  );
+  assert.match(workflow, /process\.exitCode=evidence\.finish\(exitCode\)/);
   assert.equal([...workflow.matchAll(/timeout:180000/g)].length, 2);
   assert.match(workflow, /TARGETED_NODE_RESULT/);
   assert.match(workflow, /TARGETED_BROWSER_RESULT/);
@@ -336,7 +343,10 @@ test("authorized targeted push validation names its limited scope and never runs
   assert.ok(
     workflow.indexOf(
       "name: Save successful original build for manual release",
-    ) > workflow.indexOf("name: Real browser focus and tab return checks"),
+    ) >
+      workflow.indexOf(
+        "name: Actual built Worker PDF source and browser focus checks",
+      ),
   );
   assert.match(workflow, /name: workbench-build-\$\{\{ github.sha \}\}/);
   assert.match(
