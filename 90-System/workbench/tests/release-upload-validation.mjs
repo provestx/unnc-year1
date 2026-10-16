@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { validateUpload } from "../scripts/release-upload-validation.mjs";
+import {
+  validateUpload,
+  validationMessage,
+} from "../scripts/release-upload-validation.mjs";
 import { verifiedBuild } from "../scripts/release-ci-status.mjs";
 import { releaseVariables } from "../scripts/release-retained-upload.mjs";
 const sha = "1".repeat(40);
@@ -23,14 +26,29 @@ function fixture({
   badFlag = false,
   missingFlags = false,
   dropBinding = false,
+  badResource,
 } = {}) {
   const version = (desired) => ({
+    annotations: { "workers/message": validationMessage(sha) },
     resources: {
       bindings: [
         { name: "ASSETS", type: "assets" },
-        { name: "DB", type: "d1" },
-        { name: "MATERIAL_ORIGINALS", type: "r2_bucket" },
-        { name: "MATERIAL_CLEAN", type: "r2_bucket" },
+        {
+          name: "DB",
+          type: "d1",
+          id: "SYNTHETIC_DB",
+          database_id: "SYNTHETIC_DB",
+        },
+        {
+          name: "MATERIAL_ORIGINALS",
+          type: "r2_bucket",
+          bucket_name: "SYNTHETIC_ORIGINAL",
+        },
+        {
+          name: "MATERIAL_CLEAN",
+          type: "r2_bucket",
+          bucket_name: "SYNTHETIC_CLEAN",
+        },
         { name: "SESSION_SECRET", type: "secret_text" },
         ...Object.entries(!desired && missingFlags ? {} : releaseVariables).map(
           ([name, value]) => ({
@@ -73,9 +91,17 @@ function fixture({
         if (lost) throw Error("lost upload response");
         return "candidate";
       },
-      read: async () => {
+      read: async (route) => {
+        if (route.endsWith("/versions")) return { items: [{ id: "live" }] };
         const candidate = version(true);
         if (dropBinding) candidate.resources.bindings.shift();
+        if (badResource) {
+          const row = candidate.resources.bindings.find(
+            (item) => item.name === badResource,
+          );
+          row[row.type === "d1" ? "database_id" : "bucket_name"] =
+            "DIFFERENT_SYNTHETIC_RESOURCE";
+        }
         if (badFlag)
           candidate.resources.bindings.find(
             (row) => row.name === "ACCOUNTS_ENABLED",
@@ -116,11 +142,23 @@ test("lost upload response still checks and records unchanged active/public vers
   assert.equal(run.report.candidateUploaded, false);
   assert.equal(run.publicReads, 2);
 });
+test("failed final GET still saves an unconfirmed observation instead of claiming unchanged traffic", async () => {
+  const run = fixture();
+  const read = run.options.readActive;
+  let calls = 0;
+  run.options.readActive = () =>
+    ++calls === 1 ? read() : Promise.reject(new Error("Lost GET response"));
+  await assert.rejects(validateUpload(run.options), /verification unconfirmed/);
+  assert.equal(run.report.liveReadback, "unconfirmed");
+  assert.notEqual(run.report.activeVersionUnchanged, true);
+});
 test("unexpected live change or an incorrect activation flag cannot pass diagnostic", async () => {
   for (const options of [
     { changed: true },
     { badFlag: true },
     { dropBinding: true },
+    { badResource: "DB" },
+    { badResource: "MATERIAL_ORIGINALS" },
   ]) {
     const run = fixture(options);
     await assert.rejects(validateUpload(run.options));
@@ -146,6 +184,14 @@ test("temporary upload workflow has only a user click and cannot call deployment
     yaml + runner,
     /versions.*deploy|selectVersion|lease\.mjs|d1 export|migrations apply/,
   );
+  const offline = yaml.split("  serialize:")[1].split("  upload:")[0];
+  const upload = yaml.split("  upload:")[1];
+  assert.doesNotMatch(offline, /CLOUDFLARE_API_TOKEN|secrets\./);
+  assert.match(offline, /npm ci --ignore-scripts/);
+  assert.doesNotMatch(upload, /npm ci|candidate-source|--serialize/);
+  assert.match(yaml, /--inspect/);
+  assert.match(yaml, /--serialize/);
+  assert.match(yaml, /--upload/);
   assert.match(yaml, /candidate-source/);
   assert.match(
     yaml,

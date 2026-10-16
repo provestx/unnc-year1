@@ -2,7 +2,6 @@
 // runner changes traffic only after the complete recovery artifact is saved.
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
@@ -24,50 +23,14 @@ import { prepareSmokeAccount, smokeRelease } from "./release-smoke.mjs";
 import { cleanupSmokeAccount } from "./release-smoke-account.mjs";
 
 export const EMERGENCY_KEY = "release:emergency-1.0";
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const revision = (active) =>
   active.version.annotations?.["workers/message"]?.match(
     /^UNNC Study 1\.1 ([a-f0-9]{40})$/,
   )?.[1];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function verifyTestedBuild({
-  sha,
-  evidence = "outputs/release-build/regression/build.json",
-  root = process.cwd(),
-}) {
-  const record = JSON.parse(fs.readFileSync(evidence, "utf8"));
-  if (
-    record.actualCheckout !== sha ||
-    record.githubSha !== sha ||
-    record.packageLockSha256 !==
-      digest(fs.readFileSync(path.join(root, "package-lock.json"))) ||
-    !record.buildHashes ||
-    !Object.keys(record.buildHashes).length
-  )
-    throw new Error("Tested build does not belong to the release commit");
-  const actual = {};
-  const walk = (directory) => {
-    for (const entry of fs.readdirSync(path.join(root, directory), {
-      withFileTypes: true,
-    })) {
-      const file = `${directory}/${entry.name}`;
-      if (entry.isDirectory()) walk(file);
-      else if (entry.isFile())
-        actual[file] = digest(fs.readFileSync(path.join(root, file)));
-      else throw new Error("Unexpected entry in tested build");
-    }
-  };
-  walk("dist/server");
-  walk("dist/client");
-  const entries = (value) =>
-    JSON.stringify(
-      Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
-    );
-  if (entries(actual) !== entries(record.buildHashes))
-    throw new Error("Downloaded build differs from the CI manifest");
-  return { commit: sha, files: Object.keys(actual).length };
-}
+import { verifyTestedBuild } from "./release-tested-build.mjs";
+export { verifyTestedBuild } from "./release-tested-build.mjs";
 
 export async function publicVersion({
   request = fetch,
@@ -136,6 +99,8 @@ export async function rememberEmergencyVersion({
 
 export async function publishRelease({
   sha,
+  mainSha,
+  tree,
   backupDirectory,
   assertLease,
   query = d1,
@@ -149,18 +114,19 @@ export async function publishRelease({
   readPublic = publicVersion,
   bindOwner = bindNativeOwner,
   recordEmergency = rememberEmergencyVersion,
-  assertMain = async () =>
-    verifiedBuild({
-      sha,
+  assertMain = async () => {
+    const promoted = await verifiedBuild({
+      sha: mainSha,
       repository: process.env.GITHUB_REPOSITORY,
       token: process.env.GH_TOKEN,
-    }),
+    });
+    if (promoted.sha !== sha || (tree && promoted.tree !== tree))
+      throw new Error(
+        "Reviewed tested source changed before traffic selection",
+      );
+  },
 }) {
-  let active,
-    candidate,
-    selectionAttempted = false,
-    result,
-    failure;
+  let active, candidate, result, failure;
   let phase = "read-current-release";
   const config = releaseConfig(path.join(backupDirectory, "selection"));
   const guardedQuery = async (...args) => {
@@ -181,7 +147,6 @@ export async function publishRelease({
     candidate = await upload({ active, sha });
     await assertLease();
     await assertMain();
-    selectionAttempted = true;
     phase = "select-version";
     try {
       await select(candidate, config);
@@ -208,6 +173,9 @@ export async function publishRelease({
     result = {
       status: "published-awaiting-owner-acceptance",
       commit: sha,
+      testedSourceSha: sha,
+      promotedMainSha: mainSha,
+      sourceTree: tree,
       maintenance: "enabled",
       smoke: smokeResult,
     };
@@ -222,28 +190,9 @@ export async function publishRelease({
     } catch {
       /* Report explicitly below. */
     }
-    let rollback = "not-attempted";
-    if (active && candidate && selectionAttempted && revision(active)) {
-      try {
-        await assertLease();
-        const current = await readActive();
-        if (current.id === candidate) {
-          try {
-            await select(active.id, config);
-          } catch {
-            /* Confirm actual state even after a lost response. */
-          }
-          if ((await readActive()).id !== active.id)
-            throw new Error("Rollback traffic not confirmed");
-          await readPublic({ expectedCommit: revision(active), attempts: 12 });
-          rollback = "previous-1.1-verified";
-        } else if (current.id === active.id)
-          rollback = "previous-1.1-already-active";
-        else rollback = "unexpected-live-version-no-override";
-      } catch {
-        rollback = "unconfirmed";
-      }
-    }
+    // This launch never selects a fallback automatically, including a later
+    // failed 1.1 attempt. Emergency 1.0 requires the user's explicit decision.
+    const rollback = "disabled-for-this-release";
     let live = "unconfirmed";
     try {
       const current = await readActive();
@@ -309,14 +258,20 @@ if (
 ) {
   try {
     requireDispatch();
-    const sha = process.env.GITHUB_SHA;
-    const build = verifyTestedBuild({ sha });
+    const mainSha = process.env.GITHUB_SHA,
+      sha = process.env.RELEASE_SOURCE_SHA,
+      tree = process.env.RELEASE_SOURCE_TREE;
+    if (!/^[a-f0-9]{40}$/.test(sha ?? "") || !/^[a-f0-9]{40}$/.test(tree ?? ""))
+      throw new Error("Reviewed tested source identity is required");
+    const build = verifyTestedBuild({ sha, tree });
     if (process.argv[2] === "--verify-build")
       console.log(JSON.stringify(build));
     else {
-      assertBackup(process.env.RELEASE_BACKUP_DIR, sha);
+      assertBackup(process.env.RELEASE_BACKUP_DIR, mainSha);
       const result = await publishRelease({
         sha,
+        mainSha,
+        tree,
         backupDirectory: process.env.RELEASE_BACKUP_DIR,
         assertLease: async () => {
           await lease("renew", process.env.UNNC_LEASE_OWNER);
@@ -324,7 +279,7 @@ if (
       });
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `1.1 已发布，等待 owner 验收：${result.commit}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
+        `1.1 已发布，等待 owner 验收：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；维护全程开启。专用普通账号上传、识别及练习已回读，AI 批改：${result.smoke.ai}；账号已注销，审计关联保留。验收后由 owner 开放网站。\n`,
       );
       console.log(JSON.stringify(result));
     }
@@ -336,7 +291,7 @@ if (
     if (process.env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `${message}\n首次 1.1 发布失败不会自动回 1.0；修复后重新发布，必要时运行“一键紧急恢复 1.0”。\n`,
+        `${message}\n本次失败不自动回滚；保持维护并按上述 live 状态修复。只有用户明确要求回滚后才运行应急流程。\n`,
       );
     process.exitCode = 1;
   }

@@ -315,9 +315,17 @@ test("candidate preserves inherited bindings while adding or overriding exactly 
   });
   const inherited = [
     { name: "ASSETS", type: "assets" },
-    { name: "DB", type: "d1" },
-    { name: "MATERIAL_ORIGINALS", type: "r2_bucket" },
-    { name: "MATERIAL_CLEAN", type: "r2_bucket" },
+    { name: "DB", type: "d1", id: "SYNTHETIC_DB", database_id: "SYNTHETIC_DB" },
+    {
+      name: "MATERIAL_ORIGINALS",
+      type: "r2_bucket",
+      bucket_name: "SYNTHETIC_ORIGINAL",
+    },
+    {
+      name: "MATERIAL_CLEAN",
+      type: "r2_bucket",
+      bucket_name: "SYNTHETIC_CLEAN",
+    },
     { name: "SESSION_SECRET", type: "secret_text" },
   ];
   const desired = Object.entries(releaseVariables).map(([name, text]) => ({

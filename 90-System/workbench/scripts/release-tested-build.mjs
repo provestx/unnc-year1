@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function verifyTestedBuild({
   sha,
+  tree,
   evidence = "outputs/release-build/regression/build.json",
   root = process.cwd(),
 }) {
@@ -11,6 +12,8 @@ export function verifyTestedBuild({
   if (
     record.actualCheckout !== sha ||
     record.githubSha !== sha ||
+    (tree !== undefined &&
+      (!/^[a-f0-9]{40}$/.test(tree) || record.gitTree !== tree)) ||
     record.packageLockSha256 !==
       digest(fs.readFileSync(path.join(root, "package-lock.json"))) ||
     !record.buildHashes ||

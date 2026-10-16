@@ -40,41 +40,46 @@ function github({
 } = {}) {
   return async (url) =>
     Response.json(
-      url.endsWith("git/ref/heads/main")
+      url.endsWith("git/ref/heads/codex/1.1-integration")
         ? { object: { sha: current } }
-        : url.includes("/workflows/")
-          ? {
-              workflow_runs: [
-                {
-                  id: 1,
-                  head_sha: sha,
-                  head_branch: "main",
-                  status: "completed",
-                  conclusion,
-                },
-              ],
-            }
-          : url.includes("/jobs?")
+        : url.includes("/git/commits/")
+          ? { sha, tree: { sha: "3".repeat(40) } }
+          : url.includes("/workflows/")
             ? {
-                jobs: [
-                  "node_regression",
-                  "browser_regression",
-                  "regression",
-                ].map((name) => ({ name, conclusion: job })),
+                workflow_runs: [
+                  {
+                    id: 1,
+                    head_sha: sha,
+                    head_branch: "codex/1.1-integration",
+                    status: "completed",
+                    conclusion,
+                  },
+                ],
               }
-            : {
-                artifacts: [{ id: 2, name: `workbench-build-${sha}`, expired }],
-              },
+            : url.includes("/jobs?")
+              ? {
+                  jobs: [
+                    "node_regression",
+                    "browser_regression",
+                    "regression",
+                  ].map((name) => ({ name, conclusion: job })),
+                }
+              : {
+                  artifacts: [
+                    { id: 2, name: `workbench-build-${sha}`, expired },
+                  ],
+                },
     );
 }
-test("release reuses the successful exact-main build", async () => {
+test("release reuses the successful exact integration source build", async () => {
   assert.deepEqual(
     await verifiedBuild({
       sha,
+      branch: "codex/1.1-integration",
       repository: "provestx/unnc-year1",
       request: github(),
     }),
-    { sha, runId: 1, artifactId: 2 },
+    { sha, mainSha: null, tree: "3".repeat(40), runId: 1, artifactId: 2 },
   );
 });
 test("failed, skipped, stale and missing CI evidence cannot publish", async () => {
@@ -87,6 +92,7 @@ test("failed, skipped, stale and missing CI evidence cannot publish", async () =
     await assert.rejects(
       verifiedBuild({
         sha,
+        branch: "codex/1.1-integration",
         repository: "provestx/unnc-year1",
         request: github(options),
       }),
@@ -147,7 +153,6 @@ function publication(
     previous11 = false,
     lostResponse = false,
     smokeFailure = false,
-    rollbackLostResponse = false,
     unexpected = false,
     prepareFailure = false,
     uploadFailure = false,
@@ -215,10 +220,7 @@ function publication(
         selections.push(id);
         current =
           id === previous.id ? previous : { id, version: { annotations: {} } };
-        if (
-          (id === "candidate" && lostResponse) ||
-          (id === previous.id && rollbackLostResponse)
-        )
+        if (id === "candidate" && lostResponse)
           throw new Error("network response lost");
       },
       readPublic: async () => {},
@@ -268,20 +270,20 @@ test("first 1.1 smoke failure stays closed and never automatically selects 1.0",
   const run = publication(t, { smokeFailure: true });
   await assert.rejects(
     publishRelease(run.options),
-    /ordinary-account-smoke.*maintenance enabled.*not-attempted/,
+    /ordinary-account-smoke.*maintenance enabled.*disabled-for-this-release/,
   );
   assert.deepEqual(run.maintenance, [true, true]);
   assert.deepEqual(run.selections, ["candidate"]);
 });
-test("later failed release can return to maintenance-aware 1.1 despite a lost rollback response", async (t) => {
-  const run = publication(t, {
-    previous11: true,
-    smokeFailure: true,
-    rollbackLostResponse: true,
+test("this launch never automatically selects a prior 1.1 after smoke failure", async (t) => {
+  const run = publication(t, { previous11: true, smokeFailure: true });
+  await assert.rejects(publishRelease(run.options), (error) => {
+    assert.equal(error.release.rollback, "disabled-for-this-release");
+    assert.equal(error.release.live, "candidate-1.1-verified");
+    return true;
   });
-  await assert.rejects(publishRelease(run.options), /previous-1.1-verified/);
-  assert.deepEqual(run.selections, ["candidate", "previous"]);
-  assert.equal(run.maintenance.at(-1), true);
+  assert.deepEqual(run.selections, ["candidate"]);
+  assert.ok(run.maintenance.every(Boolean));
 });
 test("release failure does not overwrite an unexpected operator-selected version", async (t) => {
   const run = publication(t, {
@@ -291,7 +293,7 @@ test("release failure does not overwrite an unexpected operator-selected version
   });
   await assert.rejects(
     publishRelease(run.options),
-    /unexpected-live-version-no-override/,
+    /unexpected-version-no-override/,
   );
   assert.deepEqual(run.selections, ["candidate"]);
 });
@@ -381,11 +383,19 @@ test("tested artifact verification rejects a different SHA, altered file or extr
     JSON.stringify({
       actualCheckout: sha,
       githubSha: sha,
+      gitTree: "5".repeat(40),
       packageLockSha256: hash("lock"),
       buildHashes: { "dist/server/index.js": hash("worker") },
     }),
   );
   assert.equal(verifyTestedBuild({ sha, evidence, root }).files, 1);
+  assert.equal(
+    verifyTestedBuild({ sha, tree: "5".repeat(40), evidence, root }).files,
+    1,
+  );
+  assert.throws(() =>
+    verifyTestedBuild({ sha, tree: "6".repeat(40), evidence, root }),
+  );
   assert.throws(() =>
     verifyTestedBuild({ sha: "4".repeat(40), evidence, root }),
   );
@@ -595,7 +605,18 @@ test("real Wrangler serialization retains assets and inherits every existing bin
     id: "active",
     version: {
       resources: {
-        bindings: names.map((name) => ({ name })),
+        bindings: names.map((name) =>
+          name === "DB"
+            ? {
+                name,
+                type: "d1",
+                id: "SYNTHETIC_DB",
+                database_id: "SYNTHETIC_DB",
+              }
+            : name.startsWith("MATERIAL_")
+              ? { name, type: "r2_bucket", bucket_name: "SYNTHETIC_" + name }
+              : { name, type: name === "ASSETS" ? "assets" : "secret_text" },
+        ),
         script_runtime: { assets: {} },
       },
     },
@@ -608,16 +629,23 @@ test("real Wrangler serialization retains assets and inherits every existing bin
       if (!init)
         return {
           resources: {
-            bindings: names.map((name) =>
-              Object.hasOwn(releaseVariables, name)
-                ? { name, type: "plain_text", text: releaseVariables[name] }
-                : { name },
+            bindings: active.version.resources.bindings.map((row) =>
+              Object.hasOwn(releaseVariables, row.name)
+                ? {
+                    name: row.name,
+                    type: "plain_text",
+                    text: releaseVariables[row.name],
+                  }
+                : row,
             ),
             script_runtime: { assets: { run_worker_first: true } },
           },
         };
       assert.equal(init.method, "POST");
-      const metadata = JSON.parse(init.body.get("metadata"));
+      const form = await new Response(init.body, {
+        headers: { "Content-Type": init.headers["Content-Type"] },
+      }).formData();
+      const metadata = JSON.parse(form.get("metadata"));
       assert.equal(metadata.keep_assets, true);
       assert.equal(metadata.assets.config.run_worker_first, true);
       assert.deepEqual(metadata.bindings, [

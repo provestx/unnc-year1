@@ -1,5 +1,14 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-16：Worker 已宣布监听但登录就绪条件未满足
+
+- Run：[38899922257 / browser 116969345745](https://github.com/provestx/unnc-year1/actions/runs/38899922257/job/116969345745)，候选、event SHA 与 job stdout actualCheckout 均 `3f3a5b9686457258aaa70bc021f41389dbf803d7`；Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。browser job 真实执行失败，非账单拦截；后续 regression 汇总 job 未启动的 billing annotation 属另一事件。
+- 失败类型：本地 Worker 登录就绪探针；`stage6-focus-scope.mjs` 两场景均在 before 阶段失败，正文未执行，不计通过。此前 `stage6-maintenance.mjs` 已通过，不能替代该文件验收。
+- 已读取原 artifact：`isolated-regression-browser-logs`，id `12046106478`；下载 ZIP SHA256 `ed6b4c601724a370eec96ab4568e9bd49a5d30f4b166cc67970e5bcdb58f4f8e` 与 GitHub digest 相同。`unnc-browser-KFDefh-worker.log` 仅三行启动信息，宣布 `http://127.0.0.1:37151/`；无响应状态、header、body 或请求轨迹。
+- 实际源码：该 SHA fixture.mjs 使用 `http://localhost:37151/auth/login` 探测，Worker 绑定 `127.0.0.1`。最终异常是探针收到 response 后主动抛出的 `Worker login is not ready`，说明最后一次请求的 status=200、X-Workbench-Version、正文“进入工作台”至少一项不满足；不是最终一次 fetch 连接异常。保留日志不足以证明请求未到 Worker，也不足以判定 IPv6、端口占用、503 或 SynchronousFetcher 是本例根因。
+- 修复与验证状态：未重跑旧 CI，未放宽 200/header/正文断言或增加 timeout；根因仍待针对响应证据定位。已向 fixture/runtime 负责人传递原始事实，需在现有诊断改动中记录实际 probe/runtime origin、最后响应 status、白名单 header/body 条件及 fetch 错误类别。
+- 下次最小检查：先在新的最终源码与 CI 成本策略下定向验收完整受影响文件；读取响应证据后才决定最小修复，并保留真实 child 状态与原有断言。不以 localhost/127.0.0.1 差异直接认定 IPv6，也不把其它场景或成功复跑写为根因已消除。
+
 ## 2026-10-14：材料生命周期恢复场景的原件 metadata 503
 
 - Run：[38507326002](https://github.com/provestx/unnc-year1/actions/runs/38507326002)，source/candidate、event SHA 与日志中的 actual checkout 均 `7b55698d5e6e035169ddc54fa0855ab80cb51ec2`；Node `v24.21.0`，lock SHA `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。最终完整 CI failure：browser job `115667699973` failure，Node job `115667699840` success（文档 3/3、runtime 207/207、130 选择文件的 Node 2189/2189，fail/cancel/skip/todo 均 0；真实 child status 0、signal/spawnError null）。类型、格式及浏览器 Worker build 通过，lint 31 warnings / 0 errors；两个生产 job skipped。Node log SHA256 `4be04c785558d0fc75f40551b454e3d80b7b8d8aa277c0ed9e53f1ba32c07355`。
