@@ -87,7 +87,16 @@ const recordSchema = z
     parsedRevision: revision,
     status: z.unknown(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
-    workDeadline: z.null(),
+    draftCompletion: z
+      .object({
+        draftRevision: revision,
+        operationId: uuid,
+        route: z.enum(["/intake/draft", "/materials/regenerate-questions"]),
+        attempt: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
+    workDeadline: instant.nullable(),
   })
   .passthrough();
 const rowSchema = z
@@ -110,6 +119,7 @@ const rowSchema = z
     intakeRevision: revision,
     intakeState: z.literal("committed"),
     intakePayload: z.string().min(1),
+    completionPayload: z.string().nullable(),
   })
   .strict();
 
@@ -120,13 +130,17 @@ const snapshotSql = `SELECT
  c.course_id AS courseId,c.payload AS coursePayload,s.payload AS scopePayload,
  r.receipt_id AS receiptId,r.payload AS receiptPayload,r.committed_at AS committedAt,r.revoked_at AS revokedAt,
  o.original_id AS originalId,o.revision AS originalRevision,o.payload AS originalPayload,
- i.intake_id AS intakeId,i.revision AS intakeRevision,i.state AS intakeState,i.payload AS intakePayload
+ i.intake_id AS intakeId,i.revision AS intakeRevision,i.state AS intakeState,i.payload AS intakePayload,
+ done.receipt AS completionPayload
  FROM material_upload_receipts r
  LEFT JOIN material_versions v ON v.version_id=r.version_id
  LEFT JOIN course_catalog c ON c.course_id=v.course_id
  LEFT JOIN workbench_snapshot s ON s.id='private-course:' || c.course_id
  LEFT JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
  LEFT JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+ LEFT JOIN material_intake_operations done ON done.actor_id=r.owner_id AND done.intake_id=i.intake_id
+   AND done.operation_id=COALESCE(json_extract(i.payload,'$.draftCompletion.operationId'),json_extract(i.payload,'$.status.modelJob.operationId'))
+   AND done.route=COALESCE(json_extract(i.payload,'$.draftCompletion.route'),'/intake/draft') AND done.state='complete'
  WHERE r.owner_id=? AND r.version_id=? AND r.committed_at IS NOT NULL
  ORDER BY (r.revoked_at IS NOT NULL),r.committed_at,r.receipt_id LIMIT 1`;
 
@@ -152,7 +166,10 @@ export async function readPrivateOriginalSnapshot(
   db: D1Database,
   ownerId: string,
   versionId: string,
-  options: { materialLifecycle?: boolean } = {},
+  options: {
+    materialLifecycle?: boolean;
+    allowQuestionGeneration?: boolean;
+  } = {},
 ): Promise<PrivateOriginalSnapshot | null> {
   if (!uuid.safeParse(ownerId).success || !uuid.safeParse(versionId).success)
     throw denied();
@@ -166,6 +183,15 @@ export async function readPrivateOriginalSnapshot(
     const receipt = receiptSchema.parse(JSON.parse(row.receiptPayload));
     const record = recordSchema.parse(JSON.parse(row.intakePayload));
     const status = validatedStatus(record.status, ownerId, row.intakeId);
+    if (
+      record.workDeadline !== null &&
+      !(
+        options.allowQuestionGeneration &&
+        status.modelJob?.intent === "recall_questions" &&
+        status.modelJob.state === "running"
+      )
+    )
+      throw denied();
     const course = projectCourseCatalog(
       JSON.parse(row.coursePayload),
       row.scopePayload,
@@ -233,8 +259,24 @@ export async function readPrivateOriginalSnapshot(
     )
       throw denied();
     const recallQuestions = record.draft?.value.recallQuestions ?? [];
-    if (recallQuestions.length && status.modelJob?.state !== "complete")
-      throw denied();
+    if (recallQuestions.length) {
+      if (!row.completionPayload) throw denied();
+      const completed = validatedStatus(
+        JSON.parse(row.completionPayload),
+        ownerId,
+        row.intakeId,
+      );
+      if (
+        completed.modelJob?.state !== "complete" ||
+        canonical(completed.draft) !== canonical(record.draft) ||
+        (record.draftCompletion &&
+          (record.draftCompletion.draftRevision !== record.draft?.revision ||
+            record.draftCompletion.operationId !==
+              completed.modelJob.operationId ||
+            record.draftCompletion.attempt !== completed.modelJob.attempt))
+      )
+        throw denied();
+    }
     for (const question of recallQuestions)
       for (const source of question.sources) {
         const page = record.pages.find((page) => page.page === source.page);
@@ -321,7 +363,8 @@ export function privateOriginalSnapshotChecks(
       AND courseId=? AND coursePayload=? AND scopePayload IS ?
       AND receiptId=? AND receiptPayload=? AND committedAt=? AND revokedAt IS NULL
       AND originalId=? AND originalRevision=? AND originalPayload=?
-      AND intakeId=? AND intakeRevision=? AND intakeState='committed' AND intakePayload=?) THEN 1 ELSE 0 END`,
+      AND intakeId=? AND intakeRevision=? AND intakeState='committed' AND intakePayload=?
+      AND completionPayload IS ?) THEN 1 ELSE 0 END`,
       bindings: [
         snapshot.ownerId,
         r.versionId,
@@ -341,6 +384,7 @@ export function privateOriginalSnapshotChecks(
         r.intakeId,
         r.intakeRevision,
         r.intakePayload,
+        r.completionPayload,
       ],
     },
     ...(options.materialLifecycle

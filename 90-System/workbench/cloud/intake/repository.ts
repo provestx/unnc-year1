@@ -216,8 +216,13 @@ export class IntakeRepository implements MaterialReadRepository {
     previous: IntakeRecord,
     next: IntakeRecord,
     op?: IntakeOperation,
+    checks: readonly Statement[] = [],
   ): Promise<boolean> {
-    const writes = [this.cas(previous, next), this.recordCheckpoint(next)];
+    const writes = [
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      this.cas(previous, next),
+      this.recordCheckpoint(next),
+    ];
     const activates =
       !activeStates.includes(previous.status.state) &&
       activeStates.includes(next.status.state);
@@ -228,7 +233,7 @@ export class IntakeRepository implements MaterialReadRepository {
           [next.ownerId],
         ),
       );
-    if (next.status.receipt) {
+    if (next.status.receipt && !next.status.receipt.materialVersionId) {
       const r = next.status.receipt;
       writes.push({
         sql: "INSERT INTO material_upload_receipts(receipt_id,owner_id,intake_id,original_id,version_id,committed_at,revoked_at,payload) VALUES(?,?,?,?,NULL,NULL,NULL,?) ON CONFLICT(receipt_id) DO NOTHING",
@@ -263,7 +268,7 @@ export class IntakeRepository implements MaterialReadRepository {
     }
     if (previous.workDeadline && !next.workDeadline)
       writes.push({
-        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route='/intake/draft' AND intake_id=? AND state='pending'",
+        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route IN ('/intake/draft','/materials/regenerate-questions') AND intake_id=? AND state='pending'",
         bindings: [json(next.status), next.ownerId, next.status.intakeId],
       });
     try {
@@ -807,7 +812,7 @@ export class IntakeRepository implements MaterialReadRepository {
   async expiredWork(now: string): Promise<readonly IntakeRecord[]> {
     const result = await this.db
       .prepare(
-        "SELECT payload FROM material_intakes WHERE state IN ('validating','parsing','awaiting_confirmation') AND json_extract(payload,'$.workDeadline')<=? LIMIT 100",
+        "SELECT payload FROM material_intakes WHERE (state IN ('validating','parsing','awaiting_confirmation') OR (state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions')) AND json_extract(payload,'$.workDeadline')<=? LIMIT 100",
       )
       .bind(now)
       .all<{ payload: string }>();

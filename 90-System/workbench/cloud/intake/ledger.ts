@@ -84,7 +84,7 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
     try {
       const r = await this.db
         .prepare(
-          "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.workDeadline')>? AND (? IS NULL OR json_extract(payload,'$.status.modelJob.operationId')=?))",
+          "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND json_extract(payload,'$.workDeadline')>? AND ((state='awaiting_confirmation' AND (? IS NULL OR json_extract(payload,'$.status.modelJob.operationId')=?)) OR (state='committed' AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions' AND ? IS NOT NULL AND json_extract(payload,'$.status.modelJob.operationId')=?)))",
         )
         .bind(
           input.attemptId,
@@ -92,6 +92,8 @@ export class D1DraftAttemptLedger implements DraftAttemptLedger {
           JSON.stringify(input),
           input.intakeId,
           new Date().toISOString(),
+          input.operationId ?? null,
+          input.operationId ?? null,
           input.operationId ?? null,
           input.operationId ?? null,
         )
