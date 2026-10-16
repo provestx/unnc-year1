@@ -212,4 +212,5 @@
 
 - Run：[38907122537](https://github.com/provestx/unnc-year1/actions/runs/38907122537)，候选/event/browser实际checkout均 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；browser job `116993378780`。Node v24.21.0 / Ubuntu24.04.5，原lock保持；Worker构建成功。浏览器31文件的首文件 workbench.mjs 在 :975 `context("preview",375)` 登录后等待 .page-heading 原8000ms超时，child status1/signal null/spawnError null/exit1，后30文件未执行；Node组仍运行，不能预判整体结论。
 - 类型：旧产品测试假设与当前移除preview要求冲突；首文件此前检查已成功，但不能抵消文件失败。已交前端修复并扫描同套旧preview依赖；不得恢复生产preview、伪装admin、放宽时限或删移动端/草稿/权限覆盖。确切新测试与验证结果完成后补写，不把计划当修复证据。
+- 原失败附件 ZIP SHA256 `7a9d90006cd8a7e01bf3350287c4ca82bf82b242083a961f7fb12a9aa3e67517` 与 GitHub digest 一致，内部worker日志SHA256 `bd87de9dd4429e05a088924e3e14dfea86e9d5f4d52110657f52d69463020373`。隔离legacy夹具13:23:07.647的preview POST /auth/login为303，后续/auth/me200，客户端13:23:08.228回/auth/login；不是后端登录401。首文件实际14项PASS。真正configured预览拒绝须在原生策略环境验证，不能要求旧compat夹具凭空401。
 - 实际job日志UTF-8 SHA256 `1b10065f89f266e48a34d4d778f253007cc5806d93a0c3c3bf3ada62caeb6333`。原run不rerun；新源码或测试提交必须按新SHA验证，当前H禁止合并或发布。
