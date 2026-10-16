@@ -22,3 +22,5 @@
 完整 [悬浮卡片实现与截图](https://github.com/provestx/unnc-year1/tree/413d11250021ec9dd45a4a0ff10b43302eb771a9/90-System/workbench/docs/evidence/practice-upload-dialog-2026-10-17) 与此前 [练习页截图、811 行焦点报告](https://github.com/provestx/unnc-year1/tree/50b4ceec6fd2bbe7f4dfe6ad56f7e7ee61631abd/90-System/workbench/docs/evidence/practice-ui-2026-10-17) 保留在固定提交，没有删除或改写。当前本地截图与构建日志在 `/tmp/unnc-practice-dialog-integration-evidence/`。
 
 此提交链须完整合并后串行一次发布；中间测试基线不单独发布，也不以最终结果声称中间提交已通过。
+
+发布来源固定为实际 PR63 与 `codex/1.1-practice-dialog-release`；PR61/62、移动 main/head、tree 不同及错误来源均不能借用该入口。追加来源后本地发布相关检查 **27/27** 通过；GitHub CI 仍跳过，现有备份、完整维护设置、私有资产 retain 和共享租约保持。
