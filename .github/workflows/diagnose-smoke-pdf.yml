@@ -1,5 +1,5 @@
-# Fixed, read-only investigation after failed publish run 38926935522 cleanup.
-name: 只读诊断首发冒烟 PDF
+# Fixed, user-authorized SELECT-only investigation of the one observed photo.
+name: 只读诊断本次照片
 
 on:
   workflow_dispatch:
@@ -9,24 +9,20 @@ permissions:
 
 jobs:
   diagnose:
-    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/1.1-draft409-fix')
+    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/diagnose-photo-20261016'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: SELECT the one retired synthetic PDF sample; never return source content
+      - name: SELECT only the uniquely matched photo; never return source content
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          DIAGNOSTIC_PATH: ${{ runner.temp }}/smoke-pdf-diagnostic/structure.json
         run: |
           node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          import path from 'node:path';
-          const output=process.env.DIAGNOSTIC_PATH;
-          const report={scope:'fixed-retired-release-smoke-draft409',failedRun:38926935522,snapshotKind:'after-workflow-cleanup',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
+                    const report={scope:'fixed-personal-photo-20261016',snapshotKind:'current-upload-structure',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
           const codes=new Set(['MISSING_RUNNER_CREDENTIAL','D1_REQUEST_UNAVAILABLE','D1_RESPONSE_INVALID','D1_HTTP_ERROR','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','SAMPLE_NOT_UNIQUE','STRUCTURE_INVALID','DIAGNOSTIC_UNAVAILABLE']);
           class SafeFailure extends Error {
             constructor(code,status=null) { super(code); this.code=code; this.status=status; }
@@ -47,31 +43,43 @@ jobs:
           };
           // Fixed SQL and bindings only. Identifiers, source text, email, keys,
           // hashes, receipts and full payloads are never SELECT projections.
+          // User explicitly authorized this diagnostic-only branch commit and manual run.
+          // No artifact is exported; only the validated enum/count/boolean report is logged.
           const sql=`WITH sample AS (
-            SELECT i.* FROM material_intake_operations o
-            JOIN material_intakes i ON i.intake_id=o.intake_id AND i.owner_id=o.actor_id
-            JOIN auth_users u ON u.id=o.actor_id AND u.id=i.owner_id
-            JOIN account_lifecycle l ON l.user_id=u.id AND l.state='deactivated'
-            WHERE o.operation_id=? AND o.route=? AND o.state='complete'
-              AND json_extract(i.payload,'$.uploadedAt')>=? AND json_extract(i.payload,'$.uploadedAt')<=?
-              AND json_extract(i.payload,'$.filename')=?
+            SELECT i.* FROM material_intakes i
+            JOIN auth_users u ON u.id=i.owner_id
+            WHERE u.username=? COLLATE NOCASE AND u.role='user'
+              AND i.retention_until=?
+              AND json_extract(i.payload,'$.uploadedAt')>=? AND json_extract(i.payload,'$.uploadedAt')<?
+              AND json_extract(i.payload,'$.status.document.mediaType')='image/jpeg'
               AND json_extract(i.payload,'$.ownerId')=u.id
               AND json_extract(i.payload,'$.status.intakeId')=i.intake_id
-              AND u.role='user' AND u.student_email=u.id||'@example.invalid'
-              AND length(u.username)=15 AND substr(u.username,1,4)='smk_'
-              AND substr(u.username,5) NOT GLOB '*[^a-f0-9]*'
+              AND json_extract(i.payload,'$.status.retentionUntil')=i.retention_until
             LIMIT 2
           ), drafts AS (
             SELECT d.* FROM material_intake_operations d JOIN sample s ON d.intake_id=s.intake_id AND d.actor_id=s.owner_id
             WHERE d.route='/intake/draft'
           ), calls AS (
             SELECT c.* FROM material_model_calls c JOIN sample s ON c.intake_id=s.intake_id
+          ), executions AS (
+            SELECT w.payload FROM workbench_snapshot w JOIN sample s
+              ON w.id='stage2-budget:execution.'||s.owner_id||'.'||json_extract(s.payload,'$.status.modelJob.operationId')
           ), call_usage AS (
-            SELECT a.* FROM ai_daily_usage a JOIN calls c ON a.attempt_id=c.attempt_id
+            SELECT a.* FROM ai_daily_usage a WHERE a.attempt_id IN (
+              SELECT attempt_id FROM calls UNION SELECT json_extract(payload,'$.attemptId') FROM executions
+            )
           ) SELECT
             strftime('%Y-%m-%dT%H:%M:%fZ','now') AS snapshotAt,
             CASE WHEN i.state IN ('staged','validating','parsing','awaiting_confirmation','committed','failed','cancelled','reclaim_pending','reclaimed') THEN i.state ELSE 'unrecognized' END AS state,
             i.attempt AS attempt,
+            CASE WHEN i.state IN ('staged','validating') THEN 1 ELSE 0 END AS parsePendingEligible,
+            CASE WHEN i.state='awaiting_confirmation' AND json_extract(i.payload,'$.status.modelJob.state')='queued' THEN 1 ELSE 0 END AS draftPendingEligible,
+            CASE WHEN json_extract(i.payload,'$.status.modelJob.attempt')=i.attempt THEN 1 ELSE 0 END AS jobAttemptMatches,
+            CASE WHEN json_type(i.payload,'$.status.modelJob.operationId')='text' THEN 1 ELSE 0 END AS jobOperationPresent,
+            CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='stage2-budget:deepseek.images-disabled' AND length(payload)>0) THEN 1 ELSE 0 END AS imageStopPresent,
+            (SELECT COUNT(*) FROM executions) AS executionCount,
+            CASE WHEN (SELECT COUNT(*) FROM executions)=0 THEN 'none' WHEN (SELECT json_extract(payload,'$.state') FROM executions) IN ('claimed','reserved','dispatch_intent','captured','complete','not_sent','unknown') THEN (SELECT json_extract(payload,'$.state') FROM executions) ELSE 'unrecognized' END AS executionState,
+            CASE WHEN EXISTS(SELECT 1 FROM executions WHERE json_type(payload,'$.receipt.capture')='object') THEN 1 ELSE 0 END AS executionCapturePresent,
             CASE WHEN json_type(i.payload,'$.parseAttempts')='integer' THEN json_extract(i.payload,'$.parseAttempts') ELSE NULL END AS parseAttempts,
             CASE WHEN json_type(i.payload,'$.status.receipt')='object' THEN 1 ELSE 0 END AS receiptPresent,
             CASE WHEN json_type(i.payload,'$.status.receipt')='object' AND json_extract(i.payload,'$.status.receipt.accountId')=i.owner_id THEN 1 ELSE 0 END AS receiptMatchesOwner,
@@ -131,22 +139,10 @@ jobs:
               FROM call_usage GROUP BY 1,2
             )) AS usage
           FROM sample i`;
-          const params=['03c2db6f-fcf2-42d2-9f3f-b481e7c50ed4','/intake/upload','2026-10-16T15:49:27.000Z','2026-10-16T15:51:53.999Z','release-smoke.pdf'];
-          async function publicShape(endpoint,maintenance=false) {
-            let response;
-            try {
-              // Public endpoints receive no Authorization, cookie or D1 token.
-              response=await fetch(`https://unncstudy.online${endpoint}`,{method:'GET',redirect:'error',signal:AbortSignal.timeout(15000)});
-            } catch { return {httpStatus:null,code:'PUBLIC_GET_UNAVAILABLE'}; }
-            if(!response.ok) return {httpStatus:response.status,code:'PUBLIC_GET_HTTP_ERROR'};
-            let body;
-            try { body=await response.json(); } catch { return {httpStatus:response.status,code:'PUBLIC_GET_JSON_INVALID'}; }
-            return maintenance
-              ? {httpStatus:response.status,enabled:typeof body?.enabled==='boolean'?body.enabled:null,shapeValid:typeof body?.enabled==='boolean'}
-              : {httpStatus:response.status,shapeValid:typeof body?.version==='string'&&typeof body?.commit==='string'};
-          }
+          // Username is the account observed in the original authenticated photo tab, not the earlier owner assumption.
+          const params=['provestx','2026-10-23T16:48:54.947Z','2026-10-16T16:48:00.000Z','2026-10-16T16:50:00.000Z'];
           try {
-            if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||!['refs/heads/main','refs/heads/codex/1.1-draft409-fix'].includes(process.env.GITHUB_REF)||!process.env.CLOUDFLARE_API_TOKEN) throw new SafeFailure('MISSING_RUNNER_CREDENTIAL');
+            if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/codex/diagnose-photo-20261016'||!process.env.CLOUDFLARE_API_TOKEN) throw new SafeFailure('MISSING_RUNNER_CREDENTIAL');
             let response;
             report.queryCount=1;
             try {
@@ -163,21 +159,20 @@ jobs:
             if(body?.success!==true||!Array.isArray(body.result)||body.result.length!==1||body.result[0]?.success!==true) throw new SafeFailure('D1_QUERY_REJECTED',response.status);
             const result=body.result[0];
             if(result.meta?.rows_written!==0||result.meta?.changed_db!==false) throw new SafeFailure('D1_READ_ONLY_UNCONFIRMED',response.status);
+            Object.assign(report,{readOnly:{rowsWritten:0,changedDb:false,rowsRead:integer(result.meta.rows_read,0,Number.MAX_SAFE_INTEGER)?result.meta.rows_read:null},matchedCount:Array.isArray(result.results)?Math.min(result.results.length,2):null});
             if(!Array.isArray(result.results)||result.results.length!==1) throw new SafeFailure('SAMPLE_NOT_UNIQUE',response.status);
             const rows=result.results.map(row=>{
-              const flags=['receiptPresent','receiptMatchesOwner','parsedRevisionPresent','storedDraftPresent','statusDraftPresent','draftRevisionsMatch','jobRevisionMatches','workDeadlinePresent','workDeadlineValid','draftCompletionPresent','draftCompletionMatches'];
+              const flags=['parsePendingEligible','draftPendingEligible','jobAttemptMatches','jobOperationPresent','imageStopPresent','executionCapturePresent','receiptPresent','receiptMatchesOwner','parsedRevisionPresent','storedDraftPresent','statusDraftPresent','draftRevisionsMatch','jobRevisionMatches','workDeadlinePresent','workDeadlineValid','draftCompletionPresent','draftCompletionMatches'];
               const nullableCounts=['parseAttempts','unitCount','pagesLength','storedRecallCount','statusRecallCount','modelJobAttempt'];
-              const counts=['attempt','modelCallCount','callIdentityMatchesCount','callJobOperationMatchesCount','usageMissingCount'];
-              const keys=['snapshotAt','state','failureCode','retryable','modelJobState','workDeadlineExpiredNow','draftOperations','modelCalls','usage',...flags,...nullableCounts,...counts];
-              if(!exactKeys(row,keys)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(row.snapshotAt)||!states.has(row.state)||!failures.has(row.failureCode)||!modelStates.has(row.modelJobState)||!flags.every(key=>[0,1].includes(row[key]))||!nullableCounts.every(key=>row[key]===null||integer(row[key]))||!counts.every(key=>integer(row[key]))||![null,0,1].includes(row.retryable)||![null,0,1].includes(row.workDeadlineExpiredNow)) throw new SafeFailure('STRUCTURE_INVALID',response.status);
+              const counts=['executionCount','attempt','modelCallCount','callIdentityMatchesCount','callJobOperationMatchesCount','usageMissingCount'];
+              const keys=['executionState','snapshotAt','state','failureCode','retryable','modelJobState','workDeadlineExpiredNow','draftOperations','modelCalls','usage',...flags,...nullableCounts,...counts];
+              if(!exactKeys(row,keys)||!['none','unrecognized','claimed','reserved','dispatch_intent','captured','complete','not_sent','unknown'].includes(row.executionState)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(row.snapshotAt)||!states.has(row.state)||!failures.has(row.failureCode)||!modelStates.has(row.modelJobState)||!flags.every(key=>[0,1].includes(row[key]))||!nullableCounts.every(key=>row[key]===null||integer(row[key]))||!counts.every(key=>integer(row[key]))||![null,0,1].includes(row.retryable)||![null,0,1].includes(row.workDeadlineExpiredNow)) throw new SafeFailure('STRUCTURE_INVALID',response.status);
               const draftOperations=list(row.draftOperations,['route','state','receiptState','receiptJobState','count','receiptDraftCount'],v=>v.route==='/intake/draft'&&['pending','complete','unrecognized'].includes(v.state)&&(states.has(v.receiptState)||v.receiptState==='none')&&modelStates.has(v.receiptJobState)&&integer(v.count,1)&&integer(v.receiptDraftCount,0,v.count));
               const modelCalls=list(row.modelCalls,['state','outcome','billing','code','httpStatus','count'],v=>callStates.has(v.state)&&outcomes.has(v.outcome)&&billings.has(v.billing)&&failures.has(v.code)&&(v.httpStatus===null||integer(v.httpStatus,100,599))&&integer(v.count,1));
               const usage=list(row.usage,['purpose','state','count','questions','reservedCostMicros','chargedCostMicros','chargedNonNullCount','sentCount'],v=>['practice','upload','unrecognized'].includes(v.purpose)&&usageStates.has(v.state)&&integer(v.count,1)&&integer(v.questions,0,Number.MAX_SAFE_INTEGER)&&integer(v.reservedCostMicros,0,Number.MAX_SAFE_INTEGER)&&(v.chargedCostMicros===null||integer(v.chargedCostMicros,0,Number.MAX_SAFE_INTEGER))&&integer(v.chargedNonNullCount,0,v.count)&&integer(v.sentCount,0,v.count)&&(v.chargedNonNullCount===0)===(v.chargedCostMicros===null));
-              return {snapshotAt:row.snapshotAt,state:row.state,failureCode:row.failureCode,retryable:row.retryable===null?null:row.retryable===1,modelJobState:row.modelJobState,workDeadlineExpiredNow:row.workDeadlineExpiredNow===null?null:row.workDeadlineExpiredNow===1,...Object.fromEntries(flags.map(key=>[key,row[key]===1])),...Object.fromEntries([...nullableCounts,...counts].map(key=>[key,row[key]])),draftOperations,modelCalls,usage};
+              return {executionState:row.executionState,snapshotAt:row.snapshotAt,state:row.state,failureCode:row.failureCode,retryable:row.retryable===null?null:row.retryable===1,modelJobState:row.modelJobState,workDeadlineExpiredNow:row.workDeadlineExpiredNow===null?null:row.workDeadlineExpiredNow===1,...Object.fromEntries(flags.map(key=>[key,row[key]===1])),...Object.fromEntries([...nullableCounts,...counts].map(key=>[key,row[key]])),draftOperations,modelCalls,usage};
             });
             Object.assign(report,{status:'success',code:'SAMPLE_STRUCTURE_READ',matchedCount:1,sentAtMeaning:'local-send-marker-not-provider-receipt',chargedMeaning:'sum-of-known-charges-only-null-is-unknown',readOnly:{rowsWritten:0,changedDb:false,rowsRead:integer(result.meta.rows_read,0,Number.MAX_SAFE_INTEGER)?result.meta.rows_read:null},rows});
-            report.publicVersion=await publicShape('/api/public/app-version');
-            report.maintenance=await publicShape('/api/public/maintenance',true);
           } catch(error) {
             report.status='failed';
             report.code=error instanceof SafeFailure&&codes.has(error.code)?error.code:'DIAGNOSTIC_UNAVAILABLE';
@@ -186,8 +181,6 @@ jobs:
           } finally {
             // No exception message, stack, API body or source object is logged.
             try {
-              fs.mkdirSync(path.dirname(output),{recursive:true});
-              fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
               console.log(JSON.stringify(report));
             } catch {
               console.log(JSON.stringify({status:'failed',code:'DIAGNOSTIC_OUTPUT_UNAVAILABLE'}));
@@ -195,11 +188,3 @@ jobs:
             }
           }
           NODE
-      - name: Save structural diagnostic only
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-pdf-structure-${{ github.run_id }}
-          path: ${{ runner.temp }}/smoke-pdf-diagnostic/structure.json
-          if-no-files-found: ignore
-          retention-days: 7
