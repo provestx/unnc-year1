@@ -272,3 +272,10 @@
 - 类型：旧产品测试假设与当前移除preview要求冲突；首文件此前检查已成功，但不能抵消文件失败。已交前端修复并扫描同套旧preview依赖；不得恢复生产preview、伪装admin、放宽时限或删移动端/草稿/权限覆盖。确切新测试与验证结果完成后补写，不把计划当修复证据。
 - 原失败附件 ZIP SHA256 `7a9d90006cd8a7e01bf3350287c4ca82bf82b242083a961f7fb12a9aa3e67517` 与 GitHub digest 一致，内部worker日志SHA256 `bd87de9dd4429e05a088924e3e14dfea86e9d5f4d52110657f52d69463020373`。隔离legacy夹具13:23:07.647的preview POST /auth/login为303，后续/auth/me200，客户端13:23:08.228回/auth/login；不是后端登录401。首文件实际14项PASS。真正configured预览拒绝须在原生策略环境验证，不能要求旧compat夹具凭空401。
 - 实际job日志UTF-8 SHA256 `1b10065f89f266e48a34d4d778f253007cc5806d93a0c3c3bf3ada62caeb6333`。原run不rerun；新源码或测试提交必须按新SHA验证，当前H禁止合并或发布。
+
+## 2026-10-17：只读调用日志诊断遇到字段未确认，按约定立即停止
+
+- 这是诊断 Actions，非被豁免的回归 CI。Run [38948192794](https://github.com/provestx/unnc-year1/actions/runs/38948192794)，job `117132578484`，临时诊断提交 `5e3ca8c6114027db57fbc0a0ae3e8d2e9e52e662`。用户明确允许一次最多3个POST查询已有日志，查询为dry模式，不改配置或权限、不调用AI。
+- 实际仅执行1次keys请求，HTTP200；service/trigger/type/message字段被确认，但outcome/cpu/wall字段未被确认，稳定码 `REQUIRED_KEYS_UNCONFIRMED` 退出1。后2次查询未执行，不重跑、不放宽字段断言或扩令牌范围；这不是生产写入失败，也不能冒称已读到取消原因。
+- 此前GET/SELECT诊断run38946481716成功且D1零写入：该样本model start在uploadedAt后19648ms，sent标记在其后32025ms；浏览器响应时间与uploadedAt相差2581ms，故sent距响应约29444ms。仍无HTTP/usage/capture；只能强指向30秒waitUntil生命周期，不认定唯一根因。当前版本usage_model=standard、cpu_ms字段缺失，不由此推断套餐或CPU上限；日志开关已开启也不代表本次聚合字段一定可查。
+- 下次最小检查：先用实际keys返回确认字段及类型，再只查询固定调用的聚合；文档字段名或离线模拟不能替代当次真实结构。未知结果继续保留预占，不自动重发/退额，不以更换图片或账号绕过验证边界。
