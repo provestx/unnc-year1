@@ -92,6 +92,7 @@ export function createStage2Modules(
     privateLearningSource?: PrivateLearningSource;
     materialLifecycle?: boolean | { now?: () => Date };
     parseTimeoutMs?: number;
+    requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
     materialAdapters?: Pick<
       ConstructorParameters<typeof IntakeService>[0],
@@ -136,6 +137,7 @@ export function createStage2Modules(
   const dispatcher: ParseDispatcher = {
     async enqueue(job) {
       await assertMaintenanceOpen(db);
+      if (options.requestDrivenIntake) return;
       return options.dispatcher.enqueue(job);
     },
   };
@@ -177,6 +179,7 @@ export function createStage2Modules(
     },
     dispatcher,
     autoDraft: provider.mode !== "disabled",
+    requestDrivenIntake: options.requestDrivenIntake,
     parseTimeoutMs: options.parseTimeoutMs,
     prepareClean: options.materialAdapters?.prepareClean,
     initialCandidates: options.materialAdapters?.initialCandidates,
@@ -224,6 +227,7 @@ export function createStage2Modules(
     });
   const enqueueWork = async (job: Stage2WorkJob) => {
     await assertMaintenanceOpen(db);
+    if (options.requestDrivenIntake) return;
     return sourceEnqueueWork(job);
   };
   const bodyReader = {
@@ -367,7 +371,13 @@ export function createStage2Modules(
         safe(() => intake.regenerateQuestions(actor, input)),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       status: (actor, id) => safe(() => intake.status(actor, id)),
-      draft: (actor, input) => safe(() => intake.draft(actor, input)),
+      draft: (actor, input) =>
+        safe(async () => {
+          await ports.identity.revalidate(actor);
+          const result = await intake.draft(actor, input);
+          await ports.identity.revalidate(actor);
+          return result;
+        }),
       confirm: (actor, input) => safe(() => intake.confirm(actor, input)),
       cancel: (actor, input) => safe(() => intake.cancel(actor, input)),
       resume: (actor, input) => safe(() => intake.resume(actor, input)),
@@ -423,6 +433,7 @@ export function createStage2Modules(
       ),
     background: {
       async process(job) {
+        if (options.requestDrivenIntake) return false;
         await assertMaintenanceOpen(db);
         if (job.kind === "draft") {
           const record = await repository.load(job.intakeId);
@@ -458,6 +469,7 @@ export function createStage2Modules(
         return result;
       },
       async pendingJobs(intakeId?: string) {
+        if (options.requestDrivenIntake) return [];
         const parse = (await repository.pendingJobs()).map((record) => ({
           kind: "parse" as const,
           intakeId: record.status.intakeId,
@@ -486,6 +498,7 @@ export function createStage2Modules(
       },
       enqueue: enqueueWork,
       async recoverExpiredWork(dryRun) {
+        if (options.requestDrivenIntake) return [];
         await ledger.recoverPending(dryRun);
         return intake.recoverExpiredWork(dryRun);
       },
