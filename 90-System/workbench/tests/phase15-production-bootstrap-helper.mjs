@@ -36,7 +36,7 @@ export async function bootstrapFixture(
 ) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-bootstrap.ts";export * from "./cloud/production-authority.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-resource-bindings.ts";export * from "./cloud/production-admission.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/production-model-ports.ts";',
+      'export {hasSiteMaintenance,readSiteMaintenance} from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-bootstrap.ts";export * from "./cloud/production-authority.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-resource-bindings.ts";export * from "./cloud/production-admission.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/production-model-ports.ts";',
   });
   const f = await runtimeFixture(t, {
     api,

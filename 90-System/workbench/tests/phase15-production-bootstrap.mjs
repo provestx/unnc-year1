@@ -287,6 +287,32 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.api.stage2Runtime(f.env), installed);
     assert.equal(f.api.hasReleaseMaintenance(f.DB), true);
     assert.equal((await f.api.maintenanceSnapshot(f.DB)).state, "closed");
+    // This compatibility assembly uses the real legacy release fence. It has
+    // no newer site toggle; the missing row means the site flag defaults open.
+    assert.equal(f.api.hasSiteMaintenance(f.DB), false);
+    assert.equal(
+      await f.DB.prepare(
+        "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+      ).first(),
+      null,
+    );
+    assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
+    await assert.rejects(
+      f.api.assertMaintenanceOpen(f.DB),
+      (error) =>
+        error instanceof f.api.ReleaseMaintenanceError &&
+        error.code === "MAINTENANCE_CLOSED",
+    );
+    console.log(
+      JSON.stringify({
+        runtime,
+        legacyFence: "closed",
+        siteFlag: false,
+        siteRowPresent: false,
+        errorClass: "ReleaseMaintenanceError",
+        errorCode: "MAINTENANCE_CLOSED",
+      }),
+    );
     const before = await databaseState(f.api, f.DB);
     // This is the existing cloud_sessions write route in cloud/handler.ts.
     const response = await f.api.cloudRequest(
@@ -302,10 +328,14 @@ for (const runtime of ["SQLite", "D1"]) {
       f.env,
     );
     assert.equal(response.status, 503);
+    assert.equal(response.headers.get("X-Workbench-Maintenance"), "1");
+    assert.equal(response.headers.get("Retry-After"), "60");
     assert.match((await response.json()).error, /维护/);
     assert.equal(await databaseState(f.api, f.DB), before);
     assert.equal(f.api.stage2Runtime(f.env), installed);
     assert.equal(f.api.hasReleaseMaintenance(f.DB), true);
+    assert.equal((await f.api.maintenanceSnapshot(f.DB)).state, "closed");
+    assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
     assert.equal(f.secretReads(), 0);
   });
 
