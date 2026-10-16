@@ -61,6 +61,10 @@ test("documentation preserves preview isolation, recoverable archive and known c
 test("rule and guide changes retain exact immutable originals in dated snapshots", () => {
   const originals = [
     [
+      "90-System/Versions/AGENTS/AGENTS-2026-10-16.md",
+      "c3f7b14604c9655bc17d3b04e81619ad456a1dec0134a7b7dc126a3bfb24c417",
+    ],
+    [
       "90-System/Versions/AGENTS/AGENTS-2026-10-10-6.md",
       "20af59efa39e54ba351978d898afd9430da1743257d00b70345a282f3bde068b",
     ],
@@ -77,4 +81,12 @@ test("rule and guide changes retain exact immutable originals in dated snapshots
       hash,
       `${name} changed`,
     );
+});
+
+test("1.1 owner policy matches the user-authorized H decisions", () => {
+  assert.match(docs.agents, /只有 owner 的结果额外同步到本地正式学习记录/);
+  assert.match(docs.agents, /每月上限 ¥100/);
+  assert.match(docs.agents, /具体数额由 owner 在网站设置中调整/);
+  assert.match(docs.agents, /不设 preview 演示账号/);
+  assert.match(docs.agents, /仅 owner 结果可入账/);
 });
