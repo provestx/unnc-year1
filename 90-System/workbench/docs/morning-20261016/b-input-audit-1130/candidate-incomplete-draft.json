@@ -7,7 +7,6 @@
   "authorityCreated": false,
   "bindingApplied": false,
   "missingFields": [
-    "baselineSha256",
     "proposalSha256"
   ],
   "actionDraft": {
@@ -16,7 +15,7 @@
     "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
     "workerName": "unncstudy-workbench",
     "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
-    "baselineSha256": null,
+    "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
     "proposalSha256": null,
     "phase": "candidate",
     "expiresAt": 1792166340000,

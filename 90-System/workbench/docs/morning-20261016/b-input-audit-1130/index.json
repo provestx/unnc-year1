@@ -6,23 +6,23 @@
   "files": [
     {
       "path": "applied-incomplete-draft.json",
-      "bytes": 2380,
-      "sha256": "35200ba75c883badb4dc569aad9c4dc5f6f718c4507d744293b034c31ef0402e"
+      "bytes": 2420,
+      "sha256": "19f44c7cbd56480382f5a3736e558a7eefaa95f8cba183673317992248bb4f6e"
     },
     {
       "path": "baseline-partial-historical.json",
-      "bytes": 11726,
-      "sha256": "33b45c67073a378b4b48318eb9159c02233d96903360281a40aced7552957313"
+      "bytes": 21100,
+      "sha256": "c6660aa20028e8316f692c49401982dae28a84ac20a60c56372698c973a7cf5e"
     },
     {
       "path": "candidate-incomplete-draft.json",
-      "bytes": 2382,
-      "sha256": "5a9073c04633c7cafba6579031fd29d349dd3c004e73355059ea5512d7fb7f70"
+      "bytes": 2422,
+      "sha256": "b6ed13fc9b5323123bf9a0106888fbeaa56e00449b47444517025cbf69dfbe1e"
     },
     {
       "path": "collection-status.json",
-      "bytes": 3408,
-      "sha256": "211f07a996b78accf9c4410db83eb168c5ac90cefccce3050012a53bccd2b28e"
+      "bytes": 6476,
+      "sha256": "06086e1068812ec4be78d1095e7c0feedf5f82824bcddd2cf7f83bbc462044e3"
     },
     {
       "path": "metadata-partial-historical.json",
@@ -30,5 +30,5 @@
       "sha256": "2fc0ce72686a119a63dab95b145b9e911966ddc0953060d02b294e3e1124d370"
     }
   ],
-  "updatedAtUtc": "2026-10-16T03:49+00:00"
+  "updatedAtUtc": "2026-10-16T04:10+00:00"
 }

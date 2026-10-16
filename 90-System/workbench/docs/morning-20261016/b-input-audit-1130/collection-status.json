@@ -1,8 +1,8 @@
 {
   "schemaVersion": "unnc-b-readonly-collection-status-v1",
-  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "updatedAtUtc": "2026-10-16T04:09+00:00",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
-  "status": "PARTIAL_B_CAPTURE_BUDGET_STOP",
+  "status": "AUTHORIZED_REMAINING_READS_COMPLETED_METADATA_AUTH_ENTRY_BLOCKED",
   "directUserAuthorizationReceived": true,
   "previousAutomaticRejections": {
     "readonly": 2,
@@ -49,25 +49,15 @@
     "reason": "Less than2seconds remained; budget guard stopped before task_cache command. Reader generic task_cache error does not mean an executed D1 query failed.",
     "permissionWaitingSeparate": "Most wall time before direct user confirmation was authorization waiting; no15-minute budget reset was assumed."
   },
-  "remainingAuthorizedTaskSELECTs": [
-    "task_cache",
-    "task_operations",
-    "task_checks",
-    "account_task_content",
-    "task_sync_state",
-    "task_versions",
-    "site_tasks",
-    "site_task_receipts"
-  ],
+  "remainingAuthorizedTaskSELECTs": [],
   "minimumAdditionalReadsNotPerformed": [
     "Cloudflare Worker settings GET",
     "Cloudflare Worker schedules GET",
     "Cloudflare production routes GET",
     "Cloudflare Worker domains GET",
-    "Cloudflare production subdomain GET",
-    "public /api/public/app-version GET"
+    "Cloudflare production subdomain GET"
   ],
-  "actualAdditionalMetadataReadTransport": "Wrangler4.92 has no exported general OAuthGET; must use an allowed existing authenticated request provider, no token-file extraction or auth interception",
+  "actualAdditionalMetadataReadTransport": "BLOCKED: no supported general OAuthGET in Wrangler4.92 public CLI/SDK. Need an already allowed authenticated request provider for five fixed metadataGETs returning fourpreservedMetadata hashes and fullsafe settingsBindings. No auth patch/token/session inspection/new credential.",
   "draftsProductionConsumable": false,
   "notPerformed": {
     "productionWrites": 0,
@@ -81,11 +71,89 @@
     "target": "provestx/unnc-year1 codex/stage9-restore-approval-draft-20261015",
     "directlyAuthorized": true,
     "SSH22": "connection closed; settings unchanged",
-    "normalPushPending": true
+    "normalPushPending": true,
+    "lastVerifiedRemote": "b0423d07b2d30e060e1adde9f9df54824bd010cb",
+    "lastPublicationTransport": "Connected GitHub interface; normal fast-forward, force=false, expected-old719014e; original7JSON only"
   },
   "launcher": {
     "expiresAtBeijing": "2026-10-16 13:00",
     "checkpointBeijing": "2026-10-16 12:30",
     "restartByUserOnly": true
+  },
+  "remainingTaskTablesObservation": {
+    "startedAtUtc": "2026-10-16T04:05:17.981Z",
+    "finishedAtUtc": "2026-10-16T04:05:27.928Z",
+    "tables": {
+      "task_cache": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_operations": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_checks": {
+        "present": true,
+        "count": 6,
+        "sha256": "127fdb605784168c6536b927797742f56b09229343547530ae6e10ca5de014b0"
+      },
+      "account_task_content": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_sync_state": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_versions": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "site_tasks": {
+        "present": true,
+        "count": 1,
+        "sha256": "ad4e4a8cd206457e7e342a74c1c9ff94658a9212b005809060a5f2c52590f931"
+      },
+      "site_task_receipts": {
+        "present": true,
+        "count": 11,
+        "sha256": "756422f76528311fa77fe9fe410b70c4f42eb19a59914ebffddfbdc8ee66ce4e"
+      }
+    },
+    "matchesHistoricalExpected": {
+      "task_cache": true,
+      "task_operations": true,
+      "task_checks": true,
+      "account_task_content": true,
+      "task_sync_state": true,
+      "task_versions": true,
+      "site_tasks": true,
+      "site_task_receipts": true
+    },
+    "allEightMatchHistoricalExpected": true,
+    "personalReRead": false,
+    "personalMeaning": "Historical B2 expected personal proof; prior11:47 successful SELECT did not persist a safe digest. Not a current full9table proof.",
+    "runtimeFullReadAndExactEqualityRequired": true
+  },
+  "publicBuildObservation": {
+    "url": "https://unncstudy.online/api/public/app-version",
+    "startedAtUtc": "2026-10-16T04:05:27.932Z",
+    "finishedAtUtc": "2026-10-16T04:05:29.727Z",
+    "version": "v0.5.13",
+    "commit": "0253f5106e8957aedf013c3d57788352908371a2"
+  },
+  "completeFreshNineTableProof": false,
+  "expectedTaskProofMeaning": "Full historical B2 proof remains reviewed expected preservation baseline; eight newly read tables exact-equal it. Personal was not re-read and prior success did not preserve a digest. Existing runtime must fully read and compare all nine.",
+  "continuationBudget": {
+    "startedAtBeijing": "2026-10-16 12:02",
+    "deadlineBeijing": "2026-10-16 12:17",
+    "actualD1StartedAtUtc": "2026-10-16T04:05:17.981Z",
+    "actualD1FinishedAtUtc": "2026-10-16T04:05:27.928Z",
+    "publicFinishedAtUtc": "2026-10-16T04:05:29.727Z"
   }
 }

@@ -123,7 +123,9 @@
         "name": "SESSION_SECRET",
         "type": "secret_text"
       }
-    ]
+    ],
+    "publicVersion": "v0.5.13",
+    "publicCommit": "0253f5106e8957aedf013c3d57788352908371a2"
   },
   "fieldProvenance": {
     "accountId": {
@@ -311,11 +313,9 @@
   },
   "notEstablishedAsObservedBaselineFields": [
     "latestVersionId",
-    "settingsBindings",
-    "publicVersion",
-    "publicCommit"
+    "settingsBindings"
   ],
-  "updatedAtUtc": "2026-10-16T03:49+00:00",
+  "updatedAtUtc": "2026-10-16T04:09:48.805Z",
   "currentWorkerObservation": {
     "observedAt": [
       {
@@ -341,5 +341,283 @@
     "deploymentCreatedOn": "2026-10-12T11:09:59.663809Z",
     "percentage": 100
   },
-  "freshProtectedTaskStateComplete": false
+  "freshProtectedTaskStateComplete": false,
+  "remainingTaskTablesObservation": {
+    "startedAtUtc": "2026-10-16T04:05:17.981Z",
+    "finishedAtUtc": "2026-10-16T04:05:27.928Z",
+    "tables": {
+      "task_cache": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_operations": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_checks": {
+        "present": true,
+        "count": 6,
+        "sha256": "127fdb605784168c6536b927797742f56b09229343547530ae6e10ca5de014b0"
+      },
+      "account_task_content": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_sync_state": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "task_versions": {
+        "present": true,
+        "count": 0,
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+      },
+      "site_tasks": {
+        "present": true,
+        "count": 1,
+        "sha256": "ad4e4a8cd206457e7e342a74c1c9ff94658a9212b005809060a5f2c52590f931"
+      },
+      "site_task_receipts": {
+        "present": true,
+        "count": 11,
+        "sha256": "756422f76528311fa77fe9fe410b70c4f42eb19a59914ebffddfbdc8ee66ce4e"
+      }
+    },
+    "matchesHistoricalExpected": {
+      "task_cache": true,
+      "task_operations": true,
+      "task_checks": true,
+      "account_task_content": true,
+      "task_sync_state": true,
+      "task_versions": true,
+      "site_tasks": true,
+      "site_task_receipts": true
+    },
+    "allEightMatchHistoricalExpected": true,
+    "personalReRead": false,
+    "personalMeaning": "Historical B2 expected personal proof; prior11:47 successful SELECT did not persist a safe digest. Not a current full9table proof.",
+    "runtimeFullReadAndExactEqualityRequired": true
+  },
+  "publicBuildObservation": {
+    "url": "https://unncstudy.online/api/public/app-version",
+    "startedAtUtc": "2026-10-16T04:05:27.932Z",
+    "finishedAtUtc": "2026-10-16T04:05:29.727Z",
+    "version": "v0.5.13",
+    "commit": "0253f5106e8957aedf013c3d57788352908371a2"
+  },
+  "reviewableExpectedBaseline14": {
+    "accountId": "b47e61f0f5f8d4c78c85f941a07ffa50",
+    "workerName": "unncstudy-workbench",
+    "databaseId": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+    "activeVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "snapshotSha256": "d4c83a755ca0384fb1dc2079d1530bab65e04804fa4b774aa586a537beae3552",
+    "fileAssetsCount": 63,
+    "previewAssetsCount": 26,
+    "assetsRoutingMetadataAvailable": false,
+    "protectedTaskState": {
+      "version": 1,
+      "tables": {
+        "personal": {
+          "present": true,
+          "count": 1,
+          "sha256": "142164bc79c7725a3858bdf2fbb6003fcfee3dea9a2c504018f1b4b610825852"
+        },
+        "task_cache": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_operations": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_checks": {
+          "present": true,
+          "count": 6,
+          "sha256": "127fdb605784168c6536b927797742f56b09229343547530ae6e10ca5de014b0"
+        },
+        "account_task_content": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_sync_state": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "task_versions": {
+          "present": true,
+          "count": 0,
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "site_tasks": {
+          "present": true,
+          "count": 1,
+          "sha256": "ad4e4a8cd206457e7e342a74c1c9ff94658a9212b005809060a5f2c52590f931"
+        },
+        "site_task_receipts": {
+          "present": true,
+          "count": 11,
+          "sha256": "756422f76528311fa77fe9fe410b70c4f42eb19a59914ebffddfbdc8ee66ce4e"
+        }
+      },
+      "view": {
+        "tasks": 94,
+        "completed": 36,
+        "saved": 11,
+        "legacyPending": 0,
+        "mapped": 94,
+        "unmapped": 0
+      }
+    },
+    "bindings": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets",
+        "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+      },
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace",
+        "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+        "class_name": "RoutineFire",
+        "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      }
+    ],
+    "publicVersion": "v0.5.13",
+    "publicCommit": "0253f5106e8957aedf013c3d57788352908371a2",
+    "latestVersionId": "1e91bb68-1287-458b-8fca-af4c444a5afe",
+    "settingsBindings": [
+      {
+        "name": "ACCOUNTS_ENABLED",
+        "type": "plain_text",
+        "text": "true",
+        "fingerprint": "5073b058743abfcdc9d96de2b3f1a9f56cc43408383ca116dd42afe4765f11c9"
+      },
+      {
+        "name": "ASSETS",
+        "type": "assets",
+        "fingerprint": "8fcf498813511a591cb5d595bc281fee2d45f7a27a87f124257a319b543d04c6"
+      },
+      {
+        "name": "DB",
+        "type": "d1",
+        "database_id": "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6",
+        "fingerprint": "fd502ce807808db96f15f62d086c9036fa921d4093f28a256c1a1bcc3eddcdf4"
+      },
+      {
+        "name": "GRADER_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "GRADER_MODEL",
+        "type": "secret_text"
+      },
+      {
+        "name": "IMPORT_ROUTINE_TOKEN",
+        "type": "secret_text"
+      },
+      {
+        "name": "LOGIN_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "PREVIEW_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "REGISTRATION_PASSWORD_HASH",
+        "type": "secret_text"
+      },
+      {
+        "name": "ROUTINE_FIRE",
+        "type": "durable_object_namespace",
+        "namespace_id": "158a4130699d4796a8928e6d8f0a19a6",
+        "class_name": "RoutineFire",
+        "fingerprint": "f0e8c48bbc5901d133a3f2a027e59bcce16771f934839e6005823dbaa0ebbb22"
+      },
+      {
+        "name": "SESSION_SECRET",
+        "type": "secret_text"
+      }
+    ]
+  },
+  "reviewableExpectedBaselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "reviewableExpectedBaselineMeaning": {
+    "kind": "Reviewable expected baseline, not a complete fresh observation",
+    "expectedNotObservedFields": [
+      "latestVersionId",
+      "settingsBindings"
+    ],
+    "latestVersionIdConstraint": "Expected latestVersionId equals observed activeVersionId; existing runtime must read and strictly compare",
+    "settingsBindingsConstraint": "Expected settingsBindings equals observed full safe bindings; existing runtime must read and strictly compare",
+    "historicalExpectedFields": [
+      "snapshotSha256",
+      "fileAssetsCount",
+      "previewAssetsCount",
+      "protectedTaskState.personal",
+      "protectedTaskState.view"
+    ],
+    "eightTaskTables": "2026-10-16 12:05 BJT observation matched historical expected; complete protectedTaskState remains expected rather than fresh",
+    "runtimeFullReadAndExactEqualityRequired": true,
+    "independentReviewPending": true,
+    "authorityCreated": false
+  },
+  "expectedBaselineContractValidation": {
+    "sourceRevision": "92337cd929c0790a08482e007c675690eee987c0",
+    "pureComponents": [
+      "assertSameRetainedState(expected,expected,{candidateCommit:expected.publicCommit,candidateVersion:expected.publicVersion})",
+      "assertProductionTaskStateUnchanged(proof,proof)",
+      "stagedEvidenceDigest(expected)"
+    ],
+    "validated": true,
+    "meaning": "Baseline shape and self-consistency only, not authorization of candidate publish or fresh facts",
+    "liveObservationPerformedByThisStep": false
+  }
 }

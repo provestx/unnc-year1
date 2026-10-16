@@ -1,6 +1,6 @@
 {
-  "status": "HOLD_B_METADATA_AND_REMAINING_TASK_READS",
-  "updatedAt": "2026-10-16T03:49+00:00",
+  "status": "HOLD_FIVE_METADATA_GET_AUTHENTICATED_ENTRY",
+  "updatedAt": "2026-10-16T04:10+00:00",
   "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
   "mainSha": "92337cd929c0790a08482e007c675690eee987c0",
   "CI": {
@@ -26,7 +26,6 @@
     "formalProposalGenerated": false,
     "formalApprovalOriginalsGenerated": false,
     "candidateAndAppliedMissing": [
-      "baselineSha256",
       "proposalSha256"
     ],
     "historicalBaselineFieldsAvailable": 9,
@@ -35,23 +34,23 @@
     "files": [
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
-        "sha256": "35200ba75c883badb4dc569aad9c4dc5f6f718c4507d744293b034c31ef0402e"
+        "sha256": "19f44c7cbd56480382f5a3736e558a7eefaa95f8cba183673317992248bb4f6e"
       },
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
-        "sha256": "33b45c67073a378b4b48318eb9159c02233d96903360281a40aced7552957313"
+        "sha256": "c6660aa20028e8316f692c49401982dae28a84ac20a60c56372698c973a7cf5e"
       },
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
-        "sha256": "5a9073c04633c7cafba6579031fd29d349dd3c004e73355059ea5512d7fb7f70"
+        "sha256": "b6ed13fc9b5323123bf9a0106888fbeaa56e00449b47444517025cbf69dfbe1e"
       },
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
-        "sha256": "211f07a996b78accf9c4410db83eb168c5ac90cefccce3050012a53bccd2b28e"
+        "sha256": "06086e1068812ec4be78d1095e7c0feedf5f82824bcddd2cf7f83bbc462044e3"
       },
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
-        "sha256": "26b382e71c3f4703910ca57fe4c9dfc8438154bfafe9833b9440b650961b9eca"
+        "sha256": "0f126274b52b6fcc28dd39b2cc38341abc8d6879393255e02f43f905ae3d48ba"
       },
       {
         "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
@@ -60,44 +59,39 @@
     ],
     "baselineFieldsAvailable": 10,
     "currentWorkerBindingCount": 11,
-    "currentPreservedMetadataHashesAvailable": 1
+    "currentPreservedMetadataHashesAvailable": 1,
+    "reviewableExpectedBaselineFields": 14,
+    "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+    "baselineMeaning": "12 observed/historical fields plus2 explicit reviewed equality expectations:latest=active andsettingsBindings=completebindings. Historical personal/taskview remains expected;8 current tasktable hashes matched it; not a current full9table proof. Existing runtime complete read and exact comparison mandatory.",
+    "publicBuild": {
+      "version": "v0.5.13",
+      "commit": "0253f5106e8957aedf013c3d57788352908371a2",
+      "observedAtUtc": "2026-10-16T04:05:29.727Z"
+    },
+    "eightRemainingTaskSELECTs": "completed in one command; all8count/hash exact equal historical expected; personal not re-read"
   },
   "blockers": [
     {
-      "kind": "remaining-task-proof",
-      "remainingFixedSELECTs": 8,
-      "reason": "Original15minute wall-clock budget stopped beforetask_cache; fullhistoricalproof exists, freshproof incomplete",
-      "estimatedRemaining": "3-6minutes transport-dependent; authorization scope already received"
-    },
-    {
-      "kind": "metadata-public-version",
+      "kind": "five-metadata-GET-authenticated-entry",
+      "approvedReadScope": true,
       "missingHashes": [
         "nonBindingSettingsSha256",
         "routesSha256",
         "cronSha256",
         "assetRetentionSha256"
       ],
-      "missingPublicFields": [
-        "publicVersion",
-        "publicCommit"
+      "paths": [
+        "/workers/scripts/unncstudy-workbench/settings",
+        "/workers/scripts/unncstudy-workbench/schedules",
+        "/workers/services/unncstudy-workbench/environments/production/routes?show_zonename=true",
+        "/workers/domains?service=unncstudy-workbench&environment=production",
+        "/workers/services/unncstudy-workbench/environments/production/subdomain"
       ],
-      "minimumAdditionalReads": [
-        "Cloudflare Worker settings GET",
-        "Cloudflare Worker schedules GET",
-        "Cloudflare production routes GET",
-        "Cloudflare Worker domains GET",
-        "Cloudflare production subdomain GET",
-        "public /api/public/app-version GET"
-      ],
-      "transport": "No public general OAuthGET in Wrangler4.92; need an allowed existing authenticated metadata read provider"
-    },
-    {
-      "kind": "binding-review",
-      "exactProposalAndActionHashes": "Pending complete realinputs; current drafts intentionally nonconsumable",
-      "next": "Claude BINDING-APPROVED then user confirmation"
+      "additionalSafeOutput": "settingsBindings full safe projection",
+      "minimumAction": "Provide an already allowed authenticated request provider for these5GETs, returning4hashes andsettingsBindings via existing metadatareader. Wrangler4.92 publicCLI/SDK has no generalOAuthGET. No token/session inspection, authpatch, new credential or permission."
     }
   ],
-  "nextStep": "Finish authorized fixed task reads within clarified execution budget; obtain explicitly allowed five Cloudflare metadata GETs and public app-version read through an existing authenticated provider. Form exact proposal/actions, Claude approval and user confirmation, new sameM package; then one synthetic-question/answer realAI grading acceptance only, existing checks, GO.",
+  "nextStep": "Complete five authorized metadataGETs through an existing allowed authenticated reader; fill proposalSha256 using existing pure components, Claude BINDING-APPROVED and user confirmation, sameM package. Then one synthetic-question/answer realAI grading acceptance only and existing main/package checks before GO. No full rehearsal.",
   "safety": {
     "AIcallsUsed": 2,
     "AIcallsMaximum": 5,
