@@ -179,3 +179,11 @@
 - 草稿 PR 使用精确 head checkout，只跑格式、类型和按实际 base...head 选出的相关 Node suites；有固定域的有限 seam 覆盖与其它源码的依赖消费者，记录完整选择和实际退出码，不宣称覆盖全部受影响代码。纯前端没有 Node 消费者时明确仅类型/格式；完整 Node/浏览器仍须在集成候选执行。
 - 完整回归仅 main / codex/1.1-integration push 或这两分支的人工 CI；原全套 Node、browser 选择器、超时和构建来源校验保留。所有 CI 按 workflow 加 branch/PR 分组并 cancel-in-progress；人工生产发布、完整备份和只上传验证继续独立串行，避免取消中断生产动作。
 - 本地校验：actionlint 1.7.12 对修改过的三个 CI workflow 退出0；selector 的真实 Git/child 及既有完整选择器15/15通过、Prettier/diff通过。配置先完成再集中推；所有首批组件叠齐后仅运行一次完整集成 CI，后续实质修复仍按新 SHA 验证，不借旧绿灯或隐藏未执行测试。
+## 2026-10-16：PR36 课程装配遗漏与独立 D1 代理断言
+
+- Run：[38899258527](https://github.com/provestx/unnc-year1/actions/runs/38899258527)，候选/event/Node job `116967162705` 实际 checkout 均 `ba3d1023a69f6a814274db897abf2d126d71982d`。实际执行了测试：Node 共 2538 项，2529 pass / 9 fail；release runtime preflight 212/212 通过。此 run 不是 Billing 未启动事件。
+- 已确认代码根因：`first-batch-courses.mjs` 六项与 `private-course-rollback-compatibility.mjs` 两项失败来自课程创建适配器遗漏。精确 ba3 独立 checkout / 独立 npm ci 保留原断言，完整 rollback 与 stage6 两文件 17 项中 15 pass / 2 rollback 首 POST 503；仅临时本地诊断捕获 `Stage2BoundaryError: UNAVAILABLE → requireAdapter → adapterAvailable → stage2Request`。router 强制 POST `/courses` 的 createCourse，但 access assembly 未把 modules.createCourse 转接进去，故尚未进入课程服务或 D1 batch。
+- 修复与验证：PR37 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e` 已有相同最小接线（两个可选接口与一行转接，净增 9 行）。在精确 ba3 仅应用这 9 行后，完整 rollback、first-batch-courses、stage6-material-lifecycle-recovery 三文件 23/23 通过，没有改断言或跳过用例。诊断日志只存在独立本地合成环境，未保留到生产错误日志。
+- 依赖与环境边界：独立 npm ci 安装 789 包；lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，Miniflare `4.20260515.0`、workerd `1.20260515.1`、Wrangler `4.92.0` 与 lock 一致。CI 为 Ubuntu 24.04.5 / Node `v24.21.0`；本地为 Darwin arm64 / Node `v24.19.0`，使用 Darwin workerd 包，不能称精确 Linux 重现。尝试独立获取 node-darwin-arm64@24.21.0 返回 ETARGET，不以另一 patch 版冒称同环境。
+- 尚未确认的独立失败：CI stage6 D1 用例在 fixture 首次 prepare 时抛 Miniflare `SynchronousFetcher.fetch` 的 `message?.id === id` 断言；本地该完整文件原样 15/15 通过，接线后再次包含在 23/23 中。每次 fixture 都有独立 API bundle / DB / Miniflare，t.after 返回 dispose Promise；文件使用 Node 默认进程隔离，未发现共享 wrapper 或提前 dispose 的证据。同步代理通知时序仅为待证候选，不记作 CI 根因，也不以课程修复声称已解决此断言。
+- 下次最小检查：新增模块方法必须在 actual HTTP assembly 完整转接，并运行两种真实持久层的原完整接口测试；代理断言应保留实际环境、堆栈和复现条件，不能用独立通过或重复旧 run 掩盖。未 rerun 旧 run、未执行生产或 CI 推送。
