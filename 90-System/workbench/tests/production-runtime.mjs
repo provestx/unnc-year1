@@ -109,7 +109,7 @@ test("configured startup preserves legacy routes without reading R2 approvals or
   assert.equal(reads, 0);
 });
 
-test("invalid maintenance state fails closed without invoking cloud routes or R2", async () => {
+test("invalid maintenance state closes ordinary mutations without invoking cloud routes or R2", async () => {
   const env = {
     ACCOUNTS_ENABLED: "true",
     STAGE2_ACCESS_ENABLED: "false",
@@ -119,13 +119,32 @@ test("invalid maintenance state fails closed without invoking cloud routes or R2
     },
   };
   const response = await worker.fetch(
-    new Request("https://workbench.invalid/api/local/data"),
+    new Request("https://workbench.invalid/api/local/data", { method: "POST" }),
     env,
     {},
   );
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("X-Workbench-Maintenance"), "1");
   assert.equal(response.headers.get("X-Workbench-Commit"), syntheticCommit);
+});
+
+test("unexpected downstream failures return plain 500 without claiming site maintenance", async () => {
+  const response = await worker.fetch(
+    new Request("https://workbench.invalid/api/local/data"),
+    {
+      ACCOUNTS_ENABLED: "true",
+      DB: maintenanceDb(),
+      onCloudRequest() {
+        throw new Error("SYNTHETIC_UNEXPECTED_BUG");
+      },
+    },
+    {},
+  );
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get("X-Workbench-Maintenance"), null);
+  assert.equal(response.headers.get("Retry-After"), null);
+  assert.equal(response.headers.get("X-Workbench-Commit"), syntheticCommit);
+  assert.doesNotMatch(await response.text(), /SYNTHETIC_UNEXPECTED_BUG/);
 });
 
 test("production accounts retain the real Worker HTTP to HTTPS redirect", async () => {

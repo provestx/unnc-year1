@@ -1,0 +1,362 @@
+// Real local D1 + native sessions. Registry writes here model only the trusted
+// workflow's server-side D1 action; no header, username or env flag grants it.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+  OWNER,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+const state = {
+  enabled: true,
+  message: "正在升级",
+  estimatedRestoreAt: "今晚 23:00",
+  retryAfter: 30,
+};
+async function fixture(t) {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export * from "./cloud/production-assembly.ts";export * from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";',
+  });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    ownerPreview: true,
+    origin: "https://workbench.invalid",
+  });
+  for (const name of [
+    "0009-private-learning.sql",
+    "0010-owner-material-lifecycle.sql",
+    "0011-release-maintenance.sql",
+    "0012-ai-daily-usage.sql",
+  ])
+    for (const sql of stage3SchemaPlan(name).statements) await f.run(sql);
+  const bucket = {
+    async get() {
+      assert.fail("this test has no material objects");
+    },
+    async put() {
+      assert.fail("no material upload");
+    },
+  };
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    SESSION_SECRET: "SYNTHETIC_ONLY",
+    REGISTRATION_PASSWORD_HASH: await api.tokenHash("synthetic-register"),
+    MATERIAL_ORIGINALS: bucket,
+    MATERIAL_CLEAN: { ...bucket },
+  });
+  await api.ensureConfiguredProductionRuntime(f.env);
+  const request = (
+    path,
+    { cookie = "", method = "GET", body, headers = {} } = {},
+  ) =>
+    new Request("https://workbench.invalid" + path, {
+      method,
+      headers: {
+        Cookie: cookie,
+        ...(method === "POST"
+          ? {
+              Origin: "https://workbench.invalid",
+              "Content-Type": "application/json",
+            }
+          : {}),
+        ...headers,
+      },
+      ...(body === undefined ? {} : { body }),
+    });
+  const dispatch = (req) =>
+    api.withSiteMaintenanceRequest(req, f.env, api.sessionRole, () =>
+      api.cloudRequest(req, f.env),
+    );
+  const call = (path, options) => dispatch(request(path, options));
+  const form = async (path, fields) => {
+    const page = await call(path);
+    assert.equal(page.status, 200);
+    const csrf = (await page.text()).match(
+      /name="csrfToken" value="([a-f0-9]+)"/,
+    )[1];
+    return call(path, {
+      method: "POST",
+      cookie: page.headers.get("Set-Cookie").split(";")[0],
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ ...fields, csrfToken: csrf }).toString(),
+    });
+  };
+  const native = async (actor, path, input) => {
+    const req = await f.request(
+      actor,
+      path,
+      input ? { method: "POST", input } : {},
+    );
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    return dispatch(req);
+  };
+  const set = (value) =>
+    f.run(
+      "INSERT INTO task_sync_state(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+      api.SITE_MAINTENANCE_KEY,
+      typeof value === "string" ? value : JSON.stringify(value),
+    );
+  const register = (
+    accountId = ALICE,
+    expiresAt = new Date(Date.now() + 45 * 60_000).toISOString(),
+  ) =>
+    f.run(
+      "INSERT INTO task_sync_state(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+      api.RELEASE_SMOKE_KEY,
+      JSON.stringify({ accountId, username: "release_smoke", expiresAt }),
+    );
+  const course = (name) => ({
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    name,
+    academicYear: "2026-2027",
+    term: "semester_1",
+  });
+  return {
+    ...f,
+    scopedRequest: f.request,
+    api,
+    request,
+    dispatch,
+    call,
+    form,
+    native,
+    set,
+    register,
+    course,
+  };
+}
+
+test("reserved smoke registration is rejected but trusted workflow native creation can log in during maintenance", async (t) => {
+  const f = await fixture(t);
+  const refused = await f.form("/auth/register", {
+    username: "release_smoke",
+    studentEmail: "synthetic@example.invalid",
+    password: "synthetic-password",
+    confirmPassword: "synthetic-password",
+    registrationPassword: "synthetic-register",
+  });
+  assert.equal(refused.status, 400);
+  assert.match(await refused.text(), /已保留/);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) n FROM auth_users WHERE username='release_smoke'",
+      ).first()
+    ).n,
+    0,
+  );
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke',password_hash=? WHERE id=?",
+    await f.api.hashPassword("synthetic-smoke-password"),
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.set(state);
+  // A real native login remains reachable; without workflow registration its
+  // matching name alone still cannot perform maintained business writes.
+  const login = await f.form("/auth/login", {
+    username: "release_smoke",
+    password: "synthetic-smoke-password",
+  });
+  assert.equal(login.status, 303);
+  const cookie = login.headers.get("Set-Cookie").split(";")[0];
+  const me = await f.call("/auth/me", { cookie });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).account.id, ALICE);
+  const token = cookie.slice(cookie.indexOf("=") + 1);
+  f.tokens.set(ALICE, token);
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("No registry"))).status,
+    503,
+  );
+  await f.register(BOB);
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Wrong UUID"))).status,
+    503,
+  );
+  assert.equal(
+    (await f.native(BOB, "/courses", f.course("Wrong name"))).status,
+    503,
+  );
+  await f.register(ALICE, new Date(Date.now() - 1000).toISOString());
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Expired registry"))).status,
+    503,
+  );
+  await f.register("not-a-uuid");
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Invalid UUID"))).status,
+    503,
+  );
+  await f.register();
+  const forged = await f.scopedRequest(BOB, "/courses", {
+    method: "POST",
+    input: f.course("Forged smoke headers"),
+    headers: { "X-Release-Smoke": ALICE, "X-Role": "platform_owner" },
+  });
+  forged.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
+  assert.equal((await f.dispatch(forged)).status, 503);
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Smoke own course"))).status,
+    200,
+  );
+  assert.equal(
+    (await f.native(ALICE, "/admin/maintenance", state)).status,
+    403,
+  );
+  assert.equal(
+    (await f.native(BOB, "/courses", f.course("Ordinary denied"))).status,
+    503,
+  );
+  assert.equal(
+    (await f.native(OWNER, "/courses", f.course("Owner acceptance"))).status,
+    200,
+  );
+  assert.equal(
+    (await (await f.call("/api/public/maintenance")).json()).enabled,
+    true,
+  );
+  await f.run(
+    "UPDATE auth_sessions SET expires_at=? WHERE token_hash=?",
+    Date.now() - 1,
+    await f.api.tokenHash(token),
+  );
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Expired session"))).status,
+    503,
+  );
+  assert.equal((await f.call("/auth/me", { cookie })).status, 401);
+});
+
+test("smoke registry revocation is rechecked inside writes and never opens maintenance globally", async (t) => {
+  const f = await fixture(t);
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.set(state);
+  await f.register();
+  const req = await f.scopedRequest(ALICE, "/courses", {
+    method: "POST",
+    input: f.course("Revoked while awaiting"),
+  });
+  req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  await f.api.withSiteMaintenanceRequest(
+    req,
+    f.env,
+    f.api.sessionRole,
+    async () => {
+      await f.api.assertMaintenanceOpen(f.DB);
+      const checks = f.api.siteMaintenanceOpenChecks(f.DB);
+      assert.equal(checks.length, 1);
+      await f.run(
+        "DELETE FROM task_sync_state WHERE id=?",
+        f.api.RELEASE_SMOKE_KEY,
+      );
+      await assert.rejects(
+        f.api.assertMaintenanceOpen(f.DB),
+        (error) => error.code === "MAINTENANCE_CLOSED",
+      );
+      const result = await f.DB.prepare(checks[0].sql)
+        .bind(...checks[0].bindings)
+        .first();
+      assert.equal(
+        Object.values(result)[0],
+        0,
+        "captured transaction check re-reads the revoked registry",
+      );
+      return new Response("zero business writes");
+    },
+  );
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Revoked smoke"))).status,
+    503,
+  );
+  assert.equal(
+    (await f.native(BOB, "/courses", f.course("Still maintained"))).status,
+    503,
+  );
+  await f.register();
+  // Current username/session/lifecycle are part of every transaction check.
+  await f.run(
+    "UPDATE auth_users SET username='retired_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='retired_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Renamed account"))).status,
+    503,
+  );
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.run(
+    "INSERT INTO account_lifecycle(user_id,state,revision,updated_at) VALUES(?,'deactivated',?,?)",
+    ALICE,
+    crypto.randomUUID(),
+    new Date().toISOString(),
+  );
+  assert.equal(
+    (await f.native(ALICE, "/courses", f.course("Deactivated account"))).status,
+    503,
+  );
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+});
+
+test("malformed maintenance state closes ordinary writes while native owner can repair it with normal CSRF", async (t) => {
+  const f = await fixture(t);
+  for (const broken of [
+    "{broken",
+    JSON.stringify({ enabled: "false" }),
+    JSON.stringify({ ...state, retryAfter: -1 }),
+  ]) {
+    await f.set(broken);
+    assert.equal(
+      (await f.native(BOB, "/courses", f.course("Corrupt state"))).status,
+      503,
+    );
+    const page = await f.call("/");
+    assert.equal(page.status, 503);
+    assert.match(page.headers.get("Content-Type"), /text\/html;charset=utf-8/);
+    assert.match(await page.text(), /网站正在升级/);
+    const invalid = await f.scopedRequest(OWNER, "/admin/maintenance", {
+      method: "POST",
+      input: state,
+    });
+    invalid.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(OWNER));
+    invalid.headers.delete("X-Workbench-CSRF");
+    assert.equal((await f.dispatch(invalid)).status, 403);
+    const repaired = await f.native(OWNER, "/admin/maintenance", {
+      ...state,
+      enabled: false,
+    });
+    assert.equal(repaired.status, 200);
+    assert.equal((await repaired.json()).enabled, false);
+    assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
+  }
+});

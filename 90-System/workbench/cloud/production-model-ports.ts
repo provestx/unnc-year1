@@ -31,6 +31,10 @@ import { createReviewedLearningModelLedger } from "./learning/model-ledger";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { learningModelHash } from "./learning/model";
 import { resolveLearningSource } from "./learning/source";
+import {
+  readPrivateOriginalSnapshot,
+  privateOriginalSnapshotChecks,
+} from "./learning/private-source";
 import type { LearningModelRequest } from "./learning/ports";
 import {
   createModelDomainBridges,
@@ -224,6 +228,10 @@ export async function createProductionModelDomainPorts(
   const learning = new D1LearningRepository(db);
   const learningRequests = new Map<string, LearningModelRequest>();
   const intakeRequests = new Map<string, DraftInput>();
+  const generationChecks = new Map<
+    string,
+    ReturnType<typeof privateOriginalSnapshotChecks>
+  >();
   const dailyUsage = {
     ledger: new D1DailyUsage(db, { now: () => new Date(now()) }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
@@ -276,12 +284,15 @@ export async function createProductionModelDomainPorts(
     const record = await intake.load(input.intakeId);
     if (!record) return forbidden();
     const status = validatedStatus(record.status, row.owner_id, input.intakeId);
+    const committedQuestions =
+      status.state === "committed" &&
+      status.modelJob?.intent === "recall_questions";
     if (
       row.owner_id !== record.ownerId ||
       row.state !== status.state ||
       row.revision !== status.revision ||
       row.attempt !== status.attempt ||
-      status.state !== "awaiting_confirmation" ||
+      (status.state !== "awaiting_confirmation" && !committedQuestions) ||
       status.modelJob?.state !== "running" ||
       status.modelJob.operationId !== input.operationId ||
       status.modelJob.revision !== status.revision ||
@@ -289,7 +300,7 @@ export async function createProductionModelDomainPorts(
       !record.parsedRevision ||
       !record.workDeadline ||
       Date.parse(record.workDeadline) <= now() ||
-      Date.parse(status.retentionUntil) <= now() ||
+      (!committedQuestions && Date.parse(status.retentionUntil) <= now()) ||
       record.original.ownerId !== record.ownerId ||
       status.receipt?.originalId !== record.original.originalId ||
       status.receipt.serverSha256 !== record.original.serverSha256 ||
@@ -320,11 +331,42 @@ export async function createProductionModelDomainPorts(
       revision: status.revision,
       attempt: status.attempt,
     });
+    let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
+    if (committedQuestions) {
+      if (!env.MATERIAL_ORIGINALS || !status.receipt?.materialVersionId)
+        return forbidden();
+      const snapshot = await readPrivateOriginalSnapshot(
+        db,
+        record.ownerId,
+        status.receipt.materialVersionId,
+        { materialLifecycle: true, allowQuestionGeneration: true },
+      );
+      if (
+        !snapshot ||
+        snapshot.row.intakeId !== input.intakeId ||
+        snapshot.row.intakePayload !== row.payload ||
+        snapshot.row.intakeRevision !== row.revision
+      )
+        return forbidden();
+      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
+        snapshot.original.original.privateStorageKey,
+      );
+      if (
+        !bytes ||
+        bytes.byteLength !== snapshot.receipt.byteLength ||
+        (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
+      )
+        return forbidden();
+      checks = privateOriginalSnapshotChecks(snapshot, {
+        materialLifecycle: true,
+      });
+    }
     let image: IntakeModelContext["image"];
     let images: IntakeModelContext["images"], imagesSha256: string | undefined;
     if (
-      status.document?.sourceUnit === "image" ||
-      status.document?.visualPageCount !== undefined
+      !committedQuestions &&
+      (status.document?.sourceUnit === "image" ||
+        status.document?.visualPageCount !== undefined)
     ) {
       try {
         if (!env.MATERIAL_ORIGINALS) return disabled();
@@ -395,10 +437,14 @@ export async function createProductionModelDomainPorts(
       operationId: input.operationId,
       attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
       originalSha256: record.original.serverSha256,
+      ...(committedQuestions
+        ? { committedQuestionGeneration: true as const }
+        : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
     };
     intakeRequests.set(context.attemptId, input);
+    generationChecks.set(context.attemptId, checks);
     return context;
   }
   async function authorizeLearning(input: LearningModelRequest) {
@@ -548,27 +594,34 @@ export async function createProductionModelDomainPorts(
           (await requestHash(start))
       )
         return forbidden();
-      const results = await db.batch([
-        db
-          .prepare(
-            "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND state='awaiting_confirmation' AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.status.retentionUntil')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
-          )
-          .bind(
+      const checks = [
+        {
+          sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified",
+          bindings: [
             start.intakeId,
             account(context.actor),
-            start.operationId ?? null,
             new Date(now()).toISOString(),
+            start.operationId ?? null,
             new Date(now()).toISOString(),
             start.attemptId,
             start.intakeId,
             pending.payload,
-          ),
-      ]);
+          ],
+        },
+        ...(generationChecks.get(start.attemptId) ?? []),
+      ];
+      const results = await db.batch(
+        checks.map((check) => db.prepare(check.sql).bind(...check.bindings)),
+      );
       if (
-        results.length !== 1 ||
-        !results[0].success ||
-        results[0].results.length !== 1 ||
-        (results[0].results[0] as { verified?: unknown }).verified !== 1
+        results.length !== checks.length ||
+        results.some(
+          (result) =>
+            !result.success ||
+            result.results.length !== 1 ||
+            Object.values(result.results[0] as Record<string, unknown>)[0] !==
+              1,
+        )
       )
         return forbidden();
       await activeActor(context.actor, "own:uploads:write");
@@ -609,6 +662,8 @@ export async function createProductionModelDomainPorts(
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
         current.imagesSha256 !== context.imagesSha256 ||
+        current.committedQuestionGeneration !==
+          context.committedQuestionGeneration ||
         (await modelActorHash(current.actor)) !==
           (await modelActorHash(context.actor))
       )
