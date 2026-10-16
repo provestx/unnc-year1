@@ -262,6 +262,7 @@ function Answers({
   );
 }
 export function HistoryView({
+  learningOpen = false,
   data,
   location,
   navigate,
@@ -271,6 +272,7 @@ export function HistoryView({
   onCourseBack,
 }: {
   data: Data;
+  learningOpen?: boolean;
   onChanged?: () => void;
   location: WorkbenchLocation;
   navigate: (
@@ -285,7 +287,8 @@ export function HistoryView({
   const preview = data.userRole === "preview",
     accountUser = data.userRole === "user" || data.accountPreview === true,
     canArchive = data.userRole === "admin" && !accountUser,
-    canPractice = !accountUser;
+    canPractice = learningOpen || !accountUser,
+    canResume = !accountUser;
   const [archiveBusy, setArchiveBusy] = useState(false),
     [archiveError, setArchiveError] = useState(""),
     [archiveConfirm, setArchiveConfirm] = useState(false),
@@ -1068,10 +1071,10 @@ export function HistoryView({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={!canPractice || !!currentSession.archivedAt}
+                        disabled={!canResume || !!currentSession.archivedAt}
                         onClick={() => onPractice(currentSession)}
                       >
-                        {canPractice
+                        {canResume
                           ? currentSession.status === "draft"
                             ? "继续这份草稿"
                             : "打开本轮操作"

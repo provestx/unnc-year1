@@ -231,12 +231,19 @@ const server = http.createServer(async (request, response) => {
       url.pathname === "/api/local/v2/intake/status"
     ) {
       const status = fixtureStatus();
-      if (scenario === "new-course") {
+      if (["new-course", "course-pending"].includes(scenario)) {
         status.draft.value.classification.courseId = null;
         status.draft.value.classification.courseSuggestion = {
           name: "Suggested Mathematics",
           code: "MATH",
         };
+        if (scenario === "course-pending") {
+          const revision = requests.filter(
+            (item) => item.scenario === scenario && item.method === "GET",
+          ).length;
+          status.revision = `intake-${revision}`;
+          status.draft.revision = `draft-${revision}`;
+        }
       }
       if (scenario === "invalid") {
         status.draft.value.classification.title = invalidSecret;
@@ -247,6 +254,26 @@ const server = http.createServer(async (request, response) => {
     }
     if (request.method === "POST" && url.pathname === "/api/local/v2/courses") {
       const input = JSON.parse(body);
+      if (
+        scenario === "course-pending" &&
+        requests.filter(
+          (item) => item.scenario === scenario && item.path === url.pathname,
+        ).length === 1
+      ) {
+        sendJson(
+          response,
+          {
+            contractVersion: VERSION,
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: "synthetic-lost-course",
+            },
+          },
+          503,
+        );
+        return;
+      }
       sendJson(response, {
         contractVersion: VERSION,
         course: {
@@ -358,6 +385,7 @@ const server = http.createServer(async (request, response) => {
   if (
     ![
       "new-course",
+      "course-pending",
       "restore",
       "invalid",
       "preview",
@@ -397,7 +425,9 @@ const server = http.createServer(async (request, response) => {
         : accountPrincipal;
   const fixture = JSON.stringify({
     principal,
-    exactCourses: url.pathname === "/new-course" ? [] : exactCourses,
+    exactCourses: ["/new-course", "/course-pending"].includes(url.pathname)
+      ? []
+      : exactCourses,
     intakeId: url.pathname.startsWith("/upload-") ? null : ID.intake,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
@@ -620,6 +650,58 @@ test(
     }
   },
 );
+
+test("an intake status revision cannot reset a pending course-creation operation", async () => {
+  const { context, page, errors, external } = await open("course-pending");
+  try {
+    await page
+      .getByLabel("课程名称", { exact: true })
+      .fill("Pending Mathematics");
+    const name = await page
+      .getByLabel("课程名称", { exact: true })
+      .elementHandle();
+    await page.getByRole("button", { name: "创建课程", exact: true }).click();
+    await page
+      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .waitFor();
+    const reread = page.waitForResponse((response) =>
+      response.url().includes("/intake/status"),
+    );
+    await page
+      .getByRole("button", { name: "读取最新状态", exact: true })
+      .click();
+    await reread;
+    await page
+      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .waitFor();
+    assert.equal(
+      await name.evaluate(
+        (element) =>
+          element.isConnected && element.value === "Pending Mathematics",
+      ),
+      true,
+    );
+    await page
+      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("select")?.value ===
+        "22222222-2222-4222-8222-222222222222",
+    );
+    const posts = requests.filter(
+      (item) =>
+        item.scenario === "course-pending" &&
+        item.path === "/api/local/v2/courses",
+    );
+    assert.equal(posts.length, 2);
+    assert.deepEqual(JSON.parse(posts[0].body), JSON.parse(posts[1].body));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});
 test(
   "active scanned PDF is rejected before rendering can send private page images",
   { timeout: 15000 },

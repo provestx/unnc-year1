@@ -32,12 +32,13 @@ import {
   studyFileType,
   clampPage,
 } from "@/lib/workbench-state.mjs";
-import { TasksView } from "./tasks-view";
+import { AccountTasksView } from "./account/tasks-view";
 import { ListPagination } from "./list-pagination";
 import { PdfReader } from "./pdf-reader";
 import { CourseCreator } from "./intake/CourseCreator";
 import { canUseIntake } from "../lib/intake/client";
-import type { TrustedPrincipal } from "../lib/stage2-contracts";
+import { canUsePrivateLearning } from "../lib/learning/client";
+import type { CourseIdentity, TrustedPrincipal } from "../lib/stage2-contracts";
 
 const typeNames: Record<string, string> = {
   lecture: "课件",
@@ -83,7 +84,9 @@ const statusNames: Record<string, string> = {
 const fileUrl = (path: string) =>
   "/api/local/file?path=" + encodeURIComponent(path);
 export function CoursesView({
-  data,
+  data: snapshot,
+  privateCourses = [],
+  onCourseCreated,
   principal,
   csrfToken,
   onHistory,
@@ -94,6 +97,8 @@ export function CoursesView({
   onConfirmLeave,
 }: {
   data: Data;
+  privateCourses?: readonly CourseIdentity[];
+  onCourseCreated?: () => void;
   principal?: TrustedPrincipal | null;
   csrfToken?: string;
   onProtectionChange?: (
@@ -114,11 +119,47 @@ export function CoursesView({
     check?: boolean,
   ) => boolean;
 }) {
+  const data: Data = {
+    ...snapshot,
+    courses: [
+      ...snapshot.courses,
+      ...privateCourses
+        .filter(
+          (course) =>
+            !snapshot.courses.some(
+              (existing) =>
+                existing.id === course.courseId ||
+                course.aliases.some(
+                  (alias) =>
+                    alias.source === "legacy" && alias.value === existing.id,
+                ),
+            ),
+        )
+        .map((course) => ({
+          id: course.courseId,
+          name: course.name,
+          code: course.code,
+          semester: course.academicYear,
+          dir: "",
+          notion: null,
+          files: [],
+          questions: 0,
+          due: 0,
+          mastery: {},
+        })),
+    ],
+  };
   const accountPreview =
     data.accountPreview === true || data.userRole === "user";
+  const learningOpen = principal ? canUsePrivateLearning(principal) : false;
+  const taskWriteOpen =
+    principal?.kind === "account" &&
+    principal.dataOwner === principal.accountId &&
+    principal.capabilities.includes("own:tasks:write");
   const historyDisabled =
-    data.userRole === "preview" || data.previewDisabled?.includes("history");
-  const practiceDisabled = accountPreview || historyDisabled;
+    !learningOpen &&
+    (data.userRole === "preview" || data.previewDisabled?.includes("history"));
+  const practiceDisabled = !learningOpen && (accountPreview || historyDisabled);
   const selected =
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
@@ -324,7 +365,10 @@ export function CoursesView({
         <CourseCreator
           csrfToken={csrfToken}
           onDraftChange={registerCourseDraft}
-          onCreated={() => onChanged?.()}
+          onCreated={() => {
+            onCourseCreated?.();
+            onChanged?.();
+          }}
         />
       )}
       <div className="course-layout">
@@ -351,7 +395,7 @@ export function CoursesView({
               }
             >
               <div className="course-card-head">
-                <span>{c.id}</span>
+                <span>{accountPreview ? c.code || "我的课程" : c.id}</span>
                 <BookOpen size={20} />
               </div>
               <h2>{c.name}</h2>
@@ -366,7 +410,7 @@ export function CoursesView({
                       : "尚未出回忆题"}
                 </span>
               </div>
-              <div className="mastery-track" aria-label={`${c.id} 题目状态`}>
+              <div className="mastery-track" aria-label={`${c.name} 题目状态`}>
                 {Object.entries(c.mastery)
                   .filter(([, n]) => n > 0)
                   .map(([m, n]) => (
@@ -512,6 +556,13 @@ export function CoursesView({
             </div>
             <div hidden={location.ctab !== "practice"}>
               <h3>最近练习</h3>
+              {learningOpen && (
+                <p>
+                  <button onClick={() => navigate({ view: "practice" })}>
+                    打开本人的回忆练习 →
+                  </button>
+                </p>
+              )}
               {data.userRole !== "preview" &&
                 !accountPreview &&
                 !historyDisabled &&
@@ -545,12 +596,14 @@ export function CoursesView({
               {practiceDisabled && (
                 <p>
                   {accountPreview
-                    ? "练习提交暂未开放。可以只读查看属于此账号的课程练习记录。"
+                    ? "尚未确认本人的私人练习权限，可以只读查看旧版练习记录。"
                     : "个人练习详情仅向 admin 开放"}
                 </p>
               )}
               {!historyDisabled && onHistory && (
-                <button onClick={() => onHistory(selected.id)}>
+                <button
+                  onClick={() => onHistory(learningOpen ? "" : selected.id)}
+                >
                   查看全部课程练习 →
                 </button>
               )}
@@ -559,7 +612,7 @@ export function CoursesView({
           {location.ctab === "tasks" && (
             <div>
               <p className="muted">
-                {accountPreview ? (
+                {accountPreview && !taskWriteOpen ? (
                   "当前仅显示属于此账号的课程任务；新增、修改与同步暂未开放。"
                 ) : (
                   <>
@@ -570,8 +623,10 @@ export function CoursesView({
                   </>
                 )}
               </p>
-              <TasksView
+              <AccountTasksView
                 key={selected.id}
+                principal={principal ?? null}
+                csrfToken={csrfToken ?? null}
                 data={data}
                 course={selected.id}
                 compact

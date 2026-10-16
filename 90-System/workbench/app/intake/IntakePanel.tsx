@@ -704,7 +704,7 @@ function OwnedIntakePanel({
               {(newCourse ||
                 (!exactCourses.length && !draft.classification.courseId)) && (
                 <CourseCreator
-                  key={status.draft?.revision ?? status.revision}
+                  key={status.intakeId}
                   csrfToken={csrfToken}
                   disabled={!editable}
                   suggestion={{
