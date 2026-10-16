@@ -79,6 +79,7 @@ import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
 import "./course-workspace.css";
+import "./practice-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
@@ -275,6 +276,24 @@ export default function Workbench() {
     },
     [],
   );
+  // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
+  const isPreview = data?.userRole === "preview";
+  const isAccountPreview =
+    data?.accountPreview === true ||
+    data?.userRole === "user" ||
+    accountSession?.accountPreview === true ||
+    accountSession?.account.role === "user";
+  const account = data?.account || accountSession?.account;
+  const stage2 = useStage2Access(
+    account?.id,
+    accountSession?.account.role === "user" && !loggingOut,
+    stage2Confirmation,
+  );
+  // Practice opens only with a trusted session and own learning grants.
+  const learningOpen =
+    !!stage2 &&
+    !!accountSession?.csrfToken &&
+    canUsePrivateLearning(stage2.principal);
   const protectedInput = useCallback((transition?: NavigationTransition) => {
     if (!transition) return protection.current;
     // Practice remains mounted across internal pages. Its hidden drafts still
@@ -358,7 +377,18 @@ export default function Workbench() {
   );
   const confirmNavigation = useCallback(
     ({ from, to }: NavigationTransition) => {
+      // These two pages retain the same identity-bound Stage2 editor. The
+      // course creator has a separate lifetime and keeps its discard guard.
+      const sharesStage2Editor =
+        isAccountPreview &&
+        learningOpen &&
+        !protections.current.course &&
+        from.view !== to.view &&
+        [from.view, to.view].every((view) =>
+          ["courses", "practice"].includes(view),
+        );
       const retainsEditor =
+        sharesStage2Editor ||
         (from.view === "practice" && !protections.current.intake) ||
         (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
         (from.view === "courses" &&
@@ -371,32 +401,15 @@ export default function Workbench() {
         !retainsEditor,
       );
     },
-    [confirmLeave],
+    [confirmLeave, isAccountPreview, learningOpen],
   );
   const presentLocation = useWorkbenchPageTransition();
   const { location, navigate, backToHistory, backToTaskSource } =
     useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  const isLearningView = view === "courses" || view === "practice";
   const setView = (view: string) => navigate({ view });
-  // preview：所有操作只改当前页面内存，不发写请求；刷新或重新打开时从服务端重新读取 admin 当前状态。
-  const isPreview = data?.userRole === "preview";
-  const isAccountPreview =
-    data?.accountPreview === true ||
-    data?.userRole === "user" ||
-    accountSession?.accountPreview === true ||
-    accountSession?.account.role === "user";
-  const account = data?.account || accountSession?.account;
-  const stage2 = useStage2Access(
-    account?.id,
-    accountSession?.account.role === "user" && !loggingOut,
-    stage2Confirmation,
-  );
-  // Practice opens only with a trusted session and own learning grants.
-  const learningOpen =
-    !!stage2 &&
-    !!accountSession?.csrfToken &&
-    canUsePrivateLearning(stage2.principal);
   const stage2ScopeKey = stage2
     ? JSON.stringify([
         stage2.owner,
@@ -1387,7 +1400,12 @@ export default function Workbench() {
           </header>
           <main
             className={
-              "workspace" + (view === "courses" ? " course-workspace" : "")
+              "workspace" +
+              (view === "courses"
+                ? " course-workspace"
+                : view === "practice"
+                  ? " practice-workspace"
+                  : "")
             }
           >
             <SiteMaintenance
@@ -1461,16 +1479,16 @@ export default function Workbench() {
               <div
                 className={
                   "account-preview-banner" +
-                  (view === "courses" ? " account-course-banner" : "")
+                  (isLearningView ? " account-learning-banner" : "")
                 }
                 role="status"
               >
                 <strong>
-                  {view === "courses" ? "我的学习空间" : "账号系统 · 内测"}
+                  {isLearningView ? "我的学习空间" : "账号系统 · 内测"}
                 </strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  {view === "courses"
+                  {isLearningView
                     ? "。课程资料、作答和学习记录保存到本人账号。"
                     : "。作答和评分保存到本人的网站账号。可从课程资料或回忆练习入口保存、恢复作答；AI 可用情况以练习中的提示为准。"}
                 </p>
@@ -1484,11 +1502,13 @@ export default function Workbench() {
                 >
                   <div>
                     <div className="eyebrow">
-                      {view === "courses"
+                      {isLearningView
                         ? [
                             data.week && data.week !== "未登记"
                               ? data.week
-                              : "课程学习",
+                              : view === "practice"
+                                ? "回忆学习"
+                                : "课程学习",
                             data.today,
                             data.today ? "北京时间" : "",
                           ]
@@ -1974,6 +1994,9 @@ export default function Workbench() {
                   accountSession?.csrfToken && (
                     <Stage2Workspace
                       key={stage2ScopeKey}
+                      presentation={
+                        view === "practice" ? "practice" : "courses"
+                      }
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       mode={stage2.mode}
