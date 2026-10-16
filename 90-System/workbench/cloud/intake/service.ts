@@ -127,6 +127,7 @@ type Options = {
   ) => Statement;
   dispatcher?: ParseDispatcher;
   autoDraft?: boolean;
+  requestDrivenIntake?: boolean;
   now?: () => Date;
   parseTimeoutMs?: number;
   maxAttempts?: number;
@@ -246,6 +247,11 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("UNAVAILABLE", 503, true);
     const current = await this.own(principal, input.intakeId);
     if (allowPending && op.state === "pending") {
+      if (
+        this.options.requestDrivenIntake &&
+        ["validating", "parsing"].includes(current.status.state)
+      )
+        return clone(current.status);
       const job = current.status.modelJob;
       if (
         current.workDeadline &&
@@ -306,7 +312,8 @@ export class IntakeService implements IntakePort {
     return r;
   }
   private async dispatch(record: IntakeRecord): Promise<void> {
-    // The row is a durable outbox even when a dispatcher is unavailable.
+    // The row is the durable outbox; foreground mode only advances via POST.
+    if (this.options.requestDrivenIntake) return;
     try {
       await this.options.dispatcher?.enqueue({
         intakeId: record.status.intakeId,
@@ -567,9 +574,13 @@ export class IntakeService implements IntakePort {
     return status;
   }
 
-  // Server dispatcher entry, never a user-supplied parse result. No production
-  // queue is provisioned here; integration must persist and deliver these jobs.
-  async process(job: ParseJob): Promise<boolean> {
+  // Internal parser entry: callers supply a server-loaded outbox reference,
+  // never a user-supplied parse result. Foreground POSTs atomically claim their
+  // operation before parsing; background adapters retain the default interface.
+  async process(
+    job: ParseJob,
+    requestOperation?: IntakeOperation,
+  ): Promise<boolean> {
     let previous = await this.options.repository.load(validId(job.intakeId));
     if (
       !previous ||
@@ -595,13 +606,22 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("UNAVAILABLE", 503);
     if (previous.parseAttempts >= (this.options.maxAttempts || 3))
       return this.fail(previous, new IntakeError("UNAVAILABLE", 503, false));
-    if (previous.status.state === "staged") {
+    if (
+      previous.status.state === "staged" ||
+      (requestOperation && !previous.workDeadline)
+    ) {
       const validating = this.next(previous, "validating");
-      validating.status.attempt += 1;
+      if (previous.status.state === "staged") validating.status.attempt += 1;
       validating.workDeadline = new Date(
         this.now().getTime() + this.timeoutMs,
       ).toISOString();
-      if (!(await this.options.repository.change(previous, validating)))
+      if (
+        !(await this.options.repository.change(
+          previous,
+          validating,
+          requestOperation,
+        ))
+      )
         return false;
       previous = validating;
     }
@@ -746,7 +766,67 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     raw: Operation & { intakeId: string },
   ): Promise<IntakeStatus> {
-    return this.draftAttempt(principal, raw);
+    if (!this.options.requestDrivenIntake)
+      return this.draftAttempt(principal, raw);
+    const owner = account(principal, "own:uploads:write");
+    const input = this.parseOperation(raw);
+    const hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      routes.draft,
+      input,
+      hash,
+      true,
+    );
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    this.unexpired(previous);
+    if (
+      previous.status.state === "staged" ||
+      (previous.status.state === "validating" && !previous.workDeadline)
+    ) {
+      if (previous.status.revision !== input.expectedRevision)
+        return this.replayConflict(
+          principal,
+          owner,
+          routes.draft,
+          input,
+          hash,
+          true,
+        );
+      await this.process(
+        {
+          intakeId: previous.status.intakeId,
+          revision: previous.status.revision,
+          attempt: previous.status.attempt,
+        },
+        {
+          ...this.op(
+            owner,
+            routes.draft,
+            input.operationId,
+            hash,
+            null,
+            "pending",
+          ),
+          intakeId: input.intakeId,
+        },
+      );
+      return (
+        (await this.replayStatus(
+          principal,
+          owner,
+          routes.draft,
+          input,
+          hash,
+          true,
+        )) ?? (await this.status(principal, input.intakeId))
+      );
+    }
+    if (["validating", "parsing"].includes(previous.status.state))
+      return clone(previous.status);
+    return this.draftAttempt(principal, input);
   }
   async regenerateQuestions(
     principal: TrustedPrincipal,
@@ -848,6 +928,16 @@ export class IntakeService implements IntakePort {
         (regenerate ? "committed" : "awaiting_confirmation") ||
       !previous.parsedRevision ||
       !previous.status.receipt
+    )
+      return this.replayConflict(principal, owner, route, input, hash, true);
+    if (
+      this.options.requestDrivenIntake &&
+      !regenerate &&
+      (previous.status.modelJob?.state === "running" ||
+        (previous.status.modelJob?.state === "queued" &&
+          (previous.status.modelJob.operationId !== input.operationId ||
+            previous.status.modelJob.revision !== previous.status.revision ||
+            previous.status.modelJob.attempt !== previous.status.attempt)))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);
     const working = this.next(previous);
@@ -1356,7 +1446,7 @@ export class IntakeService implements IntakePort {
         revision: next.status.revision,
       };
     next.workDeadline =
-      target === "validating"
+      target === "validating" && !this.options.requestDrivenIntake
         ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
         : null;
     if (target === "validating") {

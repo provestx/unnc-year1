@@ -4,7 +4,6 @@ import {
   IntakeError,
   ProviderHttpError,
   ModelNotSentError,
-  logIntakeFailure,
 } from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
 import { parseStrictModelJson, modelResponseContent } from "./model-response";
@@ -25,6 +24,7 @@ import type {
 } from "./intake/deepseek";
 import { assertDraftLedgerDatabase } from "./intake/ledger";
 import { DEEPSEEK_IMAGE_STOP_KEY } from "./intake/deepseek";
+import { DailyUsageError } from "./intake/daily-usage";
 import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
@@ -62,6 +62,16 @@ export type ModelExecutionReceipt = {
 };
 type Start = DraftAttemptStart | PlatformBudgetAttemptStart;
 type Result = DraftAttemptResult | PlatformBudgetAttemptResult;
+type ExecutionPhase =
+  | "send_authorization"
+  | "identity_revalidation"
+  | "image_policy"
+  | "transport"
+  | "response_read"
+  | "response_validation"
+  | "capture_persist"
+  | "ledger_finish"
+  | "receipt_identity";
 type RecordState = {
   requestHash: string;
   actorHash: string;
@@ -77,8 +87,7 @@ type RecordState = {
   start?: Start;
   result?: Result;
   receipt?: ModelExecutionReceipt;
-  failurePhase?:
-    "send_authorization" | "identity_revalidation" | "image_policy";
+  failurePhase?: ExecutionPhase;
 };
 export type ModelExecutionOptions = {
   store: ModelExecutionStore;
@@ -113,6 +122,7 @@ export type ModelExecutionOptions = {
   } | null>;
   now?: () => number;
   timeoutMs?: number;
+  intakeTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
 };
 export interface ModelExecutor {
@@ -129,6 +139,7 @@ const executors = new WeakMap<
     realm: "synthetic" | "reviewed";
     instanceId: string;
     timeoutMs: number;
+    intakeTimeoutMs: number;
     budgetStage: "acceptance" | "standard";
     transportPresent: boolean;
     settlementVerifierPresent: boolean;
@@ -185,6 +196,87 @@ const uncertain = (): never => {
 const disabled = (): never => {
   throw new IntakeError("MODEL_DISABLED", 503);
 };
+const failureCodes = new Set([
+  "AUTH_REQUIRED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "INVALID_INPUT",
+  "REVISION_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+  "UPLOAD_REQUIRED",
+  "UNSAFE_OUTPUT",
+  "MODEL_DISABLED",
+  "USAGE_LIMIT",
+  "RECLAIMED",
+  "UNAVAILABLE",
+  "SOURCE_UNAVAILABLE",
+  "GRADE_UNCERTAIN",
+]);
+function logExecutionFailure(phase: ExecutionPhase, error: unknown) {
+  let code = "UNAVAILABLE",
+    status: number | undefined;
+  try {
+    if (error && typeof error === "object") {
+      const candidate = Object.getOwnPropertyDescriptor(error, "code")?.value;
+      if (failureCodes.has(candidate)) code = candidate;
+      const observed = Object.getOwnPropertyDescriptor(error, "status")?.value;
+      if (Number.isInteger(observed) && observed >= 100 && observed <= 599)
+        status = observed;
+    }
+  } catch {
+    /* Unknown errors and getters never enter diagnostic output. */
+  }
+  console.error(
+    JSON.stringify({
+      step: "model_execution",
+      phase,
+      code,
+      ...(status ? { status } : {}),
+    }),
+  );
+}
+function sessionFailure(error: unknown): IntakeError | undefined {
+  try {
+    if (error && typeof error === "object") {
+      const code = Object.getOwnPropertyDescriptor(error, "code")?.value;
+      const status = Object.getOwnPropertyDescriptor(error, "status")?.value;
+      if (
+        (code === "AUTH_REQUIRED" && status === 401) ||
+        (code === "FORBIDDEN" && status === 403)
+      )
+        return new IntakeError(code, status, false);
+    }
+  } catch {
+    /* Reject only; unknown metadata never grants authority. */
+  }
+}
+const executionSignal = (timeout: number, signal?: AbortSignal) => {
+  const deadline = AbortSignal.timeout(timeout);
+  return signal ? AbortSignal.any([deadline, signal]) : deadline;
+};
+async function beforeDeadline(
+  work: () => Promise<void>,
+  signal: AbortSignal,
+  onInterrupted = () => {},
+) {
+  const expired = () => {
+    onInterrupted();
+    return new IntakeError("UNAVAILABLE", 503, true);
+  };
+  if (signal.aborted) throw expired();
+  let abort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(expired());
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    // A late identity/storage acknowledgment cannot resume the return/send path.
+    await Promise.race([work(), aborted]);
+    if (signal.aborted) throw expired();
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
 async function rawResponse(
   response: Response,
   signal: AbortSignal,
@@ -262,11 +354,12 @@ function executor(
 ): ModelExecutor {
   const options = Object.freeze({ ...rawOptions });
   const now = options.now ?? Date.now;
-  const timeout = options.timeoutMs ?? 15000;
+  const defaultTimeout = options.timeoutMs ?? 15000;
+  const intakeTimeout = options.intakeTimeoutMs ?? defaultTimeout;
   if (
-    !Number.isSafeInteger(timeout) ||
-    timeout < 1 ||
-    timeout > 150000 ||
+    [defaultTimeout, intakeTimeout].some(
+      (value) => !Number.isSafeInteger(value) || value < 1 || value > 150000,
+    ) ||
     !["acceptance", "standard"].includes(options.budgetStage ?? "acceptance")
   )
     return disabled();
@@ -280,6 +373,8 @@ function executor(
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
+      const timeout =
+        state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const checkIdentity = async () => {
         await revalidatePreparedModelAuthority(request);
         if (control?.signal?.aborted) return uncertain();
@@ -299,7 +394,31 @@ function executor(
       )
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       const ledger = ledgerFor(options, state);
-      const registerReceipt = async (receipt: ModelExecutionReceipt) => {
+      const observed = async <T>(
+        phase: ExecutionPhase,
+        work: () => Promise<T>,
+      ) => {
+        try {
+          return await work();
+        } catch (error) {
+          logExecutionFailure(phase, error);
+          throw error instanceof IntakeError
+            ? error
+            : new IntakeError("UNAVAILABLE", 503, true);
+        }
+      };
+      const persistExecution = (previous: string, next: string) =>
+        observed("capture_persist", async () => {
+          if (
+            next.length > 600000 ||
+            !(await options.store.compareAndSwap(key, previous, next))
+          )
+            return uncertain();
+        });
+      const registerReceipt = async (
+        receipt: ModelExecutionReceipt,
+        signal = executionSignal(timeout, control?.signal),
+      ) => {
         if (
           receipt.realm !== realm ||
           receipt.attemptId !== state.attemptId ||
@@ -320,6 +439,14 @@ function executor(
         );
         if ((await requestHash(output)) !== receipt.capture.outputSha256)
           return uncertain();
+        // Durable capture and usage settlement do not authorize disclosure.
+        // Replays pass this same current identity/source check before returning.
+        try {
+          await beforeDeadline(checkIdentity, signal);
+        } catch (error) {
+          logExecutionFailure("receipt_identity", error);
+          throw error;
+        }
         receipts.set(receipt, {
           purpose: state.purpose,
           realm,
@@ -341,6 +468,7 @@ function executor(
       const finishCaptured = async (
         entry: RecordState,
         previous: string,
+        signal?: AbortSignal,
       ): Promise<ModelExecutionReceipt> => {
         if (
           !entry.result ||
@@ -349,12 +477,11 @@ function executor(
           entry.receipt.requestHash !== request.requestHash
         )
           return uncertain();
-        await ledger.finish(entry.result);
+        await observed("ledger_finish", () => ledger.finish(entry.result!));
         const next = JSON.stringify({ ...entry, state: "complete" });
-        if (!(await options.store.compareAndSwap(key, previous, next)))
-          return uncertain();
+        await persistExecution(previous, next);
         const receipt = structuredClone(entry.receipt);
-        return registerReceipt(receipt);
+        return registerReceipt(receipt, signal);
       };
       if (record?.state === "captured" && raw)
         return finishCaptured(record, raw);
@@ -364,7 +491,7 @@ function executor(
         (record?.state === "unknown" || record?.state === "not_sent") &&
         record.result
       ) {
-        await ledger.finish(record.result);
+        await observed("ledger_finish", () => ledger.finish(record!.result!));
         if (record.state === "not_sent") throw new ModelNotSentError();
         return uncertain();
       }
@@ -459,57 +586,52 @@ function executor(
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
       let usageSettled = false;
-      let transportEntered = false;
       let transportStarted = false;
       let interrupted = false;
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
-      const deadline = AbortSignal.timeout(timeout);
-      const signal = control?.signal
-        ? AbortSignal.any([deadline, control.signal])
-        : deadline;
-      const beforeDeadline = async (work: () => Promise<void>) => {
-        const expired = () => {
+      const signal = executionSignal(timeout, control?.signal);
+      const preflight = (work: () => Promise<void>) =>
+        beforeDeadline(work, signal, () => {
           interrupted = true;
-          return new IntakeError("UNAVAILABLE", 503, true);
-        };
-        if (signal.aborted) throw expired();
-        let abort!: () => void;
-        const aborted = new Promise<never>((_resolve, reject) => {
-          abort = () => reject(expired());
-          signal.addEventListener("abort", abort, { once: true });
         });
-        try {
-          // Abandoning a delayed D1/R2 check never resumes the caller's send
-          // path. Its late acknowledgment remains financially uncertain.
-          await Promise.race([work(), aborted]);
-          if (signal.aborted) throw expired();
-        } finally {
-          signal.removeEventListener("abort", abort);
-        }
-      };
       let result: Result;
+      let blocked: IntakeError | undefined;
       try {
-        await beforeDeadline(() => ledger.beforeSend!(start));
+        await preflight(() => ledger.beforeSend!(start));
         // Identity/source checks and the dispatch acknowledgment can cross a
         // Beijing day or month while the provider has still received nothing.
         preflightPhase = "identity_revalidation";
-        await beforeDeadline(checkIdentity);
+        await preflight(checkIdentity);
         recheckConsumedModelPermit(request, permit, now());
         preflightPhase = "image_policy";
-        await beforeDeadline(async () => {
+        await preflight(async () => {
           if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
             return disabled();
         });
         // No await may separate the final Beijing day/month check from the
         // provider call: identity, source and image checks can cross midnight.
-        options.guard.assertSendPeriod(start);
-        transportEntered = true;
+        preflightPhase = "transport";
+        try {
+          options.guard.assertSendPeriod(start);
+        } catch (error) {
+          // This synchronous refusal precedes transport. Refund still requires
+          // the same ledger's independent, acknowledged zero-send proof below.
+          if (
+            error instanceof DailyUsageError &&
+            error.code === "DAY_CHANGED" &&
+            error.status === 409
+          )
+            throw new ModelNotSentError();
+          throw error;
+        }
         const response = await options.transport(state.body, signal, () => {
           options.guard.assertSendPeriod(start);
           options.guard.markTransportStarted(start);
           transportStarted = true;
         });
+        preflightPhase = "response_read";
         const bytes = await rawResponse(response, signal);
+        preflightPhase = "response_validation";
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
         usage = reportedModelUsage(envelope);
@@ -576,7 +698,6 @@ function executor(
           JSON.stringify(output).length > 48000
         )
           throw new IntakeError("UNSAFE_OUTPUT");
-        await checkIdentity();
         receipt = {
           requestHash: request.requestHash,
           attemptId: state.attemptId,
@@ -608,18 +729,15 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
-        logIntakeFailure(
-          "deepseek",
-          error,
-          state.resource.kind === "intake" ? state.resource.id : undefined,
-        );
+        logExecutionFailure(preflightPhase, error);
+        if (!transportStarted) blocked = sessionFailure(error);
         const finishedAt = new Date(now()).toISOString();
         let notSent = false;
         if (
           !interrupted &&
           !usageSettled &&
           !transportStarted &&
-          (!transportEntered || error instanceof ModelNotSentError)
+          error instanceof ModelNotSentError
         ) {
           try {
             // The same ledger instance must prove its own acknowledged send
@@ -630,7 +748,6 @@ function executor(
             /* Uncertain reset acknowledgments retain the reservation. */
           }
         }
-        if (!notSent && !transportEntered && !interrupted) throw error;
         result = {
           ...start,
           finishedAt,
@@ -639,7 +756,7 @@ function executor(
             Date.parse(finishedAt) - Date.parse(start.startedAt),
           ),
           outcome: "failed",
-          code: "UNAVAILABLE",
+          code: blocked?.code ?? "UNAVAILABLE",
           billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
           usage: usageSettled ? usage : null,
           providerRequestId: null,
@@ -651,7 +768,7 @@ function executor(
       const entry: RecordState = {
         ...record,
         result,
-        ...(interrupted ? { failurePhase: preflightPhase } : {}),
+        ...(!receipt ? { failurePhase: preflightPhase } : {}),
         ...(receipt ? { receipt } : {}),
         state: receipt
           ? "captured"
@@ -660,17 +777,20 @@ function executor(
             : "unknown",
       };
       const captured = JSON.stringify(entry);
-      if (
-        captured.length > 600000 ||
-        !(await options.store.compareAndSwap(key, raw, captured))
-      )
-        return uncertain();
+      try {
+        await persistExecution(raw, captured);
+        if (!receipt)
+          await observed("ledger_finish", () => ledger.finish(result));
+      } catch (error) {
+        // A failed storage acknowledgment must not swallow session revocation.
+        throw blocked ?? error;
+      }
       if (!receipt) {
-        await ledger.finish(result);
         if (result.billing === "not_sent") throw new ModelNotSentError();
+        if (blocked) throw blocked;
         return uncertain();
       }
-      return finishCaptured(entry, captured);
+      return finishCaptured(entry, captured, signal);
     },
   });
   executors.set(
@@ -678,7 +798,8 @@ function executor(
     Object.freeze({
       realm,
       instanceId: crypto.randomUUID(),
-      timeoutMs: timeout,
+      timeoutMs: defaultTimeout,
+      intakeTimeoutMs: intakeTimeout,
       budgetStage: options.budgetStage ?? "acceptance",
       transportPresent: typeof options.transport === "function",
       settlementVerifierPresent: typeof options.verifySettlement === "function",

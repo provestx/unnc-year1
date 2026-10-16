@@ -12,7 +12,10 @@ import { execFileSync } from "node:child_process";
 const app = path.resolve(import.meta.dirname, "../..");
 const phase = process.env.FRONTEND_INTAKE_PHASE ?? "after";
 assert.ok(["before", "after"].includes(phase));
-const evidence = path.join(app, "docs/evidence/frontend-usability");
+const evidence = path.resolve(
+  process.env.FRONTEND_INTAKE_EVIDENCE_DIR ??
+    path.join(app, "docs/evidence/frontend-usability"),
+);
 fs.mkdirSync(evidence, { recursive: true });
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-intake-usability-"));
 const require = createRequire(path.join(app, "package.json"));
@@ -24,6 +27,7 @@ const VERSION = "unnc-stage2-v1";
 const ID = {
   account: "11111111-1111-4111-8111-111111111111",
   course: "22222222-2222-4222-8222-222222222222",
+  chosenCourse: "99999999-9999-4999-8999-999999999999",
   task: "33333333-3333-4333-8333-333333333333",
   freshTask: "44444444-4444-4444-8444-444444444444",
   intake: "55555555-5555-4555-8555-555555555555",
@@ -111,6 +115,27 @@ function status(state = "awaiting_confirmation") {
   };
 }
 
+function foregroundStatus(state) {
+  const value = status();
+  value.revision = state === "staged" ? "upload-1" : state + "-2";
+  value.attempt = state === "staged" ? 0 : state === "queued" ? 1 : 2;
+  if (state === "staged") {
+    value.state = "staged";
+    value.receipt = null;
+  } else {
+    value.modelJob = {
+      operationId: ID.freshTask,
+      state,
+      revision: value.revision,
+      attempt: value.attempt,
+    };
+    if (state === "unknown")
+      value.failure = { code: "UNAVAILABLE", retryable: false };
+  }
+  if (state !== "complete") value.draft = null;
+  return value;
+}
+
 const canonical = (value) => {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === "object")
@@ -151,13 +176,17 @@ fs.writeFileSync(
 import { IntakePanel } from ${JSON.stringify(path.join(app, "app/intake/IntakePanel.tsx"))};
 window.__receipts = [];
 window.__intakeIds = [];
-createRoot(document.getElementById("root")).render(<>
+const root = createRoot(document.getElementById("root"));
+window.__unmount = () => root.unmount();
+const render = () => root.render(<>
   <IntakePanel {...window.__fixture}
     onCommitted={(receipt) => { window.__receipts.push(receipt); document.getElementById("saved-result").textContent = "已保存的资料 · " + receipt.materialVersionId; }}
     onIntakeIdChange={(id) => window.__intakeIds.push(id)}
     onProtectionChange={(value) => { window.__protected = value; }} />
   <p id="saved-result"></p>
-</>);`,
+</>);
+window.__setCourses = (courses) => { window.__fixture.exactCourses = courses; render(); };
+render();`,
 );
 await build({
   entryPoints: [path.join(temp, "harness.tsx")],
@@ -215,6 +244,36 @@ const server = http.createServer(async (request, response) => {
       body,
     });
     if (request.method === "GET") {
+      fixture.reads += 1;
+      if (
+        scenario === "foreground-mismatch" &&
+        fixture.current.modelJob?.state === "complete"
+      )
+        fixture.current.receipt.serverSha256 = "e".repeat(64);
+      if (
+        (scenario === "poll-recovery" && fixture.reads === 1) ||
+        (scenario === "poll-exhausted" && fixture.reads <= 4)
+      ) {
+        unavailable(response);
+        return;
+      }
+      if (
+        ["poll-recovery", "poll-exhausted", "course-before-draft"].includes(
+          scenario,
+        )
+      )
+        fixture.current = status();
+      if (scenario === "poll-unknown") {
+        fixture.current.modelJob.state = "unknown";
+        fixture.current.failure = { code: "UNAVAILABLE", retryable: false };
+      }
+      if (scenario === "lost-confirm" && fixture.current.state === "committed")
+        fixture.current.modelJob = {
+          operationId: ID.task,
+          state: "unknown",
+          revision: "model-unknown",
+          attempt: 1,
+        };
       sendJson(response, fixture.current);
       return;
     }
@@ -226,6 +285,11 @@ const server = http.createServer(async (request, response) => {
         item.method === "POST",
     ).length;
     if (action === "upload") {
+      if (scenario.startsWith("foreground-")) {
+        fixture.current = foregroundStatus("staged");
+        sendJson(response, fixture.current, 201);
+        return;
+      }
       fixture.current = status(
         ["cancelled", "failed"].includes(scenario)
           ? scenario
@@ -233,11 +297,47 @@ const server = http.createServer(async (request, response) => {
             ? "failed"
             : "awaiting_confirmation",
       );
+      if (
+        [
+          "poll-recovery",
+          "poll-exhausted",
+          "poll-unknown",
+          "course-before-draft",
+          "poll-unmount",
+        ].includes(scenario)
+      ) {
+        fixture.current.draft = null;
+        fixture.current.modelJob = {
+          operationId: ID.task,
+          state: "running",
+          revision: "model-1",
+          attempt: 1,
+        };
+      }
       if (sameActionCount > 1) {
         fixture.current.intakeId = ID.secondIntake;
         fixture.current.receipt.intakeId = ID.secondIntake;
       }
       sendJson(response, fixture.current, 201);
+    } else if (action === "draft" && scenario.startsWith("foreground-")) {
+      const input = JSON.parse(body);
+      assert.equal(input.intakeId, ID.intake);
+      if (sameActionCount === 1) {
+        assert.equal(input.expectedRevision, "upload-1");
+        fixture.current = foregroundStatus("queued");
+        if (scenario === "foreground-lost-parse") unavailable(response);
+        else sendJson(response, fixture.current);
+      } else {
+        assert.equal(sameActionCount, 2, "Never resend the model operation");
+        assert.equal(input.operationId, ID.freshTask);
+        assert.equal(input.expectedRevision, "queued-2");
+        fixture.current = foregroundStatus(
+          scenario === "foreground-unknown" ? "unknown" : "complete",
+        );
+        if (["foreground-lost-draft", "foreground-mismatch"].includes(scenario))
+          unavailable(response);
+        else sendJson(response, fixture.current);
+      }
     } else if (action === "confirm") {
       const input = JSON.parse(body);
       fixture.current = status("committed");
@@ -265,11 +365,31 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   const scenario = url.pathname.slice(1);
-  const initial = scenario === "committed" ? status("committed") : null;
-  states.set(scenario, { current: initial });
+  const initial = scenario.startsWith("foreground-restored-")
+    ? foregroundStatus(scenario.split("-").at(-1))
+    : scenario === "committed"
+      ? status("committed")
+      : null;
+  states.set(scenario, { current: initial, reads: 0 });
   const fixture = JSON.stringify({
-    principal,
-    exactCourses,
+    principal:
+      scenario === "foreground-owner"
+        ? { ...principal, role: "platform_owner" }
+        : principal,
+    exactCourses:
+      scenario === "catalog-later"
+        ? []
+        : scenario === "course-before-draft"
+          ? [
+              ...exactCourses,
+              {
+                ...exactCourses[0],
+                courseId: ID.chosenCourse,
+                name: "My chosen course",
+                code: "MINE",
+              },
+            ]
+          : exactCourses,
     intakeId: initial?.intakeId,
     csrfToken: "synthetic-csrf",
   }).replaceAll("<", "\\u003c");
@@ -349,19 +469,40 @@ async function open(scenario, width = 360) {
     return route.continue();
   });
   const page = await context.newPage();
+  if (scenario.startsWith("foreground-")) page.setDefaultTimeout(8000);
   page.on("pageerror", (error) => errors.push(error.message));
+  if (
+    scenario.startsWith("poll-") ||
+    scenario.startsWith("foreground-") ||
+    scenario === "course-before-draft"
+  )
+    await page.clock.install();
   await page.goto(origin + "/" + scenario);
   await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
-  if (scenario === "committed")
+  if (scenario === "committed" || scenario.startsWith("foreground-restored-"))
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
       .waitFor();
-  else if (scenario !== "new") {
+  else if (!["new", "catalog-later"].includes(scenario)) {
     await page.locator("input[type=file]").setInputFiles({
-      name: "synthetic-first.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from("%PDF-1.7\nSYNTHETIC_FIRST_ONLY\n%%EOF"),
+      name: "synthetic-first.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
     });
+    if (scenario === "course-before-draft") {
+      assert.equal(
+        await page
+          .getByRole("button", { name: "上传并读取", exact: true })
+          .isDisabled(),
+        true,
+      );
+      await page
+        .getByLabel("课程", { exact: true })
+        .selectOption(ID.chosenCourse);
+    }
     await page.getByRole("button", { name: "上传并读取", exact: true }).click();
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
@@ -409,6 +550,94 @@ async function assertClean({ page, external, errors }) {
   );
 }
 
+for (const scenario of [
+  "foreground-user",
+  "foreground-owner",
+  "foreground-lost-parse",
+  "foreground-lost-draft",
+]) {
+  test(`${scenario}: one upload automatically advances two authenticated POST phases and unlocks only the matching draft`, async () => {
+    const opened = await open(scenario);
+    const { page, context } = opened;
+    try {
+      if (scenario.includes("lost")) {
+        await page.getByRole("alert").waitFor();
+        await page.clock.runFor(2100);
+      }
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      assert.equal(posts(scenario, "upload").length, 1);
+      assert.equal(posts(scenario, "draft").length, 2);
+      const [parse, draft] = posts(scenario, "draft").map((item) =>
+        JSON.parse(item.body),
+      );
+      assert.notEqual(parse.operationId, draft.operationId);
+      assert.equal(parse.expectedRevision, "upload-1");
+      assert.equal(draft.operationId, ID.freshTask);
+      assert.equal(draft.expectedRevision, "queued-2");
+      await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .click();
+      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      assert.equal(posts(scenario, "confirm").length, 1);
+      assert.equal(posts(scenario, "draft").length, 2);
+      await assertClean(opened);
+      results.push({ scenario, parsePosts: 1, draftPosts: 1, saved: true });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
+for (const state of ["queued", "running", "unknown"]) {
+  test(`restored ${state} is read-only and never establishes a foreground send chain`, async () => {
+    const scenario = "foreground-restored-" + state;
+    const opened = await open(scenario);
+    try {
+      await opened.page.clock.runFor(10000);
+      assert.ok(states.get(scenario).reads >= 1);
+      assert.equal(
+        requests.filter(
+          (item) => item.scenario === scenario && item.method === "POST",
+        ).length,
+        0,
+      );
+      await assertClean(opened);
+      results.push({ scenario, sends: 0 });
+    } finally {
+      await opened.context.close();
+    }
+  });
+}
+
+for (const scenario of ["foreground-unknown", "foreground-mismatch"]) {
+  test(`${scenario} never retries the model or unlocks a confirmation`, async () => {
+    const opened = await open(scenario);
+    const { page, context } = opened;
+    try {
+      if (scenario === "foreground-mismatch") {
+        await page.getByRole("alert").waitFor();
+        await page.clock.runFor(2100);
+      } else
+        await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+      await page.clock.runFor(60000);
+      assert.equal(posts(scenario, "draft").length, 2);
+      assert.equal(posts(scenario, "confirm").length, 0);
+      assert.equal(
+        await page
+          .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+          .evaluateAll((buttons) => buttons.some((button) => !button.disabled)),
+        false,
+      );
+      assert.equal(await page.evaluate(() => window.__protected), true);
+      await assertClean(opened);
+      results.push({ scenario, draftPosts: 1, saved: false });
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("saved receipt offers keyboard continuation and preserves the host result", async () => {
   const opened = await open("saved");
   const { page, context } = opened;
@@ -440,9 +669,12 @@ test("saved receipt offers keyboard continuation and preserves the host result",
         /已保存的资料/,
       );
       await page.locator("input[type=file]").setInputFiles({
-        name: "synthetic-second.pdf",
-        mimeType: "application/pdf",
-        buffer: Buffer.from("%PDF-1.7\nSYNTHETIC_SECOND_ONLY\n%%EOF"),
+        name: "synthetic-second.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
       });
       await page
         .getByRole("button", { name: "上传并读取", exact: true })
@@ -603,5 +835,125 @@ test("a restored committed status alone does not offer a receipt-clearing reset"
     await assertClean(opened);
   } finally {
     await opened.context.close();
+  }
+});
+
+test("course selection precedes recognition and survives a different AI suggestion", async () => {
+  const opened = await open("course-before-draft");
+  const { page, context } = opened;
+  try {
+    assert.equal(
+      await page.getByLabel("课程", { exact: true }).inputValue(),
+      ID.chosenCourse,
+    );
+    await page.clock.runFor(2000);
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    assert.equal(
+      await page.getByLabel("课程", { exact: true }).inputValue(),
+      ID.chosenCourse,
+    );
+    await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+    assert.equal(
+      JSON.parse(posts("course-before-draft", "confirm")[0].body).classification
+        .courseId,
+      ID.chosenCourse,
+    );
+    assert.equal(posts("course-before-draft", "draft").length, 0);
+    await record(page, "course-before-draft");
+    await assertClean(opened);
+  } finally {
+    await context.close();
+  }
+});
+
+test("unknown results retain course controls without enabling confirmation or model retry", async () => {
+  const opened = await open("poll-unknown");
+  const { page, context } = opened;
+  try {
+    await page.clock.runFor(2000);
+    await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
+    const courses = page.getByLabel("课程", { exact: true });
+    assert.equal(await courses.isEnabled(), true);
+    await courses.selectOption("__new__");
+    assert.equal(
+      await page.getByLabel("课程名称", { exact: true }).isEnabled(),
+      true,
+    );
+    await courses.selectOption(ID.course);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "尝试自动整理", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(await nextUpload(page).count(), 0);
+    await page.clock.runFor(60000);
+    assert.equal(states.get("poll-unknown").reads, 1);
+    assert.equal(
+      posts("poll-unknown", "draft").length +
+        posts("poll-unknown", "confirm").length +
+        posts("poll-unknown", "resume").length,
+      0,
+    );
+    await record(page, "unknown-result");
+    await assertClean(opened);
+  } finally {
+    await context.close();
+  }
+});
+
+test("a later trusted course catalog enables upload without replacing the selected file", async () => {
+  const opened = await open("catalog-later");
+  const { page, context } = opened;
+  try {
+    await page.locator("input[type=file]").setInputFiles({
+      name: "course.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    });
+    const upload = page.getByRole("button", {
+      name: "上传并读取",
+      exact: true,
+    });
+    assert.equal(await upload.isDisabled(), true);
+    await page.evaluate(
+      (courses) => window.__setCourses(courses),
+      exactCourses,
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[aria-label="课程"]').value ===
+        "22222222-2222-4222-8222-222222222222",
+    );
+    assert.equal(await upload.isEnabled(), true);
+    assert.equal(
+      await page
+        .locator("input[type=file]")
+        .evaluate((input) => input.files[0].name),
+      "course.png",
+    );
+    assert.equal(
+      requests.filter((item) => item.scenario === "catalog-later").length,
+      0,
+    );
+    await upload.click();
+    await page.getByLabel("资料标题", { exact: true }).waitFor();
+    assert.equal(posts("catalog-later", "upload").length, 1);
+    await assertClean(opened);
+  } finally {
+    await context.close();
   }
 });

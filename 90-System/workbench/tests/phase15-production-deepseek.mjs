@@ -351,6 +351,253 @@ for (const phase of ["send authorization", "final identity check"]) {
   });
 }
 
+for (const unavailable of [false, true]) {
+  test(`pre-transport D1 failure converges safely with persistence ${unavailable ? "unavailable" : "available"}`, async (t) => {
+    const f = await fixture(t);
+    let fault = false,
+      checks = 0,
+      sends = 0,
+      notSentChecks = 0;
+    const read = f.store.read.bind(f.store);
+    const cas = f.store.compareAndSwap.bind(f.store);
+    const privateError = () =>
+      new Error("PRIVATE_D1_FAILURE_WITH_BODY_AND_KEY");
+    f.store.read = (key) => {
+      if (fault) throw privateError();
+      return read(key);
+    };
+    f.store.compareAndSwap = (...args) => {
+      if (fault) throw privateError();
+      return cas(...args);
+    };
+    const confirmNotSent = f.guard.confirmNotSent.bind(f.guard);
+    f.guard.confirmNotSent = (...args) => {
+      notSentChecks++;
+      return confirmNotSent(...args);
+    };
+    const logs = [];
+    const originalError = console.error;
+    console.error = (line) => logs.push(JSON.parse(line));
+    try {
+      await assert.rejects(
+        f.execute(
+          async () => {
+            sends++;
+            return response();
+          },
+          {
+            revalidate: async () => {
+              if (++checks === 3) {
+                fault = unavailable;
+                throw privateError();
+              }
+            },
+          },
+        ),
+        rejected("UNAVAILABLE"),
+      );
+    } finally {
+      console.error = originalError;
+      fault = false;
+    }
+    assert.equal(sends, 0);
+    assert.equal(notSentChecks, 0);
+    assert.ok(
+      logs.some(
+        (entry) =>
+          entry.step === "model_execution" &&
+          entry.phase === "identity_revalidation" &&
+          entry.code === "UNAVAILABLE",
+      ),
+    );
+    assert.equal(JSON.stringify(logs).includes("PRIVATE_"), false);
+    const saved = JSON.parse(
+      await f.store.read(
+        `execution.${f.raw.actor.accountId}.${f.raw.operationId}`,
+      ),
+    );
+    assert.equal(saved.state, unavailable ? "dispatch_intent" : "unknown");
+    if (unavailable)
+      assert.ok(
+        logs.some(
+          (entry) =>
+            entry.phase === "capture_persist" && entry.code === "UNAVAILABLE",
+        ),
+      );
+    else {
+      assert.equal(saved.failurePhase, "identity_revalidation");
+      assert.equal(saved.result.billing, "unknown");
+    }
+    const held = (await f.pool()).reservations[0];
+    assert.equal(held.state, unavailable ? "reserved" : "unknown");
+    assert.equal(held.reservedCostMicros, 1000000);
+    await assert.rejects(
+      f.execute(async () => {
+        sends++;
+        return response();
+      }),
+      rejected("UNAVAILABLE"),
+    );
+    assert.equal(sends, 0);
+  });
+}
+
+for (const [code, status] of [
+  ["AUTH_REQUIRED", 401],
+  ["FORBIDDEN", 403],
+]) {
+  for (const outage of [false, true]) {
+    test(`pre-transport ${code} preserves session rejection during storage ${outage ? "outage" : "availability"}`, async (t) => {
+      const f = await fixture(t);
+      let checks = 0,
+        sends = 0,
+        refunds = 0,
+        unavailable = false;
+      const read = f.store.read.bind(f.store),
+        cas = f.store.compareAndSwap.bind(f.store);
+      f.store.read = (key) => {
+        if (unavailable) throw Error("PRIVATE_STORAGE_ERROR");
+        return read(key);
+      };
+      f.store.compareAndSwap = (...args) => {
+        if (unavailable) throw Error("PRIVATE_STORAGE_ERROR");
+        return cas(...args);
+      };
+      f.guard.confirmNotSent = async () => {
+        refunds++;
+      };
+      await assert.rejects(
+        f.execute(
+          async () => {
+            sends++;
+            return response();
+          },
+          {
+            revalidate: async () => {
+              if (++checks === 3) {
+                unavailable = outage;
+                throw Object.assign(Error("PRIVATE_SESSION_ERROR"), {
+                  code,
+                  status,
+                });
+              }
+            },
+          },
+        ),
+        (error) => {
+          assert.equal(error.code, code);
+          assert.equal(error.status, status);
+          assert.equal(error.message.includes("PRIVATE_"), false);
+          return true;
+        },
+      );
+      unavailable = false;
+      assert.equal(sends, 0);
+      assert.equal(refunds, 0);
+      const pool = (await f.pool()).reservations[0];
+      assert.equal(pool.state, outage ? "reserved" : "unknown");
+      assert.equal(pool.reservedCostMicros, 1000000);
+      await assert.rejects(
+        f.execute(async () => {
+          sends++;
+          return response();
+        }),
+        rejected("UNAVAILABLE"),
+      );
+      assert.equal(sends, 0);
+    });
+  }
+}
+
+test("post-response identity deadline retains paid capture without exposing output or resending", async (t) => {
+  const f = await fixture(t);
+  let release;
+  const stalled = new Promise((resolve) => {
+    release = resolve;
+  });
+  let checks = 0,
+    sends = 0,
+    notSentChecks = 0;
+  const confirmNotSent = f.guard.confirmNotSent.bind(f.guard);
+  f.guard.confirmNotSent = (...args) => {
+    notSentChecks++;
+    return confirmNotSent(...args);
+  };
+  const transport = api.createProductionDeepSeekTransport(
+    { GRADER_API_KEY: "synthetic-secret-only" },
+    {
+      fetch: async () => {
+        sends++;
+        return response();
+      },
+    },
+  );
+  let returned = 0;
+  const execution = f
+    .execute(transport, {
+      timeoutMs: 100,
+      revalidate: async () => {
+        if (++checks === 4) await stalled;
+      },
+    })
+    .then(
+      (value) => {
+        returned++;
+        return value;
+      },
+      (error) => error,
+    );
+  let timer;
+  const observed = await Promise.race([
+    execution,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ pending: true }), 500);
+    }),
+  ]);
+  clearTimeout(timer);
+  release();
+  await execution;
+  await new Promise(setImmediate);
+  assert.equal(observed.code, "UNAVAILABLE");
+  assert.equal(returned, 0);
+  assert.equal(sends, 1);
+  assert.equal(notSentChecks, 0);
+  const key = `execution.${f.raw.actor.accountId}.${f.raw.operationId}`;
+  const saved = JSON.parse(await f.store.read(key));
+  assert.equal(saved.state, "complete");
+  assert.equal(saved.result.billing, "reported");
+  assert.equal(saved.result.usage.promptTokens, 1000);
+  assert.equal(saved.receipt.capture.rawResponse, await response().text());
+  assert.deepEqual(saved.receipt.output, {
+    text: "Synthetic validated output.",
+  });
+  const held = (await f.pool()).reservations[0];
+  assert.equal(held.state, "consumed");
+  assert.equal(held.reservedCostMicros, 1000000);
+  assert.equal(
+    held.chargedCostMicros,
+    api.deepSeekUsageCostMicros(saved.result.usage),
+  );
+  const call = JSON.parse(f.call().payload);
+  assert.equal(call.billing, "reported");
+  assert.equal(call.usage.promptTokens, 1000);
+  let replayChecks = 0;
+  await assert.rejects(
+    f.execute(transport, {
+      revalidate: async () => {
+        if (++replayChecks === 2)
+          throw Object.assign(new Error("FORBIDDEN"), { code: "FORBIDDEN" });
+      },
+    }),
+    rejected("FORBIDDEN"),
+  );
+  assert.equal(replayChecks, 2);
+  const restored = await f.execute(transport);
+  assert.deepEqual(restored, saved.receipt);
+  assert.equal(sends, 1);
+  assert.equal(notSentChecks, 0);
+});
+
 for (const kind of ["intake", "learning_session"]) {
   test(`${kind}: fixed endpoint sends quoted bytes once through actual executor, budget and native ledger`, async (t) => {
     const f = await fixture(t, kind);
