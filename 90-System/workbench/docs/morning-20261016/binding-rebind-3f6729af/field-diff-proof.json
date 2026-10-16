@@ -1,0 +1,321 @@
+{
+  "baseGitRef": "7bd4c7e",
+  "baseFiles": [
+    {
+      "path": "CODE-READY.json",
+      "gitBlob": "36b6b5fd88a04c569f688a14add1d6b5c87cf4e3",
+      "rawSha256": "9c79d734f31b7a643cd10a67263f439d8e2cf9a49e5016e653f90721d0a8919c"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+      "gitBlob": "630fd798b0d9479a7356530b7715910aea2d2c8c",
+      "rawSha256": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+      "gitBlob": "2c1bfa1476ada46e497e608481ff5749b5ec84ab",
+      "rawSha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+      "gitBlob": "a56c354bc85e2cd2f4f16010dea367e873e878ad",
+      "rawSha256": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+      "gitBlob": "64b8335390c863e0ece47c95ca816963d3532ae8",
+      "rawSha256": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+      "gitBlob": "6d26fcb03fbde24efee8e349c165ce3d1f67e826",
+      "rawSha256": "2801c2635525da9fbc16dfb6e80bb56e9a5f64284c86ba40a54b7afd759611c2"
+    },
+    {
+      "path": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+      "gitBlob": "5d9ab6ae1ff3ce925502f060eb4b35bfae5bed46",
+      "rawSha256": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba"
+    }
+  ],
+  "oldSourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "newSourceCommit": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
+  "formalDiffs": {
+    "proposal": [
+      {
+        "path": "/proposalSha256",
+        "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+        "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+      },
+      {
+        "path": "/sourceCommit",
+        "before": "92337cd929c0790a08482e007c675690eee987c0",
+        "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+      }
+    ],
+    "candidate": [
+      {
+        "path": "/proposalSha256",
+        "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+        "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+      },
+      {
+        "path": "/sourceCommit",
+        "before": "92337cd929c0790a08482e007c675690eee987c0",
+        "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+      }
+    ],
+    "applied": [
+      {
+        "path": "/proposalSha256",
+        "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+        "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+      },
+      {
+        "path": "/sourceCommit",
+        "before": "92337cd929c0790a08482e007c675690eee987c0",
+        "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+      }
+    ]
+  },
+  "fullFileDiffs": [
+    {
+      "file": "CODE-READY.json",
+      "changes": [
+        {
+          "path": "/actionSha256/applied",
+          "before": "f26d2d8ce12b391f66d463f350174be823b753c80f29bc1c97ee2b040b26a454",
+          "after": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a"
+        },
+        {
+          "path": "/actionSha256/candidate",
+          "before": "6d284cee0f71d883c1302ec7ed20b6b5763beca9247bc1e121a15e89b27ca42e",
+          "after": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53"
+        },
+        {
+          "path": "/files/0/sha256",
+          "before": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8",
+          "after": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09"
+        },
+        {
+          "path": "/files/2/sha256",
+          "before": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b",
+          "after": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955"
+        },
+        {
+          "path": "/files/3/sha256",
+          "before": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57",
+          "after": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826"
+        },
+        {
+          "path": "/files/4/sha256",
+          "before": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba",
+          "after": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a"
+        },
+        {
+          "path": "/files/5/sha256",
+          "before": "2801c2635525da9fbc16dfb6e80bb56e9a5f64284c86ba40a54b7afd759611c2",
+          "after": "999441733a996de606b44067f79e26bc6e9a24fb985c34e66585f90b1d92ec9b"
+        },
+        {
+          "path": "/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        },
+        {
+          "path": "/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        }
+      ]
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+      "changes": [
+        {
+          "path": "/actionDraft/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        },
+        {
+          "path": "/actionDraft/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        },
+        {
+          "path": "/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        }
+      ]
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+      "changes": []
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+      "changes": [
+        {
+          "path": "/actionDraft/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        },
+        {
+          "path": "/actionDraft/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        },
+        {
+          "path": "/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        }
+      ]
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+      "changes": [
+        {
+          "path": "/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        }
+      ]
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+      "changes": [
+        {
+          "path": "/actionSha256/applied",
+          "before": "f26d2d8ce12b391f66d463f350174be823b753c80f29bc1c97ee2b040b26a454",
+          "after": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a"
+        },
+        {
+          "path": "/actionSha256/candidate",
+          "before": "6d284cee0f71d883c1302ec7ed20b6b5763beca9247bc1e121a15e89b27ca42e",
+          "after": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53"
+        },
+        {
+          "path": "/files/0/sha256",
+          "before": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8",
+          "after": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09"
+        },
+        {
+          "path": "/files/2/sha256",
+          "before": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b",
+          "after": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955"
+        },
+        {
+          "path": "/files/3/sha256",
+          "before": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57",
+          "after": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826"
+        },
+        {
+          "path": "/files/4/sha256",
+          "before": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba",
+          "after": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a"
+        },
+        {
+          "path": "/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        },
+        {
+          "path": "/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        }
+      ]
+    },
+    {
+      "file": "90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+      "changes": [
+        {
+          "path": "/bindingProposal/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        },
+        {
+          "path": "/bindingProposal/sourceCommit",
+          "before": "92337cd929c0790a08482e007c675690eee987c0",
+          "after": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b"
+        },
+        {
+          "path": "/proposalSha256",
+          "before": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+          "after": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa"
+        }
+      ]
+    }
+  ],
+  "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
+  "unchanged": {
+    "baseline": true,
+    "additions": true,
+    "preservedMetadata": true,
+    "actionExpiry": true,
+    "allOtherFieldsAndTimes": true
+  },
+  "formal": {
+    "proposal": {
+      "canonicalSha256": "74fe3c72a605cf16f06bc48caf376a864e108d401ac69c4d43de929d29539966",
+      "rawSha256": "0ce6d4770be1e9da941747c6919324770e7e297245e0b21249790f9172007fac",
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/proposal.json"
+    },
+    "candidate": {
+      "canonicalSha256": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53",
+      "rawSha256": "07b0832490bc5d9620c8fd9103f28facaeaf502280b552da8c76a76c19747698",
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/candidate.json"
+    },
+    "applied": {
+      "canonicalSha256": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a",
+      "rawSha256": "68f734c8e3876f9253adb92d30d8e0724bcbff29e2aebdc7d1f3934e7b14c9b6",
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/applied.json"
+    }
+  },
+  "combinedEvidence": {
+    "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/binding-delta-3f6729a.pending-review.json",
+    "bytes": 12250,
+    "sha256": "6fb800224fe7cce0aff1e9de30efe5536fc3c859ff2194a8be6750e19fdb879d"
+  },
+  "files": [
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/applied-incomplete-draft.json",
+      "bytes": 2476,
+      "sha256": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/baseline-partial-historical.json",
+      "bytes": 22931,
+      "sha256": "3b91cffac15d70ebdc8ed84269e2ce8f66b4ac7bd16f806088281fd54f634723"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/candidate-incomplete-draft.json",
+      "bytes": 2478,
+      "sha256": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/collection-status.json",
+      "bytes": 7954,
+      "sha256": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/metadata-partial-historical.json",
+      "bytes": 15117,
+      "sha256": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/90-System/workbench/docs/morning-20261016/b-input-audit-1130/index.json",
+      "bytes": 1493,
+      "sha256": "999441733a996de606b44067f79e26bc6e9a24fb985c34e66585f90b1d92ec9b"
+    },
+    {
+      "path": "/Users/provest/Documents/Codex/2026-10-14/task-6/s7-private-20261015/morning-20261016/s6-package/binding-rebind-3f6729a-20261016/new-copy/CODE-READY.json",
+      "bytes": 3701,
+      "sha256": "7289947c725362114e147c98c7d7864545a53e4ce15e4c1deb28f3d195ba7e08"
+    }
+  ],
+  "status": "PENDING_NEW_SOURCE_BINDING_REVIEW",
+  "authorityCreated": false,
+  "productionWrites": 0
+}

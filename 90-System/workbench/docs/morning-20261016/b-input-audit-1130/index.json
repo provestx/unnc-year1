@@ -1,21 +1,21 @@
 {
   "schemaVersion": "unnc-b-pending-review-material-index-v1",
-  "sourceCommit": "92337cd929c0790a08482e007c675690eee987c0",
+  "sourceCommit": "3f6729af8e3b6eaa55db13ac125cc24c6c617c3b",
   "updatedAtUtc": "2026-10-16T04:59:07.129778+00:00",
   "productionConsumable": false,
   "independentReviewPending": true,
   "userConfirmationPending": true,
   "baselineSha256": "6acc92c0e5a06617d55c0b0a9add4fcb72b95f3c630d42034c1b0011c34ae2a6",
-  "proposalSha256": "2a8c9a4e875e3d53032262904dd2159a240b958e7459517d1d78a97d5fd09687",
+  "proposalSha256": "45529b9af8b6dea2b8c2424f471b7a7b2f49f3def9de06bee01142634f6bf2fa",
   "actionSha256": {
-    "candidate": "6d284cee0f71d883c1302ec7ed20b6b5763beca9247bc1e121a15e89b27ca42e",
-    "applied": "f26d2d8ce12b391f66d463f350174be823b753c80f29bc1c97ee2b040b26a454"
+    "candidate": "86c9c3cf2efcd48a9267980b5b88d344f2e627387bb3a826a141240652307e53",
+    "applied": "d8df31a19c24ec97f7dff66238127d8cd75b9c6f2df24e512d44defb6e753f8a"
   },
   "files": [
     {
       "path": "applied-incomplete-draft.json",
       "bytes": 2476,
-      "sha256": "3ec524661783fd00daf41e821877a5005dc29ba201e0d0665fac49010696d9b8"
+      "sha256": "f0dfde6e739cda1fcf76079e06710d85191bb5e72d84b0363ce97d8053a95d09"
     },
     {
       "path": "baseline-partial-historical.json",
@@ -25,17 +25,17 @@
     {
       "path": "candidate-incomplete-draft.json",
       "bytes": 2478,
-      "sha256": "07e5f175f7351074c0059c73f18a3ce6435e54f0eb4caceaff328d7b26ee1c6b"
+      "sha256": "67f858ccf8baf867eac44bcf8e7dd29edb4a634e0015c907310520b7e663e955"
     },
     {
       "path": "collection-status.json",
       "bytes": 7954,
-      "sha256": "0faa14648e4c802c64dd9d7a6f5453f1f0a0ea4cec712ceea0a4d23d5695ab57"
+      "sha256": "5338c5d75d18d44bef45ca24f953310091493f6635b9fcf70fc9162915d6c826"
     },
     {
       "path": "metadata-partial-historical.json",
       "bytes": 15117,
-      "sha256": "0c90930e4405c57c6c368defbd6de2da29bfb45ec42f50357c034606459303ba"
+      "sha256": "db2686ba4725e63eab579ccf13a1eca08195efce55334977086e4b8dc1b2b75a"
     }
   ]
 }
