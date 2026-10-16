@@ -626,3 +626,28 @@ test("bucket inventory rejects public endpoints, custom domains, wrong class/acc
       }
     });
 });
+
+test("paged newest-first deployment and version lists are accepted", async () => {
+  const f = fixture();
+  const paged = new Set([script + "/deployments", script + "/versions"]);
+  const request = async (url, init) => {
+    const path = url.slice(root.length);
+    if (!paged.has(path)) return f.request(url, init);
+    return Response.json({
+      success: true,
+      result: f.rows.get(path),
+      result_info: {
+        page: 1,
+        per_page: 10,
+        count: 10,
+        total_count: 88,
+        total_pages: 9,
+      },
+    });
+  };
+  const observed = await readProductionResourceBindingObservation(
+    createProductionResourceMetadataReader({ request }),
+    f.state,
+  );
+  assert.equal(observed.workerName, workerName);
+});

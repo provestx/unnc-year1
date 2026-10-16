@@ -66,7 +66,9 @@ export function createProductionResourceMetadataReader(options = {}) {
     maxResponseBytes > 8388608
   )
     stop();
-  const read = async (path) => {
+  // newestFirst: list endpoints where only the newest item is used. Cloudflare
+  // returns newest first, so later pages never affect the observation.
+  const read = async (path, newestFirst = false) => {
     const url = root + path;
     const signal = AbortSignal.timeout(timeoutMs);
     let response, bodyReader;
@@ -131,6 +133,7 @@ export function createProductionResourceMetadataReader(options = {}) {
       // These endpoints use single-page responses. Never silently truncate an
       // unexpected paginated response; a future API shape needs explicit review.
       if (
+        !newestFirst &&
         json.result_info &&
         ((json.result_info.total_pages ?? 1) > 1 ||
           (json.result_info.total_count !== undefined &&
@@ -188,8 +191,8 @@ export function createProductionResourceMetadataReader(options = {}) {
         read(environment + "/routes?show_zonename=true"),
         read(`/workers/domains?service=${workerName}&environment=production`),
         read(environment + "/subdomain"),
-        read(script + "/deployments"),
-        read(script + "/versions"),
+        read(script + "/deployments", true),
+        read(script + "/versions", true),
       ]);
       const deployed = deployments?.deployments?.[0]?.versions;
       if (
