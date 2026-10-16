@@ -158,7 +158,7 @@
 - Run：[38899559015](https://github.com/provestx/unnc-year1/actions/runs/38899559015)，候选/event/Node 实际 checkout 均 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e`；job `116968147023`，Node `v24.21.0`，锁 SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
 - 类型：测试装配。`tests/production-runtime.mjs` 的 handler mock 仅导出 cloudRequest，Worker 新增导入 sessionRole 后 esbuild 报 No matching export，文件正文未执行；release runtime 203 项中 202 pass / 1 文件级 fail，docs 4 pass，后续完整 Node / TypeScript / lint 未执行。
 - 修复：mock 增加同接口 sessionRole；前两项旧 R2 审批／冻结 schema 控制流改为 1.1 configured 启动不读审批、缺资源仍保留旧路由，以及畸形维护状态明确 503。该测试只证明合成 Worker 边界，真实本地 D1 / R2 及两空号完整学术链由独立 configured integration suite 覆盖。
-- 验证：完整 production-runtime 10/10 通过，匹配源码 build 完成；合入 PR38 浏览器 fixture 的显式隔离种子和端口 0 原子绑定，完整 release preflight 与首浏览器结果随新候选补记。未重跑旧 head；新 head CI 当前遇账户 Billing 外部阻断，尚未执行。
+- 验证：完整 production-runtime 10/10 通过，匹配源码 build 完成；合入 PR38 浏览器 fixture 的显式隔离种子和端口 0 原子绑定，完整 release preflight 文档 4/4、runtime 212/212 通过。首浏览器前三项通过后，复用 admin Cookie 得到 401；缓存发生在 click 后、等待页面登录完成之前，改为等待页面并验证 /auth/me 再缓存，保留复用会话必须 200 的断言；完整首浏览器待新候选回读。未重跑旧 head；新 head CI 当前遇账户 Billing 外部阻断，尚未执行。
 - 下次最小检查：Worker 新增导出依赖时同步检查 esbuild mock 的导出，并运行完整受影响文件；旧 release 审批测试不能替代当前 configured 生产契约。
 ## 2026-10-16：私人课程 repository 签名与调用方没有同批提交
 

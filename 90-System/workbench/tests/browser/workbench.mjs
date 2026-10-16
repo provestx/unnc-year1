@@ -59,6 +59,10 @@ async function context(role, width = 1280) {
     await page.getByLabel("用户名").fill(role);
     await page.getByLabel("密码").fill(`synthetic-${role}-only`);
     await page.getByRole("button", { name: "进入工作台" }).click();
+    await page.waitForSelector(".page-heading");
+    const response = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).account.role, role);
     authenticatedCookies.set(role, await ctx.cookies(worker.url));
   }
   await page.waitForSelector(".page-heading");
