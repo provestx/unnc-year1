@@ -228,7 +228,7 @@ test("candidate regression push and dispatch can validate without changing old r
 });
 test("publish-site preserves the single approved input, source lease owner and complete regression", () => {
   // Keep the original workflow byte-for-byte except the reviewed opt-in,
-  // Node selector, source-derived lease owner and time for sequential checks.
+  // full checkout, Node selector, source-derived lease owner and time for checks.
   const baseline = execFileSync(
     "git",
     [
@@ -241,6 +241,12 @@ test("publish-site preserves the single approved input, source lease owner and c
     readWorkflow("publish-site.yml"),
     baseline
       .replace("timeout-minutes: 20", "timeout-minutes: 60")
+      .replace(
+        "      - uses: actions/checkout@v4\n",
+        "      - uses: actions/checkout@v4\n" +
+          "        with:\n" +
+          "          fetch-depth: 0\n",
+      )
       .replace(
         "UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}",
         "UNNC_LEASE_OWNER: publish-${{ github.sha }}",
