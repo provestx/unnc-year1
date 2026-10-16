@@ -22,6 +22,7 @@ const codes = z.enum([
   "UPLOAD_REQUIRED",
   "UNSAFE_OUTPUT",
   "MODEL_DISABLED",
+  "USAGE_LIMIT",
   "RECLAIMED",
   "UNAVAILABLE",
 ]);

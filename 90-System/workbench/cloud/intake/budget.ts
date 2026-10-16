@@ -448,7 +448,17 @@ export class FiniteBudgetGuard {
   }
   approveRequest = async (
     input: ApprovalRequest,
-  ): Promise<LiveApproval | null> => this.approve(input);
+  ): Promise<LiveApproval | null> => {
+    try {
+      return await this.approve(input);
+    } catch (error) {
+      // Upload recognition uses the intake error/status contract. Refused
+      // reservations sent no content and may be retried explicitly later.
+      if (error instanceof DailyUsageError && error.code === "USAGE_LIMIT")
+        throw new IntakeError("USAGE_LIMIT", 429, true);
+      throw error;
+    }
+  };
   approveResourceRequest = async (
     input: ResourceApprovalRequest,
   ): Promise<LiveApproval | null> => this.approve(input);
@@ -697,6 +707,19 @@ export class FiniteBudgetGuard {
   assertSendPeriod(input: { attemptId: string }): void {
     if (this.options.dailyUsage)
       this.options.dailyUsage.ledger.assertSendPeriod(input.attemptId);
+  }
+  markTransportStarted(input: { attemptId: string }): void {
+    this.options.dailyUsage?.ledger.markTransportStarted(input.attemptId);
+  }
+  async confirmNotSent(input: BudgetStart): Promise<void> {
+    if (!this.options.dailyUsage) throw new IntakeError("UNAVAILABLE", 503);
+    const { state } = await this.read(input.attemptId);
+    const reservation = this.matching(state, input);
+    const request = await this.options.dailyUsage.ledger.settlementRequest(
+      reservation.attemptId,
+      reservation.requestHash,
+    );
+    await this.options.dailyUsage.ledger.confirmNotSent(request);
   }
   wrapLedger(ledger: DraftAttemptLedger): DraftAttemptLedger {
     return this.wrap<DraftAttemptStart, DraftAttemptResult>(ledger);

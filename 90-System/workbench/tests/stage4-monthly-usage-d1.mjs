@@ -63,13 +63,24 @@ test("real D1 monthly admission preserves nonzero history and charges only one c
     2,
   );
   const admitted = replies.find((r) => r.status === "fulfilled").value;
+  const dispatched = { ...input, attemptId: admitted.attemptId };
+  await ledger.beforeSend(dispatched);
   now = new Date("2026-10-31T16:00:00Z");
   assert.equal(
     (await ledger.remaining(input.principalKey)).monthlyCostMicros,
     100_000_000,
   );
-  await assert.rejects(
-    ledger.beforeSend({ ...input, attemptId: admitted.attemptId }),
-    { code: "DAY_CHANGED" },
-  );
+  assert.throws(() => ledger.assertSendPeriod(admitted.attemptId), {
+    code: "DAY_CHANGED",
+  });
+  await ledger.confirmNotSent(dispatched);
+  await ledger.settle(dispatched, { billing: "not_sent" });
+  await ledger.settle(dispatched, { billing: "not_sent" });
+  const refunded = await f.DB.prepare(
+    "SELECT state,sent_at FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(admitted.attemptId)
+    .first();
+  assert.equal(refunded.state, "not_sent");
+  assert.equal(refunded.sent_at, null);
 });

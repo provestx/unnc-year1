@@ -828,8 +828,9 @@ export class IntakeService implements IntakePort {
           ? error
           : new IntakeError("UNSAFE_OUTPUT", 422);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
-      next.status.draft = null;
-      next.draft = null;
+      next.status.draft =
+        safe.code === "USAGE_LIMIT" ? clone(working.status.draft) : null;
+      next.draft = safe.code === "USAGE_LIMIT" ? clone(working.draft) : null;
       next.workDeadline = null;
       next.status.modelJob = {
         ...working.status.modelJob,
