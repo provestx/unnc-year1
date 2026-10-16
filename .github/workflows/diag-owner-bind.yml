@@ -1,0 +1,24 @@
+name: Owner binding read-only reset-ticket diagnostics
+on:
+  push:
+    branches: [codex/1.1-owner-bind]
+    paths:
+      - .github/workflows/diag-owner-bind.yml
+      - 90-System/workbench/scripts/bind-native-owner.mjs
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Native owner dry-run (SELECT and structural counts only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node 90-System/workbench/scripts/bind-native-owner.mjs --dry-run
