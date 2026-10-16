@@ -142,3 +142,12 @@
 - Run：[38894457364](https://github.com/provestx/unnc-year1/actions/runs/38894457364)，候选 `837e328f8ba40254d76f8a2a2035de69e6463a77`，PR 实际 checkout `debebe402ed8bba839b33bae3a45e914f62581f0`。类型：代码格式。
 - 已确认：仅 `scripts/diag-1-1.mjs` 未经项目 Prettier；依赖安装成功，非测试断言或环境故障。修复用锁定依赖的 Prettier 格式化该文件，再 `--check`；后续 run 结果另补。
 - 下次最小检查：临时脚本同样必须先运行对应 Prettier 检查；node --check 不能证明格式通过。
+
+## 2026-10-16：PR36 课程装配遗漏与独立 D1 代理断言
+
+- Run：[38899258527](https://github.com/provestx/unnc-year1/actions/runs/38899258527)，候选/event/Node job `116967162705` 实际 checkout 均 `ba3d1023a69f6a814274db897abf2d126d71982d`。实际执行了测试：Node 共 2538 项，2529 pass / 9 fail；release runtime preflight 212/212 通过。此 run 不是 Billing 未启动事件。
+- 已确认代码根因：`first-batch-courses.mjs` 六项与 `private-course-rollback-compatibility.mjs` 两项失败来自课程创建适配器遗漏。精确 ba3 独立 checkout / 独立 npm ci 保留原断言，完整 rollback 与 stage6 两文件 17 项中 15 pass / 2 rollback 首 POST 503；仅临时本地诊断捕获 `Stage2BoundaryError: UNAVAILABLE → requireAdapter → adapterAvailable → stage2Request`。router 强制 POST `/courses` 的 createCourse，但 access assembly 未把 modules.createCourse 转接进去，故尚未进入课程服务或 D1 batch。
+- 修复与验证：PR37 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e` 已有相同最小接线（两个可选接口与一行转接，净增 9 行）。在精确 ba3 仅应用这 9 行后，完整 rollback、first-batch-courses、stage6-material-lifecycle-recovery 三文件 23/23 通过，没有改断言或跳过用例。诊断日志只存在独立本地合成环境，未保留到生产错误日志。
+- 依赖与环境边界：独立 npm ci 安装 789 包；lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，Miniflare `4.20260515.0`、workerd `1.20260515.1`、Wrangler `4.92.0` 与 lock 一致。CI 为 Ubuntu 24.04.5 / Node `v24.21.0`；本地为 Darwin arm64 / Node `v24.19.0`，使用 Darwin workerd 包，不能称精确 Linux 重现。尝试独立获取 node-darwin-arm64@24.21.0 返回 ETARGET，不以另一 patch 版冒称同环境。
+- 尚未确认的独立失败：CI stage6 D1 用例在 fixture 首次 prepare 时抛 Miniflare `SynchronousFetcher.fetch` 的 `message?.id === id` 断言；本地该完整文件原样 15/15 通过，接线后再次包含在 23/23 中。每次 fixture 都有独立 API bundle / DB / Miniflare，t.after 返回 dispose Promise；文件使用 Node 默认进程隔离，未发现共享 wrapper 或提前 dispose 的证据。同步代理通知时序仅为待证候选，不记作 CI 根因，也不以课程修复声称已解决此断言。
+- 下次最小检查：新增模块方法必须在 actual HTTP assembly 完整转接，并运行两种真实持久层的原完整接口测试；代理断言应保留实际环境、堆栈和复现条件，不能用独立通过或重复旧 run 掩盖。未 rerun 旧 run、未执行生产或 CI 推送。
