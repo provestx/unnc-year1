@@ -1,0 +1,22 @@
+✔ independent page paths preserve legacy query links and canonicalize practice modes (2.2555ms)
+✔ each list retains its own pagination while PDF links keep page independently (0.885458ms)
+✔ task and history reading state survives a shareable link without retaining sensitive inputs (6.895917ms)
+✔ module links are independent while same-browser history preserves inactive filters (0.187667ms)
+✔ course task links include nested controls and avoid unrelated global course selection (0.217125ms)
+✔ untrusted URL values cannot activate an invalid mode, date, detail or page (0.105375ms)
+✔ URL round-trip restores only whitelisted navigation state (3.758709ms)
+✔ stable course UUID survives course/task URL round-trip without weakening legacy slug validation (0.539042ms)
+✔ finished review/import state advances independently of the immutable session timestamp (2.215ms)
+✔ snapshot reconciliation preserves drafts and never regresses grading or imported state (0.135541ms)
+✔ filename types use existing naming conventions and filters compose (0.762584ms)
+✔ PDF page clamping accepts links and rejects invalid/out-of-range page values (0.093583ms)
+✔ server completion/newer runs converge and stale reads do not erase a fresh trigger (0.112834ms)
+✔ day 3–7 tasks produce the nearest deadline; optional/checked/completed do not (0.178333ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 89.992667
