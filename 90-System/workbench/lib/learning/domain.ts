@@ -14,35 +14,49 @@ export const selectionSchema = z
   .strict()
   .refine((v) => new Set(v.questionIds).size === v.questionIds.length);
 export type Selection = z.infer<typeof selectionSchema>;
+export const learningQuestionSchema = z
+  .object({
+    questionId,
+    prompt: z.string().min(1).max(4000),
+    sources: z
+      .array(
+        z
+          .object({
+            page: z.number().int().min(1).max(2000),
+            excerptHash: sha256,
+            unit: sourceUnitSchema.optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+    sourceText: z
+      .array(
+        z
+          .object({
+            page: z.number().int().min(1).max(2000),
+            excerptHash: sha256,
+            unit: sourceUnitSchema.optional(),
+            text: z.string().min(1).max(4000),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20)
+      .optional(),
+  })
+  .strict();
 export const initialSetSchema = z
   .object({
     setId: uuid,
     materialVersionId: uuid,
     revision,
-    provenance: z.enum(["existing_verified", "generated_verified"]),
-    questions: z
-      .array(
-        z
-          .object({
-            questionId,
-            prompt: z.string().min(1).max(4000),
-            sources: z
-              .array(
-                z
-                  .object({
-                    page: z.number().int().min(1).max(2000),
-                    excerptHash: sha256,
-                    unit: sourceUnitSchema.optional(),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(20),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(100),
+    provenance: z.enum([
+      "existing_verified",
+      "generated_verified",
+      "private_original",
+    ]),
+    questions: z.array(learningQuestionSchema).min(1).max(100),
   })
   .strict()
   .refine(

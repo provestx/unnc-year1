@@ -88,6 +88,7 @@ export async function stage3Fixture(
                 questionId: "synthetic-marker",
                 prompt: "写出来源中标为 SOURCE 的合成标记。",
                 sources: [{ page: 1, excerptHash: hash }],
+                sourceText: [{ page: 1, excerptHash: hash, text: SOURCE }],
               },
             ],
           };

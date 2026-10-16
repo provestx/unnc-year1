@@ -52,7 +52,6 @@ export function selectMaterialPreview(
       : cleanPages.length
         ? ("verified_clean" as const)
         : ("unavailable" as const),
-    initialReady:
-      qualified && cleanPages.length > 0 && access.initialQuestions === "ready",
+    initialReady: qualified && access.initialQuestions === "ready",
   };
 }

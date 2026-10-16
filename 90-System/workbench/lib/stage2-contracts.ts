@@ -256,6 +256,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   },
   {
     method: "POST",
+    path: "/api/local/v2/courses",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
     path: "/api/local/v2/intake/upload",
     module: "B",
     capability: "own:uploads:write",
@@ -336,6 +343,17 @@ export const sourceEvidence = z
 export const classificationSchema = z
   .object({
     courseId: uuid.nullable(),
+    courseSuggestion: z
+      .object({
+        name: shortText,
+        code: z
+          .string()
+          .max(40)
+          .regex(/^[A-Za-z0-9]*$/)
+          .optional(),
+      })
+      .strict()
+      .optional(),
     academicYear: z
       .string()
       .regex(/^\d{4}-\d{4}$/)
@@ -411,6 +429,19 @@ export const aiDraftSchema = z
     classification: classificationSchema,
     tasks: z.array(taskDraftSchema).max(30),
     warnings: z.array(z.string().min(1).max(500)).max(20),
+    // Generated in the same upload-recognition request. References contain
+    // literal excerpts; the server verifies them and computes their hashes.
+    recallQuestions: z
+      .array(
+        z
+          .object({
+            prompt: z.string().min(1).max(2000),
+            sources: z.array(sourceEvidence).min(1).max(4),
+          })
+          .strict(),
+      )
+      .max(8)
+      .optional(),
   })
   .strict();
 export type AiDraft = z.infer<typeof aiDraftSchema>;
@@ -578,7 +609,7 @@ export type InitialQuestionSet = {
   setId: string;
   materialVersionId: string;
   revision: string;
-  provenance: "existing_verified" | "generated_verified";
+  provenance: "existing_verified" | "generated_verified" | "private_original";
   questions: readonly {
     questionId: string;
     prompt: string;
@@ -586,6 +617,14 @@ export type InitialQuestionSet = {
       page: number;
       excerptHash: string;
       unit?: SourceUnit;
+    }[];
+    // Exact server-resolved source text, private to the authenticated owner.
+    // Shared question metadata does not acquire private-original provenance.
+    sourceText?: readonly {
+      page: number;
+      excerptHash: string;
+      unit?: SourceUnit;
+      text: string;
     }[];
   }[];
 };

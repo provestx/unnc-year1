@@ -24,7 +24,10 @@ import {
 } from "../lib/learning/domain";
 import { strictGradeValidator } from "../lib/learning/validation";
 import { learningModelHash } from "./learning/model";
-import { learningSourceFingerprint } from "./learning/source";
+import {
+  assertLearningSourceText,
+  learningSourceFingerprint,
+} from "./learning/source";
 import type {
   LearningModelPort,
   LearningModelRequest,
@@ -451,6 +454,10 @@ function bridge(
       const { actor, ...wire } = raw;
       const parsed = parse(learningSchema, wire);
       const input: LearningModelRequest = { ...parsed, actor };
+      await assertLearningSourceText(
+        input.source.questions,
+        realm === "reviewed",
+      );
       if (
         (await learningModelHash(input)) !== input.requestHash ||
         (await learningSourceFingerprint(
