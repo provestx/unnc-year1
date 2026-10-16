@@ -30,6 +30,36 @@ export const requiredFlags = (version) =>
       ];
     }),
   );
+export const bindingDeclarations = (structure) => [
+  ...structure
+    .filter(({ name }) => !Object.hasOwn(releaseVariables, name))
+    .map(({ name }) => ({ name, type: "inherit" })),
+  ...Object.entries(releaseVariables).map(([name, text]) => ({
+    name,
+    type: "plain_text",
+    text,
+  })),
+];
+function resourceValues(version) {
+  const fields = {
+    d1: ["database_id", "id"],
+    r2_bucket: ["bucket_name"],
+    durable_object_namespace: ["namespace_id", "class_name"],
+  };
+  return version.resources.bindings
+    .filter(({ type }) => fields[type])
+    .map((binding) => {
+      const keys = fields[binding.type];
+      if (keys.some((key) => typeof binding[key] !== "string" || !binding[key]))
+        throw new Error("Production resource coordinate shape is unconfirmed");
+      return {
+        name: binding.name,
+        type: binding.type,
+        values: keys.map((key) => binding[key]),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 export function candidateConfiguration(before, candidate) {
   const inherited = (version) =>
     bindingStructure(version).filter(
@@ -69,6 +99,9 @@ export function candidateConfiguration(before, candidate) {
     requiredFlagsSatisfied: Object.values(flags).every(
       (item) => item.present && item.plainText && item.satisfiesDesired,
     ),
+    bindingResourceValuesPreserved:
+      canonical(resourceValues(before)) ===
+      canonical(resourceValues(candidate)),
   };
   return {
     ...result,
@@ -77,6 +110,7 @@ export function candidateConfiguration(before, candidate) {
       result.retainedAssetSettingsPreserved,
       result.workerFirst,
       result.requiredFlagsSatisfied,
+      result.bindingResourceValuesPreserved,
     ].every(Boolean),
   };
 }

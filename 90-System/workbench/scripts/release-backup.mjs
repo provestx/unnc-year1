@@ -59,7 +59,11 @@ export function releaseConfig(directory) {
   );
   return file;
 }
-export async function wrangler(args, execute = promisify(execFile)) {
+export async function wrangler(
+  args,
+  execute = promisify(execFile),
+  environment = process.env,
+) {
   try {
     return await execute(
       process.execPath,
@@ -69,7 +73,7 @@ export async function wrangler(args, execute = promisify(execFile)) {
         maxBuffer: 4 * 1024 * 1024,
         timeout: 300000,
         env: {
-          ...process.env,
+          ...environment,
           WRANGLER_SEND_METRICS: "false",
           WRANGLER_WRITE_LOGS: "false",
           WRANGLER_SEND_ERROR_REPORTS: "false",

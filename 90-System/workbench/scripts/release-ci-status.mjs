@@ -42,7 +42,7 @@ export async function verifiedBuild({
     ?.filter((item) => item.head_sha === sha && item.head_branch === branch)
     .sort((a, b) => b.id - a.id)[0];
   if (!run || run.status !== "completed" || run.conclusion !== "success")
-    throw new Error("Current main has no completed green CI run");
+    throw new Error("Current release source has no completed green CI run");
   const jobs = await get(
     `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
   );
@@ -60,7 +60,7 @@ export async function verifiedBuild({
   );
   if (!artifact)
     throw new Error(
-      "Tested build artifact is missing or expired; run CI on main",
+      "Tested build artifact is missing or expired; run CI on the selected source",
     );
   return { runId: run.id, artifactId: artifact.id, sha };
 }
