@@ -238,3 +238,20 @@ test("parallel candidate regression requires both jobs, retains file budgets and
   );
   assert.match(candidate, /node scripts\/browser-regression\.mjs/);
 });
+
+test("first-batch promotion reuses the exact tested tree without a second full run", () => {
+  const workflow = readWorkflow("workbench-regression.yml");
+  for (const name of ["node_regression", "browser_regression", "regression"]) {
+    const block = workflow.split(`  ${name}:\n`)[1].split("    runs-on:")[0];
+    assert.match(block, /github.ref == 'refs\/heads\/codex\/1\.1-integration'/);
+    assert.doesNotMatch(block, /refs\/heads\/main/);
+  }
+  const focused = workflow
+    .split("  feature_checks:\n")[1]
+    .split("    runs-on:")[0];
+  assert.match(focused, /github.head_ref != 'codex\/1\.1-integration'/);
+  const promotion = workflow.split("  promotion_provenance:\n")[1];
+  assert.match(promotion, /github.ref == 'refs\/heads\/main'/);
+  assert.match(promotion, /node scripts\/release-ci-status\.mjs/);
+  assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
+});
