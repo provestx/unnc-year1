@@ -189,9 +189,13 @@ test("both runners turn a child signal or spawn error into failure", async (t) =
     );
   }
 });
-test("1.1 CI validates feature branches and main without any production write", () => {
+test("1.1 CI separates focused PR checks and complete integrated builds without production writes", () => {
   const workflow = readWorkflow("workbench-regression.yml");
-  assert.match(workflow, /branches: \[main, "codex\/1\.1-\*\*"\]/);
+  assert.match(workflow, /branches: \[main, "codex\/1\.1-integration"\]/);
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /cancel-in-progress: true/);
+  assert.match(workflow, /feature_checks:/);
+  assert.match(workflow, /node scripts\/related-regression\.mjs/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /fetch-depth: 0/);
   assert.match(workflow, /permissions:\n  contents: read/);

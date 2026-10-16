@@ -10,8 +10,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   format:
+    # Feature checks in workbench-regression already run formatting once.
+    if: github.event_name != 'pull_request' || !startsWith(github.head_ref, 'codex/1.1-')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:

@@ -1,16 +1,82 @@
 name: Workbench regression
 
-# Branch pushes run the full suite before this workflow reaches main.
+# Full regression runs once per integrated candidate; draft PRs get focused checks.
 on:
   push:
-    branches: [main, "codex/1.1-**"]
+    branches: [main, "codex/1.1-integration"]
+  pull_request:
+    paths:
+      - "90-System/workbench/**"
+      - ".github/workflows/**"
+      - "AGENTS.md"
+      - "system-guide.md"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  feature_checks:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      CLOUDFLARE_DEPLOY: "1"
+      CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+      NPM_CONFIG_FETCH_RETRIES: "0"
+      NPM_CONFIG_FETCH_TIMEOUT: "30000"
+      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
+      REGRESSION_EVIDENCE_DIR: outputs/related
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Resolve isolated study root in step context
+        env:
+          RELATED_STUDY_ROOT: ${{ runner.temp }}/unnc-related-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir "$RELATED_STUDY_ROOT"
+          echo "STUDY_ROOT=$RELATED_STUDY_ROOT" >> "$GITHUB_ENV"
+      - name: Clean dependency installation
+        run: timeout --signal=TERM --kill-after=15s 5m npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Formatting
+        run: npm run format:check
+      - name: TypeScript
+        run: npm exec tsc -- --noEmit
+      - name: Related Node tests only; full Node and browser are deferred to integration
+        env:
+          RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p outputs/related
+          node scripts/related-regression.mjs | tee outputs/related/selection.log
+      - name: Save focused selection and actual results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: related-checks-${{ github.event.pull_request.head.sha || github.sha }}
+          path: 90-System/workbench/outputs/related/*
+          if-no-files-found: ignore
+          retention-days: 7
+
   node_regression:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/1.1-integration')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -34,6 +100,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
 
       - name: Resolve isolated study root in step context
         env:
@@ -93,6 +161,7 @@ jobs:
 
 
   browser_regression:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/1.1-integration')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -116,6 +185,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
 
       - name: Resolve isolated study root in step context
         env:
@@ -197,7 +268,7 @@ jobs:
 
   regression:
     needs: [node_regression, browser_regression]
-    if: always()
+    if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/1.1-integration')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
