@@ -11,12 +11,12 @@ import {
   wrangler,
 } from "./release-backup.mjs";
 
+import {
+  releaseVariables,
+  candidateConfiguration,
+} from "./release-candidate-config.mjs";
+export { releaseVariables } from "./release-candidate-config.mjs";
 const workerRoute = `/workers/scripts/${workerName}`;
-export const releaseVariables = Object.freeze({
-  ACCOUNTS_ENABLED: "true",
-  STAGE2_ACCESS_ENABLED: "true",
-  STAGE2_MAINTENANCE_ENABLED: "false",
-});
 export async function readActiveVersion(read = cloudflare) {
   // Shape evidenced by real GET /deployments and /versions/{id}, run 38894367042.
   const deployment = (await read(`${workerRoute}/deployments`)).deployments[0];
@@ -122,14 +122,16 @@ export async function uploadRetained({
       )
     )
       throw new Error("Required existing production bindings are missing");
-    for (const name of Object.keys(releaseVariables))
-      if (!names.includes(name))
-        throw new Error("Existing production release variable is missing");
-    metadata.bindings = names.map((name) =>
-      Object.hasOwn(releaseVariables, name)
-        ? { name, type: "plain_text", text: releaseVariables[name] }
-        : { name, type: "inherit" },
-    );
+    metadata.bindings = [
+      ...names
+        .filter((name) => !Object.hasOwn(releaseVariables, name))
+        .map((name) => ({ name, type: "inherit" })),
+      ...Object.entries(releaseVariables).map(([name, text]) => ({
+        name,
+        type: "plain_text",
+        text,
+      })),
+    ];
     metadata.keep_bindings = [
       "plain_text",
       "json",
@@ -147,6 +149,11 @@ export async function uploadRetained({
     );
     if (typeof result?.id !== "string")
       throw new Error("Version upload returned no candidate ID");
+    const candidate = await read(
+      `${workerRoute}/versions/${encodeURIComponent(result.id)}`,
+    );
+    if (!candidateConfiguration(active.version, candidate).valid)
+      throw new Error("Uploaded candidate configuration did not read back");
     return result.id;
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });

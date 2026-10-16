@@ -12,8 +12,12 @@ import {
 import {
   readActiveVersion,
   uploadRetained,
-  releaseVariables,
 } from "./release-retained-upload.mjs";
+import {
+  bindingStructure as bindings,
+  requiredFlags as flags,
+  candidateConfiguration,
+} from "./release-candidate-config.mjs";
 import { verifyTestedBuild } from "./release-tested-build.mjs";
 
 const canonical = (value) =>
@@ -24,31 +28,7 @@ const canonical = (value) =>
         )
       : item,
   );
-const bindings = (version) =>
-  version.resources.bindings
-    .map(({ name, type }) => ({ name, type }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-const flags = (version) =>
-  Object.fromEntries(
-    Object.entries(releaseVariables).map(([name, expected]) => {
-      const row = version.resources.bindings.find((item) => item.name === name);
-      return [
-        name,
-        {
-          present: Boolean(row),
-          plainText: row?.type === "plain_text",
-          satisfiesDesired: row?.text === expected,
-        },
-      ];
-    }),
-  );
 const assets = (version) => version.resources.script_runtime.assets;
-const retainedAssetSettings = (version) =>
-  Object.fromEntries(
-    Object.entries(assets(version)).filter(
-      ([key]) => !["raw_run_worker_first", "run_worker_first"].includes(key),
-    ),
-  );
 async function publicVersion() {
   const response = await fetch(`${productionOrigin}/api/public/app-version`, {
     redirect: "error",
@@ -97,25 +77,9 @@ export async function validateUpload({
       requiredFlags: flags(candidate),
       assetSettingKeys: Object.keys(assets(candidate)).sort(),
     };
-    report.bindingNamesAndTypesPreserved =
-      canonical(bindings(before.version)) === canonical(bindings(candidate));
-    report.retainedAssetSettingsPreserved =
-      canonical(retainedAssetSettings(before.version)) ===
-      canonical(retainedAssetSettings(candidate));
-    report.workerFirst =
-      assets(candidate).raw_run_worker_first === true ||
-      assets(candidate).run_worker_first === true;
-    report.requiredFlagsSatisfied = Object.values(flags(candidate)).every(
-      (item) => item.present && item.plainText && item.satisfiesDesired,
-    );
-    if (
-      ![
-        report.bindingNamesAndTypesPreserved,
-        report.retainedAssetSettingsPreserved,
-        report.workerFirst,
-        report.requiredFlagsSatisfied,
-      ].every(Boolean)
-    )
+    const configuration = candidateConfiguration(before.version, candidate);
+    Object.assign(report, configuration);
+    if (!configuration.valid)
       throw new Error("Candidate configuration validation failed");
     report.status = "uploaded-configuration-verified";
   } finally {
