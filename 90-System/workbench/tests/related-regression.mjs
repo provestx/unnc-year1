@@ -22,6 +22,8 @@ function fixture(t) {
     GIT_COMMITTER_NAME: "Fixture",
     GIT_COMMITTER_EMAIL: "fixture@example.invalid",
   };
+  // Outer CI evidence must not create untracked files inside this synthetic Git history.
+  delete env.REGRESSION_EVIDENCE_DIR;
   const git = (...args) =>
     execFileSync("git", args, { cwd: root, env, encoding: "utf8" }).trim();
   const write = (name, value) => {

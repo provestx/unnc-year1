@@ -38,6 +38,7 @@ export const browserRegressionNames = Object.freeze([
   "question-regeneration-ui",
   "registration-transient",
   "native-course-navigation-ui",
+  "frontend-focus-usability",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

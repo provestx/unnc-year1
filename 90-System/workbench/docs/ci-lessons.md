@@ -1,5 +1,17 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-16：最终 Node 终态与合成 Git fixture 的 CI 变量泄漏
+
+- Run：[38907122537 / Node 116993379243](https://github.com/provestx/unnc-year1/actions/runs/38907122537/job/116993379243)，event 与 actual checkout 均 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`。完整自然结束：2667 tests，2665 pass / 2 fail，cancel/skip/todo 均 0；前置文档 5/5、runtime 215/215 通过，类型、lint、格式因 Node 失败未执行。Node v24.21.0，实际 lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6`，不是旧 1.0 run 的 lock。原始日志 SHA256 `660e8bfdcd0ec575237113ef1ef42750cceda90e11af3ecce2f4afbc99c47888`。没有 rerun，没有把运行中误判为挂住。
+- 已确认第一处：`related-regression.mjs` 的合成 Git 仓库继承外层 `REGRESSION_EVIDENCE_DIR=outputs/regression`；调用 runner 生成未跟踪证据文件，后续 `git add .` 把证据和 docs 一同提交，故原 docs-only 选择期望 audit-docs、实际为空。同一变量本地原样复现失败；只在该合成 fixture 删除外层变量，完整五项 5/5，通过真实 child 与失败传播断言，不改变生产 runner 或选择范围。下次最小检查：新建隔离 Git fixture 时明确去除会在其内部写文件的外层测试变量，并至少一次带 CI 原变量执行。
+- 第二处为下节已记录的 `stage6-preview-startup.mjs` 旧 1.0 候选文案，最小更新后完整 2/2。该次没有出现历史未复现的 SynchronousFetcher 断言；不据此声称其未知原因已解决。新候选仍须完整 CI 通过，不能用本地定向绿灯抵消原 run 失败。
+
+## 2026-10-16：移除 preview 后的浏览器覆盖与静默复核修复
+
+- 原失败七文件保留旧管理员兼容覆盖，普通学术正向路径转为真正 configured native Worker、D1、R2、登录及持久化；preview 拒绝另作反向断言。受影响七文件在各自干净本地提交完整通过：workbench 21、practice-refresh 11、practice-prompt-once 10、tasks-and-archives 12、task-details 15、privacy 5、practice-delete 9。公共夹具 PDF 必须把 UTF-8 字符串转为 Buffer 后编码 base64，不能使用字符串 toString('base64') 冒充有效 PDF。旧 build 来源如实记为与失败 H 产品树相同的 2e34，最终集成另构建，不冒称本段是新 H 完整 CI。
+- Claude 四项建议同批处理：维护关闭时普通暂时性注册 503 不误报维护，保留输入且手动重试先刷新 CSRF；发布异常只输出固定 phase/code/消息，未知 message/stack/原响应不回显；刷新后采纳服务端原生成 opId 并继续查询、未知不重发；静默复核暂时失败保留已确认页面、焦点及草稿，仅一次重试，真实身份/权限失效仍清空。最终集成复验和完整 CI 结果后补，不把计划记作通过。
+- 新增 403 scope 回归首跑 4 pass / 1 fail，是测试在真实导航后读取已销毁 ElementHandle，不能证明业务清理；改用原 document MutationObserver 在离开前报告私有输入断开及隐藏，沿用已有 401 证明方式，context destroyed 不算通过。随后 session 9/9、scope 5/5；focus 7 pass / 1 个已有 macOS 无头真实切标签事件限制 skip，明确保留。受影响 focus 和新注册暂时失败文件加入完整 browser selector，原选择不删除，共 33 文件。
+
 ## 2026-10-16：隔离启动测试仍要求旧候选版本
 
 - Run：[38907122537 / Node 116993379243](https://github.com/provestx/unnc-year1/actions/runs/38907122537/job/116993379243)，候选 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；协调器观察到该测试失败时 job 仍在运行，完整 CI 终态及远端实际 checkout 留待原始日志核对。本地独立工作树实际 checkout 为同一 SHA。
