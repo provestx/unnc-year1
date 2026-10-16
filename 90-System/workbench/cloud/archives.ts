@@ -1,5 +1,6 @@
 import type { ArchiveCapability } from "../lib/workbench-types";
 import { inspectArchiveSchema } from "../lib/archive-schema.mjs";
+import { runSiteWrite } from "./access/site-writes";
 export async function archiveCapability(
   db: D1Database,
 ): Promise<ArchiveCapability> {
@@ -56,21 +57,23 @@ export async function archivePractice(
   const version = new Date(
     Math.max(Date.now(), (Date.parse(old?.version || "") || 0) + 1),
   ).toISOString();
-  const result = await db
-    .prepare(
-      "INSERT INTO practice_archives(session_id,archived_at,restored_at,version,op_id) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cloud_sessions s LEFT JOIN cloud_reviews r ON r.session_id=s.id WHERE s.id=? AND s.updated_at=? AND s.owner IN ('admin','personal') AND COALESCE(r.status,'')!='grading') ON CONFLICT(session_id) DO UPDATE SET archived_at=CASE WHEN excluded.restored_at IS NULL THEN excluded.archived_at ELSE practice_archives.archived_at END,restored_at=excluded.restored_at,version=excluded.version,op_id=excluded.op_id WHERE practice_archives.version=?",
-    )
-    .bind(
-      input.id,
-      version,
-      input.archived ? null : version,
-      version,
-      input.opId,
-      input.id,
-      input.updatedAt,
-      old?.version || "",
-    )
-    .run();
+  const result = await runSiteWrite(
+    db,
+    db
+      .prepare(
+        "INSERT INTO practice_archives(session_id,archived_at,restored_at,version,op_id) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cloud_sessions s LEFT JOIN cloud_reviews r ON r.session_id=s.id WHERE s.id=? AND s.updated_at=? AND s.owner IN ('admin','personal') AND COALESCE(r.status,'')!='grading') ON CONFLICT(session_id) DO UPDATE SET archived_at=CASE WHEN excluded.restored_at IS NULL THEN excluded.archived_at ELSE practice_archives.archived_at END,restored_at=excluded.restored_at,version=excluded.version,op_id=excluded.op_id WHERE practice_archives.version=?",
+      )
+      .bind(
+        input.id,
+        version,
+        input.archived ? null : version,
+        version,
+        input.opId,
+        input.id,
+        input.updatedAt,
+        old?.version || "",
+      ),
+  );
   if (!result.meta.changes) throw new Error("归档状态已改变，请刷新");
   return { version, archived: input.archived };
 }
