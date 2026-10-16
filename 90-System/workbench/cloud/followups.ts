@@ -4,6 +4,8 @@ import type { GraderEnv } from "./grader";
 import { graderModel } from "./grader";
 import { followupKey, validSubquestions } from "../lib/recall.mjs";
 import { assertModelCompletionEnabled, modelCompletion } from "./model-egress";
+import { runSiteWrite } from "./access/site-writes";
+import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import {
   modelResponseContent,
   parseStrictModelJson,
@@ -78,7 +80,7 @@ export async function generateFollowups(
     throw new Error("没有与最近判定对应的追问依据，请先做掌握检测");
   if (validSubquestions(q.drillQuestions))
     return { nextQuestions: q.drillQuestions };
-  await env.DB.prepare(SCHEMA).run();
+  await runSiteWrite(env.DB, env.DB.prepare(SCHEMA));
   const basis = await key(q),
     now = new Date().toISOString();
   const row = await env.DB.prepare(
@@ -91,11 +93,12 @@ export async function generateFollowups(
     if (validSubquestions(value)) return { nextQuestions: value };
   }
   assertModelCompletionEnabled(env);
-  const claim = await env.DB.prepare(
-    "INSERT INTO recall_followups(basis_key,question_id,status,started_at) VALUES(?,?,'generating',?) ON CONFLICT(basis_key) DO UPDATE SET status='generating',started_at=excluded.started_at WHERE recall_followups.status='failed' OR recall_followups.started_at<?",
-  )
-    .bind(basis, q.id, now, new Date(Date.now() - 300000).toISOString())
-    .run();
+  const claim = await runSiteWrite(
+    env.DB,
+    env.DB.prepare(
+      "INSERT INTO recall_followups(basis_key,question_id,status,started_at) VALUES(?,?,'generating',?) ON CONFLICT(basis_key) DO UPDATE SET status='generating',started_at=excluded.started_at WHERE recall_followups.status='failed' OR recall_followups.started_at<?",
+    ).bind(basis, q.id, now, new Date(Date.now() - 300000).toISOString()),
+  );
   if (!claim.meta.changes) return { pending: true, nextQuestions: [] };
   try {
     const notes = await revision();
@@ -139,18 +142,21 @@ export async function generateFollowups(
     if (!result.success || !validSubquestions(result.data.questions))
       throw new Error("无法可靠生成小问，请先做掌握检测或重试");
     const questions = result.data.questions.map((s) => s.trim());
-    await env.DB.prepare(
-      "UPDATE recall_followups SET status='ready',questions=? WHERE basis_key=? AND started_at=?",
-    )
-      .bind(JSON.stringify(questions), basis, now)
-      .run();
+    await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "UPDATE recall_followups SET status='ready',questions=? WHERE basis_key=? AND started_at=?",
+      ).bind(JSON.stringify(questions), basis, now),
+    );
     return { nextQuestions: questions };
   } catch (e) {
-    await env.DB.prepare(
-      "UPDATE recall_followups SET status='failed' WHERE basis_key=? AND started_at=?",
-    )
-      .bind(basis, now)
-      .run();
+    if (e instanceof ReleaseMaintenanceError) throw e;
+    await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "UPDATE recall_followups SET status='failed' WHERE basis_key=? AND started_at=?",
+      ).bind(basis, now),
+    );
     throw e;
   }
 }

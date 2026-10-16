@@ -1,6 +1,8 @@
 import type { Data, Task } from "../lib/workbench-types";
 import { siteCourseIds, sitePatchValues } from "../lib/site-tasks.mjs";
 import { taskKey } from "./task-details";
+import { commitSiteWrites } from "./access/site-writes";
+import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 
 // Server-only boundary: the authenticated handler supplies both the owner and
 // the allowed seed source. This interface grants no account write permissions.
@@ -95,7 +97,8 @@ function available(error: unknown): never {
   if (
     error instanceof SiteTaskInputError ||
     error instanceof SiteTaskConflict ||
-    error instanceof SiteTaskUnavailable
+    error instanceof SiteTaskUnavailable ||
+    error instanceof ReleaseMaintenanceError
   )
     throw error;
   throw new SiteTaskUnavailable("网站任务暂时无法读取或保存，请稍后重试");
@@ -469,7 +472,7 @@ export async function saveSiteTask(
       receiptId = scope.receiptPrefix + opId;
     // Both state and receipt commit in one D1 transaction. The receipt guard
     // prevents a concurrent reused UUID from ever applying different content.
-    const results = await env.DB.batch([
+    const results = await commitSiteWrites(env.DB, [
       env.DB.prepare(
         "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
       ).bind(scope.stateId, nextPayload, receiptId, payload, receiptId),
