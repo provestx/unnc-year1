@@ -22,7 +22,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-                    const report={scope:'fixed-personal-photo-20261016',snapshotKind:'current-upload-structure',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
+                    const report={scope:'fixed-personal-math-test-20261016',snapshotKind:'current-upload-structure',status:'failed',code:'DIAGNOSTIC_UNAVAILABLE',httpStatus:null,queryCount:0};
           const codes=new Set(['MISSING_RUNNER_CREDENTIAL','D1_REQUEST_UNAVAILABLE','D1_RESPONSE_INVALID','D1_HTTP_ERROR','D1_QUERY_REJECTED','D1_READ_ONLY_UNCONFIRMED','SAMPLE_NOT_UNIQUE','STRUCTURE_INVALID','DIAGNOSTIC_UNAVAILABLE']);
           class SafeFailure extends Error {
             constructor(code,status=null) { super(code); this.code=code; this.status=status; }
@@ -140,7 +140,7 @@ jobs:
             )) AS usage
           FROM sample i`;
           // Username is the account observed in the original authenticated photo tab, not the earlier owner assumption.
-          const params=['provestx','2026-10-23T16:48:54.947Z','2026-10-16T16:48:00.000Z','2026-10-16T16:50:00.000Z'];
+          const params=['provestx','2026-10-23T17:31:25.546Z','2026-10-16T17:31:00.000Z','2026-10-16T17:33:00.000Z'];
           try {
             if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_EVENT_NAME!=='workflow_dispatch'||process.env.GITHUB_REF!=='refs/heads/codex/diagnose-photo-20261016'||!process.env.CLOUDFLARE_API_TOKEN) throw new SafeFailure('MISSING_RUNNER_CREDENTIAL');
             let response;
