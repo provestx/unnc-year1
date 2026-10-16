@@ -1,0 +1,131 @@
+// Real configured built Worker/D1/R2. Only the external model protocol is synthetic.
+import path from "node:path";
+import fs from "node:fs";
+import { Miniflare, Log, LogLevel } from "miniflare";
+import { unstable_getMiniflareWorkerOptions } from "wrangler";
+const [configPath, persist, port] = process.argv.slice(2);
+const { workerOptions, externalWorkers, main } =
+  unstable_getMiniflareWorkerOptions(configPath);
+const root = path.dirname(main),
+  modules = [{ type: "ESModule", path: main }];
+function collect(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) collect(file);
+    else if (file !== main && /\.(js|mjs)$/.test(file))
+      modules.push({ type: "ESModule", path: file });
+    else if (file.endsWith(".frontend-data"))
+      modules.push({ type: "Data", path: file });
+  }
+}
+collect(root);
+const runtime = new Miniflare({
+  host: "127.0.0.1",
+  port: Number(port),
+  inspectorPort: 0,
+  cf: false,
+  log: new Log(LogLevel.INFO),
+  d1Persist: path.join(persist, "v3", "d1"),
+  r2Persist: path.join(persist, "v3", "r2"),
+  durableObjectsPersist: path.join(persist, "v3", "do"),
+  workers: [
+    {
+      ...workerOptions,
+      modules,
+      modulesRoot: root,
+      async outboundService(request) {
+        if (
+          request.url !== "https://api.deepseek.com/chat/completions" ||
+          request.method !== "POST"
+        )
+          throw Error("External egress forbidden in native browser fixture");
+        const body = await request.json();
+        const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+        const output =
+          input.domain === "unnc-intake-model-v1"
+            ? {
+                schemaVersion: "unnc-stage2-v1",
+                classification: {
+                  courseId: input.courses[0].courseId,
+                  academicYear: input.courses[0].academicYear,
+                  term: input.courses[0].term,
+                  officialWeek: 1,
+                  materialType: "lecture",
+                  title: "Synthetic native learning source",
+                  confidence: "high",
+                  evidence: [
+                    {
+                      page: 1,
+                      unit: input.document?.sourceUnit ?? "page",
+                      excerpt: input.extractedPages[0].text,
+                    },
+                  ],
+                },
+                tasks: [],
+                warnings: [],
+                recallQuestions: [
+                  {
+                    prompt: "Explain opportunity cost using this source.",
+                    sources: [
+                      {
+                        page: 1,
+                        unit: input.document?.sourceUnit ?? "page",
+                        excerpt: input.extractedPages[0].text,
+                      },
+                    ],
+                  },
+                  {
+                    prompt: "How does scarcity require choices?",
+                    sources: [
+                      {
+                        page: 1,
+                        unit: input.document?.sourceUnit ?? "page",
+                        excerpt: input.extractedPages[0].text,
+                      },
+                    ],
+                  },
+                ],
+              }
+            : {
+                schemaVersion: "unnc-private-grade-v1",
+                items: input.answers.map((answer) => ({
+                  answerId: answer.answerId,
+                  questionId: answer.questionId,
+                  verdict: "correct",
+                  errorKind: "none",
+                  feedback: "Synthetic fixture feedback",
+                  nextPrompt: "Apply the concept to another choice.",
+                  sources: input.source.questions.find(
+                    (question) => question.questionId === answer.questionId,
+                  ).sources,
+                })),
+              };
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: JSON.stringify(output) },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+    ...externalWorkers,
+  ],
+});
+let stopping = false;
+async function stop() {
+  if (stopping) return;
+  stopping = true;
+  await runtime.dispose();
+  process.exit(0);
+}
+process.on("SIGTERM", () => void stop());
+process.on("SIGINT", () => void stop());
+console.log("ISOLATED_FIXED_RUNTIME_READY " + (await runtime.ready));
