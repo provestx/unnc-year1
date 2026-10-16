@@ -22,7 +22,11 @@ const domains = [
   ],
   [
     /^(?:cloud\/materials|lib\/materials)\//,
-    ["first-batch-courses", "private-course-source-scope"],
+    [
+      "stage2-materials-courses",
+      "first-batch-courses",
+      "private-course-source-scope",
+    ],
   ],
   [
     /^(?:cloud\/access|lib\/access)\/|^cloud\/accounts\.ts$/,
@@ -77,6 +81,7 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
     )
     .sort();
   const selected = new Map();
+  const unavailableDomainSuites = new Set();
   const add = (file, reason) => {
     if (!tests.includes(file))
       throw new Error("Related suite missing or outside whitelist: " + file);
@@ -109,10 +114,17 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
     if (docsOnly) continue;
     const file = relative(changed);
     const mapped = domains.filter(([pattern]) => pattern.test(file));
+    const mappedSuites = mapped
+      .flatMap(([, names]) => names)
+      .filter((name) => {
+        const available = tests.includes(`tests/${name}.mjs`);
+        if (!available) unavailableDomainSuites.add(name);
+        return available;
+      });
     if (suite.test(file) && tests.includes(file))
       add(file, `changed-test:${changed}`);
     // Bounded domain seams avoid the near-global handler imports in fixtures.
-    for (const test of mapped.length ? [] : tests) {
+    for (const test of mappedSuites.length ? [] : tests) {
       const seen = new Set(),
         pending = [test];
       while (pending.length) {
@@ -126,8 +138,7 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
         pending.push(...(graph.get(next) ?? []));
       }
     }
-    for (const [, names] of mapped)
-      for (const name of names) mandatory(name, `domain:${changed}`);
+    for (const name of mappedSuites) mandatory(name, `domain:${changed}`);
     if (file.startsWith("scripts/") || changed.startsWith(".github/workflows/"))
       for (const name of ["regression-selectors", "related-regression"])
         mandatory(name, `runner-policy:${changed}`);
@@ -145,6 +156,7 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
     appPrefix: prefix,
     changedPaths,
     selectedFiles,
+    unavailableDomainSuites: [...unavailableDomainSuites].sort(),
     reasons: Object.fromEntries([...selected].sort()),
     reason: selectedFiles.length ? "related-node-tests" : "type-format-only",
     fullNode: false,

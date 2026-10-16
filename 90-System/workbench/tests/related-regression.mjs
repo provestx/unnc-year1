@@ -165,3 +165,27 @@ test("missing/malformed base and absent required suite fail instead of silently 
     /missing or outside whitelist/,
   );
 });
+
+// A dependency PR may precede the later private-source regression PR. Keep
+// existing seam coverage without treating not-yet-added suites as executed.
+test("an earlier dependency selects existing domain coverage and reports later suites absent", (t) => {
+  const f = fixture(t);
+  f.write(
+    "tests/stage2-materials-courses.mjs",
+    "// Existing contract coverage.\n",
+  );
+  const base = f.commit();
+  f.write(
+    "cloud/materials/course-creation.ts",
+    "export const createCourse = true;\n",
+  );
+  const head = f.commit();
+  const result = selectRelatedRegression({ cwd: f.cwd, base, head });
+  assert.deepEqual(result.selectedFiles, [
+    "tests/stage2-materials-courses.mjs",
+  ]);
+  assert(
+    result.unavailableDomainSuites.includes("private-course-source-scope"),
+  );
+  assert.equal(result.fullNode, false);
+});

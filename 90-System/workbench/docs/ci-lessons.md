@@ -148,3 +148,17 @@
 - Run：[38897081547](https://github.com/provestx/unnc-year1/actions/runs/38897081547)，候选、event 与 actual checkout 均 `1c648eafdb6bc3cb9377b1ce28f3d14f30ac6ea5`；Node job `116960006949`。2526/2526 Node 测试通过、真实 child exit0，随后 TypeScript `cloud/materials/service.ts(273,54): TS2554 Expected 0 arguments, but got 1` 退出2。该次浏览器成功；整体CI失败，不能写成全绿。
 - 类型：代码／接口签名漂移。调用方先用了 `repository.courses(ownerId)`，repository 参数仍是零参；后续 `d55c112` 已同批更新本人目录签名、识别上下文和确认事务归属校验，没有通过放宽类型或权限绕开。修复后精确新SHA的类型及完整CI结果独立核验。
 - 下次最小检查：提交接口调用方前，同时检查实现及所有消费者，在干净依赖分支执行 TypeScript；不能用 Node 测试通过替代编译验证。
+
+## 2026-10-16：Actions 账号账单限制阻止 job 启动
+
+- Run：[38900671445](https://github.com/provestx/unnc-year1/actions/runs/38900671445)，候选 `bc7e80f2992ebdcddfaf2b553ceb8a592c793a5c`，inspect job `116971847715` 没有任何 step、checkout 或日志。GitHub 页面 Annotations 已直接确认：近期 account payments failed 或 spending limit 需调整，要求用户查看 Billing & plans。不能推断具体欠款、余额或付款方式；未修改账单设置。
+- 同候选格式 [38900678617](https://github.com/provestx/unnc-year1/actions/runs/38900678617)、回归 [38900671632](https://github.com/provestx/unnc-year1/actions/runs/38900671632) 的所有 job 同样没有 step。随后新 runtime 候选 `abf8b9490e422188ddb20d6ec45c3df09358117c` 的 38900968081/38900961457 及 boundary 候选 `3c5a3a4aa47fec44c420680da6885ece770e6db8` 的 38900639172/38900609679 也在同一时间窗失败；后四次尚未逐条读取 annotation，不把它们冒报成代码断言失败。
+- 类型：外部账号／CI 尚未执行。此次 GET-only 诊断也未执行，没有任何生产读取或写入；不能据此声称配置实测成功。本地 source/课程/浏览器结果与以前 SHA 的绿灯分别保留。
+- 处理与最小检查：已报告用户自行恢复 Actions 可用状态，不扩大支付/支出设置，不重复重跑碰运气。恢复后先确认真正创建并启动 step，再针对最终精确 SHA 完成 Node、浏览器、类型和格式；候选上传仍只能用户点击独立 workflow。
+
+## 2026-10-16：按用户限额把草稿检查与完整集成回归分开
+
+- 用户恢复 Actions 并自行设置 $10 支出上限后，要求先降用量；没有修改付款或增加费用授权。旧草稿完整回归 38902284032、38900496191、38900152198 已主动取消并回读 cancelled，不记为通过或失败，不重跑任何额度失败旧 run。
+- 草稿 PR 使用精确 head checkout，只跑格式、类型和按实际 base...head 选出的相关 Node suites；有固定域的有限 seam 覆盖与其它源码的依赖消费者，记录完整选择和实际退出码，不宣称覆盖全部受影响代码。纯前端没有 Node 消费者时明确仅类型/格式；完整 Node/浏览器仍须在集成候选执行。
+- 完整回归仅 main / codex/1.1-integration push 或这两分支的人工 CI；原全套 Node、browser 选择器、超时和构建来源校验保留。所有 CI 按 workflow 加 branch/PR 分组并 cancel-in-progress；人工生产发布、完整备份和只上传验证继续独立串行，避免取消中断生产动作。
+- 本地校验：actionlint 1.7.12 对修改过的三个 CI workflow 退出0；selector 的真实 Git/child 及既有完整选择器15/15通过、Prettier/diff通过。配置先完成再集中推；所有首批组件叠齐后仅运行一次完整集成 CI，后续实质修复仍按新 SHA 验证，不借旧绿灯或隐藏未执行测试。
