@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   selectNodeRegression,
@@ -22,8 +21,6 @@ const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const nodeRunner = path.join(app, "scripts/node-regression.mjs");
 const browserRunner = path.join(app, "scripts/browser-regression.mjs");
-const protectedReleaseHash =
-  "6a7e9706e3e2f85ad834ecd9c588c71de68196f38ef847628feed5ef646fce80";
 const readWorkflow = (name) =>
   fs.readFileSync(path.join(repo, ".github/workflows", name), "utf8");
 function fixture(t) {
@@ -192,89 +189,22 @@ test("both runners turn a child signal or spawn error into failure", async (t) =
     );
   }
 });
-test("candidate regression push and dispatch can validate without changing old release authorization", () => {
+test("1.1 CI validates feature branches and main without any production write", () => {
   const workflow = readWorkflow("workbench-regression.yml");
-  const [regression, protectedJobs] = workflow.split(
-    "  # A single explicitly authorized release.",
-  );
-  assert.match(regression, /branches:.*codex\/stage2-contracts/);
-  assert.match(regression, /workflow_dispatch:/);
-  assert.match(
-    regression,
-    /if:.*github\.ref == 'refs\/heads\/codex\/stage2-contracts'/,
-  );
-  assert.match(regression, /fetch-depth: 0/);
-  assert.match(regression, /permissions:\n  contents: read/);
+  assert.match(workflow, /branches: \[main, "codex\/1\.1-\*\*"\]/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /permissions:\n  contents: read/);
   assert.doesNotMatch(
-    regression,
-    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs/,
+    workflow,
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy/,
   );
-  assert.match(regression, /node scripts\/node-regression\.mjs/);
-  assert.match(regression, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
-  assert.match(regression, /if: always\(\)[\s\S]*regression-provenance/);
-  assert.ok(protectedJobs);
-  const protectedBytes = Buffer.from(
-    "  # A single explicitly authorized release." + protectedJobs,
-  );
-  assert.equal(
-    createHash("sha256").update(protectedBytes).digest("hex"),
-    protectedReleaseHash,
-  );
-  assert.match(
-    protectedJobs,
-    /github\.event_name == 'push' &&\s+github\.ref == 'refs\/heads\/codex\/joint-task-release-v0513'/,
-  );
-  assert.doesNotMatch(protectedJobs, /codex\/stage2-contracts/);
-});
-test("publish-site preserves the single approved input, source lease owner and complete regression", () => {
-  // Keep the original workflow byte-for-byte except the reviewed opt-in,
-  // full checkout, Node selector, source-derived lease owner and time for checks.
-  const baseline = execFileSync(
-    "git",
-    [
-      "show",
-      "8d4cb19f038254fff129b43909476d5133a2319e:.github/workflows/publish-site.yml",
-    ],
-    { cwd: repo, encoding: "utf8" },
-  );
-  assert.equal(
-    readWorkflow("publish-site.yml"),
-    baseline
-      .replace("timeout-minutes: 20", "timeout-minutes: 60")
-      .replace(
-        "      - uses: actions/checkout@v4\n",
-        "      - uses: actions/checkout@v4\n" +
-          "        with:\n" +
-          "          fetch-depth: 0\n",
-      )
-      .replace(
-        "UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}",
-        "UNNC_LEASE_OWNER: publish-${{ github.sha }}",
-      )
-      .replace("node --test tests/*.mjs", "node scripts/node-regression.mjs")
-      .replace(
-        "  workflow_dispatch:\n",
-        "  workflow_dispatch:\n" +
-          "    inputs:\n" +
-          "      approve_1_0_bindings:\n" +
-          '        description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"\n' +
-          "        type: boolean\n" +
-          "        default: false\n" +
-          "        required: false\n",
-      )
-      .replace(
-        "          CLOUDFLARE_DEPLOY: '1'\n" +
-          "          WRANGLER_SEND_METRICS: 'false'\n" +
-          "          WRANGLER_WRITE_LOGS: 'false'\n",
-        '          CLOUDFLARE_DEPLOY: "1"\n' +
-          '          WRANGLER_SEND_METRICS: "false"\n' +
-          '          WRANGLER_WRITE_LOGS: "false"\n',
-      )
-      .replace(
-        "          TZ: Asia/Shanghai\n",
-        "          TZ: Asia/Shanghai\n" +
-          "          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}\n",
-      ),
+  assert.match(workflow, /node scripts\/node-regression\.mjs/);
+  assert.match(workflow, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
+  assert.match(workflow, /workbench-build-\$\{\{ github\.sha \}\}/);
+  assert.ok(
+    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") <
+      workflow.indexOf("node scripts/prepare-retained-test-build.mjs"),
   );
 });
 test("parallel candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {

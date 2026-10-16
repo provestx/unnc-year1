@@ -55,13 +55,21 @@ async function api(path, label, sql) {
 }
 const queries = {
   table_structure:
-    "SELECT name,sql FROM sqlite_master WHERE type IN ('table','trigger') AND (name IN ('auth_users','platform_owner','platform_legacy_owner','account_legacy_owner_map','account_lifecycle','account_grant_state','account_capability_grants','auth_password_reset_tokens','workbench_snapshot','task_sync_state','ai_daily_usage','study_writer_lease','d1_migrations','course_catalog') OR tbl_name='platform_owner') ORDER BY name",
+    "SELECT name,sql FROM sqlite_master WHERE type IN ('table','trigger') AND (name IN ('auth_users','platform_owner','platform_legacy_owner','account_legacy_owner_map','account_lifecycle','account_grant_state','account_capability_grants','auth_password_reset_tokens','workbench_snapshot','task_sync_state','ai_daily_usage','study_writer_lease','d1_migrations','workbench_migration_journal','course_catalog','material_versions','material_initial_questions','material_question_proofs') OR tbl_name='platform_owner') ORDER BY name",
   owner_counts:
     "SELECT (SELECT COUNT(*) FROM auth_users WHERE username='provest' COLLATE NOCASE AND role='user') native_provest,(SELECT COUNT(*) FROM platform_owner) native_owners,(SELECT COUNT(*) FROM platform_legacy_owner) legacy_owners,(SELECT COUNT(*) FROM account_legacy_owner_map) legacy_maps,(SELECT COUNT(*) FROM platform_owner p JOIN auth_users u ON p.user_id=u.id WHERE u.username='provest' COLLATE NOCASE) matching_owner,(SELECT COUNT(*) FROM account_lifecycle l JOIN auth_users u ON u.id=l.user_id WHERE u.username='provest' COLLATE NOCASE AND l.state!='active') inactive_target",
   maintenance_counts:
     "SELECT (SELECT COUNT(*) FROM task_sync_state WHERE id='site:maintenance') site_setting_rows,(SELECT COUNT(*) FROM study_writer_lease) lease_rows",
   migration_count:
     "SELECT COUNT(*) migration_table_count FROM sqlite_master WHERE type='table' AND name='d1_migrations'",
+  migration_journal_count:
+    "SELECT COUNT(*) migration_rows FROM workbench_migration_journal",
+  material_counts:
+    "SELECT (SELECT COUNT(*) FROM course_catalog) courses,(SELECT COUNT(*) FROM material_versions) versions,(SELECT COUNT(*) FROM material_initial_questions) initial_sets,(SELECT COUNT(*) FROM material_question_proofs WHERE state='verified') verified_question_proofs,(SELECT COUNT(*) FROM material_upload_receipts WHERE committed_at IS NOT NULL AND revoked_at IS NULL) committed_receipts",
+  material_structure:
+    "SELECT json_type(payload,'$.cleanManifest') clean_manifest_type,json_type(payload,'$.version') version_type,COUNT(*) rows FROM material_versions GROUP BY 1,2",
+  initial_states:
+    "SELECT json_extract(payload,'$.status') status,COUNT(*) rows FROM material_initial_questions GROUP BY 1",
   budget_structure:
     "SELECT CASE WHEN json_valid(payload) THEN json_type(payload,'$.schemaVersion') ELSE 'invalid' END schema_type,CASE WHEN json_valid(payload) THEN json_type(payload,'$.policyHash') ELSE 'invalid' END policy_hash_type,CASE WHEN json_valid(payload) THEN json_type(payload,'$.reservations') ELSE 'invalid' END reservations_type,COUNT(*) rows FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget' GROUP BY 1,2,3",
   budget_states:
@@ -94,7 +102,7 @@ try {
         type: b.type,
         keys: Object.keys(b).sort(),
       })),
-      assets: shape(details?.resources?.assets),
+      assets: shape(details?.resources?.script_runtime?.assets),
     });
   }
   await api(worker + "/settings", "settings");
