@@ -14,6 +14,7 @@ import { readAccountAuthority } from "./access/grants";
 import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
+import type { IntakeRecord } from "./intake/ports";
 import { D1DraftAttemptLedger } from "./intake/ledger";
 import { D1DailyUsage } from "./intake/daily-usage";
 import {
@@ -87,6 +88,7 @@ export type ProductionModelDomainOptions = {
   maxDomainBytes?: number;
   permitTtlMs?: number;
   timeoutMs?: number;
+  intakeTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
   now?: () => number;
   fetch?: typeof fetch;
@@ -101,6 +103,7 @@ export function createConfiguredProductionModelDomainPorts(
     configured: true,
     policy: RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
+    intakeTimeoutMs: 90000,
     templates: [
       { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
       {
@@ -281,7 +284,9 @@ export async function createProductionModelDomainPorts(
         payload: string;
       }>();
     if (!row || !uuid.safeParse(row.owner_id).success) return forbidden();
-    const record = await intake.load(input.intakeId);
+    // Keep the indexed columns and payload on one D1 read snapshot. Loading the
+    // same payload again adds a round trip to every send/receipt revalidation.
+    const record = JSON.parse(row.payload) as IntakeRecord | null;
     if (!record) return forbidden();
     const status = validatedStatus(record.status, row.owner_id, input.intakeId);
     const committedQuestions =
@@ -647,6 +652,7 @@ export async function createProductionModelDomainPorts(
       verifySettlement: createProductionModelSettlementVerifier(),
       now,
       timeoutMs: options.timeoutMs,
+      intakeTimeoutMs: options.intakeTimeoutMs,
       budgetStage: options.budgetStage ?? "acceptance",
     },
     async revalidatePrepared(request, actor) {

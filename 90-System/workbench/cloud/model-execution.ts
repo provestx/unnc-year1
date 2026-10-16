@@ -24,6 +24,7 @@ import type {
 } from "./intake/deepseek";
 import { assertDraftLedgerDatabase } from "./intake/ledger";
 import { DEEPSEEK_IMAGE_STOP_KEY } from "./intake/deepseek";
+import { DailyUsageError } from "./intake/daily-usage";
 import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
@@ -121,6 +122,7 @@ export type ModelExecutionOptions = {
   } | null>;
   now?: () => number;
   timeoutMs?: number;
+  intakeTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
 };
 export interface ModelExecutor {
@@ -137,6 +139,7 @@ const executors = new WeakMap<
     realm: "synthetic" | "reviewed";
     instanceId: string;
     timeoutMs: number;
+    intakeTimeoutMs: number;
     budgetStage: "acceptance" | "standard";
     transportPresent: boolean;
     settlementVerifierPresent: boolean;
@@ -351,11 +354,12 @@ function executor(
 ): ModelExecutor {
   const options = Object.freeze({ ...rawOptions });
   const now = options.now ?? Date.now;
-  const timeout = options.timeoutMs ?? 15000;
+  const defaultTimeout = options.timeoutMs ?? 15000;
+  const intakeTimeout = options.intakeTimeoutMs ?? defaultTimeout;
   if (
-    !Number.isSafeInteger(timeout) ||
-    timeout < 1 ||
-    timeout > 150000 ||
+    [defaultTimeout, intakeTimeout].some(
+      (value) => !Number.isSafeInteger(value) || value < 1 || value > 150000,
+    ) ||
     !["acceptance", "standard"].includes(options.budgetStage ?? "acceptance")
   )
     return disabled();
@@ -369,6 +373,8 @@ function executor(
       const state = requirePreparedModelRequest(request);
       // Realm lives in the opaque authority, never in a caller-controlled field.
       if (state.authority.realm !== realm) return disabled();
+      const timeout =
+        state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
       const checkIdentity = async () => {
         await revalidatePreparedModelAuthority(request);
         if (control?.signal?.aborted) return uncertain();
@@ -604,8 +610,20 @@ function executor(
         });
         // No await may separate the final Beijing day/month check from the
         // provider call: identity, source and image checks can cross midnight.
-        options.guard.assertSendPeriod(start);
         preflightPhase = "transport";
+        try {
+          options.guard.assertSendPeriod(start);
+        } catch (error) {
+          // This synchronous refusal precedes transport. Refund still requires
+          // the same ledger's independent, acknowledged zero-send proof below.
+          if (
+            error instanceof DailyUsageError &&
+            error.code === "DAY_CHANGED" &&
+            error.status === 409
+          )
+            throw new ModelNotSentError();
+          throw error;
+        }
         const response = await options.transport(state.body, signal, () => {
           options.guard.assertSendPeriod(start);
           options.guard.markTransportStarted(start);
@@ -780,7 +798,8 @@ function executor(
     Object.freeze({
       realm,
       instanceId: crypto.randomUUID(),
-      timeoutMs: timeout,
+      timeoutMs: defaultTimeout,
+      intakeTimeoutMs: intakeTimeout,
       budgetStage: options.budgetStage ?? "acceptance",
       transportPresent: typeof options.transport === "function",
       settlementVerifierPresent: typeof options.verifySettlement === "function",

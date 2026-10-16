@@ -1226,13 +1226,25 @@ for (const boundary of [
   "2026-10-16T15:59:59.500Z",
   "2026-10-31T15:59:59.500Z",
 ]) {
-  for (const phase of ["after_ledger", "before_fetch", "fetch_started"]) {
+  for (const phase of [
+    "after_ledger",
+    "before_fetch",
+    "fetch_started",
+    "after_ledger_proof_lost",
+  ]) {
     test(`D1 configured executor ${boundary} ${phase}: refund proven zero-send once, preserve an uncertain actual fetch`, async (t) => {
+      // Ledger.begin also reads Date directly; keep it on the same controlled
+      // clock as the injected runtime instead of expiring this fixed fixture.
+      t.mock.timers.enable({ apis: ["Date"], now: Date.parse(boundary) });
       const f = await setup(t);
       const input = await f.input();
       let clock = Date.parse(boundary),
         sends = 0,
+        proofAttempts = 0,
         crossed = false;
+      const uncertain = ["fetch_started", "after_ledger_proof_lost"].includes(
+        phase,
+      );
       const reservedAt = clock;
       const oldDay = boundary.slice(0, 10);
       const oldLedger = new f.api.D1DailyUsage(f.DB, {
@@ -1248,12 +1260,13 @@ for (const boundary of [
       const cross = () => {
         if (!crossed) {
           clock += 1000;
+          t.mock.timers.setTime(clock);
           crossed = true;
         }
       };
       // Instrument actual D1 row reads; all SQL still executes in Miniflare.
       const prepare = f.DB.prepare.bind(f.DB);
-      if (phase === "after_ledger") {
+      if (phase.startsWith("after_ledger")) {
         const watch = (statement) =>
           new Proxy(statement, {
             get(target, property) {
@@ -1271,10 +1284,20 @@ for (const boundary of [
                 : member;
             },
           });
-        f.DB.prepare = (sql) =>
-          sql.startsWith("SELECT *,attempt_id AS")
+        f.DB.prepare = (sql) => {
+          if (
+            phase === "after_ledger_proof_lost" &&
+            sql.startsWith(
+              "UPDATE ai_daily_usage SET state='reserved',sent_at=NULL",
+            )
+          ) {
+            proofAttempts++;
+            throw Error("SYNTHETIC_PROOF_STORAGE_UNAVAILABLE");
+          }
+          return sql.startsWith("SELECT *,attempt_id AS")
             ? watch(prepare(sql))
             : prepare(sql);
+        };
       }
       const pair = await f.api.createProductionModelDomainPorts(
         {
@@ -1297,26 +1320,21 @@ for (const boundary of [
         },
       );
       await assert.rejects(pair.draftProvider.classify(input), (error) =>
-        phase === "fetch_started"
+        uncertain
           ? error.code === "UNAVAILABLE"
           : error.name === "ModelNotSentError",
       );
       assert.equal(crossed, true);
+      assert.equal(proofAttempts, phase === "after_ledger_proof_lost" ? 1 : 0);
       assert.equal(sends, phase === "fetch_started" ? 1 : 0);
       const usage = await f.DB.prepare(
         "SELECT attempt_id,day,state,sent_at,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
       ).first();
-      assert.equal(
-        usage.state,
-        phase === "fetch_started" ? "unknown" : "not_sent",
-      );
-      assert.equal(usage.sent_at === null, phase !== "fetch_started");
+      assert.equal(usage.state, uncertain ? "unknown" : "not_sent");
+      assert.equal(usage.sent_at === null, !uncertain);
       assert.equal(usage.day, oldDay);
       assert.ok(usage.reserved_cost_micros > 0);
-      assert.equal(
-        usage.charged_cost_micros,
-        phase === "fetch_started" ? null : 0,
-      );
+      assert.equal(usage.charged_cost_micros, uncertain ? null : 0);
       const pool = await f.pool();
       assert.equal(pool.reservations.length, 1);
       assert.equal(pool.reservations[0].attemptId, usage.attempt_id);
@@ -1326,16 +1344,16 @@ for (const boundary of [
       );
       assert.equal(
         pool.reservations[0].state,
-        phase === "fetch_started" ? "unknown" : "not_sent",
+        uncertain ? "unknown" : "not_sent",
       );
       assert.equal(
         pool.reservations[0].chargedCostMicros,
-        phase === "fetch_started" ? undefined : 0,
+        uncertain ? undefined : 0,
       );
       // Query the production money accounting at the original day, rather
       // than mistaking the new day's empty allowance for a released reserve.
       const oldRemaining = await oldLedger.remaining(`native:${ALICE}`);
-      const held = phase === "fetch_started" ? usage.reserved_cost_micros : 0;
+      const held = uncertain ? usage.reserved_cost_micros : 0;
       assert.equal(oldRemaining.day, oldDay);
       assert.equal(
         oldRemaining.dailyCostMicros,
@@ -1350,7 +1368,7 @@ for (const boundary of [
       ).first();
       assert.equal(
         JSON.parse(call.payload).billing,
-        phase === "fetch_started" ? "unknown" : "not_sent",
+        uncertain ? "unknown" : "not_sent",
       );
       const nextLedger = new f.api.D1DailyUsage(f.DB, {
         now: () => new Date(clock),
@@ -1358,11 +1376,12 @@ for (const boundary of [
       const beforeReplay = await nextLedger.remaining(`native:${ALICE}`);
       assert.notEqual(beforeReplay.day, oldDay);
       await assert.rejects(pair.draftProvider.classify(input), (error) =>
-        phase === "fetch_started"
+        uncertain
           ? error.code === "UNAVAILABLE"
           : error.name === "ModelNotSentError",
       );
       assert.equal(sends, phase === "fetch_started" ? 1 : 0);
+      assert.equal(proofAttempts, phase === "after_ledger_proof_lost" ? 1 : 0);
       const replay = await f.DB.prepare(
         "SELECT attempt_id,day,state,sent_at,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
       ).first();
