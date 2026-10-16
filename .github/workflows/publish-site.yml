@@ -9,7 +9,7 @@ on:
         default: false
         required: false
       unvalidated_timeout_ui:
-        description: "仅 PR52/PR57/PR60/PR63/PR65 固定修复与界面：构建 main，免 GitHub CI/smoke，保持完整维护设置"
+        description: "仅 PR52/PR57/PR60/PR63/PR65/PR66 固定修复与界面：构建 main，免 GitHub CI/smoke，保持完整维护设置"
         type: boolean
         default: false
         required: false

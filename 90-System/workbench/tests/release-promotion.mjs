@@ -202,6 +202,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [60, "codex/1.1-intake-fast-preflight", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [63, "codex/1.1-practice-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [65, "codex/1.1-safe-output-diagnostics", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    [66, "codex/1.1-image-upload-limit", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
   ]) {
     for (const invalid of [
       null,
