@@ -10,7 +10,7 @@ import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
-const executablePath = "/usr/bin/chromium";
+const executablePath = process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium";
 const version = "unnc-stage2-v1";
 const refreshLabel = "刷新当前练习并保留作答";
 const saveLabel = "保存本题作答";

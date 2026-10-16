@@ -1,7 +1,14 @@
 // The existing ASCII alphabet is intentional; do not silently expand to Unicode.
 const registration = /^[A-Za-z0-9_]{5,15}$/;
 const existing = /^[A-Za-z0-9_]{1,32}$/;
-const reserved = new Set(["admin", "preview", "personal", "root", "system"]);
+const reserved = new Set([
+  "admin",
+  "preview",
+  "personal",
+  "root",
+  "system",
+  "release_smoke",
+]);
 
 export function normalizeUsername(value: string): string {
   // SQLite NOCASE and the login alphabet are ASCII. Unicode case folding

@@ -318,11 +318,10 @@ try {
       await page.locator(".file-row").first().waitFor();
     },
   );
-  let ids = [];
   await check(
     "历史搜索、日期、回收站、详情和分页链接可刷新恢复，末页归档夹到有效页",
     async () => {
-      ids = await page.evaluate(async () => {
+      await page.evaluate(async () => {
         const data = await (await fetch("/api/local/data")).json(),
           q = data.questions[0],
           ids = [];
@@ -430,10 +429,12 @@ try {
     taskReads = 0,
     retiredRequests = 0,
     failTask = false;
-  let authMode = "hold",
+  let authReads = 0,
+    authMode = "hold",
     releaseAuth;
   let authHeld = new Promise((resolve) => (releaseAuth = resolve));
   await lp.route("**/auth/me", async (route) => {
+    authReads++;
     if (authMode === "fail") {
       await route.fulfill({
         status: 503,
@@ -514,12 +515,35 @@ try {
       // Identity validation restores the existing data; it cannot revive retired pulls.
       authMode = "hold";
       authHeld = new Promise((resolve) => (releaseAuth = resolve));
-      await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await lp.waitForFunction(() =>
-        document.documentElement.hasAttribute("data-workbench-revalidating"),
+      const previousAuthReads = authReads;
+      const confirmed = lp.waitForResponse("**/auth/me");
+      await lp.evaluate(() => {
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 60_001;
+        window.dispatchEvent(new Event("focus"));
+      });
+      for (let n = 0; authReads === previousAuthReads && n < 50; n++)
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(authReads, previousAuthReads + 1);
+      assert.equal(
+        await lp.locator("#workbench-session-validation").count(),
+        0,
+      );
+      assert.equal(
+        await lp.evaluate(() =>
+          document.documentElement.hasAttribute("data-workbench-revalidating"),
+        ),
+        false,
+      );
+      assert.equal(
+        await lp
+          .getByRole("button", { name: "刷新任务", exact: true })
+          .isVisible(),
+        true,
       );
       authMode = "normal";
       releaseAuth();
+      await (await confirmed).finished();
       await lp.locator(".task-center-card").first().waitFor();
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.equal(taskReads, 1);
@@ -527,28 +551,80 @@ try {
     },
   );
   await check(
-    "账号校验503期间隐藏任务操作且不启动旧轮询，同账号重新确认后恢复手动读取",
+    "静默账号校验503保留任务与焦点，仅重试一次且不启动旧轮询，同账号确认后仍可手动读取",
     async () => {
-      authMode = "fail";
-      await lp.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await lp
-        .getByRole("heading", { name: "无法确认当前账号", exact: true })
-        .waitFor();
       const previousTaskReads = taskReads,
-        previousFullReads = fullReads;
+        previousFullReads = fullReads,
+        previousAuthReads = authReads;
+      await lp.getByRole("button", { name: "刷新任务", exact: true }).focus();
+      await lp
+        .locator(".task-center-card")
+        .first()
+        .evaluate((element) => {
+          window.__silentTaskCard = element;
+          window.__silentTaskFocus = document.activeElement;
+        });
+      authMode = "fail";
+      const failed = lp.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/me" &&
+          response.status() === 503,
+      );
+      await lp.evaluate(() => {
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 60_001;
+        window.dispatchEvent(new Event("focus"));
+      });
+      await (await failed).finished();
       assert.equal(
         await lp
           .getByRole("button", { name: "刷新任务", exact: true })
           .isVisible(),
-        false,
+        true,
       );
-      await lp.clock.runFor(60100);
+      const retried = lp.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/me" &&
+          response.status() === 503,
+      );
+      await lp.clock.runFor(1100);
+      await (await retried).finished();
+      await lp.clock.runFor(59000);
+      assert.equal(
+        authReads,
+        previousAuthReads + 2,
+        "A silent check retries exactly once and stops",
+      );
+      assert.equal(
+        await lp.locator("#workbench-session-validation").count(),
+        0,
+      );
+      assert.equal(
+        await lp.evaluate(
+          () =>
+            window.__silentTaskCard ===
+              document.querySelector(".task-center-card") &&
+            window.__silentTaskCard.isConnected &&
+            document.activeElement === window.__silentTaskFocus &&
+            !document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            ) &&
+            !document.documentElement.hasAttribute(
+              "data-workbench-session-hidden",
+            ),
+        ),
+        true,
+      );
       assert.equal(retiredRequests, 0);
       assert.equal(taskReads, previousTaskReads);
       authMode = "normal";
-      await lp
-        .getByRole("button", { name: "重新检查会话", exact: true })
-        .click();
+      const confirmed = lp.waitForResponse("**/auth/me");
+      await lp.evaluate(() => {
+        const now = Date.now.bind(Date);
+        Date.now = () => now() + 60_001;
+        window.dispatchEvent(new Event("focus"));
+      });
+      await (await confirmed).finished();
       await lp.locator(".task-center-card").first().waitFor();
       await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await waitForTaskReads(previousTaskReads + 1);
@@ -790,40 +866,53 @@ try {
     },
   );
   await closeContext(mobile.ctx);
-  const preview = await login("preview", 375);
-  await check(
-    "preview详情直链不读取个人历史或任务正文，导航不发写请求",
-    async () => {
-      const privateReads = [],
-        writes = [];
-      preview.page.on("request", (r) => {
-        if (r.method() === "POST" && r.url().includes("/api/local/"))
-          writes.push(r.url());
-        if (
-          r.url().includes("/api/local/history/") ||
-          /\/api\/local\/tasks\/(body|detail)(?:\?|$)/.test(r.url())
-        )
-          privateReads.push(r.url());
-      });
-      await preview.page.goto(worker.url + "/history?hsid=" + ids[0]);
-      await preview.page
-        .getByRole("heading", { name: "预览模式不保存历史练习" })
-        .waitFor();
-      await preview.page.goto(
-        worker.url + "/tasks/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  await check("旧 preview 会话返回登录页，不开放练习或批改入口", async () => {
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+    });
+    const page = await context.newPage();
+    const privateReads = [],
+      writes = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes("/api/local/"))
+        writes.push(r.url());
+      if (
+        r.url().includes("/api/local/history/") ||
+        /\/api\/local\/tasks\/(body|detail)(?:\?|$)/.test(r.url())
+      )
+        privateReads.push(r.url());
+    });
+    try {
+      await page.goto(worker.url + "/auth/login");
+      await page.getByLabel("用户名", { exact: true }).fill("preview");
+      await page
+        .getByLabel("密码", { exact: true })
+        .fill("synthetic-preview-only");
+      const oldSession = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
       );
-      await preview.page
-        .getByRole("heading", {
-          name: "私人任务详情仅对所属账号开放",
-          exact: true,
-        })
+      await page
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .click();
+      await oldSession;
+      await page.waitForURL((url) => url.pathname === "/auth/login");
+      await page
+        .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
+      assert.equal(
+        await page
+          .locator(".page-heading,.practice-layout,.private-learning-panel")
+          .count(),
+        0,
+      );
       assert.deepEqual(privateReads, []);
       assert.deepEqual(writes, []);
-      await noOverflow(preview.page);
-    },
-  );
-  await closeContext(preview.ctx);
+      await noOverflow(page);
+    } finally {
+      await closeContext(context);
+    }
+  });
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

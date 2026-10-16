@@ -660,7 +660,6 @@ try {
       for (const [username, own, other] of [
         ["alice_demo", "ALICE_ONLY_SYNTHETIC", "BOB_ONLY_SYNTHETIC"],
         ["bob_demo", "BOB_ONLY_SYNTHETIC", "ALICE_ONLY_SYNTHETIC"],
-        ["preview", null, null],
       ]) {
         const visitor = await account(username);
         const data = await get(visitor.ctx, "/api/local/data");
@@ -701,6 +700,90 @@ try {
         assert.equal(response.status(), 403);
         await visitor.ctx.close();
       }
+      // The isolated legacy backend still issues preview sessions; the current
+      // frontend rejects that identity. Configured 1.1 login denial is separate.
+      const preview = await browser.newContext(),
+        p = await preview.newPage(),
+        privateReads = [];
+      p.setDefaultTimeout(20000);
+      p.on("pageerror", (error) => errors.push(sanitize(error.message)));
+      await preview.route("**/*", (route) => {
+        if (new URL(route.request().url()).origin === url)
+          return route.continue();
+        externalRequests.push(new URL(route.request().url()).origin);
+        return route.abort();
+      });
+      p.on("request", (request) => {
+        const pathname = new URL(request.url()).pathname;
+        if (pathname.startsWith("/api/local/"))
+          requests.push({
+            username: "preview",
+            method: request.method(),
+            path: pathname,
+          });
+        if (pathname === "/api/local/tasks/detail") privateReads.push(pathname);
+      });
+      await p.goto(url + "/auth/login");
+      await p.getByLabel("用户名", { exact: true }).fill("preview");
+      await p.getByLabel("密码", { exact: true }).fill(credentials.preview);
+      const signedIn = p.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/login" &&
+            response.request().method() === "POST",
+        ),
+        identity = p.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/auth/me",
+        );
+      await p.getByRole("button", { name: "进入工作台", exact: true }).click();
+      assert.equal((await signedIn).status(), 303);
+      const me = await identity;
+      assert.equal(me.status(), 200);
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
+      await p.goto(url + "/tasks/" + oldIds[0]);
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
+      await p
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .waitFor();
+      assert.equal(
+        await p
+          .locator(
+            ".page-heading,.task-center-card,.task-detail-view,.account-preview-banner",
+          )
+          .count(),
+        0,
+      );
+      assert.doesNotMatch(
+        await p.locator("body").innerText(),
+        /ADMIN_ONLY_SYNTHETIC|ALICE_ONLY_SYNTHETIC|BOB_ONLY_SYNTHETIC|SITE_CRUD_ONLY_SYNTHETIC/,
+      );
+      assert.deepEqual(privateReads, []);
+      const detail = await preview.request.get(
+        url + "/api/local/tasks/detail?id=" + oldIds[0],
+      );
+      assert.equal(detail.status(), 403);
+      assert.doesNotMatch(
+        await detail.text(),
+        /ADMIN_ONLY_SYNTHETIC|ALICE_ONLY_SYNTHETIC|BOB_ONLY_SYNTHETIC/,
+      );
+      const denied = await preview.request.post(url + savePath, {
+        headers: { Origin: url },
+        data: {
+          opId: crypto.randomUUID(),
+          kind: "update",
+          pageId: createdId,
+          baseVersion: before.find((task) => task.pageId === createdId).version,
+          patch: { title: "FORGED_WRITE_SHOULD_NEVER_PERSIST" },
+          owner: "legacy:admin",
+          role: "admin",
+          canSync: true,
+        },
+      });
+      assert.equal(denied.status(), 403);
+      await preview.close();
       assert.deepEqual((await get(admin.ctx)).tasks, before);
     },
   );

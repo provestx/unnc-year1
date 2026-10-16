@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { uuid, type CourseIdentity, type DataOwner } from "../stage2-contracts";
+import {
+  CONTRACT_VERSION,
+  uuid,
+  sha256,
+  type CourseIdentity,
+  type DataOwner,
+} from "../stage2-contracts";
 import { IntakeError } from "../intake/errors";
 
 type Term = CourseIdentity["term"];
@@ -35,10 +41,13 @@ const courseSchema = z
     name: originalText(200).transform((value) =>
       value.normalize("NFC").trim().replace(/\s+/gu, " "),
     ),
-    code: originalText(40)
-      .transform((value) => value.trim())
-      .pipe(z.string().regex(/^[A-Za-z0-9]+$/))
-      .transform((value) => value.toUpperCase()),
+    code: z.union([
+      z.literal(""),
+      originalText(40)
+        .transform((value) => value.trim())
+        .pipe(z.string().regex(/^[A-Za-z0-9]+$/))
+        .transform((value) => value.toUpperCase()),
+    ]),
     aliases: z.array(aliasSchema).max(100),
   })
   .strict()
@@ -48,6 +57,76 @@ const courseSchema = z
     );
     return new Set(keys).size === keys.length;
   });
+
+// 1.0 reads every course_catalog row. Keep only an opaque, valid placeholder
+// there; actual private metadata is stored in a namespace 1.0 never reads.
+export function privateCourseCatalog(courseId: string): CourseIdentity {
+  return courseSchema.parse({
+    courseId,
+    academicYear: "2000-2001",
+    term: "other",
+    name: "Private course",
+    code: "PRIVATE",
+    aliases: [],
+  });
+}
+export function isPrivateCourseCatalog(course: CourseIdentity): boolean {
+  const placeholder = privateCourseCatalog(course.courseId);
+  return (
+    course.academicYear === placeholder.academicYear &&
+    course.term === placeholder.term &&
+    course.name === placeholder.name &&
+    course.code === placeholder.code &&
+    course.aliases.length === 0
+  );
+}
+export const privateCourseScopeSchema = z
+  .object({
+    courseId: canonicalUuid,
+    ownerId: canonicalUuid,
+    requestHash: sha256,
+    course: courseSchema,
+  })
+  .strict()
+  .refine((scope) => scope.courseId === scope.course.courseId);
+
+// A placeholder never becomes a legacy course when its private row is absent
+// or malformed. A genuine legacy catalog entry keeps its existing DTO.
+export function projectCourseCatalog(
+  catalog: unknown,
+  scopePayload: string | null,
+  ownerId?: string,
+): CourseIdentity | null {
+  const course = courseSchema.parse(catalog);
+  if (scopePayload === null)
+    return isPrivateCourseCatalog(course) ? null : course;
+  try {
+    const scope = privateCourseScopeSchema.parse(JSON.parse(scopePayload));
+    return isPrivateCourseCatalog(course) &&
+      scope.courseId === course.courseId &&
+      scope.ownerId === ownerId
+      ? scope.course
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export const courseCreationSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    operationId: canonicalUuid,
+    name: originalText(200),
+    code: z
+      .string()
+      .max(40)
+      .regex(/^[A-Za-z0-9]*$/)
+      .optional(),
+    academicYear: academicYearSchema,
+    term: termSchema,
+  })
+  .strict();
+export type CourseCreation = z.infer<typeof courseCreationSchema>;
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);

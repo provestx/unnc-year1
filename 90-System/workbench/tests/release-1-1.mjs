@@ -1,0 +1,717 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { verifiedBuild } from "../scripts/release-ci-status.mjs";
+import { requireDispatch } from "../scripts/release-backup.mjs";
+import {
+  smokeRelease,
+  smokeAccount,
+  prepareSmokeSource,
+  smokeSourcePdf,
+} from "../scripts/release-smoke.mjs";
+import {
+  uploadRetained,
+  readActiveVersion,
+  releaseVariables,
+} from "../scripts/release-retained-upload.mjs";
+import {
+  publishRelease,
+  rememberEmergencyVersion,
+  verifyTestedBuild,
+  EMERGENCY_KEY,
+} from "../scripts/release-1-1.mjs";
+import { emergencyRollback } from "../scripts/release-emergency-rollback.mjs";
+import { setReleaseMaintenance } from "../scripts/release-maintenance-setting.mjs";
+
+const sha = "1".repeat(40);
+const smokeId = "77777777-7777-4777-8777-777777777777";
+// Unit tests for decision branches complement the separately recorded real
+// diagnostic run; these do not claim production validation or real smoke.
+function github({
+  conclusion = "success",
+  job = "success",
+  expired = false,
+  current = sha,
+} = {}) {
+  return async (url) =>
+    Response.json(
+      url.endsWith("git/ref/heads/codex/1.1-integration")
+        ? { object: { sha: current } }
+        : url.includes("/git/commits/")
+          ? { sha, tree: { sha: "3".repeat(40) } }
+          : url.includes("/workflows/")
+            ? {
+                workflow_runs: [
+                  {
+                    id: 1,
+                    head_sha: sha,
+                    head_branch: "codex/1.1-integration",
+                    path: ".github/workflows/release-targeted-validation.yml",
+                    event: "push",
+                    status: "completed",
+                    conclusion,
+                  },
+                ],
+              }
+            : url.includes("/jobs?")
+              ? {
+                  jobs: ["targeted_validation"].map((name) => ({
+                    name,
+                    conclusion: job,
+                  })),
+                }
+              : {
+                  artifacts: [
+                    { id: 2, name: `workbench-build-${sha}`, expired },
+                  ],
+                },
+    );
+}
+test("release reuses the successful exact integration source build", async () => {
+  assert.deepEqual(
+    await verifiedBuild({
+      sha,
+      branch: "codex/1.1-integration",
+      repository: "provestx/unnc-year1",
+      request: github(),
+    }),
+    {
+      sha,
+      mainSha: null,
+      tree: "3".repeat(40),
+      runId: 1,
+      artifactId: 2,
+      validationScope: "targeted-linux",
+      fullRegression: false,
+    },
+  );
+});
+test("failed, skipped, stale and missing CI evidence cannot publish", async () => {
+  for (const options of [
+    { conclusion: "failure" },
+    { job: "skipped" },
+    { expired: true },
+    { current: "2".repeat(40) },
+  ])
+    await assert.rejects(
+      verifiedBuild({
+        sha,
+        branch: "codex/1.1-integration",
+        repository: "provestx/unnc-year1",
+        request: github(options),
+      }),
+    );
+});
+test("production helper requires user dispatch on main", () => {
+  assert.throws(() => requireDispatch({}));
+  assert.throws(() =>
+    requireDispatch({
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "push",
+      GITHUB_REF: "refs/heads/main",
+    }),
+  );
+  assert.throws(() =>
+    requireDispatch({
+      GITHUB_ACTIONS: "true",
+      GITHUB_EVENT_NAME: "workflow_dispatch",
+      GITHUB_REF: "refs/heads/feature",
+    }),
+  );
+  requireDispatch({
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+  });
+});
+test("smoke cannot authenticate an admin or another account", async () => {
+  let sent = false;
+  await assert.rejects(
+    smokeRelease({
+      credentials: { id: "another", username: "admin" },
+      request: async () => {
+        sent = true;
+      },
+    }),
+  );
+  assert.equal(sent, false);
+  assert.notEqual(smokeAccount.username, "admin");
+});
+test("owner workflow has one operation input, backup before apply, shared lease and seven-day export", () => {
+  const workflow = fs.readFileSync(
+    new URL("../../../.github/workflows/owner-operation.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /options: \[bind-native-owner\]/);
+  assert.match(workflow, /group: publish-site/);
+  assert.match(workflow, /retention-days: 7/);
+  assert.ok(
+    workflow.indexOf("release-backup.mjs") <
+      workflow.indexOf("bind-native-owner.mjs --apply"),
+  );
+});
+
+function publication(
+  t,
+  {
+    previous11 = false,
+    lostResponse = false,
+    smokeFailure = false,
+    unexpected = false,
+    prepareFailure = false,
+    uploadFailure = false,
+    cleanupFailure = false,
+  } = {},
+) {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-release-test-"),
+  );
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const previous = {
+    id: "previous",
+    version: {
+      annotations: {
+        "workers/message": previous11
+          ? `UNNC Study 1.1 ${"2".repeat(40)}`
+          : `Approved code-only 1.0 ${"3".repeat(40)}`,
+      },
+    },
+  };
+  let current = previous;
+  const maintenance = [],
+    selections = [],
+    phases = [],
+    smokeModes = [];
+  return {
+    maintenance,
+    selections,
+    phases,
+    smokeModes,
+    options: {
+      sha,
+      backupDirectory: directory,
+      query: async () => ({}),
+      assertLease: async () => {},
+      readActive: async () => current,
+      recordEmergency: async () => {
+        phases.push("recovery");
+      },
+      maintenance: async (_query, enabled) => {
+        maintenance.push(enabled);
+        phases.push(enabled ? "closed" : "open");
+      },
+      bindOwner: async () => {
+        phases.push("owner");
+      },
+      prepareSmoke: async () => {
+        if (prepareFailure) throw new Error("Preparation response lost");
+        return { ...smokeAccount, id: smokeId, password: "ephemeral-only" };
+      },
+      cleanupSmoke: async () => {
+        phases.push("cleanup");
+        if (cleanupFailure) throw new Error("Lease lost");
+        return { status: "retired-audit-links-preserved" };
+      },
+      upload: async () => {
+        phases.push("upload");
+        if (uploadFailure) throw new Error("Upload response lost");
+        return "candidate";
+      },
+      assertMain: async () => {
+        phases.push("main-rechecked");
+      },
+      select: async (id) => {
+        selections.push(id);
+        current =
+          id === previous.id ? previous : { id, version: { annotations: {} } };
+        if (id === "candidate" && lostResponse)
+          throw new Error("network response lost");
+      },
+      readPublic: async () => {},
+      smoke: async (input) => {
+        smokeModes.push(input.ai);
+        assert.equal(maintenance.at(-1), true);
+        if (unexpected) current = { id: "another-operator", version: {} };
+        if (smokeFailure) throw new Error("smoke failed");
+        return { ai: "disabled" };
+      },
+    },
+  };
+}
+test("release keeps maintenance enabled throughout ordinary smoke and owner acceptance", async (t) => {
+  const run = publication(t);
+  assert.equal(
+    (await publishRelease(run.options)).status,
+    "published-awaiting-owner-acceptance",
+  );
+  assert.deepEqual(run.maintenance, [true, true]);
+  assert.deepEqual(run.phases, [
+    "recovery",
+    "closed",
+    "owner",
+    "upload",
+    "main-rechecked",
+    "closed",
+    "cleanup",
+  ]);
+  assert.deepEqual(run.selections, ["candidate"]);
+  assert.deepEqual(run.smokeModes, [true]);
+});
+test("subsequent 1.1 release keeps optional real AI grading off by default", async (t) => {
+  const run = publication(t, { previous11: true });
+  await publishRelease(run.options);
+  assert.deepEqual(run.smokeModes, [false]);
+});
+test("lost deploy response is resolved by actual traffic readback", async (t) => {
+  const run = publication(t, { lostResponse: true });
+  assert.equal(
+    (await publishRelease(run.options)).status,
+    "published-awaiting-owner-acceptance",
+  );
+  assert.deepEqual(run.selections, ["candidate"]);
+});
+test("first 1.1 smoke failure stays closed and never automatically selects 1.0", async (t) => {
+  const run = publication(t, { smokeFailure: true });
+  await assert.rejects(
+    publishRelease(run.options),
+    /ordinary-account-smoke.*maintenance enabled.*disabled-for-this-release/,
+  );
+  assert.deepEqual(run.maintenance, [true, true]);
+  assert.deepEqual(run.selections, ["candidate"]);
+});
+test("this launch never automatically selects a prior 1.1 after smoke failure", async (t) => {
+  const run = publication(t, { previous11: true, smokeFailure: true });
+  await assert.rejects(publishRelease(run.options), (error) => {
+    assert.equal(error.release.rollback, "disabled-for-this-release");
+    assert.equal(error.release.live, "candidate-1.1-verified");
+    return true;
+  });
+  assert.deepEqual(run.selections, ["candidate"]);
+  assert.ok(run.maintenance.every(Boolean));
+});
+test("release failure does not overwrite an unexpected operator-selected version", async (t) => {
+  const run = publication(t, {
+    previous11: true,
+    smokeFailure: true,
+    unexpected: true,
+  });
+  await assert.rejects(
+    publishRelease(run.options),
+    /unexpected-version-no-override/,
+  );
+  assert.deepEqual(run.selections, ["candidate"]);
+});
+test("preparation or upload failure revokes the smoke exception and keeps maintenance enabled", async (t) => {
+  for (const failure of ["prepareFailure", "uploadFailure"]) {
+    const run = publication(t, { [failure]: true });
+    await assert.rejects(publishRelease(run.options), (error) => {
+      assert.equal(error.release.live, "previous-1.0");
+      assert.equal(error.release.cleanup, "retired-audit-links-preserved");
+      return true;
+    });
+    assert.ok(run.maintenance.every(Boolean));
+    assert.equal(run.phases.at(-1), "cleanup");
+    assert.deepEqual(run.selections, []);
+  }
+});
+test("failed cleanup cannot be reported as a successful publish or deleted account", async (t) => {
+  const run = publication(t, { cleanupFailure: true });
+  await assert.rejects(publishRelease(run.options), (error) => {
+    assert.equal(error.release.cleanup, "unconfirmed");
+    assert.equal(error.release.phase, "smoke-account-cleanup");
+    return true;
+  });
+  assert.ok(run.maintenance.every(Boolean));
+});
+test("maintenance toggle preserves owner-provided message and recovery estimate", async () => {
+  let payload = JSON.stringify({
+    enabled: false,
+    message: "预计本次升级后恢复",
+    estimatedRestoreAt: "今晚 23:00",
+    retryAfter: 120,
+  });
+  const query = async (sql, params) => {
+    if (sql.startsWith("INSERT")) payload = params[1];
+    return { results: [{ payload }] };
+  };
+  const closed = await setReleaseMaintenance(query, true);
+  assert.deepEqual(closed, {
+    enabled: true,
+    message: "预计本次升级后恢复",
+    estimatedRestoreAt: "今晚 23:00",
+    retryAfter: 120,
+  });
+});
+test("one-time 1.0 recovery metadata is read back and never overwritten", async () => {
+  let payload,
+    reads = 0,
+    writes = 0;
+  const query = async (sql, params) => {
+    assert.equal(params[0], EMERGENCY_KEY);
+    if (sql.startsWith("INSERT")) {
+      writes++;
+      payload = params[1];
+    }
+    return { results: payload ? [{ payload }] : [] };
+  };
+  const options = {
+    query,
+    active: {
+      id: "old",
+      version: {
+        annotations: { "workers/message": `Approved code-only 1.0 ${sha}` },
+      },
+    },
+    readPublic: async () => {
+      reads++;
+      return { version: "1.0", commit: sha };
+    },
+  };
+  await rememberEmergencyVersion(options);
+  await rememberEmergencyVersion(options);
+  assert.equal(writes, 1);
+  assert.equal(reads, 1);
+  assert.equal(JSON.parse(payload).commit, sha);
+});
+test("tested artifact verification rejects a different SHA, altered file or extra build file", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-ci-build-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, "dist/server"), { recursive: true });
+  fs.mkdirSync(path.join(root, "dist/client"), { recursive: true });
+  fs.writeFileSync(path.join(root, "package-lock.json"), "lock");
+  fs.writeFileSync(path.join(root, "dist/server/index.js"), "worker");
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  const evidence = path.join(root, "build.json");
+  fs.writeFileSync(
+    evidence,
+    JSON.stringify({
+      actualCheckout: sha,
+      githubSha: sha,
+      gitTree: "5".repeat(40),
+      packageLockSha256: hash("lock"),
+      buildHashes: { "dist/server/index.js": hash("worker") },
+    }),
+  );
+  assert.equal(verifyTestedBuild({ sha, evidence, root }).files, 1);
+  assert.equal(
+    verifyTestedBuild({ sha, tree: "5".repeat(40), evidence, root }).files,
+    1,
+  );
+  assert.throws(() =>
+    verifyTestedBuild({ sha, tree: "6".repeat(40), evidence, root }),
+  );
+  assert.throws(() =>
+    verifyTestedBuild({ sha: "4".repeat(40), evidence, root }),
+  );
+  fs.writeFileSync(path.join(root, "dist/server/index.js"), "altered");
+  assert.throws(() => verifyTestedBuild({ sha, evidence, root }));
+  fs.writeFileSync(path.join(root, "dist/server/index.js"), "worker");
+  fs.writeFileSync(path.join(root, "dist/client/extra.js"), "extra");
+  assert.throws(() => verifyTestedBuild({ sha, evidence, root }));
+});
+test("first smoke source uses real PDF upload and recognition, confirms no tasks, and reads real initial questions", async () => {
+  const seen = [];
+  const json = async (route, input) => {
+    seen.push(route.split("?")[0]);
+    if (route.endsWith("/courses"))
+      return input
+        ? {
+            course: {
+              courseId: "course",
+              academicYear: "2026-2027",
+              term: "other",
+            },
+          }
+        : { courses: [] };
+    if (route.includes("/status?"))
+      return {
+        state: "awaiting_confirmation",
+        intakeId: "intake",
+        revision: "parsed",
+        receipt: { accountId: smokeId },
+      };
+    if (route.endsWith("/draft"))
+      return {
+        intakeId: "intake",
+        revision: "recognized",
+        draft: {
+          revision: "draft",
+          value: {
+            classification: {
+              title: "Opportunity cost",
+              courseId: null,
+              academicYear: null,
+              term: null,
+            },
+          },
+        },
+      };
+    if (route.endsWith("/confirm")) {
+      assert.deepEqual(input.tasks, []);
+      assert.equal(input.classification.courseId, "course");
+      assert.equal(input.classification.academicYear, "2026-2027");
+      assert.equal(input.classification.term, "other");
+      return { saved: true, materialVersionId: "material" };
+    }
+    if (route.includes("/initial-questions?"))
+      return { questions: [{ questionId: "question" }] };
+    throw new Error("Unexpected route");
+  };
+  const set = await prepareSmokeSource({
+    json,
+    accountId: smokeId,
+    wait: async () => {},
+    call: async (route, form) => {
+      assert.equal(route, "/api/local/v2/intake/upload");
+      assert.ok(form instanceof FormData);
+      const pdf = await form.get("file").text();
+      assert.match(pdf, /Opportunity cost is the value/);
+      assert.match(pdf, /^%PDF-1.4/);
+      return Response.json({ state: "staged", intakeId: "intake" });
+    },
+  });
+  assert.equal(set.questions[0].questionId, "question");
+  assert.ok(
+    seen.indexOf("/api/local/v2/intake/draft") <
+      seen.indexOf("/api/local/v2/intake/confirm"),
+  );
+});
+test("manual publish workflow downloads CI build and never rebuilds or replays historical migrations", () => {
+  const workflow = fs.readFileSync(
+    new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /actions\/download-artifact@v4/);
+  assert.match(workflow, /retention-days: 7/);
+  assert.match(workflow, /release-maintenance-setting\.mjs --close/);
+  assert.doesNotMatch(
+    workflow,
+    /npm run build|node-regression\.mjs|browser-regression\.mjs|migrations apply|approve_1_0_bindings/,
+  );
+  assert.ok(
+    workflow.indexOf("Save private recovery artifact") <
+      workflow.indexOf("run: node scripts/release-1-1.mjs\n"),
+  );
+  assert.equal(
+    fs.existsSync(
+      new URL(
+        "../../../.github/workflows/finish-1-0-deploy.yml",
+        import.meta.url,
+      ),
+    ),
+    false,
+  );
+});
+test("emergency one-click recovery uses the saved point even when deploy response is lost", async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-emergency-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const id = "12345678-1234-1234-1234-123456789abc";
+  let maintenancePayload = "{}",
+    selected;
+  const query = async (sql, params) => {
+    if (params[0] === EMERGENCY_KEY)
+      return {
+        results: [
+          {
+            payload: JSON.stringify({
+              version: "1.0",
+              versionId: id,
+              commit: sha,
+            }),
+          },
+        ],
+      };
+    if (sql.startsWith("INSERT")) maintenancePayload = params[1];
+    return { results: [{ payload: maintenancePayload }] };
+  };
+  const result = await emergencyRollback({
+    directory,
+    query,
+    assertLease: async () => {},
+    read: async () => ({
+      annotations: { "workers/message": `Approved code-only 1.0 ${sha}` },
+    }),
+    select: async (value) => {
+      selected = value;
+      throw new Error("lost response");
+    },
+    active: async () => ({ id: selected }),
+    readPublic: async ({ expectedCommit }) => {
+      assert.equal(expectedCommit, sha);
+    },
+  });
+  assert.equal(result.status, "emergency-1.0-restored");
+  assert.equal(JSON.parse(maintenancePayload).enabled, false);
+});
+
+test("real Wrangler serialization retains assets and inherits every existing binding without four-addition logic", async (t) => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-retained-upload-"),
+  );
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(directory, "server"));
+  fs.mkdirSync(path.join(directory, "client/_next/static"), {
+    recursive: true,
+  });
+  fs.writeFileSync(
+    path.join(directory, "server/index.js"),
+    "export default {fetch(){return new Response('release')}};",
+  );
+  for (const [name, value] of Object.entries({
+    "_next/static/app.js": "export default 1",
+    "favicon.svg": "<svg/>",
+    "pdf.worker.min.mjs": "export default 1",
+    "pdfjs-LICENSE.txt": "license",
+  }))
+    fs.writeFileSync(path.join(directory, "client", name), value);
+  const configPath = path.join(directory, "server/wrangler.json");
+  fs.writeFileSync(
+    configPath,
+    JSON.stringify({
+      name: "unncstudy-workbench",
+      main: "index.js",
+      no_bundle: true,
+      find_additional_modules: true,
+      compatibility_date: "2026-05-15",
+      assets: {
+        directory: "../client",
+        binding: "ASSETS",
+        run_worker_first: true,
+      },
+      d1_databases: [
+        {
+          binding: "DB",
+          database_name: "synthetic",
+          database_id: "invalid-local-fixture",
+        },
+      ],
+      vars: { LOCAL_FIXTURE: "must-not-upload" },
+    }),
+  );
+  const names = [
+    "ACCOUNTS_ENABLED",
+    "ASSETS",
+    "DB",
+    "GRADER_API_KEY",
+    "GRADER_MODEL",
+    "IMPORT_ROUTINE_TOKEN",
+    "LOGIN_PASSWORD_HASH",
+    "MATERIAL_CLEAN",
+    "MATERIAL_ORIGINALS",
+    "PREVIEW_PASSWORD_HASH",
+    "REGISTRATION_PASSWORD_HASH",
+    "ROUTINE_FIRE",
+    "SESSION_SECRET",
+    "STAGE2_ACCESS_ENABLED",
+    "STAGE2_MAINTENANCE_ENABLED",
+  ];
+  const active = {
+    id: "active",
+    version: {
+      resources: {
+        bindings: names.map((name) =>
+          name === "DB"
+            ? {
+                name,
+                type: "d1",
+                id: "SYNTHETIC_DB",
+                database_id: "SYNTHETIC_DB",
+              }
+            : name.startsWith("MATERIAL_")
+              ? { name, type: "r2_bucket", bucket_name: "SYNTHETIC_" + name }
+              : { name, type: name === "ASSETS" ? "assets" : "secret_text" },
+        ),
+        script_runtime: { assets: {} },
+      },
+    },
+  };
+  const id = await uploadRetained({
+    active,
+    sha,
+    configPath,
+    read: async (_route, init) => {
+      if (!init)
+        return {
+          resources: {
+            bindings: active.version.resources.bindings.map((row) =>
+              Object.hasOwn(releaseVariables, row.name)
+                ? {
+                    name: row.name,
+                    type: "plain_text",
+                    text: releaseVariables[row.name],
+                  }
+                : row,
+            ),
+            script_runtime: { assets: { run_worker_first: true } },
+          },
+        };
+      assert.equal(init.method, "POST");
+      const form = await new Response(init.body, {
+        headers: { "Content-Type": init.headers["Content-Type"] },
+      }).formData();
+      const metadata = JSON.parse(form.get("metadata"));
+      assert.equal(metadata.keep_assets, true);
+      assert.equal(metadata.assets.config.run_worker_first, true);
+      assert.deepEqual(metadata.bindings, [
+        ...names
+          .filter((name) => !Object.hasOwn(releaseVariables, name))
+          .map((name) => ({ name, type: "inherit" })),
+        ...Object.entries(releaseVariables).map(([name, text]) => ({
+          name,
+          type: "plain_text",
+          text,
+        })),
+      ]);
+      assert.equal(JSON.stringify(metadata).includes("LOCAL_FIXTURE"), false);
+      return { id: "candidate" };
+    },
+  });
+  assert.equal(id, "candidate");
+  const observed = await readActiveVersion(async (route) =>
+    route.endsWith("/deployments")
+      ? {
+          deployments: [
+            { versions: [{ version_id: "active", percentage: 100 }] },
+          ],
+        }
+      : active.version,
+  );
+  assert.equal(observed.id, "active");
+});
+test("the automatically uploaded smoke PDF is readable by the actual production text parser", async (t) => {
+  const require = createRequire(import.meta.url);
+  const { build } = createRequire(require.resolve("wrangler/package.json"))(
+    "esbuild",
+  );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-smoke-pdf-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const outfile = path.join(directory, "parser.mjs");
+  await build({
+    entryPoints: [
+      new URL("../lib/intake/parsing.ts", import.meta.url).pathname,
+    ],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    external: ["pdfjs-dist/legacy/build/pdf.mjs"],
+  });
+  const parser = await import(pathToFileURL(outfile));
+  const pdfjs = await import(
+    pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs"))
+  );
+  const read = await parser
+    .createPdfDocumentParser({ loadPdfJs: async () => pdfjs })
+    .parse(smokeSourcePdf(), "release-smoke.pdf");
+  assert.equal(read.pages.length, 1);
+  assert.ok(read.pages[0].text.length > 400);
+  assert.match(
+    read.pages[0].text,
+    /Opportunity cost is the value of the next best alternative/,
+  );
+});

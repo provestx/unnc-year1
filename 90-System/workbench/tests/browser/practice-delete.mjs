@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
@@ -18,6 +19,7 @@ const browser = await chromium.launch({
 const results = [],
   errors = [],
   syncRequests = [];
+let nativeWorker;
 async function check(name, run) {
   const ctx = await browser.newContext({
       viewport: { width: 1280, height: 900 },
@@ -284,11 +286,16 @@ try {
         .getByRole("button", { name: "开始掌握检测", exact: true })
         .waitFor();
       assert.equal(await page.getByLabel("我的回答").count(), 0);
+      const me = await (await ctx.request.get(worker.url + "/auth/me")).json();
+      assert.equal(me.account.role, "admin");
       const refused = await ctx.request.post(
         worker.url + "/api/local/sessions",
-        { data: archived },
+        {
+          data: archived,
+          headers: { Origin: worker.url, "X-Workbench-CSRF": me.csrfToken },
+        },
       );
-      assert.ok(refused.status() >= 400);
+      assert.equal(refused.status(), 400);
       assert.match((await refused.json()).error, /归档|回收站/);
     },
   );
@@ -447,36 +454,70 @@ try {
     },
   );
   await check(
-    "375px preview结果没有删除入口，服务端拒绝伪造归档，回答仅留本页",
+    "375px 已退役 preview 无法登录或打开练习，伪造删除与入账请求均拒绝",
     async ({ ctx, page }) => {
+      // The earlier cases retain explicit local legacy-admin archive coverage.
+      // Retired preview is checked against the actual configured native server.
+      nativeWorker = await startNativeFixture();
       await page.setViewportSize({ width: 375, height: 812 });
-      await login(page, "preview");
-      await begin(page);
+      await page.goto(nativeWorker.url + "/auth/login");
+      await page.getByLabel("用户名", { exact: true }).fill("preview");
+      await page
+        .getByLabel("密码", { exact: true })
+        .fill("synthetic-preview-only");
+      const loginResponse = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/auth/login" &&
+          response.request().method() === "POST",
+      );
+      await page
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .click();
+      assert.equal((await loginResponse).status(), 401);
+      assert.equal(
+        (await ctx.request.get(nativeWorker.url + "/auth/me")).status(),
+        401,
+      );
       const writes = [];
       page.on("request", (r) => {
-        if (r.method() === "POST") writes.push(new URL(r.url()).pathname);
+        if (
+          r.method() === "POST" &&
+          new URL(r.url()).pathname.startsWith("/api/")
+        )
+          writes.push(new URL(r.url()).pathname);
       });
-      await page.getByLabel("我的回答").fill("Synthetic preview answer");
-      await page.getByRole("button", { name: "结束本轮", exact: true }).click();
+      await page.goto(nativeWorker.url + "/practice/mastery");
+      await page.waitForURL((url) => url.pathname === "/auth/login");
       assert.equal(
-        await page
-          .getByRole("button", { name: "删除本轮记录", exact: true })
-          .count(),
+        await page.locator(".practice-main,.private-learning-panel").count(),
+        0,
+      );
+      assert.equal(
+        await page.getByLabel("我的回答", { exact: true }).count(),
+        0,
+      );
+      assert.equal(
+        await page.getByLabel("我的新作答", { exact: true }).count(),
         0,
       );
       assert.deepEqual(writes, []);
-      assert.equal(
-        (
-          await ctx.request.post(worker.url + "/api/local/history/archive", {
-            data: {
-              id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-              opId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-              archived: true,
-            },
-          })
-        ).status(),
-        403,
-      );
+      for (const route of [
+        "/api/local/history/archive",
+        "/api/local/sessions/import",
+        "/api/local/v2/learning/archive",
+      ])
+        assert.equal(
+          (
+            await ctx.request.post(nativeWorker.url + route, {
+              data: {
+                id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                opId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                archived: true,
+              },
+            })
+          ).status(),
+          401,
+        );
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -503,5 +544,6 @@ try {
   if (results.some((r) => !r.passed)) process.exitCode = 1;
 } finally {
   await browser.close();
+  await nativeWorker?.close();
   await worker.close();
 }

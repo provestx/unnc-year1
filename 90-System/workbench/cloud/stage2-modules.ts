@@ -1,3 +1,4 @@
+import { createCourseCreation } from "./materials/course-creation";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { MaterialLifecycleService } from "./materials/lifecycle";
 import { projectContributor } from "./access/account-lifecycle";
@@ -29,7 +30,11 @@ import type {
   ParseDispatcher,
   PrivateStorage,
 } from "./intake/ports";
-import type { DraftProviderPort, Stage2WorkJob } from "../lib/stage2-contracts";
+import type {
+  DraftProviderPort,
+  MaterialPort,
+  Stage2WorkJob,
+} from "../lib/stage2-contracts";
 import type { createStage2AccessAssembly } from "./stage2-access-assembly";
 import {
   assertModelDomainPorts,
@@ -65,6 +70,13 @@ type Ports = Parameters<
     >["createModules"]
   >
 >[0];
+type LearningSourceMethod =
+  "eligibility" | "initialQuestions" | "learningSourceRevision";
+type PrivateLearningSource = {
+  [Method in LearningSourceMethod]: (
+    ...args: Parameters<NonNullable<MaterialPort[Method]>>
+  ) => Promise<Awaited<ReturnType<NonNullable<MaterialPort[Method]>>> | null>;
+};
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
 // discovered, installed or provisioned, and no production mock is substituted.
 export function createStage2Modules(
@@ -77,6 +89,7 @@ export function createStage2Modules(
     provider?: DraftProviderPort;
     modelDomainPorts?: ModelDomainPorts;
     learning?: { model?: LearningModelPort };
+    privateLearningSource?: PrivateLearningSource;
     materialLifecycle?: boolean | { now?: () => Date };
     parseTimeoutMs?: number;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
@@ -176,6 +189,28 @@ export function createStage2Modules(
     auditOwner: async (id) =>
       (await repository.contributor(id))?.accountId ?? null,
   });
+  // An account's confirmed original is an independent source namespace. It
+  // never fabricates clean pages or shared-bank evidence; absent private
+  // receipts alone permit falling back to the existing shared material path.
+  const learningMaterials = {
+    eligibility: async (...args: Parameters<MaterialPort["eligibility"]>) =>
+      (await options.privateLearningSource?.eligibility(...args)) ??
+      materials.eligibility(...args),
+    initialQuestions: async (
+      ...args: Parameters<MaterialPort["initialQuestions"]>
+    ) => {
+      if (await options.privateLearningSource?.eligibility(...args))
+        return options.privateLearningSource!.initialQuestions(...args);
+      return materials.initialQuestions(...args);
+    },
+    learningSourceRevision: async (
+      ...args: Parameters<NonNullable<MaterialPort["learningSourceRevision"]>>
+    ) => {
+      if (await options.privateLearningSource?.eligibility(...args))
+        return options.privateLearningSource!.learningSourceRevision(...args);
+      return materials.learningSourceRevision(...args);
+    },
+  };
   const sourceEnqueueWork =
     options.enqueueWork ??
     (async (job: Stage2WorkJob) => {
@@ -268,7 +303,7 @@ export function createStage2Modules(
       ? {
           learning: new PrivateLearningService({
             identity: ports.identity,
-            materials,
+            materials: learningMaterials,
             repository: new D1LearningRepository(db),
             commitGuard: createD1LearningCommitGuard(db, ports.identity, {
               materialLifecycle: Boolean(options.materialLifecycle),
@@ -308,7 +343,10 @@ export function createStage2Modules(
           }>();
         const items = [];
         for (const row of rows.results) {
-          if ((await materials.eligibility(fresh, row.version_id)).eligible)
+          if (
+            (await learningMaterials.eligibility(fresh, row.version_id))
+              .eligible
+          )
             items.push(
               ownedMaterialSchema.parse({
                 materialVersionId: row.version_id,
@@ -325,6 +363,8 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      regenerateQuestions: (actor, input) =>
+        safe(() => intake.regenerateQuestions(actor, input)),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       status: (actor, id) => safe(() => intake.status(actor, id)),
       draft: (actor, input) => safe(() => intake.draft(actor, input)),
@@ -333,7 +373,10 @@ export function createStage2Modules(
       resume: (actor, input) => safe(() => intake.resume(actor, input)),
     },
     materials: {
-      eligibility: (actor, id) => safe(() => materials.eligibility(actor, id)),
+      eligibility: (actor, id) =>
+        safe(() => learningMaterials.eligibility(actor, id)),
+      learningSourceRevision: (actor, id) =>
+        safe(() => learningMaterials.learningSourceRevision(actor, id)),
       original: (actor, id) =>
         safe(async () => {
           if (options.materialLifecycle) await ports.identity.revalidate(actor);
@@ -353,12 +396,12 @@ export function createStage2Modules(
         }),
       initialQuestions: (actor, id) =>
         safe(async () => {
-          const result = await materials.initialQuestions(actor, id);
+          const result = await learningMaterials.initialQuestions(actor, id);
           if (options.materialLifecycle) {
             await ports.identity.revalidate(actor);
             if (
-              (await materials.eligibility(actor, id)).initialQuestions !==
-              "ready"
+              (await learningMaterials.eligibility(actor, id))
+                .initialQuestions !== "ready"
             )
               throw new IntakeError("UPLOAD_REQUIRED", 403);
           }
@@ -366,13 +409,17 @@ export function createStage2Modules(
         }),
       bodyReader,
     },
-    courses: () =>
+    createCourse: createCourseCreation(db, ports.identity),
+    courses: (actor) =>
+      safe(async () => {
+        const fresh = await ports.identity.revalidate(actor);
+        return (await repository.courses(fresh.accountId)).map(
+          validateCourseIdentity,
+        );
+      }),
+    catalog: (accountId) =>
       safe(async () =>
-        (await repository.courses()).map(validateCourseIdentity),
-      ),
-    catalog: () =>
-      safe(async () =>
-        (await repository.courses()).map(validateCourseIdentity),
+        (await repository.courses(accountId)).map(validateCourseIdentity),
       ),
     background: {
       async process(job) {

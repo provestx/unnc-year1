@@ -1,0 +1,171 @@
+// This first-batch release uses the user's authorized targeted Linux validation.
+// Keep full validation available explicitly; never relabel targeted as full CI.
+// Main promotion proves the same tree, not another test run on the merge SHA.
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+const integration = "codex/1.1-integration";
+const hash = (value) => /^[a-f0-9]{40}$/.test(value ?? "");
+const validationPolicies = {
+  "targeted-linux": {
+    workflow: "release-targeted-validation.yml",
+    events: ["push"],
+    jobs: ["targeted_validation"],
+    fullRegression: false,
+  },
+  full: {
+    workflow: "workbench-regression.yml",
+    events: ["push", "workflow_dispatch"],
+    jobs: ["node_regression", "browser_regression", "regression"],
+    fullRegression: true,
+  },
+};
+export async function verifiedBuild({
+  sha,
+  branch = "main",
+  repository,
+  token,
+  request = fetch,
+  validationScope = "targeted-linux",
+}) {
+  const policy = validationPolicies[validationScope];
+  if (
+    !Object.hasOwn(validationPolicies, validationScope) ||
+    (sha !== undefined && !hash(sha)) ||
+    !["main", integration].includes(branch) ||
+    !/^[\w.-]+\/[\w.-]+$/.test(repository ?? "")
+  )
+    throw new Error("Invalid release source");
+  const get = async (route) => {
+    const response = await request(
+      `https://api.github.com/repos/${repository}/${route}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      },
+    );
+    if (!response.ok)
+      throw new Error(`GitHub CI read failed: HTTP ${response.status}`);
+    return response.json();
+  };
+  const current = await get(`git/ref/heads/${branch}`);
+  sha ??= current.object?.sha;
+  if (!hash(sha) || current.object?.sha !== sha)
+    throw new Error(`Release commit is no longer current ${branch}`);
+  let mainSha = null;
+  if (branch === "main") {
+    mainSha = sha;
+    const associated = await get(`commits/${mainSha}/pulls?per_page=100`);
+    const matches = associated.filter(
+      (pr) =>
+        pr.merge_commit_sha === mainSha &&
+        pr.base?.ref === "main" &&
+        pr.head?.ref === integration &&
+        pr.merged_at,
+    );
+    if (matches.length !== 1)
+      throw new Error(
+        "Main must be the merge of the final integration pull request",
+      );
+    const pr = await get(`pulls/${matches[0].number}`);
+    if (
+      pr.merged !== true ||
+      pr.merge_commit_sha !== mainSha ||
+      pr.base?.ref !== "main" ||
+      pr.head?.ref !== integration ||
+      pr.base?.repo?.full_name !== repository ||
+      pr.head?.repo?.full_name !== repository ||
+      !hash(pr.head?.sha)
+    )
+      throw new Error("Final merged pull request provenance did not read back");
+    sha = pr.head.sha;
+    if ((await get(`git/ref/heads/${integration}`)).object?.sha !== sha)
+      throw new Error("Final integration head changed after review");
+  }
+  const source = await get(`git/commits/${sha}`);
+  if (source.sha !== sha || !hash(source.tree?.sha))
+    throw new Error("Tested source tree is unavailable");
+  const tree = source.tree.sha;
+  if (mainSha) {
+    const promoted = await get(`git/commits/${mainSha}`);
+    if (promoted.sha !== mainSha || promoted.tree?.sha !== tree)
+      throw new Error(
+        "Merged main tree differs from the tested integration source",
+      );
+  }
+  const runs = await get(
+    `actions/workflows/${policy.workflow}/runs?head_sha=${sha}&per_page=100`,
+  );
+  const run = runs.workflow_runs
+    ?.filter(
+      (item) =>
+        item.head_sha === sha &&
+        item.head_branch === integration &&
+        item.path === `.github/workflows/${policy.workflow}` &&
+        policy.events.includes(item.event),
+    )
+    .sort((a, b) => b.id - a.id)[0];
+  if (!run || run.status !== "completed" || run.conclusion !== "success")
+    throw new Error(
+      "Final integration has no successful exact-scope validation run",
+    );
+  const jobs = await get(
+    `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+  );
+  if (
+    !policy.jobs.every((name) => {
+      const matches = jobs.jobs?.filter((job) => job.name === name) ?? [];
+      return matches.length === 1 && matches[0].conclusion === "success";
+    })
+  )
+    throw new Error(
+      "Required exact-scope validation jobs must pass for this source SHA",
+    );
+  const artifacts = await get(`actions/runs/${run.id}/artifacts?per_page=100`);
+  const artifact = artifacts.artifacts?.find(
+    (item) => item.name === `workbench-build-${sha}` && !item.expired,
+  );
+  if (!artifact)
+    throw new Error("Tested source build artifact is missing or expired");
+  if ((await get(`git/ref/heads/${branch}`)).object?.sha !== (mainSha ?? sha))
+    throw new Error("Release branch changed during provenance verification");
+  return {
+    runId: run.id,
+    artifactId: artifact.id,
+    sha,
+    mainSha,
+    tree,
+    validationScope,
+    fullRegression: policy.fullRegression,
+  };
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const result = await verifiedBuild({
+      sha: process.env.RELEASE_SOURCE_BRANCH
+        ? undefined
+        : process.env.GITHUB_SHA,
+      branch: process.env.RELEASE_SOURCE_BRANCH || "main",
+      repository: process.env.GITHUB_REPOSITORY,
+      token: process.env.GH_TOKEN,
+    });
+    fs.appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `run-id=${result.runId}\nartifact-id=${result.artifactId}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\n`,
+    );
+    console.log(
+      result.mainSha
+        ? `Candidate promotion provenance: source ${result.sha}; main ${result.mainSha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}. No main tests were rerun.`
+        : `Integration source ${result.sha}; tree ${result.tree}; validationScope=${result.validationScope}; fullRegression=${result.fullRegression}; run ${result.runId}`,
+    );
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

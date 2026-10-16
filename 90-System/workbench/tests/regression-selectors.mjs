@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   selectNodeRegression,
@@ -22,8 +21,6 @@ const app = fileURLToPath(new URL("..", import.meta.url));
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 const nodeRunner = path.join(app, "scripts/node-regression.mjs");
 const browserRunner = path.join(app, "scripts/browser-regression.mjs");
-const protectedReleaseHash =
-  "6a7e9706e3e2f85ad834ecd9c588c71de68196f38ef847628feed5ef646fce80";
 const readWorkflow = (name) =>
   fs.readFileSync(path.join(repo, ".github/workflows", name), "utf8");
 function fixture(t) {
@@ -103,9 +100,11 @@ test("actual Node CLI executes the previously omitted production-package failure
 });
 test("browser selection preserves all previous files and includes integrated recovery flows", () => {
   const selected = selectBrowserRegression(app);
-  assert.equal(selected.length, 29);
+  assert.equal(selected.length, 33);
   assert.equal(new Set(selected).size, selected.length);
   assert.ok(selected.includes("tests/browser/stage6-maintenance.mjs"));
+  assert.ok(selected.includes("tests/browser/registration-transient.mjs"));
+  assert.ok(selected.includes("tests/browser/frontend-focus-usability.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-focus-scope.mjs"));
   assert.ok(selected.includes("tests/browser/stage7-draft-leave.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-workspace-recovery.mjs"));
@@ -192,92 +191,29 @@ test("both runners turn a child signal or spawn error into failure", async (t) =
     );
   }
 });
-test("candidate regression push and dispatch can validate without changing old release authorization", () => {
+test("1.1 CI keeps focused PR checks and complete manual integration builds without production writes", () => {
   const workflow = readWorkflow("workbench-regression.yml");
-  const [regression, protectedJobs] = workflow.split(
-    "  # A single explicitly authorized release.",
-  );
-  assert.match(regression, /branches:.*codex\/stage2-contracts/);
-  assert.match(regression, /workflow_dispatch:/);
-  assert.match(
-    regression,
-    /if:.*github\.ref == 'refs\/heads\/codex\/stage2-contracts'/,
-  );
-  assert.match(regression, /fetch-depth: 0/);
-  assert.match(regression, /permissions:\n  contents: read/);
+  assert.match(workflow, /push:\n    branches: \[main\]/);
+  assert.match(workflow, /pull_request:/);
+  assert.match(workflow, /cancel-in-progress: true/);
+  assert.match(workflow, /feature_checks:/);
+  assert.match(workflow, /node scripts\/related-regression\.mjs/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /fetch-depth: 0/);
+  assert.match(workflow, /permissions:\n  contents: read/);
   assert.doesNotMatch(
-    regression,
-    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs/,
+    workflow,
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy/,
   );
-  assert.match(regression, /node scripts\/node-regression\.mjs/);
-  assert.match(regression, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
-  assert.match(regression, /if: always\(\)[\s\S]*regression-provenance/);
-  assert.ok(protectedJobs);
-  const protectedBytes = Buffer.from(
-    "  # A single explicitly authorized release." + protectedJobs,
-  );
-  assert.equal(
-    createHash("sha256").update(protectedBytes).digest("hex"),
-    protectedReleaseHash,
-  );
-  assert.match(
-    protectedJobs,
-    /github\.event_name == 'push' &&\s+github\.ref == 'refs\/heads\/codex\/joint-task-release-v0513'/,
-  );
-  assert.doesNotMatch(protectedJobs, /codex\/stage2-contracts/);
-});
-test("publish-site preserves the single approved input, source lease owner and complete regression", () => {
-  // Keep the original workflow byte-for-byte except the reviewed opt-in,
-  // full checkout, Node selector, source-derived lease owner and time for checks.
-  const baseline = execFileSync(
-    "git",
-    [
-      "show",
-      "8d4cb19f038254fff129b43909476d5133a2319e:.github/workflows/publish-site.yml",
-    ],
-    { cwd: repo, encoding: "utf8" },
-  );
-  assert.equal(
-    readWorkflow("publish-site.yml"),
-    baseline
-      .replace("timeout-minutes: 20", "timeout-minutes: 60")
-      .replace(
-        "      - uses: actions/checkout@v4\n",
-        "      - uses: actions/checkout@v4\n" +
-          "        with:\n" +
-          "          fetch-depth: 0\n",
-      )
-      .replace(
-        "UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}",
-        "UNNC_LEASE_OWNER: publish-${{ github.sha }}",
-      )
-      .replace("node --test tests/*.mjs", "node scripts/node-regression.mjs")
-      .replace(
-        "  workflow_dispatch:\n",
-        "  workflow_dispatch:\n" +
-          "    inputs:\n" +
-          "      approve_1_0_bindings:\n" +
-          '        description: "允许已审查候选新增两个指定 R2 绑定及 1.0 变量；不替代迁移与发布审批"\n' +
-          "        type: boolean\n" +
-          "        default: false\n" +
-          "        required: false\n",
-      )
-      .replace(
-        "          CLOUDFLARE_DEPLOY: '1'\n" +
-          "          WRANGLER_SEND_METRICS: 'false'\n" +
-          "          WRANGLER_WRITE_LOGS: 'false'\n",
-        '          CLOUDFLARE_DEPLOY: "1"\n' +
-          '          WRANGLER_SEND_METRICS: "false"\n' +
-          '          WRANGLER_WRITE_LOGS: "false"\n',
-      )
-      .replace(
-        "          TZ: Asia/Shanghai\n",
-        "          TZ: Asia/Shanghai\n" +
-          "          UNNC_APPROVE_1_0_BINDINGS: ${{ inputs.approve_1_0_bindings && 'true' || 'false' }}\n",
-      ),
+  assert.match(workflow, /node scripts\/node-regression\.mjs/);
+  assert.match(workflow, /REGRESSION_EVIDENCE_DIR: outputs\/regression/);
+  assert.match(workflow, /workbench-build-\$\{\{ github\.sha \}\}/);
+  assert.ok(
+    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") <
+      workflow.indexOf("node scripts/prepare-retained-test-build.mjs"),
   );
 });
-test("parallel candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
+test("manual full candidate regression requires both jobs, retains file budgets and separates exact-source provenance artifacts", () => {
   const [candidate] = readWorkflow("workbench-regression.yml").split(
     "  # A single explicitly authorized release.",
   );
@@ -303,4 +239,109 @@ test("parallel candidate regression requires both jobs, retains file budgets and
     /regression-provenance-browser-\$\{\{ github\.sha \}\}/,
   );
   assert.match(candidate, /node scripts\/browser-regression\.mjs/);
+});
+
+test("first-batch promotion reuses the exact tested tree without a second full run", () => {
+  const workflow = readWorkflow("workbench-regression.yml");
+  for (const name of ["node_regression", "browser_regression", "regression"]) {
+    const block = workflow.split(`  ${name}:\n`)[1].split("    runs-on:")[0];
+    assert.match(block, /github.event_name == 'workflow_dispatch'/);
+    assert.match(block, /github.ref == 'refs\/heads\/codex\/1\.1-integration'/);
+    assert.doesNotMatch(block, /refs\/heads\/main/);
+  }
+  const focused = workflow
+    .split("  feature_checks:\n")[1]
+    .split("    runs-on:")[0];
+  assert.match(focused, /github.head_ref != 'codex\/1\.1-integration'/);
+  const promotion = workflow.split("  promotion_provenance:\n")[1];
+  assert.match(promotion, /github.ref == 'refs\/heads\/main'/);
+  assert.match(promotion, /node scripts\/release-ci-status\.mjs/);
+  assert.doesNotMatch(promotion, /npm ci|node-regression|browser-regression/);
+});
+
+test("authorized targeted push validation names its limited scope and never runs full suites or production operations", () => {
+  const workflow = readWorkflow("release-targeted-validation.yml");
+  assert.match(workflow, /push:\n    branches: \["codex\/1\.1-integration"\]/);
+  assert.doesNotMatch(workflow, /workflow_dispatch:|pull_request:/);
+  assert.equal(
+    [...workflow.split("jobs:\n")[1].matchAll(/^  [a-z_]+:\n/gm)].length,
+    1,
+  );
+  assert.match(workflow, /jobs:\n  targeted_validation:\n/);
+  assert.match(
+    workflow,
+    /if: github.event_name == 'push' && github.ref == 'refs\/heads\/codex\/1\.1-integration'/,
+  );
+  assert.match(workflow, /runs-on: ubuntu-24\.04/);
+  assert.match(workflow, /permissions:\n  contents: read\n/);
+  assert.doesNotMatch(
+    workflow,
+    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy|continue-on-error|node scripts\/(?:node|browser)-regression\.mjs/,
+  );
+  assert.match(
+    workflow,
+    /validationScope:'targeted-linux',fullRegression:false/,
+  );
+  assert.match(workflow, /npm ci --workspaces=false/);
+  for (const command of [
+    "npm run test:release-docs",
+    "npm run test:release-runtime",
+    "npm exec tsc -- --noEmit",
+    "npm run lint",
+    "npm run format:check",
+    "npm run build",
+  ])
+    assert.ok(workflow.includes(command), command);
+  const selected = workflow
+    .split("const files=[\n")[1]
+    .split("          ];")[0]
+    .match(/tests\/[^']+\.mjs/g);
+  assert.deepEqual(selected, [
+    "tests/phase15-production-bootstrap.mjs",
+    "tests/ordinary-site-maintenance.mjs",
+    "tests/release-smoke-maintenance.mjs",
+    "tests/release-promotion.mjs",
+    "tests/release-1-1.mjs",
+    "tests/release-upload-validation.mjs",
+    "tests/release-upload-isolation.mjs",
+    "tests/release-safe-diagnostics.mjs",
+    "tests/regression-selectors.mjs",
+  ]);
+  for (const file of selected)
+    assert.ok(fs.statSync(path.join(app, file)).isFile());
+  assert.match(
+    workflow,
+    /const files=\['tests\/browser\/frontend-focus-usability\.mjs'\];/,
+  );
+  assert.match(workflow, /const executable=chromium\.executablePath\(\);/);
+  assert.match(workflow, /Complete Chromium executable is required/);
+  assert.equal(
+    [
+      ...workflow.matchAll(
+        /process\.exitCode=evidence\.finish\(outcome\.exitCode\)/g,
+      ),
+    ].length,
+    2,
+  );
+  assert.equal([...workflow.matchAll(/timeout:180000/g)].length, 2);
+  assert.match(workflow, /TARGETED_NODE_RESULT/);
+  assert.match(workflow, /TARGETED_BROWSER_RESULT/);
+  const prepare = workflow.indexOf(
+    "node scripts/prepare-retained-test-build.mjs",
+  );
+  assert.ok(workflow.indexOf("outputs/regression/build.json") < prepare);
+  assert.ok(
+    workflow.indexOf("tar -czf outputs/workbench-build.tar.gz dist") < prepare,
+  );
+  assert.ok(
+    workflow.indexOf(
+      "name: Save successful original build for manual release",
+    ) > workflow.indexOf("name: Real browser focus and tab return checks"),
+  );
+  assert.match(workflow, /name: workbench-build-\$\{\{ github.sha \}\}/);
+  assert.match(
+    workflow,
+    /name: Save actual targeted results, logs, provenance and focus reports\n        if: always\(\)/,
+  );
+  assert.match(workflow, /90-System\/workbench\/outputs\/frontend-focus\//);
 });

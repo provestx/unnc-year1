@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
-const worker = await testWorker(),
+const worker = await startNativeFixture(),
   browser = await chromium.launch({
     headless: true,
     executablePath: process.env.CHROMIUM_EXECUTABLE,
@@ -56,16 +56,6 @@ async function browserRequest(page, path, method = "GET", body) {
       bytes: Buffer.byteLength(result.text),
     }),
   );
-  if (result.status >= 500)
-    console.error(
-      JSON.stringify({
-        event: "privacy-runtime-error-body",
-        method,
-        path,
-        status: result.status,
-        text: result.text.slice(0, 2000),
-      }),
-    );
   return result;
 }
 try {
@@ -119,49 +109,79 @@ try {
     if (message.text().startsWith("PRIVACY_RESPONSE "))
       console.log(message.text());
   });
-  await page.goto(worker.url);
-  await page.getByLabel("用户名").fill("preview");
-  await page.getByLabel("密码").fill("synthetic-preview-only");
-  await page.getByRole("button", { name: "进入工作台" }).click();
-  await page.waitForSelector(".page-heading");
+  await worker.login(page, "native_alice");
+  const alice = worker.users.native_alice,
+    bob = worker.users.native_bob;
   const response = await browserRequest(page, "/api/local/data"),
     data = JSON.parse(response.text);
   assert.equal(response.status, 200);
+  assert.equal(data.account.id, alice.id);
   assert.equal(data.sessions.length, 0);
   assert.equal(
     JSON.stringify(data).includes("ADMIN_PRIVATE_REVISION_MARKER"),
     false,
   );
+  assert.equal(JSON.stringify(data).includes(alice.marker), true);
+  assert.equal(JSON.stringify(data).includes(bob.marker), false);
   assert.equal("fileAssets" in data, false);
   assert.equal("previewAssets" in data, false);
   const original = "/__private/files/revision.md";
-  assert.ok([403, 404].includes((await browserRequest(page, original)).status));
-  const url =
-    "/api/local/file?path=" + encodeURIComponent(worker.files[1].path);
+  assert.equal((await browserRequest(page, original)).status, 403);
+  const url = "/api/local/file?path=" + encodeURIComponent(alice.files[1].path);
   const download = await browserRequest(page, url),
     body = download.text;
   assert.equal(download.status, 200);
   assert.ok(body.includes("Synthetic revision"));
+  assert.ok(body.includes(alice.marker));
+  assert.equal(body.includes(bob.marker), false);
   assert.equal(body.includes("ADMIN_PRIVATE_REVISION_MARKER"), false);
+  const bobCtx = await browser.newContext(),
+    bobPage = await bobCtx.newPage();
+  bobPage.on("pageerror", (error) => errors.push(error.message));
+  await worker.login(bobPage, "native_bob");
+  const bobDataResponse = await browserRequest(bobPage, "/api/local/data"),
+    bobData = JSON.parse(bobDataResponse.text);
+  assert.equal(bobDataResponse.status, 200);
+  assert.equal(bobData.account.id, bob.id);
+  assert.equal(JSON.stringify(bobData).includes(alice.marker), false);
+  assert.equal(JSON.stringify(bobData).includes(bob.marker), true);
+  const bobFile =
+      "/api/local/file?path=" + encodeURIComponent(bob.files[1].path),
+    bobDownload = await browserRequest(bobPage, bobFile);
+  assert.equal(bobDownload.status, 200);
+  assert.ok(bobDownload.text.includes(bob.marker));
+  assert.equal(bobDownload.text.includes(alice.marker), false);
+  const foreignToAlice = await browserRequest(page, bobFile),
+    foreignToBob = await browserRequest(bobPage, url);
+  assert.equal(foreignToAlice.status, 404);
+  assert.equal(foreignToBob.status, 404);
+  assert.equal(foreignToAlice.text.includes(bob.marker), false);
+  assert.equal(foreignToBob.text.includes(alice.marker), false);
   await page.goto(
     worker.url +
       "/courses?course=CALC&file=" +
-      encodeURIComponent(worker.files[1].path),
+      encodeURIComponent(alice.files[1].path),
   );
   await page.getByText("Synthetic revision", { exact: true }).waitFor();
+  await page.getByText(alice.marker, { exact: true }).waitFor();
   assert.equal(
     (await page.locator("body").innerText()).includes(
       "ADMIN_PRIVATE_REVISION_MARKER",
     ),
     false,
   );
+  assert.equal(
+    (await page.locator("body").innerText()).includes(bob.marker),
+    false,
+  );
   // Diagnose the same private GET before the denied POST sequence as well.
   // Keep the original sequence below; a diagnostic failure is never a pass.
   const firstPrivate = await browserRequest(
     page,
-    "/api/local/history/session?id=synthetic-only",
+    "/api/local/history/session?id=" + bob.id,
   );
-  assert.equal(firstPrivate.status, 403);
+  assert.equal(firstPrivate.status, 404);
+  assert.equal(firstPrivate.text.includes(bob.marker), false);
   const repetitions = Number(process.env.PRIVACY_REPEAT || 3);
   assert.ok(
     Number.isSafeInteger(repetitions) &&
@@ -180,13 +200,9 @@ try {
         403,
       );
     assert.equal(
-      (
-        await browserRequest(
-          page,
-          "/api/local/history/session?id=synthetic-only",
-        )
-      ).status,
-      403,
+      (await browserRequest(page, "/api/local/history/session?id=" + bob.id))
+        .status,
+      404,
     );
   }
   assert.equal(
@@ -196,16 +212,18 @@ try {
     true,
   );
   assert.deepEqual(errors, []);
+  await bobCtx.close();
   await ctx.close();
   console.log(
     JSON.stringify({
-      passed: 4,
+      passed: 5,
       isolated: true,
       pageErrors: errors.length,
       checks: [
-        "role-safe data",
+        "real native account data isolation",
         "private direct asset denied",
-        "approved knowledge download and reader",
+        "owned knowledge download and reader",
+        "other native account downloads denied in both directions",
         "writes and private detail denied",
       ],
     }),

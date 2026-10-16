@@ -20,6 +20,14 @@ export class ProviderHttpError extends IntakeError {
     super("UNAVAILABLE", status, status === 429 || status >= 500);
   }
 }
+// Only the server executor/transport can establish that provider dispatch never
+// began. Ordinary network errors cannot carry this monetary refund decision.
+export class ModelNotSentError extends IntakeError {
+  constructor(code: ErrorCode = "UNAVAILABLE", status = 503) {
+    super(code, status, true);
+    this.name = "ModelNotSentError";
+  }
+}
 export function logIntakeFailure(
   step: "assembly" | "deepseek" | "intake_background",
   error: unknown,

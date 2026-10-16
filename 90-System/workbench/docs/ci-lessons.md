@@ -1,5 +1,48 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-16：新旧维护状态的响应归因与真实切标签夹具
+
+- Run：[38913743139](https://github.com/provestx/unnc-year1/actions/runs/38913743139)，event/实际checkout均 `2f9e620c5c7f8b9b8a118c1f7cca881a689964a5`。Node job117015799006完整2673 tests，2671pass/2fail，cancel/skip/todo0，真实child status1/signal null/spawnError null；docs5/runtime215通过，类型/lint/格式未执行。Ubuntu24.04.5、Node24.21.0、lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6`。上轮related-regression与1.0文案失败本轮均通过，没有重跑旧run。
+- Node两个失败同属 `phase15-production-bootstrap.mjs:279/305` 的SQLite与D1场景。原完整25项本地23pass/2fail；实读新 `site:maintenance` 无行、未bind且enabled=false，但旧release fence确为closed，`assertMaintenanceOpen`抛真实 `ReleaseMaintenanceError(MAINTENANCE_CLOSED)`。黄1只归因新site维护，漏掉旧维护，退为泛化暂时故障提示。不能只改原 `/维护/` 断言：最小恢复真实legacy bound+closed的固定维护503/header，新site关闭时普通batch错误仍generic。保留全部原503、零数据库hash变更、runtime/fence和正式legacy边界断言，加双状态/class/header证明；完整bootstrap25+ordinary8+smoke4本地37/37，类型/格式/lint通过。下次最小检查：共用catch归因变化同时执行新site和原legacy fence完整消费者，不能仅靠新普通维护文件。
+- Browser job117015798534实际33文件全部执行，前32个child0；最后 `frontend-focus-usability.mjs:596` child1，仅real-browser-tab-return false，其余7check pass、skip0、errors/external/bridgeFailures空。原工作流未收集outputs/frontend-focus报告与截图；实际下载并核对artifact12051854233，ZIP SHA256 `f537ebb0461d494a9ce05e7b24c95f12b0349d59d4f8dcae2ab5fbfd257c3105` 的21成员没有这些文件。因此无法从原CI回溯到底是无事件还是后续DOM判定，不能先归咎平台、增加Linux skip、放时限或伪造事件。只在独立本地控制实验确认最小修复，原失败证据永久保留。
+- 本地控制实验实读锁定Playwright1.64.0安装源码，对每页默认发送 `Emulation.setFocusEmulationEnabled({enabled:true})`。仅真实切标签子例关闭此自动化焦点模拟，保留真实 `bringToFront` 与原1200ms，增加 `event.isTrusted` 的blur/focus及后台hasFocus=false断言，随后恢复原页模拟；其余确定性事件子例不变。最终修复 `afdf0d91bf4271b0af4b9ed818ca4b53bc3a747c` 的本地完整8项8pass/0skip，eventStarted与trustedTransition为true，errors/external/bridgeFailures空。删除旧macOS skip，补采集outputs/frontend-focus/。日志SHA256 `ef6fe151eec6173480a385e0aea240e23f79d7bf94eb349b666b90606824e196`，report `aefd52a023cd2f9ca13c495cd266f3674fb12fc4f5f15e9d258c9501eb049fbf`。这证明本地真实事件路径，不能替代尚未运行的新Linux候选完整CI，也不能补造原CI缺失报告。
+- 合入后核对发现上述成功使用本机完整Chrome155。对同一新构建进行同版156.0.8078.4对照：headless-shell1248仍7/8、child1，无真实切标签事件；完整Chromium1248则8/8、skip0、child0。完整版本日志SHA256 `7618830cf98c9d1f2995813d8c41b47f4fd51705af0b63012054e4dad524ebd4`，report `b4f0730bc47a40f9249d507eb36fb4b97f5098af6ca737340de1f057acd62103`。焦点报告现记录实际executablePath；新Linux定向验证明确选用Playwright安装的完整Chromium，拒绝headless-shell，不增加skip或时限。
+- 用户于2026-10-16 22:46北京时间明确同意本次以Linux受影响验证替代下一轮全套回归，保留上传验证与维护下发布smoke。因此新增独立targeted-linux工作流，输出fullRegression=false；原全套保留手动，旧失败run不改。新产物必须在最终源码SHA上clean install、fresh build并保存原manifest/tar，受影响Node、静态检查、真实焦点全通过才上传成功构建。发布门禁核实固定workflow/path/event、准确H、分支、最新run、唯一成功job和该run自己的未过期产物，再核对main同tree promotion。不能以旧全套前32文件成功替代新定向检查，也不能声称本轮全套已绿。
+- 原Node日志 SHA256 `b84658ac8d75561a2dc4ab0a5fc56adf0d824d1985325f0004565e53f8533395`；browser日志 `09c66697287e203e080685d70b51497816fb0552cceb653ee4e763e8137204b9`。Node artifact12052870679 ZIP `db732f6f804c8173c094b85b46472c834ac6d24208baa0459eb52147433181fb`。原run不rerun，未推第三新SHA，未合并/上传/发布。新候选下一次完整CI须另按用户授权执行；本段不是放行。
+
+## 2026-10-16：最终 Node 终态与合成 Git fixture 的 CI 变量泄漏
+
+- Run：[38907122537 / Node 116993379243](https://github.com/provestx/unnc-year1/actions/runs/38907122537/job/116993379243)，event 与 actual checkout 均 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`。完整自然结束：2667 tests，2665 pass / 2 fail，cancel/skip/todo 均 0；前置文档 5/5、runtime 215/215 通过，类型、lint、格式因 Node 失败未执行。Node v24.21.0，实际 lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6`，不是旧 1.0 run 的 lock。原始日志 SHA256 `660e8bfdcd0ec575237113ef1ef42750cceda90e11af3ecce2f4afbc99c47888`。没有 rerun，没有把运行中误判为挂住。
+- 已确认第一处：`related-regression.mjs` 的合成 Git 仓库继承外层 `REGRESSION_EVIDENCE_DIR=outputs/regression`；调用 runner 生成未跟踪证据文件，后续 `git add .` 把证据和 docs 一同提交，故原 docs-only 选择期望 audit-docs、实际为空。同一变量本地原样复现失败；只在该合成 fixture 删除外层变量，完整五项 5/5，通过真实 child 与失败传播断言，不改变生产 runner 或选择范围。下次最小检查：新建隔离 Git fixture 时明确去除会在其内部写文件的外层测试变量，并至少一次带 CI 原变量执行。
+- 第二处为下节已记录的 `stage6-preview-startup.mjs` 旧 1.0 候选文案，最小更新后完整 2/2。该次没有出现历史未复现的 SynchronousFetcher 断言；不据此声称其未知原因已解决。新候选仍须完整 CI 通过，不能用本地定向绿灯抵消原 run 失败。
+
+## 2026-10-16：移除 preview 后的浏览器覆盖与静默复核修复
+
+- 原失败七文件保留旧管理员兼容覆盖，普通学术正向路径转为真正 configured native Worker、D1、R2、登录及持久化；preview 拒绝另作反向断言。受影响七文件在各自干净本地提交完整通过：workbench 21、practice-refresh 11、practice-prompt-once 10、tasks-and-archives 12、task-details 15、privacy 5、practice-delete 9。公共夹具 PDF 必须把 UTF-8 字符串转为 Buffer 后编码 base64，不能使用字符串 toString('base64') 冒充有效 PDF。旧 build 来源如实记为与失败 H 产品树相同的 2e34，最终集成另构建，不冒称本段是新 H 完整 CI。
+- Claude 四项建议同批处理：维护关闭时普通暂时性注册 503 不误报维护，保留输入且手动重试先刷新 CSRF；发布异常只输出固定 phase/code/消息，未知 message/stack/原响应不回显；刷新后采纳服务端原生成 opId 并继续查询、未知不重发；静默复核暂时失败保留已确认页面、焦点及草稿，仅一次重试，真实身份/权限失效仍清空。最终集成复验和完整 CI 结果后补，不把计划记作通过。
+- 新增 403 scope 回归首跑 4 pass / 1 fail，是测试在真实导航后读取已销毁 ElementHandle，不能证明业务清理；改用原 document MutationObserver 在离开前报告私有输入断开及隐藏，沿用已有 401 证明方式，context destroyed 不算通过。随后 session 9/9、scope 5/5；focus 7 pass / 1 个已有 macOS 无头真实切标签事件限制 skip，明确保留。受影响 focus 和新注册暂时失败文件加入完整 browser selector，原选择不删除，共 33 文件。
+- 集成新构建 a9c3c53 的完整本地浏览器复验先发现两个旧 silent-503 遮罩假设：practice-refresh 原 11 项中 10 pass / 1 fail；navigation 同类项经扫描确认。仅更新对应测试契约，保留原 DOM、输入、焦点、离开确认、轻量刷新和不调用旧入账路径，新增 503/网络/原 15 秒 deadline 下仅一次退避；完整 refresh 11/11、navigation 12/12。未改产品或时限，已知 401/403 及显式 pageshow 的清理覆盖保留。
+- 继续执行的 practice-read-timeout 原 7 项中 1 pass / 6 fail，复用夹具 Cookie 的 /auth/me 实际为 401。已确认 helper 在登录 click 后、真实页面与 Cookie 就绪前缓存；最小加四行，等待 page-heading 并检查实际 /auth/me200/admin 后再缓存，复用仍严格要求200/admin。原七项正文不变，完整 7/7、页面错误与外部请求均0。扫描其余33文件没有第二处当前同类提前缓存；这是本地先发现的问题，不冒称新CI已通过。
+- site-tasks 的角色数组还遗漏一个 preview 正向登录假设：原前六项通过，第七项等待 page-heading 超时。只把数组内 preview 分离为真实 legacy 登录303之后前端回登录、私人详情与伪造管理员保存403；Alice/Bob原隔离、admin任务原样、最后桌面与375px列表/看板/日历全保。完整8/8，旧Notion调用/重复key/真实账号写入均0；configured preview401仍由真正native策略套件覆盖，不混淆两个运行模式。
+- multiuser 原套件在旧“练习提交暂未开放”精确文案处停止；当前页面已按本批要求改为“尚未确认本人的私人练习权限，可以只读查看旧版练习记录。”。仅对齐这一句精确预期，原本人隔离/旧写403/冷与热PDF401清空/有效Bob文档503保留全不动，完整20/20、页面错误0、18张截图。Bob账号内测banner仍存在，源码与实际证据均要求1，未因名称含preview误删该断言。
+- 后续本地阶段六套件的 clean-source 守卫在协调器尚未提交测试修复时明确拒绝执行；保留该守卫，统一提交后在干净新SHA执行。三个旧浏览器脚本硬编码Linux的/usr/bin/chromium，在Darwin正文前启动失败；仅同既有runner约定读取CHROMIUM_EXECUTABLE、Linux默认不变，不替换Chromium或测试实现。intake原有PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH用实际本地浏览器路径配置，不改测试时限或业务断言；这些属于本地预检未执行，不计通过，也不是新CI失败。
+
+## 2026-10-16：隔离启动测试仍要求旧候选版本
+
+- Run：[38907122537 / Node 116993379243](https://github.com/provestx/unnc-year1/actions/runs/38907122537/job/116993379243)，候选 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；协调器观察到该测试失败时 job 仍在运行，完整 CI 终态及远端实际 checkout 留待原始日志核对。本地独立工作树实际 checkout 为同一 SHA。
+- 类型：代码／测试（旧版本文案预期）。原样运行完整 `tests/stage6-preview-startup.mjs` 为 1 pass / 1 fail，exit 1；确切错误在第 81 行，测试要求 `/1\.0 开发候选/`，真实隔离 shell 显示 `1.1 开发候选 · 未发布`。失败早于后续维护断言，不据此认定维护异常。
+- 修复及验证：只将该断言更新为 `/1\.1 开发候选 · 未发布/`，没有修改脚本、产品、fixture、时限或维护断言。相同 Node `v24.19.0`、lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6` 下完整套件 2/2、fail/cancel/skip/todo 0、exit 0，实际完成关闭后 503、不发 cookie、私有缓存、身份读取、重新开放、零模型发送与幂等清理检查。针对该测试的 Prettier、ESLint 和 diff 检查通过；这不是新完整 CI 结果。
+- 证据：原样失败和修复后完整 stdout 保存在 [baseline.log](evidence/1.1-node-preview-startup/baseline.log) 与 [fixed.log](evidence/1.1-node-preview-startup/fixed.log)。下次版本元数据变更时，搜索候选文案的固定版本断言，定向执行对应完整消费者；保留未发布标记与所有维护行为检查。
+
+## 2026-10-16：Worker 已宣布监听但登录就绪条件未满足
+
+- Run：[38899922257 / browser 116969345745](https://github.com/provestx/unnc-year1/actions/runs/38899922257/job/116969345745)，候选、event SHA 与 job stdout actualCheckout 均 `3f3a5b9686457258aaa70bc021f41389dbf803d7`；Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。browser job 真实执行失败，非账单拦截；后续 regression 汇总 job 未启动的 billing annotation 属另一事件。
+- 失败类型：本地 Worker 登录就绪探针；`stage6-focus-scope.mjs` 两场景均在 before 阶段失败，正文未执行，不计通过。此前 `stage6-maintenance.mjs` 已通过，不能替代该文件验收。
+- 已读取原 artifact：`isolated-regression-browser-logs`，id `12046106478`；下载 ZIP SHA256 `ed6b4c601724a370eec96ab4568e9bd49a5d30f4b166cc67970e5bcdb58f4f8e` 与 GitHub digest 相同。`unnc-browser-KFDefh-worker.log` 仅三行启动信息，宣布 `http://127.0.0.1:37151/`；无响应状态、header、body 或请求轨迹。
+- 实际源码：该 SHA fixture.mjs 使用 `http://localhost:37151/auth/login` 探测，Worker 绑定 `127.0.0.1`。最终异常是探针收到 response 后主动抛出的 `Worker login is not ready`，说明最后一次请求的 status=200、X-Workbench-Version、正文“进入工作台”至少一项不满足；不是最终一次 fetch 连接异常。保留日志不足以证明请求未到 Worker，也不足以判定 IPv6、端口占用、503 或 SynchronousFetcher 是本例根因。
+- 修复与验证状态：未重跑旧 CI，未放宽 200/header/正文断言或增加 timeout；根因仍待针对响应证据定位。已向 fixture/runtime 负责人传递原始事实，需在现有诊断改动中记录实际 probe/runtime origin、最后响应 status、白名单 header/body 条件及 fetch 错误类别。
+- 下次最小检查：先在新的最终源码与 CI 成本策略下定向验收完整受影响文件；读取响应证据后才决定最小修复，并保留真实 child 状态与原有断言。不以 localhost/127.0.0.1 差异直接认定 IPv6，也不把其它场景或成功复跑写为根因已消除。
+
 ## 2026-10-14：材料生命周期恢复场景的原件 metadata 503
 
 - Run：[38507326002](https://github.com/provestx/unnc-year1/actions/runs/38507326002)，source/candidate、event SHA 与日志中的 actual checkout 均 `7b55698d5e6e035169ddc54fa0855ab80cb51ec2`；Node `v24.21.0`，lock SHA `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。最终完整 CI failure：browser job `115667699973` failure，Node job `115667699840` success（文档 3/3、runtime 207/207、130 选择文件的 Node 2189/2189，fail/cancel/skip/todo 均 0；真实 child status 0、signal/spawnError null）。类型、格式及浏览器 Worker build 通过，lint 31 warnings / 0 errors；两个生产 job skipped。Node log SHA256 `4be04c785558d0fc75f40551b454e3d80b7b8d8aa277c0ed9e53f1ba32c07355`。
@@ -40,6 +83,8 @@
 - 类型：工作流未启动。已确认静态缺陷：`.github/workflows/workbench-regression.yml` 在 job 级 `env.STUDY_ROOT` 使用 `${{ runner.temp }}`；[GitHub 官方 context availability 表](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability)规定该位置不支持 `runner` context，step 级 env 支持。YAML 语法检查通过不能证明 GitHub expression 合法。该缺陷足以阻止 job 创建。
 - 待查：尚未取得上述 run 的 GitHub 校验 annotation，不能把静态缺陷直接写成这两个服务端事件的已证实根因。
 - 修复及验证：集成负责人删除 job 级 `env.STUDY_ROOT`，把含 `runner.temp` 的值放入 setup-node 后的 step 级 `env.REGRESSION_STUDY_ROOT`，再通过 `GITHUB_ENV` 设置后续步骤的 `STUDY_ROOT`。用户于北京时间 15:30 批准 `31630e95fa5efa979fe771155ddd7caa5de5a85c`；[38363321863](https://github.com/provestx/unnc-year1/actions/runs/38363321863) 已创建 job，该配置步骤成功。完整回归在另一 preflight 失败，见下条，不能记作整套通过。
+- 2026-10-16 同类复发：发布三工作流的 job 级 `env.RELEASE_BACKUP_DIR` 再次误用 `runner.temp`。GitHub 真实页面 annotation 分别明确 `publish-site.yml` 第24行、`owner-operation.yml` 第22行、`emergency-rollback.yml` 第17行：`Unrecognized named-value: runner`（表达式 `runner.temp`）；这次已取得服务端错误证据。候选/event 为 `ac5be5ce7455b51b101c4ccfee227db3c461dcbf` 的 [publish 38897804118](https://github.com/provestx/unnc-year1/actions/runs/38897804118)、[owner 38897802943](https://github.com/provestx/unnc-year1/actions/runs/38897802943)、[emergency 38897805325](https://github.com/provestx/unnc-year1/actions/runs/38897805325)，以及后续 `fef2d9979b85b9ae88eb4066cb0bfa0e5464d640` 的 [publish 38897944109](https://github.com/provestx/unnc-year1/actions/runs/38897944109)、[owner 38897946761](https://github.com/provestx/unnc-year1/actions/runs/38897946761)、[emergency 38897945571](https://github.com/provestx/unnc-year1/actions/runs/38897945571)，API 逐一回读均为 push/completed/failure、`jobs=[]`；没有 checkout，不是测试失败，也没有任何生产操作。
+- 本次修复：三处目录表达式移到 setup-node 后的 step 级 `env.RELEASE_BACKUP_PATH`，通过 `GITHUB_ENV` 设置后续步骤所用的 `RELEASE_BACKUP_DIR`；artifact step 的 runner.temp 本就在允许位置。没有为验证而 dispatch 发布/owner/紧急恢复。YAML formatter 通过只代表格式，不再当作 GitHub workflow 可运行证据；修复前同一 actionlint 1.7.12 对三文件分别复现 `context runner is not allowed here`（退出1）；修复后三文件表达式语义检查退出0（`-shellcheck= -pyflakes=`，只关闭外部脚本检查，保留工作流/表达式校验）。官方 arm64 下载包 SHA256 `aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f`；修复后的远端解析与回归结果将在实际新 SHA 上另补。此前本地25/25不覆盖 GitHub 表达式作用域，因此不能作为这些零 job 的成功证据。
 - 下次最小检查：按 GitHub 官方 context availability 表检查修改过的表达式位置，并以 expression-aware workflow 校验补充 YAML 语法检查；获准执行后核对 jobs、实际 checkout、退出状态及产物。零 job 不复用为任何代码验证。
 
 ## 2026-10-13：发布脚本预检的关闭期望及总预算中止
@@ -130,3 +175,76 @@
 - 浏览器测试诊断：原成功路径现在等待标题或错误提示，并明确要求标题存在、错误提示不存在；超时同步记录当前阶段、该合成场景POST数及页面／console错误，原15秒和PDF／8 PNG／字节／存储隔离断言保留。Mac既有Chrome完整9/9通过；仅临时故障fixture加入已知危险OpenAction时，517ms内明确失败、posts0、INVALID_INPUT，而非误判成功或等到超时。该诊断并未证明或修复Ubuntu上的未知超时根因。
 - 提交前处理：仅修正上述两个CLI案例名称和更早拒绝消息，stage10另保留并强化敏感占位不回显检查；冻结C模块与其余API拒绝、非零退出、网络拦截及空目录断言不变。两个完整Node文件24/24通过。浏览器诊断补充标题可见性断言后，完整9/9再次通过；同一临时危险PDF负例503.278ms明确失败，fixture已清理。三个改动测试ESLint、Prettier及diff检查退出0，产品代码净增0。950完整CI证据摘要SHA256 `820785914d98fa79c2576162be657d516ecdeff76da927948e869abb9ab1937d`；这些本地结果不替代下一候选完整CI。
 - 下次最小检查：先追踪此测试真实等待与清理路径，在同一候选／构建／依赖上复现；只有证据支持的最小修复才能修改测试或产品。保留单个原件、前八页 PNG、字节／页数／账号隔离和状态回读断言。
+
+## 2026-10-16：1.1 只读实测发现没有 Wrangler 迁移登记表
+
+- Run：[38894367042](https://github.com/provestx/unnc-year1/actions/runs/38894367042)，候选/event/实际 checkout 均 `837e328f8ba40254d76f8a2a2035de69e6463a77`；只读生产诊断 job 116951185913。类型：部署前真实行为诊断。
+- 已确认：`sqlite_master` 没有 `d1_migrations`，直接 SELECT COUNT 返回 HTTP 400 / Cloudflare 7500。现有业务表存在，不能把未登记历史误当未应用迁移。修复先查 sqlite_master 中登记表数量；本批无 schema 迁移，不运行旧迁移全量 apply。其他真实 GET/SELECT 已成功，详见 [实测记录](1.1-production-observations.md)，本 run 不计全绿。
+- 下次最小检查：迁移工具更换先只读确认登记方式；Cloudflare 结构断言必须源自真实输出，不以本地替身证明。
+
+## 2026-10-16：临时诊断脚本首次提交缺格式化
+
+- Run：[38894457364](https://github.com/provestx/unnc-year1/actions/runs/38894457364)，候选 `837e328f8ba40254d76f8a2a2035de69e6463a77`，PR 实际 checkout `debebe402ed8bba839b33bae3a45e914f62581f0`。类型：代码格式。
+- 已确认：仅 `scripts/diag-1-1.mjs` 未经项目 Prettier；依赖安装成功，非测试断言或环境故障。修复用锁定依赖的 Prettier 格式化该文件，再 `--check`；后续 run 结果另补。
+- 下次最小检查：临时脚本同样必须先运行对应 Prettier 检查；node --check 不能证明格式通过。
+
+## 2026-10-16：浏览器 Worker 启动的端口释放与重新绑定窗口
+
+- Run：[38897581900](https://github.com/provestx/unnc-year1/actions/runs/38897581900)，PR32；source、candidate、actual checkout 均为 `4c76a8d400579e2bb8b9ff78835b2117c5243389`，browser job [116961665587](https://github.com/provestx/unnc-year1/actions/runs/38897581900/job/116961665587)。类型：测试夹具启动失败。
+- 已确认：前 25 个 browser 文件通过；第 26 个 `stage6-workspace-recovery.mjs` 在 before 阶段启动 Worker 时返回 `ERR_ADDRESS_IN_USE 127.0.0.1:34439`，4 个用例正文均未执行，不计通过。旧 `testWorker()` 先 `net.listen(0)` 取得空闲端口、关闭监听，再让 Miniflare 绑定同一端口；两次绑定之间存在已确认的竞争窗口。实际占用者未知，不能归因“偶发”或共享 runner。
+- 修复：默认直接把端口 `0` 交给 Miniflare，由运行时一次性绑定；从已有 `ISOLATED_FIXED_RUNTIME_READY` 日志读取实际地址后再检查 HTTP 就绪。保留显式 `TEST_PORT`、原启动时限、非零退出与原业务断言；不通过重跑旧失败 run 碰运气。历史 UI 夹具同时明确为本地 `isolated-local` 并加载 0002–0005 基础账号表，用于保留旧组件回归；不作为 1.1 configured 原生账号验收。
+- 验证：本地同一构建并发启动 3 个独立 Worker，实际端口互异、登录页全部 HTTP 200；关闭后逐一核对临时目录已删除、原监听地址请求均拒绝连接。Node 24.19.0 / macOS；记录为本地启动与清理验证，不替代该失败文件或新候选完整 CI，前 25 个旧 pass 也不能补记为本候选全绿。
+- 下次最小检查：测试服务需要动态端口时由最终运行时直接绑定 `0` 并返回实际地址，不把“探测后关闭”的端口当作预留；验证并发启动、真实 HTTP 就绪和完整清理，随后在新 SHA 完整执行受影响的浏览器文件并记录实际结果。
+
+## 2026-10-16：1.1 runtime 的 Worker mock 缺少新增导出
+
+- Run：[38899559015](https://github.com/provestx/unnc-year1/actions/runs/38899559015)，候选/event/Node 实际 checkout 均 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e`；job `116968147023`，Node `v24.21.0`，锁 SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。
+- 类型：测试装配。`tests/production-runtime.mjs` 的 handler mock 仅导出 cloudRequest，Worker 新增导入 sessionRole 后 esbuild 报 No matching export，文件正文未执行；release runtime 203 项中 202 pass / 1 文件级 fail，docs 4 pass，后续完整 Node / TypeScript / lint 未执行。
+- 修复：mock 增加同接口 sessionRole；前两项旧 R2 审批／冻结 schema 控制流改为 1.1 configured 启动不读审批、缺资源仍保留旧路由，以及畸形维护状态明确 503。该测试只证明合成 Worker 边界，真实本地 D1 / R2 及两空号完整学术链由独立 configured integration suite 覆盖。
+- 验证：完整 production-runtime 10/10 通过，匹配源码 build 完成；合入 PR38 浏览器 fixture 的显式隔离种子和端口 0 原子绑定，完整 release preflight 文档 4/4、runtime 212/212 通过。首浏览器前三项通过后，复用 admin Cookie 得到 401；缓存发生在 click 后、等待页面登录完成之前，改为等待页面并验证 /auth/me 再缓存，保留复用会话必须 200 的断言；完整首浏览器待新候选回读。未重跑旧 head；新 head CI 当前遇账户 Billing 外部阻断，尚未执行。
+- 下次最小检查：Worker 新增导出依赖时同步检查 esbuild mock 的导出，并运行完整受影响文件；旧 release 审批测试不能替代当前 configured 生产契约。
+## 2026-10-16：私人课程 repository 签名与调用方没有同批提交
+
+- Run：[38897081547](https://github.com/provestx/unnc-year1/actions/runs/38897081547)，候选、event 与 actual checkout 均 `1c648eafdb6bc3cb9377b1ce28f3d14f30ac6ea5`；Node job `116960006949`。2526/2526 Node 测试通过、真实 child exit0，随后 TypeScript `cloud/materials/service.ts(273,54): TS2554 Expected 0 arguments, but got 1` 退出2。该次浏览器成功；整体CI失败，不能写成全绿。
+- 类型：代码／接口签名漂移。调用方先用了 `repository.courses(ownerId)`，repository 参数仍是零参；后续 `d55c112` 已同批更新本人目录签名、识别上下文和确认事务归属校验，没有通过放宽类型或权限绕开。修复后精确新SHA的类型及完整CI结果独立核验。
+- 下次最小检查：提交接口调用方前，同时检查实现及所有消费者，在干净依赖分支执行 TypeScript；不能用 Node 测试通过替代编译验证。
+
+## 2026-10-16：Actions 账号账单限制阻止 job 启动
+
+- Run：[38900671445](https://github.com/provestx/unnc-year1/actions/runs/38900671445)，候选 `bc7e80f2992ebdcddfaf2b553ceb8a592c793a5c`，inspect job `116971847715` 没有任何 step、checkout 或日志。GitHub 页面 Annotations 已直接确认：近期 account payments failed 或 spending limit 需调整，要求用户查看 Billing & plans。不能推断具体欠款、余额或付款方式；未修改账单设置。
+- 同候选格式 [38900678617](https://github.com/provestx/unnc-year1/actions/runs/38900678617)、回归 [38900671632](https://github.com/provestx/unnc-year1/actions/runs/38900671632) 的所有 job 同样没有 step。随后新 runtime 候选 `abf8b9490e422188ddb20d6ec45c3df09358117c` 的 38900968081/38900961457 及 boundary 候选 `3c5a3a4aa47fec44c420680da6885ece770e6db8` 的 38900639172/38900609679 也在同一时间窗失败；后四次尚未逐条读取 annotation，不把它们冒报成代码断言失败。
+- 类型：外部账号／CI 尚未执行。此次 GET-only 诊断也未执行，没有任何生产读取或写入；不能据此声称配置实测成功。本地 source/课程/浏览器结果与以前 SHA 的绿灯分别保留。
+- 处理与最小检查：已报告用户自行恢复 Actions 可用状态，不扩大支付/支出设置，不重复重跑碰运气。恢复后先确认真正创建并启动 step，再针对最终精确 SHA 完成 Node、浏览器、类型和格式；候选上传仍只能用户点击独立 workflow。
+
+## 2026-10-16：按用户限额把草稿检查与完整集成回归分开
+
+- 用户恢复 Actions 并自行设置 $10 支出上限后，要求先降用量；没有修改付款或增加费用授权。旧草稿完整回归 38902284032、38900496191、38900152198 已主动取消并回读 cancelled，不记为通过或失败，不重跑任何额度失败旧 run。
+- 草稿 PR 使用精确 head checkout，只跑格式、类型和按实际 base...head 选出的相关 Node suites；有固定域的有限 seam 覆盖与其它源码的依赖消费者，记录完整选择和实际退出码，不宣称覆盖全部受影响代码。纯前端没有 Node 消费者时明确仅类型/格式；完整 Node/浏览器仍须在集成候选执行。
+- 完整回归仅 main / codex/1.1-integration push 或这两分支的人工 CI；原全套 Node、browser 选择器、超时和构建来源校验保留。所有 CI 按 workflow 加 branch/PR 分组并 cancel-in-progress；人工生产发布、完整备份和只上传验证继续独立串行，避免取消中断生产动作。
+- 本地校验：actionlint 1.7.12 对修改过的三个 CI workflow 退出0；selector 的真实 Git/child 及既有完整选择器15/15通过、Prettier/diff通过。配置先完成再集中推；所有首批组件叠齐后仅运行一次完整集成 CI，后续实质修复仍按新 SHA 验证，不借旧绿灯或隐藏未执行测试。
+## 2026-10-16：PR36 课程装配遗漏与独立 D1 代理断言
+
+- Run：[38899258527](https://github.com/provestx/unnc-year1/actions/runs/38899258527)，候选/event/Node job `116967162705` 实际 checkout 均 `ba3d1023a69f6a814274db897abf2d126d71982d`。实际执行了测试：Node 共 2538 项，2529 pass / 9 fail；release runtime preflight 212/212 通过。此 run 不是 Billing 未启动事件。
+- 已确认代码根因：`first-batch-courses.mjs` 六项与 `private-course-rollback-compatibility.mjs` 两项失败来自课程创建适配器遗漏。精确 ba3 独立 checkout / 独立 npm ci 保留原断言，完整 rollback 与 stage6 两文件 17 项中 15 pass / 2 rollback 首 POST 503；仅临时本地诊断捕获 `Stage2BoundaryError: UNAVAILABLE → requireAdapter → adapterAvailable → stage2Request`。router 强制 POST `/courses` 的 createCourse，但 access assembly 未把 modules.createCourse 转接进去，故尚未进入课程服务或 D1 batch。
+- 修复与验证：PR37 `9e8ac207e9e2e0a3c7b04a940f253a05c100699e` 已有相同最小接线（两个可选接口与一行转接，净增 9 行）。在精确 ba3 仅应用这 9 行后，完整 rollback、first-batch-courses、stage6-material-lifecycle-recovery 三文件 23/23 通过，没有改断言或跳过用例。诊断日志只存在独立本地合成环境，未保留到生产错误日志。
+- 依赖与环境边界：独立 npm ci 安装 789 包；lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`，Miniflare `4.20260515.0`、workerd `1.20260515.1`、Wrangler `4.92.0` 与 lock 一致。CI 为 Ubuntu 24.04.5 / Node `v24.21.0`；本地为 Darwin arm64 / Node `v24.19.0`，使用 Darwin workerd 包，不能称精确 Linux 重现。尝试独立获取 node-darwin-arm64@24.21.0 返回 ETARGET，不以另一 patch 版冒称同环境。
+- 尚未确认的独立失败：CI stage6 D1 用例在 fixture 首次 prepare 时抛 Miniflare `SynchronousFetcher.fetch` 的 `message?.id === id` 断言；本地该完整文件原样 15/15 通过，接线后再次包含在 23/23 中。每次 fixture 都有独立 API bundle / DB / Miniflare，t.after 返回 dispose Promise；文件使用 Node 默认进程隔离，未发现共享 wrapper 或提前 dispose 的证据。同步代理通知时序仅为待证候选，不记作 CI 根因，也不以课程修复声称已解决此断言。
+- 下次最小检查：新增模块方法必须在 actual HTTP assembly 完整转接，并运行两种真实持久层的原完整接口测试；代理断言应保留实际环境、堆栈和复现条件，不能用独立通过或重复旧 run 掩盖。未 rerun 旧 run、未执行生产或 CI 推送。
+
+## 2026-10-16：仅本次 1.1 首批的最终 CI 与发布授权
+
+- 用户新授权：首批集中为一个最终 `codex/1.1-integration → main` PR；原条件为最终 head H 的一次完整 CI 全绿且 Claude 最终审查没有 🔴。2026-10-16 22:02北京时间用户明确“越过这个关卡合并吧”，仅取消因Claude不可用而无法取得的新SHA人工放行；全部本地阻断修完、集中一个新H完整CI全绿后助手才能在GitHub合并，不能以旧H绿灯代替。main 合并提交 M 只做 promotion 来源核验，必须与 H 的 tree 精确一致、来自该已合并 PR，并复用 H 原始产物；不得把 M 的 promotion 核验记作 M 完整测试通过。最终 run、H、实际 checkout、M、tree 和产物哈希在真实执行后补记，本段不是 CI 或发布成功证据。
+- 本次交付顺序：来源核验后，经 GitHub 工作流完成仅上传验证，通过后立即发布，中间不夹其他工作。普通用户无需 Merge 或 Run workflow；最后由 `provest` 本人登录验收并亲手关闭维护。上传验证、发布或 smoke 失败继续维护，不自动回滚；应急 1.0 只在明确要求回滚时使用。
+- 验证与范围：旧失败／未启动 run 不重跑、未执行不计通过，实质代码变化须对应新的 H 验证；复用 H 产物不得重建或绕过来源检查。生产动作仍只经 GitHub 工作流，Mac 不执行生产命令；本次授权不改变后续常规发布规则，也不授权清空数据、owner 正式同步、网页额度设置或 R2 字节备份等第二批工作。
+
+## 2026-10-16：最终集成本地预检先发现服务端 bundle 目标漂移
+
+- 不是 CI run：最终提交前本地 release preflight，docs5项通过，runtime在 production-task-preflight 文件装配时报 node:async_hooks/node:crypto 无法按 browser 目标解析，其余195项通过，不能计整组绿灯。新增维护守卫使实际 site-tasks 依赖服务端 Node 兼容模块；预检 helper 和对应测试仍沿用 browser bundle 目标。
+- 最小修复：这两个 Node 侧装配点改为 platform=node；保留实际 task service、只读 adapter、固定 SELECT 白名单、隐私拒绝和全部原断言。完整该文件20/20通过；随后重跑整组发布预检。未放宽权限、测试断言或时限，未连接生产。
+
+## 2026-10-16：最终浏览器首文件仍假设 preview 可以登录
+
+- Run：[38907122537](https://github.com/provestx/unnc-year1/actions/runs/38907122537)，候选/event/browser实际checkout均 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；browser job `116993378780`。Node v24.21.0 / Ubuntu24.04.5，原lock保持；Worker构建成功。浏览器31文件的首文件 workbench.mjs 在 :975 `context("preview",375)` 登录后等待 .page-heading 原8000ms超时，child status1/signal null/spawnError null/exit1，后30文件未执行；Node组仍运行，不能预判整体结论。
+- 类型：旧产品测试假设与当前移除preview要求冲突；首文件此前检查已成功，但不能抵消文件失败。已交前端修复并扫描同套旧preview依赖；不得恢复生产preview、伪装admin、放宽时限或删移动端/草稿/权限覆盖。确切新测试与验证结果完成后补写，不把计划当修复证据。
+- 原失败附件 ZIP SHA256 `7a9d90006cd8a7e01bf3350287c4ca82bf82b242083a961f7fb12a9aa3e67517` 与 GitHub digest 一致，内部worker日志SHA256 `bd87de9dd4429e05a088924e3e14dfea86e9d5f4d52110657f52d69463020373`。隔离legacy夹具13:23:07.647的preview POST /auth/login为303，后续/auth/me200，客户端13:23:08.228回/auth/login；不是后端登录401。首文件实际14项PASS。真正configured预览拒绝须在原生策略环境验证，不能要求旧compat夹具凭空401。
+- 实际job日志UTF-8 SHA256 `1b10065f89f266e48a34d4d778f253007cc5806d93a0c3c3bf3ada62caeb6333`。原run不rerun；新源码或测试提交必须按新SHA验证，当前H禁止合并或发布。

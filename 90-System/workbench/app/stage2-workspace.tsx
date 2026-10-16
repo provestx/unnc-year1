@@ -16,6 +16,7 @@ import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import { QuestionRegeneration } from "./materials/QuestionRegeneration";
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
@@ -54,6 +55,9 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
   onChanged: () => void;
+  courseRevision?: number;
+  onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
+  onCourseCreated?: () => void;
   onProtectionChange: (
     value: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -99,7 +103,11 @@ function WorkspaceSession({
   learningEnabled = false,
   learningMode = "disabled",
   materialLifecycleEnabled = false,
+  courseRevision = 0,
+  onCoursesChanged,
+  onCourseCreated,
 }: WorkspaceProps) {
+  const courseScope = JSON.stringify(principal);
   const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
@@ -110,6 +118,7 @@ function WorkspaceSession({
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [questionRevision, setQuestionRevision] = useState(0);
   const [libraryRetry, setLibraryRetry] = useState(0);
   const [coursesRetry, setCoursesRetry] = useState(0);
   const [originalRetry, setOriginalRetry] = useState(0);
@@ -367,6 +376,7 @@ function WorkspaceSession({
           .parse(await response.json());
         if (alive) {
           setCourses(parsed.courses);
+          onCoursesChanged?.(parsed.courses);
           setCoursesError("");
         }
       })
@@ -384,7 +394,7 @@ function WorkspaceSession({
       controller.abort();
       locks.courses = false;
     };
-  }, [principal, coursesRetry]);
+  }, [courseScope, coursesRetry, courseRevision, onCoursesChanged]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
     setSelectedMaterial(null);
@@ -486,6 +496,14 @@ function WorkspaceSession({
         principal={principal}
         csrfToken={csrfToken}
         exactCourses={courses}
+        onCourseCreated={(course) => {
+          setCourses((previous) => [
+            ...previous.filter((item) => item.courseId !== course.courseId),
+            course,
+          ]);
+          onCourseCreated?.();
+          onChanged();
+        }}
         onCommitted={committed}
         onProtectionChange={protectIntake}
       />
@@ -605,12 +623,27 @@ function WorkspaceSession({
           }}
         />
       )}
+      {learningEnabled &&
+        previewVersion &&
+        previewVersion !== withdrawnPreview &&
+        principal.kind === "account" &&
+        principal.capabilities.includes("own:uploads:write") && (
+          <QuestionRegeneration
+            key={previewVersion}
+            accountId={principal.accountId}
+            csrfToken={csrfToken}
+            materialVersionId={previewVersion}
+            initialRevision={questionRevision}
+            onReady={() => setQuestionRevision((value) => value + 1)}
+          />
+        )}
       {learningEnabled && (
         <PrivateLearningPanel
           principal={principal}
           csrfToken={csrfToken}
           materialVersionId={previewVersion}
           mode={learningMode}
+          initialRevision={questionRevision}
           onProtectionChange={protectLearning}
         />
       )}

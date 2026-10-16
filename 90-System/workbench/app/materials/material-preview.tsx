@@ -3,11 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import {
   uuid,
-  sha256,
-  sourceUnitSchema,
   type Eligibility,
   type InitialQuestionSet,
 } from "../../lib/stage2-contracts";
+import { initialSetSchema } from "../../lib/learning/domain";
 import { ContributorBadge, type Contributor } from "./contributor-badge";
 import {
   selectMaterialPreview,
@@ -30,37 +29,7 @@ const eligibility = z
     initialQuestions: z.enum(["ready", "pending", "unavailable"]),
   })
   .strict();
-const questions = z
-  .object({
-    setId: uuid,
-    materialVersionId: uuid,
-    revision: z.string().min(1).max(120),
-    provenance: z.enum(["existing_verified", "generated_verified"]),
-    questions: z
-      .array(
-        z
-          .object({
-            questionId: z.string().min(1).max(120),
-            prompt: z.string().min(1).max(4000),
-            sources: z
-              .array(
-                z
-                  .object({
-                    page: z.number().int().min(1).max(2000),
-                    excerptHash: sha256,
-                    unit: sourceUnitSchema.optional(),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(20),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(100),
-  })
-  .strict();
+const questions = initialSetSchema;
 
 type PreviewProps = {
   materialVersionId: string;
@@ -176,7 +145,7 @@ function BoundPreview({
     } catch {
       if (initialRequest.current === controller) {
         setInitial(null);
-        setInitialError("初始题读取未完成，当前没有可显示的验证题集。");
+        setInitialError("初始题读取未完成，当前没有可显示的题集。");
       }
     } finally {
       if (initialRequest.current === controller) {
@@ -234,7 +203,7 @@ function BoundPreview({
           aria-busy={initialBusy}
           onClick={() => void loadInitial()}
         >
-          查看可靠初始题
+          查看回忆题
         </button>
       </div>
       <p>
@@ -259,8 +228,13 @@ function BoundPreview({
           </button>
         </div>
       )}
-      {initialBusy && <p role="status">正在读取可靠初始题。</p>}
+      {initialBusy && <p role="status">正在读取回忆题。</p>}
       {initialError && <p role="alert">{initialError}</p>}
+      {initial?.provenance === "private_original" && (
+        <p>
+          这些私人回忆题依据你上传的原件段落生成，请先对照原件核实。它们只在你的账号中使用。
+        </p>
+      )}
       {initial && (
         <ol>
           {initial.questions.map((q) => (

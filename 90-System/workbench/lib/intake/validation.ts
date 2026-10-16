@@ -156,7 +156,6 @@ export function validateDraftInput(
       !course.name.trim() ||
       course.name.length > 200 ||
       typeof course.code !== "string" ||
-      !course.code.trim() ||
       course.code.length > 50
     )
       fail("INVALID_INPUT");
@@ -239,6 +238,26 @@ export class StrictDraftValidator implements DraftValidationPort {
     const parsed = aiDraftSchema.safeParse(raw);
     if (!parsed.success) fail("UNSAFE_OUTPUT");
     validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
+    const pages = new Map(
+      input.extractedPages.map((page) => [page.page, page]),
+    );
+    const prompts = new Set<string>();
+    for (const question of parsed.data.recallQuestions ?? []) {
+      if (!question.prompt.trim() || prompts.has(question.prompt))
+        fail("UNSAFE_OUTPUT");
+      prompts.add(question.prompt);
+      for (const source of question.sources) {
+        const page = pages.get(source.page);
+        if (
+          !page ||
+          !source.excerpt.trim() ||
+          !page.text.includes(source.excerpt) ||
+          (source.unit ?? "page") !==
+            (page.unit ?? input.document?.sourceUnit ?? "page")
+        )
+          fail("UNSAFE_OUTPUT");
+      }
+    }
     return parsed.data;
   }
 }

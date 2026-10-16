@@ -1,0 +1,385 @@
+// Real local Miniflare D1 transactions; synthetic identities, no remote services.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ALICE, OWNER } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  fixture,
+  maintained,
+} from "./fixtures/ordinary-maintenance-fixture.mjs";
+
+async function unavailable(response) {
+  assert.equal(response.status, 503, await response.clone().text());
+  assert.equal(response.headers.get("Retry-After"), "23");
+  assert.equal(response.headers.get("X-Workbench-Maintenance"), "1");
+}
+const registration = {
+  username: "new_learner",
+  password: "synthetic-password-only",
+  confirmPassword: "synthetic-password-only",
+  studentEmail: "synthetic@example.invalid",
+  registrationPassword: "synthetic-registration",
+};
+
+test("ordinary D1 registration failure rolls back every account write without claiming maintenance", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(false);
+  const input = await f.form("/auth/register", registration);
+  const count = async () =>
+    Promise.all(
+      [
+        "auth_users",
+        "user_workbench_snapshots",
+        "account_profiles",
+        "auth_sessions",
+      ].map((table) =>
+        f.DB.prepare(`SELECT count(*) n FROM ${table}`).first("n"),
+      ),
+    );
+  const before = await count();
+  await f.run(`CREATE TRIGGER synthetic_registration_abort BEFORE INSERT ON auth_sessions
+    WHEN EXISTS(SELECT 1 FROM auth_users WHERE id=NEW.user_id AND username='new_learner')
+    BEGIN SELECT RAISE(ABORT,'SYNTHETIC_INTERNAL_DATABASE_DETAIL'); END`);
+  const response = await f.call("/auth/register", input);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("X-Workbench-Maintenance"), null);
+  assert.equal(response.headers.get("X-Workbench-Busy"), null);
+  assert.equal(response.headers.get("Retry-After"), "1");
+  const body = await response.text();
+  assert.equal(JSON.parse(body).retryable, true);
+  assert.match(body, /服务暂时不可用/);
+  assert.doesNotMatch(
+    body,
+    /维护|SYNTHETIC_INTERNAL_DATABASE_DETAIL|SQLITE|TRIGGER/i,
+  );
+  assert.deepEqual(await count(), before);
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
+  await f.run("DROP TRIGGER synthetic_registration_abort");
+  assert.equal(
+    (
+      await f.call(
+        "/auth/register",
+        await f.form("/auth/register", registration),
+      )
+    ).status,
+    303,
+  );
+});
+
+test("malformed maintenance still closes registration and a real owner can restore availability", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(false);
+  const input = await f.form("/auth/register", registration);
+  f.intercept(() =>
+    f.run("UPDATE task_sync_state SET payload='{' WHERE id='site:maintenance'"),
+  );
+  const denied = await f.call("/auth/register", input);
+  assert.equal(denied.status, 503);
+  assert.equal(denied.headers.get("X-Workbench-Maintenance"), "1");
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+  assert.equal(
+    await f.DB.prepare("SELECT COUNT(*) n FROM auth_users WHERE username=?")
+      .bind(registration.username)
+      .first("n"),
+    0,
+  );
+  const me = await (await f.call("/auth/me", { actor: OWNER })).json();
+  const restored = await f.call("/api/local/v2/admin/maintenance", {
+    actor: OWNER,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Workbench-CSRF": me.csrfToken,
+    },
+    body: JSON.stringify({ ...maintained, enabled: false }),
+  });
+  assert.equal(restored.status, 200, await restored.clone().text());
+  assert.equal((await restored.json()).enabled, false);
+  const html = await (await f.call("/auth/register")).text();
+  assert.match(html, /needsFreshForm=true;restore\('服务暂时不可用/);
+  assert.match(html, /if\(needsFreshForm\)/);
+});
+
+test("site-only registration rejects a mid-request toggle atomically across user, snapshot, profile and session", async (t) => {
+  const f = await fixture(t);
+  const input = await f.form("/auth/register", registration);
+  const counts = async () =>
+    Promise.all(
+      [
+        "auth_users",
+        "user_workbench_snapshots",
+        "account_profiles",
+        "auth_sessions",
+      ].map(async (table) =>
+        f.DB.prepare(`SELECT count(*) n FROM ${table}`).first("n"),
+      ),
+    );
+  const before = await counts();
+  f.intercept(() => f.setMaintenance(true));
+  await unavailable(await f.call("/auth/register", input));
+  assert.deepEqual(await counts(), before);
+  assert.equal(
+    await f.DB.prepare("SELECT id FROM auth_users WHERE username=?")
+      .bind(registration.username)
+      .first(),
+    null,
+  );
+  // The same user-entered values can be submitted with a fresh CSRF form.
+  await f.setMaintenance(false);
+  assert.equal(
+    (
+      await f.call(
+        "/auth/register",
+        await f.form("/auth/register", registration),
+      )
+    ).status,
+    303,
+  );
+  const html = await (await f.call("/auth/register")).text();
+  assert.match(html, /X-Workbench-Maintenance/);
+  assert.match(html, /restore\('网站正在维护，填写内容仍保留/);
+});
+
+test("task state and receipt roll back together on mid-request maintenance, then the original operation replays", async (t) => {
+  const f = await fixture(t, { native: false });
+  const cookie =
+    "__Host-workbench=" +
+    (await f.api.sessionToken(f.env.SESSION_SECRET, "admin"));
+  const operation = {
+    opId: crypto.randomUUID(),
+    kind: "create",
+    patch: {
+      title: "Synthetic unsaved task",
+      due: "2026-10-20",
+      completed: false,
+    },
+  };
+  const options = {
+    cookie,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(operation),
+  };
+  f.intercept(() => f.setMaintenance(true));
+  await unavailable(await f.call("/api/local/tasks/save", options));
+  assert.equal(
+    await f.DB.prepare(
+      "SELECT count(*) n FROM workbench_snapshot WHERE id LIKE 'site-tasks:%' OR id LIKE 'site-task-op:%'",
+    ).first("n"),
+    0,
+  );
+  await f.setMaintenance(false);
+  const saved = await f.call("/api/local/tasks/save", options);
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const result = await saved.json();
+  assert.equal(result.task.title, operation.patch.title);
+  assert.deepEqual(
+    await (await f.call("/api/local/tasks/save", options)).json(),
+    result,
+  );
+  const update = {
+    ...operation,
+    opId: crypto.randomUUID(),
+    kind: "update",
+    pageId: result.task.id,
+    baseVersion: result.task.version,
+    patch: { title: "Synthetic retained edit" },
+  };
+  const before = await f.DB.prepare(
+    "SELECT id,payload FROM workbench_snapshot ORDER BY id",
+  ).all();
+  f.intercept(() => f.setMaintenance(true));
+  await unavailable(
+    await f.call("/api/local/tasks/save", {
+      ...options,
+      body: JSON.stringify(update),
+    }),
+  );
+  assert.deepEqual(
+    (
+      await f.DB.prepare(
+        "SELECT id,payload FROM workbench_snapshot ORDER BY id",
+      ).all()
+    ).results,
+    before.results,
+  );
+});
+
+test("owner context retains business result arrays; ordinary role/env claims do not bypass checkpoints", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(true);
+  const write = () =>
+    f.api.commitSiteWrites(f.DB, [
+      f.DB.prepare(
+        "UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?",
+      ).bind(JSON.stringify({ marker: "synthetic-owner-write" }), OWNER),
+      f.DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      ).bind(OWNER),
+    ]);
+  const ownerRequest = f.request("/api/local/data", { actor: OWNER });
+  const results = await f.api.withSiteMaintenanceRequest(
+    ownerRequest,
+    f.env,
+    f.api.sessionRole,
+    write,
+  );
+  assert.equal(results.length, 2);
+  assert.equal(results[0].meta.changes, 1);
+  assert.match(results[1].results[0].payload, /synthetic-owner-write/);
+  f.env.role = "platform_owner";
+  f.env.canSync = true;
+  const ordinaryRequest = f.request("/api/local/data?role=platform_owner", {
+    actor: ALICE,
+    headers: { "X-Role": "platform_owner" },
+  });
+  await assert.rejects(
+    f.api.withSiteMaintenanceRequest(
+      ordinaryRequest,
+      f.env,
+      f.api.sessionRole,
+      write,
+    ),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+  for (const path of [
+    "/api/local/profile",
+    "/api/local/snapshot",
+    "/api/local/tasks/detail",
+  ])
+    assert.equal(
+      (await f.call(path, { actor: OWNER, method: "POST", body: "{}" })).status,
+      403,
+    );
+});
+
+test("login and logout remain reachable through maintenance; release_smoke remains a reserved registration name", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(true);
+  const login = await f.call(
+    "/auth/login",
+    await f.form("/auth/login", {
+      username: "admin",
+      password: "synthetic-admin-only",
+    }),
+  );
+  assert.equal(login.status, 303);
+  const cookie = login.headers.get("Set-Cookie").split(";")[0];
+  const me = await (await f.call("/auth/me", { cookie })).json();
+  assert.equal(
+    (
+      await f.call("/auth/logout", {
+        cookie,
+        method: "POST",
+        body: "{}",
+        headers: { "X-Workbench-CSRF": me.csrfToken },
+      })
+    ).status,
+    303,
+  );
+  assert.equal((await f.call("/auth/me", { cookie })).status, 401);
+  await f.setMaintenance(false);
+  const response = await f.call(
+    "/auth/register",
+    await f.form("/auth/register", {
+      ...registration,
+      username: "release_smoke",
+    }),
+  );
+  assert.equal(response.status, 400);
+});
+
+test("registered smoke context allows a guarded commit and revocation before the batch rejects every write", async (t) => {
+  const f = await fixture(t);
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state VALUES('site:release-smoke',?)",
+    JSON.stringify({
+      accountId: ALICE,
+      username: "release_smoke",
+      expiresAt: new Date(Date.now() + 300000).toISOString(),
+    }),
+  );
+  await f.setMaintenance(true);
+  const request = f.request("/api/local/data", { actor: ALICE });
+  const commit = (marker) =>
+    f.api.commitSiteWrites(f.DB, [
+      f.DB.prepare(
+        "UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?",
+      ).bind(JSON.stringify({ marker }), ALICE),
+      f.DB.prepare(
+        "UPDATE account_profiles SET display_username=? WHERE user_id=?",
+      ).bind(
+        marker === "synthetic-smoke-saved" ? "Release_Smoke" : "RELEASE_SMOKE",
+        ALICE,
+      ),
+    ]);
+  const scoped = (work) =>
+    f.api.withSiteMaintenanceRequest(request, f.env, f.api.sessionRole, work);
+  const results = await scoped(() => commit("synthetic-smoke-saved"));
+  assert.equal(results.length, 2);
+  assert.deepEqual(
+    results.map((result) => result.meta.changes),
+    [1, 1],
+  );
+  f.intercept(() =>
+    f.run("DELETE FROM task_sync_state WHERE id='site:release-smoke'"),
+  );
+  await assert.rejects(
+    scoped(() => commit("synthetic-revoked-input")),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+  assert.match(
+    await f.DB.prepare(
+      "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+    )
+      .bind(ALICE)
+      .first("payload"),
+    /synthetic-smoke-saved/,
+  );
+  assert.equal(
+    await f.DB.prepare(
+      "SELECT display_username FROM account_profiles WHERE user_id=?",
+    )
+      .bind(ALICE)
+      .first("display_username"),
+    "Release_Smoke",
+  );
+});
+
+test("post-write checkpoint rolls back a D1 trigger closing maintenance inside the transaction", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(false);
+  const before = await f.DB.prepare(
+    "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+  )
+    .bind(ALICE)
+    .first("payload");
+  await f.run(`CREATE TRIGGER synthetic_mid_commit_close
+    AFTER UPDATE ON user_workbench_snapshots BEGIN
+    UPDATE task_sync_state SET payload=json_set(payload,'$.enabled',json('true'))
+    WHERE id='site:maintenance'; END`);
+  await assert.rejects(
+    f.api.commitSiteWrites(f.DB, [
+      f.DB.prepare(
+        "UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?",
+      ).bind('{"marker":"synthetic-unsaved-input"}', ALICE),
+    ]),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+  assert.equal(
+    await f.DB.prepare(
+      "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+    )
+      .bind(ALICE)
+      .first("payload"),
+    before,
+  );
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
+});

@@ -67,6 +67,14 @@ const marker = "__legacy_budget_import__";
 
 // Only trusted server callers supply identity, quote and question count.
 export class D1DailyUsage {
+  private readonly sendPeriods = new Map<
+    string,
+    {
+      day: string;
+      sentAt: string;
+      phase: "pending" | "started" | "cancelled";
+    }
+  >();
   constructor(
     readonly database: D1Database,
     private readonly options: { now?: () => Date } = {},
@@ -105,6 +113,27 @@ export class D1DailyUsage {
     if (!row?.budget_binding || !row.reserved_at)
       throw new DailyUsageError("UNAVAILABLE", 503);
     return row;
+  }
+  async preserveBudgetBinding(request: DailyUsageRequest) {
+    await this.boot();
+    const row = await this.row(request.attemptId);
+    if (!row?.budget_binding) return request;
+    // Old request hashes include their original policyHash. Keep those bytes
+    // for idempotency; the hash no longer decides whether runtime may spend.
+    try {
+      const original = parseBudgetRequest(
+        JSON.parse(row.budget_binding).request,
+      );
+      if ((await requestHash(original)) !== request.requestHash)
+        throw new Error("different request");
+    } catch {
+      throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
+    }
+    return {
+      ...request,
+      reservedCostMicros: row.reservedCostMicros,
+      budgetBinding: row.budget_binding,
+    };
   }
   private async boot() {
     if (await this.row(marker)) return;
@@ -165,12 +194,14 @@ export class D1DailyUsage {
       throw new DailyUsageError("INVALID_INPUT", 400);
     await this.boot();
     const day = this.day();
+    const month = day.slice(0, 7);
     const totals = await this.statement(
-      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(${held}+${spent}),0) t FROM ai_daily_usage`,
+      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN ${held}+${spent} ELSE 0 END),0) t FROM ai_daily_usage`,
       principalKey,
       day,
       day,
       day,
+      month,
     ).first<{ q: number; p: number; d: number; t: number }>();
     if (
       !totals ||
@@ -179,6 +210,7 @@ export class D1DailyUsage {
       throw new DailyUsageError("UNAVAILABLE", 503);
     return {
       day,
+      month,
       questions: Math.max(0, 100 - totals.q),
       practiceCostMicros: Math.max(
         0,
@@ -189,6 +221,8 @@ export class D1DailyUsage {
         ),
       ),
       dailyCostMicros: Math.max(0, 10_000_000 - totals.d),
+      monthlyCostMicros: Math.max(0, 100_000_000 - totals.t),
+      // Kept for older clients; this value now means the current natural month.
       totalCostMicros: Math.max(0, 100_000_000 - totals.t),
     };
   }
@@ -216,12 +250,13 @@ export class D1DailyUsage {
       return this.receipt(previous, true);
     const day = this.day(),
       hash = await requestHash(request);
-    const admission = `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
+    const admission = `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
     const values = [
       request.questions,
       request.principalKey,
       day,
       request.questions,
+      day.slice(0, 7),
       request.reservedCostMicros,
       Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
       day,
@@ -230,6 +265,7 @@ export class D1DailyUsage {
       request.purpose,
       day,
       request.reservedCostMicros,
+      day.slice(0, 7),
       request.reservedCostMicros,
       policy?.maxCalls ?? null,
       policy?.maxCalls ?? null,
@@ -295,10 +331,11 @@ export class D1DailyUsage {
         409,
         await this.remaining(request.principalKey),
       );
+    const sentAt = (this.options.now?.() ?? new Date()).toISOString();
     const statements = [
       this.statement(
         "UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'",
-        (this.options.now?.() ?? new Date()).toISOString(),
+        sentAt,
         request.attemptId,
       ),
       this.statement(
@@ -314,7 +351,60 @@ export class D1DailyUsage {
         await this.remaining(request.principalKey),
       );
     }
+    this.sendPeriods.set(request.attemptId, {
+      day: row.day,
+      sentAt,
+      phase: "pending",
+    });
     return this.receipt((await this.row(request.attemptId))!, false);
+  }
+  assertSendPeriod(attemptId: string): void {
+    const period = this.sendPeriods.get(attemptId);
+    if (!period || period.day !== this.day())
+      throw new DailyUsageError("DAY_CHANGED", 409);
+  }
+  markTransportStarted(attemptId: string): void {
+    this.assertSendPeriod(attemptId);
+    const period = this.sendPeriods.get(attemptId)!;
+    if (period.phase !== "pending")
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    period.phase = "started";
+  }
+  // Only the executor's proven zero-send branch may call this. Its dispatch
+  // proof belongs to this ledger instance and is closed beside actual fetch.
+  async confirmNotSent(request: DailyUsageRequest): Promise<void> {
+    const row = await this.match(request);
+    if (
+      row?.state === "not_sent" ||
+      (row?.state === "reserved" && row.sent_at === null)
+    )
+      return;
+    const period = this.sendPeriods.get(request.attemptId);
+    if (
+      row?.state !== "sent" ||
+      !period ||
+      period.phase !== "pending" ||
+      period.day !== row.day ||
+      period.sentAt !== row.sent_at
+    )
+      throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    // Close the synchronous fetch proof before awaiting SQLite. A competing
+    // dispatch cannot enter transport while this known-unsent reset runs.
+    period.phase = "cancelled";
+    await this.run([
+      this.statement(
+        "UPDATE ai_daily_usage SET state='reserved',sent_at=NULL WHERE attempt_id=? AND request_hash=? AND state='sent' AND sent_at=?",
+        request.attemptId,
+        row.request_hash,
+        period.sentAt,
+      ),
+      this.statement(
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved' AND sent_at IS NULL) THEN 1 ELSE json('USAGE_UNSENT_CONFLICT') END AS verified",
+        request.attemptId,
+        row.request_hash,
+      ),
+    ]);
+    this.sendPeriods.delete(request.attemptId);
   }
   async checkSendDay(request: DailyUsageRequest): Promise<void> {
     const row = await this.match(request);
@@ -345,9 +435,11 @@ export class D1DailyUsage {
         !sha256.safeParse(outcome.resultHash).success)
     )
       throw new DailyUsageError("INVALID_INPUT", 400);
+    const chargedCost = state === "not_sent" ? 0 : (cost ?? null);
     if (
       row.state === state &&
-      row.charged_cost_micros === (cost ?? null) &&
+      (row.charged_cost_micros === chargedCost ||
+        (state === "not_sent" && row.charged_cost_micros === null)) &&
       row.result_hash === (outcome.resultHash ?? null)
     )
       return this.receipt(row, true);
@@ -361,7 +453,7 @@ export class D1DailyUsage {
       this.statement(
         "UPDATE ai_daily_usage SET state=?,charged_cost_micros=?,result_hash=?,settled_at=? WHERE attempt_id=? AND state=?",
         state,
-        cost ?? null,
+        chargedCost,
         outcome.resultHash ?? null,
         (this.options.now?.() ?? new Date()).toISOString(),
         row.attemptId,
@@ -371,10 +463,11 @@ export class D1DailyUsage {
         "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND state=? AND charged_cost_micros IS ? AND result_hash IS ?) THEN 1 ELSE json('USAGE_SETTLEMENT_CONFLICT') END AS verified",
         row.attemptId,
         state,
-        cost ?? null,
+        chargedCost,
         outcome.resultHash ?? null,
       ),
     ]);
+    this.sendPeriods.delete(request.attemptId);
     return this.receipt((await this.row(row.attemptId))!, false);
   }
 }

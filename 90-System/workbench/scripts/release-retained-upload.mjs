@@ -1,0 +1,183 @@
+// Reuse the existing public-module wrapper while retaining all deployed private
+// assets. Version selection never deploys assets, routes or non-version settings.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { prepareRetainedAssets } from "./retain-production-assets.mjs";
+import {
+  cloudflare,
+  accountId,
+  workerName,
+  wrangler,
+} from "./release-backup.mjs";
+
+import {
+  candidateConfiguration,
+  bindingDeclarations,
+} from "./release-candidate-config.mjs";
+export { releaseVariables } from "./release-candidate-config.mjs";
+const workerRoute = `/workers/scripts/${workerName}`;
+export async function readActiveVersion(read = cloudflare) {
+  // Shape evidenced by real GET /deployments and /versions/{id}, run 38894367042.
+  const deployment = (await read(`${workerRoute}/deployments`)).deployments[0];
+  if (
+    deployment?.versions?.length !== 1 ||
+    deployment.versions[0].percentage !== 100
+  )
+    throw new Error("A split deployment needs an explicit rollback decision");
+  const id = deployment.versions[0].version_id;
+  const version = await read(
+    `${workerRoute}/versions/${encodeURIComponent(id)}`,
+  );
+  if (
+    !Array.isArray(version?.resources?.bindings) ||
+    !version?.resources?.script_runtime?.assets
+  )
+    throw new Error("Active version has no retained production assets");
+  return { id, version };
+}
+export async function serializeRetained({
+  active,
+  sha,
+  configPath = "dist/server/wrangler.json",
+  run,
+  validation = false,
+}) {
+  if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
+  const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  // Data-only allowlist: discard build commands, hooks, environments and all
+  // candidate resource/secret configuration before invoking an offline tool.
+  const config = {
+    account_id: accountId,
+    name: workerName,
+    workers_dev: false,
+    preview_urls: false,
+    main: input.main,
+    compatibility_date: input.compatibility_date,
+    compatibility_flags: input.compatibility_flags,
+    rules: input.rules,
+    no_bundle: true,
+    find_additional_modules: true,
+    assets: {
+      directory: input.assets?.directory,
+      binding: "ASSETS",
+      run_worker_first: true,
+    },
+  };
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  prepareRetainedAssets(configPath);
+  const temporary = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-release-upload-"),
+  );
+  try {
+    const outfile = path.join(temporary, "upload.multipart");
+    const offline = async (args) => {
+      const isolatedHome = path.join(temporary, "home");
+      fs.mkdirSync(isolatedHome);
+      const env = Object.fromEntries(
+        ["PATH", "TMPDIR", "TMP", "TEMP", "SYSTEMROOT", "WINDIR"]
+          .filter((key) => process.env[key])
+          .map((key) => [key, process.env[key]]),
+      );
+      Object.assign(env, {
+        HOME: isolatedHome,
+        XDG_CONFIG_HOME: isolatedHome,
+        WRANGLER_REGISTRY_PATH: isolatedHome,
+        MINIFLARE_REGISTRY_PATH: isolatedHome,
+      });
+      return wrangler(args, undefined, env);
+    };
+    await (run ?? offline)([
+      "versions",
+      "upload",
+      "--dry-run",
+      "--config",
+      configPath,
+      "--env-file",
+      "/dev/null",
+      "--upload-source-maps=false",
+      "--outdir",
+      path.join(temporary, "bundle"),
+      "--outfile",
+      outfile,
+    ]);
+    const raw = fs.readFileSync(outfile);
+    const boundary = raw
+      .subarray(0, 160)
+      .toString("latin1")
+      .match(/^--([^\r\n]+)\r\n/)?.[1];
+    if (!boundary)
+      throw new Error("Wrangler did not serialize a multipart upload");
+    const form = await new Response(raw, {
+      headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+    }).formData();
+    const metadata = JSON.parse(form.get("metadata"));
+    if (
+      metadata.keep_assets !== true ||
+      metadata.assets?.config?.run_worker_first !== true
+    )
+      throw new Error(
+        "Serialized upload lost private asset retention or Worker authentication routing",
+      );
+    // Read names only: never copy deployed secret or plaintext values into logs.
+    const names = active.version.resources.bindings.map(
+      (binding) => binding.name,
+    );
+    if (new Set(names).size !== names.length)
+      throw new Error("Duplicate production binding name");
+    if (
+      !["ASSETS", "DB", "MATERIAL_ORIGINALS", "MATERIAL_CLEAN"].every((name) =>
+        names.includes(name),
+      )
+    )
+      throw new Error("Required existing production bindings are missing");
+    metadata.bindings = bindingDeclarations(active.version.resources.bindings);
+    metadata.keep_bindings = [
+      "plain_text",
+      "json",
+      "secret_text",
+      "secret_key",
+    ];
+    metadata.annotations = {
+      "workers/message": validation
+        ? `UNNC upload-validation ${sha} DO-NOT-DEPLOY`
+        : `UNNC Study 1.1 ${sha}`,
+      "workers/tag": sha.slice(0, 12),
+    };
+    form.set("metadata", JSON.stringify(metadata));
+    const encoded = new Response(form);
+    return {
+      bytes: Buffer.from(await encoded.arrayBuffer()),
+      contentType: encoded.headers.get("Content-Type"),
+    };
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true });
+  }
+}
+export async function uploadRetained({
+  active,
+  sha,
+  configPath,
+  run,
+  read = cloudflare,
+}) {
+  const multipart = await serializeRetained({ active, sha, configPath, run });
+  const result = await read(`${workerRoute}/versions?bindings_inherit=strict`, {
+    method: "POST",
+    body: multipart.bytes,
+    headers: { "Content-Type": multipart.contentType },
+  });
+  if (typeof result?.id !== "string")
+    throw new Error("Version upload returned no candidate ID");
+  const candidate = await read(
+    `${workerRoute}/versions/${encodeURIComponent(result.id)}`,
+  );
+  if (!candidateConfiguration(active.version, candidate).valid)
+    throw new Error("Uploaded candidate configuration did not read back");
+  return result.id;
+}
+export async function selectVersion(id, config, run = wrangler) {
+  if (!/^[a-f0-9-]{36}$/.test(id ?? ""))
+    throw new Error("Invalid Worker version ID");
+  await run(["versions", "deploy", `${id}@100%`, "--config", config, "--yes"]);
+}

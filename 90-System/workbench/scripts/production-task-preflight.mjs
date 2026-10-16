@@ -230,7 +230,7 @@ async function taskService() {
         },
         bundle: true,
         format: "esm",
-        platform: "browser",
+        platform: "node",
         target: "es2022",
         write: false,
         logLevel: "silent",

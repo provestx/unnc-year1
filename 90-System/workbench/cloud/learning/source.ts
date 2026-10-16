@@ -5,7 +5,7 @@ import {
   type Selection,
   type VerifiedSource,
 } from "../../lib/learning/domain";
-import { requestHash } from "../../lib/intake/primitives";
+import { bytesHash, canonical, requestHash } from "../../lib/intake/primitives";
 import type {
   TrustedPrincipal,
   MaterialPort,
@@ -49,6 +49,10 @@ export async function resolveLearningSource(
   if (questions.some((q) => !q))
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const safeQuestions = questions as VerifiedSource["questions"];
+  await assertLearningSourceText(
+    safeQuestions,
+    parsed.data.provenance === "private_original",
+  );
   const qualificationRevision =
     (await materials.learningSourceRevision?.(
       actor,
@@ -64,6 +68,40 @@ export async function resolveLearningSource(
       qualificationRevision,
     ),
   };
+}
+
+// Hashes alone do not give a grading model the material it must assess. Text is
+// resolved on the server, covered by the source fingerprint and checked again
+// after every fresh source read, including the egress check before sending.
+export async function assertLearningSourceText(
+  questions: VerifiedSource["questions"],
+  required = false,
+) {
+  for (const question of questions) {
+    const text = question.sourceText;
+    if (!text) {
+      if (required) throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      continue;
+    }
+    if (
+      text.length !== question.sources.length ||
+      text.some((entry, index) => {
+        const reference = {
+          page: entry.page,
+          excerptHash: entry.excerptHash,
+          ...(entry.unit ? { unit: entry.unit } : {}),
+        };
+        return canonical(reference) !== canonical(question.sources[index]);
+      })
+    )
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
+    for (const entry of text)
+      if (
+        (await bytesHash(new TextEncoder().encode(entry.text))) !==
+        entry.excerptHash
+      )
+        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+  }
 }
 
 export async function learningSourceFingerprint(

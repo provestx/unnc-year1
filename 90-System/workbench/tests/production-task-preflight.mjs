@@ -19,7 +19,7 @@ const actualService = await build({
   entryPoints: [new URL("../cloud/site-tasks.ts", import.meta.url).pathname],
   bundle: true,
   format: "esm",
-  platform: "browser",
+  platform: "node",
   write: false,
   logLevel: "silent",
 });

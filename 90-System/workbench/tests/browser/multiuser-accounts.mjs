@@ -256,6 +256,17 @@ async function blockFocusValidation(page) {
     );
   });
 }
+async function recheckAfterThrottle(page) {
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 60_001;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
+    window.dispatchEvent(new Event("focus"));
+  });
+}
 async function register(
   page,
   username,
@@ -474,7 +485,7 @@ try {
         0,
       );
       await shot(page, "account-desktop.png");
-      assert.equal(await page.locator(".account-nav-disabled").count(), 2);
+      assert.equal(await page.locator(".account-nav-disabled").count(), 1);
       for (const button of await page.locator(".account-nav-disabled").all())
         assert.ok(await button.isDisabled());
     },
@@ -622,21 +633,29 @@ try {
     },
   );
   await check(
-    "练习、同步和任务写入明确禁用，页面不发送未适配请求",
+    "只读兼容环境保留练习权限提示、开放我的状态，页面不发送未适配写请求",
     async () => {
-      for (const [route, heading] of [
-        ["/practice/mastery", "回忆练习与批改暂未开放"],
-        ["/sync", "云端同步暂未开放"],
-      ]) {
-        await page.goto(url + route);
+      await page.goto(url + "/practice/mastery");
+      await page
+        .getByRole("heading", { name: "回忆练习与批改暂未开放", exact: true })
+        .waitFor();
+      await page.goto(url + "/sync");
+      await page
+        .getByRole("region", { name: "我的状态", exact: true })
+        .waitFor();
+      await page
+        .getByText("正在确认当前账号的学习权限。", { exact: true })
+        .waitFor();
+      assert.equal(
         await page
-          .getByRole("heading", { name: heading, exact: true })
-          .waitFor();
-      }
+          .getByRole("heading", { name: "云端同步暂未开放", exact: true })
+          .count(),
+        0,
+      );
       await shot(page, "account-disabled-desktop.png");
       await page.goto(url + "/courses?course=MATH&ctab=practice");
       await page
-        .getByText("练习提交暂未开放。可以只读查看属于此账号的课程练习记录。", {
+        .getByText("尚未确认本人的私人练习权限，可以只读查看旧版练习记录。", {
           exact: true,
         })
         .waitFor();
@@ -1583,7 +1602,7 @@ try {
         "UPDATE auth_sessions SET expires_at=0 WHERE user_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';",
       );
       await deniedCopiedSession(switched.ctx, old);
-      await a.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await recheckAfterThrottle(a);
       await a
         .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
@@ -1604,9 +1623,7 @@ try {
       const other = await fallback.ctx.newPage();
       await login(other, "bob_demo");
       await ownCourse(fallback.ctx, "ECON", "bob_demo");
-      await fallbackPage.evaluate(() =>
-        window.dispatchEvent(new Event("focus")),
-      );
+      await recheckAfterThrottle(fallbackPage);
       await fallbackPage
         .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
@@ -1617,7 +1634,7 @@ try {
   const legacy = await context(1280, 900),
     l = legacy.page;
   await check(
-    "旧 admin 与 preview 合成账号认证、角色及原有只读预览保持兼容，密码重置入口仅确认 admin 可见且 375px 可达",
+    "旧 admin 恢复管理与手机密码重置可达，旧 preview 会话不能进入工作台",
     async () => {
       await login(l, "admin");
       let value = await data(legacy.ctx);
@@ -1672,16 +1689,24 @@ try {
         .getByRole("heading", { name: "账号密码重置", exact: true })
         .waitFor();
       await entryMobile.ctx.close();
-      await login(l, "preview");
-      value = await data(legacy.ctx);
-      assert.equal(value.userRole, "preview");
-      assert.equal(value.account.username, "preview");
-      assert.deepEqual(
-        value.courses.map((course) => course.id),
-        ["ADMIN"],
+      await l.goto(url + "/auth/login");
+      await l.getByLabel("用户名", { exact: true }).fill("preview");
+      await fillPassword(l, "密码", credentials.preview);
+      const oldSession = l.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
       );
-      assert.deepEqual(value.sessions, []);
-      await l.locator(".preview-banner").waitFor();
+      await l.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await oldSession;
+      await l.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
+      await l
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .waitFor();
+      assert.equal(
+        await l.locator(".preview-banner,.practice-layout").count(),
+        0,
+      );
       assert.equal(await l.locator(".account-preview-banner").count(), 0);
       assert.equal(
         await l.getByRole("link", { name: "密码重置", exact: true }).count(),

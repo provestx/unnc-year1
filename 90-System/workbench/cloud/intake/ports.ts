@@ -48,6 +48,12 @@ export type IntakeRecord = {
   pages: readonly ParsedPage[];
   parsedRevision: string | null;
   draft: { revision: string; value: AiDraft } | null;
+  draftCompletion?: {
+    draftRevision: string;
+    operationId: string;
+    route: "/intake/draft" | "/materials/regenerate-questions";
+    attempt: number;
+  };
   touchedAt: string;
   uploadedAt: string;
   parseAttempts: number;
@@ -72,7 +78,7 @@ export interface MaterialReadRepository {
     versionId: string,
   ): Promise<string | null>;
   originalAvailable?(ownerId: string, originalId: string): Promise<boolean>;
-  courses(): Promise<readonly CourseIdentity[]>;
+  courses(ownerId?: string): Promise<readonly CourseIdentity[]>;
   version(id: string): Promise<StoredVersion | null>;
   original(id: string): Promise<StoredOriginal | null>;
   receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;

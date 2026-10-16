@@ -8,7 +8,7 @@ import {
   type TrustedPrincipal,
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
 import {
   validateDraftInput,
   validateVisualDraft,
@@ -23,8 +23,11 @@ import {
   type ValidatedGrade,
 } from "../lib/learning/domain";
 import { strictGradeValidator } from "../lib/learning/validation";
-import { learningModelHash } from "./learning/model";
-import { learningSourceFingerprint } from "./learning/source";
+import { learningModelHash, LearningModelFailure } from "./learning/model";
+import {
+  assertLearningSourceText,
+  learningSourceFingerprint,
+} from "./learning/source";
 import type {
   LearningModelPort,
   LearningModelRequest,
@@ -52,6 +55,7 @@ import {
 } from "./model-execution";
 
 export type IntakeModelContext = {
+  committedQuestionGeneration?: true;
   actor: TrustedPrincipal;
   operationId: string;
   attemptId: string;
@@ -125,7 +129,7 @@ const courses = z
         academicYear: z.string().regex(/^\d{4}-\d{4}$/),
         term: z.enum(["semester_1", "semester_2", "summer", "other"]),
         name: z.string().min(1).max(200),
-        code: z.string().min(1).max(50),
+        code: z.string().max(50),
         aliases: z
           .array(
             z
@@ -344,10 +348,21 @@ function bridge(
       });
       const upstream =
         resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
-      if (input.document?.visualPageCount !== undefined && !resolved.images)
+      const committedQuestions = resolved.committedQuestionGeneration === true;
+      if (
+        committedQuestions &&
+        (resolved.image || resolved.images || resolved.upstreamOcr)
+      )
+        throw new IntakeError("INVALID_INPUT");
+      if (
+        !committedQuestions &&
+        input.document?.visualPageCount !== undefined &&
+        !resolved.images
+      )
         throw new IntakeError("INVALID_INPUT");
       if (
         input.document?.sourceUnit === "image" &&
+        !committedQuestions &&
         !resolved.image &&
         (!upstream ||
           upstream.realm !== realm ||
@@ -451,6 +466,10 @@ function bridge(
       const { actor, ...wire } = raw;
       const parsed = parse(learningSchema, wire);
       const input: LearningModelRequest = { ...parsed, actor };
+      await assertLearningSourceText(
+        input.source.questions,
+        realm === "reviewed",
+      );
       if (
         (await learningModelHash(input)) !== input.requestHash ||
         (await learningSourceFingerprint(
@@ -501,7 +520,11 @@ function bridge(
         signal,
         actorHash,
       });
-      const receipt = await send(prepared, signal);
+      const receipt = await send(prepared, signal).catch((error) => {
+        if (error instanceof ModelNotSentError)
+          throw new LearningModelFailure("not_sent");
+        throw error;
+      });
       return strictGradeValidator.validate(receipt.output, input);
     },
   });

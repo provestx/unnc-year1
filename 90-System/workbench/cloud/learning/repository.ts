@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { sha256, sourceUnitSchema, uuid } from "../../lib/stage2-contracts";
+import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
   gradeSchema,
   LearningError,
   selectionSchema,
+  learningQuestionSchema,
   type CommitPlan,
   type LearningRepository,
   type LearningSession,
@@ -19,29 +20,7 @@ const sourceSchema = z
     selection: selectionSchema,
     fingerprint: sha256,
     qualificationRevision: uuid.optional(),
-    questions: z
-      .array(
-        z
-          .object({
-            questionId: text,
-            prompt: z.string().min(1).max(4000),
-            sources: z
-              .array(
-                z
-                  .object({
-                    page: z.number().int().min(1).max(2000),
-                    excerptHash: sha256,
-                    unit: sourceUnitSchema.optional(),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(20),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(20),
+    questions: z.array(learningQuestionSchema).min(1).max(20),
   })
   .strict();
 const sessionSchema = z

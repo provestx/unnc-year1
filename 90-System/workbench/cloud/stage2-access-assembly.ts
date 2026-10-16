@@ -67,6 +67,10 @@ export function createStage2AccessAssembly(
     courses?: (
       principal: TrustedPrincipal,
     ) => Promise<readonly CourseIdentity[]>;
+    createCourse?: (
+      principal: TrustedPrincipal,
+      input: unknown,
+    ) => Promise<{ contractVersion: string; course: CourseIdentity }>;
     createModules?: (ports: {
       identity: ReturnType<typeof createIdentityPort>;
       tasks: ReturnType<typeof createTaskConfirmationPort>;
@@ -88,6 +92,10 @@ export function createStage2AccessAssembly(
       courses?: (
         principal: TrustedPrincipal,
       ) => Promise<readonly CourseIdentity[]>;
+      createCourse?: (
+        principal: TrustedPrincipal,
+        input: unknown,
+      ) => Promise<{ contractVersion: string; course: CourseIdentity }>;
     };
   } = {},
 ) {
@@ -199,6 +207,7 @@ export function createStage2AccessAssembly(
       options.projectConfirmation ?? modules?.projectConfirmation,
     materials,
     courses,
+    createCourse: options.createCourse ?? modules?.createCourse,
     learning: options.learning ?? modules?.learning,
     materialLibrary: options.materialLibrary ?? modules?.materialLibrary,
     materialPreview: options.materialPreview ?? modules?.materialPreview,

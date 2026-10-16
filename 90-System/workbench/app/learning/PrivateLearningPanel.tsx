@@ -22,6 +22,7 @@ type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
   materialVersionId?: string;
+  initialRevision?: number;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -56,6 +57,7 @@ function BoundPrivateLearningPanel({
   principal,
   csrfToken,
   materialVersionId,
+  initialRevision = 0,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
@@ -128,25 +130,43 @@ function BoundPrivateLearningPanel({
         if (!signal.aborted && historyRead === scope.historyRead)
           setError("练习记录读取未完成，请重试。");
       });
-    if (materialVersionId && uuid.safeParse(materialVersionId).success)
-      void scope.client
-        .initial(materialVersionId)
-        .then((value) => {
-          if (!signal.aborted) {
-            setInitial(value);
-            setSelected(
-              value?.questions.slice(0, 20).map((q) => q.questionId) ?? [],
-            );
-          }
-        })
-        .catch(() => {
-          if (!signal.aborted) setError("当前课件的验证初始题尚不可用。");
-        });
     return () => {
       controller.abort();
       if (scopeRef.current === scope) scopeRef.current = null;
     };
   }, [accountId, csrfToken, materialVersionId]);
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      !materialVersionId ||
+      !uuid.safeParse(materialVersionId).success
+    )
+      return;
+    const { signal } = scope.controller;
+    let current = true;
+    void scope.client
+      .initial(materialVersionId)
+      .then((value) => {
+        if (current && !signal.aborted) {
+          setInitial(value);
+          if (value)
+            setError((previous) =>
+              previous === "当前课件的验证初始题尚不可用。" ? "" : previous,
+            );
+          setSelected(
+            value?.questions.slice(0, 20).map((q) => q.questionId) ?? [],
+          );
+        }
+      })
+      .catch(() => {
+        if (current && !signal.aborted)
+          setError("当前课件的验证初始题尚不可用。");
+      });
+    return () => {
+      current = false;
+    };
+  }, [accountId, csrfToken, materialVersionId, initialRevision]);
   const refreshHistory = async (scope: LearningScope) => {
     const historyRead = ++scope.historyRead;
     const value = await scope.client.history();
@@ -337,8 +357,10 @@ function BoundPrivateLearningPanel({
   return (
     <section aria-label="我的私人练习" className="private-learning-panel">
       <h3>我的练习</h3>
-      <p>作答、评分和掌握情况保存到本人网站账号，不同步到本地或 Notion。</p>
-      <p>内测阶段管理员可以查看你的作答，用于改进</p>
+      <p>作答、评分和掌握情况保存到本人网站账号。</p>
+      <p>
+        上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
+      </p>
       <p role="status">
         {remaining
           ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
@@ -410,7 +432,9 @@ function BoundPrivateLearningPanel({
           </button>
         </fieldset>
       )}
-      {!initial && materialVersionId && <p>此课件暂没有可用的验证初始题。</p>}
+      {!initial && materialVersionId && (
+        <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
+      )}
       <div aria-label="本人练习历史">
         <h4>已保存的练习</h4>
         <button

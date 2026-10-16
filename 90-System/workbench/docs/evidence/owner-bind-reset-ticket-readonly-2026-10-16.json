@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "run": "https://github.com/provestx/unnc-year1/actions/runs/38897670711",
+  "jobId": 116961949173,
+  "checkout": "5c99f7528947f6f03f2b6d1c1bfe8246b4a46ef6",
+  "command": "node 90-System/workbench/scripts/bind-native-owner.mjs --dry-run",
+  "mode": "SELECT only; structural counts; no production writes",
+  "conclusion": "success",
+  "result": {
+    "operation": "bind-native-owner",
+    "mode": "dry-run",
+    "status": "ready",
+    "counts": {
+      "native_provest": 1,
+      "native_owners": 0,
+      "legacy_owners": 0,
+      "legacy_maps": 0,
+      "matching_owner": 0,
+      "inactive_target": 0,
+      "reset_tickets_all": 0,
+      "reset_tickets_unexpired": 0
+    }
+  },
+  "localVerification": {
+    "sqliteTests": 17,
+    "passed": 17,
+    "eslint": "passed",
+    "prettier": "passed",
+    "diffCheck": "passed"
+  },
+  "limits": [
+    "The live run validated SELECT response structure and counts only.",
+    "DELETE, the conditional INSERT, failure replay and account-isolation behavior were exercised in disposable SQLite; no production apply was run.",
+    "Revocation and binding use separate single-statement API calls; no cross-call transaction guarantee is claimed."
+  ],
+  "temporaryDiagnostic": ".github/workflows/diag-owner-bind.yml removed after this successful run"
+}

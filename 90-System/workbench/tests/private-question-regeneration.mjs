@@ -1,0 +1,411 @@
+// Actual HTTP routing, PDF parsing and SQLite/Miniflare D1 transactions.
+// Model responses and failures are explicitly controlled synthetic fixtures.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import {
+  COURSE_ID,
+  syntheticProvider,
+  textPdf,
+} from "./fixtures/stage2-dataset.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+const op = () => crypto.randomUUID();
+async function fixture(t, runtime, mode = "synthetic") {
+  const control = { questions: false, sends: 0, hook: null, failure: null };
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export * from "./cloud/learning/private-source.ts"; export {IntakeError} from "./lib/intake/errors.ts";',
+  });
+  const f = await runtimeFixture(t, {
+    runtime,
+    api,
+    provider: {
+      ...syntheticProvider,
+      mode,
+      async classify(input) {
+        control.sends++;
+        await control.hook?.();
+        if (control.failure)
+          throw new api.IntakeError(control.failure, 503, true);
+        const draft = await syntheticProvider.classify(input);
+        return {
+          ...draft,
+          recallQuestions: control.questions
+            ? [
+                {
+                  prompt: "What does the synthetic source instruct?",
+                  sources: [
+                    {
+                      page: 1,
+                      unit: "page",
+                      excerpt:
+                        control.questions === "invalid"
+                          ? "Invented text"
+                          : input.extractedPages[0].text,
+                    },
+                  ],
+                },
+              ]
+            : [],
+        };
+      },
+    },
+    async beforeRuntime({ DB }) {
+      for (const name of [
+        "0009-private-learning.sql",
+        "0010-owner-material-lifecycle.sql",
+      ])
+        for (const sql of stage3SchemaPlan(name).statements)
+          await DB.prepare(sql).run();
+    },
+    extendModules(ports, options, { DB, api }) {
+      return api.createStage2Modules(DB, ports, {
+        ...options,
+        materialLifecycle: true,
+        privateLearningSource: api.createD1PrivateLearningSource(
+          DB,
+          options.storage,
+          { materialLifecycle: true },
+        ),
+      });
+    },
+  });
+  const post = (actor, route, input) =>
+    f.call(actor, route, { method: "POST", input });
+  async function confirm(status) {
+    const response = await post(ALICE, "/intake/confirm", {
+      ...f.confirmation(status),
+      tasks: [],
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    return response.json();
+  }
+  const initial = (receipt, actor = ALICE) =>
+    f.call(
+      actor,
+      "/materials/initial-questions?materialVersionId=" +
+        receipt.materialVersionId,
+    );
+  const regenerate = (receipt, operationId = op(), actor = ALICE) =>
+    post(actor, "/materials/regenerate-questions", {
+      contractVersion: "unnc-stage2-v1",
+      operationId,
+      materialVersionId: receipt.materialVersionId,
+    });
+  return { ...f, control, post, confirm, initial, regenerate };
+}
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: committed upload without questions regenerates once and preserves confirmed data`, async (t) => {
+    const f = await fixture(t, runtime);
+    const status = await f.upload(ALICE);
+    assert.deepEqual(status.draft.value.recallQuestions, []);
+    const receipt = await f.confirm(status);
+    const before = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(status.intakeId)
+      .first();
+    const frozen = JSON.parse(before.payload);
+    const receipts = (
+      await f.DB.prepare("SELECT * FROM material_upload_receipts").all()
+    ).results;
+    assert.notEqual((await f.initial(receipt)).status, 200);
+    assert.equal((await f.regenerate(receipt, op(), BOB)).status, 403);
+    assert.notEqual((await f.initial(receipt, BOB)).status, 200);
+    const original = f.objects.get(frozen.original.privateStorageKey);
+    f.objects.set(frozen.original.privateStorageKey, new Uint8Array([1, 2, 3]));
+    assert.equal((await f.regenerate(receipt)).status, 403);
+    assert.equal(f.control.sends, 1);
+    f.objects.set(frozen.original.privateStorageKey, original);
+    f.control.questions = true;
+    const operationId = op();
+    const response = await f.regenerate(receipt, operationId);
+    assert.equal(response.status, 200, await response.clone().text());
+    const completed = await response.json();
+    assert.equal(completed.state, "committed");
+    assert.equal(completed.modelJob.state, "complete");
+    assert.equal(completed.modelJob.intent, "recall_questions");
+    assert.equal(completed.draft.value.recallQuestions.length, 1);
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      completed,
+    );
+    f.objects.delete(frozen.original.privateStorageKey);
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      completed,
+    );
+    f.objects.set(frozen.original.privateStorageKey, original);
+    await f.regenerate(receipt);
+    assert.equal(f.control.sends, 2);
+    const after = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(status.intakeId)
+          .first()
+      ).payload,
+    );
+    for (const key of ["pages", "parsedRevision", "original", "byteLength"])
+      assert.deepEqual(after[key], frozen[key]);
+    assert.deepEqual(after.status.receipt, frozen.status.receipt);
+    assert.deepEqual(
+      after.draft.value.classification,
+      frozen.draft.value.classification,
+    );
+    assert.deepEqual(after.draft.value.tasks, frozen.draft.value.tasks);
+    assert.deepEqual(
+      (await f.DB.prepare("SELECT * FROM material_upload_receipts").all())
+        .results,
+      receipts,
+    );
+    const initial = await f.initial(receipt);
+    assert.equal(initial.status, 200, await initial.clone().text());
+    const source = await initial.json();
+    assert.equal(source.provenance, "private_original");
+    assert.equal(source.questions[0].sourceText[0].text, frozen.pages[0].text);
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_initial_questions",
+        ).first()
+      ).n,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_question_proofs",
+        ).first()
+      ).n,
+      0,
+    );
+  });
+
+  test(`${runtime}: pending replay dispatches once; invalid excerpts and concurrent source revocation fail closed`, async (t) => {
+    const f = await fixture(t, runtime);
+    const receipt = await f.confirm(await f.upload(ALICE));
+    let release, entered;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    f.control.hook = async () => {
+      entered();
+      await gate;
+    };
+    f.control.questions = true;
+    const operationId = op();
+    const work = f.regenerate(receipt, operationId);
+    await started;
+    const pending = await f.regenerate(receipt, operationId);
+    assert.equal(pending.status, 200, await pending.clone().text());
+    assert.equal((await pending.json()).modelJob.state, "running");
+    assert.equal(f.control.sends, 2);
+    release();
+    assert.equal((await work).status, 200);
+    // A separate confirmed material remains empty after unsafe model output.
+    f.control.hook = null;
+    f.control.questions = false;
+    const empty = await f.confirm(
+      await f.upload(ALICE, textPdf("SYNTHETIC_SOURCE_ONLY. A second source.")),
+    );
+    f.control.questions = "invalid";
+    assert.equal((await f.regenerate(empty, operationId)).status, 409);
+    const rejected = await f.regenerate(empty);
+    assert.equal(rejected.status, 200, await rejected.clone().text());
+    assert.equal((await rejected.json()).failure.code, "UNSAFE_OUTPUT");
+    assert.notEqual((await f.initial(empty)).status, 200);
+    f.control.questions = true;
+    f.control.hook = async () => {
+      const now = new Date().toISOString();
+      await f.run(
+        "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+        now,
+        now,
+        empty.materialVersionId,
+      );
+    };
+    const revoked = await f.regenerate(empty);
+    assert.notEqual(revoked.status, 200);
+    const record = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(empty.intakeId)
+          .first()
+      ).payload,
+    );
+    assert.deepEqual(record.draft.value.recallQuestions, []);
+    assert.notEqual((await f.initial(empty)).status, 200);
+  });
+
+  test(`${runtime}: quota failure preserves completed old draft proof; forged completion receipts are rejected`, async (t) => {
+    const f = await fixture(t, runtime);
+    f.control.questions = true;
+    const complete = await f.upload(ALICE);
+    f.control.failure = "USAGE_LIMIT";
+    const failed = await f.post(ALICE, "/intake/draft", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      intakeId: complete.intakeId,
+      expectedRevision: complete.revision,
+    });
+    assert.equal(failed.status, 200, await failed.clone().text());
+    const current = await failed.json();
+    assert.equal(current.failure.code, "USAGE_LIMIT");
+    assert.equal(current.modelJob.state, "failed");
+    assert.deepEqual(current.draft, complete.draft);
+    const receipt = await f.confirm(current);
+    assert.equal((await f.initial(receipt)).status, 200);
+    const stored = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(complete.intakeId)
+      .first();
+    const record = JSON.parse(stored.payload);
+    for (const patch of [
+      { route: "/materials/regenerate-questions" },
+      { operationId: op() },
+      { attempt: record.draftCompletion.attempt + 1 },
+    ]) {
+      await f.run(
+        "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+        JSON.stringify({
+          ...record,
+          draftCompletion: { ...record.draftCompletion, ...patch },
+        }),
+        complete.intakeId,
+      );
+      assert.equal((await f.initial(receipt)).status, 403);
+    }
+    await f.run(
+      "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+      stored.payload,
+      complete.intakeId,
+    );
+    await f.run(
+      "UPDATE material_intake_operations SET receipt=json_set(receipt,'$.modelJob.state','failed') WHERE intake_id=? AND operation_id=?",
+      complete.intakeId,
+      complete.modelJob.operationId,
+    );
+    assert.equal((await f.initial(receipt)).status, 403);
+  });
+
+  test(`${runtime}: unknown delivery blocks every new regeneration operation`, async (t) => {
+    // Simulate a durable unknown receipt from a lost worker. Configured
+    // transport delivery and budget behavior have separate executor tests.
+    const f = await fixture(t, runtime);
+    const receipt = await f.confirm(await f.upload(ALICE));
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.status.modelJob.state','unknown','$.status.modelJob.intent','recall_questions') WHERE intake_id=?",
+      receipt.intakeId,
+    );
+    const operationId = op();
+    const response = await f.regenerate(receipt, operationId);
+    assert.equal(response.status, 200, await response.clone().text());
+    const unknown = await response.json();
+    assert.equal(unknown.modelJob.state, "unknown");
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      unknown,
+    );
+    assert.deepEqual(await (await f.regenerate(receipt)).json(), unknown);
+    assert.equal(f.control.sends, 1);
+  });
+
+  test(`${runtime}: post-claim source read failure settles not-sent and permits a later explicit retry`, async (t) => {
+    const f = await fixture(t, runtime);
+    const receipt = await f.confirm(await f.upload(ALICE));
+    f.control.questions = true;
+    const prepare = f.DB.prepare;
+    let reads = 0;
+    f.DB.prepare = (sql) => {
+      if (sql.startsWith("SELECT\n v.version_id") && ++reads === 2)
+        throw new Error("Controlled transient source read failure");
+      return prepare(sql);
+    };
+    const operationId = op();
+    let response;
+    try {
+      response = await f.regenerate(receipt, operationId);
+    } finally {
+      f.DB.prepare = prepare;
+    }
+    assert.equal(response.status, 200, await response.clone().text());
+    const failed = await response.json();
+    assert.equal(reads, 2);
+    assert.equal(failed.modelJob.state, "failed");
+    assert.equal(f.control.sends, 1);
+    const row = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(receipt.intakeId)
+      .first();
+    assert.equal(JSON.parse(row.payload).workDeadline, null);
+    assert.deepEqual(
+      await (await f.regenerate(receipt, operationId)).json(),
+      failed,
+    );
+    assert.equal(
+      (await (await f.regenerate(receipt)).json()).modelJob.state,
+      "complete",
+    );
+    assert.equal(f.control.sends, 2);
+  });
+
+  test(`${runtime}: a manually confirmed null draft cannot replace confirmed content during generation`, async (t) => {
+    const f = await fixture(t, runtime);
+    f.control.failure = "MODEL_DISABLED";
+    const status = await f.upload(ALICE);
+    assert.equal(status.draft, null);
+    const saved = await f.post(ALICE, "/intake/confirm", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      intakeId: status.intakeId,
+      expectedRevision: status.revision,
+      draftRevision: status.revision,
+      classification: {
+        courseId: COURSE_ID,
+        academicYear: "2026-2027",
+        term: "semester_1",
+        officialWeek: null,
+        materialType: "lecture",
+        title: "My manually confirmed title",
+        confidence: "medium",
+        evidence: [],
+      },
+      tasks: [],
+    });
+    assert.equal(saved.status, 200, await saved.clone().text());
+    const receipt = await saved.json();
+    const before = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(status.intakeId)
+      .first();
+    f.control.failure = null;
+    f.control.questions = true;
+    assert.equal((await f.regenerate(receipt)).status, 409);
+    assert.equal(f.control.sends, 1);
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(status.intakeId)
+        .first(),
+      before,
+    );
+  });
+}

@@ -3,6 +3,7 @@ import { bytesHash, requestHash } from "../lib/intake/primitives";
 import {
   IntakeError,
   ProviderHttpError,
+  ModelNotSentError,
   logIntakeFailure,
 } from "../lib/intake/errors";
 import { reportedModelUsage } from "../lib/model-usage.mjs";
@@ -71,6 +72,7 @@ type RecordState = {
     | "dispatch_intent"
     | "captured"
     | "complete"
+    | "not_sent"
     | "unknown";
   start?: Start;
   result?: Result;
@@ -91,7 +93,11 @@ export type ModelExecutionOptions = {
     output: Record<string, unknown>,
     request: PreparedModelRequest,
   ): Promise<Record<string, unknown>>;
-  transport?: (body: string, signal: AbortSignal) => Promise<Response>;
+  transport?: (
+    body: string,
+    signal: AbortSignal,
+    beforeSend?: () => void,
+  ) => Promise<Response>;
   verifySettlement?: (input: {
     requestHash: string;
     captureHash: string;
@@ -241,6 +247,7 @@ function snapshot(raw: string | null): RecordState | null {
       "dispatch_intent",
       "captured",
       "complete",
+      "not_sent",
       "unknown",
     ].includes(parsed.state)
   )
@@ -351,8 +358,12 @@ function executor(
         return finishCaptured(record, raw);
       // A pre-send crash, lost reserve/dispatch acknowledgment or unknown charge
       // never authorizes another provider attempt on this operation.
-      if (record?.state === "unknown" && record.result) {
+      if (
+        (record?.state === "unknown" || record?.state === "not_sent") &&
+        record.result
+      ) {
         await ledger.finish(record.result);
+        if (record.state === "not_sent") throw new ModelNotSentError();
         return uncertain();
       }
       if (record) return uncertain();
@@ -443,23 +454,33 @@ function executor(
       // Consume before the final budget CAS. Ambiguous CAS can never reuse permit.
       checkModelExecutionProof(request, quote, permit, realm, now(), true);
       if (!ledger.beforeSend) return disabled();
-      await ledger.beforeSend(start);
-      // Includes asynchronous ledger/dispatch delay, grants/source and deadline.
-      // Failure here keeps the already-dispatched reservation, never not_sent.
-      await checkIdentity();
-      recheckConsumedModelPermit(request, permit, now());
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
       let usageSettled = false;
+      let transportEntered = false;
+      let transportStarted = false;
       let result: Result;
       try {
+        await ledger.beforeSend(start);
+        // Identity/source checks and the dispatch acknowledgment can cross a
+        // Beijing day or month while the provider has still received nothing.
+        await checkIdentity();
+        recheckConsumedModelPermit(request, permit, now());
         const deadline = AbortSignal.timeout(timeout);
         const signal = control?.signal
           ? AbortSignal.any([deadline, control.signal])
           : deadline;
         if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
           return disabled();
-        const response = await options.transport(state.body, signal);
+        // No await may separate the final Beijing day/month check from the
+        // provider call: identity, source and image checks can cross midnight.
+        options.guard.assertSendPeriod(start);
+        transportEntered = true;
+        const response = await options.transport(state.body, signal, () => {
+          options.guard.assertSendPeriod(start);
+          options.guard.markTransportStarted(start);
+          transportStarted = true;
+        });
         const bytes = await rawResponse(response, signal);
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         const envelope = parseStrictModelJson(rawText, 256000);
@@ -565,6 +586,22 @@ function executor(
           state.resource.kind === "intake" ? state.resource.id : undefined,
         );
         const finishedAt = new Date(now()).toISOString();
+        let notSent = false;
+        if (
+          !usageSettled &&
+          !transportStarted &&
+          (!transportEntered || error instanceof ModelNotSentError)
+        ) {
+          try {
+            // The same ledger instance must prove its own acknowledged send
+            // reservation has never entered transport; a lost proof holds money.
+            await options.guard.confirmNotSent(start);
+            notSent = true;
+          } catch {
+            /* Uncertain reset acknowledgments retain the reservation. */
+          }
+        }
+        if (!notSent && !transportEntered) throw error;
         result = {
           ...start,
           finishedAt,
@@ -574,7 +611,7 @@ function executor(
           ),
           outcome: "failed",
           code: "UNAVAILABLE",
-          billing: usageSettled ? "reported" : "unknown",
+          billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
           usage: usageSettled ? usage : null,
           providerRequestId: null,
           ...(error instanceof ProviderHttpError
@@ -586,7 +623,11 @@ function executor(
         ...record,
         result,
         ...(receipt ? { receipt } : {}),
-        state: receipt ? "captured" : "unknown",
+        state: receipt
+          ? "captured"
+          : result.billing === "not_sent"
+            ? "not_sent"
+            : "unknown",
       };
       const captured = JSON.stringify(entry);
       if (
@@ -596,6 +637,7 @@ function executor(
         return uncertain();
       if (!receipt) {
         await ledger.finish(result);
+        if (result.billing === "not_sent") throw new ModelNotSentError();
         return uncertain();
       }
       return finishCaptured(entry, captured);

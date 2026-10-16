@@ -4,9 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import net from "node:net";
 import { spawn, spawnSync } from "node:child_process";
-export async function testWorker() {
+export async function testWorker(options = {}) {
   const app = path.resolve(import.meta.dirname, "../.."),
     temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-browser-"));
   const env = {
@@ -190,6 +189,18 @@ export async function testWorker() {
   fs.writeFileSync(
     path.join(temp, "seed.sql"),
     fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
+      [
+        "0002-isolated-account-preview.sql",
+        "0003-owner-task-content.sql",
+        "0004-student-email.sql",
+        "0005-password-reset.sql",
+      ]
+        .map(
+          (name) =>
+            "\n" +
+            fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
+        )
+        .join("") +
       `\nINSERT INTO workbench_snapshot(id,payload) VALUES('personal',${quote(JSON.stringify(snapshot))});`,
   );
   const config = JSON.parse(
@@ -220,6 +231,9 @@ export async function testWorker() {
       },
     ],
     vars: {
+      // These historical UI fixtures deliberately exercise the retained local
+      // compatibility path. Configured native-account acceptance is separate.
+      ACCOUNT_PREVIEW: "isolated-local",
       SESSION_SECRET: "synthetic-test-only",
       LOGIN_PASSWORD_HASH: crypto
         .createHash("sha256")
@@ -232,6 +246,15 @@ export async function testWorker() {
     },
   });
   const configPath = path.join(temp, "wrangler.json");
+  await options.configure?.({
+    temp,
+    config,
+    snapshot,
+    files,
+    pdf,
+    publicRevision,
+    seedPath: path.join(temp, "seed.sql"),
+  });
   fs.writeFileSync(configPath, JSON.stringify(config));
   const wrangler = path.join(app, "node_modules/wrangler/bin/wrangler.js"),
     persist = path.join(temp, "state");
@@ -255,27 +278,22 @@ export async function testWorker() {
   if (seed.status !== 0)
     throw new Error("Local fixture setup failed: " + seed.stderr);
   const log = fs.openSync(path.join(temp, "worker.log"), "w");
-  const port = process.env.TEST_PORT
-    ? Number(process.env.TEST_PORT)
-    : await new Promise((resolve, reject) => {
-        const listener = net.createServer();
-        listener.once("error", reject);
-        listener.listen(0, "127.0.0.1", () => {
-          const port = listener.address().port;
-          listener.close((error) => (error ? reject(error) : resolve(port)));
-        });
-      });
+  // Let the runtime bind atomically. Reserving and closing an ephemeral port
+  // before Miniflare starts leaves a race with other local/browser processes.
+  const port = Number(process.env.TEST_PORT ?? 0);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Error("TEST_PORT must be 0 or a valid local TCP port");
   const server = spawn(
     process.execPath,
     [
-      path.join(app, "tests/browser/worker-runtime.mjs"),
+      options.runtime ?? path.join(app, "tests/browser/worker-runtime.mjs"),
       configPath,
       persist,
       String(port),
     ],
     { cwd: temp, env, detached: true, stdio: ["ignore", log, log] },
   );
-  const url = `http://localhost:${port}`;
+  let url = "";
   const logs = () => fs.readFileSync(path.join(temp, "worker.log"), "utf8");
   const retain = () => {
     const output = path.join(os.tmpdir(), "unnc-browser-failures");
@@ -319,6 +337,17 @@ export async function testWorker() {
       if (server.exitCode !== null || server.signalCode !== null)
         throw new Error("Worker exited before readiness: " + logs());
       try {
+        if (!url) {
+          const announced = logs().match(
+            /^ISOLATED_FIXED_RUNTIME_READY (http:\/\/\S+)$/m,
+          );
+          if (!announced)
+            throw new Error("Waiting for the runtime's bound port");
+          const bound = new URL(announced[1]);
+          if (bound.hostname !== "127.0.0.1" || !bound.port)
+            throw new Error("Runtime did not announce a local bound port");
+          url = `http://localhost:${bound.port}`;
+        }
         const response = await fetch(url + "/auth/login", {
             signal: AbortSignal.timeout(1500),
           }),

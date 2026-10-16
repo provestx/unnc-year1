@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { testWorker } from "./fixture.mjs";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
-import { ALICE } from "../fixtures/stage2-runtime-fixture.mjs";
+import { ALICE, OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
@@ -28,6 +28,7 @@ let worker, bridge, browser, sourceBefore;
 const contexts = new Set();
 const pendingRoutes = new Map();
 const releases = new Set();
+const focusChecks = new WeakMap();
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function provenance() {
@@ -207,6 +208,7 @@ before(
     worker = await testWorker();
     bridge = await startStage2Preview({
       learning: true,
+      ownerPreview: true,
       runtime: "D1",
       mode: "synthetic",
       expectedSourceRevision: sourceBefore.head,
@@ -272,7 +274,7 @@ after(async () => {
   if (bridge) assert.deepEqual(bridge.failures, []);
 });
 
-async function subject(t) {
+async function subject(t, actor = ALICE) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
   });
@@ -301,9 +303,13 @@ async function subject(t) {
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  const token = bridge.fixture.tokens.get(ALICE);
+  const token = bridge.fixture.tokens.get(actor);
   const session = {
-    account: { id: ALICE, username: "provestx", role: "user" },
+    account: {
+      id: actor,
+      username: actor === OWNER ? "owner_demo" : "provestx",
+      role: "user",
+    },
     csrfToken: await bridge.fixture.api.tokenHash("csrf:" + token),
     accountPreview: true,
   };
@@ -401,6 +407,11 @@ async function subject(t) {
   t.after(async () => {
     control.hold?.release.resolve();
     control.loginHold?.release.resolve();
+    const focusCheck = focusChecks.get(page);
+    if (focusCheck) {
+      await focusCheck;
+      focusChecks.delete(page);
+    }
     if (!page.isClosed()) {
       const storage = await page.evaluate(async () => ({
         local: Object.entries(localStorage),
@@ -418,7 +429,43 @@ async function subject(t) {
   await ready(page);
   return { page, control };
 }
+
+for (const [actor, role] of [
+  [ALICE, "user"],
+  [OWNER, "platform_owner"],
+]) {
+  test(`native ${role} history uses only private learning and does not read legacy history`, async (t) => {
+    const { page, control } = await subject(t, actor);
+    assert.equal(control.principal.role, role);
+    const legacyReads = [];
+    page.on("request", (request) => {
+      if (
+        /^\/api\/local\/history(?:[/?]|$)/.test(new URL(request.url()).pathname)
+      )
+        legacyReads.push(request.url());
+    });
+    await page.getByRole("link", { name: "练习记录", exact: true }).click();
+    const panel = page.getByRole("region", {
+      name: "我的私人练习",
+      exact: true,
+    });
+    await panel.waitFor();
+    await panel.getByText("暂无练习记录。", { exact: true }).waitFor();
+    assert.equal(await page.locator(".history-view").count(), 0);
+    assert.equal(
+      await page.getByText("练习暂未开放", { exact: true }).count(),
+      0,
+    );
+    assert.deepEqual(legacyReads, []);
+    checks.push({ case: "native-history-only", role, legacyReads });
+  });
+}
 async function ready(page) {
+  const check = focusChecks.get(page);
+  if (check) {
+    await check;
+    focusChecks.delete(page);
+  }
   await page.waitForFunction(
     () =>
       !document.documentElement.hasAttribute("data-workbench-revalidating") &&
@@ -429,7 +476,22 @@ async function ready(page) {
     .waitFor({ state: "detached" });
 }
 async function focus(page) {
+  focusChecks.set(
+    page,
+    page
+      .waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/local/v2/me",
+      )
+      .then(() => page.waitForTimeout(50)),
+  );
   await page.evaluate(() => {
+    window.__focusClockReal ??= Date.now.bind(Date);
+    window.__focusClockOffset = (window.__focusClockOffset || 0) + 60_001;
+    Date.now = () => window.__focusClockReal() + window.__focusClockOffset;
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "visible",
+    });
     window.dispatchEvent(new Event("blur"));
     window.dispatchEvent(new Event("focus"));
   });
@@ -509,7 +571,7 @@ async function selected(page, name) {
 }
 
 test(
-  "v2 confirmation gates selected-file writes; same scope/503 retain DOM, changed grants/caps and 401 clear it",
+  "v2 focus confirmation is silent; same scope/503 retain DOM, changed grants/caps and 401 clear it",
   { timeout: 90000 },
   async (t) => {
     const { page, control } = await subject(t);
@@ -520,64 +582,53 @@ test(
     });
     await upload.scrollIntoViewIfNeeded();
     const before = await remember(page, fileSelector);
-    const button = await upload.boundingBox();
-    assert.ok(button);
     const authBefore = control.authCount,
       writesBefore = control.mutations.length;
     const held = holdMe(control);
     await focus(page);
     await held.arrived;
-    await page.waitForFunction(() =>
-      Boolean(
-        document
-          .querySelector(".intake-panel input[type=file]")
-          ?.closest("[inert]"),
-      ),
-    );
     assert.ok(
       control.authCount > authBefore,
       "auth/me already succeeded while v2/me remains held",
     );
     const pending = await probe(page, fileSelector);
     retained(pending, before);
-    assert.equal(pending.pending, true);
-    assert.equal(pending.inert, true);
-    await page.mouse.click(
-      button.x + button.width / 2,
-      button.y + button.height / 2,
-    );
-    const guard = await page.evaluate(async () => {
-      try {
-        await fetch("/api/local/v2/intake/guard-probe", {
-          method: "POST",
-          body: "SYNTHETIC_GUARD_ONLY",
-        });
-        return false;
-      } catch (error) {
-        return error.message.includes("正在确认当前账号");
-      }
-    });
-    assert.equal(guard, true);
+    assert.equal(pending.pending, false);
+    assert.equal(pending.inert, false);
+    assert.equal(pending.hidden, false);
     assert.equal(control.mutations.length, writesBefore);
     held.release();
     await ready(page);
     retained(await probe(page, fileSelector), before);
 
     control.status = 503;
+    const beforeUnavailable = control.meCount;
     await focus(page);
-    await page
-      .getByRole("heading", { name: "无法确认当前账号", exact: true })
-      .waitFor();
+    await ready(page);
     const suspended = await probe(page, fileSelector);
     retained(suspended, before);
-    assert.equal(suspended.hidden, true);
-    assert.equal(suspended.sessionHidden, true);
-    assert.equal(suspended.inert, true);
-    assert.equal(suspended.pending, true);
+    assert.equal(suspended.hidden, false);
+    assert.equal(suspended.sessionHidden, false);
+    assert.equal(suspended.inert, false);
+    assert.equal(suspended.pending, false);
+    await page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/local/v2/me" &&
+        response.status() === 503,
+    );
+    await page.waitForTimeout(1200);
+    assert.equal(
+      control.meCount,
+      beforeUnavailable + 2,
+      "One focus check retries once and then stops",
+    );
+    assert.equal(
+      await page.locator("#workbench-session-validation").count(),
+      0,
+    );
+    retained(await probe(page, fileSelector), before);
     control.status = 200;
-    await page
-      .getByRole("button", { name: "重新检查会话", exact: true })
-      .click();
+    await focus(page);
     await ready(page);
     retained(await probe(page, fileSelector), before);
     assert.equal((await probe(page, fileSelector)).hidden, false);
@@ -709,13 +760,71 @@ test(
       mutations: control.mutations,
       heldAfterAuth: true,
       sameScopeRetained: true,
-      temporary503RetainedHidden: true,
+      temporary503RetainedVisible: true,
+      automaticUnavailableRetries: 1,
       grantAndCapsReset: true,
       expired401Cleared: true,
       terminalClear: clear.proof,
     });
   },
 );
+
+test("known v2 403 clears the mounted private file input after a silent focus check", async (t) => {
+  const { page, control } = await subject(t);
+  await selected(page, "SYNTHETIC_FORBIDDEN_SCOPE_SELECTED.pdf");
+  const input = await page.locator(fileSelector).elementHandle();
+  assert.ok(input);
+  const cleared = deferred();
+  await page.exposeBinding("__reportForbiddenScopeClear", (_, proof) =>
+    cleared.resolve(proof),
+  );
+  await input.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.isConnected) return;
+      observer.disconnect();
+      void window.__reportForbiddenScopeClear({
+        connected: element.isConnected,
+        privateInputCount: document.querySelectorAll(
+          ".intake-panel input[type=file]",
+        ).length,
+        hidden: document.documentElement.hasAttribute(
+          "data-workbench-session-hidden",
+        ),
+      });
+    });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  control.loginHold = { arrived: deferred(), release: deferred() };
+  releases.add(() => control.loginHold.release.resolve());
+  control.status = 403;
+  await focus(page);
+  await control.loginHold.arrived.promise;
+  let timer;
+  const proof = await Promise.race([
+    cleared.promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("No 403 old-document clear proof")),
+        5000,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+  assert.deepEqual(proof, {
+    connected: false,
+    privateInputCount: 0,
+    hidden: true,
+  });
+  control.loginHold.release.resolve();
+  await page.waitForURL(
+    (destination) => destination.pathname === "/auth/login",
+  );
+  assert.equal(await page.locator(fileSelector).count(), 0);
+  assert.equal(control.mutations.length, 0);
+  checks.push({ case: "known-403", privateInputCleared: true });
+});
 
 test(
   "actual intake draft textarea retains selection, focus, scroll and unsaved text across held same-principal validation",
@@ -749,17 +858,13 @@ test(
     const held = holdMe(control);
     await focus(page);
     await held.arrived;
-    await page.waitForFunction(() =>
-      Boolean(
-        document.querySelector(".intake-panel textarea")?.closest("[inert]"),
-      ),
-    );
     assert.ok(control.authCount > authBefore);
     const pending = await probe(page, draftSelector);
     retained(pending, before);
-    assert.equal(pending.pending, true);
-    assert.equal(pending.inert, true);
-    await page.keyboard.type("SHOULD_NOT_ENTER_PENDING_EDITOR");
+    assert.equal(pending.pending, false);
+    assert.equal(pending.inert, false);
+    assert.equal(pending.hidden, false);
+    assert.equal(await textarea.isEditable(), true);
     assert.equal((await probe(page, draftSelector)).value, before.value);
     assert.equal(control.mutations.length, writesBefore);
     held.release();

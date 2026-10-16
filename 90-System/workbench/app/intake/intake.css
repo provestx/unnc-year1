@@ -194,3 +194,17 @@
     grid-column: auto;
   }
 }
+
+.course-creator {
+  width: 100%;
+  margin-bottom: 20px;
+}
+.course-creator h3 {
+  margin-top: 0;
+}
+.course-creator details {
+  margin-top: 14px;
+}
+.course-creator summary {
+  cursor: pointer;
+}

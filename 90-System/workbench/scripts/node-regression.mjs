@@ -105,6 +105,7 @@ export function regressionProvenance(cwd, env, includeBuild = false) {
     .filter(Boolean);
   const result = {
     actualCheckout: head,
+    gitTree: git("rev-parse", "HEAD^{tree}"),
     githubSha: env.GITHUB_SHA ?? null,
     githubRef: env.GITHUB_REF ?? null,
     githubEvent: env.GITHUB_EVENT_NAME ?? null,

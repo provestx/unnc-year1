@@ -46,7 +46,7 @@ export function getChangelogFilePath() {
 }
 
 export function displayProductVersion(version) {
-  return /^v?1\.0(?:\.0)?$/.test(version) ? "1.0" : version;
+  return /^v?(1\.[01])(?:\.0)?$/.exec(version)?.[1] ?? version;
 }
 export function readCurrentVersion(fallback = "v0.1") {
   try {

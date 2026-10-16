@@ -21,6 +21,12 @@ import {
   type TrustedInitialQuestionEvidence,
 } from "../materials/service";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
+import {
+  isPrivateOriginalSelection,
+  readPrivateOriginalSnapshot,
+  privateOriginalQuestionSet,
+  privateOriginalSnapshotChecks,
+} from "./private-source";
 
 const revision = z.string().min(1).max(120);
 const payload = z.string().min(1);
@@ -99,6 +105,53 @@ export function createD1LearningCommitGuard(
         !sha256.safeParse(source.fingerprint).success
       )
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
+
+      if (isPrivateOriginalSelection(source.selection.setRevision)) {
+        const snapshot = await readPrivateOriginalSnapshot(
+          db,
+          principal.accountId,
+          source.selection.materialVersionId,
+          options,
+        );
+        if (!snapshot) throw new LearningError("SOURCE_UNAVAILABLE", 403);
+        const set = await privateOriginalQuestionSet(snapshot);
+        const verified = await resolveLearningSource(
+          {
+            async eligibility() {
+              return {
+                materialVersionId: snapshot.version.materialVersionId,
+                receiptId: snapshot.receipt.receiptId,
+                eligible: true,
+                reason: "verified_upload",
+                cleanState: "failed",
+                availablePages: [],
+                initialQuestions: set ? "ready" : "unavailable",
+              };
+            },
+            async initialQuestions() {
+              return set;
+            },
+            async learningSourceRevision() {
+              return snapshot.lifecycleRevision;
+            },
+          },
+          principal,
+          source.selection,
+        );
+        if (
+          verified.fingerprint !== source.fingerprint ||
+          (await learningSourceFingerprint(
+            source.selection,
+            source.questions,
+            source.qualificationRevision ?? null,
+          )) !== source.fingerprint
+        )
+          throw new LearningError("SOURCE_UNAVAILABLE", 403);
+        return [
+          ...identityChecks,
+          ...privateOriginalSnapshotChecks(snapshot, options),
+        ];
+      }
 
       const lifecycle = options.materialLifecycle
         ? await db

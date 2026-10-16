@@ -31,8 +31,10 @@ assert.ok(
 );
 const worker = await testWorker();
 const bridge = await startStage2Preview({ learning: true });
+const executablePath =
+  process.env.CHROMIUM_EXECUTABLE || chromium.executablePath();
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  executablePath,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
   headless: true,
 });
@@ -50,8 +52,10 @@ const provenance = {
     encoding: "utf8",
   }).trim(),
   browser: browser.version(),
+  executablePath,
   node: process.version,
   label,
+  headless: true,
   sources: Object.fromEntries(
     [
       "app/page.tsx",
@@ -153,16 +157,18 @@ async function context() {
   await ctx.addInitScript(() => {
     window.__focusEvents = [];
     for (const name of ["blur", "focus"])
-      window.addEventListener(name, () =>
+      window.addEventListener(name, (event) =>
         window.__focusEvents.push({
           name,
           visibility: document.visibilityState,
+          trusted: event.isTrusted,
         }),
       );
-    document.addEventListener("visibilitychange", () =>
+    document.addEventListener("visibilitychange", (event) =>
       window.__focusEvents.push({
         name: "visibilitychange",
         visibility: document.visibilityState,
+        trusted: event.isTrusted,
       }),
     );
   });
@@ -257,6 +263,9 @@ async function holdAuth(page, responseBody) {
 }
 async function trigger(page, name) {
   await page.evaluate((event) => {
+    window.__focusClockReal ??= Date.now.bind(Date);
+    window.__focusClockOffset = (window.__focusClockOffset || 0) + 60_001;
+    Date.now = () => window.__focusClockReal() + window.__focusClockOffset;
     if (event === "visibilitychange") {
       Object.defineProperty(document, "visibilityState", {
         configurable: true,
@@ -327,17 +336,46 @@ try {
     await cycle(page, selector, name, before);
   // Browser foreground activation drives Chromium's real focus/visibility
   // events, separately from the deterministic event pairs above.
-  const held = await holdAuth(page);
+  const held = await holdAuth(page),
+    focusClients = [];
   try {
     const other = await ctx.newPage();
     await other.goto("about:blank");
+    // Playwright enables always-focused emulation on every Chromium page.
+    // Disable only that tool override here: bringToFront must produce the
+    // browser's own trusted blur/focus events, rather than dispatched JS events.
+    focusClients.push(
+      ...(await Promise.all([
+        ctx.newCDPSession(page),
+        ctx.newCDPSession(other),
+      ])),
+    );
+    for (const client of focusClients)
+      await client.send("Emulation.setFocusEmulationEnabled", {
+        enabled: false,
+      });
+    await page.bringToFront();
+    const eventStart = await page.evaluate(() => {
+      window.__focusClockOffset += 60_001;
+      return window.__focusEvents.length;
+    });
     await other.bringToFront();
+    const background = await page.evaluate(() => ({
+      visibility: document.visibilityState,
+      focused: document.hasFocus(),
+    }));
     await page.bringToFront();
     const started = await Promise.race([
       held.arrived.then(() => true),
       new Promise((resolve) => setTimeout(() => resolve(false), 1200)),
     ]);
     const pending = await probe(page, selector);
+    const tabEvents = pending.events.slice(eventStart),
+      trustedTransition =
+        !background.focused &&
+        ["blur", "focus"].every((name) =>
+          tabEvents.some((event) => event.name === name && event.trusted),
+        );
     await capture(page, "real-tab-return-pending");
     await held.close();
     await page.waitForFunction(
@@ -351,8 +389,12 @@ try {
       pending,
       after,
       eventStarted: started,
+      tabEvents,
+      background,
+      trustedTransition,
       pass:
         started &&
+        trustedTransition &&
         !pending.loader &&
         pending.visible &&
         pending.sameInput &&
@@ -363,31 +405,90 @@ try {
     await other.close();
   } finally {
     await held.close();
+    if (focusClients[0]) {
+      await focusClients[0].send("Emulation.setFocusEmulationEnabled", {
+        enabled: true,
+      });
+      await focusClients[0].detach();
+    }
   }
-  // A genuine unavailable check remains visible and recoverable; the draft
-  // must remain identity-bound and mounted behind its privacy suspension.
-  const failureHandler = (route) =>
-    deliver(route, {
+  // An unavailable silent check keeps only the prior confirmed identity and
+  // draft usable. It retries once; server-side authorization still owns writes.
+  await page.locator(selector).focus();
+  const focusBefore = await page.locator(selector).evaluate((input) => ({
+    start: input.selectionStart,
+    end: input.selectionEnd,
+  }));
+  let failedRequests = 0;
+  const failureHandler = (route) => {
+    failedRequests++;
+    return deliver(route, {
       status: 503,
       json: { error: "SYNTHETIC_SESSION_CHECK_UNAVAILABLE" },
     });
+  };
   await page.route("**/auth/me", failureHandler);
+  const firstFailure = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 503,
+  );
   await trigger(page, "focus");
-  await page.locator(".session-unconfirmed").waitFor();
+  await firstFailure;
+  await page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 503,
+  );
+  await page.waitForTimeout(1200);
+  assert.equal(failedRequests, 2);
+  assert.equal(await page.locator(selector).isVisible(), true);
+  assert.equal(
+    await page
+      .locator(
+        "html[data-workbench-revalidating],html[data-workbench-session-hidden]",
+      )
+      .count(),
+    0,
+  );
+  assert.deepEqual(
+    await page.locator(selector).evaluate((input) => ({
+      start: input.selectionStart,
+      end: input.selectionEnd,
+    })),
+    focusBefore,
+  );
+  assert.equal(
+    await page
+      .locator(selector)
+      .evaluate((input) => document.activeElement === input),
+    true,
+  );
   const failed = await probe(page, selector);
-  await capture(page, "honest-session-check-error");
+  await capture(page, "silent-session-check-unavailable-retained");
   await page.unroute("**/auth/me", failureHandler);
-  await page.getByRole("button", { name: "重新检查会话", exact: true }).click();
+  const fresh = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/auth/me" &&
+      response.status() === 200,
+  );
+  await trigger(page, "focus");
+  await fresh;
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   const recovered = await probe(page, selector);
   checks.push({
-    name: "honest-error-and-same-account-recovery",
+    name: "silent-error-one-retry-and-same-account-recovery",
+    failedRequests,
     failed,
     recovered,
     pass:
       failed.originalConnected &&
+      failed.sameInput &&
+      failed.visible &&
+      !failed.loader &&
+      failed.value === before.value &&
       recovered.sameInput &&
       recovered.value === before.value,
   });
@@ -505,7 +606,33 @@ try {
     path.join(evidence, `${label}-focus-report.json`),
     JSON.stringify(report, null, 2) + "\n",
   );
-  console.log(JSON.stringify(report, null, 2));
+  console.log(
+    JSON.stringify({
+      passed: checks.filter((check) => check.pass).length,
+      skipped: checks.filter((check) => check.skipped).length,
+      checks: checks.map(
+        ({
+          name,
+          pass,
+          eventStarted,
+          tabEvents,
+          background,
+          trustedTransition,
+        }) => ({
+          name,
+          pass,
+          eventStarted,
+          tabEvents,
+          background,
+          trustedTransition,
+        }),
+      ),
+      errors,
+      external,
+      bridgeFailures: bridge.failures,
+      evidence,
+    }),
+  );
   await browser.close();
   await bridge.close();
   await worker.close();

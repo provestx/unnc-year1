@@ -6,6 +6,10 @@ import type {
   TaskGatePredicate,
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import {
+  privateCourseScopeSchema,
+  projectCourseCatalog,
+} from "../../lib/materials/courses";
 import type {
   IntakeRecord,
   MaterialReadRepository,
@@ -18,6 +22,24 @@ export type Statement = {
   sql: string;
   bindings: readonly (string | number | null)[];
 };
+export type ConfirmationCourse = {
+  course: CourseIdentity;
+  payload: string;
+  scopePayload: string | null;
+};
+function ownedCourseScope(
+  scopePayload: string | null,
+  ownerId: string | undefined,
+  courseId: string,
+): boolean {
+  if (scopePayload === null) return true;
+  try {
+    const scope = privateCourseScopeSchema.parse(JSON.parse(scopePayload));
+    return scope.courseId === courseId && scope.ownerId === ownerId;
+  } catch {
+    return false;
+  }
+}
 export type IntakeOperation = {
   actorId: string;
   route: string;
@@ -194,8 +216,13 @@ export class IntakeRepository implements MaterialReadRepository {
     previous: IntakeRecord,
     next: IntakeRecord,
     op?: IntakeOperation,
+    checks: readonly Statement[] = [],
   ): Promise<boolean> {
-    const writes = [this.cas(previous, next), this.recordCheckpoint(next)];
+    const writes = [
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      this.cas(previous, next),
+      this.recordCheckpoint(next),
+    ];
     const activates =
       !activeStates.includes(previous.status.state) &&
       activeStates.includes(next.status.state);
@@ -206,7 +233,7 @@ export class IntakeRepository implements MaterialReadRepository {
           [next.ownerId],
         ),
       );
-    if (next.status.receipt) {
+    if (next.status.receipt && !next.status.receipt.materialVersionId) {
       const r = next.status.receipt;
       writes.push({
         sql: "INSERT INTO material_upload_receipts(receipt_id,owner_id,intake_id,original_id,version_id,committed_at,revoked_at,payload) VALUES(?,?,?,?,NULL,NULL,NULL,?) ON CONFLICT(receipt_id) DO NOTHING",
@@ -241,7 +268,7 @@ export class IntakeRepository implements MaterialReadRepository {
     }
     if (previous.workDeadline && !next.workDeadline)
       writes.push({
-        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route='/intake/draft' AND intake_id=? AND state='pending'",
+        sql: "UPDATE material_intake_operations SET state='complete',receipt=? WHERE actor_id=? AND route IN ('/intake/draft','/materials/regenerate-questions') AND intake_id=? AND state='pending'",
         bindings: [json(next.status), next.ownerId, next.status.intakeId],
       });
     try {
@@ -277,6 +304,7 @@ export class IntakeRepository implements MaterialReadRepository {
     operation: IntakeOperation;
     taskPlan: TaskWritePlan;
     taskChecks: readonly Statement[];
+    course: ConfirmationCourse;
     identityChecks?: readonly Statement[];
     taskGate?: (
       plan: TaskWritePlan,
@@ -297,6 +325,12 @@ export class IntakeRepository implements MaterialReadRepository {
       plan.ownerId !== previous.ownerId ||
       plan.operationId !== op.operationId ||
       plan.requestHash !== op.requestHash ||
+      input.course.course.courseId !== v.version.courseId ||
+      !ownedCourseScope(
+        input.course.scopePayload,
+        previous.ownerId,
+        v.version.courseId,
+      ) ||
       (plan.taskIds.length > 0 && input.taskChecks.length === 0)
     )
       throw new IntakeError("UNAVAILABLE", 503);
@@ -321,6 +355,23 @@ export class IntakeRepository implements MaterialReadRepository {
     const operations = [
       ...(input.identityChecks ?? []).map((check) =>
         checkpoint(`(${check.sql})=1`, check.bindings),
+      ),
+      checkpoint(
+        `EXISTS(SELECT 1 FROM course_catalog WHERE course_id=? AND payload=?) AND
+        ((? IS NULL AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)) OR
+         (? IS NOT NULL AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?
+           AND json_extract(payload,'$.courseId')=? AND json_extract(payload,'$.ownerId')=?)))`,
+        [
+          v.version.courseId,
+          input.course.payload,
+          input.course.scopePayload,
+          "private-course:" + v.version.courseId,
+          input.course.scopePayload,
+          "private-course:" + v.version.courseId,
+          input.course.scopePayload,
+          v.version.courseId,
+          previous.ownerId,
+        ],
       ),
       ...(this.options.materialLifecycle
         ? [
@@ -557,11 +608,55 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("UNAVAILABLE", 503, true);
     return c;
   }
-  async courses(): Promise<readonly CourseIdentity[]> {
+  async courses(ownerId?: string): Promise<readonly CourseIdentity[]> {
+    if (ownerId !== undefined && !uuid.safeParse(ownerId).success)
+      throw new IntakeError("INVALID_INPUT");
     const result = await this.db
-      .prepare("SELECT payload FROM course_catalog ORDER BY course_id")
-      .all<{ payload: string }>();
-    return result.results.map((row) => JSON.parse(row.payload));
+      .prepare(
+        `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload FROM course_catalog c
+        LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
+        ORDER BY c.course_id`,
+      )
+      .all<{
+        courseId: string;
+        payload: string;
+        scopePayload: string | null;
+      }>();
+    return result.results.flatMap((row) => {
+      const course = projectCourseCatalog(
+        JSON.parse(row.payload),
+        row.scopePayload,
+        ownerId,
+      );
+      if (course && course.courseId !== row.courseId)
+        throw new IntakeError("UNAVAILABLE", 503);
+      return course ? [course] : [];
+    });
+  }
+
+  async confirmationCourse(
+    ownerId: string,
+    courseId: string,
+  ): Promise<ConfirmationCourse> {
+    if (!uuid.safeParse(ownerId).success || !uuid.safeParse(courseId).success)
+      throw new IntakeError("INVALID_INPUT");
+    const row = await this.db
+      .prepare(
+        `SELECT c.payload,p.payload AS scopePayload FROM course_catalog c
+      LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id WHERE c.course_id=?`,
+      )
+      .bind(courseId)
+      .first<{ payload: string; scopePayload: string | null }>();
+    if (!row || !ownedCourseScope(row.scopePayload, ownerId, courseId))
+      throw new IntakeError("FORBIDDEN", 403);
+    const course = projectCourseCatalog(
+      JSON.parse(row.payload),
+      row.scopePayload,
+      ownerId,
+    );
+    if (!course || course.courseId !== courseId)
+      throw new IntakeError("UNAVAILABLE", 503);
+    return { course, payload: row.payload, scopePayload: row.scopePayload };
   }
   async version(id: string): Promise<StoredVersion | null> {
     const row = await this.db
@@ -717,7 +812,7 @@ export class IntakeRepository implements MaterialReadRepository {
   async expiredWork(now: string): Promise<readonly IntakeRecord[]> {
     const result = await this.db
       .prepare(
-        "SELECT payload FROM material_intakes WHERE state IN ('validating','parsing','awaiting_confirmation') AND json_extract(payload,'$.workDeadline')<=? LIMIT 100",
+        "SELECT payload FROM material_intakes WHERE (state IN ('validating','parsing','awaiting_confirmation') OR (state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions')) AND json_extract(payload,'$.workDeadline')<=? LIMIT 100",
       )
       .bind(now)
       .all<{ payload: string }>();

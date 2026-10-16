@@ -130,9 +130,14 @@ const masterySchema = z
 export const practiceRemainingSchema = z
   .object({
     day,
+    month: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/)
+      .optional(),
     questions: z.number().int().min(0).max(100),
     practiceCostMicros: z.number().int().min(0).max(100_000_000),
     dailyCostMicros: z.number().int().min(0).max(10_000_000),
+    monthlyCostMicros: z.number().int().min(0).max(100_000_000).optional(),
     totalCostMicros: z.number().int().min(0).max(100_000_000),
   })
   .strict();

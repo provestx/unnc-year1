@@ -48,6 +48,8 @@ import {
   safeShell,
   accountJson,
   csrfToken,
+  emptyAccountData,
+  hasNativeAccountPolicy,
   resolveAccountIdentity,
   type Identity,
 } from "./accounts";
@@ -63,6 +65,13 @@ import { IntakeError } from "../lib/intake/errors";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
 import { legacyModelRound } from "./model-egress";
 import { DailyUsageError } from "./intake/daily-usage";
+import { runSiteWrite } from "./access/site-writes";
+import {
+  hasSiteMaintenance,
+  readSiteMaintenance,
+  siteMaintenanceResponse,
+} from "./access/site-maintenance";
+import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import {
   assertMaintenanceOpen,
   hasReleaseMaintenance,
@@ -119,8 +128,9 @@ const gradingMessages: Partial<Record<DailyUsageError["code"], string>> = {
   DAY_CHANGED:
     "请求跨越北京时间日期，本轮已停止。作答仍保留，请查看状态后再试。",
 };
-const gradingError = (error: unknown, status = 502) =>
-  json(
+const gradingError = (error: unknown, status = 502) => {
+  if (error instanceof ReleaseMaintenanceError) throw error;
+  return json(
     error instanceof DailyUsageError
       ? {
           error: gradingMessages[error.code] ?? error.message,
@@ -130,6 +140,7 @@ const gradingError = (error: unknown, status = 502) =>
       : { error: error instanceof Error ? error.message : "批改失败" },
     error instanceof DailyUsageError ? error.status : status,
   );
+};
 async function legacyRound<T>(
   request: Request,
   env: CloudEnv,
@@ -660,11 +671,12 @@ async function saveSession(request: Request, env: CloudEnv) {
     ).toISOString(),
     status = input.finish ? "awaiting-review" : "draft";
   const archiveCondition = await archiveGuard(env.DB, "cloud_sessions.id");
-  const result = await env.DB.prepare(
-    "INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status='draft' AND cloud_sessions.updated_at=?" +
-      archiveCondition,
-  )
-    .bind(
+  const result = await runSiteWrite(
+    env.DB,
+    env.DB.prepare(
+      "INSERT INTO cloud_sessions(id,owner,created_at,updated_at,status,payload) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,status=excluded.status,payload=excluded.payload WHERE cloud_sessions.owner=excluded.owner AND cloud_sessions.status='draft' AND cloud_sessions.updated_at=?" +
+        archiveCondition,
+    ).bind(
       id,
       old?.owner || "admin",
       old?.created_at || time,
@@ -672,8 +684,8 @@ async function saveSession(request: Request, env: CloudEnv) {
       status,
       JSON.stringify(payload),
       old?.updated_at || "",
-    )
-    .run();
+    ),
+  );
   if (!result.meta.changes) throw new Error("练习已结束或无法保存，请刷新");
   return json({
     ...payload,
@@ -806,12 +818,13 @@ async function drillAnswer(request: Request, env: CloudEnv) {
     Math.max(Date.now(), Date.parse(row.updated_at) + 1),
   ).toISOString();
   const archiveCondition = await archiveGuard(env.DB, "cloud_sessions.id");
-  const saved = await env.DB.prepare(
-    "UPDATE cloud_sessions SET payload=?,updated_at=? WHERE id=? AND owner=? AND status='draft' AND updated_at=?" +
-      archiveCondition,
-  )
-    .bind(JSON.stringify(sess), time, input.id, row.owner, row.updated_at)
-    .run();
+  const saved = await runSiteWrite(
+    env.DB,
+    env.DB.prepare(
+      "UPDATE cloud_sessions SET payload=?,updated_at=? WHERE id=? AND owner=? AND status='draft' AND updated_at=?" +
+        archiveCondition,
+    ).bind(JSON.stringify(sess), time, input.id, row.owner, row.updated_at),
+  );
   if (!saved.meta.changes) throw new Error("草稿已在其他页面更新，请重新打开");
   return json({
     ...sess,
@@ -1096,19 +1109,20 @@ async function gradeSession(request: Request, env: CloudEnv) {
     startedAt = new Date(
       Math.max(now, Number.isFinite(previousTime) ? previousTime + 1 : now),
     ).toISOString(),
-    claim = await env.DB.prepare(
-      "INSERT INTO cloud_reviews(session_id,status,started_at) SELECT s.id,'grading',? FROM cloud_sessions s WHERE s.id=? AND s.owner IN ('admin','personal') AND s.status='awaiting-review'" +
-        insertGuard +
-        " ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)) AND cloud_reviews.started_at IS ?" +
-        updateGuard,
-    )
-      .bind(
+    claim = await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "INSERT INTO cloud_reviews(session_id,status,started_at) SELECT s.id,'grading',? FROM cloud_sessions s WHERE s.id=? AND s.owner IN ('admin','personal') AND s.status='awaiting-review'" +
+          insertGuard +
+          " ON CONFLICT(session_id) DO UPDATE SET status='grading',started_at=excluded.started_at,error=NULL WHERE (cloud_reviews.status='failed' OR (cloud_reviews.status='grading' AND cloud_reviews.started_at<?)) AND cloud_reviews.started_at IS ?" +
+          updateGuard,
+      ).bind(
         startedAt,
         id,
         new Date(now - 300000).toISOString(),
         previousStartedAt,
-      )
-      .run();
+      ),
+    );
   if (!claim.meta.changes) return currentReview();
   let items: ReviewItem[];
   try {
@@ -1122,27 +1136,30 @@ async function gradeSession(request: Request, env: CloudEnv) {
       (scoped) => gradeItems(scoped, sess, new URL(request.url).origin),
     );
   } catch (e) {
+    if (e instanceof ReleaseMaintenanceError) throw e;
     const message = e instanceof Error ? e.message : "批改失败";
-    const failed = await env.DB.prepare(
-      "UPDATE cloud_reviews SET status='failed',error=? WHERE session_id=? AND status='grading' AND started_at=?",
-    )
-      .bind(message.slice(0, 500), id, startedAt)
-      .run();
+    const failed = await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "UPDATE cloud_reviews SET status='failed',error=? WHERE session_id=? AND status='grading' AND started_at=?",
+      ).bind(message.slice(0, 500), id, startedAt),
+    );
     if (!failed.meta.changes) return currentReview();
     return gradingError(e);
   }
   const gradedAt = new Date().toISOString(),
-    completed = await env.DB.prepare(
-      "UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=? AND status='grading' AND started_at=?",
-    )
-      .bind(
+    completed = await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "UPDATE cloud_reviews SET status='graded',graded_at=?,model=?,result=?,error=NULL WHERE session_id=? AND status='grading' AND started_at=?",
+      ).bind(
         gradedAt,
         graderModel(env),
         JSON.stringify({ items }),
         id,
         startedAt,
-      )
-      .run();
+      ),
+    );
   if (!completed.meta.changes) return currentReview();
   return gradedResponse(env, items, startedAt, gradedAt);
 }
@@ -1183,15 +1200,16 @@ async function fireSync(env: CloudEnv, text: string) {
       503,
     );
   const firedAt = new Date().toISOString(),
-    claim = await env.DB.prepare(
-      "INSERT INTO cloud_sync(id,fired_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fired_at=excluded.fired_at,session_url=NULL WHERE cloud_sync.fired_at<? OR cloud_sync.finished_at>=cloud_sync.fired_at",
-    )
-      .bind(
+    claim = await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "INSERT INTO cloud_sync(id,fired_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET fired_at=excluded.fired_at,session_url=NULL WHERE cloud_sync.fired_at<? OR cloud_sync.finished_at>=cloud_sync.fired_at",
+      ).bind(
         "routine",
         firedAt,
         new Date(Date.now() - SYNC_COOLDOWN_MS).toISOString(),
-      )
-      .run();
+      ),
+    );
   if (!claim.meta.changes)
     return json({ ...(await cloudSync(env)), started: false });
   try {
@@ -1230,16 +1248,22 @@ async function fireSync(env: CloudEnv, text: string) {
     const url =
       ((await r.json()) as { claude_code_session_url?: string })
         .claude_code_session_url || null;
-    await env.DB.prepare("UPDATE cloud_sync SET session_url=? WHERE id=?")
-      .bind(url, "routine")
-      .run();
+    await runSiteWrite(
+      env.DB,
+      env.DB.prepare("UPDATE cloud_sync SET session_url=? WHERE id=?").bind(
+        url,
+        "routine",
+      ),
+    );
     return json({ ...(await cloudSync(env)), started: true });
   } catch (e) {
-    await env.DB.prepare(
-      "UPDATE cloud_sync SET fired_at='' WHERE id=? AND fired_at=?",
-    )
-      .bind("routine", firedAt)
-      .run();
+    if (e instanceof ReleaseMaintenanceError) throw e;
+    await runSiteWrite(
+      env.DB,
+      env.DB.prepare(
+        "UPDATE cloud_sync SET fired_at='' WHERE id=? AND fired_at=?",
+      ).bind("routine", firedAt),
+    );
     return json(
       { error: e instanceof Error ? e.message : "唤起学习助手失败" },
       502,
@@ -1311,9 +1335,9 @@ export async function cloudRequest(
   env: CloudEnv,
   waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
-  if (!hasReleaseMaintenance(env.DB))
-    return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
   try {
+    if (!hasReleaseMaintenance(env.DB))
+      return await cloudRequestInMaintenanceEpoch(request, env, waitUntil);
     return await withMaintenanceEpoch(env.DB, async () => {
       if (hasReleaseMaintenance(env.DB)) {
         const path = new URL(request.url).pathname;
@@ -1345,10 +1369,35 @@ export async function cloudRequest(
       }
       return cloudRequestInMaintenanceEpoch(request, env, waitUntil);
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ReleaseMaintenanceError) {
+      if (hasSiteMaintenance(env.DB)) {
+        const state = await readSiteMaintenance(env.DB).catch(() => null);
+        if (state?.enabled) return siteMaintenanceResponse(state);
+      } else if (hasReleaseMaintenance(env.DB)) {
+        const state = await maintenanceSnapshot(env.DB).catch(() => null);
+        if (state?.state === "closed") {
+          const response = accountJson(
+            { error: "系统维护中，请稍后重试" },
+            503,
+          );
+          response.headers.set("Retry-After", "60");
+          response.headers.set("X-Workbench-Maintenance", "1");
+          return response;
+        }
+      }
+    }
     if (new URL(request.url).pathname.startsWith("/api/local/v2/"))
       return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
-    return accountJson({ error: "系统维护中，请稍后重试" }, 503);
+    const response = accountJson(
+      {
+        error: "服务暂时不可用，请稍后重试。填写内容仍保留。",
+        retryable: true,
+      },
+      503,
+    );
+    response.headers.set("Retry-After", "1");
+    return response;
   }
 }
 
@@ -1448,7 +1497,8 @@ async function cloudRequestInMaintenanceEpoch(
       const role: SessionRole | null =
         username === "admin" && hash === env.LOGIN_PASSWORD_HASH
           ? "admin"
-          : username === "preview" &&
+          : !hasNativeAccountPolicy(env.DB) &&
+              username === "preview" &&
               !!env.PREVIEW_PASSWORD_HASH &&
               hash === env.PREVIEW_PASSWORD_HASH
             ? "preview"
@@ -1491,7 +1541,7 @@ async function cloudRequestInMaintenanceEpoch(
     identity?.role || (await sessionRole(request, env.SESSION_SECRET!));
   if (role === "user")
     return accountJson({ error: "此账号预览暂未开放这项功能" }, 403);
-  if (!role)
+  if (!role || (hasNativeAccountPolicy(env.DB) && role === "preview"))
     return url.pathname.startsWith("/api/")
       ? json({ error: "请先登录工作台" }, 401)
       : new Response(null, {
@@ -1533,6 +1583,26 @@ async function cloudRequestInMaintenanceEpoch(
     });
   if (url.pathname.startsWith("/__private/"))
     return json({ error: "请从课程资料入口打开" }, 404);
+  // The password-admin account is a recovery identity. Academic data and model
+  // routes now belong exclusively to native UUID accounts through v2 services.
+  if (
+    hasNativeAccountPolicy(env.DB) &&
+    request.method === "GET" &&
+    ["/api/local/data", "/api/local/tasks/data"].includes(url.pathname)
+  )
+    return accountJson({
+      ...emptyAccountData(),
+      userRole: "admin",
+      account: { id: "legacy:admin", username: "admin", role: "admin" },
+      accountPreview: false,
+      recoveryOnly: true,
+      storageMode: "cloud",
+    });
+  if (hasNativeAccountPolicy(env.DB) && url.pathname.startsWith("/api/local/"))
+    return accountJson(
+      { error: "旧 admin 仅作恢复入口，请登录本人账号使用学习功能" },
+      403,
+    );
   if (
     role === "preview" &&
     url.pathname === "/api/local/preview/grade" &&
@@ -1541,6 +1611,7 @@ async function cloudRequestInMaintenanceEpoch(
     try {
       return await previewGrade(request, env);
     } catch (e) {
+      if (e instanceof ReleaseMaintenanceError) throw e;
       return json(
         { error: e instanceof Error ? e.message : "请求失败，请重试" },
         e instanceof ReadUnavailable ? 503 : 400,
@@ -1555,6 +1626,7 @@ async function cloudRequestInMaintenanceEpoch(
     try {
       return await previewDrillAnswer(request, env);
     } catch (e) {
+      if (e instanceof ReleaseMaintenanceError) throw e;
       if (e instanceof DailyUsageError) return gradingError(e);
       return json(
         { error: e instanceof Error ? e.message : "批改失败，可以重试" },
@@ -1745,6 +1817,7 @@ async function cloudRequestInMaintenanceEpoch(
     if (url.pathname.startsWith("/api/local/"))
       return json({ error: "未找到此功能" }, 404);
   } catch (e) {
+    if (e instanceof ReleaseMaintenanceError) throw e;
     if (e instanceof DailyUsageError) return gradingError(e);
     return json(
       { error: e instanceof Error ? e.message : "请求失败，请重试" },

@@ -52,8 +52,8 @@ type BudgetStart = Omit<DraftAttemptStart, "intakeId"> & {
 };
 type BudgetResult = BudgetStart &
   Omit<DraftAttemptResult, keyof DraftAttemptStart>;
-// User-approved monetary ceilings, not a configured policy or permission to
-// send data. Every AI entry must share one platform policy/store key.
+// Historical finite-policy ceilings. The configured runtime uses code defaults
+// and the current Beijing day/month in the shared D1 ledger.
 export const APPROVED_PLATFORM_AI_LIMITS = {
   approvalId: "platform-ai-budget",
   currency: "CNY",
@@ -102,11 +102,11 @@ const validResource = (r: z.infer<typeof requestSchema>) => {
     : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
 };
 const bindingSchema = z
-  .object({ request: requestSchema, policyHash: sha256 })
+  .object({ request: requestSchema, policyHash: sha256.optional() })
   .strict();
 export const parseBudgetRequest = (r: unknown) =>
   requestSchema.strip().parse(r);
-export const encodeBudgetBinding = (r: unknown, policyHash: string) =>
+export const encodeBudgetBinding = (r: unknown, policyHash?: string) =>
   JSON.stringify({ request: parseBudgetRequest(r), policyHash });
 const reservationSchema = requestSchema
   .extend({
@@ -139,7 +139,9 @@ const reservationSchema = requestSchema
     } = reservation;
     if (
       (chargedCostMicros !== undefined &&
-        (state !== "consumed" || chargedCostMicros > reservedCostMicros)) ||
+        ((state !== "consumed" &&
+          !(state === "not_sent" && chargedCostMicros === 0)) ||
+          chargedCostMicros > reservedCostMicros)) ||
       !validResource(r) ||
       digest !== (await requestHash(r)) ||
       !Number.isFinite(Date.parse(reservedAt)) ||
@@ -283,6 +285,9 @@ export class FiniteBudgetGuard {
       policy?: FiniteBudgetPolicy;
       store?: BudgetStateStore;
       now?: () => Date;
+      // The configured runtime uses the existing daily ledger and code limits.
+      // Historical finite-policy fixtures retain their original validation.
+      runtime?: boolean;
       dailyUsage?: {
         ledger: D1DailyUsage;
         resolve: (
@@ -295,9 +300,10 @@ export class FiniteBudgetGuard {
     this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
     if (
-      options.dailyUsage &&
-      (this.policy?.currency !== "CNY" ||
-        d1Stores.get(options.store!) !== options.dailyUsage.ledger.database)
+      (options.runtime && !options.dailyUsage) ||
+      (options.dailyUsage &&
+        (this.policy?.currency !== "CNY" ||
+          d1Stores.get(options.store!) !== options.dailyUsage.ledger.database))
     )
       throw new IntakeError("MODEL_DISABLED", 503);
     if (this.policy) {
@@ -316,7 +322,8 @@ export class FiniteBudgetGuard {
       this.policy &&
       (this.policy.perCallCostMicros > this.policy.maxTotalCostMicros ||
         new Set(this.policy.intakeIds).size !== this.policy.intakeIds.length ||
-        (!this.policy.intakeIds.length &&
+        (!options.runtime &&
+          !this.policy.intakeIds.length &&
           !this.policy.resourceScopes?.length) ||
         (this.policy.resourceScopes &&
           new Set(this.policy.resourceScopes.map((r) => r.kind + ":" + r.id))
@@ -399,7 +406,7 @@ export class FiniteBudgetGuard {
       );
       state = await stateSchema.parseAsync({
         schemaVersion: "platform-ai-budget-v2",
-        policyHash: binding.policyHash,
+        policyHash: binding.policyHash ?? hash,
         revision: 0,
         reservations: [
           {
@@ -424,25 +431,36 @@ export class FiniteBudgetGuard {
       });
     }
     if (
-      state.policyHash !== hash ||
-      state.reservations.length > policy.maxCalls ||
-      state.reservations.reduce(
-        (total, r) => total + budgetCost(r),
-        BigInt(0),
-      ) > BigInt(policy.maxTotalCostMicros) ||
-      state.reservations.some(
-        (r) =>
-          r.reservedCostMicros !== policy.perCallCostMicros ||
-          r.inputBytes > policy.maxInputBytes ||
-          r.maxOutputTokens > policy.maxOutputTokens,
-      )
+      !this.options.runtime &&
+      (state.policyHash !== hash ||
+        state.reservations.length > policy.maxCalls ||
+        state.reservations.reduce(
+          (total, r) => total + budgetCost(r),
+          BigInt(0),
+        ) > BigInt(policy.maxTotalCostMicros) ||
+        state.reservations.some(
+          (r) =>
+            r.reservedCostMicros !== policy.perCallCostMicros ||
+            r.inputBytes > policy.maxInputBytes ||
+            r.maxOutputTokens > policy.maxOutputTokens,
+        ))
     )
       throw new IntakeError("UNAVAILABLE", 503);
     return { raw, state };
   }
   approveRequest = async (
     input: ApprovalRequest,
-  ): Promise<LiveApproval | null> => this.approve(input);
+  ): Promise<LiveApproval | null> => {
+    try {
+      return await this.approve(input);
+    } catch (error) {
+      // Upload recognition uses the intake error/status contract. Refused
+      // reservations sent no content and may be retried explicitly later.
+      if (error instanceof DailyUsageError && error.code === "USAGE_LIMIT")
+        throw new IntakeError("USAGE_LIMIT", 429, true);
+      throw error;
+    }
+  };
   approveResourceRequest = async (
     input: ResourceApprovalRequest,
   ): Promise<LiveApproval | null> => this.approve(input);
@@ -450,7 +468,7 @@ export class FiniteBudgetGuard {
     input: z.infer<typeof requestSchema>,
     digest: string,
   ): Promise<DailyUsageRequest> {
-    return {
+    const request: DailyUsageRequest = {
       ...(await this.options.dailyUsage!.resolve(
         input as ApprovalRequest | ResourceApprovalRequest,
       )),
@@ -458,8 +476,14 @@ export class FiniteBudgetGuard {
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
       reservedCostMicros: this.policy!.perCallCostMicros,
-      budgetBinding: encodeBudgetBinding(input, (await this.policyHash)!),
+      budgetBinding: encodeBudgetBinding(
+        input,
+        this.options.runtime ? undefined : (await this.policyHash)!,
+      ),
     };
+    return this.options.runtime
+      ? this.options.dailyUsage!.ledger.preserveBudgetBinding(request)
+      : request;
   }
   private async write(
     raw: string | null,
@@ -506,7 +530,8 @@ export class FiniteBudgetGuard {
       !policy ||
       !this.options.store ||
       !parsed.success ||
-      Date.parse(policy.expiresAt) <= Date.parse(now) ||
+      (!this.options.runtime &&
+        Date.parse(policy.expiresAt) <= Date.parse(now)) ||
       !validResource(parsed.data) ||
       (parsed.data.resource
         ? !policy.resourceScopes?.some(
@@ -521,12 +546,16 @@ export class FiniteBudgetGuard {
       return null;
     const digest = await requestHash(parsed.data);
     if (this.options.dailyUsage) {
+      const usage = await this.usage(parsed.data, digest);
       const receipt = await this.options.dailyUsage.ledger.reserve(
-        await this.usage(parsed.data, digest),
-        policy,
+        usage,
+        this.options.runtime ? undefined : policy,
       );
       if (receipt.state !== "reserved") return null;
-      return this.approval();
+      return {
+        ...this.approval(),
+        reservedCostMicros: usage.reservedCostMicros,
+      };
     }
     for (let tries = 0; tries < 8; tries++) {
       const { raw, state } = await this.read();
@@ -663,7 +692,8 @@ export class FiniteBudgetGuard {
         reservation.state !== "reserved" ||
         reservation.dispatchedAt !== null ||
         Date.parse(now) < Date.parse(reservation.reservedAt) ||
-        Date.parse(this.policy!.expiresAt) <= Date.parse(now) ||
+        (!this.options.runtime &&
+          Date.parse(this.policy!.expiresAt) <= Date.parse(now)) ||
         state.revision === Number.MAX_SAFE_INTEGER ||
         (!this.options.dailyUsage &&
           this.policy!.maxDailyCostMicros !== undefined &&
@@ -675,6 +705,23 @@ export class FiniteBudgetGuard {
       if (await this.write(raw, state, reservation, "beforeSend")) return;
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
+  }
+  assertSendPeriod(input: { attemptId: string }): void {
+    if (this.options.dailyUsage)
+      this.options.dailyUsage.ledger.assertSendPeriod(input.attemptId);
+  }
+  markTransportStarted(input: { attemptId: string }): void {
+    this.options.dailyUsage?.ledger.markTransportStarted(input.attemptId);
+  }
+  async confirmNotSent(input: BudgetStart): Promise<void> {
+    if (!this.options.dailyUsage) throw new IntakeError("UNAVAILABLE", 503);
+    const { state } = await this.read(input.attemptId);
+    const reservation = this.matching(state, input);
+    const request = await this.options.dailyUsage.ledger.settlementRequest(
+      reservation.attemptId,
+      reservation.requestHash,
+    );
+    await this.options.dailyUsage.ledger.confirmNotSent(request);
   }
   wrapLedger(ledger: DraftAttemptLedger): DraftAttemptLedger {
     return this.wrap<DraftAttemptStart, DraftAttemptResult>(ledger);
@@ -728,5 +775,53 @@ export class FiniteBudgetGuard {
         await this.settle(input);
       },
     };
+  }
+}
+
+// Compatibility fields required by the older adapter contract are not runtime
+// gates: RuntimePlatformBudgetGuard ignores expiry, call-count and acceptance
+// limits. The live daily/monthly ledger authorizes spending.
+export const RUNTIME_PLATFORM_BUDGET_POLICY: FiniteBudgetPolicy = Object.freeze(
+  {
+    approvalId: APPROVED_PLATFORM_AI_LIMITS.approvalId,
+    currency: "CNY",
+    model: DEEPSEEK_MODEL,
+    intakeIds: [],
+    expiresAt: "9999-12-31T23:59:59.999Z",
+    maxCalls: 1000,
+    maxDailyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros,
+    maxTotalCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros,
+    maxAcceptanceCostMicros:
+      APPROVED_PLATFORM_AI_LIMITS.maxAcceptanceCostMicros,
+    perCallCostMicros: 1_000_000,
+    maxInputBytes: DEEPSEEK_REQUEST_LIMITS.requestBytes,
+    maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
+  },
+);
+type GuardOptions = NonNullable<
+  ConstructorParameters<typeof FiniteBudgetGuard>[0]
+>;
+export class RuntimePlatformBudgetGuard extends FiniteBudgetGuard {
+  constructor(
+    options: Omit<GuardOptions, "runtime" | "dailyUsage"> & {
+      dailyUsage: NonNullable<GuardOptions["dailyUsage"]>;
+    },
+  ) {
+    super({
+      ...options,
+      runtime: true,
+      policy: {
+        ...RUNTIME_PLATFORM_BUDGET_POLICY,
+        ...options.policy,
+        approvalId: RUNTIME_PLATFORM_BUDGET_POLICY.approvalId,
+        currency: "CNY",
+        expiresAt: RUNTIME_PLATFORM_BUDGET_POLICY.expiresAt,
+        maxCalls: RUNTIME_PLATFORM_BUDGET_POLICY.maxCalls,
+        maxDailyCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxDailyCostMicros,
+        maxTotalCostMicros: RUNTIME_PLATFORM_BUDGET_POLICY.maxTotalCostMicros,
+        maxAcceptanceCostMicros:
+          RUNTIME_PLATFORM_BUDGET_POLICY.maxAcceptanceCostMicros,
+      },
+    });
   }
 }

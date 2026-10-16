@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { testWorker } from "./fixture.mjs";
+import { startNativeFixture } from "./native-fixture.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
 const worker = await testWorker();
+let nativeWorker;
 const executable =
   process.env.CHROMIUM_EXECUTABLE ||
   (process.platform === "darwin"
@@ -59,6 +61,10 @@ async function context(role, width = 1280) {
     await page.getByLabel("用户名").fill(role);
     await page.getByLabel("密码").fill(`synthetic-${role}-only`);
     await page.getByRole("button", { name: "进入工作台" }).click();
+    await page.waitForSelector(".page-heading");
+    const response = await ctx.request.get(worker.url + "/auth/me");
+    assert.equal(response.status(), 200);
+    assert.equal((await response.json()).account.role, role);
     authenticatedCookies.set(role, await ctx.cookies(worker.url));
   }
   await page.waitForSelector(".page-heading");
@@ -968,58 +974,136 @@ try {
     },
   );
   await protectedReader.ctx.close();
-  const preview = await context("preview", 375),
-    p = preview.page;
-  const writes = [];
-  p.on("request", (r) => {
-    if (r.method() !== "GET") writes.push(r.url());
+  nativeWorker = await startNativeFixture();
+  const nativeContext = await browser.newContext({
+    viewport: { width: 375, height: 900 },
+    hasTouch: true,
+    isMobile: true,
   });
-  await check(
-    "375px preview只在内存作答/勾选，离开与前进后退可取消",
-    async () => {
-      await p
-        .getByRole("button", { name: "开始掌握检测", exact: true })
-        .click();
-      await p
-        .getByRole("button", { name: "开始掌握检测", exact: true })
-        .click();
-      await p.getByLabel("我的回答").fill("Preview memory only");
-      await p.waitForTimeout(1300);
-      assert.deepEqual(writes, []);
-      p.once("dialog", (d) => d.dismiss());
-      await p.goBack().catch(() => {});
-      await p.waitForTimeout(150);
-      assert.ok(new URL(p.url()).pathname.startsWith("/practice/"));
+  const p = await nativeContext.newPage();
+  p.setDefaultTimeout(8000);
+  p.on("pageerror", (error) => errors.push(error.message));
+  await nativeContext.route("**/*", (route) => {
+    if (
+      new URL(route.request().url()).origin === new URL(nativeWorker.url).origin
+    )
+      return route.continue();
+    externalRequests.push(new URL(route.request().url()).origin);
+    return route.abort();
+  });
+  await check("已删除preview不能登录或读取本人/管理员学业数据", async () => {
+    await p.goto(nativeWorker.url + "/auth/login");
+    await p.getByLabel("用户名", { exact: true }).fill("preview");
+    await p.getByLabel("密码", { exact: true }).fill("synthetic-preview-only");
+    const rejected = p.waitForResponse(
+      (response) =>
+        response.url().endsWith("/auth/login") &&
+        response.request().method() === "POST",
+    );
+    await p.getByRole("button", { name: "进入工作台", exact: true }).click();
+    assert.equal((await rejected).status(), 401);
+    assert.equal(
+      (await nativeContext.request.get(nativeWorker.url + "/auth/me")).status(),
+      401,
+    );
+    for (const route of ["/api/local/data", "/api/local/v2/learning/history"])
       assert.equal(
-        await p.getByLabel("我的回答").inputValue(),
-        "Preview memory only",
+        (await nativeContext.request.get(nativeWorker.url + route)).status(),
+        401,
       );
-      await p.getByRole("button", { name: "保存草稿" }).click();
+    assert.equal(await p.locator(".page-heading").count(), 0);
+  });
+  await nativeWorker.login(p);
+  const source = await nativeWorker.seedLearning(nativeContext);
+  await check(
+    "375px普通账号选题不写入、草稿离开可取消、本人作答真实保存并刷新恢复",
+    async () => {
+      const panel = await nativeWorker.openLearning(p, source, {
+        start: false,
+      });
+      const writes = [];
+      p.on("request", (request) => {
+        if (request.method() !== "GET")
+          writes.push(new URL(request.url()).pathname);
+      });
+      const selected = panel.getByRole("checkbox").first();
+      await selected.uncheck();
+      await selected.check();
       assert.deepEqual(writes, []);
+      await panel
+        .getByRole("button", { name: "开始个人练习", exact: true })
+        .click();
+      const answer = panel.getByRole("textbox", { name: "我的新作答" });
+      await answer.fill(
+        "Native mobile draft: choosing one use forgoes the next best alternative.",
+      );
+      let cancelled = false;
+      p.once("dialog", (dialog) => {
+        cancelled = true;
+        return dialog.dismiss();
+      });
+      await p.goBack().catch(() => {});
+      assert.equal(
+        cancelled,
+        true,
+        "Unsaved native draft must actually prompt before browser back",
+      );
+      assert.equal(new URL(p.url()).pathname, "/practice/mastery");
+      assert.deepEqual(
+        writes.filter((route) => route !== "/api/local/v2/learning/mastery"),
+        ["/api/local/v2/learning/open"],
+        "Typing and cancelling navigation cannot write an answer (mastery is a POST read)",
+      );
+      assert.equal(
+        await answer.inputValue(),
+        "Native mobile draft: choosing one use forgoes the next best alternative.",
+      );
+      const saved = p.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/local/v2/learning/answer") &&
+          response.request().method() === "POST",
+      );
+      await panel
+        .getByRole("button", { name: "保存本题作答", exact: true })
+        .click();
+      assert.equal((await saved).status(), 200);
+      await panel
+        .getByText("本人的练习记录已保存并核对。", { exact: true })
+        .waitFor();
+      assert.equal(await answer.inputValue(), "");
       await noOverflow(p);
       assert.deepEqual(await p.evaluate(() => Object.keys(localStorage)), []);
-      await p.screenshot({
-        path: path.join(worker.temp, "preview-mobile.png"),
-      });
-      p.once("dialog", (d) => d.accept());
+      await p.screenshot({ path: path.join(worker.temp, "native-mobile.png") });
       await p.reload();
-      await p.waitForSelector(".page-heading");
-      assert.equal(await p.locator(".saved-session").count(), 0);
-      await p.getByRole("button", { name: "Toggle Sidebar" }).click();
-      await nav(p, "今天");
-      await p.getByRole("checkbox").first().click();
-      assert.deepEqual(writes, []);
-      const rejected = await preview.ctx.request.post(
-        worker.url + "/api/local/sessions",
-        { data: { role: "admin", owner: "personal", items: [] } },
+      await p
+        .getByRole("region", { name: "我的私人练习", exact: true })
+        .getByRole("button", { name: /^练习 1 ·/ })
+        .click();
+      await p
+        .getByText(
+          "Native mobile draft: choosing one use forgoes the next best alternative.",
+          { exact: true },
+        )
+        .waitFor();
+      const denied = await nativeWorker.api(
+        nativeContext,
+        "/api/local/sessions",
+        { role: "admin", owner: "personal", items: [] },
       );
-      assert.equal(rejected.status(), 403);
+      assert.equal(denied.status(), 403);
+      assert.equal(
+        writes.some((route) => route === "/api/local/sessions"),
+        false,
+      );
     },
   );
-  await check("375px课程搜索/阅读与URL可恢复，页面无横向溢出", async () => {
+  await check("375px本人课程搜索/阅读与URL可恢复，页面无横向溢出", async () => {
     await p.getByRole("button", { name: "Toggle Sidebar" }).click();
     await nav(p, "课程与资料");
-    await p.locator(".course-card").first().click();
+    await p
+      .locator(".course-card")
+      .filter({ hasText: nativeWorker.users.native_alice.marker })
+      .click();
     await p.getByLabel("搜索文件名").fill("lecture");
     await noOverflow(p);
     await p.locator(".file-row").click();
@@ -1032,29 +1116,35 @@ try {
     await p.getByRole("img", { name: /第 2 页/ }).waitFor();
     await noOverflow(p);
   });
-  await check("375px真实触控关闭资料按钮为中文且命中范围至少44px", async () => {
-    const close = p.getByRole("button", { name: "关闭资料", exact: true });
-    const box = await close.boundingBox();
-    assert.ok(box && box.width >= 44 && box.height >= 44);
-    await p.screenshot({
-      path: path.join(worker.temp, "reader-mobile-touch.png"),
-    });
-    await close.tap();
-    await p.locator(".reader-dialog").waitFor({ state: "detached" });
-    await p.waitForFunction(() =>
-      document.activeElement?.classList.contains("file-row"),
-    );
-    await p.getByLabel("搜索文件名").fill("revision");
-    await p.locator(".file-row").tap();
-    await text(p, "Synthetic revision");
-    await p.keyboard.press("Escape");
-    await p.locator(".reader-dialog").waitFor({ state: "detached" });
-    await p.waitForFunction(() =>
-      document.activeElement?.classList.contains("file-row"),
-    );
-    await noOverflow(p);
-  });
-  await preview.ctx.close();
+  await check(
+    "375px真实触控关闭本人资料按钮为中文且命中范围至少44px",
+    async () => {
+      const close = p.getByRole("button", { name: "关闭资料", exact: true });
+      const box = await close.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44);
+      await p.screenshot({
+        path: path.join(worker.temp, "reader-mobile-touch.png"),
+      });
+      await close.tap();
+      await p.locator(".reader-dialog").waitFor({ state: "detached" });
+      await p.waitForFunction(() =>
+        document.activeElement?.classList.contains("file-row"),
+      );
+      await p.getByLabel("搜索文件名").fill("revision");
+      await p.locator(".file-row").tap();
+      await p
+        .locator(".reader-dialog")
+        .getByText(nativeWorker.users.native_alice.marker, { exact: true })
+        .waitFor();
+      await p.keyboard.press("Escape");
+      await p.locator(".reader-dialog").waitFor({ state: "detached" });
+      await p.waitForFunction(() =>
+        document.activeElement?.classList.contains("file-row"),
+      );
+      await noOverflow(p);
+    },
+  );
+  await nativeContext.close();
   const sync = await context("admin"),
     s = sync.page;
   await s.clock.install();
@@ -1186,7 +1276,7 @@ try {
     fs.mkdirSync(process.env.BROWSER_EVIDENCE_DIR, { recursive: true });
     for (const name of [
       "admin-desktop.png",
-      "preview-mobile.png",
+      "native-mobile.png",
       "reader-timeout.png",
       "reader-cancel-preserves-content.png",
       "reader-mobile-touch.png",
@@ -1199,4 +1289,5 @@ try {
 } finally {
   await browser.close();
   await worker.close();
+  await nativeWorker?.close();
 }

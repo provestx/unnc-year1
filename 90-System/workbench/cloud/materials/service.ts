@@ -27,6 +27,8 @@ import {
 } from "../../lib/materials/cleaning";
 import { validateCourseIdentity } from "../../lib/materials/courses";
 import type { PersonalOriginal } from "../../lib/materials/display";
+import { learningQuestionSchema } from "../../lib/learning/domain";
+import { assertLearningSourceText } from "../learning/source";
 import type {
   MaterialReadRepository,
   PrivateStorage,
@@ -94,29 +96,7 @@ const questionSchema = z
     materialVersionId: uuid,
     revision,
     provenance: z.enum(["existing_verified", "generated_verified"]),
-    questions: z
-      .array(
-        z
-          .object({
-            questionId: z.string().min(1).max(120),
-            prompt: z.string().min(1).max(4000),
-            sources: z
-              .array(
-                z
-                  .object({
-                    page: z.number().int().min(1).max(2000),
-                    excerptHash: sha256,
-                    unit: sourceUnitSchema.optional(),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(20),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(100),
+    questions: z.array(learningQuestionSchema).min(1).max(100),
   })
   .strict();
 
@@ -169,6 +149,7 @@ export function questionEvidenceVerifier(
     async verify(version, manifest, questions) {
       try {
         validateCleanManifest(manifest, version);
+        await assertLearningSourceText(questions.questions);
         const proof = initialEvidenceSchema.safeParse(
           await resolve(version.materialVersionId, manifest.revision),
         );
@@ -287,9 +268,9 @@ export class MaterialService implements MaterialPort {
   }
 
   async listCourses(principal: TrustedPrincipal) {
-    account(principal);
+    const ownerId = account(principal);
     try {
-      const courses = (await this.repository.courses()).map(
+      const courses = (await this.repository.courses(ownerId)).map(
         validateCourseIdentity,
       );
       if (

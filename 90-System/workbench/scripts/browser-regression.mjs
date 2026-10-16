@@ -35,6 +35,10 @@ export const browserRegressionNames = Object.freeze([
   "stage6-material-lifecycle-recovery",
   "stage6-private-recovery",
   "stage7-material-integration",
+  "question-regeneration-ui",
+  "registration-transient",
+  "native-course-navigation-ui",
+  "frontend-focus-usability",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

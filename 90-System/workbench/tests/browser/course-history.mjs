@@ -1,4 +1,4 @@
-// Course history is exercised only against a built Worker and isolated synthetic D1.
+// Explicit legacy read-only history is exercised with real native cookies and isolated synthetic D1.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -134,6 +134,20 @@ async function login(page, username) {
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
   await page.locator(".page-heading").waitFor();
 }
+async function revealLegacyHistory(page) {
+  const summary = page.getByText("旧版练习记录（只读）", { exact: true });
+  await summary.waitFor();
+  if (!(await summary.evaluate((element) => element.parentElement.open)))
+    await summary.click();
+}
+async function historyPage(page, target) {
+  await page.goto(target);
+  await revealLegacyHistory(page);
+}
+async function reloadHistory(page) {
+  await page.reload();
+  await revealLegacyHistory(page);
+}
 async function records(page, count) {
   await page.waitForFunction(
     (expected) =>
@@ -222,7 +236,7 @@ try {
         (await get(desktop.ctx, "/api/local/data")).sessions,
         [],
       );
-      await a.goto(url + "/history");
+      await historyPage(a, url + "/history");
       await records(a, 2);
       await a
         .getByRole("button", { name: "查看 MATH 练习记录", exact: true })
@@ -267,7 +281,7 @@ try {
   await check(
     "课程卡进入独立 URL；完整筛选、来源与滚动在刷新和显式返回后恢复",
     async () => {
-      await a.goto(url + source);
+      await historyPage(a, url + source);
       await a.locator(".history-question").first().waitFor();
       await a
         .getByRole("button", { name: "查看 MATH 练习记录", exact: true })
@@ -299,7 +313,7 @@ try {
       assert.equal(saved.location.hq, "SHARED");
       assert.equal(saved.location.hstatus, "unimported");
       assert.equal(saved.scrollY, sourceScroll);
-      await a.reload();
+      await reloadHistory(a);
       await a.locator(".history-question").first().waitFor();
       assert.equal(new URL(a.url()).pathname, "/history/course/MATH");
       assert.equal(
@@ -349,10 +363,10 @@ try {
   await check(
     "直接课程 URL 与刷新可读取本课记录；无来源的返回落到 /history",
     async () => {
-      await a.goto(url + "/history/course/MATH");
+      await historyPage(a, url + "/history/course/MATH");
       await records(a, 2);
       assert.equal(await a.locator(".history-courses").count(), 0);
-      await a.reload();
+      await reloadHistory(a);
       await records(a, 2);
       await shot(a, "history-course-desktop.png");
       await a
@@ -365,7 +379,7 @@ try {
   await check(
     "本轮详情只读，用户归档、恢复与练习写入被禁用；自己的原答和批改可读",
     async () => {
-      await a.goto(url + "/history/course/MATH?hsid=" + aliceId);
+      await historyPage(a, url + "/history/course/MATH?hsid=" + aliceId);
       await a
         .getByRole("dialog")
         .getByText("ALICE_ONLY_SYNTHETIC · 私有原始回答", { exact: false })
@@ -415,7 +429,10 @@ try {
   await check(
     "共享题号的历次作答保留 course/week/mode/status/search/date 与 owner 范围",
     async () => {
-      await a.goto(url + source.replace("/history?", "/history/course/MATH?"));
+      await historyPage(
+        a,
+        url + source.replace("/history?", "/history/course/MATH?"),
+      );
       await a.locator(".history-question").first().click();
       await a.locator(".history-timeline>article").first().waitFor();
       assert.equal(await a.locator(".history-timeline>article").count(), 1);
@@ -475,7 +492,7 @@ try {
   await check(
     "回收站课程卡进入独立课程页，原答保留，返回保持 trash 来源",
     async () => {
-      await a.goto(url + "/history?trash=true");
+      await historyPage(a, url + "/history?trash=true");
       await records(a, 1);
       assert.match(
         await a
@@ -503,7 +520,7 @@ try {
       await shot(a, "history-trash-course-desktop.png");
       await a.getByRole("button", { name: "返回回收站", exact: true }).click();
       await a.waitForURL(url + "/history?trash=true");
-      await a.reload();
+      await reloadHistory(a);
       await records(a, 1);
     },
   );
@@ -520,7 +537,7 @@ try {
         await route.fulfill({ response });
       });
       const start = requests.length;
-      await a.goto(url + "/history/course/MATH?trash=true");
+      await historyPage(a, url + "/history/course/MATH?trash=true");
       await a
         .getByText("正在检查此账号历史与回收站可用状态…", { exact: true })
         .waitFor();
@@ -544,7 +561,7 @@ try {
         }),
       );
       const failureStart = requests.length;
-      await a.goto(url + "/history/course/MATH?trash=true");
+      await historyPage(a, url + "/history/course/MATH?trash=true");
       await a
         .getByText("此账号历史与回收站暂时不可用，请稍后重试。原记录仍保留。", {
           exact: true,
@@ -577,7 +594,7 @@ try {
     "375px Bob 独立课程历史与回收站可键盘打开、阅读与返回，无 Alice 原答或横向溢出",
     async () => {
       await login(b, "bob_demo");
-      await b.goto(url + "/history");
+      await historyPage(b, url + "/history");
       await records(b, 2);
       await b
         .getByRole("button", { name: "查看 ECON 练习记录", exact: true })
@@ -631,7 +648,7 @@ try {
   await check(
     "历史标签支持方向键循环与 Home/End，并与可访问面板对应且只保留当前标签在 Tab 顺序中",
     async () => {
-      await b.goto(url + "/history");
+      await historyPage(b, url + "/history");
       await records(b, 2);
       const rounds = b.getByRole("tab", { name: "按练习回看", exact: true }),
         questions = b.getByRole("tab", { name: "按题目回看", exact: true });
@@ -672,9 +689,9 @@ try {
     },
   );
   await check(
-    "历史标签连续 Back/Forward 与认证遮盖恢复同步选中标签焦点，搜索框的输入与焦点不被抢走",
+    "历史标签连续 Back/Forward 与静默认证同步选中标签焦点，搜索框的输入与焦点不被抢走",
     async () => {
-      await b.goto(url + "/history");
+      await historyPage(b, url + "/history");
       await records(b, 2);
       const rounds = b.getByRole("tab", { name: "按练习回看", exact: true }),
         search = b.getByPlaceholder("搜索题号、题干、知识点");
@@ -727,14 +744,17 @@ try {
           await route.fulfill({ response });
         });
         try {
-          await b.evaluate(() => window.dispatchEvent(new Event("focus")));
+          const confirmed = b.waitForResponse("**/auth/me");
+          await b.evaluate(() => {
+            const now = Date.now.bind(Date);
+            Date.now = () => now() + 60_001;
+            window.dispatchEvent(new Event("focus"));
+          });
           await requested;
-          await b.waitForFunction(() =>
-            document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            ),
+          assert.equal(
+            await b.locator("#workbench-session-validation").count(),
+            0,
           );
-          await b.locator("#workbench-session-validation").waitFor();
           await b.goBack();
           await b.waitForFunction(
             () =>
@@ -748,12 +768,13 @@ try {
                 "data-workbench-revalidating",
               ),
               privateFocus: !!document
-                .querySelector(".history-tabs")
+                .querySelector(".history-view")
                 ?.contains(document.activeElement),
             })),
-            { gated: true, privateFocus: false },
+            { gated: false, privateFocus: true },
           );
           release();
+          await (await confirmed).finished();
           await b.waitForFunction(
             () =>
               !document.documentElement.hasAttribute(
@@ -822,19 +843,22 @@ try {
           .catch(() => {});
       });
       try {
-        await q.goto(url + "/history/course/MATH");
+        await historyPage(q, url + "/history/course/MATH");
         await requested;
         await q.getByText("正在读取练习记录…", { exact: true }).waitFor();
         await q.clock.fastForward(15001);
         await q
-          .getByRole("alert")
+          .locator(".history-error[role=alert]")
           .filter({ hasText: "读取记录超时" })
           .waitFor();
         assert.equal(
           await q.locator(".history-list").getAttribute("aria-busy"),
           "false",
         );
-        await q.getByRole("button", { name: "重试", exact: true }).click();
+        await q
+          .locator(".history-error")
+          .getByRole("button", { name: "重试", exact: true })
+          .click();
         await records(q, 2);
         release();
         await q.unrouteAll({ behavior: "wait" });
@@ -858,7 +882,7 @@ try {
             .catch(() => {});
         });
         try {
-          await q.goto(url + "/history/course/MATH");
+          await historyPage(q, url + "/history/course/MATH");
           await leaving;
           await q
             .getByRole("link", { name: "课程与资料", exact: true })
@@ -920,7 +944,7 @@ try {
           "');",
       );
       try {
-        await a.goto(url + "/history");
+        await historyPage(a, url + "/history");
         await records(a, 3);
         const unknown = a.getByRole("button", {
             name: "查看 未标注 练习记录",
@@ -974,14 +998,31 @@ try {
   const preview = await context(),
     p = preview.page;
   await check(
-    "旧 preview 直接课程历史详情不读取 admin 私有数据，历史 API 保持 403",
+    "旧 preview 会话返回登录页，直接课程历史不读取 admin 私有数据，历史 API 保持 403",
     async () => {
-      await login(p, "preview");
+      await p.goto(url + "/auth/login");
+      await p.getByLabel("用户名", { exact: true }).fill("preview");
+      await p.getByLabel("密码", { exact: true }).fill(credentials.preview);
+      const oldSession = p.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/auth/me",
+      );
+      await p.getByRole("button", { name: "进入工作台", exact: true }).click();
+      await oldSession;
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       const start = requests.length;
       await p.goto(url + "/history/course/MATH?hsid=" + aliceId);
+      await p.waitForURL(
+        (destination) => destination.pathname === "/auth/login",
+      );
       await p
-        .getByRole("heading", { name: "预览模式不保存历史练习", exact: true })
+        .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();
+      assert.equal(
+        await p.locator(".history-view,.practice-layout").count(),
+        0,
+      );
       assert.deepEqual(requests.slice(start), []);
       for (const route of [
         "/api/local/history",
@@ -996,7 +1037,7 @@ try {
   await check(
     "历史读取遇到真实过期 401 时，无需 focus 即清全部工作台资料并跳回登录",
     async () => {
-      await a.goto(url + "/history/course/MATH");
+      await historyPage(a, url + "/history/course/MATH");
       await records(a, 2);
       await a.bringToFront();
       await a.evaluate(() => {
