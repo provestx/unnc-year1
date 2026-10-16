@@ -39,6 +39,31 @@ function setup(t) {
     JSON.stringify({ private: "retained" }),
   );
   db.prepare("INSERT INTO account_profiles VALUES(?,'provest')").run(OWNER);
+  const now = Date.now();
+  const ticket = (id, digit, expired = false) =>
+    db
+      .prepare("INSERT INTO auth_password_reset_tokens VALUES(?,?,?,?)")
+      .run(
+        digit.repeat(64),
+        id,
+        now - (expired ? 1800000 : 1000),
+        now + (expired ? -900000 : 600000),
+      );
+  ticket(OWNER, "a");
+  ticket(OWNER, "b", true);
+  ticket(OTHER, "c");
+  ticket(OTHER, "d", true);
+  for (const [id, digit] of [
+    [OWNER, "1"],
+    [OTHER, "2"],
+  ])
+    db.prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)").run(
+      digit.repeat(64),
+      id,
+      now,
+      now,
+      now + 3600000,
+    );
   const calls = [];
   const query = async (sql, params = []) => {
     calls.push(sql);
@@ -48,6 +73,7 @@ function setup(t) {
     JSON.stringify(
       [
         "auth_users",
+        "auth_sessions",
         "account_profiles",
         "user_workbench_snapshots",
         "account_legacy_owner_map",
@@ -56,7 +82,7 @@ function setup(t) {
         "platform_legacy_owner",
       ].map((table) => db.prepare("SELECT * FROM " + table).all()),
     );
-  return { db, query, calls, snapshot };
+  return { db, query, calls, snapshot, ticket };
 }
 test("dry-run only SELECTs and emits counts, without account metadata", async (t) => {
   const f = setup(t),
@@ -66,6 +92,12 @@ test("dry-run only SELECTs and emits counts, without account metadata", async (t
   assert.equal(result.status, "ready");
   assert.equal(result.counts.native_provest, 1);
   assert.equal(result.counts.native_owners, 0);
+  assert.equal(result.counts.reset_tickets_all, 2);
+  assert.equal(result.counts.reset_tickets_unexpired, 1);
+  assert.equal(
+    f.db.prepare("SELECT COUNT(*) n FROM auth_password_reset_tokens").get().n,
+    4,
+  );
   assert.ok(f.calls.every((sql) => /^SELECT\b/.test(sql)));
   assert.equal(f.snapshot(), before);
   for (const privateValue of [
@@ -83,15 +115,31 @@ test("apply inserts only native owner once; replay preserves revision and all ex
   const first = await bindNativeOwner({ query: f.query, apply: true });
   assert.equal(first.status, "bound");
   assert.equal(first.counts.matching_owner, 1);
+  assert.equal(first.counts.reset_tickets_all, 0);
+  assert.equal(first.counts.reset_tickets_unexpired, 0);
+  assert.equal(first.resetTicketsRevoked, 2);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OTHER).n,
+    2,
+  );
   const binding = f.db.prepare("SELECT * FROM platform_owner").get();
   assert.equal(binding.user_id, OWNER);
   assert.equal(f.snapshot(), before);
   const second = await bindNativeOwner({ query: f.query, apply: true });
   assert.equal(second.status, "already-bound");
+  assert.equal(second.resetTicketsRevoked, 0);
   assert.deepEqual(f.db.prepare("SELECT * FROM platform_owner").get(), binding);
   assert.equal(f.calls.filter((sql) => /^INSERT\b/.test(sql)).length, 1);
   assert.ok(
-    f.calls.every((sql) => /^(SELECT|INSERT INTO platform_owner)\b/.test(sql)),
+    f.calls.every((sql) =>
+      /^(SELECT|INSERT INTO platform_owner|DELETE FROM auth_password_reset_tokens)\b/.test(
+        sql,
+      ),
+    ),
   );
 });
 for (const [name, mutate, code] of [
@@ -212,5 +260,166 @@ test("CLI requires Actions and user-triggered workflow for any production write"
       )
     ).status,
     "ready",
+  );
+});
+
+test("already-bound replay also revokes later tickets without changing the binding, credentials or sessions", async (t) => {
+  const f = setup(t);
+  await bindNativeOwner({ query: f.query, apply: true });
+  const binding = f.db.prepare("SELECT * FROM platform_owner").get();
+  const before = f.snapshot();
+  f.ticket(OWNER, "e");
+  const result = await bindNativeOwner({ query: f.query, apply: true });
+  assert.equal(result.status, "already-bound");
+  assert.equal(result.resetTicketsRevoked, 1);
+  assert.equal(result.counts.reset_tickets_all, 0);
+  assert.deepEqual(f.db.prepare("SELECT * FROM platform_owner").get(), binding);
+  assert.equal(f.snapshot(), before);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OTHER).n,
+    2,
+  );
+});
+
+test("ignored ticket revocation blocks a new grant", async (t) => {
+  const f = setup(t);
+  f.db.exec(
+    "CREATE TRIGGER ignore_ticket_delete BEFORE DELETE ON auth_password_reset_tokens BEGIN SELECT RAISE(IGNORE); END",
+  );
+  await assert.rejects(bindNativeOwner({ query: f.query, apply: true }), {
+    code: "RESET_TICKET_REVOCATION_NOT_CONFIRMED",
+  });
+  assert.equal(
+    f.db.prepare("SELECT COUNT(*) n FROM platform_owner").get().n,
+    0,
+  );
+  assert.equal(
+    f.db.prepare("SELECT COUNT(*) n FROM auth_password_reset_tokens").get().n,
+    4,
+  );
+  assert.equal(
+    f.calls.some((sql) => /^INSERT\b/.test(sql)),
+    false,
+  );
+});
+
+test("a ticket appearing after revocation blocks the owner INSERT atomically", async (t) => {
+  const f = setup(t);
+  const query = async (sql, params) => {
+    if (/^INSERT INTO platform_owner/.test(sql)) f.ticket(OWNER, "e");
+    return f.query(sql, params);
+  };
+  await assert.rejects(bindNativeOwner({ query, apply: true }), {
+    code: "OWNER_BINDING_NOT_CONFIRMED",
+  });
+  assert.equal(
+    f.db.prepare("SELECT COUNT(*) n FROM platform_owner").get().n,
+    0,
+  );
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OWNER).n,
+    1,
+  );
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OTHER).n,
+    2,
+  );
+});
+
+for (const [name, mutate] of [
+  [
+    "rename/replacement",
+    (db) => {
+      db.prepare("UPDATE auth_users SET username='renamed' WHERE id=?").run(
+        OWNER,
+      );
+      db.prepare("UPDATE auth_users SET username='provest' WHERE id=?").run(
+        OTHER,
+      );
+    },
+  ],
+  [
+    "deactivation",
+    (db) =>
+      db
+        .prepare(
+          "INSERT INTO account_lifecycle VALUES(?,'deactivated',?,'2026-10-16')",
+        )
+        .run(OWNER, OTHER),
+  ],
+  [
+    "different owner",
+    (db) =>
+      db.prepare("INSERT INTO platform_owner VALUES(1,?,'other')").run(OTHER),
+  ],
+])
+  test(
+    name + " before revocation leaves every ticket untouched and cannot grant",
+    async (t) => {
+      const f = setup(t);
+      let changed = false;
+      const query = async (sql, params) => {
+        if (!changed && /^DELETE\b/.test(sql)) {
+          changed = true;
+          mutate(f.db);
+        }
+        return f.query(sql, params);
+      };
+      await assert.rejects(bindNativeOwner({ query, apply: true }));
+      assert.equal(
+        f.db.prepare("SELECT COUNT(*) n FROM auth_password_reset_tokens").get()
+          .n,
+        4,
+      );
+      assert.equal(
+        f.db
+          .prepare("SELECT COUNT(*) n FROM platform_owner WHERE user_id=?")
+          .get(OWNER).n,
+        0,
+      );
+    },
+  );
+
+test("failed grant can be replayed after safe revocation without touching unrelated tickets", async (t) => {
+  const f = setup(t);
+  const before = f.snapshot();
+  f.db.exec(
+    "CREATE TRIGGER ignore_binding BEFORE INSERT ON platform_owner BEGIN SELECT RAISE(IGNORE); END",
+  );
+  await assert.rejects(bindNativeOwner({ query: f.query, apply: true }), {
+    code: "OWNER_BINDING_NOT_CONFIRMED",
+  });
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OWNER).n,
+    0,
+  );
+  f.db.exec("DROP TRIGGER ignore_binding");
+  const replay = await bindNativeOwner({ query: f.query, apply: true });
+  assert.equal(replay.status, "bound");
+  assert.equal(replay.resetTicketsRevoked, 0);
+  assert.equal(f.snapshot(), before);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT COUNT(*) n FROM auth_password_reset_tokens WHERE user_id=?",
+      )
+      .get(OTHER).n,
+    2,
   );
 });

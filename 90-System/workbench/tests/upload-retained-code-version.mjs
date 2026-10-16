@@ -22,7 +22,7 @@ const endpoint =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/scripts/unncstudy-workbench/versions?bindings_inherit=strict";
 const closed = /Retained code upload unavailable; release closed/;
 
-function fixture(t) {
+function fixture(t, expectedVersion = "1.0") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-upload-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const rawBindings = [
@@ -158,6 +158,15 @@ test("one fixed version POST inherits every old binding and accepts only its rea
   assert.equal(await uploadRetainedCodeVersion(f.options), candidateId);
   assert.deepEqual(f.calls, ["dryrun", "fresh-baseline-and-lease", "post"]);
   assert.equal(fs.existsSync(f.temporary()), false);
+});
+
+test("retained upload accepts 1.1 and historical tags without changing assets or bindings", async (t) => {
+  for (const version of ["1.1", "v0.5.13"]) {
+    const f = fixture(t, version);
+    assert.equal(await uploadRetainedCodeVersion(f.options), candidateId);
+    assert.deepEqual(f.calls, ["dryrun", "fresh-baseline-and-lease", "post"]);
+    assert.equal(fs.existsSync(f.temporary()), false);
+  }
 });
 
 test("old serialized values never replace production vars and fixed upload metadata is constructed", async (t) => {

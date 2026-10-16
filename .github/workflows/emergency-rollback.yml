@@ -1,0 +1,57 @@
+# Explicit fallback requested by the user; normal failed 1.1 releases stay closed.
+name: 一键紧急恢复 1.0
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UNNC_LEASE_OWNER: emergency-${{ github.run_id }}-${{ github.run_attempt }}
+      CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve backup directory in runner step context
+        env:
+          RELEASE_BACKUP_PATH: ${{ runner.temp }}/emergency-backup
+        run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
+      - run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Acquire shared study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture Time Travel and complete database export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: emergency-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/emergency-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Select saved 1.0 version and verify service recovery
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-emergency-rollback.mjs
+      - name: Release own study lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release

@@ -14,7 +14,9 @@ export const OWNER_BINDING_COUNTS_SQL = `SELECT
  (SELECT COUNT(*) FROM platform_legacy_owner) AS legacy_owners,
  (SELECT COUNT(*) FROM account_legacy_owner_map) AS legacy_maps,
  (SELECT COUNT(*) FROM platform_owner o JOIN auth_users u ON u.id=o.user_id WHERE o.singleton=1 AND u.username='provest' COLLATE NOCASE AND u.role='user') AS matching_owner,
- (SELECT COUNT(*) FROM account_lifecycle l JOIN auth_users u ON u.id=l.user_id WHERE u.username='provest' COLLATE NOCASE AND l.state<>'active') AS inactive_target`;
+ (SELECT COUNT(*) FROM account_lifecycle l JOIN auth_users u ON u.id=l.user_id WHERE u.username='provest' COLLATE NOCASE AND l.state<>'active') AS inactive_target,
+ (SELECT COUNT(*) FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE u.username='provest' COLLATE NOCASE AND u.role='user') AS reset_tickets_all,
+ (SELECT COUNT(*) FROM auth_password_reset_tokens t JOIN auth_users u ON u.id=t.user_id WHERE u.username='provest' COLLATE NOCASE AND u.role='user' AND t.expires_at>(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))) AS reset_tickets_unexpired`;
 
 export class OwnerBindingError extends Error {
   constructor(code) {
@@ -40,6 +42,8 @@ async function inspect(query) {
     "legacy_maps",
     "matching_owner",
     "inactive_target",
+    "reset_tickets_all",
+    "reset_tickets_unexpired",
   ];
   if (
     !row ||
@@ -47,6 +51,8 @@ async function inspect(query) {
   )
     fail("OWNER_COUNTS_INVALID");
   const counts = Object.fromEntries(keys.map((key) => [key, row[key]]));
+  if (counts.reset_tickets_unexpired > counts.reset_tickets_all)
+    fail("OWNER_COUNTS_INVALID");
   if (counts.native_provest !== 1 || counts.inactive_target !== 0)
     fail("NATIVE_PROVEST_NOT_ACTIVE_UNIQUE");
   if (
@@ -77,16 +83,58 @@ async function inspect(query) {
     (target.owner_revision !== null && !revision.test(target.owner_revision))
   )
     fail("OWNER_BINDING_CONFLICT");
-  return { counts, targetId: target.id, bound: counts.native_owners === 1 };
+  return {
+    counts,
+    targetId: target.id,
+    ownerRevision: target.owner_revision,
+    bound: counts.native_owners === 1,
+  };
 }
 
 export async function bindNativeOwner({ query, apply = false }) {
   const before = await inspect(query);
+  let resetTicketsRevoked = 0;
+  if (apply) {
+    // Revoke only this inspected UUID's tickets BEFORE granting owner. This is
+    // deliberately two single-statement API calls, not an assumed D1 batch
+    // transaction. If binding fails, cleared reset links stay revoked; replay
+    // rechecks the same identity and safely resumes without touching credentials.
+    const ownerGuard = before.bound
+      ? "EXISTS(SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=? AND revision=?) AND (SELECT COUNT(*) FROM platform_owner)=1"
+      : "NOT EXISTS(SELECT 1 FROM platform_owner)";
+    const revoked = await rows(
+      query,
+      `DELETE FROM auth_password_reset_tokens WHERE user_id=? AND EXISTS(
+        SELECT 1 FROM auth_users u WHERE u.id=? AND u.username=? COLLATE NOCASE AND u.role='user'
+        AND NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=u.id AND state<>'active')
+        AND NOT EXISTS(SELECT 1 FROM platform_legacy_owner)
+        AND NOT EXISTS(SELECT 1 FROM account_legacy_owner_map WHERE account_id=u.id)
+        AND ${ownerGuard}
+      ) RETURNING 1 AS revoked`,
+      [
+        before.targetId,
+        before.targetId,
+        USERNAME,
+        ...(before.bound ? [before.targetId, before.ownerRevision] : []),
+      ],
+    );
+    if (revoked.some((row) => row.revoked !== 1)) fail("D1_RESPONSE_INVALID");
+    resetTicketsRevoked = revoked.length;
+    const cleared = await inspect(query);
+    if (
+      cleared.targetId !== before.targetId ||
+      cleared.bound !== before.bound ||
+      cleared.ownerRevision !== before.ownerRevision
+    )
+      fail("OWNER_BINDING_NOT_CONFIRMED");
+    if (cleared.counts.reset_tickets_all !== 0)
+      fail("RESET_TICKET_REVOCATION_NOT_CONFIRMED");
+  }
   if (apply && !before.bound) {
-    // One conditional INSERT is the entire mutation. The same trusted UUID and
-    // name must still identify an active native user at commit time. Existing
-    // owners/mappings cause a no-op; readback then reports a conflict.
-    await query(
+    // The INSERT atomically requires this same active native UUID/name and no
+    // reset ticket. A ticket inserted after revocation therefore blocks grant.
+    await rows(
+      query,
       `INSERT INTO platform_owner(singleton,user_id,revision)
       SELECT 1,u.id,? FROM auth_users u
       WHERE u.id=? AND u.username=? COLLATE NOCASE AND u.role='user'
@@ -94,6 +142,7 @@ export async function bindNativeOwner({ query, apply = false }) {
       AND NOT EXISTS(SELECT 1 FROM platform_legacy_owner)
       AND NOT EXISTS(SELECT 1 FROM account_legacy_owner_map WHERE account_id=u.id)
       AND NOT EXISTS(SELECT 1 FROM account_lifecycle WHERE user_id=u.id AND state<>'active')
+      AND NOT EXISTS(SELECT 1 FROM auth_password_reset_tokens WHERE user_id=u.id)
       ON CONFLICT(singleton) DO NOTHING`,
       [REVISION, before.targetId, USERNAME],
     );
@@ -101,12 +150,15 @@ export async function bindNativeOwner({ query, apply = false }) {
   const after = apply ? await inspect(query) : before;
   if (after.targetId !== before.targetId || (apply && !after.bound))
     fail("OWNER_BINDING_NOT_CONFIRMED");
+  if (apply && after.counts.reset_tickets_all !== 0)
+    fail("RESET_TICKET_REVOCATION_NOT_CONFIRMED");
   return {
     operation: "bind-native-owner",
     mode: apply ? "apply" : "dry-run",
     status: after.bound ? "already-bound" : "ready",
     ...(apply && !before.bound ? { status: "bound" } : {}),
     counts: after.counts,
+    ...(apply ? { resetTicketsRevoked } : {}),
   };
 }
 
