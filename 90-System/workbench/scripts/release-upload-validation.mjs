@@ -53,6 +53,7 @@ async function assertLatest(active, read) {
 }
 export async function captureUploadContext({
   sha,
+  tree,
   readActive = readActiveVersion,
   readPublic = publicVersion,
   read = cloudflare,
@@ -61,6 +62,7 @@ export async function captureUploadContext({
   await assertLatest(active, read);
   return {
     sourceCommit: sha,
+    sourceTree: tree,
     activeFingerprint: digest(active.id),
     publicVersion: await readPublic(),
     bindingStructure: bindings(active.version),
@@ -77,7 +79,7 @@ export async function serializeUploadOnly({
     throw new Error(
       "Offline serialization must not receive production credentials",
     );
-  verifyTestedBuild({ sha });
+  verifyTestedBuild({ sha, tree: context.sourceTree });
   return serialize({
     sha,
     validation: true,
@@ -204,7 +206,12 @@ if (
     if (process.argv[2] === "--inspect") {
       fs.writeFileSync(
         file("context.json"),
-        JSON.stringify(await captureUploadContext({ sha })),
+        JSON.stringify(
+          await captureUploadContext({
+            sha,
+            tree: process.env.RELEASE_SOURCE_TREE,
+          }),
+        ),
       );
     } else if (process.argv[2] === "--serialize") {
       const result = await serializeUploadOnly({

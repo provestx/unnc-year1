@@ -1,0 +1,141 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { verifiedBuild } from "../scripts/release-ci-status.mjs";
+const source = "1".repeat(40),
+  main = "2".repeat(40),
+  tree = "3".repeat(40),
+  repository = "provestx/unnc-year1",
+  branch = "codex/1.1-integration";
+function fixture(options = {}) {
+  let mainReads = 0;
+  const pr = {
+    number: 99,
+    merged_at: "2026-10-16T14:00:00Z",
+    merged: true,
+    merge_commit_sha: main,
+    head: { ref: branch, sha: source, repo: { full_name: repository } },
+    base: { ref: "main", repo: { full_name: repository } },
+    ...options.pr,
+  };
+  return async (url) => {
+    const route = url.split(`/repos/${repository}/`)[1];
+    let value;
+    if (route === "git/ref/heads/main")
+      value = {
+        object: {
+          sha: ++mainReads > 1 && options.movedMain ? "9".repeat(40) : main,
+        },
+      };
+    else if (route === `git/ref/heads/${branch}`)
+      value = {
+        object: { sha: options.sourceMoved ? "9".repeat(40) : source },
+      };
+    else if (route === `commits/${main}/pulls?per_page=100`)
+      value = options.duplicate ? [pr, pr] : [pr];
+    else if (route === "pulls/99") value = pr;
+    else if (route === `git/commits/${source}`)
+      value = { sha: source, tree: { sha: tree } };
+    else if (route === `git/commits/${main}`)
+      value = {
+        sha: main,
+        tree: { sha: options.treeMismatch ? "8".repeat(40) : tree },
+      };
+    else if (route.startsWith("actions/workflows/"))
+      value = {
+        workflow_runs: [
+          {
+            id: 1,
+            head_sha: source,
+            head_branch: branch,
+            status: "completed",
+            conclusion: options.failed ? "failure" : "success",
+          },
+          ...(options.newerIncomplete
+            ? [
+                {
+                  id: 2,
+                  head_sha: source,
+                  head_branch: branch,
+                  status: "in_progress",
+                },
+              ]
+            : []),
+        ],
+      };
+    else if (route.includes("/jobs?"))
+      value = {
+        jobs: ["node_regression", "browser_regression", "regression"].map(
+          (name) => ({
+            name,
+            conclusion:
+              options.skipped && name === "browser_regression"
+                ? "skipped"
+                : "success",
+          }),
+        ),
+      };
+    else if (route.includes("/artifacts?"))
+      value = {
+        artifacts: [
+          {
+            id: 2,
+            name: `workbench-build-${options.wrongArtifact ? main : source}`,
+            expired: options.expired === true,
+          },
+        ],
+      };
+    else throw new Error("Unexpected test API route " + route);
+    return Response.json(value);
+  };
+}
+test("promotion accepts exact tree and final merged PR, preserves the actually tested source SHA", async () => {
+  const result = await verifiedBuild({
+    sha: main,
+    repository,
+    request: fixture(),
+  });
+  assert.deepEqual(result, {
+    sha: source,
+    mainSha: main,
+    tree,
+    runId: 1,
+    artifactId: 2,
+  });
+  assert.notEqual(result.sha, result.mainSha);
+});
+test("exact integration CI lookup has a source tree but does not claim main promotion", async () => {
+  assert.deepEqual(
+    await verifiedBuild({
+      sha: source,
+      branch,
+      repository,
+      request: fixture(),
+    }),
+    { sha: source, mainSha: null, tree, runId: 1, artifactId: 2 },
+  );
+});
+test("moved refs, unmerged/fork/wrong PR, different tree and incomplete source CI cannot promote", async () => {
+  for (const options of [
+    { movedMain: true },
+    { sourceMoved: true },
+    { duplicate: true },
+    { treeMismatch: true },
+    { failed: true },
+    { newerIncomplete: true },
+    { skipped: true },
+    { wrongArtifact: true },
+    { expired: true },
+    { pr: { merged: false } },
+    { pr: { merged_at: null } },
+    { pr: { merge_commit_sha: "7".repeat(40) } },
+    { pr: { base: { ref: "other", repo: { full_name: repository } } } },
+    {
+      pr: {
+        head: { ref: branch, sha: source, repo: { full_name: "other/fork" } },
+      },
+    },
+  ])
+    await assert.rejects(
+      verifiedBuild({ sha: main, repository, request: fixture(options) }),
+    );
+});
