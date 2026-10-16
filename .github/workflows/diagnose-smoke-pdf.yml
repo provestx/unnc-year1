@@ -1,5 +1,5 @@
 # Review and install with the companion script; no automatic trigger.
-name: 只读 Safari 精确上传时间诊断 2026-10-17
+name: 只读真实 D1 容量投影 2026-10-17
 
 on:
   workflow_dispatch:
@@ -19,15 +19,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Fixed existing PDF SELECT structure only
+      - name: Fixed native account real D1 capacity SELECT projection
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node .github/scripts/diagnose-check01-20261017.mjs
+        run: node .github/scripts/diagnose-capacity-projection-20261017.mjs
       - name: Save allowlisted aggregates
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: safari-upload-time-20261017-${{ github.run_id }}
-          path: ${{ runner.temp }}/safari-upload-time-20261017/structure.json
+          name: capacity-projection-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/capacity-projection-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
