@@ -259,8 +259,9 @@ async function setup(
       const record = JSON.parse(row.payload);
       fn(record);
       await f.run(
-        "UPDATE material_intakes SET state=?,payload=? WHERE intake_id=?",
+        "UPDATE material_intakes SET state=?,retention_until=?,payload=? WHERE intake_id=?",
         record.status.state,
+        record.status.retentionUntil,
         JSON.stringify(record),
         input.intakeId,
       );
@@ -368,6 +369,30 @@ test("D1: approved_live adapter delegates only to the genuine reviewed pair and 
     ).n,
     1,
   );
+});
+
+test("D1: production model bridge accepts a visible course without an optional code", async (t) => {
+  const f = await setup(t);
+  const row = await f.DB.prepare(
+    "SELECT course_id,payload FROM course_catalog",
+  ).first();
+  const course = { ...JSON.parse(row.payload), code: "" };
+  await f.run(
+    "UPDATE course_catalog SET payload=? WHERE course_id=?",
+    JSON.stringify(course),
+    row.course_id,
+  );
+  const input = await f.input();
+  f.beforeResponse(async (wire) => {
+    assert.equal(wire.courses[0].code, "");
+  });
+  const result = await f.pair.draftProvider.classify(input);
+  assert.equal(result.classification.courseId, input.courses[0].courseId);
+  assert.equal(f.sends(), 1);
+  assert.equal(f.keyReads(), 1);
+  const usage = await f.pool();
+  assert.equal(usage.reservations.length, 1);
+  assert.equal(usage.reservations[0].state, "consumed");
 });
 
 test("D1: native visual classification reads the hash-bound private image and sends it once without an OCR request", async (t) => {
@@ -1196,3 +1221,101 @@ test("D1: trusted native account grades its own real job once; forged actors, al
   assert.equal(sends, 1);
   assert.equal(keyReads, 1);
 });
+
+for (const boundary of [
+  "2026-10-16T15:59:59.500Z",
+  "2026-10-31T15:59:59.500Z",
+]) {
+  for (const phase of ["after_ledger", "before_fetch", "fetch_started"]) {
+    test(`D1 configured executor ${boundary} ${phase}: refund proven zero-send once, preserve an uncertain actual fetch`, async (t) => {
+      const f = await setup(t);
+      const input = await f.input();
+      let clock = Date.parse(boundary),
+        sends = 0,
+        crossed = false;
+      await f.alter(input, (record) => {
+        record.workDeadline = new Date(clock + 60000).toISOString();
+        record.status.retentionUntil = new Date(clock + 86400000).toISOString();
+      });
+      const cross = () => {
+        if (!crossed) {
+          clock += 1000;
+          crossed = true;
+        }
+      };
+      // Instrument actual D1 row reads; all SQL still executes in Miniflare.
+      const prepare = f.DB.prepare.bind(f.DB);
+      if (phase === "after_ledger") {
+        const watch = (statement) =>
+          new Proxy(statement, {
+            get(target, property) {
+              if (property === "bind")
+                return (...values) => watch(target.bind(...values));
+              if (property === "first")
+                return async (...args) => {
+                  const row = await target.first(...args);
+                  if (row?.state === "sent") cross();
+                  return row;
+                };
+              const member = Reflect.get(target, property);
+              return typeof member === "function"
+                ? member.bind(target)
+                : member;
+            },
+          });
+        f.DB.prepare = (sql) =>
+          sql.startsWith("SELECT *,attempt_id AS")
+            ? watch(prepare(sql))
+            : prepare(sql);
+      }
+      const pair = await f.api.createProductionModelDomainPorts(
+        {
+          DB: f.DB,
+          get GRADER_API_KEY() {
+            if (phase === "before_fetch") cross();
+            return "SYNTHETIC_ONLY";
+          },
+        },
+        {
+          ...f.options,
+          configured: true,
+          policy: f.api.RUNTIME_PLATFORM_BUDGET_POLICY,
+          now: () => clock,
+          async fetch() {
+            sends++;
+            cross();
+            throw Error("SYNTHETIC_RESPONSE_LOST");
+          },
+        },
+      );
+      await assert.rejects(pair.draftProvider.classify(input), (error) =>
+        phase === "fetch_started"
+          ? error.code === "UNAVAILABLE"
+          : error.name === "ModelNotSentError",
+      );
+      assert.equal(crossed, true);
+      assert.equal(sends, phase === "fetch_started" ? 1 : 0);
+      const usage = await f.DB.prepare(
+        "SELECT state,sent_at,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
+      ).first();
+      assert.equal(
+        usage.state,
+        phase === "fetch_started" ? "unknown" : "not_sent",
+      );
+      assert.equal(usage.sent_at === null, phase !== "fetch_started");
+      const call = await f.DB.prepare(
+        "SELECT state,payload FROM material_model_calls",
+      ).first();
+      assert.equal(
+        JSON.parse(call.payload).billing,
+        phase === "fetch_started" ? "unknown" : "not_sent",
+      );
+      await assert.rejects(pair.draftProvider.classify(input));
+      assert.equal(sends, phase === "fetch_started" ? 1 : 0);
+      const replay = await f.DB.prepare(
+        "SELECT state,sent_at,charged_cost_micros FROM ai_daily_usage WHERE state!='imported'",
+      ).first();
+      assert.deepEqual(replay, usage);
+    });
+  }
+}
