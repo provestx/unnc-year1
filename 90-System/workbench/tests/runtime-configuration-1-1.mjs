@@ -1,4 +1,4 @@
-// Disposable local D1 regression coverage. Live production checks are recorded
+// Disposable local D1/R2 regression coverage. Live production checks are recorded
 // separately by the read-only GitHub diagnosis workflow.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +11,32 @@ import {
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { COURSE, textPdf } from "./fixtures/stage2-dataset.mjs";
+
+const r2Buckets = ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"];
+// Freeze the runtime day while keeping seeded session expiry aligned with D1's
+// independent wall clock; a historical timestamp would expire real SQL sessions.
+const fixedNow = Date.now();
+const observeBucket = (bucket, onCall) =>
+  new Proxy(bucket, {
+    get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      return (...args) => {
+        onCall(key, args);
+        return value.apply(target, args);
+      };
+    },
+  });
+async function bucketSnapshot(bucket) {
+  const listed = await bucket.list();
+  assert.equal(listed.truncated, false);
+  return Promise.all(
+    listed.objects.map(async ({ key }) => [
+      key,
+      [...new Uint8Array(await (await bucket.get(key)).arrayBuffer())],
+    ]),
+  );
+}
 
 const apiFor = (t) =>
   stage2Api(t, {
@@ -207,7 +233,12 @@ test("maintenance setting refuses an owner revoked while the request body is rea
 
 test("configured production runtime constructs without reading any R2 release record or modifying existing maintenance epochs", async (t) => {
   const api = await apiFor(t);
-  const f = await runtimeFixture(t, { api, runtime: "D1", enabled: false });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
   await learningSchema(f);
   await f.run(
     "INSERT INTO release_maintenance(singleton,state,revision,manifest_hash,deployment_revision,receipt_state,operation_id,request_hash,receipt) VALUES(1,'open',?,NULL,'retained-1-0','confirmed',?,?,?)",
@@ -219,23 +250,15 @@ test("configured production runtime constructs without reading any R2 release re
   const retainedMaintenance = await f.DB.prepare(
     "SELECT * FROM release_maintenance",
   ).first();
-  const bucket = {
-    async get() {
-      assert.fail("runtime construction must not read R2");
-    },
-    async put() {
-      assert.fail("no construction write");
-    },
-    async delete() {
-      assert.fail("no construction delete");
-    },
-  };
+  const bucketCalls = [];
+  const observe = (bucket) =>
+    observeBucket(bucket, (key, args) => bucketCalls.push([key, ...args]));
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: bucket,
-    MATERIAL_CLEAN: { ...bucket },
+    MATERIAL_ORIGINALS: observe(f.r2.MATERIAL_ORIGINALS),
+    MATERIAL_CLEAN: observe(f.r2.MATERIAL_CLEAN),
   });
   const runtime = await api.ensureConfiguredProductionRuntime(f.env);
   assert.equal(api.stage2Runtime(f.env), runtime);
@@ -250,6 +273,11 @@ test("configured production runtime constructs without reading any R2 release re
   );
   assert.equal(api.hasReleaseMaintenance(f.DB), false);
   assert.equal(api.hasNativeAccountPolicy(f.DB), true);
+  assert.deepEqual(
+    bucketCalls,
+    [],
+    "construction never calls either real R2 bucket",
+  );
   assert.deepEqual(
     await f.DB.prepare("SELECT * FROM release_maintenance").first(),
     retainedMaintenance,
@@ -298,12 +326,14 @@ test("the actual provider boundary rechecks send permission inside its queued di
 });
 
 test("configured production wiring parses a private original, recognizes real question fields once, grades with exact excerpts and isolates the second account", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: fixedNow });
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
     enabled: false,
     origin: "https://runtime.example.invalid",
+    r2Buckets,
   });
   await learningSchema(f);
   // Remove the fixture's shared synthetic course to start both accounts empty.
@@ -312,8 +342,6 @@ test("configured production wiring parses a private original, recognizes real qu
     "INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')",
     ALICE,
   );
-  const originalObjects = new Map(),
-    cleanObjects = new Map();
   const monetaryPolicy = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
   delete monetaryPolicy.intakeIds;
   delete monetaryPolicy.resourceScopes;
@@ -327,24 +355,11 @@ test("configured production wiring parses a private original, recognizes real qu
       reservations: [],
     }),
   );
-  const bucket = (objects) => ({
-    async get(key) {
-      assert.doesNotMatch(key, /^release-reviews\//);
-      const bytes = objects.get(key);
-      return bytes
-        ? { size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
-        : null;
-    },
-    async put(key, value) {
-      objects.set(key, Uint8Array.from(value));
-      return { key };
-    },
-    async delete(key) {
-      objects.delete(key);
-    },
-  });
   const sends = [];
   const previousFetch = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     const body = JSON.parse(init.body);
@@ -406,22 +421,24 @@ test("configured production wiring parses a private original, recognizes real qu
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: bucket(originalObjects),
-    MATERIAL_CLEAN: bucket(cleanObjects),
+    ...Object.fromEntries(
+      r2Buckets.map((name) => [
+        name,
+        observeBucket(f.r2[name], (method, args) => {
+          if (method === "get")
+            assert.doesNotMatch(args[0], /^release-reviews\//);
+        }),
+      ]),
+    ),
     GRADER_API_KEY: "SYNTHETIC_ONLY",
   });
-  let runtime;
-  try {
-    runtime = await api.ensureConfiguredProductionRuntime(f.env);
-  } finally {
-    globalThis.fetch = previousFetch;
-  }
-  const call = async (actor, route, options) => {
+  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
+  const call = async (actor, route, options, expectedStatus = 200) => {
     const request = await f.request(actor, route, options);
     request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
     const response = await runtime.request(request);
     const json = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(json));
+    assert.equal(response.status, expectedStatus, JSON.stringify(json));
     return json;
   };
   const prose =
@@ -477,7 +494,14 @@ test("configured production wiring parses a private original, recognizes real qu
   assert.ok(extractedSource.length > 60);
   assert.ok(prose.includes(extractedSource));
   assert.equal(initial.questions[0].sourceText[0].text, extractedSource);
-  assert.equal(cleanObjects.size, 0);
+  assert.deepEqual(await bucketSnapshot(f.r2.MATERIAL_CLEAN), []);
+  const storedOriginals = await bucketSnapshot(f.r2.MATERIAL_ORIGINALS);
+  assert.ok(storedOriginals.length > 0);
+  assert.ok(
+    storedOriginals.some(([, bytes]) =>
+      Buffer.from(bytes).equals(Buffer.from(textPdf(prose))),
+    ),
+  );
   const source = {
     materialVersionId: confirmed.materialVersionId,
     setId: initial.setId,
@@ -575,14 +599,11 @@ test("configured production wiring parses a private original, recognizes real qu
     "/intake/status?intakeId=" + bobUpload.intakeId,
   );
   assert.ok(bobStatus.draft, JSON.stringify(bobStatus));
-  const beijingDay = new Date(Date.now() + 8 * 3600_000)
+  const beijingDay = new Date(fixedNow + 8 * 3600_000)
     .toISOString()
     .slice(0, 10);
   const capAttempt = crypto.randomUUID();
-  const objectsBeforeLimit = [...originalObjects].map(([key, bytes]) => [
-    key,
-    [...bytes],
-  ]);
+  const objectsBeforeLimit = await bucketSnapshot(f.r2.MATERIAL_ORIGINALS);
   await f.run(
     "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,'legacy:admin','upload',?,0,10000000,10000000,'settled')",
     capAttempt,
@@ -604,7 +625,7 @@ test("configured production wiring parses a private original, recognizes real qu
   assert.deepEqual(limited.draft, bobStatus.draft);
   assert.deepEqual(limited.receipt, bobStatus.receipt);
   assert.deepEqual(
-    [...originalObjects].map(([key, bytes]) => [key, [...bytes]]),
+    await bucketSnapshot(f.r2.MATERIAL_ORIGINALS),
     objectsBeforeLimit,
   );
   assert.equal(
@@ -706,4 +727,178 @@ test("configured production wiring parses a private original, recognizes real qu
     ),
     [opened.receipt.sessionId],
   );
+
+  const forgedHeaders = { "X-Role": "platform_owner", owner: ALICE };
+  const forged = await call(BOB, "/me", { headers: forgedHeaders });
+  assert.equal(forged.role, "user");
+  assert.equal(forged.accountId, BOB);
+  assert.equal(forged.dataOwner, BOB);
+  for (const headers of [{}, forgedHeaders]) {
+    const forbiddenRead = await call(
+      BOB,
+      "/learning/session?sessionId=" + opened.receipt.sessionId,
+      { headers },
+      404,
+    );
+    assert.equal(forbiddenRead.error.code, "NOT_FOUND");
+    const forbiddenGrade = await call(
+      BOB,
+      "/learning/grade",
+      {
+        method: "POST",
+        headers,
+        input: { ...gradeInput, operationId: crypto.randomUUID() },
+      },
+      404,
+    );
+    assert.equal(forbiddenGrade.error.code, "NOT_FOUND");
+  }
+  assert.equal(sends.length, 5, "cross-account attempts never reach the model");
+  assert.deepEqual(
+    (
+      await call(
+        ALICE,
+        "/learning/session?sessionId=" + opened.receipt.sessionId,
+      )
+    ).session,
+    aliceRefreshed.session,
+  );
+
+  const answerOne = async (actor, source) => {
+    const opened = await call(actor, "/learning/open", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        source,
+      },
+    });
+    const saved = await call(actor, "/learning/answer", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        sessionId: opened.receipt.sessionId,
+        expectedRevision: opened.receipt.revision,
+        questionId: source.questionIds[0],
+        answer: "The next best alternative forgone.",
+      },
+    });
+    return {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      sessionId: opened.receipt.sessionId,
+      expectedRevision: saved.receipt.revision,
+    };
+  };
+  const priorQuestions = crypto.randomUUID();
+  await f.run(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,? ,?,'practice',?,98,1,1,'settled')",
+    priorQuestions,
+    beijingDay,
+    "native:" + ALICE,
+    "c".repeat(64),
+  );
+  const hundredth = await answerOne(ALICE, source);
+  await call(ALICE, "/learning/grade", { method: "POST", input: hundredth });
+  assert.equal(sends.length, 6, "the account's 100th question is graded");
+  const hundredAndFirst = await answerOne(ALICE, source);
+  const questionLimit = await call(
+    ALICE,
+    "/learning/grade",
+    {
+      method: "POST",
+      input: hundredAndFirst,
+    },
+    429,
+  );
+  assert.equal(questionLimit.error.code, "USAGE_LIMIT");
+  assert.equal(sends.length, 6, "the 101st question never reaches the model");
+  const limitedSession = await call(
+    ALICE,
+    "/learning/session?sessionId=" + hundredAndFirst.sessionId,
+  );
+  assert.equal(limitedSession.remaining.questions, 0);
+  assert.equal(limitedSession.session.job.state, "failed");
+  assert.equal(limitedSession.session.job.delivery, "not_sent");
+  assert.equal(
+    limitedSession.session.answers[0].text,
+    "The next best alternative forgone.",
+  );
+  assert.equal(limitedSession.session.answers[0].grade, null);
+  assert.ok((await call(BOB, "/learning/history")).remaining.questions > 0);
+  await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", priorQuestions);
+
+  const practiceSpent = (
+    await f.DB.prepare(
+      "SELECT COALESCE(SUM(charged_cost_micros),0) n FROM ai_daily_usage WHERE day=? AND purpose='practice' AND state='settled'",
+    )
+      .bind(beijingDay)
+      .first()
+  ).n;
+  const reserveAttempt = crypto.randomUUID();
+  await f.run(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,'legacy:admin','practice',?,0,?,?, 'settled')",
+    reserveAttempt,
+    beijingDay,
+    "d".repeat(64),
+    7_000_000 - practiceSpent,
+    7_000_000 - practiceSpent,
+  );
+  const reserveGrade = await answerOne(BOB, bobSource);
+  const reserved = await call(
+    BOB,
+    "/learning/grade",
+    {
+      method: "POST",
+      input: reserveGrade,
+    },
+    429,
+  );
+  assert.equal(reserved.error.code, "USAGE_LIMIT");
+  assert.equal(sends.length, 6, "the upload reserve cannot fund practice");
+  const reserveSession = await call(
+    BOB,
+    "/learning/session?sessionId=" + reserveGrade.sessionId,
+  );
+  assert.equal(reserveSession.remaining.practiceCostMicros, 0);
+  assert.ok(reserveSession.remaining.questions > 0);
+  assert.equal(reserveSession.session.job.delivery, "not_sent");
+  assert.equal(reserveSession.session.answers[0].grade, null);
+  const reserveForm = new FormData();
+  reserveForm.set("contractVersion", "unnc-stage2-v1");
+  reserveForm.set("operationId", crypto.randomUUID());
+  reserveForm.set("filename", "upload-reserve.pdf");
+  reserveForm.set(
+    "file",
+    new Blob([textPdf(prose + " Upload reserve remains available.")]),
+    "upload-reserve.pdf",
+  );
+  const reserveUpload = await call(BOB, "/intake/upload", {
+    method: "POST",
+    form: reserveForm,
+  });
+  await runtime.process({
+    kind: "parse",
+    intakeId: reserveUpload.intakeId,
+    revision: reserveUpload.revision,
+    attempt: reserveUpload.attempt,
+  });
+  await runtime.reconcile(false);
+  const reserveStatus = await call(
+    BOB,
+    "/intake/status?intakeId=" + reserveUpload.intakeId,
+  );
+  assert.equal(reserveStatus.modelJob.state, "complete");
+  assert.equal(reserveStatus.draft.value.recallQuestions.length, 5);
+  assert.equal(
+    sends.length,
+    7,
+    "upload recognition still uses its protected reserve",
+  );
+  assert.ok(
+    (await bucketSnapshot(f.r2.MATERIAL_ORIGINALS)).length >
+      objectsBeforeLimit.length,
+  );
+  assert.deepEqual(await bucketSnapshot(f.r2.MATERIAL_CLEAN), []);
 });

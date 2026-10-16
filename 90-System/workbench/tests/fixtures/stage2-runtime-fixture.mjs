@@ -93,11 +93,13 @@ export async function runtimeFixture(
     extendModules,
     namePolicy,
     runtimeOptions,
+    r2Buckets = [],
   } = {},
 ) {
   api ??= await stage2Api(t);
   const app = path.resolve(import.meta.dirname, "../..");
   let DB;
+  const r2 = {};
   if (runtime === "SQLite") {
     const sql = new DatabaseSync(":memory:");
     sql.exec("PRAGMA foreign_keys=ON");
@@ -115,12 +117,15 @@ export async function runtimeFixture(
       log: new NoOpLog(),
       d1Databases: { DB: "stage2-preview-synthetic" },
       d1Persist: false,
+      r2Buckets,
+      r2Persist: false,
       outboundService: () => {
         throw new Error("External calls forbidden");
       },
     });
     t.after(() => mf.dispose());
     DB = await mf.getD1Database("DB");
+    for (const name of r2Buckets) r2[name] = await mf.getR2Bucket(name);
   }
   // Keep real D1 statements/batches; the mutable forwarding wrapper permits
   // deterministic response-loss injection instead of patching Miniflare proxy.
@@ -343,6 +348,7 @@ export async function runtimeFixture(
   return {
     api,
     DB,
+    r2,
     run,
     env,
     instance,
