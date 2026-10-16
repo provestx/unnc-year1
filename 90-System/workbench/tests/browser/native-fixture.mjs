@@ -86,7 +86,7 @@ export async function startNativeFixture() {
         seed += `\nINSERT INTO account_profiles VALUES(${quote(user.id)},${quote(username)}); INSERT INTO account_grant_state VALUES(${quote(user.id)},'native-browser-1'); INSERT INTO user_workbench_snapshots VALUES(${quote(user.id)},${quote(JSON.stringify(own))});`;
         for (const file of user.files) {
           const bytes = file.name.endsWith(".pdf")
-            ? pdf
+            ? Buffer.from(pdf)
             : Buffer.from(publicRevision + "\n" + user.marker + "\n");
           seed += `\nINSERT INTO user_files(user_id,path,content_base64,content_type) VALUES(${quote(user.id)},${quote(file.path)},${quote(bytes.toString("base64"))},${quote(file.name.endsWith(".pdf") ? "application/pdf" : "text/markdown;charset=utf-8")});`;
         }
