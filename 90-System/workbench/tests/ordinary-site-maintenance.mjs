@@ -1,137 +1,12 @@
 // Real local Miniflare D1 transactions; synthetic identities, no remote services.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { ALICE, OWNER } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
-  runtimeFixture,
-  ALICE,
-  OWNER,
-} from "./fixtures/stage2-runtime-fixture.mjs";
-import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+  fixture,
+  maintained,
+} from "./fixtures/ordinary-maintenance-fixture.mjs";
 
-const origin = "https://workbench.invalid";
-const maintained = {
-  enabled: true,
-  message: "Synthetic maintenance",
-  estimatedRestoreAt: "稍后",
-  retryAfter: 23,
-};
-async function fixture(t, { native = true } = {}) {
-  const api = await stage2Api(t, {
-    additionalExports:
-      'export * from "./cloud/production-assembly.ts";export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/access/site-writes.ts";export {sessionRole,sessionToken,digest} from "./cloud/handler.ts";export {saveSiteTask} from "./cloud/site-tasks.ts";',
-  });
-  const f = await runtimeFixture(t, {
-    api,
-    runtime: "D1",
-    enabled: false,
-    ownerPreview: true,
-    origin,
-  });
-  for (const name of [
-    "0009-private-learning.sql",
-    "0010-owner-material-lifecycle.sql",
-    "0011-release-maintenance.sql",
-    "0012-ai-daily-usage.sql",
-  ])
-    for (const statement of stage3SchemaPlan(name).statements)
-      await f.run(statement);
-  Object.assign(f.env, {
-    ACCOUNT_PREVIEW: undefined,
-    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
-    SESSION_SECRET: "synthetic-session-only",
-    LOGIN_PASSWORD_HASH: await api.digest("synthetic-admin-only"),
-    REGISTRATION_PASSWORD_HASH: await api.digest("synthetic-registration"),
-  });
-  api.bindSiteMaintenance(f.DB);
-  if (native) {
-    const bucket = {
-      async get() {
-        assert.fail("No source object read in account-write tests");
-      },
-      async put() {
-        assert.fail("No object upload in account-write tests");
-      },
-    };
-    Object.assign(f.env, {
-      STAGE2_ACCESS_ENABLED: "true",
-      MATERIAL_ORIGINALS: bucket,
-      MATERIAL_CLEAN: { ...bucket },
-    });
-    await api.ensureConfiguredProductionRuntime(f.env);
-    // New configured 1.1 does not install the older reviewed-release wrapper.
-    assert.equal(api.hasReleaseMaintenance(f.DB), false);
-  }
-  const data = { ...api.emptyAccountData(), fileAssets: {}, previewAssets: {} };
-  await f.run(
-    "UPDATE workbench_snapshot SET payload=? WHERE id='personal'",
-    JSON.stringify(data),
-  );
-  for (const id of [ALICE, OWNER])
-    await f.run(
-      "INSERT INTO user_workbench_snapshots VALUES(?,?)",
-      id,
-      JSON.stringify(data),
-    );
-  const setMaintenance = (enabled) =>
-    f.run(
-      "INSERT INTO task_sync_state VALUES('site:maintenance',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-      JSON.stringify({ ...maintained, enabled }),
-    );
-  const request = (
-    path,
-    { actor, cookie, method = "GET", body, headers } = {},
-  ) =>
-    new Request(origin + path, {
-      method,
-      headers: {
-        Cookie:
-          cookie ?? (actor ? "__Host-workbench=" + f.tokens.get(actor) : ""),
-        Origin: origin,
-        ...headers,
-      },
-      ...(body === undefined ? {} : { body }),
-    });
-  const call = async (path, options = {}) => {
-    const req = request(path, options);
-    return api.withSiteMaintenanceRequest(req, f.env, api.sessionRole, () =>
-      api.cloudRequest(req, f.env),
-    );
-  };
-  const batch = f.DB.batch.bind(f.DB);
-  let beforeBatch;
-  f.DB.batch = async (statements) => {
-    const hook = beforeBatch;
-    beforeBatch = undefined;
-    await hook?.();
-    return batch(statements);
-  };
-  const intercept = (hook) => {
-    beforeBatch = hook;
-  };
-  const form = async (path, fields) => {
-    const page = await call(path);
-    assert.equal(page.status, 200);
-    const html = await page.text();
-    const csrf = html.match(/name="csrfToken" value="([a-f0-9]+)"/)[1];
-    return {
-      method: "POST",
-      cookie: page.headers.get("Set-Cookie").split(";")[0],
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ ...fields, csrfToken: csrf }).toString(),
-    };
-  };
-  return {
-    ...f,
-    api,
-    data,
-    call,
-    request,
-    intercept,
-    form,
-    setMaintenance,
-  };
-}
 async function unavailable(response) {
   assert.equal(response.status, 503, await response.clone().text());
   assert.equal(response.headers.get("Retry-After"), "23");
@@ -144,6 +19,85 @@ const registration = {
   studentEmail: "synthetic@example.invalid",
   registrationPassword: "synthetic-registration",
 };
+
+test("ordinary D1 registration failure rolls back every account write without claiming maintenance", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(false);
+  const input = await f.form("/auth/register", registration);
+  const count = async () =>
+    Promise.all(
+      [
+        "auth_users",
+        "user_workbench_snapshots",
+        "account_profiles",
+        "auth_sessions",
+      ].map((table) =>
+        f.DB.prepare(`SELECT count(*) n FROM ${table}`).first("n"),
+      ),
+    );
+  const before = await count();
+  await f.run(`CREATE TRIGGER synthetic_registration_abort BEFORE INSERT ON auth_sessions
+    WHEN EXISTS(SELECT 1 FROM auth_users WHERE id=NEW.user_id AND username='new_learner')
+    BEGIN SELECT RAISE(ABORT,'SYNTHETIC_INTERNAL_DATABASE_DETAIL'); END`);
+  const response = await f.call("/auth/register", input);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("X-Workbench-Maintenance"), null);
+  assert.equal(response.headers.get("X-Workbench-Busy"), null);
+  assert.equal(response.headers.get("Retry-After"), "1");
+  const body = await response.text();
+  assert.equal(JSON.parse(body).retryable, true);
+  assert.match(body, /服务暂时不可用/);
+  assert.doesNotMatch(
+    body,
+    /维护|SYNTHETIC_INTERNAL_DATABASE_DETAIL|SQLITE|TRIGGER/i,
+  );
+  assert.deepEqual(await count(), before);
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
+  await f.run("DROP TRIGGER synthetic_registration_abort");
+  assert.equal(
+    (
+      await f.call(
+        "/auth/register",
+        await f.form("/auth/register", registration),
+      )
+    ).status,
+    303,
+  );
+});
+
+test("malformed maintenance still closes registration and a real owner can restore availability", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(false);
+  const input = await f.form("/auth/register", registration);
+  f.intercept(() =>
+    f.run("UPDATE task_sync_state SET payload='{' WHERE id='site:maintenance'"),
+  );
+  const denied = await f.call("/auth/register", input);
+  assert.equal(denied.status, 503);
+  assert.equal(denied.headers.get("X-Workbench-Maintenance"), "1");
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+  assert.equal(
+    await f.DB.prepare("SELECT COUNT(*) n FROM auth_users WHERE username=?")
+      .bind(registration.username)
+      .first("n"),
+    0,
+  );
+  const me = await (await f.call("/auth/me", { actor: OWNER })).json();
+  const restored = await f.call("/api/local/v2/admin/maintenance", {
+    actor: OWNER,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Workbench-CSRF": me.csrfToken,
+    },
+    body: JSON.stringify({ ...maintained, enabled: false }),
+  });
+  assert.equal(restored.status, 200, await restored.clone().text());
+  assert.equal((await restored.json()).enabled, false);
+  const html = await (await f.call("/auth/register")).text();
+  assert.match(html, /needsFreshForm=true;restore\('服务暂时不可用/);
+  assert.match(html, /if\(needsFreshForm\)/);
+});
 
 test("site-only registration rejects a mid-request toggle atomically across user, snapshot, profile and session", async (t) => {
   const f = await fixture(t);
