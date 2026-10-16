@@ -78,7 +78,7 @@ test(
     assert.deepEqual(snapshot, f.bootstrapSnapshot);
     const first = await fetch(preview.origin);
     assert.equal(first.status, 200);
-    assert.match(await first.text(), /1\.0 开发候选/);
+    assert.match(await first.text(), /1\.1 开发候选 · 未发布/);
     assert.match(first.headers.get("cache-control"), /private.*no-store/);
     await f.close();
     for (const pathname of ["/", "/demo/as?actor=bob"]) {
