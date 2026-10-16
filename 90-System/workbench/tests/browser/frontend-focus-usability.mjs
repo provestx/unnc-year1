@@ -52,6 +52,7 @@ const provenance = {
   browser: browser.version(),
   node: process.version,
   label,
+  headless: true,
   sources: Object.fromEntries(
     [
       "app/page.tsx",
@@ -153,16 +154,18 @@ async function context() {
   await ctx.addInitScript(() => {
     window.__focusEvents = [];
     for (const name of ["blur", "focus"])
-      window.addEventListener(name, () =>
+      window.addEventListener(name, (event) =>
         window.__focusEvents.push({
           name,
           visibility: document.visibilityState,
+          trusted: event.isTrusted,
         }),
       );
-    document.addEventListener("visibilitychange", () =>
+    document.addEventListener("visibilitychange", (event) =>
       window.__focusEvents.push({
         name: "visibilitychange",
         visibility: document.visibilityState,
+        trusted: event.isTrusted,
       }),
     );
   });
@@ -330,20 +333,46 @@ try {
     await cycle(page, selector, name, before);
   // Browser foreground activation drives Chromium's real focus/visibility
   // events, separately from the deterministic event pairs above.
-  const held = await holdAuth(page);
+  const held = await holdAuth(page),
+    focusClients = [];
   try {
-    await page.evaluate(() => {
-      window.__focusClockOffset += 60_001;
-    });
     const other = await ctx.newPage();
     await other.goto("about:blank");
+    // Playwright enables always-focused emulation on every Chromium page.
+    // Disable only that tool override here: bringToFront must produce the
+    // browser's own trusted blur/focus events, rather than dispatched JS events.
+    focusClients.push(
+      ...(await Promise.all([
+        ctx.newCDPSession(page),
+        ctx.newCDPSession(other),
+      ])),
+    );
+    for (const client of focusClients)
+      await client.send("Emulation.setFocusEmulationEnabled", {
+        enabled: false,
+      });
+    await page.bringToFront();
+    const eventStart = await page.evaluate(() => {
+      window.__focusClockOffset += 60_001;
+      return window.__focusEvents.length;
+    });
     await other.bringToFront();
+    const background = await page.evaluate(() => ({
+      visibility: document.visibilityState,
+      focused: document.hasFocus(),
+    }));
     await page.bringToFront();
     const started = await Promise.race([
       held.arrived.then(() => true),
       new Promise((resolve) => setTimeout(() => resolve(false), 1200)),
     ]);
     const pending = await probe(page, selector);
+    const tabEvents = pending.events.slice(eventStart),
+      trustedTransition =
+        !background.focused &&
+        ["blur", "focus"].every((name) =>
+          tabEvents.some((event) => event.name === name && event.trusted),
+        );
     await capture(page, "real-tab-return-pending");
     await held.close();
     await page.waitForFunction(
@@ -357,13 +386,12 @@ try {
       pending,
       after,
       eventStarted: started,
-      skipped: !started && process.platform === "darwin",
-      skipReason:
-        !started && process.platform === "darwin"
-          ? "macOS headless Chromium emitted no focus or visibility event for bringToFront; real foreground activation remains unverified."
-          : undefined,
+      tabEvents,
+      background,
+      trustedTransition,
       pass:
         started &&
+        trustedTransition &&
         !pending.loader &&
         pending.visible &&
         pending.sameInput &&
@@ -374,6 +402,12 @@ try {
     await other.close();
   } finally {
     await held.close();
+    if (focusClients[0]) {
+      await focusClients[0].send("Emulation.setFocusEmulationEnabled", {
+        enabled: true,
+      });
+      await focusClients[0].detach();
+    }
   }
   // An unavailable silent check keeps only the prior confirmed identity and
   // draft usable. It retries once; server-side authorization still owns writes.
@@ -573,12 +607,23 @@ try {
     JSON.stringify({
       passed: checks.filter((check) => check.pass).length,
       skipped: checks.filter((check) => check.skipped).length,
-      checks: checks.map(({ name, pass, skipped, skipReason }) => ({
-        name,
-        pass,
-        skipped,
-        skipReason,
-      })),
+      checks: checks.map(
+        ({
+          name,
+          pass,
+          eventStarted,
+          tabEvents,
+          background,
+          trustedTransition,
+        }) => ({
+          name,
+          pass,
+          eventStarted,
+          tabEvents,
+          background,
+          trustedTransition,
+        }),
+      ),
       errors,
       external,
       bridgeFailures: bridge.failures,
@@ -594,6 +639,6 @@ assert.deepEqual(external, []);
 assert.deepEqual(bridge.failures, []);
 assert.equal(checks.length, 8);
 assert.ok(
-  checks.every((check) => check.pass || check.skipped),
+  checks.every((check) => check.pass),
   "Focus usability regression; inspect the report and screenshots",
 );
