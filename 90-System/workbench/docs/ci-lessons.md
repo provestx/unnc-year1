@@ -142,3 +142,9 @@
 - Run：[38894457364](https://github.com/provestx/unnc-year1/actions/runs/38894457364)，候选 `837e328f8ba40254d76f8a2a2035de69e6463a77`，PR 实际 checkout `debebe402ed8bba839b33bae3a45e914f62581f0`。类型：代码格式。
 - 已确认：仅 `scripts/diag-1-1.mjs` 未经项目 Prettier；依赖安装成功，非测试断言或环境故障。修复用锁定依赖的 Prettier 格式化该文件，再 `--check`；后续 run 结果另补。
 - 下次最小检查：临时脚本同样必须先运行对应 Prettier 检查；node --check 不能证明格式通过。
+
+## 2026-10-16：私人课程 repository 签名与调用方没有同批提交
+
+- Run：[38897081547](https://github.com/provestx/unnc-year1/actions/runs/38897081547)，候选、event 与 actual checkout 均 `1c648eafdb6bc3cb9377b1ce28f3d14f30ac6ea5`；Node job `116960006949`。2526/2526 Node 测试通过、真实 child exit0，随后 TypeScript `cloud/materials/service.ts(273,54): TS2554 Expected 0 arguments, but got 1` 退出2。该次浏览器成功；整体CI失败，不能写成全绿。
+- 类型：代码／接口签名漂移。调用方先用了 `repository.courses(ownerId)`，repository 参数仍是零参；后续 `d55c112` 已同批更新本人目录签名、识别上下文和确认事务归属校验，没有通过放宽类型或权限绕开。修复后精确新SHA的类型及完整CI结果独立核验。
+- 下次最小检查：提交接口调用方前，同时检查实现及所有消费者，在干净依赖分支执行 TypeScript；不能用 Node 测试通过替代编译验证。
