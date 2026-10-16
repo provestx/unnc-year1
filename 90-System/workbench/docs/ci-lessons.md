@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-16：隔离启动测试仍要求旧候选版本
+
+- Run：[38907122537 / Node 116993379243](https://github.com/provestx/unnc-year1/actions/runs/38907122537/job/116993379243)，候选 `9aacd1600abd7d7bba56c81bd814b202ffc65c18`；协调器观察到该测试失败时 job 仍在运行，完整 CI 终态及远端实际 checkout 留待原始日志核对。本地独立工作树实际 checkout 为同一 SHA。
+- 类型：代码／测试（旧版本文案预期）。原样运行完整 `tests/stage6-preview-startup.mjs` 为 1 pass / 1 fail，exit 1；确切错误在第 81 行，测试要求 `/1\.0 开发候选/`，真实隔离 shell 显示 `1.1 开发候选 · 未发布`。失败早于后续维护断言，不据此认定维护异常。
+- 修复及验证：只将该断言更新为 `/1\.1 开发候选 · 未发布/`，没有修改脚本、产品、fixture、时限或维护断言。相同 Node `v24.19.0`、lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6` 下完整套件 2/2、fail/cancel/skip/todo 0、exit 0，实际完成关闭后 503、不发 cookie、私有缓存、身份读取、重新开放、零模型发送与幂等清理检查。针对该测试的 Prettier、ESLint 和 diff 检查通过；这不是新完整 CI 结果。
+- 证据：原样失败和修复后完整 stdout 保存在 [baseline.log](evidence/1.1-node-preview-startup/baseline.log) 与 [fixed.log](evidence/1.1-node-preview-startup/fixed.log)。下次版本元数据变更时，搜索候选文案的固定版本断言，定向执行对应完整消费者；保留未发布标记与所有维护行为检查。
+
 ## 2026-10-16：Worker 已宣布监听但登录就绪条件未满足
 
 - Run：[38899922257 / browser 116969345745](https://github.com/provestx/unnc-year1/actions/runs/38899922257/job/116969345745)，候选、event SHA 与 job stdout actualCheckout 均 `3f3a5b9686457258aaa70bc021f41389dbf803d7`；Node `v24.21.0`，lock SHA256 `76689bf251fddeba158b93606f1690621f9088cecc9495aa19289e832b050c86`。browser job 真实执行失败，非账单拦截；后续 regression 汇总 job 未启动的 billing annotation 属另一事件。
