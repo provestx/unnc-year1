@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 25
     env:
       UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
-      RELEASE_BACKUP_DIR: ${{ runner.temp }}/release-backup
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
     defaults:
       run:
@@ -33,6 +32,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Resolve backup directory in runner step context
+        env:
+          RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
+        run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
       - name: Require successful Node and browser CI for this exact main commit
         id: ci
         env:

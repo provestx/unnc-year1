@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 20
     env:
       UNNC_LEASE_OWNER: owner-${{ github.run_id }}-${{ github.run_attempt }}
-      RELEASE_BACKUP_DIR: ${{ runner.temp }}/owner-backup
       CLOUDFLARE_ACCOUNT_ID: b47e61f0f5f8d4c78c85f941a07ffa50
     defaults:
       run:
@@ -31,6 +30,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Resolve backup directory in runner step context
+        env:
+          RELEASE_BACKUP_PATH: ${{ runner.temp }}/owner-backup
+        run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
       - run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
       - name: Acquire shared study lease
         id: lease
