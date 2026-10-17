@@ -6,7 +6,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 const app = path.resolve(import.meta.dirname, "..");
@@ -36,14 +35,14 @@ const {
   practiceRemainingSchema,
   uuid,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
-const baseline = "a761b5e76f1cd27af81fd0ead97cf7432357b2fe";
 async function operationFactory(file, component, names, old = false) {
-  const source = old
-    ? execFileSync("git", ["show", `${baseline}:90-System/workbench/${file}`], {
-        cwd: app,
-        encoding: "utf8",
-      })
-    : fs.readFileSync(path.join(app, file), "utf8");
+  const source = fs.readFileSync(
+    path.join(
+      app,
+      old ? "tests/fixtures/learning-refresh-before-a761.tsx" : file,
+    ),
+    "utf8",
+  );
   const tree = ts.createSourceFile(
     file,
     source,
