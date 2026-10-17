@@ -5,19 +5,19 @@ import { pathToFileURL } from "node:url";
 const endpoint =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query";
 export const receiptTargetBinding = Object.freeze({
-  sessionId: "7ad4be6b-74bd-4d32-9527-a7e87c6e1283",
-  attemptId: "3811410d-ae3e-431e-85aa-7d1a5ef68006",
-  operationId: "5af7f130-67ae-455b-b3c6-9cf5304f5ec4",
+  sessionId: "ec90094f-7418-440e-8b45-ba5a770a7be9",
+  attemptId: "90d45ee0-019f-4ba5-ae45-b01d4f6c1a6e",
+  operationId: "32efcd94-5129-4569-bd29-bf7d2801c6f6",
   username: "provestx",
   versionId: "f6038179-5cec-4837-838f-7de83f891f53",
   sourceHash:
     "4da6a7b9b63bc39bfa889d0d92c9f63403a3d83bc63060e97a7107e59734def0",
-  createdAt: "2026-10-17T16:55:32.132Z",
+  createdAt: "2026-10-17T17:34:52.452Z",
   fingerprint:
     "1402c217b560df651a556e42ac2cc1e0fa35758e95a9b5c841eadbdd09c1005e",
   questionId: "PRIVATE-aedcf7eb0b302556-2",
   requestHash:
-    "d5d194918cfd6d0ee2ad6651a9678680122005e450c19d960a07895c792da50b",
+    "e4a98c05466be5a99f6aae3dc10c42d8b65e42add8f8ae84355ac065f0cd6490",
 });
 const t = receiptTargetBinding;
 export const fixedReceiptParams = Object.freeze([

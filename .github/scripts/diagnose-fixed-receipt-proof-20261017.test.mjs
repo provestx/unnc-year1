@@ -259,15 +259,15 @@ test("fixed receipt SELECT compiles against real DDL, executes once and preserve
   assert.equal(fixedReceiptParams.length, 15);
   assert.equal(
     receiptTargetBinding.sessionId,
-    "7ad4be6b-74bd-4d32-9527-a7e87c6e1283",
+    "ec90094f-7418-440e-8b45-ba5a770a7be9",
   );
   assert.equal(
     receiptTargetBinding.attemptId,
-    "3811410d-ae3e-431e-85aa-7d1a5ef68006",
+    "90d45ee0-019f-4ba5-ae45-b01d4f6c1a6e",
   );
   assert.equal(
     receiptTargetBinding.operationId,
-    "5af7f130-67ae-455b-b3c6-9cf5304f5ec4",
+    "32efcd94-5129-4569-bd29-bf7d2801c6f6",
   );
   assert.equal(r.status, "success");
   assert.equal(r.code, "FIXED_RECEIPT_PROOF_READ");
