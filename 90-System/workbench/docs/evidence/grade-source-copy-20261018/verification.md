@@ -9,3 +9,5 @@
 基线main f40c2aa包含并发PR113。其新增两个模块级Map仅按materialVersionId缓存，会跨账号复用资格/原件ID；cachedAccess的effect依赖还可能重复资格请求。本次将material-preview.tsx和stage2-workspace.tsx精确恢复到已验收b50227ca版本，仅撤去这批缓存，不改后端鉴权、已验收核对窗或其他界面。
 
 本地prompt合同1/1、严格source comparator1/1、资料展示9/9、TypeScript、定向ESLint/Prettier和diff检查通过。后续最终组合与实际新AI验收结果记录在PR和本机证据，不将本地合成通过或诊断上线称为真实批改成功。
+
+完整最小候选定向46/46与预览浏览器2/2通过（无Worker/AI/外部请求的本地React合成fixture），build通过。日志`/tmp/unnc-source-copy-targeted.log`、`/tmp/unnc-source-copy-preview-browser.log`、`/tmp/unnc-source-copy-build.log`。实际PR为114，补入精确来源后重新执行发布来源16/16通过（`/tmp/unnc-source-copy-final-promotion.log`）；无GitHub CI或Claude。
