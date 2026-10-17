@@ -248,11 +248,11 @@ export class D1DailyUsage {
         0,
         Math.min(
           7_000_000 - totals.p,
-          13_000_000 - totals.d,
+          10_000_000 - totals.d,
           100_000_000 - totals.t - 3_000_000,
         ),
       ),
-      dailyCostMicros: Math.max(0, 13_000_000 - totals.d),
+      dailyCostMicros: Math.max(0, 10_000_000 - totals.d),
       monthlyCostMicros: Math.max(0, 100_000_000 - totals.t),
       // Kept for older clients; this value now means the current natural month.
       totalCostMicros: Math.max(0, 100_000_000 - totals.t),
@@ -378,7 +378,7 @@ export class D1DailyUsage {
       Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
       day,
       request.reservedCostMicros,
-      Math.min(13_000_000, policy?.maxDailyCostMicros ?? 13_000_000),
+      Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
       request.purpose,
       day,
       request.reservedCostMicros,
