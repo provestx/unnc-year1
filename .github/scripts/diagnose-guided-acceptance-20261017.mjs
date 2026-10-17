@@ -21,6 +21,63 @@ const jobEnum = (
 ) => `COALESCE((SELECT CASE WHEN json_extract(payload,'$.job.state') IN
   ('queued','running','validated','complete','failed','unknown','cancelled')
   THEN json_extract(payload,'$.job.state') ELSE 'none' END FROM ${alias}),'none')`;
+const executionEnums = {
+  executionState: [
+    "state",
+    [
+      "claimed",
+      "reserved",
+      "dispatch_intent",
+      "captured",
+      "complete",
+      "not_sent",
+      "unknown",
+    ],
+  ],
+  executionFailurePhase: [
+    "failurePhase",
+    [
+      "send_authorization",
+      "identity_revalidation",
+      "image_policy",
+      "transport",
+      "response_read",
+      "response_validation",
+      "capture_persist",
+      "ledger_finish",
+      "receipt_identity",
+    ],
+  ],
+  executionOutcome: [
+    "result.outcome",
+    ["succeeded", "invalid_response", "failed", "timeout"],
+  ],
+  executionCode: [
+    "result.code",
+    [
+      "AUTH_REQUIRED",
+      "FORBIDDEN",
+      "NOT_FOUND",
+      "INVALID_INPUT",
+      "REVISION_CONFLICT",
+      "IDEMPOTENCY_CONFLICT",
+      "UPLOAD_REQUIRED",
+      "UNSAFE_OUTPUT",
+      "MODEL_DISABLED",
+      "RECLAIMED",
+      "UNAVAILABLE",
+    ],
+  ],
+  executionBilling: ["result.billing", ["reported", "unknown", "not_sent"]],
+};
+const executionEnumSql = Object.entries(executionEnums)
+  .map(
+    ([alias, [field, values]]) =>
+      `COALESCE((SELECT CASE WHEN json_extract(payload,'$.${field}') IS NULL THEN 'none'
+    WHEN json_extract(payload,'$.${field}') IN (${values.map((v) => `'${v}'`).join(",")})
+    THEN json_extract(payload,'$.${field}') ELSE 'unrecognized' END FROM executions),'none') ${alias}`,
+  )
+  .join(",\n  ");
 export const acceptanceSql = `WITH boundary AS (SELECT ? username,? source_hash,? since,? until),
 owners AS (SELECT id FROM auth_users u,boundary b WHERE u.username=b.username),
 versions AS (SELECT DISTINCT v.version_id,r.owner_id FROM material_versions v
@@ -56,6 +113,10 @@ calls AS (SELECT c.* FROM private_learning_model_calls c JOIN sessions s
 usage AS (SELECT a.* FROM ai_daily_usage a JOIN sessions s ON a.principal_key='native:'||s.owner_id
   AND (a.attempt_id=json_extract(s.payload,'$.job.attemptId')
     OR EXISTS(SELECT 1 FROM calls c WHERE c.session_id=s.session_id AND c.attempt_id=a.attempt_id))),
+executions AS (SELECT e.payload,s.payload session_payload,s.updated_at session_updated_at
+  FROM workbench_snapshot e JOIN mastery s
+    ON e.id='stage2-budget:execution.'||s.owner_id||'.'||json_extract(s.payload,'$.job.operationId')
+  WHERE json_valid(e.payload)),
 amounts AS (SELECT day,purpose,state,reserved_cost_micros,charged_cost_micros,
   CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros
     WHEN state='settled' THEN charged_cost_micros ELSE 0 END committed FROM ai_daily_usage)
@@ -112,6 +173,32 @@ SELECT
   (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.start.resource.kind')='learning_session'
     AND json_extract(payload,'$.start.resource.id')=session_id AND json_extract(payload,'$.start.ownerId')=owner_id
     AND json_extract(payload,'$.start.attemptId')=attempt_id) callIdentityMatchCount,
+  (SELECT COUNT(*) FROM executions) executionRecordCount,
+  (SELECT COUNT(*) FROM executions WHERE json_extract(payload,'$.attemptId')=json_extract(session_payload,'$.job.attemptId')
+    AND json_extract(payload,'$.start.attemptId')=json_extract(session_payload,'$.job.attemptId')
+    AND json_extract(payload,'$.start.operationId')=json_extract(session_payload,'$.job.operationId')
+    AND json_extract(payload,'$.start.resource.id')=json_extract(session_payload,'$.sessionId')
+    AND json_extract(payload,'$.start.ownerId')=json_extract(session_payload,'$.ownerId')) executionIdentityMatchCount,
+  ${executionEnumSql},
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.start')='object') executionStartPresentCount,
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.result')='object') executionResultPresentCount,
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.receipt')='object') executionReceiptPresentCount,
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.receipt.capture')='object') executionCapturePresentCount,
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.result.usage')='object') executionUsagePresentCount,
+  (SELECT COUNT(*) FROM executions WHERE json_type(payload,'$.result.providerRequestId')='text'
+    AND length(json_extract(payload,'$.result.providerRequestId'))>0) executionProviderRequestIdPresentCount,
+  (SELECT CASE WHEN json_type(payload,'$.result.providerHttpStatus')='integer'
+    AND json_extract(payload,'$.result.providerHttpStatus') BETWEEN 100 AND 599
+    THEN json_extract(payload,'$.result.providerHttpStatus') ELSE NULL END FROM executions) executionProviderHttpStatus,
+  (SELECT CASE WHEN json_type(payload,'$.result.durationMs')='integer' AND json_extract(payload,'$.result.durationMs')>=0
+    THEN json_extract(payload,'$.result.durationMs') ELSE NULL END FROM executions) executionDurationMs,
+  (SELECT CAST(ROUND((julianday(json_extract(payload,'$.result.finishedAt'))-
+    julianday(json_extract(payload,'$.start.startedAt')))*86400000) AS INTEGER) FROM executions) executionFinishAfterStartMs,
+  (SELECT CAST(ROUND((julianday(json_extract(e.payload,'$.start.startedAt'))-
+    julianday(a.reserved_at))*86400000) AS INTEGER) FROM executions e JOIN usage a
+    ON a.attempt_id=json_extract(e.payload,'$.attemptId')) executionStartAfterReserveMs,
+  (SELECT CAST(ROUND((julianday(session_updated_at)-julianday(json_extract(payload,'$.result.finishedAt')))*86400000) AS INTEGER)
+    FROM executions) sessionUpdatedAfterExecutionMs,
   (SELECT COUNT(*) FROM usage) usageRecordCount,
   (SELECT COUNT(*) FROM usage WHERE purpose='practice') practiceUsageCount,
   (SELECT COUNT(*) FROM usage WHERE sent_at IS NOT NULL) sentUsageCount,
@@ -168,6 +255,14 @@ const countKeys = [
   "invalidResponseCallCount",
   "failedCallCount",
   "callIdentityMatchCount",
+  "executionRecordCount",
+  "executionIdentityMatchCount",
+  "executionStartPresentCount",
+  "executionResultPresentCount",
+  "executionReceiptPresentCount",
+  "executionCapturePresentCount",
+  "executionUsagePresentCount",
+  "executionProviderRequestIdPresentCount",
   "usageRecordCount",
   "practiceUsageCount",
   "sentUsageCount",
@@ -200,6 +295,18 @@ const spec = Object.fromEntries(
 );
 spec.modelDurationMsTotal = spec.settledCostMicros = (v) =>
   v === null || (Number.isSafeInteger(v) && v >= 0);
+spec.executionDurationMs = spec.modelDurationMsTotal;
+for (const key of [
+  "executionFinishAfterStartMs",
+  "executionStartAfterReserveMs",
+  "sessionUpdatedAfterExecutionMs",
+])
+  spec[key] = (v) =>
+    v === null || (Number.isSafeInteger(v) && Math.abs(v) <= 86400000);
+spec.executionProviderHttpStatus = (v) =>
+  v === null || (Number.isInteger(v) && v >= 100 && v <= 599);
+for (const [key, [, values]] of Object.entries(executionEnums))
+  spec[key] = (v) => [...values, "none", "unrecognized"].includes(v);
 spec.clockDayMatches = (v) => v === 0 || v === 1;
 spec.masteryJobState = spec.drillJobState = (v) => jobs.includes(v);
 spec.masteryJobDelivery = (v) =>
@@ -365,6 +472,8 @@ export async function guidedAcceptance(env, fetchImpl) {
         semantics: {
           microsPerCny: 1000000,
           sentAtIsLocalMarkerNotProviderReceipt: true,
+          executionPhaseDescribesLocalStageNotRefundAuthority: true,
+          executionDurationIncludesPreTransportLedgerChecks: true,
           readSuccessDoesNotMeanAcceptancePassed: true,
           unknownCostIsNotZero: true,
           masteryComparedWithImmutableOriginalGrade: true,

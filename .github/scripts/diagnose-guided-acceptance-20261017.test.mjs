@@ -36,6 +36,7 @@ const response = (row, meta = { rows_written: 0, changed_db: false }) => ({
 function fixture(options = {}) {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE auth_users(id TEXT PRIMARY KEY,username TEXT);
+    CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT);
     CREATE TABLE material_versions(version_id TEXT,server_hash TEXT);
     CREATE TABLE material_upload_receipts(version_id TEXT,owner_id TEXT,committed_at TEXT,revoked_at TEXT);`);
   db.exec(ddl("0009-private-learning.sql"));
@@ -129,6 +130,7 @@ function fixture(options = {}) {
       state: "unknown",
       delivery: options.notSent ? "not_sent" : "possibly_sent",
       attemptId: uid(50),
+      operationId: uid(160),
     };
   }
   putSession(master);
@@ -474,4 +476,113 @@ test("CLI read success is distinct from final acceptance predicates", () => {
     source,
     /if \(report.status !== "success" \|\| !report.allPredicatesPass\)/,
   );
+});
+
+function putExecution(f, overrides = {}) {
+  const startedAt = "2026-10-17T08:00:30.000Z",
+    finishedAt = "2026-10-17T08:01:29.316Z",
+    updatedAt = "2026-10-17T08:01:55.216Z";
+  const value = {
+    state: "unknown",
+    attemptId: uid(50),
+    failurePhase: "send_authorization",
+    start: {
+      attemptId: uid(50),
+      operationId: uid(160),
+      ownerId: f.ownerId,
+      resource: { kind: "learning_session", id: f.master.sessionId },
+      startedAt,
+    },
+    result: {
+      finishedAt,
+      durationMs: 59316,
+      outcome: "failed",
+      code: "UNAVAILABLE",
+      billing: "unknown",
+      usage: null,
+      providerRequestId: null,
+    },
+    ...overrides,
+  };
+  f.db
+    .prepare("INSERT INTO workbench_snapshot VALUES (?,?)")
+    .run(
+      `stage2-budget:execution.${f.ownerId}.${uid(160)}`,
+      JSON.stringify(value),
+    );
+  f.db.prepare("UPDATE ai_daily_usage SET reserved_at=?").run(fixedParams[2]);
+  f.db
+    .prepare(
+      "UPDATE private_learning_sessions SET updated_at=?,payload=json_set(payload,'$.updatedAt',?) WHERE session_id=?",
+    )
+    .run(updatedAt, updatedAt, f.master.sessionId);
+}
+test("fixed exact execution key exposes pre-send failure phase and timing without provider contents", async (t) => {
+  const f = fixture({ masteryOnly: true });
+  t.after(() => f.db.close());
+  putExecution(f);
+  const r = await guidedAcceptance(env, async () => response(f.row()));
+  assert.equal(r.status, "success");
+  assert.equal(r.allPredicatesPass, false);
+  const v = r.totals;
+  assert.equal(v.executionRecordCount, 1);
+  assert.equal(v.executionIdentityMatchCount, 1);
+  assert.equal(v.executionState, "unknown");
+  assert.equal(v.executionFailurePhase, "send_authorization");
+  assert.equal(v.executionOutcome, "failed");
+  assert.equal(v.executionCode, "UNAVAILABLE");
+  assert.equal(v.executionBilling, "unknown");
+  assert.equal(v.executionDurationMs, 59316);
+  assert.equal(v.executionFinishAfterStartMs, 59316);
+  assert.equal(v.executionStartAfterReserveMs, 30000);
+  assert.equal(v.sessionUpdatedAfterExecutionMs, 25900);
+  assert.equal(v.executionReceiptPresentCount, 0);
+  assert.equal(v.executionCapturePresentCount, 0);
+  assert.equal(v.executionUsagePresentCount, 0);
+  assert.equal(v.executionProviderRequestIdPresentCount, 0);
+  assert.equal(v.executionProviderHttpStatus, null);
+  assert.equal(JSON.stringify(r).includes(f.ownerId), false);
+  assert.equal(JSON.stringify(r).includes("2026-10-17T08:"), false);
+});
+test("bounded provider metadata and presence flags redact receipt, usage, request IDs and unknown phase/code", async (t) => {
+  const f = fixture({ masteryOnly: true });
+  t.after(() => f.db.close());
+  putExecution(f, {
+    failurePhase: "PRIVATE_UNRECOGNIZED_PHASE",
+    receipt: {
+      capture: {
+        rawResponse: "PRIVATE_PROVIDER_BODY",
+        providerRequestId: "PRIVATE_RECEIPT_ID",
+      },
+    },
+    result: {
+      finishedAt: "2026-10-17T08:01:29.316Z",
+      durationMs: 59316,
+      outcome: "failed",
+      code: "PRIVATE_CODE",
+      billing: "unknown",
+      usage: { privateTokens: "PRIVATE_USAGE" },
+      providerRequestId: "PRIVATE_REQUEST_ID",
+      providerHttpStatus: 503,
+    },
+  });
+  const r = await guidedAcceptance(env, async () => response(f.row()));
+  const v = r.totals;
+  assert.equal(v.executionFailurePhase, "unrecognized");
+  assert.equal(v.executionCode, "unrecognized");
+  assert.equal(v.executionProviderHttpStatus, 503);
+  for (const k of [
+    "executionReceiptPresentCount",
+    "executionCapturePresentCount",
+    "executionUsagePresentCount",
+    "executionProviderRequestIdPresentCount",
+  ])
+    assert.equal(v[k], 1);
+  assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+  f.db
+    .prepare("UPDATE workbench_snapshot SET id=?")
+    .run(`stage2-budget:execution.${uid(900)}.${uid(160)}`);
+  const other = await guidedAcceptance(env, async () => response(f.row()));
+  assert.equal(other.totals.executionRecordCount, 0);
+  assert.equal(other.totals.executionState, "none");
 });
