@@ -4,6 +4,7 @@ import {
   verifiedBuild,
   verifiedReleaseSource,
   unvalidatedReleaseMode,
+  uploadProcessingRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -207,6 +208,15 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [68, "codex/1.1-deepseek-low", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    ...(uploadProcessingRelease.pullRequest > 0
+      ? [
+          [
+            uploadProcessingRelease.pullRequest,
+            uploadProcessingRelease.branch,
+            "RELEASE_UNVALIDATED_TIMEOUT_UI",
+          ],
+        ]
+      : []),
   ]) {
     for (const invalid of [
       null,
@@ -221,6 +231,9 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       { pr: { number: 61 } },
       { pr: { number: 62 } },
       { pr: { number: 64 } },
+      ...Array.from({ length: 10 }, (_, index) => ({
+        pr: { number: 71 + index },
+      })),
       { pr: { number: number === 52 ? 57 : 52 } },
       { pr: { merged: false } },
       { pr: { merged_at: null } },
@@ -258,6 +271,9 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
           testsRun: false,
           runId: null,
           artifactId: null,
+          ...(number === uploadProcessingRelease.pullRequest
+            ? { uploadProcessingSchedule: true }
+            : {}),
         });
     }
   }
@@ -269,4 +285,27 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       }),
     /Invalid release source/,
   );
+});
+test("only the locked complete upload PR can enable its schedule step", async () => {
+  for (const number of [
+    0,
+    ...Array.from({ length: 10 }, (_, index) => 71 + index),
+  ])
+    await assert.rejects(
+      verifiedReleaseSource(
+        {
+          sha: main,
+          repository,
+          request: fixture({
+            fixed: { number, branch: uploadProcessingRelease.branch },
+          }),
+        },
+        { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+      ),
+    );
+  if (uploadProcessingRelease.pullRequest === 0)
+    assert.equal(
+      uploadProcessingRelease.branch,
+      "codex/1.1-upload-processing-release",
+    );
 });
