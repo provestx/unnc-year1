@@ -2209,6 +2209,7 @@ export default function Workbench() {
                         }
                         practiceSessionId={location.psid || undefined}
                         onPracticeSessionOpen={(sessionId) => {
+                          if (view !== "practice") return;
                           navigate({
                             view: "practice",
                             mode: "mastery",
