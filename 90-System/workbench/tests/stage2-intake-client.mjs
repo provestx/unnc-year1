@@ -51,6 +51,92 @@ const courses = [
 ];
 const source = { page: 1, excerpt: "SYNTHETIC_SOURCE_ONLY" };
 
+test("automatic upload binds course/exercise intent while legacy upload stays field-free", async () => {
+  const forms = [];
+  const client = createIntakeClient({
+    accountId: ID.account,
+    csrfToken: "synthetic",
+    fetch: async (_url, init) => {
+      forms.push(init.body);
+      return Response.json(
+        status({ state: "staged", receipt: null, draft: null, attempt: 0 }),
+      );
+    },
+  });
+  const file = new File(["synthetic"], "中文课件.docx", {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  for (const generateExercises of [false, true]) {
+    await client.upload({
+      operationId: ID.operation,
+      file,
+      autoProcess: { courseId: ID.course, generateExercises },
+    });
+    const form = forms.at(-1);
+    assert.equal(form.get("processingMode"), "automatic");
+    assert.equal(form.get("courseId"), ID.course);
+    assert.equal(form.get("generateExercises"), String(generateExercises));
+  }
+  await client.upload({ operationId: ID.otherOperation, file });
+  for (const key of ["processingMode", "courseId", "generateExercises"])
+    assert.equal(forms.at(-1).has(key), false);
+  const sent = forms.length;
+  await assert.rejects(
+    client.upload({
+      operationId: ID.operation,
+      file,
+      autoProcess: { courseId: "not-a-course", generateExercises: false },
+    }),
+    { code: "INVALID_INPUT" },
+  );
+  assert.equal(forms.length, sent);
+});
+
+test("queue reads are bounded GETs and reject malformed or duplicate task states", async () => {
+  const item = {
+    intakeId: ID.intake,
+    filename: "资料.pdf",
+    courseId: ID.course,
+    courseName: "Synthetic",
+    uploadedAt: "2026-10-17T01:00:00.000Z",
+    updatedAt: "2026-10-17T01:00:00.000Z",
+    generateExercises: false,
+    state: "archived",
+    stage: null,
+    errorCode: null,
+    materialVersionId: ID.material,
+    reviewRequired: true,
+  };
+  let value = {
+    contractVersion: VERSION,
+    items: [item],
+    nextCursor: "safe/cursor+1",
+  };
+  const requests = [];
+  const client = createIntakeClient({
+    fetch: async (url, init) => {
+      requests.push({ url, init });
+      return Response.json(value);
+    },
+  });
+  assert.equal(
+    (await client.queue("safe/cursor+1")).items[0].reviewRequired,
+    true,
+  );
+  assert.match(requests[0].url, /queue\?limit=20&cursor=safe%2Fcursor%2B1$/);
+  assert.equal(requests[0].init.method, "GET");
+  assert.equal(requests[0].init.body, undefined);
+  value = { ...value, items: [item, item] };
+  await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
+  value = { ...value, items: [{ ...item, state: "pretend-complete" }] };
+  await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
+  const sent = requests.length;
+  await assert.rejects(client.queue("x".repeat(241)), {
+    code: "INVALID_INPUT",
+  });
+  assert.equal(requests.length, sent);
+});
+
 function draft() {
   return {
     schemaVersion: VERSION,

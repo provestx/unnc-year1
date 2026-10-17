@@ -13,6 +13,7 @@ import {
   intakeDocumentSchema,
   taskIdSchema,
   modelJobSchema,
+  uploadQueuePageSchema,
   type AiDraft,
   type Confirmation,
   type ConfirmationReceipt,
@@ -20,6 +21,7 @@ import {
   type ErrorCode,
   type IntakeStatus,
   type TrustedPrincipal,
+  type UploadQueuePage,
 } from "../stage2-contracts";
 
 const revision = z.string().min(1).max(120);
@@ -251,7 +253,9 @@ export type IntakeClient = {
     operationId: string;
     file: File;
     images?: File[];
+    autoProcess?: { courseId: string; generateExercises: boolean };
   }): Promise<IntakeStatus>;
+  queue(cursor?: string): Promise<UploadQueuePage>;
   status(intakeId: string): Promise<IntakeStatus>;
   draft(input: IntakeOperation): Promise<IntakeStatus>;
   confirm(
@@ -326,7 +330,7 @@ export function createIntakeClient(
     );
   };
   return {
-    async upload({ operationId, file, images = [] }) {
+    async upload({ operationId, file, images = [], autoProcess }) {
       if (
         !uuid.safeParse(operationId).success ||
         !file.name ||
@@ -346,6 +350,12 @@ export function createIntakeClient(
       )
         throw invalidInput();
       if (
+        autoProcess &&
+        (!uuid.safeParse(autoProcess.courseId).success ||
+          typeof autoProcess.generateExercises !== "boolean")
+      )
+        throw invalidInput();
+      if (
         images.length > 8 ||
         images.some((image) => image.type !== "image/png" || image.size <= 0) ||
         images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
@@ -356,12 +366,34 @@ export function createIntakeClient(
       form.set("operationId", operationId);
       form.set("filename", file.name);
       form.set("file", file);
+      if (autoProcess) {
+        form.set("processingMode", "automatic");
+        form.set("courseId", autoProcess.courseId);
+        form.set("generateExercises", String(autoProcess.generateExercises));
+      }
       images.forEach((image, index) => form.set(`image${index + 1}`, image));
       return validatedIntakeStatus(
         await request("upload", form, [200, 201, 202]),
         undefined,
         options.accountId,
       );
+    },
+    async queue(cursor) {
+      if (cursor !== undefined && (!cursor || cursor.length > 240))
+        throw invalidInput();
+      const value = uploadQueuePageSchema.safeParse(
+        await request(
+          "queue?limit=20" +
+            (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
+        ),
+      );
+      if (
+        !value.success ||
+        new Set(value.data.items.map((item) => item.intakeId)).size !==
+          value.data.items.length
+      )
+        throw invalid();
+      return value.data;
     },
     async status(intakeId) {
       if (!uuid.safeParse(intakeId).success) throw invalidInput();
