@@ -41,8 +41,15 @@ await build({
           path: "worker-base",
           namespace: "mock",
         }));
+        b.onResolve({ filter: /^@noble\/hashes/ }, () => ({
+          path: "noble-mock",
+          namespace: "mock-noble",
+        }));
         b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
           contents: "export class DurableObject {}",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "mock-noble" }, () => ({
+          contents: `export const scryptAsync = async () => new Uint8Array(); export const hexToBytes = () => new Uint8Array(); export const bytesToHex = () => "";`,
         }));
       },
     },
@@ -480,7 +487,7 @@ test("all correct drill counts one parent result and one streak; all dont-know f
     });
     const r = await request("/api/local/sessions/grade", { id: s.body.id });
     assert.equal(r.status, 200);
-    assert.equal(calls, 1);
+    assert.equal(calls, unknown ? 0 : 1);
     assert.equal(r.body.items.length, 1);
     assert.equal(r.body.items[0].verdict, unknown ? "错误" : "正确");
     assert.equal(r.body.items[0].streak, unknown ? 0 : 1);

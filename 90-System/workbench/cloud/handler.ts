@@ -941,6 +941,45 @@ async function gradeItems(
           state: "answered",
         };
 
+        if (
+          subItems.every(
+            (s) => s.state === "answered" && s.answer.trim() === "不会",
+          )
+        ) {
+          const nextStem = subItems
+            .map((s, i) => `${i + 1}. ${s.question}`)
+            .join(" ");
+          return {
+            id: qid,
+            question: consolidatedStem,
+            answer: consolidatedAns,
+            state: "answered",
+            verdict: "错误",
+            coreError: true,
+            substantive: true,
+            gaps: "学生选择“不会”或未作答",
+            misconceptions: "",
+            keyPoints: [],
+            knowledgePoint: prev?.knowledgePoint || "",
+            basis: "自主选择“不会”，按未掌握处理",
+            uncertain: "",
+            nextStem,
+            nextQuestions: subItems.map((s) => s.question),
+            nextQuestionsSource: nextStem,
+            masteryBefore: prev?.mastery || "",
+            subItems: subItems.map((s) => ({
+              subIndex: s.subIndex || 1,
+              subTotal: s.subTotal || subItems.length,
+              question: s.question,
+              answer: s.answer,
+              state: s.state,
+            })),
+            originalQuestion: first.originalQuestion,
+            drillCompleted: true,
+            ...schedule(prev, "错误", true, today),
+          };
+        }
+
         const graded = await gradeItem(
           env,
           consolidatedItem,
@@ -950,23 +989,6 @@ async function gradeItems(
           today,
           true,
         );
-
-        if (
-          subItems.every(
-            (s) => s.state === "answered" && s.answer.trim() === "不会",
-          )
-        ) {
-          Object.assign(
-            graded,
-            { verdict: "错误", coreError: true, substantive: true },
-            schedule(prev, "错误", true, today),
-          );
-          graded.nextQuestions = subItems.map((s) => s.question);
-          graded.nextStem = subItems
-            .map((s, i) => `${i + 1}. ${s.question}`)
-            .join(" ");
-          graded.nextQuestionsSource = graded.nextStem;
-        }
         // 有子问被跳过或未作答时，不能仅凭已答子问全部正确就判整题全部掌握或增加连续正确
         if (hasSkippedOrPending) {
           if (graded.verdict === "正确") {
