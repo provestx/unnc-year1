@@ -18,3 +18,5 @@
 - TypeScript、五个产品/测试文件的ESLint/Prettier和本地框架构建均通过；日志`/tmp/unnc-learning-validation-final-{typescript,lint,format,build}.log`。交叉只读审查未发现阻断。
 
 以上是本地相关验证，不是新一次真实AI成功。历史UNKNOWN不重发、不退额、不回填诊断；后续新合成验收仍须按已有授权及真实结果判断。
+
+按约800净增拆为静态理由PR110与执行记录依赖PR；PR110已合入main `2e91ae4861b2c9484b91b7a673e642fc5f678ad6`，本分支整合该main以包含已发布PR109核对悬浮窗。原核对窗真实provestx点击/关闭/Escape/重开已验收，真实资料正文不入库。此整合尚未发布；仅最终精确来源树可发布，静态理由依赖不单独部署。
