@@ -35,7 +35,9 @@ async function fixture(t, runtime, mode = "synthetic") {
           throw new api.IntakeError(control.failure, 503, true);
         const draft = await syntheticProvider.classify(input);
         return {
-          ...draft,
+          ...(input.generationIntent === "recall_questions"
+            ? { schemaVersion: draft.schemaVersion }
+            : draft),
           recallQuestions: control.questions
             ? [
                 {
@@ -330,6 +332,7 @@ for (const runtime of ["SQLite", "D1"]) {
       frozen.draft.value.classification,
     );
     assert.deepEqual(after.draft.value.tasks, frozen.draft.value.tasks);
+    assert.deepEqual(after.draft.value.warnings, frozen.draft.value.warnings);
     assert.deepEqual(
       (await f.DB.prepare("SELECT * FROM material_upload_receipts").all())
         .results,
@@ -356,6 +359,91 @@ for (const runtime of ["SQLite", "D1"]) {
       ).n,
       0,
     );
+  });
+
+  test(`${runtime}: regeneration GET binds one operation and never starts or repairs model work`, async (t) => {
+    const f = await fixture(t, runtime);
+    const receipt = await f.confirm(await f.upload(ALICE));
+    const operationId = op();
+    const route = (
+      version = receipt.materialVersionId,
+      operation = operationId,
+    ) =>
+      "/materials/regenerate-questions?" +
+      new URLSearchParams({
+        contractVersion: "unnc-stage2-v1",
+        materialVersionId: version,
+        operationId: operation,
+      });
+    assert.equal((await f.call(ALICE, route())).status, 404);
+    assert.equal(f.control.sends, 1);
+    let release, entered;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const started = new Promise((resolve) => {
+      entered = resolve;
+    });
+    f.control.questions = true;
+    f.control.hook = async () => {
+      entered();
+      await gate;
+    };
+    const work = f.regenerate(receipt, operationId);
+    t.after(async () => {
+      release();
+      await work;
+    });
+    await started;
+    const rows = async () =>
+      Promise.all([
+        f.DB.prepare(
+          "SELECT * FROM material_intake_operations ORDER BY operation_id",
+        ).all(),
+        f.DB.prepare("SELECT * FROM material_intakes ORDER BY intake_id").all(),
+      ]).then((items) => items.map((item) => item.results));
+    const before = await rows();
+    const pending = await f.call(ALICE, route());
+    assert.equal(pending.status, 200, await pending.clone().text());
+    assert.equal((await pending.json()).modelJob.state, "running");
+    assert.equal((await f.call(BOB, route())).status, 404);
+    assert.equal((await f.call(ALICE, route(op()))).status, 409);
+    assert.equal(
+      (await f.call(ALICE, route(receipt.materialVersionId, op()))).status,
+      404,
+    );
+    assert.deepEqual(await rows(), before);
+    assert.equal(f.control.sends, 2);
+    // Expiry has no read-side mutation and is never represented as not-sent.
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.workDeadline','2020-01-01T00:00:00.000Z') WHERE intake_id=?",
+      receipt.intakeId,
+    );
+    const expiredBefore = await rows();
+    const expired = await f.call(ALICE, route());
+    assert.equal(expired.status, 200, await expired.clone().text());
+    assert.equal((await expired.json()).modelJob.state, "running");
+    assert.deepEqual(await rows(), expiredBefore);
+    // Restore only this local fixture row so the original POST may commit.
+    await f.run(
+      "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+      before[1].find((row) => row.intake_id === receipt.intakeId).payload,
+      receipt.intakeId,
+    );
+    release();
+    const completed = await (await work).json();
+    assert.equal(completed.modelJob.state, "complete");
+    assert.deepEqual(await (await f.call(ALICE, route())).json(), completed);
+    assert.equal(f.control.sends, 2);
+    const stamp = new Date().toISOString();
+    await f.run(
+      "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+      stamp,
+      stamp,
+      receipt.materialVersionId,
+    );
+    assert.equal((await f.call(ALICE, route())).status, 403);
+    assert.equal(f.control.sends, 2);
   });
 
   test(`${runtime}: pending replay dispatches once; invalid excerpts and concurrent source revocation fail closed`, async (t) => {

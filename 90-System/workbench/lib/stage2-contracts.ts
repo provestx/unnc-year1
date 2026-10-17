@@ -395,6 +395,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "exact-version",
   },
   {
+    method: "GET",
+    path: "/api/local/v2/materials/regenerate-questions",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
     module: "B",
@@ -812,6 +819,7 @@ export interface DraftProviderPort {
     signal?: AbortSignal; // Server work deadline/cancellation only; never wire JSON.
     operationId?: string; // Server-owned model job/ledger linkage, never authority.
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
+    generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
   }): Promise<unknown>;
 }
 export interface DraftValidationPort {
@@ -829,10 +837,15 @@ export interface DraftValidationPort {
       document?: IntakeDocument;
       courses: readonly CourseIdentity[];
       generateExercises?: boolean;
+      generationIntent?: "recall_questions";
     },
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  regenerateQuestionsStatus?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus>;
   regenerateQuestions?(
     principal: TrustedPrincipal,
     input: z.infer<typeof regenerateQuestionsSchema>,

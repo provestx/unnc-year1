@@ -63,6 +63,8 @@ import {
   INTAKE_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_TEMPLATE_ID,
+  INTAKE_RECALL_ONLY_TEMPLATE_ID,
+  INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
 import { inspectDocument } from "../lib/intake/parsing";
@@ -115,6 +117,11 @@ export function createConfiguredProductionModelDomainPorts(
     outputTokens: { intake: 8192, learning: 2048 },
     templates: [
       { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
+      {
+        id: INTAKE_RECALL_ONLY_TEMPLATE_ID,
+        purpose: "intake_draft",
+        text: INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
+      },
       {
         id: INTAKE_NO_EXERCISES_TEMPLATE_ID,
         purpose: "intake_draft",
@@ -326,6 +333,7 @@ export async function createProductionModelDomainPorts(
     if (
       typeof generateExercises !== "boolean" ||
       generateExercises !== (input.generateExercises ?? true) ||
+      committedQuestions !== (input.generationIntent === "recall_questions") ||
       row.owner_id !== record.ownerId ||
       row.state !== status.state ||
       row.revision !== status.revision ||
@@ -733,7 +741,13 @@ export async function createProductionModelDomainPorts(
     const list = options.templates.filter(
       (t) =>
         t.purpose === purpose &&
-        !(options.configured && t.id === INTAKE_NO_EXERCISES_TEMPLATE_ID),
+        !(
+          options.configured &&
+          [
+            INTAKE_NO_EXERCISES_TEMPLATE_ID,
+            INTAKE_RECALL_ONLY_TEMPLATE_ID,
+          ].includes(t.id)
+        ),
     );
     if (list.length !== 1) return disabled();
     return list[0].id;
@@ -790,7 +804,10 @@ export async function createProductionModelDomainPorts(
     templates: {
       intake: template("intake_draft"),
       ...(options.configured
-        ? { intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID }
+        ? {
+            intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID,
+            intakeRecall: INTAKE_RECALL_ONLY_TEMPLATE_ID,
+          }
         : {}),
       learning: template("private_learning_grade"),
     },

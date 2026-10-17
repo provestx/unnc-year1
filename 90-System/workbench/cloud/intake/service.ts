@@ -44,6 +44,7 @@ import { inspectDocument } from "../../lib/intake/parsing";
 import {
   validateSelection,
   validateVisualDraft,
+  validateRecallQuestionsDraft,
 } from "../../lib/intake/validation";
 import { validatedStatus } from "../../lib/intake/status";
 import {
@@ -1054,6 +1055,50 @@ export class IntakeService implements IntakePort {
       return clone(previous.status);
     return this.draftAttempt(principal, input);
   }
+  async regenerateQuestionsStatus(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof regenerateQuestionsSchema>,
+  ): Promise<IntakeStatus> {
+    const input = regenerateQuestionsSchema.parse(raw);
+    const owner = account(principal, "own:uploads:write");
+    const operation = await this.replay(
+      owner,
+      routes.regenerate,
+      input.operationId,
+      await requestHash(input),
+    );
+    if (!operation?.intakeId) throw new IntakeError("NOT_FOUND", 404);
+    const current = await this.own(principal, operation.intakeId);
+    const source = await readPrivateOriginalSnapshot(
+      this.options.repository.db,
+      owner,
+      input.materialVersionId,
+      {
+        ...this.options.repository.options,
+        allowQuestionGeneration: true,
+        intakeId: operation.intakeId,
+      },
+    );
+    if (!source || source.receipt.materialVersionId !== input.materialVersionId)
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const status =
+      operation.state === "complete"
+        ? validatedStatus(operation.receipt, owner, operation.intakeId)
+        : current.status;
+    const job = status.modelJob;
+    if (
+      status.receipt?.materialVersionId !== input.materialVersionId ||
+      job?.operationId !== input.operationId ||
+      job.intent !== "recall_questions" ||
+      job.revision !== status.revision ||
+      job.attempt !== status.attempt
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    this.validateOriginalLink({ ...current, status });
+    // Reading an expired running job never claims cancellation or not-sent.
+    // Only the original POST may finish it; this path cannot resume model work.
+    return clone(status);
+  }
   async regenerateQuestions(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
@@ -1289,6 +1334,9 @@ export class IntakeService implements IntakePort {
         generateExercises: regenerate
           ? true
           : (working.autoProcess?.generateExercises ?? true),
+        ...(regenerate
+          ? { generationIntent: "recall_questions" as const }
+          : {}),
       };
       providerStarted = true;
       const rawDraft = await this.withTimeout(
@@ -1305,15 +1353,17 @@ export class IntakeService implements IntakePort {
         next.pages = working.pages.map(
           (page, index) => visual.visualPages[index] ?? page,
         );
-      const draft = await this.options.validator.validate(
-        visual?.draft ?? rawDraft,
-        visual ? { ...context, extractedPages: next.pages } : context,
-      );
-      if (regenerate && !draft.recallQuestions?.length)
-        throw new IntakeError("UNSAFE_OUTPUT", 422);
       const value = regenerate
-        ? { ...working.draft!.value, recallQuestions: draft.recallQuestions }
-        : draft;
+        ? {
+            ...working.draft!.value,
+            recallQuestions: (
+              await validateRecallQuestionsDraft(rawDraft, context)
+            ).recallQuestions,
+          }
+        : await this.options.validator.validate(
+            visual?.draft ?? rawDraft,
+            visual ? { ...context, extractedPages: next.pages } : context,
+          );
       next.draft = { revision: crypto.randomUUID(), value };
       next.draftCompletion = {
         draftRevision: next.draft.revision,

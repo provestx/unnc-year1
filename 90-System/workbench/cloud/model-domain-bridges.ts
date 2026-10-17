@@ -13,6 +13,7 @@ import {
   validateDraftInput,
   validateVisualDraft,
   draftValidator,
+  validateRecallQuestionsDraft,
   type DraftInput,
 } from "../lib/intake/validation";
 import {
@@ -83,7 +84,12 @@ export type ModelDomainBridgeOptions = {
   ): Promise<void>;
   learningEgress: LearningEgressPort;
   learningValidator: LearningGradeValidatorPort;
-  templates: { intake: string; intakeNoExercises?: string; learning: string };
+  templates: {
+    intake: string;
+    intakeNoExercises?: string;
+    intakeRecall?: string;
+    learning: string;
+  };
   outputTokens: { intake: number; learning: number };
   maxDomainBytes: number;
   permitTtlMs: number;
@@ -164,6 +170,7 @@ const intakeSchema = z
       .max(2000),
     document: intakeDocumentSchema.optional(),
     generateExercises: z.boolean().optional(),
+    generationIntent: z.literal("recall_questions").optional(),
     courses,
     operationId: uuid,
   })
@@ -307,9 +314,11 @@ function bridge(
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
       if (context.kind === "intake")
-        return context.resolved.image || context.resolved.images
-          ? validateVisualDraft(output, context.input)
-          : draftValidator.validate(output, context.input);
+        return context.input.generationIntent === "recall_questions"
+          ? validateRecallQuestionsDraft(output, context.input)
+          : context.resolved.image || context.resolved.images
+            ? validateVisualDraft(output, context.input)
+            : draftValidator.validate(output, context.input);
       const strict = await strictGradeValidator.validate(output, context.input);
       const semantic = await options.learningValidator.validate(
         strict,
@@ -342,6 +351,7 @@ function bridge(
         "extractedPages",
         "document",
         "generateExercises",
+        "generationIntent",
         "courses",
         "signal",
         "operationId",
@@ -361,7 +371,9 @@ function bridge(
         (resolved.automaticAuthorizationHash !== undefined &&
           !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
         (resolved.generateExercises ?? true) !==
-          (input.generateExercises ?? true)
+          (input.generateExercises ?? true) ||
+        (resolved.committedQuestionGeneration === true) !==
+          (input.generationIntent === "recall_questions")
       )
         throw new IntakeError("FORBIDDEN", 403);
       const actorHash = await requestHash(resolved.actor);
@@ -426,9 +438,11 @@ function bridge(
           })
         : text;
       const templateId =
-        input.generateExercises === false
-          ? options.templates.intakeNoExercises
-          : options.templates.intake;
+        input.generationIntent === "recall_questions"
+          ? options.templates.intakeRecall
+          : input.generateExercises === false
+            ? options.templates.intakeNoExercises
+            : options.templates.intake;
       if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
       const evidenceKinds =
         input.generateExercises === false
@@ -448,7 +462,10 @@ function bridge(
           attemptId: resolved.attemptId,
           resource: { kind: "intake", id: input.intakeId },
           templateId,
-          maxOutputTokens: options.outputTokens.intake,
+          maxOutputTokens:
+            input.generationIntent === "recall_questions"
+              ? Math.min(options.outputTokens.intake, 4096)
+              : options.outputTokens.intake,
           source:
             resolved.image || resolved.images
               ? {
@@ -477,9 +494,11 @@ function bridge(
         actorHash,
       });
       const receipt = await send(prepared, signal);
-      return resolved.image || resolved.images
-        ? validateVisualDraft(receipt.output, input)
-        : draftValidator.validate(receipt.output, input);
+      return input.generationIntent === "recall_questions"
+        ? validateRecallQuestionsDraft(receipt.output, input)
+        : resolved.image || resolved.images
+          ? validateVisualDraft(receipt.output, input)
+          : draftValidator.validate(receipt.output, input);
     },
   });
   const learningModel: LearningModelPort = Object.freeze({

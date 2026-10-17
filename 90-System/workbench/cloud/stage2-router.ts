@@ -318,7 +318,11 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   else if (route.path.startsWith("/api/local/v2/learning/"))
     requireAdapter(adapters.learning);
   else if (route.path.endsWith("/materials/regenerate-questions"))
-    requireAdapter(adapters.intake?.regenerateQuestions);
+    requireAdapter(
+      route.method === "GET"
+        ? adapters.intake?.regenerateQuestionsStatus
+        : adapters.intake?.regenerateQuestions,
+    );
   else if (route.path.startsWith("/api/local/v2/materials/"))
     requireAdapter(adapters.materials);
 }
@@ -463,6 +467,16 @@ async function dispatch(
       ),
     );
   }
+  if (
+    path === "/api/local/v2/materials/regenerate-questions" &&
+    request.method === "GET"
+  )
+    return json(
+      await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
+        principal,
+        query(url, regenerateQuestionsSchema),
+      ),
+    );
   if (path === "/api/local/v2/materials/regenerate-questions")
     return json(
       await requireAdapter(adapters.intake?.regenerateQuestions)(
