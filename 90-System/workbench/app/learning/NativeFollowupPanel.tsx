@@ -6,6 +6,7 @@ import type {
   LearningSession,
 } from "../../lib/learning/domain";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
+import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-quota";
 import {
   canUsePrivateLearning,
   createLearningClient,
@@ -14,6 +15,7 @@ import {
   type LearningHistory,
   type LearningMutationInput,
   type LearningRoute,
+  type PracticeRemaining,
 } from "../../lib/learning/client";
 import "./native-followup.css";
 
@@ -75,11 +77,16 @@ function BoundFollowupPanel({
   const [history, setHistory] = useState<LearningHistory>([]);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [draft, setDraft] = useState("");
+  const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
+  const temporaryQuota = useTemporaryLearningQuota(
+    remaining?.temporaryUnlimitedUntil,
+  );
   const [busy, setBusy] = useState(false),
     [pending, setPending] = useState(false),
     [conflict, setConflict] = useState(false);
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
+    [refreshError, setRefreshError] = useState(""),
     [notice, setNotice] = useState("");
   const live = useCallback(
     (scope: Scope) =>
@@ -96,18 +103,23 @@ function BoundFollowupPanel({
   const refresh = useCallback(
     async (scope: Scope) => {
       const read = ++scope.read;
-      const results = await Promise.allSettled([
-        scope.client.followups(),
-        scope.client.history(),
+      const current = () => live(scope) && read === scope.read;
+      if (!current()) return;
+      setRefreshError("");
+      const failed = () => {
+        if (current())
+          setRefreshError("追问或最近记录尚未读取完整，请刷新重试。");
+      };
+      await Promise.all([
+        scope.client.followups().then((value) => {
+          if (!current()) return;
+          setCandidates(value);
+          setLoaded(true);
+        }, failed),
+        scope.client.history().then((value) => {
+          if (current()) setHistory(value);
+        }, failed),
       ]);
-      if (!live(scope) || read !== scope.read) return;
-      if (results[0].status === "fulfilled") {
-        setCandidates(results[0].value);
-        setLoaded(true);
-      }
-      if (results[1].status === "fulfilled") setHistory(results[1].value);
-      if (results.some((result) => result.status === "rejected"))
-        setError("追问或最近记录尚未读取完整，请刷新重试。");
     },
     [live],
   );
@@ -117,6 +129,7 @@ function BoundFollowupPanel({
       accountId,
       csrfToken,
       signal: controller.signal,
+      onRemaining: setRemaining,
     });
     const scope: Scope = {
       controller,
@@ -157,8 +170,10 @@ function BoundFollowupPanel({
     const scope = scopeRef.current;
     if (!scope || working.current) return;
     working.current = true;
+    scope.read++;
     setBusy(true);
     setError("");
+    setRefreshError("");
     setNotice("");
     try {
       await action(scope);
@@ -307,7 +322,7 @@ function BoundFollowupPanel({
         });
         if (live(scope)) setNotice("作答已保存并检查，请查看反馈。");
       } else setNotice("作答已保存并核对，可以稍后继续检查。");
-      await refresh(scope);
+      void refresh(scope);
     });
   };
   const reconcile = () =>
@@ -348,7 +363,7 @@ function BoundFollowupPanel({
       accept(result.session, scope, pendingRoute.current === "answer");
       if (live(scope))
         setNotice("原操作已保存并核对；如需检查作答，请明确点击提交并检查。");
-      await refresh(scope);
+      void refresh(scope);
     });
   const next = candidates.find(
     (candidate) =>
@@ -374,7 +389,7 @@ function BoundFollowupPanel({
         basis: next.basis,
       });
       accept(opened, scope, true);
-      await refresh(scope);
+      void refresh(scope);
     });
   };
   const finish = () => {
@@ -393,7 +408,7 @@ function BoundFollowupPanel({
         setDraft("");
         setNotice("已保存作答并提前结束，可从练习记录恢复。");
       }
-      await refresh(scope);
+      void refresh(scope);
     });
   };
   const latest = session?.answers.at(-1),
@@ -409,7 +424,7 @@ function BoundFollowupPanel({
         setSession(null);
         setDraft("");
       }
-      await refresh(scope);
+      void refresh(scope);
     });
   };
   const saved = history
@@ -440,6 +455,13 @@ function BoundFollowupPanel({
               : "AI 检查已启用，仅在你点击检查后发送。"}
       </p>
       {error && <p role="alert">{error}</p>}
+      {refreshError && <p role="alert">{refreshError}</p>}
+      {remaining && (
+        <p role="status" className="learning-quota">
+          {temporaryQuota ||
+            `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
+        </p>
+      )}
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <button type="button" disabled={busy} onClick={reconcile}>
@@ -624,7 +646,7 @@ function BoundFollowupPanel({
                       sessionId: session.sessionId,
                       expectedRevision: session.revision,
                     });
-                    await refresh(scope);
+                    void refresh(scope);
                   })
                 }
               >

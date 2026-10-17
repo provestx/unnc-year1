@@ -7,8 +7,9 @@ import {
 } from "../../lib/stage2-contracts";
 import type { LearningSession, Mastery } from "../../lib/learning/domain";
 import type { RecallMode } from "../../lib/workbench-types";
-import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
+import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
+import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-quota";
 import {
   canUsePrivateLearning,
   LearningClientError,
@@ -40,6 +41,7 @@ type LearningScope = {
   client: ReturnType<typeof createLearningClient>;
   queue: LearningMutationQueue;
   historyRead: number;
+  masteryRead: number;
 };
 export function PrivateLearningPanel(props: Props) {
   if (
@@ -67,6 +69,7 @@ function BoundPrivateLearningPanel({
   csrfToken,
   materialVersionId,
   initialRevision = 0,
+  initialQuestionReader,
   withdrawnMaterialVersionId,
   mode,
   presentation = "inline",
@@ -92,8 +95,13 @@ function BoundPrivateLearningPanel({
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const [masteryError, setMasteryError] = useState("");
   const [notice, setNotice] = useState("");
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
+  const temporaryQuota = useTemporaryLearningQuota(
+    remaining?.temporaryUnlimitedUntil,
+  );
   useEffect(() => {
     onProtectionChange?.(
       Boolean(answer || writing || pending),
@@ -132,6 +140,7 @@ function BoundPrivateLearningPanel({
       client,
       queue: new LearningMutationQueue(client),
       historyRead: 0,
+      masteryRead: 0,
     };
     scopeRef.current = scope;
     const historyRead = ++scope.historyRead;
@@ -143,7 +152,7 @@ function BoundPrivateLearningPanel({
       })
       .catch(() => {
         if (!signal.aborted && historyRead === scope.historyRead)
-          setError("练习记录读取未完成，请重试。");
+          setHistoryError("练习记录读取未完成，请重试。");
       });
     return () => {
       controller.abort();
@@ -158,10 +167,17 @@ function BoundPrivateLearningPanel({
       !uuid.safeParse(materialVersionId).success
     )
       return;
-    const { signal } = scope.controller;
+    const readController = new AbortController();
+    const signal = AbortSignal.any([
+      scope.controller.signal,
+      readController.signal,
+    ]);
     let current = true;
-    void scope.client
-      .initial(materialVersionId)
+    void (
+      initialQuestionReader
+        ? initialQuestionReader(materialVersionId, signal)
+        : scope.client.initial(materialVersionId)
+    )
       .then((value) => {
         if (current && !signal.aborted) {
           setInitial(value);
@@ -180,24 +196,47 @@ function BoundPrivateLearningPanel({
       });
     return () => {
       current = false;
+      readController.abort();
     };
-  }, [accountId, csrfToken, materialVersionId, initialRevision]);
-  const refreshHistory = async (scope: LearningScope) => {
+  }, [
+    accountId,
+    csrfToken,
+    materialVersionId,
+    initialRevision,
+    initialQuestionReader,
+  ]);
+  const refreshHistory = async (
+    scope: LearningScope,
+    failureMessage = "练习记录读取未完成，请重试。",
+  ) => {
     const historyRead = ++scope.historyRead;
-    const value = await scope.client.history();
-    if (
+    const current = () =>
       !scope.controller.signal.aborted &&
       scopeRef.current === scope &&
-      historyRead === scope.historyRead
-    )
-      setHistory(value);
+      historyRead === scope.historyRead;
+    try {
+      const value = await scope.client.history();
+      if (current()) {
+        setHistory(value);
+        setHistoryError("");
+      }
+    } catch {
+      if (current()) setHistoryError(failureMessage);
+    }
   };
-  const showSession = async (
+  const invalidateReads = (scope: LearningScope) => {
+    scope.historyRead++;
+    scope.masteryRead++;
+    setHistoryError("");
+    setMasteryError("");
+  };
+  const showSession = (
     value: LearningSession,
     scope: LearningScope,
     preserveDraft = false,
   ) => {
-    if (scope.controller.signal.aborted) return;
+    if (scope.controller.signal.aborted || scopeRef.current !== scope) return;
+    const masteryRead = ++scope.masteryRead;
     setSession(value);
     setQuestionId((previous) =>
       value.source.questions.some((q) => q.questionId === previous)
@@ -206,14 +245,21 @@ function BoundPrivateLearningPanel({
     );
     if (!preserveDraft) setAnswer("");
     setMastery([]);
+    setMasteryError("");
     if (presentation === "history" || value.mode === "drill") return;
-    try {
-      const items = await scope.client.mastery(value.source.selection);
-      if (!scope.controller.signal.aborted) setMastery(items);
-    } catch {
-      if (!scope.controller.signal.aborted)
-        setError("作答记录已读取，掌握情况暂未读取完成。");
-    }
+    const current = () =>
+      !scope.controller.signal.aborted &&
+      scopeRef.current === scope &&
+      masteryRead === scope.masteryRead;
+    void scope.client.mastery(value.source.selection).then(
+      (items) => {
+        if (current()) setMastery(items);
+      },
+      () => {
+        if (current())
+          setMasteryError("作答记录已读取，掌握情况暂未读取完成。");
+      },
+    );
   };
   const mutate = async (
     route?: LearningRoute,
@@ -227,6 +273,7 @@ function BoundPrivateLearningPanel({
       preserveOperationDraft.current =
         route === "grade" || route === "cancel" || route === "restore";
     inProgress.current = true;
+    invalidateReads(scope);
     setBusy(true);
     setWriting(true);
     setError("");
@@ -239,15 +286,13 @@ function BoundPrivateLearningPanel({
       if (scope.controller.signal.aborted) return;
       setPending(false);
       setConflict(false);
-      await showSession(result.session, scope, preserveOperationDraft.current);
+      showSession(result.session, scope, preserveOperationDraft.current);
       if (scope.controller.signal.aborted) return;
       setNotice("本人的练习记录已保存并核对。");
-      try {
-        await refreshHistory(scope);
-      } catch {
-        if (!scope.controller.signal.aborted)
-          setError("作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。");
-      }
+      void refreshHistory(
+        scope,
+        "作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。",
+      );
     } catch (failure) {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
@@ -275,6 +320,7 @@ function BoundPrivateLearningPanel({
     const scope = scopeRef.current;
     if (!scope || inProgress.current || !scope.queue.hasConflict) return;
     inProgress.current = true;
+    invalidateReads(scope);
     setBusy(true);
     setError("");
     setNotice("");
@@ -283,7 +329,7 @@ function BoundPrivateLearningPanel({
       if (scope.controller.signal.aborted) return;
       setPending(false);
       setConflict(false);
-      await showSession(current, scope, true);
+      showSession(current, scope, true);
       if (scope.controller.signal.aborted) return;
       setNotice(
         current.readOnly
@@ -309,6 +355,7 @@ function BoundPrivateLearningPanel({
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending || !allowReplacement()) return;
     inProgress.current = true;
+    invalidateReads(scope);
     setBusy(true);
     setError("");
     setNotice("");
@@ -319,7 +366,7 @@ function BoundPrivateLearningPanel({
         setError("这份记录属于精细追问，请从精细追问入口继续。");
         return;
       }
-      await showSession(value, scope);
+      showSession(value, scope);
     } catch {
       if (!scope.controller.signal.aborted) {
         // A failed read did not replace the draft. The next retry needs fresh
@@ -353,9 +400,6 @@ function BoundPrivateLearningPanel({
     setError("");
     try {
       await refreshHistory(scope);
-    } catch {
-      if (!scope.controller.signal.aborted)
-        setError("练习记录读取未完成，请重试。");
     } finally {
       inProgress.current = false;
       if (!scope.controller.signal.aborted) setBusy(false);
@@ -414,9 +458,10 @@ function BoundPrivateLearningPanel({
       {!historyOnly && (
         <>
           <p role="status" className="learning-quota">
-            {remaining
-              ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
-              : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。"}
+            {temporaryQuota ||
+              (remaining
+                ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+                : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
           </p>
           {mode === "synthetic" ? (
             <p role="note">
@@ -430,6 +475,8 @@ function BoundPrivateLearningPanel({
         </>
       )}
       {error && <p role="alert">{error}</p>}
+      {historyError && <p role="alert">{historyError}</p>}
+      {masteryError && <p role="alert">{masteryError}</p>}
       {notice && <p role="status">{notice}</p>}
       {busy && (
         <p role="status">

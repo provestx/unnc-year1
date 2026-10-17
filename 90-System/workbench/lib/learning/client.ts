@@ -141,6 +141,7 @@ export const practiceRemainingSchema = z
       .regex(/^\d{4}-\d{2}$/)
       .optional(),
     questions: z.number().int().min(0).max(100),
+    temporaryUnlimitedUntil: z.string().datetime({ offset: true }).optional(),
     practiceCostMicros: z.number().int().min(0).max(100_000_000),
     dailyCostMicros: z.number().int().min(0).max(10_000_000),
     monthlyCostMicros: z.number().int().min(0).max(100_000_000).optional(),
@@ -306,12 +307,16 @@ export function createLearningClient(options: {
   if (!uuid.safeParse(options.accountId).success || !options.csrfToken)
     throw new LearningClientError("FORBIDDEN");
   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
+  let remainingRead = 0;
   const request = async (
     path: string,
     body?: unknown,
     responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
   ): Promise<unknown> => {
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
+    // Material initial-question reads do not carry quota and must not suppress
+    // a concurrent history/session quota update.
+    const read = path.startsWith("learning/") ? ++remainingRead : 0;
     const response = await send("/api/local/v2/" + path, {
       credentials: "same-origin",
       cache: "no-store",
@@ -338,7 +343,8 @@ export function createLearningClient(options: {
     const remaining = practiceRemainingSchema
       .nullable()
       .safeParse((value as { remaining?: unknown } | null)?.remaining);
-    if (remaining.success) options.onRemaining?.(remaining.data);
+    if (remaining.success && read > 0 && read === remainingRead)
+      options.onRemaining?.(remaining.data);
     if (!response.ok) {
       const parsed = errorEnvelope.safeParse(value);
       throw parsed.success
