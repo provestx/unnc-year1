@@ -36,6 +36,15 @@ const reasons = [
   "visual_schema",
   "visual_context",
   "visual_pages",
+  "grade_count",
+  "grade_guided_context",
+  "grade_answer_binding",
+  "grade_question_binding",
+  "grade_answer_question",
+  "grade_duplicate_answer",
+  "grade_source_binding",
+  "grade_guided_keypoints",
+  "grade_verdict_relation",
 ] as const;
 export type ModelOutputReason = (typeof reasons)[number];
 
@@ -88,9 +97,25 @@ const schemaPaths = [
   "visualPages.[].unit",
   "visualPages.[].text",
   "draft",
+  "items",
+  "items.[]",
+  "items.[].answerId",
+  "items.[].questionId",
+  "items.[].verdict",
+  "items.[].errorKind",
+  "items.[].feedback",
+  "items.[].nextPrompt",
+  "items.[].keyPoints",
+  "items.[].keyPoints.[]",
+  "items.[].sources",
+  "items.[].sources.[]",
+  "items.[].sources.[].page",
+  "items.[].sources.[].excerptHash",
+  "items.[].sources.[].unit",
   "other",
 ] as const;
-type SchemaPath = (typeof schemaPaths)[number];
+export type ModelOutputSchemaPath = (typeof schemaPaths)[number];
+type SchemaPath = ModelOutputSchemaPath;
 const schemaIssues = [
   "type",
   "enum",
@@ -99,20 +124,21 @@ const schemaIssues = [
   "extra_fields",
   "other",
 ] as const;
-type SchemaIssue = (typeof schemaIssues)[number];
-type Diagnostic = Readonly<{
+export type ModelOutputSchemaIssue = (typeof schemaIssues)[number];
+type SchemaIssue = ModelOutputSchemaIssue;
+export type ModelOutputDiagnostic = Readonly<{
   reason: ModelOutputReason;
   schemaPath?: SchemaPath;
   schemaIssue?: SchemaIssue;
 }>;
 // Provenance is in memory only. An error's arbitrary keys/getters/messages can
 // never become diagnostics or escape through the public error response.
-const diagnostics = new WeakMap<object, Diagnostic>();
-export function unsafeModelOutput(
+const diagnostics = new WeakMap<object, ModelOutputDiagnostic>();
+export function registerModelOutputDiagnostic<T extends object>(
+  error: T,
   reason: ModelOutputReason,
-  schema?: { schemaPath: SchemaPath; schemaIssue: SchemaIssue },
-): never {
-  const error = new IntakeError("UNSAFE_OUTPUT");
+  schema?: { schemaPath: string; schemaIssue: string },
+): T {
   diagnostics.set(
     error,
     Object.freeze({
@@ -130,9 +156,21 @@ export function unsafeModelOutput(
         : {}),
     }),
   );
-  throw error;
+  return error;
 }
-export function modelOutputDiagnostic(error: unknown): Diagnostic | undefined {
+export function unsafeModelOutput(
+  reason: ModelOutputReason,
+  schema?: { schemaPath: SchemaPath; schemaIssue: SchemaIssue },
+): never {
+  throw registerModelOutputDiagnostic(
+    new IntakeError("UNSAFE_OUTPUT"),
+    reason,
+    schema,
+  );
+}
+export function modelOutputDiagnostic(
+  error: unknown,
+): ModelOutputDiagnostic | undefined {
   return error !== null && typeof error === "object"
     ? diagnostics.get(error)
     : undefined;
@@ -140,6 +178,7 @@ export function modelOutputDiagnostic(error: unknown): Diagnostic | undefined {
 export function unsafeModelSchema(
   reason: "business_schema" | "visual_schema",
   issues: readonly { code: string; path: (string | number)[] }[],
+  error: Error = new IntakeError("UNSAFE_OUTPUT"),
 ): never {
   const issue = issues[0];
   const path =
@@ -156,7 +195,7 @@ export function unsafeModelSchema(
     too_big: "bounds",
     unrecognized_keys: "extra_fields",
   };
-  return unsafeModelOutput(reason, {
+  throw registerModelOutputDiagnostic(error, reason, {
     schemaPath,
     schemaIssue: Object.hasOwn(kinds, issue?.code ?? "")
       ? kinds[issue.code]
