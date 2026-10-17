@@ -380,6 +380,7 @@ test("performance, reported-failure, review-dialog, frontend-unblock and diagnos
     { number: 109, branch: "codex/1.1-processing-review-dialog" },
     { number: 111, branch: "perf/1.1-frontend-unblock" },
     { number: 112, branch: "codex/1.1-learning-validation-diagnostics" },
+    { number: 113, branch: "perf/1.1-original-button-cache" },
   ]) {
     for (const options of [
       { fixed },
