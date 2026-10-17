@@ -34,6 +34,9 @@
     "modelDomainPassed": 16,
     "typescript": "passed",
     "build": "passed",
+    "releasePromotionAndRetainedAssetsCases": 18,
+    "releasePromotionAndRetainedAssetsPassed": 18,
+    "lint": "passed:0errors,31existingWarnings",
     "githubCI": "not run, user instructed local checks only",
     "realAiCalls": 0,
     "productionAcceptance": "not performed"
