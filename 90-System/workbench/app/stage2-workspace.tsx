@@ -744,6 +744,7 @@ function WorkspaceSession({
               csrfToken={csrfToken}
               contributor={selectedMaterial.contributor}
               personalOriginal={currentOriginal}
+              isOwned={true}
             />
           )}
         </section>
@@ -766,6 +767,7 @@ function WorkspaceSession({
               csrfToken={csrfToken}
               contributor={receipt.contributor}
               personalOriginal={currentOriginal}
+              isOwned={true}
             />
           )}
           <p>
