@@ -10,7 +10,11 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { createIntakeClient } from "../../lib/intake/client";
+import {
+  createIntakeClient,
+  IntakeClientError,
+  type IntakeClient,
+} from "../../lib/intake/client";
 import type {
   CourseIdentity,
   TrustedPrincipal,
@@ -18,6 +22,7 @@ import type {
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
 import { IntakePanel } from "./IntakePanel";
+import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "./processing-queue.css";
 
 const labels: Record<UploadQueueItem["state"], string> = {
@@ -55,14 +60,23 @@ export function ProcessingQueue({
   csrfToken,
   courses,
   onCourses,
+  onPractice,
   onArchived,
   onProtectionChange,
+  onBeforeWithdraw,
+  onMaterialChange,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
   courses: readonly CourseIdentity[];
-  onCourses: () => void;
+  onCourses: (courseId?: string) => void;
+  onPractice: () => void;
   onArchived: () => void;
+  onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
+  onMaterialChange: (change: {
+    materialVersionId: string;
+    action: "withdraw" | "restore";
+  }) => void;
   onProtectionChange: (
     active: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -82,10 +96,30 @@ export function ProcessingQueue({
     [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [review, setReview] = useState<string | null>(null);
+  const [managed, setManaged] = useState<UploadQueueItem | null>(null);
+  const [cancelAttempt, setCancelAttempt] = useState<{
+    intakeId: string;
+    input?: Parameters<IntakeClient["cancel"]>[0];
+  } | null>(null);
+  const [cancelling, setCancelling] = useState(false),
+    [notice, setNotice] = useState("");
   const reviewProtected = useRef(false),
     mounted = useRef(true),
     reading = useRef(false),
     revision = useRef(0);
+  const protectedSlots = useRef(
+    new Map<string, { id: string; content: string }>(),
+  );
+  const reviewIds = useRef<string[]>([]),
+    lifecycleIds = useRef(new Set<string>()),
+    cancelLock = useRef(false);
+  const reportProtection = useCallback(
+    () =>
+      onProtectionChange(protectedSlots.current.size > 0, [
+        ...protectedSlots.current.values(),
+      ]),
+    [onProtectionChange],
+  );
   const refresh = useCallback(
     async (cursor?: string) => {
       if (reading.current) return;
@@ -146,12 +180,107 @@ export function ProcessingQueue({
     };
   }, [refresh, onProtectionChange]);
   const protectReview = useCallback(
-    (value: boolean, contents?: Array<{ id: string; content: string }>) => {
+    (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       reviewProtected.current = value;
-      onProtectionChange(value, contents);
+      reviewIds.current.forEach((id) => protectedSlots.current.delete(id));
+      reviewIds.current = value ? contents.map((item) => item.id) : [];
+      if (value)
+        contents.forEach((item) => protectedSlots.current.set(item.id, item));
+      reportProtection();
     },
-    [onProtectionChange],
+    [reportProtection],
   );
+  const protectLifecycle = useCallback(
+    (value: boolean, contents: Array<{ id: string; content: string }>) => {
+      for (const item of contents) {
+        if (value) {
+          lifecycleIds.current.add(item.id);
+          protectedSlots.current.set(item.id, item);
+        } else {
+          lifecycleIds.current.delete(item.id);
+          protectedSlots.current.delete(item.id);
+        }
+      }
+      reportProtection();
+    },
+    [reportProtection],
+  );
+  const cancel = async (intakeId: string) => {
+    if (
+      cancelLock.current ||
+      (cancelAttempt && cancelAttempt.intakeId !== intakeId)
+    )
+      return;
+    if (
+      !cancelAttempt &&
+      !window.confirm(
+        "取消后，资料不会继续自动整理或归档。已发送的识别不会自动重发或退额。确认取消处理？",
+      )
+    )
+      return;
+    cancelLock.current = true;
+    setCancelling(true);
+    setError("");
+    setNotice("");
+    let attempt: NonNullable<typeof cancelAttempt> = cancelAttempt ?? {
+      intakeId,
+    };
+    setCancelAttempt(attempt);
+    protectedSlots.current.set("queue-cancel", {
+      id: "queue-cancel",
+      content: intakeId,
+    });
+    reportProtection();
+    try {
+      const current = await client.status(intakeId);
+      if (!mounted.current) return;
+      if (current.state === "committed") {
+        setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
+      } else if (current.state !== "cancelled") {
+        attempt = {
+          intakeId,
+          input: attempt.input ?? {
+            contractVersion: current.contractVersion,
+            intakeId,
+            operationId: crypto.randomUUID(),
+            expectedRevision: current.revision,
+          },
+        };
+        setCancelAttempt(attempt);
+        const result = await client.cancel(attempt.input!);
+        if (!mounted.current) return;
+        if (result.state !== "cancelled")
+          throw new IntakeClientError("INVALID_RESPONSE");
+        setNotice(
+          "处理已取消，不会继续自动归档。已发生的识别费用不会自动退还。",
+        );
+      } else setNotice("已核对：处理已取消，不会继续自动归档。");
+      setCancelAttempt(null);
+      protectedSlots.current.delete("queue-cancel");
+      reportProtection();
+      void refresh();
+    } catch (failure) {
+      if (!mounted.current) return;
+      if (
+        !attempt.input ||
+        (failure instanceof IntakeClientError &&
+          !failure.retryable &&
+          !["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
+            failure.code,
+          ))
+      ) {
+        setCancelAttempt(null);
+        protectedSlots.current.delete("queue-cancel");
+        reportProtection();
+      }
+      setError(
+        "取消结果尚未确认。请核对本次取消操作；不会重新识别，也不会新建其他取消请求。",
+      );
+    } finally {
+      cancelLock.current = false;
+      if (mounted.current) setCancelling(false);
+    }
+  };
   const closeReview = () => {
     if (
       reviewProtected.current &&
@@ -159,8 +288,7 @@ export function ProcessingQueue({
     )
       return;
     setReview(null);
-    reviewProtected.current = false;
-    onProtectionChange(false, []);
+    protectReview(false);
   };
   const items = page?.items ?? [];
   const visible = items.filter(
@@ -170,7 +298,7 @@ export function ProcessingQueue({
         ? active(item)
         : filter === "attention"
           ? attention(item)
-          : item.state === "archived"),
+          : item.state === filter),
   );
   return (
     <section className="processing-queue" aria-label="资料处理队列">
@@ -184,7 +312,7 @@ export function ProcessingQueue({
             上传成功后由服务器排队处理，离开页面也会继续。完成后归档到你选择的课程；需要核对的内容会留在这里。
           </p>
         </div>
-        <Button variant="outline" onClick={onCourses}>
+        <Button variant="outline" onClick={() => onCourses()}>
           <BookOpen size={16} aria-hidden="true" />
           返回课程
         </Button>
@@ -215,6 +343,8 @@ export function ProcessingQueue({
             <option value="active">排队与处理中</option>
             <option value="attention">需要关注</option>
             <option value="archived">已归档</option>
+            <option value="deleted">已移入回收站</option>
+            <option value="cancelled">已取消处理</option>
           </select>
         </label>
         <Button
@@ -238,6 +368,20 @@ export function ProcessingQueue({
         <p role="alert" className="processing-error">
           {error}
         </p>
+      )}
+      {notice && (
+        <p className="processing-help" role="status">
+          {notice}
+        </p>
+      )}
+      {cancelAttempt && (
+        <Button
+          variant="outline"
+          disabled={cancelling}
+          onClick={() => void cancel(cancelAttempt.intakeId)}
+        >
+          核对本次取消操作
+        </Button>
       )}
       {!page ? (
         <p role="status" className="processing-empty">
@@ -292,39 +436,100 @@ export function ProcessingQueue({
                     ? item.reviewRequired
                       ? "已归档到课程。AI 整理内容尚待人工核对。"
                       : "资料已归档到所选课程。"
-                    : item.state === "processing"
-                      ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
-                      : item.state === "queued"
-                        ? "等待服务器处理，无需保持页面打开。"
-                        : item.state === "unknown"
-                          ? "处理结果尚未确认。原件保留，不会自动重发识别或退额。"
-                          : item.state === "paused"
-                            ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
-                            : item.state === "failed"
-                              ? "本次处理未完成，资料仍保留。不会自动重试识别。"
-                              : "资料暂未归档，请核对分类和整理结果。"}
+                    : item.state === "deleted"
+                      ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
+                      : item.state === "cancelled"
+                        ? "已取消处理，不会自动整理或归档。"
+                        : item.state === "processing"
+                          ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                          : item.state === "queued"
+                            ? "等待服务器处理，无需保持页面打开。"
+                            : item.state === "unknown"
+                              ? "处理结果尚未确认。原件保留，不会自动重发识别或退额。"
+                              : item.state === "paused"
+                                ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                : item.state === "failed"
+                                  ? "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                  : "资料暂未归档，请核对分类和整理结果。"}
                 </p>
                 {item.errorCode && (
                   <small className="processing-code">
                     状态代码：{item.errorCode}
                   </small>
                 )}
-                {item.state === "needs_review" && (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      if (
-                        !review ||
-                        review === item.intakeId ||
-                        !reviewProtected.current ||
-                        window.confirm("当前核对内容尚未保存。是否切换资料？")
-                      )
-                        setReview(item.intakeId);
-                    }}
-                  >
-                    核对并归档
-                  </Button>
-                )}
+                <div className="processing-item-actions">
+                  {item.state === "needs_review" && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        if (
+                          !review ||
+                          review === item.intakeId ||
+                          !reviewProtected.current ||
+                          window.confirm("当前核对内容尚未保存。是否切换资料？")
+                        )
+                          setReview(item.intakeId);
+                      }}
+                    >
+                      核对并归档
+                    </Button>
+                  )}
+                  {item.state === "archived" && (
+                    <Button
+                      onClick={() =>
+                        item.generateExercises
+                          ? onPractice()
+                          : onCourses(item.courseId)
+                      }
+                    >
+                      {item.generateExercises ? "去回忆练习" : "查看归档资料"}
+                    </Button>
+                  )}
+                  {item.materialVersionId &&
+                    ["archived", "deleted"].includes(item.state) && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          if (
+                            !lifecycleIds.current.size ||
+                            managed?.intakeId === item.intakeId ||
+                            window.confirm(
+                              "资料操作尚未核对。切换会离开本次操作，是否继续？",
+                            )
+                          )
+                            setManaged(item);
+                        }}
+                      >
+                        {item.state === "deleted"
+                          ? "查看恢复选项"
+                          : "管理与删除资料"}
+                      </Button>
+                    )}
+                  {!item.materialVersionId &&
+                    [
+                      "queued",
+                      "processing",
+                      "paused",
+                      "unknown",
+                      "needs_review",
+                    ].includes(item.state) && (
+                      <Button
+                        variant="outline"
+                        disabled={
+                          cancelling ||
+                          Boolean(
+                            cancelAttempt &&
+                            cancelAttempt.intakeId !== item.intakeId,
+                          )
+                        }
+                        onClick={() => void cancel(item.intakeId)}
+                      >
+                        {cancelAttempt?.intakeId === item.intakeId
+                          ? "核对取消操作"
+                          : "取消处理"}
+                      </Button>
+                    )}
+                </div>
               </div>
             </li>
           ))}
@@ -358,9 +563,40 @@ export function ProcessingQueue({
             client={client}
             onProtectionChange={protectReview}
             onCommitted={() => {
-              reviewProtected.current = false;
-              onProtectionChange(false, []);
+              protectReview(false);
               setReview(null);
+              onArchived();
+              void refresh();
+            }}
+          />
+        </section>
+      )}
+      {managed?.materialVersionId && (
+        <section className="processing-review" aria-label="归档资料管理">
+          <div className="processing-review-heading">
+            <h2>{managed.filename}</h2>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (
+                  !lifecycleIds.current.size ||
+                  window.confirm("资料操作尚未核对，确认关闭管理？")
+                )
+                  setManaged(null);
+              }}
+            >
+              关闭管理
+            </Button>
+          </div>
+          <MaterialLifecyclePanel
+            principal={principal}
+            csrfToken={csrfToken}
+            materialVersionId={managed.materialVersionId}
+            onProtectionChange={protectLifecycle}
+            onBeforeWithdraw={onBeforeWithdraw}
+            onReconciled={() => void refresh()}
+            onChange={(change) => {
+              onMaterialChange(change);
               onArchived();
               void refresh();
             }}

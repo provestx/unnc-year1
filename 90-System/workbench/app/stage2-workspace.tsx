@@ -49,12 +49,19 @@ const course = z
     ),
   })
   .strict();
+export type MaterialChange = {
+  sequence: number;
+  materialVersionId: string;
+  action: "withdraw" | "restore";
+};
 type WorkspaceProps = {
   // Standalone business previews keep their existing inline presentation.
-  presentation?: "courses" | "practice" | "inline";
+  presentation?: "courses" | "practice" | "processing" | "inline";
   uploadOpen?: boolean;
   onUploadOpenChange?: (open: boolean) => void;
   uploadDialogId?: string;
+  onQueued?: (intakeId: string) => void;
+  materialChange?: MaterialChange;
   principal: TrustedPrincipal;
   csrfToken: string;
   mode: "disabled" | "synthetic" | "approved_live";
@@ -106,6 +113,8 @@ function WorkspaceSession({
   uploadOpen,
   onUploadOpenChange,
   uploadDialogId,
+  onQueued,
+  materialChange,
   principal,
   csrfToken,
   mode,
@@ -275,9 +284,41 @@ function WorkspaceSession({
       controller.abort();
       locks.library = false;
     };
-  }, [libraryRevision, libraryRetry]);
+  }, [libraryRevision, libraryRetry, presentation]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const observedMaterialChange = useRef(0);
+  useEffect(() => {
+    if (
+      !materialChange ||
+      observedMaterialChange.current === materialChange.sequence
+    )
+      return;
+    if (materialChange.materialVersionId !== previewVersion) {
+      observedMaterialChange.current = materialChange.sequence;
+      return;
+    }
+    let current = true;
+    void Promise.resolve().then(() => {
+      if (
+        !current ||
+        observedMaterialChange.current === materialChange.sequence
+      )
+        return;
+      observedMaterialChange.current = materialChange.sequence;
+      setWithdrawnPreview(
+        materialChange.action === "withdraw"
+          ? materialChange.materialVersionId
+          : null,
+      );
+      setPersonalOriginal(null);
+      setLibraryRevision((value) => value + 1);
+      setQuestionRevision((value) => value + 1);
+    });
+    return () => {
+      current = false;
+    };
+  }, [materialChange, previewVersion]);
   const clearPreview = () => {
     setSelectedMaterial(null);
     setReceipt(null);
@@ -492,11 +533,14 @@ function WorkspaceSession({
       )}
       <PracticeUploadCard
         floating={presentation !== "inline"}
-        showTrigger={presentation === "practice"}
+        showTrigger={false}
         open={uploadOpen}
         onOpenChange={onUploadOpenChange}
         id={uploadDialogId}
-        canUpload={canUseIntake(principal, "own:uploads:write")}
+        canUpload={
+          !["practice", "processing"].includes(presentation) &&
+          canUseIntake(principal, "own:uploads:write")
+        }
       >
         {mode === "synthetic" ? (
           <p className="stage2-preview-notice">
@@ -504,7 +548,7 @@ function WorkspaceSession({
           </p>
         ) : mode === "approved_live" ? (
           <p className="stage2-preview-notice">
-            AI 识别已启用；原件保持私有，确认后再保存资料。
+            AI 识别已启用；原件保持私有，上传后进入处理队列。
           </p>
         ) : (
           <p className="stage2-preview-notice">
@@ -534,6 +578,8 @@ function WorkspaceSession({
           principal={principal}
           csrfToken={csrfToken}
           exactCourses={courses}
+          queueUploads={presentation !== "inline"}
+          onQueued={onQueued}
           onCourseCreated={(course) => {
             setCourses((previous) => [
               ...previous.filter((item) => item.courseId !== course.courseId),
@@ -646,6 +692,31 @@ function WorkspaceSession({
           </ul>
         </section>
       )}
+      {learningEnabled &&
+        previewVersion &&
+        previewVersion !== withdrawnPreview &&
+        principal.kind === "account" &&
+        principal.capabilities.includes("own:uploads:write") && (
+          <QuestionRegeneration
+            key={previewVersion}
+            accountId={principal.accountId}
+            csrfToken={csrfToken}
+            materialVersionId={previewVersion}
+            initialRevision={questionRevision}
+            onReady={() => setQuestionRevision((value) => value + 1)}
+          />
+        )}
+      {learningEnabled && (
+        <PrivateLearningPanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={previewVersion}
+          mode={learningMode}
+          initialRevision={questionRevision}
+          withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+          onProtectionChange={protectLearning}
+        />
+      )}
       {materialLifecycleEnabled && (
         <MaterialLifecyclePanel
           principal={principal}
@@ -680,30 +751,6 @@ function WorkspaceSession({
               setWithdrawnPreview(null);
             onChanged();
           }}
-        />
-      )}
-      {learningEnabled &&
-        previewVersion &&
-        previewVersion !== withdrawnPreview &&
-        principal.kind === "account" &&
-        principal.capabilities.includes("own:uploads:write") && (
-          <QuestionRegeneration
-            key={previewVersion}
-            accountId={principal.accountId}
-            csrfToken={csrfToken}
-            materialVersionId={previewVersion}
-            initialRevision={questionRevision}
-            onReady={() => setQuestionRevision((value) => value + 1)}
-          />
-        )}
-      {learningEnabled && (
-        <PrivateLearningPanel
-          principal={principal}
-          csrfToken={csrfToken}
-          materialVersionId={previewVersion}
-          mode={learningMode}
-          initialRevision={questionRevision}
-          onProtectionChange={protectLearning}
         />
       )}
       {principal.kind === "account" &&

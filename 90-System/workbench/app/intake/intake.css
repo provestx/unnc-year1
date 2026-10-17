@@ -78,6 +78,36 @@
 .intake-panel label {
   font-size: 0.9rem;
 }
+.intake-generation-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--border, #d7dce2);
+  border-radius: 10px;
+  background: #f3f7f4;
+  cursor: pointer;
+}
+.intake-generation-option input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--primary, #164e47);
+}
+.intake-generation-option strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+.intake-generation-option small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted-foreground, #556477);
+  font-size: 12px;
+  line-height: 1.7;
+}
 .intake-file {
   display: block;
   margin-top: 18px;

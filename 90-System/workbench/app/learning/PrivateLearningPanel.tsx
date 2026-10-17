@@ -23,6 +23,7 @@ type Props = {
   csrfToken: string;
   materialVersionId?: string;
   initialRevision?: number;
+  withdrawnMaterialVersionId?: string;
   mode: "disabled" | "synthetic" | "approved_live";
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -58,6 +59,7 @@ function BoundPrivateLearningPanel({
   csrfToken,
   materialVersionId,
   initialRevision = 0,
+  withdrawnMaterialVersionId,
   mode,
   onProtectionChange,
 }: Props & { accountId: string }) {
@@ -393,8 +395,18 @@ function BoundPrivateLearningPanel({
           刷新当前练习并保留作答
         </button>
       )}
+      {withdrawnMaterialVersionId &&
+        withdrawnMaterialVersionId === materialVersionId && (
+          <p role="status">
+            资料已移入回收站，关联题目暂时隐藏。作答草稿仍留在本页，恢复资料后可继续。
+          </p>
+        )}
       {initial && (
-        <fieldset disabled={locked} className="learning-question-picker">
+        <fieldset
+          hidden={initial.materialVersionId === withdrawnMaterialVersionId}
+          disabled={locked}
+          className="learning-question-picker"
+        >
           <legend>选择此课件的验证初始题（最多 20 题）</legend>
           {initial.questions.map((q, index) => (
             <label key={q.questionId} style={{ display: "block" }}>
@@ -469,7 +481,15 @@ function BoundPrivateLearningPanel({
         )}
       </div>
       {session && (
-        <div aria-label="当前个人练习" className="learning-current">
+        <div
+          hidden={Boolean(
+            withdrawnMaterialVersionId &&
+            session.source.selection.materialVersionId ===
+              withdrawnMaterialVersionId,
+          )}
+          aria-label="当前个人练习"
+          className="learning-current"
+        >
           <p>
             {session.state === "archived"
               ? "此练习已归档，可在保留期内恢复。"

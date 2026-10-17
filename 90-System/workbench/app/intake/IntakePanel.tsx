@@ -41,6 +41,8 @@ export type IntakePanelProps = {
   onIntakeIdChange?: (intakeId: string) => void;
   onCommitted?: (receipt: ConfirmationReceipt) => void;
   onCourseCreated?: (course: CourseIdentity) => void;
+  queueUploads?: boolean;
+  onQueued?: (intakeId: string) => void;
   onProtectionChange?: (
     protectedContents: boolean,
     contents?: Array<{ id: string; content: string }>,
@@ -145,6 +147,8 @@ function OwnedIntakePanel({
   onIntakeIdChange,
   onCommitted,
   onCourseCreated,
+  queueUploads = false,
+  onQueued,
   onProtectionChange,
   onStartNew,
   focusUpload,
@@ -218,6 +222,7 @@ function OwnedIntakePanel({
     stopped: boolean;
   } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [generateExercises, setGenerateExercises] = useState(false);
   const [fileSelectionVersion, setFileSelectionVersion] = useState(0);
   const [protectionId] = useState(() => crypto.randomUUID());
   const protectionVersion = useRef(0);
@@ -226,6 +231,7 @@ function OwnedIntakePanel({
     operationId: string;
     file: File;
     images?: File[];
+    autoProcess?: { courseId: string; generateExercises: boolean };
   } | null>(null);
   const [pendingOperation, setPendingOperation] = useState<{
     action: "draft" | "cancel" | "resume";
@@ -591,7 +597,11 @@ function OwnedIntakePanel({
       <header className="intake-header">
         <div>
           <h2 id="intake-title">上传资料</h2>
-          <p>选择资料 → 选择或新建课程 → 识别核对 → 保存。</p>
+          <p>
+            {queueUploads
+              ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
+              : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
+          </p>
         </div>
         {status && (
           <span className="intake-state" role="status">
@@ -618,7 +628,7 @@ function OwnedIntakePanel({
           还没有课程。先在下方创建课程，再上传资料。
         </p>
       )}
-      {!status && canUpload && (
+      {!status && !intakeId && canUpload && (
         <form
           id={uploadFormId}
           className="intake-upload-form"
@@ -631,6 +641,14 @@ function OwnedIntakePanel({
                 operationId: crypto.randomUUID(),
                 file,
                 images: await preparePdfUpload(file),
+                ...(queueUploads
+                  ? {
+                      autoProcess: {
+                        courseId: selectedCourse.courseId,
+                        generateExercises,
+                      },
+                    }
+                  : {}),
               };
               if (!alive.current) return;
               setPendingUpload(upload);
@@ -646,6 +664,16 @@ function OwnedIntakePanel({
                 throw failure;
               }
               if (!alive.current) return;
+              if (upload.autoProcess) {
+                setPendingUpload(null);
+                setFile(null);
+                setCourseChoiceTouched(false);
+                if (fileInput.current) fileInput.current.value = "";
+                onProtectionChange?.(false, []);
+                onIntakeIdChange?.(next.intakeId);
+                onQueued?.(next.intakeId);
+                return;
+              }
               session.applyStatus(next);
               if (accountId)
                 foregroundChain.current = new ForegroundIntakeChain(
@@ -681,8 +709,11 @@ function OwnedIntakePanel({
             <summary>了解文件限制与隐私</summary>
             <p>
               PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。扫描 PDF
-              只识别前 8
-              页。请核对识别文字、课程与截止时间后再保存。不要上传他人的个人信息、成绩或证件；原件保持私有，未经验证的内容不会共享。
+              只识别前 8 页。
+              {queueUploads
+                ? "AI 整理归档后仍请核对文字、分类和截止时间。"
+                : "请核对识别文字、课程与截止时间后再保存。"}
+              不要上传他人的个人信息、成绩或证件；原件保持私有，未经验证的内容不会共享。
             </p>
           </details>
         </form>
@@ -691,7 +722,12 @@ function OwnedIntakePanel({
       {canUpload && !session.receipt && status?.state !== "committed" && (
         <fieldset
           className="intake-course-step"
-          disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
+          disabled={
+            busy ||
+            Boolean(pendingUpload) ||
+            Boolean(pending) ||
+            Boolean(pendingOperation)
+          }
         >
           <legend>2 · 选择或新建课程</legend>
           <label>
@@ -746,11 +782,27 @@ function OwnedIntakePanel({
             />
           )}
           <p className="intake-help">
-            课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。
+            {queueUploads && !status
+              ? "资料会归档到这里选择的课程，只保存在你的账号中。"
+              : "课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。"}
           </p>
         </fieldset>
       )}
-      {!status && canUpload && (
+      {!status && !intakeId && canUpload && queueUploads && (
+        <label className="intake-generation-option">
+          <input
+            type="checkbox"
+            checked={generateExercises}
+            disabled={busy || Boolean(pendingUpload)}
+            onChange={(event) => setGenerateExercises(event.target.checked)}
+          />
+          <span>
+            <strong>同时生成练习题</strong>
+            <small>不勾选时仍识别、整理并归档资料，不生成练习题。</small>
+          </span>
+        </label>
+      )}
+      {!status && !intakeId && canUpload && (
         <div className="intake-actions">
           <button
             type="submit"
@@ -762,14 +814,18 @@ function OwnedIntakePanel({
               ? "重试同一次上传"
               : busy
                 ? "正在上传…"
-                : "上传并读取"}
+                : queueUploads
+                  ? "上传并加入队列"
+                  : "上传并读取"}
           </button>
           <p className="intake-help">
             {!file
               ? "先选择文件。"
               : !selectedCourse || newCourse
                 ? "选择或创建课程后，即可开始识别。"
-                : "3 · 识别完成后核对草稿，再确认保存。"}
+                : queueUploads
+                  ? "上传成功后进入处理队列，离开页面也会继续整理。"
+                  : "3 · 识别完成后核对草稿，再确认保存。"}
           </p>
         </div>
       )}

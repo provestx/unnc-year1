@@ -36,11 +36,20 @@ export const locationDefaults = {
   hfull: false,
   htpage: 1,
 };
-const views = ["today", "tasks", "courses", "practice", "history", "sync"];
+const views = [
+  "today",
+  "tasks",
+  "courses",
+  "processing",
+  "practice",
+  "history",
+  "sync",
+];
 const paths = {
   today: "/",
   tasks: "/tasks",
   courses: "/courses",
+  processing: "/processing",
   practice: "/practice",
   history: "/history",
   sync: "/sync",
@@ -173,6 +182,7 @@ const pageLocationKeys = {
   sync: [],
   tasks: ["troute", ...taskLocationKeys],
   courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
+  processing: [],
   practice: ["mode", "pcourse"],
   history: [
     "hroute",

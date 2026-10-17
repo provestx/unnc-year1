@@ -10,6 +10,7 @@ import {
   createMaterialLifecycleClient,
   MaterialLifecycleMutationQueue,
 } from "../../lib/materials/lifecycle-client";
+import "./material-lifecycle.css";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -62,6 +63,10 @@ function BoundMaterialLifecyclePanel({
   onBeforeWithdraw,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<Scope | null>(null);
+  const reconciled = useRef(onReconciled);
+  useLayoutEffect(() => {
+    reconciled.current = onReconciled;
+  }, [onReconciled]);
   const mutationInProgress = useRef(false);
   const protectionVersion = useRef(0);
   const [protectionId] = useState(
@@ -140,7 +145,10 @@ function BoundMaterialLifecyclePanel({
       void client
         .lifecycle(materialVersionId)
         .then((view) => {
-          if (!signal.aborted && scope.currentRead === 0) setCurrent(view);
+          if (!signal.aborted && scope.currentRead === 0) {
+            setCurrent(view);
+            reconciled.current(view);
+          }
         })
         .catch(() => {
           if (!signal.aborted && scope.currentRead === 0)
@@ -257,6 +265,18 @@ function BoundMaterialLifecyclePanel({
     setNotice("");
     try {
       if (action === "withdraw" && material) {
+        if (material.affectedQuestionCount == null) {
+          setNotice(
+            "关联练习题数量尚未核对，未发送删除请求。请先刷新本人材料状态。",
+          );
+          return;
+        }
+        if (
+          !window.confirm(
+            `删除此资料会同时移除 ${material.affectedQuestionCount} 道关联练习题，已保存的作答与评分历史仍保留。资料可在 30 天内从回收站恢复。确认删除？`,
+          )
+        )
+          return;
         const allowed = await onBeforeWithdraw(material.materialVersionId);
         if (scope.controller.signal.aborted) return;
         if (!allowed) {
@@ -281,7 +301,7 @@ function BoundMaterialLifecyclePanel({
       showLifecycle(result.lifecycle);
       setNotice(
         result.receipt.action === "withdraw"
-          ? "撤回已确认。本人原件仍保留，其他上传者已有引用不受影响。"
+          ? "资料已移入回收站，关联练习题已隐藏，作答与评分历史保留。可在 30 天内恢复。"
           : "恢复已确认，已刷新本人的材料状态。",
       );
       onChange({
@@ -313,7 +333,7 @@ function BoundMaterialLifecyclePanel({
       className="material-lifecycle-panel"
       aria-label="本人材料撤回与回收站"
     >
-      <h3>本人材料与回收站</h3>
+      <h3>资料管理与回收站</h3>
       <p>
         撤回本人的上传资格后，原件仍保留，其他上传者的有效引用不受影响。个人作答与评分始终私有。
       </p>
@@ -348,20 +368,42 @@ function BoundMaterialLifecyclePanel({
       ))}
       {materialVersionId && (
         <div aria-label="当前材料上传状态">
+          {current?.state === "active" && (
+            <p>
+              {current.affectedQuestionCount == null
+                ? "关联练习题数量暂时无法核对，请刷新状态后再删除。"
+                : `此资料关联 ${current.affectedQuestionCount} 道练习题。删除资料会同时移除这些题目，已保存的作答与评分历史仍保留。`}
+            </p>
+          )}
           {current?.state === "active" ? (
             <button
               type="button"
+              className="material-delete-trigger"
               disabled={
                 locked ||
                 needsReconciliation(current.materialVersionId) ||
+                current.affectedQuestionCount == null ||
                 current.receiptIds.length === 0
               }
               onClick={() => void change("withdraw", current)}
             >
-              撤回此材料的本人上传资格
+              删除此资料
             </button>
           ) : current?.state === "withdrawn" ? (
-            <p>此材料的本人上传资格已撤回。</p>
+            <div>
+              <p>此资料已移入回收站。</p>
+              <button
+                type="button"
+                disabled={
+                  locked ||
+                  !current.canRestore ||
+                  needsReconciliation(current.materialVersionId)
+                }
+                onClick={() => void change("restore", current)}
+              >
+                恢复此资料
+              </button>
+            </div>
           ) : (
             <p>当前材料的本人上传状态尚未确认。</p>
           )}

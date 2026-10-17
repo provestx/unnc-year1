@@ -1,0 +1,68 @@
+.material-lifecycle-panel {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+}
+.material-lifecycle-panel > h3 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+.material-lifecycle-panel p {
+  margin: 10px 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.material-lifecycle-panel button {
+  min-height: 44px;
+  margin: 8px 10px 8px 0;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--primary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.material-lifecycle-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.material-lifecycle-panel .material-delete-trigger {
+  background: #fff5f4;
+  color: #a0443d;
+  border-color: #e8c9c5;
+}
+.material-lifecycle-panel > div {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.material-lifecycle-panel h4 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.material-lifecycle-panel ul {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.material-lifecycle-panel li {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.material-lifecycle-panel [role="alert"] {
+  color: var(--destructive);
+}
+@media (max-width: 600px) {
+  .material-lifecycle-panel {
+    padding: 16px;
+  }
+}
