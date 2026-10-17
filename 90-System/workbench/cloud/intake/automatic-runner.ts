@@ -105,6 +105,12 @@ export async function runAutomaticUploads(
         await finish(claimed, "needs_review", "MODEL_DISABLED");
         break;
       }
+      // Extracted tasks are proposals. Only the user's explicit confirmation
+      // may create tasks; leave the complete draft available in the review UI.
+      if (stage === "archive" && claimed.draft?.value.tasks.length) {
+        await finish(claimed, "needs_review");
+        break;
+      }
       const authority = await authorizeAutomaticIntake(repository, claimed);
       if (stage === "parse") await service.parseAutomatic(authority, claimed);
       else if (stage === "recognize")

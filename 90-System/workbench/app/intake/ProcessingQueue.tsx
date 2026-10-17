@@ -105,7 +105,7 @@ export function ProcessingQueue({
     [notice, setNotice] = useState("");
   const reviewProtected = useRef(false),
     mounted = useRef(true),
-    reading = useRef(false),
+    reading = useRef<number | null>(null),
     revision = useRef(0);
   const protectedSlots = useRef(
     new Map<string, { id: string; content: string }>(),
@@ -120,11 +120,15 @@ export function ProcessingQueue({
       ]),
     [onProtectionChange],
   );
+  const invalidateReads = useCallback(() => {
+    revision.current++;
+    reading.current = null;
+  }, []);
   const refresh = useCallback(
     async (cursor?: string) => {
-      if (reading.current) return;
-      reading.current = true;
+      if (reading.current !== null) return;
       const request = ++revision.current;
+      reading.current = request;
       setBusy(true);
       try {
         const next = await client.queue(cursor);
@@ -152,7 +156,7 @@ export function ProcessingQueue({
             "暂时无法读取队列，以下保留上次确认的状态。刷新只读取进度，不会重新识别或扣额。",
           );
       } finally {
-        reading.current = false;
+        if (reading.current === request) reading.current = null;
         if (mounted.current && request === revision.current) setBusy(false);
       }
     },
@@ -164,9 +168,6 @@ export function ProcessingQueue({
     void Promise.resolve().then(() => {
       if (current) void refresh();
     });
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 15000);
     const visible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
@@ -174,11 +175,21 @@ export function ProcessingQueue({
     return () => {
       current = false;
       mounted.current = false;
-      window.clearInterval(timer);
+      invalidateReads();
       document.removeEventListener("visibilitychange", visible);
       onProtectionChange(false, []);
     };
-  }, [refresh, onProtectionChange]);
+  }, [refresh, onProtectionChange, invalidateReads]);
+  const hasRunningItems =
+    page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
+    false;
+  useEffect(() => {
+    if (!hasRunningItems) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasRunningItems, refresh]);
   const protectReview = useCallback(
     (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       reviewProtected.current = value;
@@ -450,7 +461,7 @@ export function ProcessingQueue({
                                 ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
                                 : item.state === "failed"
                                   ? "本次处理未完成，资料仍保留。不会自动重试识别。"
-                                  : "资料暂未归档，请核对分类和整理结果。"}
+                                  : "资料暂未归档，请核对分类、整理结果和待办；待办仅在你确认后保存。"}
                 </p>
                 {item.errorCode && (
                   <small className="processing-code">
@@ -471,7 +482,7 @@ export function ProcessingQueue({
                           setReview(item.intakeId);
                       }}
                     >
-                      核对并归档
+                      核对资料与待办
                     </Button>
                   )}
                   {item.state === "archived" && (

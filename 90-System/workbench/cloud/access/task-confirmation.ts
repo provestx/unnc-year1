@@ -476,24 +476,36 @@ export function createTaskConfirmationPort(
         )
       )
         throw new TaskConfirmationError("UNAVAILABLE");
-      for (const record of value.records) {
-        const link = await env.DB.prepare(
-          "SELECT draft_task_id,evidence_json FROM material_task_links WHERE owner_id=? AND task_id=? AND material_version_id=?",
+      if (value.records.length) {
+        const result = await env.DB.prepare(
+          `SELECT l.task_id,l.draft_task_id,l.evidence_json,c.payload FROM material_task_links l JOIN account_task_content c ON c.owner_id=l.owner_id AND c.task_key=l.task_id WHERE l.owner_id=? AND l.material_version_id=? AND l.task_id IN (${value.records.map(() => "?").join(",")})`,
         )
-          .bind(plan.ownerId, record.taskId, value.versionId)
-          .first<{ draft_task_id: string; evidence_json: string }>();
-        const body = await env.DB.prepare(
-          "SELECT payload FROM account_task_content WHERE owner_id=? AND task_key=?",
-        )
-          .bind(plan.ownerId, record.taskId)
-          .first<{ payload: string }>();
-        if (
-          !link ||
-          link.draft_task_id !== record.draftId ||
-          link.evidence_json !== record.evidence ||
-          body?.payload !== record.body
-        )
+          .bind(
+            plan.ownerId,
+            value.versionId,
+            ...value.records.map((record) => record.taskId),
+          )
+          .all<{
+            task_id: string;
+            draft_task_id: string;
+            evidence_json: string;
+            payload: string;
+          }>();
+        if (!result.success || result.results.length !== value.records.length)
           throw new TaskConfirmationError("UNAVAILABLE");
+        const rows = new Map(result.results.map((row) => [row.task_id, row]));
+        if (rows.size !== value.records.length)
+          throw new TaskConfirmationError("UNAVAILABLE");
+        for (const record of value.records) {
+          const row = rows.get(record.taskId);
+          if (
+            !row ||
+            row.draft_task_id !== record.draftId ||
+            row.evidence_json !== record.evidence ||
+            row.payload !== record.body
+          )
+            throw new TaskConfirmationError("UNAVAILABLE");
+        }
       }
     } catch (error) {
       if (error instanceof TaskConfirmationError) throw error;

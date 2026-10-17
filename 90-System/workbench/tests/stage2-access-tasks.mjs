@@ -179,6 +179,36 @@ function observeWrites(DB) {
   };
   return calls;
 }
+function observeReads(DB) {
+  const calls = [];
+  // Native D1 statements expose methods through their proxy; observe calls
+  // without replacing those methods or substituting any SQL/results.
+  const observe = (statement, query) =>
+    new Proxy(statement, {
+      get(target, key) {
+        if (key === "bind")
+          return (...values) => observe(target.bind(...values), query);
+        if (key === "first" || key === "all")
+          return (...values) => {
+            calls.push({ query, method: key });
+            return target[key](...values);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  return {
+    calls,
+    DB: new Proxy(DB, {
+      get(target, key) {
+        if (key === "prepare")
+          return (query) => observe(target.prepare(query), query);
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+}
 async function fixture(t, runtime, options = {}) {
   let DB;
   if (runtime === "SQLite") {
@@ -860,7 +890,24 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
       `30-draft task plan: ${plan.statements.length} statements, maximum ${Math.max(...plan.statements.map((statement) => statement.bindings.length))} SQL bindings`,
     );
     await f.DB.batch(f.statements(plan));
+    const observed = observeReads(f.DB);
+    f.env.DB = observed.DB;
     await f.port.verify(plan);
+    const contentReads = observed.calls.filter(({ query }) =>
+      /material_task_links|account_task_content/.test(query),
+    );
+    assert.equal(contentReads.length, 1);
+    assert.equal(contentReads[0].method, "all");
+    assert.match(contentReads[0].query, /JOIN account_task_content/);
+    assert.equal(
+      observed.calls.filter(({ query }) =>
+        /SELECT payload FROM workbench_snapshot/.test(query),
+      ).length,
+      2,
+    );
+    t.diagnostic(
+      "30-draft verification: 1 owner/version-bounded link/body JOIN; 2 immutable receipt/state reads (was 60 link/body reads)",
+    );
     assert.equal(plan.taskIds.length, 30);
     assert.equal((await rows(f.DB, "account_task_content")).length, 30);
     const links = await rows(f.DB, "material_task_links");
@@ -904,6 +951,35 @@ for (const runtime of ["SQLite", "Miniflare D1"]) {
       .bind(operation2, accounts[0].id)
       .run();
     await assert.rejects(f.port.verify(plan), hasCode("UNAVAILABLE"));
+  });
+
+  test(`${runtime}: readback cannot substitute another owner or material version with identical content`, async (t) => {
+    const f = await fixture(t, runtime);
+    const plan = await f.prepare();
+    await f.DB.batch(f.statements(plan));
+    const link = (await rows(f.DB, "material_task_links"))[0];
+    const body = (await rows(f.DB, "account_task_content"))[0];
+    for (const [column, replacement] of [
+      ["owner_id", accounts[1].id],
+      ["material_version_id", operation2],
+    ]) {
+      await f.DB.prepare(`UPDATE material_task_links SET ${column}=?`)
+        .bind(replacement)
+        .run();
+      await assert.rejects(f.port.verify(plan), hasCode("UNAVAILABLE"));
+      await f.DB.prepare(`UPDATE material_task_links SET ${column}=?`)
+        .bind(link[column])
+        .run();
+      await f.port.verify(plan);
+    }
+    await f.DB.prepare("UPDATE account_task_content SET owner_id=?")
+      .bind(accounts[1].id)
+      .run();
+    await assert.rejects(f.port.verify(plan), hasCode("UNAVAILABLE"));
+    await f.DB.prepare("UPDATE account_task_content SET owner_id=?")
+      .bind(body.owner_id)
+      .run();
+    await f.port.verify(plan);
   });
 
   test(`${runtime}: verify rejects modified evidence or body without changing the receipt`, async (t) => {

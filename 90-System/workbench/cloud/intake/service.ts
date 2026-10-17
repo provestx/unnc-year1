@@ -1466,6 +1466,7 @@ export class IntakeService implements IntakePort {
       completion = record.draftCompletion;
     if (
       !record.draft ||
+      record.draft.value.tasks.length !== 0 ||
       job?.state !== "complete" ||
       !completion ||
       completion.operationId !== job.operationId ||
