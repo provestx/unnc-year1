@@ -6,6 +6,7 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { LearningSession, Mastery } from "../../lib/learning/domain";
+import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import {
   canUsePrivateLearning,
@@ -17,6 +18,7 @@ import {
   type LearningRoute,
   type PracticeRemaining,
 } from "../../lib/learning/client";
+import "./learning-records.css";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -25,6 +27,10 @@ type Props = {
   initialRevision?: number;
   withdrawnMaterialVersionId?: string;
   mode: "disabled" | "synthetic" | "approved_live";
+  presentation?: "inline" | "practice" | "history";
+  practiceSessionId?: string;
+  practiceRequestId?: number;
+  onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
 type LearningScope = {
@@ -61,11 +67,16 @@ function BoundPrivateLearningPanel({
   initialRevision = 0,
   withdrawnMaterialVersionId,
   mode,
+  presentation = "inline",
+  practiceSessionId,
+  practiceRequestId = 0,
+  onContinue,
   onProtectionChange,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
   const preserveOperationDraft = useRef(false);
+  const requestedSession = useRef<string | null>(null);
   const leavePrompts = useRef(new LeavePromptCoordinator());
   const [history, setHistory] = useState<LearningHistory>([]);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
@@ -193,6 +204,7 @@ function BoundPrivateLearningPanel({
     );
     if (!preserveDraft) setAnswer("");
     setMastery([]);
+    if (presentation === "history" || value.mode === "drill") return;
     try {
       const items = await scope.client.mastery(value.source.selection);
       if (!scope.controller.signal.aborted) setMastery(items);
@@ -299,7 +311,13 @@ function BoundPrivateLearningPanel({
     setError("");
     setNotice("");
     try {
-      await showSession(await scope.client.session(sessionId), scope);
+      const value = await scope.client.session(sessionId);
+      if (scope.controller.signal.aborted) return;
+      if (presentation !== "history" && value.mode === "drill") {
+        setError("这份记录属于精细追问，请从精细追问入口继续。");
+        return;
+      }
+      await showSession(value, scope);
     } catch {
       if (!scope.controller.signal.aborted) {
         // A failed read did not replace the draft. The next retry needs fresh
@@ -312,6 +330,19 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
+  useEffect(() => {
+    const request = `${practiceRequestId}:${practiceSessionId}`;
+    if (
+      !practiceSessionId ||
+      presentation !== "practice" ||
+      inProgress.current ||
+      pending ||
+      requestedSession.current === request
+    )
+      return;
+    requestedSession.current = request;
+    void Promise.resolve().then(() => restoreHistory(practiceSessionId));
+  });
   const reloadHistory = async () => {
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending) return;
@@ -356,28 +387,45 @@ function BoundPrivateLearningPanel({
     !grading &&
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
+  const historyOnly = presentation === "history";
+  const visibleHistory =
+    presentation === "practice"
+      ? history
+          .filter((entry) => entry.state === "active" && entry.mode !== "drill")
+          .slice(0, 3)
+      : history;
   return (
     <section
       id="personal-practice"
       aria-label="我的私人练习"
-      className="private-learning-panel"
+      className={`private-learning-panel${historyOnly ? " learning-records" : ""}`}
     >
-      <h3>我的练习</h3>
-      <p>作答、评分和掌握情况保存到本人网站账号。</p>
+      <h3>{historyOnly ? "全部练习记录" : "我的练习"}</h3>
+      <p>
+        {historyOnly
+          ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
+          : "作答、评分和掌握情况保存到本人网站账号。"}
+      </p>
       <p>
         上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进
       </p>
-      <p role="status" className="learning-quota">
-        {remaining
-          ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
-          : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。"}
-      </p>
-      {mode === "synthetic" ? (
-        <p role="note">模拟评分预览：结果仅用于开发验证，没有调用真实 AI。</p>
-      ) : mode === "approved_live" ? (
-        <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
-      ) : (
-        <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
+      {!historyOnly && (
+        <>
+          <p role="status" className="learning-quota">
+            {remaining
+              ? `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`
+              : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。"}
+          </p>
+          {mode === "synthetic" ? (
+            <p role="note">
+              模拟评分预览：结果仅用于开发验证，没有调用真实 AI。
+            </p>
+          ) : mode === "approved_live" ? (
+            <p>AI 批改已启用，点击批改会将已保存的作答发送给模型。</p>
+          ) : (
+            <p>AI 评分尚未启用，可以保存并恢复本人的作答。</p>
+          )}
+        </>
       )}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
@@ -401,7 +449,7 @@ function BoundPrivateLearningPanel({
             资料已移入回收站，关联题目暂时隐藏。作答草稿仍留在本页，恢复资料后可继续。
           </p>
         )}
-      {initial && (
+      {!historyOnly && initial && (
         <fieldset
           hidden={initial.materialVersionId === withdrawnMaterialVersionId}
           disabled={locked}
@@ -448,11 +496,13 @@ function BoundPrivateLearningPanel({
           </button>
         </fieldset>
       )}
-      {!initial && materialVersionId && (
+      {!historyOnly && !initial && materialVersionId && (
         <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
       )}
       <div aria-label="本人练习历史" className="learning-history">
-        <h4>已保存的练习</h4>
+        <h4>
+          {presentation === "practice" ? "最近保存的练习" : "已保存的练习"}
+        </h4>
         <button
           type="button"
           disabled={locked}
@@ -460,20 +510,23 @@ function BoundPrivateLearningPanel({
         >
           刷新练习列表
         </button>
-        {history.length === 0 ? (
+        {visibleHistory.length === 0 ? (
           <p>暂无练习记录。</p>
         ) : (
           <ul>
-            {history.map((entry, index) => (
+            {visibleHistory.map((entry, index) => (
               <li key={entry.sessionId}>
                 <button
                   type="button"
                   disabled={locked}
                   onClick={() => void restoreHistory(entry.sessionId)}
                 >
-                  练习 {index + 1} ·{" "}
-                  {new Date(entry.updatedAt).toLocaleString("zh-CN")} ·{" "}
-                  {entry.state === "archived" ? "已归档" : "进行中"}
+                  {entry.mode === "drill" ? "追问" : "练习"} {index + 1} ·{" "}
+                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                    hour12: false,
+                  })}{" "}
+                  北京时间 · {entry.state === "archived" ? "已归档" : "进行中"}
                 </button>
               </li>
             ))}
@@ -491,51 +544,122 @@ function BoundPrivateLearningPanel({
           className="learning-current"
         >
           <p>
+            {session.mode === "drill" ? "精细追问 · " : "掌握检测 · "}
             {session.state === "archived"
               ? "此练习已归档，可在保留期内恢复。"
-              : "逐题作答并保存。"}
+              : historyOnly
+                ? "已保存的练习与反馈。"
+                : "逐题作答并保存。"}
           </p>
-          <label>
-            选择题目{" "}
-            <select
-              value={questionId}
-              disabled={locked}
-              onChange={(event) => {
-                if (event.target.value === questionId || !allowReplacement())
-                  return;
-                setQuestionId(event.target.value);
-                setAnswer("");
-                setNotice("");
-              }}
-            >
-              {session.source.questions.map((q, index) => (
-                <option key={q.questionId} value={q.questionId}>
-                  第 {index + 1} 题
-                </option>
-              ))}
-            </select>
-          </label>
-          {question && <p className="learning-question">{question.prompt}</p>}
-          {latestAnswer && (
-            <div className="learning-saved-answer">
-              <h4>最近保存的本人作答</h4>
-              <p style={{ whiteSpace: "pre-wrap" }}>{latestAnswer.text}</p>
-              {latestAnswer.grade && (
-                <p className="learning-grade">
-                  评分：
-                  {
-                    {
-                      correct: "正确",
-                      partial: "部分正确",
-                      incorrect: "需要修正",
-                    }[latestAnswer.grade.verdict]
+          {!historyOnly && (
+            <label>
+              选择题目{" "}
+              <select
+                value={questionId}
+                disabled={locked}
+                onChange={(event) => {
+                  if (event.target.value === questionId || !allowReplacement())
+                    return;
+                  setQuestionId(event.target.value);
+                  setAnswer("");
+                  setNotice("");
+                }}
+              >
+                {session.source.questions.map((q, index) => (
+                  <option key={q.questionId} value={q.questionId}>
+                    第 {index + 1} 题
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {!historyOnly && question && (
+            <p className="learning-question">
+              {session.guided?.prompt || question.prompt}
+            </p>
+          )}
+          {historyOnly ? (
+            <div className="learning-answer-history">
+              <h4>原答与补答记录</h4>
+              {session.answers.length === 0 ? (
+                <p>这轮尚未保存作答。</p>
+              ) : (
+                session.answers.map((saved, index) => (
+                  <article key={saved.answerId}>
+                    <h4>
+                      第 {index + 1} 次保存 ·{" "}
+                      {session.source.questions.findIndex(
+                        (q) => q.questionId === saved.questionId,
+                      ) + 1}{" "}
+                      题
+                    </h4>
+                    <p className="learning-question">
+                      {session.guided?.prompt ||
+                        session.source.questions.find(
+                          (q) => q.questionId === saved.questionId,
+                        )?.prompt}
+                    </p>
+                    <p style={{ whiteSpace: "pre-wrap" }}>{saved.text}</p>
+                    {saved.grade ? (
+                      <>
+                        <p className="learning-grade">
+                          {
+                            {
+                              correct: "正确",
+                              partial: "部分正确",
+                              incorrect: "需要修正",
+                            }[saved.grade.verdict]
+                          }
+                          。{saved.grade.feedback}
+                        </p>
+                        {saved.grade.keyPoints && (
+                          <ul>
+                            {saved.grade.keyPoints.map((point, n) => (
+                              <li key={n}>{point}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    ) : (
+                      <p>尚未批改</p>
+                    )}
+                  </article>
+                ))
+              )}
+              {onContinue && (
+                <button
+                  type="button"
+                  disabled={locked || session.readOnly}
+                  onClick={() =>
+                    onContinue(session.sessionId, session.mode || "mastery")
                   }
-                  。{latestAnswer.grade.feedback}
-                </p>
+                >
+                  去练习页继续
+                </button>
               )}
             </div>
+          ) : (
+            latestAnswer && (
+              <div className="learning-saved-answer">
+                <h4>最近保存的本人作答</h4>
+                <p style={{ whiteSpace: "pre-wrap" }}>{latestAnswer.text}</p>
+                {latestAnswer.grade && (
+                  <p className="learning-grade">
+                    评分：
+                    {
+                      {
+                        correct: "正确",
+                        partial: "部分正确",
+                        incorrect: "需要修正",
+                      }[latestAnswer.grade.verdict]
+                    }
+                    。{latestAnswer.grade.feedback}
+                  </p>
+                )}
+              </div>
+            )
           )}
-          {currentMastery && (
+          {!historyOnly && currentMastery && (
             <p>
               掌握情况：{currentMastery.mastery}。下次练习提示：
               {currentMastery.nextPrompt}
@@ -546,84 +670,92 @@ function BoundPrivateLearningPanel({
               材料资格已更新。这份历史作答只读，请从当前可靠题重新开设练习。
             </p>
           )}
-          <label>
-            我的新作答{" "}
-            <textarea
-              className="learning-answer"
-              value={answer}
-              maxLength={8000}
-              disabled={
-                locked || session.state !== "active" || session.readOnly
-              }
-              onChange={(event) => setAnswer(event.target.value)}
-            />
-          </label>
-          <div className="private-learning-actions">
-            <button
-              type="button"
-              disabled={
-                locked ||
-                session.state !== "active" ||
-                session.readOnly ||
-                !question ||
-                !answer.trim()
-              }
-              onClick={() =>
-                mutationInput &&
-                void mutate("answer", { ...mutationInput, questionId, answer })
-              }
-            >
-              保存本题作答
-            </button>
-            <button
-              type="button"
-              disabled={locked || mode === "disabled" || !gradeable}
-              onClick={() =>
-                mutationInput && void mutate("grade", mutationInput)
-              }
-            >
-              {mode === "synthetic"
-                ? "模拟批改已保存作答"
-                : "AI 批改已保存作答"}
-            </button>
-            <button
-              type="button"
-              disabled={locked || !grading}
-              onClick={() =>
-                mutationInput && void mutate("cancel", mutationInput)
-              }
-            >
-              取消当前批改
-            </button>
-            <button
-              type="button"
-              disabled={locked}
-              onClick={() =>
-                mutationInput &&
-                void mutate(
-                  session.state === "archived" ? "restore" : "archive",
-                  mutationInput,
-                )
-              }
-            >
-              {session.state === "archived" ? "恢复练习" : "归档练习"}
-            </button>
-          </div>
-          {session.job?.state === "unknown" ||
-          session.job?.delivery === "possibly_sent" ? (
-            <p role="status" className="learning-job-state">
-              此前批改发送状态待核对，暂不能重新批改。
-            </p>
-          ) : session.job?.state === "failed" &&
-            session.job.delivery === "not_sent" ? (
-            <p role="status" className="learning-job-state">
-              本轮批改未发送，已保存和当前作答仍保留。核对剩余额度后可重试。
-            </p>
-          ) : grading ? (
-            <p role="status" className="learning-job-state">
-              批改处理中，可稍后重新打开此练习核对结果。
-            </p>
-          ) : null}
+          {!historyOnly && (
+            <>
+              <label>
+                我的新作答{" "}
+                <textarea
+                  className="learning-answer"
+                  value={answer}
+                  maxLength={8000}
+                  disabled={
+                    locked || session.state !== "active" || session.readOnly
+                  }
+                  onChange={(event) => setAnswer(event.target.value)}
+                />
+              </label>
+              <div className="private-learning-actions">
+                <button
+                  type="button"
+                  disabled={
+                    locked ||
+                    session.state !== "active" ||
+                    session.readOnly ||
+                    !question ||
+                    !answer.trim()
+                  }
+                  onClick={() =>
+                    mutationInput &&
+                    void mutate("answer", {
+                      ...mutationInput,
+                      questionId,
+                      answer,
+                    })
+                  }
+                >
+                  保存本题作答
+                </button>
+                <button
+                  type="button"
+                  disabled={locked || mode === "disabled" || !gradeable}
+                  onClick={() =>
+                    mutationInput && void mutate("grade", mutationInput)
+                  }
+                >
+                  {mode === "synthetic"
+                    ? "模拟批改已保存作答"
+                    : "AI 批改已保存作答"}
+                </button>
+                <button
+                  type="button"
+                  disabled={locked || !grading}
+                  onClick={() =>
+                    mutationInput && void mutate("cancel", mutationInput)
+                  }
+                >
+                  取消当前批改
+                </button>
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() =>
+                    mutationInput &&
+                    void mutate(
+                      session.state === "archived" ? "restore" : "archive",
+                      mutationInput,
+                    )
+                  }
+                >
+                  {session.state === "archived" ? "恢复练习" : "归档练习"}
+                </button>
+              </div>
+              {session.job?.state === "unknown" ||
+              session.job?.delivery === "possibly_sent" ? (
+                <p role="status" className="learning-job-state">
+                  此前批改发送状态待核对，暂不能重新批改。
+                </p>
+              ) : session.job?.state === "failed" &&
+                session.job.delivery === "not_sent" ? (
+                <p role="status" className="learning-job-state">
+                  本轮批改未发送，已保存和当前作答仍保留。核对剩余额度后可重试。
+                </p>
+              ) : grading ? (
+                <p role="status" className="learning-job-state">
+                  批改处理中，可稍后重新打开此练习核对结果。
+                </p>
+              ) : null}
+            </>
+          )}
         </div>
       )}
     </section>
