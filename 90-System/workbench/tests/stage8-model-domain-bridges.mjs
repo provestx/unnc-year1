@@ -28,6 +28,7 @@ await build({
       'export {learningModelHash} from "./cloud/learning/model.ts";',
       'export {learningSourceFingerprint} from "./cloud/learning/source.ts";',
       'export {strictGradeValidator} from "./lib/learning/validation.ts";',
+      'export {LearningError} from "./lib/learning/domain.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -682,7 +683,15 @@ test("strict invalid output stays private while reported usage settles without d
       domain === "draft"
         ? pair.draftProvider.classify(f.intake)
         : pair.learningModel.grade(f.learning, undefined, async () => {});
-    await assert.rejects(invoke(), rejects("UNAVAILABLE"));
+    await assert.rejects(invoke(), (error) => {
+      assert.equal(
+        error.code,
+        domain === "grade" ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
+      );
+      assert.equal(error.outcome, domain === "grade" ? "reported" : undefined);
+      return true;
+    });
+    // An old failed record never acquires a new settlement credential on replay.
     await assert.rejects(invoke(), rejects("UNAVAILABLE"));
     assert.equal(sends, 1);
     assert.equal((await f.pool()).reservations[0].state, "consumed");
@@ -1014,4 +1023,134 @@ test("scan metadata without a private image group refuses before an empty text r
       .n,
     0,
   );
+});
+
+test("reported failure credential is bound to its exact executor/request/actor/realm and cannot be copied or consumed twice", async (t) => {
+  const f = await fixture(t);
+  const raw = {
+    actor: f.actor,
+    purpose: "private_learning_grade",
+    operationId: f.learning.operationId,
+    attemptId: f.learning.attemptId,
+    resource: { kind: "learning_session", id: f.learning.sessionId },
+    templateId: "domain-private_learning_grade",
+    maxOutputTokens: 512,
+    source: {
+      kind: "text",
+      text: "SYNTHETIC bound input",
+      originalSha256: f.learning.source.fingerprint,
+    },
+  };
+  const prepared = await api.prepareModelRequest(f.authority, raw, epoch);
+  const quote = api.quoteModelRequest(prepared, epoch);
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(epoch + 60000).toISOString(),
+    epoch,
+  );
+  const options = {
+    ...f.options().execution,
+    revalidate: async () => {},
+    transport: async () => envelope({ invalid: true }),
+    validateOutput: async () => {
+      throw new api.LearningError("UNSAFE_OUTPUT", 422);
+    },
+  };
+  const executor = api.createSyntheticModelExecutor(options);
+  let error;
+  await assert.rejects(executor.execute(prepared, quote, permit), (e) => {
+    error = e;
+    return e.code === "UNSAFE_OUTPUT";
+  });
+  assert.equal((await f.pool()).reservations[0].chargedCostMicros, 2080);
+  const forged = Object.assign(new Error("PRIVATE_UNTRUSTED"), {
+    billing: "reported",
+    outcome: "reported",
+    code: "UNSAFE_OUTPUT",
+  });
+  assert.equal(
+    api.consumeReportedModelFailure(forged, executor, prepared),
+    null,
+  );
+  assert.equal(
+    api.consumeReportedModelFailure(
+      new api.LearningError(error.code, error.status),
+      executor,
+      prepared,
+    ),
+    null,
+  );
+  assert.equal(
+    api.consumeReportedModelFailure(error, { ...executor }, prepared),
+    null,
+  );
+  assert.equal(
+    api.consumeReportedModelFailure(
+      error,
+      api.createSyntheticModelExecutor(options),
+      prepared,
+    ),
+    null,
+  );
+  assert.equal(
+    api.consumeReportedModelFailure(
+      error,
+      api.createModelExecutor(options),
+      prepared,
+    ),
+    null,
+  );
+  const sameBytesAnotherRequest = await api.prepareModelRequest(
+    f.authority,
+    raw,
+    epoch,
+  );
+  assert.equal(sameBytesAnotherRequest.requestHash, prepared.requestHash);
+  assert.equal(
+    api.consumeReportedModelFailure(error, executor, sameBytesAnotherRequest),
+    null,
+  );
+  assert.equal(
+    api.consumeReportedModelFailure(error, executor, { ...prepared }),
+    null,
+  );
+  assert.deepEqual(api.consumeReportedModelFailure(error, executor, prepared), {
+    code: "UNSAFE_OUTPUT",
+    status: 422,
+  });
+  assert.equal(
+    api.consumeReportedModelFailure(error, executor, prepared),
+    null,
+  );
+});
+
+test("an acknowledged reported internal validation failure preserves UNAVAILABLE instead of inventing a schema failure", async (t) => {
+  const f = await fixture(t);
+  const pair = f.bridge({
+    learningValidator: {
+      async validate() {
+        throw Object.assign(new Error("PRIVATE_INTERNAL_ERROR"), {
+          code: "UNSAFE_OUTPUT",
+          billing: "reported",
+        });
+      },
+    },
+  });
+  await assert.rejects(
+    pair.learningModel.grade(f.learning, undefined, async () => {}),
+    (error) => {
+      assert.equal(error.code, "UNAVAILABLE");
+      assert.equal(error.outcome, "reported");
+      assert.equal(String(error).includes("PRIVATE_INTERNAL"), false);
+      return true;
+    },
+  );
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations[0].state, "consumed");
+  assert.equal((await f.pool()).reservations[0].chargedCostMicros, 2080);
+  await assert.rejects(
+    pair.learningModel.grade(f.learning, undefined, async () => {}),
+    rejects("UNAVAILABLE"),
+  );
+  assert.equal(f.sends(), 1);
 });

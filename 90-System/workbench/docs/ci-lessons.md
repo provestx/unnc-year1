@@ -294,3 +294,11 @@
 - 集成检查同时发现S025混合“不会+正常回答”的模型调用计划数与真正发送数不符，并须保留原题数计数；修复和验证在新候选完成后单独记录，不以原单一路径检查冒充混合场景已通过。
 - 新候选已修正实际调用数与题数分离，零模型专用入口仅新增零预占/零费用的幂等settled计题，不修改旧unknown。完整recall27/27、原生D1预算及正式bootstrap11/11通过；修复两处不存在的Question知识点字段后，TypeScript与相关recall5/5通过。真实schema只读 [39011386657](https://github.com/provestx/unnc-year1/actions/runs/39011386657) 的7个约束旗标、1表/7约束/14列均匹配，零写入；不把结构读取冒称生产零模型计题业务已执行。
 - 下次最小检查：发布前核对所有并行合入内容；源码tree不同必须形成新的完整候选，再验证受影响路径，不把来源检查视为可豁免的CI。
+
+## 2026-10-17：性能验收固定 SELECT 被真实 D1 以 HTTP400 拒绝
+
+- 只读诊断 Actions [39044469989](https://github.com/provestx/unnc-year1/actions/runs/39044469989)，job `117430347638`；候选与实际checkout为 `ffbc1a822b32ecfcdc60145dcaacc806401de51f`。一条固定新合成会话SELECT返回HTTP400、稳定码`HTTP_ERROR`，未写入、未新增AI，不计验收通过；线上发布`fd282599f5be1cf92757c739e9762867a17c9e3e`未因此回退。
+- 本地真实SQLite和模拟HTTP的11项通过只能证明本地查询及过滤合同，不能替代当次真实D1限制。初始报告未输出上游错误类别，具体根因仍待查，不能先认定绑定数量、语法或运行时限制。
+- 严格分类版 [39044907310](https://github.com/provestx/unnc-year1/actions/runs/39044907310)，job `117431598057`，候选/实际checkout `6fc0a5acd2a2bad422a831a23d34b614aefa813a`，仍一SELECT后HTTP400。只输出数字错误码7500和`complexity:1`特征桶，未披露原消息或SQL；这支持查询复杂度限制，不代表已测得精确上限。保留失败状态，不把安全分类成功记作数据库读取成功。
+- 缩小为精确 execution 的回执证明后，[39045229764](https://github.com/provestx/unnc-year1/actions/runs/39045229764)，job `117432521668`，实际checkout `d737bf26c7420f1b736208e502adadd2462e4e3b`，一条SELECT返回HTTP200、零写入。匹配执行与身份各1条；`response_validation`失败、费用`reported`且账本`settled`，实际7034 micros；回执和capture对象均0，旧两笔未知预占仍为2000000 micros。此结果收窄到结算后的响应校验，不支持后置receipt身份计时器假说；具体校验项仍须现有安全日志，不能猜测模型输出内容。
+- 下次最小检查：定向查询按待证命题只取必要字段，先确认真实D1可执行再扩展；复杂度特征不能冒称精确上限。401/403立即停，不输出原始错误、SQL、正文或凭据，不重发旧识别或批改，不把账务已知与会话未知混为一谈。

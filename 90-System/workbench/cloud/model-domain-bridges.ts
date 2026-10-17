@@ -52,6 +52,7 @@ import {
   assertModelExecutor,
   modelExecutorBinding,
   resolveVerifiedOcrSource,
+  consumeReportedModelFailure,
   type ModelExecutionOptions,
   type ModelExecutor,
 } from "./model-execution";
@@ -581,6 +582,13 @@ function bridge(
       const receipt = await send(prepared, signal).catch((error) => {
         if (error instanceof ModelNotSentError)
           throw new LearningModelFailure("not_sent");
+        const reported = consumeReportedModelFailure(error, executor, prepared);
+        if (reported)
+          throw new LearningModelFailure(
+            "reported",
+            reported.code,
+            reported.status,
+          );
         throw error;
       });
       return strictGradeValidator.validate(receipt.output, input);
