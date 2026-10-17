@@ -31,8 +31,6 @@ const eligibility = z
   .strict();
 const questions = initialSetSchema;
 
-const eligibilityCache = new Map<string, Eligibility>();
-
 type PreviewProps = {
   materialVersionId: string;
   csrfToken: string;
@@ -60,12 +58,11 @@ function BoundPreview({
   contributor,
   personalOriginal = null,
 }: PreviewProps) {
-  const cachedAccess = eligibilityCache.get(materialVersionId) ?? null;
-  const [access, setAccess] = useState<Eligibility | null>(cachedAccess);
+  const [access, setAccess] = useState<Eligibility | null>(null);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [accessError, setAccessError] = useState("");
   const [initialError, setInitialError] = useState("");
-  const [accessBusy, setAccessBusy] = useState(!cachedAccess);
+  const [accessBusy, setAccessBusy] = useState(true);
   const [initialBusy, setInitialBusy] = useState(false);
   const accessRequest = useRef<AbortController | null>(null);
   const initialRequest = useRef<AbortController | null>(null);
@@ -99,10 +96,9 @@ function BoundPreview({
       if (!response.ok) throw Error();
       const value = eligibility.parse(await response.json());
       if (value.materialVersionId !== materialVersionId) throw Error();
-      eligibilityCache.set(materialVersionId, value);
       if (accessRequest.current === controller) setAccess(value);
     } catch {
-      if (accessRequest.current === controller && !cachedAccess)
+      if (accessRequest.current === controller)
         setAccessError("课件资格读取未完成，请稍后重试。");
     } finally {
       if (accessRequest.current === controller) {
@@ -110,7 +106,7 @@ function BoundPreview({
         setAccessBusy(false);
       }
     }
-  }, [materialVersionId, csrfToken, cachedAccess]);
+  }, [materialVersionId, csrfToken]);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
@@ -167,7 +163,7 @@ function BoundPreview({
         aria-label="课件预览按钮栏"
       >
         <ContributorBadge contributor={contributor} />
-        {display.originalId ? (
+        {display.originalId && (
           <a
             href={
               "/api/local/v2/materials/original?originalId=" +
@@ -179,16 +175,7 @@ function BoundPreview({
           >
             我的私人原件
           </a>
-        ) : personalOriginal ? (
-          <button
-            type="button"
-            disabled
-            data-preferred="true"
-            aria-busy={accessBusy}
-          >
-            我的私人原件
-          </button>
-        ) : null}
+        )}
         {display.cleanPages.length ? (
           display.cleanPages.map((page) => (
             <a
@@ -221,7 +208,7 @@ function BoundPreview({
         </button>
       </div>
       <p>
-        {(display.originalId || personalOriginal) && "本人课件优先查看私人原件。"}
+        {display.originalId && "本人课件优先查看私人原件。"}
         仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。
       </p>
       {accessBusy && <p role="status">正在读取课件资格。</p>}
