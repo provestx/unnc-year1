@@ -7,6 +7,7 @@ import {
   uploadProcessingRelease,
   uploadReviewGateRelease,
   processingDeepLinkRelease,
+  processingIntegratedRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -211,6 +212,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
+      86,
+      "codex/1.1-processing-integrated-release",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       83,
       "codex/1.1-processing-deep-link-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -236,6 +242,8 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       { sourceMoved: true },
       { treeMismatch: true },
       { pr: { number: 99 } },
+      { pr: { number: 84 } },
+      { pr: { number: 85 } },
       { pr: { number: 55 } },
       { pr: { number: 56 } },
       { pr: { number: 58 } },
@@ -287,6 +295,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
             uploadProcessingRelease.pullRequest,
             uploadReviewGateRelease.pullRequest,
             processingDeepLinkRelease.pullRequest,
+            processingIntegratedRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -336,6 +345,36 @@ test("PR83 accepts its exact source and rejects cross-paired upload branches", a
     [83, uploadReviewGateRelease.branch, false],
     [81, processingDeepLinkRelease.branch, false],
     [82, processingDeepLinkRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("only complete PR86 is accepted; individual PR84/85 and swapped branches stay closed", async () => {
+  assert.deepEqual(processingIntegratedRelease, {
+    pullRequest: 86,
+    branch: "codex/1.1-processing-integrated-release",
+  });
+  for (const [number, branch, allowed] of [
+    [86, processingIntegratedRelease.branch, true],
+    [84, processingIntegratedRelease.branch, false],
+    [85, processingIntegratedRelease.branch, false],
+    ...[
+      uploadProcessingRelease,
+      uploadReviewGateRelease,
+      processingDeepLinkRelease,
+    ].flatMap((source) => [
+      [86, source.branch, false],
+      [source.pullRequest, processingIntegratedRelease.branch, false],
+    ]),
   ]) {
     const operation = verifiedReleaseSource(
       {

@@ -132,6 +132,7 @@ async function fixture(t) {
         if (options.dropAck) throw Error("Synthetic browser response lost");
         return result;
       },
+      options.questions ?? answers.length,
     );
   return {
     api,
@@ -148,6 +149,125 @@ async function fixture(t) {
     },
   };
 }
+
+test("native D1: deterministic dont-know counts questions with zero money and exact replay protection", async (t) => {
+  const f = await fixture(t),
+    id = crypto.randomUUID();
+  const result = await f.round("legacy:admin", id, ["不会", "不会"], {
+    expectedCalls: 0,
+  });
+  assert.deepEqual(
+    result.map((item) => item.verdict),
+    ["错误", "错误"],
+  );
+  assert.equal(f.calls(), 0);
+  const row = await f.DB.prepare(
+    "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(id)
+    .first();
+  assert.equal(row.state, "settled");
+  assert.equal(row.questions, 2);
+  assert.equal(row.reserved_cost_micros, 0);
+  assert.equal(row.charged_cost_micros, 0);
+  assert.equal(row.sent_at, null);
+  assert.match(row.result_hash, /^[a-f0-9]{64}$/);
+  assert.equal((await f.usage.remaining("legacy:admin")).questions, 98);
+  await assert.rejects(
+    f.round("legacy:admin", id, ["不会", "不会"], { expectedCalls: 0 }),
+    (error) => error.code === "ATTEMPT_REPLAY",
+  );
+  await assert.rejects(
+    f.round("legacy:admin", id, ["不会"], { expectedCalls: 0 }),
+    (error) => error.code === "IDEMPOTENCY_CONFLICT",
+  );
+  assert.deepEqual(
+    await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .bind(id)
+      .first(),
+    row,
+  );
+  assert.equal(f.calls(), 0);
+  const concurrentId = crypto.randomUUID();
+  const concurrent = await Promise.allSettled(
+    [1, 2].map(() =>
+      f.round("legacy:admin", concurrentId, ["不会"], { expectedCalls: 0 }),
+    ),
+  );
+  assert.equal(
+    concurrent.filter((item) => item.status === "fulfilled").length,
+    1,
+  );
+  assert.equal(
+    concurrent.find((item) => item.status === "rejected").reason.code,
+    "ATTEMPT_REPLAY",
+  );
+  assert.equal((await f.usage.remaining("legacy:admin")).questions, 97);
+});
+
+test("native D1: mixed deterministic and model answers charge one send and retain both questions", async (t) => {
+  const f = await fixture(t),
+    id = crypto.randomUUID();
+  const result = await f.round(
+    "legacy:admin",
+    id,
+    ["不会", "Synthetic answer"],
+    { expectedCalls: 1 },
+  );
+  assert.deepEqual(
+    result.map((item) => item.verdict),
+    ["错误", "正确"],
+  );
+  assert.equal(f.calls(), 1);
+  const row = await f.DB.prepare(
+    "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(id)
+    .first();
+  assert.equal(row.questions, 2);
+  assert.equal(row.state, "settled");
+  assert.equal(row.charged_cost_micros, 712);
+});
+
+test("native D1: zero-call question admission stays atomic at one hundred and cannot change unknown holds", async (t) => {
+  const f = await fixture(t);
+  f.missing();
+  const unknownId = crypto.randomUUID();
+  await f.round("legacy:admin", unknownId);
+  const unknown = await f.DB.prepare(
+    "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(unknownId)
+    .first();
+  assert.equal(unknown.state, "unknown");
+  const before = await f.usage.remaining("legacy:admin");
+  await f.round("legacy:admin", crypto.randomUUID(), Array(98).fill("不会"), {
+    expectedCalls: 0,
+  });
+  const result = await Promise.allSettled(
+    [1, 2].map(() =>
+      f.round("legacy:admin", crypto.randomUUID(), ["不会"], {
+        expectedCalls: 0,
+      }),
+    ),
+  );
+  assert.equal(result.filter((item) => item.status === "fulfilled").length, 1);
+  assert.equal(
+    result.find((item) => item.status === "rejected").reason.code,
+    "USAGE_LIMIT",
+  );
+  const after = await f.usage.remaining("legacy:admin");
+  assert.equal(after.questions, 0);
+  assert.equal(after.dailyCostMicros, before.dailyCostMicros);
+  assert.equal(after.monthlyCostMicros, before.monthlyCostMicros);
+  assert.deepEqual(
+    await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .bind(unknownId)
+      .first(),
+    unknown,
+  );
+  assert.equal(f.calls(), 1);
+});
 
 test("native D1: existing admin and preview grading preserve verdicts, charge actual aggregate usage, and store no preview body", async (t) => {
   const f = await fixture(t);

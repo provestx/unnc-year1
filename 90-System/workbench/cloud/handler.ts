@@ -10,6 +10,7 @@ import type {
 import {
   chinaDate,
   gradeItem,
+  isDontKnowAnswer,
   graderModel,
   unchanged,
   schedule,
@@ -176,7 +177,7 @@ async function legacyRound<T>(
     questions,
   );
 }
-const gradeCalls = (sess: Session) =>
+const gradeQuestions = (sess: Session) =>
   sess.drillFlow === "guided-v1"
     ? 0
     : sess.mode === "drill"
@@ -184,6 +185,27 @@ const gradeCalls = (sess: Session) =>
           sess.items.filter((i) => i.state === "answered").map((i) => i.id),
         ).size
       : sess.items.filter((i) => i.state === "answered").length;
+const gradeCalls = (sess: Session) => {
+  if (sess.drillFlow === "guided-v1") return 0;
+  if (sess.mode !== "drill")
+    return sess.items.filter(
+      (item) => item.state === "answered" && !isDontKnowAnswer(item.answer),
+    ).length;
+  return [
+    ...new Set(
+      sess.items
+        .filter((item) => item.state === "answered")
+        .map((item) => item.id),
+    ),
+  ].filter(
+    (id) =>
+      !sess.items
+        .filter((item) => item.id === id)
+        .every(
+          (item) => item.state === "answered" && item.answer.trim() === "不会",
+        ),
+  ).length;
+};
 const gradingSetupError = (env: CloudEnv, sess: Session) =>
   gradeCalls(sess) > 0 && !env.GRADER_API_KEY
     ? json(
@@ -960,7 +982,7 @@ async function gradeItems(
             gaps: "学生选择“不会”或未作答",
             misconceptions: "",
             keyPoints: [],
-            knowledgePoint: prev?.knowledgePoint || "",
+            knowledgePoint: "",
             basis: "自主选择“不会”，按未掌握处理",
             uncertain: "",
             nextStem,
@@ -1077,6 +1099,7 @@ async function previewGrade(request: Request, env: CloudEnv) {
       gradeCalls(sess),
       (scoped) =>
         gradeItems(scoped, sess, new URL(request.url).origin, "preview"),
+      gradeQuestions(sess),
     );
     return gradedResponse(env, items, startedAt);
   } catch (e) {
@@ -1156,6 +1179,7 @@ async function gradeSession(request: Request, env: CloudEnv) {
       { route: "grade", id },
       gradeCalls(sess),
       (scoped) => gradeItems(scoped, sess, new URL(request.url).origin),
+      gradeQuestions(sess),
     );
   } catch (e) {
     if (e instanceof ReleaseMaintenanceError) throw e;

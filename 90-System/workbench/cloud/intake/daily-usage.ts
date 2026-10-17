@@ -89,6 +89,7 @@ export class D1DailyUsage {
     const result = await this.database.batch(statements);
     if (result.some((r) => !r.success))
       throw new DailyUsageError("UNAVAILABLE", 503);
+    return result;
   }
   private async row(id: string) {
     return this.statement(
@@ -243,6 +244,87 @@ export class D1DailyUsage {
       replayed,
       remaining: await this.remaining(row.principalKey),
     };
+  }
+  // Deterministic practice consumes question allowance, with no money hold or
+  // provider-send marker. Ordinary reserve/settle and unknown holds stay intact.
+  async deterministicPractice(
+    raw: Pick<
+      DailyUsageRequest,
+      "principalKey" | "attemptId" | "requestHash" | "questions"
+    >,
+    resultHash: string,
+  ) {
+    const parsed = fields
+      .extend({
+        purpose: z.literal("practice"),
+        reservedCostMicros: z.literal(0),
+        questions: z.number().int().min(1).max(100),
+        budgetBinding: z.never().optional(),
+      })
+      .safeParse({ ...raw, purpose: "practice", reservedCostMicros: 0 });
+    if (!parsed.success || !sha256.safeParse(resultHash).success)
+      throw new DailyUsageError("INVALID_INPUT", 400);
+    const request = parsed.data;
+    await this.boot();
+    const hash = await requestHash(request);
+    const existing = async () => {
+      const row = await this.row(request.attemptId);
+      if (!row) return null;
+      if (row.request_hash !== hash)
+        throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
+      if (
+        row.state !== "settled" ||
+        row.reservedCostMicros !== 0 ||
+        row.charged_cost_micros !== 0 ||
+        row.sent_at !== null ||
+        row.result_hash !== resultHash
+      )
+        throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+      return row;
+    };
+    const previous = await existing();
+    if (previous) return this.receipt(previous, true);
+    const day = this.day(),
+      stamp = (this.options.now?.() ?? new Date()).toISOString();
+    const admission = `(SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100`;
+    let inserted = false;
+    try {
+      const result = await this.run([
+        this.statement(
+          `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,reserved_at,settled_at,result_hash)
+          SELECT ?,?,?,'practice',?,?,0,0,'settled',?,?,? WHERE ${admission}
+          ON CONFLICT(attempt_id) DO NOTHING`,
+          request.attemptId,
+          day,
+          request.principalKey,
+          hash,
+          request.questions,
+          stamp,
+          stamp,
+          resultHash,
+          request.principalKey,
+          day,
+          request.questions,
+        ),
+        this.statement(
+          "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='settled' AND reserved_cost_micros=0 AND charged_cost_micros=0 AND sent_at IS NULL AND result_hash=?) THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
+          request.attemptId,
+          hash,
+          resultHash,
+        ),
+      ]);
+      if (!Number.isInteger(result[0].meta.changes))
+        throw new DailyUsageError("UNAVAILABLE", 503);
+      inserted = result[0].meta.changes === 1;
+    } catch {
+      const winner = await existing();
+      if (winner) return this.receipt(winner, true);
+      const remaining = await this.remaining(request.principalKey);
+      if (remaining.questions < request.questions)
+        throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
+      throw new DailyUsageError("UNAVAILABLE", 503, remaining);
+    }
+    return this.receipt((await existing())!, !inserted);
   }
   async reserve(request: DailyUsageRequest, policy?: FiniteBudgetPolicy) {
     const previous = await this.match(request);
