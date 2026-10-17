@@ -1514,6 +1514,7 @@ test("D1: trusted native account grades its own real job once; forged actors, al
 for (const boundary of [
   "2026-10-16T15:59:59.500Z",
   "2026-10-31T15:59:59.500Z",
+  "2026-10-17T23:59:59.500Z",
 ]) {
   for (const phase of [
     "after_ledger",
@@ -1526,6 +1527,14 @@ for (const boundary of [
       // clock as the injected runtime instead of expiring this fixed fixture.
       t.mock.timers.enable({ apis: ["Date"], now: Date.parse(boundary) });
       const f = await setup(t);
+      const quotaExpiry = boundary === "2026-10-17T23:59:59.500Z";
+      if (quotaExpiry) {
+        const nativePrepare = f.DB.prepare.bind(f.DB);
+        f.DB.prepare = (sql) =>
+          nativePrepare(
+            sql.replaceAll("unixepoch('now')", `unixepoch('${boundary}')`),
+          );
+      }
       const input = await f.input();
       let clock = Date.parse(boundary),
         sends = 0,
@@ -1535,7 +1544,9 @@ for (const boundary of [
         phase,
       );
       const reservedAt = clock;
-      const oldDay = boundary.slice(0, 10);
+      const oldDay = new Date(reservedAt + 8 * 60 * 60 * 1000)
+        .toISOString()
+        .slice(0, 10);
       const oldLedger = new f.api.D1DailyUsage(f.DB, {
         now: () => new Date(reservedAt),
       });
@@ -1663,7 +1674,7 @@ for (const boundary of [
         now: () => new Date(clock),
       });
       const beforeReplay = await nextLedger.remaining(`native:${ALICE}`);
-      assert.notEqual(beforeReplay.day, oldDay);
+      assert.equal(beforeReplay.day === oldDay, quotaExpiry);
       await assert.rejects(pair.draftProvider.classify(input), (error) =>
         uncertain
           ? error.code === "UNAVAILABLE"

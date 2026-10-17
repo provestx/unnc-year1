@@ -146,6 +146,14 @@ export async function legacyModelRound<T>(
       checkCount();
       await usage.beforeSend(reservation);
       claimed = true;
+      let transportStarted = false;
+      const beforeFetch = () => {
+        usage.assertSendPeriod(reservation!.attemptId);
+        if (!transportStarted) {
+          usage.markTransportStarted(reservation!.attemptId);
+          transportStarted = true;
+        }
+      };
       let cost = 0;
       for (const [index, request] of batch.entries()) {
         await revalidate();
@@ -158,9 +166,16 @@ export async function legacyModelRound<T>(
         )
           throw new IntakeError("MODEL_DISABLED", 503);
         checkCount();
-        const response = await (synthetic
-          ? synthetic(request.body, request.signal)
-          : reviewed!.send(prepared[index].body, request.signal));
+        let response: Response;
+        if (synthetic) {
+          beforeFetch();
+          response = await synthetic(request.body, request.signal);
+        } else
+          response = await reviewed!.send(
+            prepared[index].body,
+            request.signal,
+            beforeFetch,
+          );
         if (!response.ok) throw new IntakeError("UNAVAILABLE", 503);
         const body = await readModelResponse(response.clone(), request.signal);
         modelResponseContent(body, "deepseek-flash");
