@@ -225,6 +225,18 @@
 .processing-review-heading {
   margin-bottom: 16px;
 }
+.processing-review-dialog > .intake-panel {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.processing-review-dialog-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: 12px;
+  background: var(--card);
+}
 .processing-queue button {
   min-height: 44px;
 }
@@ -244,6 +256,9 @@
   }
 }
 @media (max-width: 600px) {
+  .processing-review-dialog :is(input, textarea, select) {
+    font-size: 16px;
+  }
   .processing-intro {
     flex-wrap: wrap;
     padding: 18px;
