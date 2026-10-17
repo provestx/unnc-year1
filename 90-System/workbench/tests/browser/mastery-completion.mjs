@@ -51,14 +51,15 @@ const operations = new Map(),
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
-import {useState} from 'react';
+
 import {createRoot} from 'react-dom/client';
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 function Harness(){
- const [id,setId]=useState(new URLSearchParams(location.search).get('psid')||undefined);
- return <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={id}
- onSessionOpen={value=>{history.replaceState(null,'','?psid='+value);setId(value);}}
- onSessionClose={()=>{history.replaceState(null,'','/');setId(undefined);}}/>;
+ const {location:route,navigate}=useWorkbenchLocation(()=>false);
+ return <><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
+ onSessionOpen={value=>navigate({view:'practice',mode:'mastery',psid:value})}
+ onSessionClose={()=>navigate({psid:''})}/></>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`,
 );
@@ -316,6 +317,9 @@ try {
   await grade.click();
   await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
   assert.equal(gradeCalls, 1);
+  await page.getByRole("button", { name: "切换精细追问", exact: true }).click();
+  await page.waitForURL("**/practice/drill");
+  assert.equal(new URL(page.url()).searchParams.has("psid"), false);
   assert.deepEqual(errors, []);
   console.log(
     "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; lost save reply reuses operation; one complete grade; mobile layout; no real AI.",
