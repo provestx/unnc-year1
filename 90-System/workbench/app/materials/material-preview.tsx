@@ -36,6 +36,7 @@ type PreviewProps = {
   csrfToken: string;
   contributor: Contributor | null;
   personalOriginal?: PersonalOriginal | null;
+  scopeKey?: string;
 };
 export function MaterialPreview(props: PreviewProps) {
   return (
@@ -45,7 +46,7 @@ export function MaterialPreview(props: PreviewProps) {
         ":" +
         props.csrfToken +
         ":" +
-        JSON.stringify(props.personalOriginal ?? null)
+        (props.scopeKey ?? "")
       }
       {...props}
     />

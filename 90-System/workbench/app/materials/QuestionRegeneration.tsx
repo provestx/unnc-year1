@@ -1,13 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { regenerateQuestions } from "../../lib/materials/question-client";
+import {
+  regenerateQuestions,
+  reconcileQuestionGeneration,
+} from "../../lib/materials/question-client";
 import { IntakeClientError } from "../../lib/intake/client";
 import { createLearningClient } from "../../lib/learning/client";
+import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
 
 const failures: Record<string, string> = {
   USAGE_LIMIT: "本次生成未开始：AI 额度已用完，请在次日或下月再试。",
   MODEL_DISABLED: "本次生成未开始：AI 暂未开放，请稍后再试。",
-  UNSAFE_OUTPUT: "本次没有生成可用的回忆题，可稍后重新生成。",
+  UNSAFE_OUTPUT: "本次没有生成可用的回忆题。",
   RECLAIMED: "此资料已撤回或暂不可用，请返回资料列表核对。",
   REVISION_CONFLICT:
     "此资料的确认状态暂不支持补题。已保存资料和待办保留，请返回资料列表核对。",
@@ -15,13 +19,34 @@ const failures: Record<string, string> = {
     "原件当前不可用于补题。已保存资料和待办保留，请返回资料列表核对。",
 };
 
-export function QuestionRegeneration(props: {
+type Props = {
   accountId: string;
   csrfToken: string;
   materialVersionId: string;
   onReady: () => void;
   initialRevision?: number;
-}) {
+  initialQuestionReader?: InitialQuestionReader;
+};
+export function QuestionRegeneration(props: Props) {
+  return (
+    <BoundQuestionRegeneration
+      key={JSON.stringify([
+        props.accountId,
+        props.csrfToken,
+        props.materialVersionId,
+      ])}
+      {...props}
+    />
+  );
+}
+function BoundQuestionRegeneration(props: Props) {
+  const {
+    accountId,
+    csrfToken,
+    materialVersionId,
+    initialRevision,
+    initialQuestionReader,
+  } = props;
   const operation = useRef<string | null>(null);
   const running = useRef(false);
   const scope = useRef<AbortController | null>(null);
@@ -40,12 +65,14 @@ export function QuestionRegeneration(props: {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    void createLearningClient({
-      accountId: props.accountId,
-      csrfToken: props.csrfToken,
-      signal: controller.signal,
-    })
-      .initial(props.materialVersionId)
+    const request = initialQuestionReader
+      ? initialQuestionReader(materialVersionId, controller.signal)
+      : createLearningClient({
+          accountId,
+          csrfToken,
+          signal: controller.signal,
+        }).initial(materialVersionId);
+    void request
       .then((initial) => {
         if (!controller.signal.aborted)
           setQuestions(initial?.questions.length ? "present" : "empty");
@@ -55,10 +82,11 @@ export function QuestionRegeneration(props: {
       });
     return () => controller.abort();
   }, [
-    props.accountId,
-    props.csrfToken,
-    props.materialVersionId,
-    props.initialRevision,
+    accountId,
+    csrfToken,
+    materialVersionId,
+    initialRevision,
+    initialQuestionReader,
     readRetry,
   ]);
   const generate = async () => {
@@ -71,17 +99,35 @@ export function QuestionRegeneration(props: {
     running.current = true;
     setBusy(true);
     setMessage("");
+    const checking = operation.current !== null;
     operation.current ??= crypto.randomUUID();
     try {
-      const status = await regenerateQuestions({
+      const input = {
         ...props,
         operationId: operation.current,
         signal: controller.signal,
-      });
+      };
+      const status = checking
+        ? await reconcileQuestionGeneration(input)
+        : await regenerateQuestions(input).catch(async (failure) => {
+            if (controller.signal.aborted) throw failure;
+            setPending(true);
+            setMessage(
+              "发送等待已结束，正在只读核对同一次生成；不会再次发送。",
+            );
+            try {
+              return await reconcileQuestionGeneration(input);
+            } catch {
+              throw failure;
+            }
+          });
       if (controller.signal.aborted) return;
       if (status.modelJob?.intent === "recall_questions")
         operation.current = status.modelJob.operationId;
-      if (status.draft?.value.recallQuestions?.length) {
+      if (
+        status.draft?.value.recallQuestions?.length &&
+        (!status.modelJob || status.modelJob.state === "complete")
+      ) {
         setPending(false);
         setComplete(true);
         setMessage(
@@ -89,11 +135,12 @@ export function QuestionRegeneration(props: {
         );
         props.onReady();
       } else if (status.modelJob?.state === "failed") {
-        operation.current = null;
-        setPending(false);
+        // Failure alone does not prove that sending never happened.
+        setPending(true);
         setMessage(
-          failures[status.failure?.code ?? ""] ??
-            "本次生成失败，已保存资料和待办保留，可稍后重新生成。",
+          (failures[status.failure?.code ?? ""] ??
+            "本次没有生成可用的回忆题，已保存资料和待办保留。") +
+            "本次操作已保留，仅可核对状态，不会重新发送。",
         );
       } else {
         setPending(true);

@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -20,6 +21,7 @@ import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { NativeFollowupPanel } from "./learning/NativeFollowupPanel";
 import { QuestionRegeneration } from "./materials/QuestionRegeneration";
+import { createInitialQuestionReader } from "../lib/materials/initial-question-read";
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
@@ -320,6 +322,31 @@ function WorkspaceSession({
   }, [libraryRevision, libraryRetry, presentation]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const initialAccountId =
+    principal.kind === "account" ? principal.accountId : undefined;
+  const initialQuestionRead = useMemo(
+    () => ({
+      revision: questionRevision,
+      reader:
+        initialAccountId &&
+        previewVersion &&
+        previewVersion !== withdrawnPreview
+          ? createInitialQuestionReader({
+              accountId: initialAccountId,
+              csrfToken,
+              materialVersionId: previewVersion,
+            })
+          : undefined,
+    }),
+    [
+      initialAccountId,
+      csrfToken,
+      previewVersion,
+      questionRevision,
+      withdrawnPreview,
+    ],
+  );
+  const initialQuestionReader = initialQuestionRead.reader;
   const observedMaterialChange = useRef(0);
   useEffect(() => {
     if (
@@ -707,6 +734,7 @@ function WorkspaceSession({
             </p>
           ) : (
             <MaterialPreview
+              scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
               materialVersionId={selectedMaterial.materialVersionId}
               csrfToken={csrfToken}
               contributor={selectedMaterial.contributor}
@@ -728,6 +756,7 @@ function WorkspaceSession({
             </p>
           ) : (
             <MaterialPreview
+              scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
               materialVersionId={receipt.materialVersionId}
               csrfToken={csrfToken}
               contributor={receipt.contributor}
@@ -757,6 +786,7 @@ function WorkspaceSession({
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
             initialRevision={questionRevision}
+            initialQuestionReader={initialQuestionReader}
             onReady={() => setQuestionRevision((value) => value + 1)}
           />
         )}
@@ -790,6 +820,7 @@ function WorkspaceSession({
             }
             practiceRequestId={practiceRequestId}
             initialRevision={questionRevision}
+            initialQuestionReader={initialQuestionReader}
             withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
             onProtectionChange={protectLearning}
           />

@@ -139,14 +139,20 @@ function status(operationId, state = "complete") {
 fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
-import {useState} from "react";
+import {useMemo,useState} from "react";
 import {createRoot} from "react-dom/client";
 import {QuestionRegeneration} from ${JSON.stringify(path.join(app, "app/materials/QuestionRegeneration.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+import {MaterialPreview} from ${JSON.stringify(path.join(app, "app/materials/material-preview.tsx"))};
+import {createInitialQuestionReader} from ${JSON.stringify(path.join(app, "lib/materials/initial-question-read.ts"))};
 function Harness() {
  const [revision,setRevision]=useState(0);
- return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} initialRevision={revision} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
- <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision}/></>;
+ const [original,setOriginal]=useState(null),[previewScope,setPreviewScope]=useState(0);
+ window.__setOriginal=setOriginal; window.__setPreviewScope=setPreviewScope;
+ const initialRead=useMemo(()=>({revision,read:createInitialQuestionReader({accountId:${JSON.stringify(account)},csrfToken:"synthetic-csrf",materialVersionId:${JSON.stringify(material)}})}),[revision]);
+ return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} initialRevision={revision} initialQuestionReader={initialRead.read} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
+ <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision} initialQuestionReader={initialRead.read}/>
+ <MaterialPreview materialVersionId=${JSON.stringify(material)} csrfToken="synthetic-csrf" contributor={null} personalOriginal={original} scopeKey={"synthetic-identity:"+previewScope}/></>;
 }
 createRoot(document.getElementById("root")).render(<Harness/>);
 `,
@@ -191,7 +197,8 @@ async function open(t, respond, options = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   let ready = options.initialReady ?? false,
-    initialReads = 0;
+    initialReads = 0,
+    eligibilityReads = 0;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const request = route.request(),
@@ -204,8 +211,15 @@ async function open(t, respond, options = {}) {
         body: JSON.stringify(value),
       });
     if (url.pathname.endsWith("regenerate-questions")) {
-      const body = request.postDataJSON();
-      requests.push({ body, headers: request.headers() });
+      const body =
+        request.method() === "GET"
+          ? Object.fromEntries(url.searchParams)
+          : request.postDataJSON();
+      requests.push({
+        body,
+        method: request.method(),
+        headers: request.headers(),
+      });
       const result = respond(body, requests.length);
       if (result === "lost") return route.abort("failed");
       if (result.modelJob?.state === "complete") ready = true;
@@ -219,6 +233,18 @@ async function open(t, respond, options = {}) {
     if (url.pathname.endsWith("initial-questions")) {
       initialReads++;
       return json(ready ? initial : null);
+    }
+    if (url.pathname.endsWith("eligibility")) {
+      eligibilityReads++;
+      return json({
+        materialVersionId: material,
+        receiptId,
+        eligible: true,
+        reason: "verified_upload",
+        cleanState: "pending",
+        availablePages: [],
+        initialQuestions: "pending",
+      });
     }
     if (url.pathname.endsWith("history"))
       return json({
@@ -250,7 +276,12 @@ async function open(t, respond, options = {}) {
     assert.deepEqual(errors, []);
     await context.close();
   });
-  return { page, requests, reads: () => initialReads };
+  return {
+    page,
+    requests,
+    reads: () => initialReads,
+    eligibilityReads: () => eligibilityReads,
+  };
 }
 const start = (page) =>
   page.getByRole("button", { name: "重新生成回忆题", exact: true }).click();
@@ -267,12 +298,14 @@ test("lost response reuses the exact operation and refreshes questions without l
   await answer.fill("Keep this unsaved synthetic answer");
   const handle = await answer.elementHandle();
   await start(page);
-  await page.getByText(/尚未核对本次生成结果/).waitFor();
-  await check(page);
   await page
     .getByRole("button", { name: "开始个人练习", exact: true })
     .waitFor();
   assert.equal(requests.length, 2);
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET"],
+  );
   assert.deepEqual(requests[0].body, requests[1].body);
   assert.deepEqual(Object.keys(requests[0].body).sort(), [
     "contractVersion",
@@ -289,7 +322,11 @@ test("lost response reuses the exact operation and refreshes questions without l
     true,
   );
   assert.equal(await page.evaluate(() => window.__ready), 1);
-  assert.ok(view.reads() >= 3);
+  assert.equal(
+    view.reads(),
+    2,
+    "each initial-question revision is fetched once across both consumers",
+  );
   await page
     .getByRole("region", { name: "补充回忆题", exact: true })
     .waitFor({ state: "hidden" });
@@ -326,16 +363,79 @@ test("unknown never offers a new operation or automatically resends", async (t) 
   await page.getByText(/本次发送结果不确定/).waitFor();
   assert.deepEqual(requests[0].body, requests[1].body);
 });
-test("known failed generation explains failure and allows an explicit new attempt", async (t) => {
+test("failed without a not-sent proof preserves the operation and only permits a GET", async (t) => {
   const { page, requests } = await open(t, (body) =>
     status(body.operationId, "failed"),
   );
   await start(page);
   await page.getByText(/本次没有生成可用的回忆题/).waitFor();
-  await start(page);
+  await check(page);
   await page.getByText(/本次没有生成可用的回忆题/).waitFor();
   assert.equal(requests.length, 2);
-  assert.notEqual(requests[0].body.operationId, requests[1].body.operationId);
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET"],
+  );
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+});
+
+test("private original metadata updates the stable preview without another eligibility request", async (t) => {
+  const view = await open(t, (body) => status(body.operationId));
+  const preview = view.page.getByRole("region", {
+    name: "此版本课件预览",
+    exact: true,
+  });
+  await preview.getByText("正在读取课件资格。").waitFor({ state: "hidden" });
+  const node = await preview.elementHandle();
+  assert.equal(view.eligibilityReads(), 1);
+  await view.page.evaluate((value) => window.__setOriginal(value), {
+    materialVersionId: material,
+    receiptId,
+    originalId,
+  });
+  await preview
+    .getByRole("link", { name: "我的私人原件", exact: true })
+    .waitFor();
+  assert.equal(
+    await node.evaluate(
+      (element) => element === document.querySelector(".material-preview"),
+    ),
+    true,
+  );
+  assert.equal(view.eligibilityReads(), 1);
+  await view.page.evaluate(() => window.__setOriginal(null));
+  await preview
+    .getByRole("link", { name: "我的私人原件", exact: true })
+    .waitFor({ state: "hidden" });
+  assert.equal(
+    await node.evaluate(
+      (element) => element === document.querySelector(".material-preview"),
+    ),
+    true,
+  );
+  assert.equal(view.eligibilityReads(), 1);
+});
+
+test("an identity or lifecycle scope change replaces preview state and reads fresh eligibility", async (t) => {
+  const view = await open(t, (body) => status(body.operationId));
+  const preview = view.page.locator(".material-preview");
+  await preview.getByText("正在读取课件资格。").waitFor({ state: "hidden" });
+  const node = await preview.elementHandle();
+  await view.page.evaluate(() => window.__setPreviewScope(1));
+  await view.page.waitForFunction(
+    () =>
+      !document
+        .querySelector(".material-preview")
+        ?.textContent.includes("正在读取课件资格。"),
+  );
+  assert.equal(
+    await node.evaluate(
+      (element) => element === document.querySelector(".material-preview"),
+    ),
+    false,
+  );
+  assert.equal(view.eligibilityReads(), 2);
+  assert.equal(view.requests.length, 0);
 });
 for (const mismatch of ["account", "material", "intent"]) {
   test(`rejects a mismatched ${mismatch} receipt`, async (t) => {

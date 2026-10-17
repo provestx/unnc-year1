@@ -16,6 +16,7 @@ const publicFailure = z
           "SOURCE_UNAVAILABLE",
           "RECLAIMED",
           "UNAVAILABLE",
+          "NOT_FOUND",
         ]),
         retryable: z.boolean(),
         requestId: z.string().min(1),
@@ -24,13 +25,25 @@ const publicFailure = z
   })
   .strict();
 
-export async function regenerateQuestions(input: {
+type QuestionGenerationInput = {
   accountId: string;
   csrfToken: string;
   operationId: string;
   materialVersionId: string;
   signal: AbortSignal;
-}): Promise<IntakeStatus> {
+};
+export function regenerateQuestions(input: QuestionGenerationInput) {
+  return questionGenerationRequest(input, "POST");
+}
+
+export function readQuestionGenerationStatus(input: QuestionGenerationInput) {
+  return questionGenerationRequest(input, "GET");
+}
+
+async function questionGenerationRequest(
+  input: QuestionGenerationInput,
+  method: "POST" | "GET",
+): Promise<IntakeStatus> {
   if (
     !input.csrfToken ||
     ![input.accountId, input.operationId, input.materialVersionId].every(
@@ -39,28 +52,42 @@ export async function regenerateQuestions(input: {
   )
     throw new IntakeClientError("INVALID_INPUT");
   let response: Response;
+  const body = {
+    contractVersion: CONTRACT_VERSION,
+    operationId: input.operationId,
+    materialVersionId: input.materialVersionId,
+  };
+  const signal = AbortSignal.any([
+    input.signal,
+    // The model stage may run for 90s; timing out here only stops waiting.
+    AbortSignal.timeout(method === "POST" ? 120000 : 30000),
+  ]);
   try {
-    response = await fetch("/api/local/v2/materials/regenerate-questions", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-Workbench-CSRF": input.csrfToken,
+    response = await fetch(
+      "/api/local/v2/materials/regenerate-questions" +
+        (method === "GET" ? "?" + new URLSearchParams(body) : ""),
+      {
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          Accept: "application/json",
+          ...(method === "POST"
+            ? {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": input.csrfToken,
+              }
+            : {}),
+        },
+        ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+        signal,
       },
-      body: JSON.stringify({
-        contractVersion: CONTRACT_VERSION,
-        operationId: input.operationId,
-        materialVersionId: input.materialVersionId,
-      }),
-      signal: AbortSignal.any([input.signal, AbortSignal.timeout(30000)]),
-    });
+    );
   } catch {
     throw new IntakeClientError("NETWORK_ERROR", true);
   }
-  if (input.signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
+  if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
   if (response.status === 401)
     window.dispatchEvent(new Event("workbench-auth-expired"));
   if (!response.ok) {
@@ -101,6 +128,7 @@ export async function regenerateQuestions(input: {
   } finally {
     reader.releaseLock();
   }
+  if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
   if (!response.ok) {
     const failure = publicFailure.safeParse(value);
     throw new IntakeClientError(
@@ -114,8 +142,50 @@ export async function regenerateQuestions(input: {
     status.state !== "committed" ||
     status.receipt?.materialVersionId !== input.materialVersionId ||
     (!status.draft?.value.recallQuestions?.length &&
-      status.modelJob?.intent !== "recall_questions")
+      status.modelJob?.intent !== "recall_questions") ||
+    (method === "GET" &&
+      (status.modelJob?.intent !== "recall_questions" ||
+        status.modelJob.operationId !== input.operationId))
   )
     throw invalid();
   return status;
+}
+
+// At most three reads, never a replay of the paid POST. A 404 does not prove
+// that the original request cannot still persist, so the caller keeps its id.
+export async function reconcileQuestionGeneration(
+  input: QuestionGenerationInput,
+) {
+  let latest: IntakeStatus | undefined;
+  let failure: unknown;
+  for (let read = 0; read < 3; read++) {
+    if (input.signal.aborted)
+      throw new IntakeClientError("NETWORK_ERROR", true);
+    if (read)
+      await new Promise<void>((resolve, reject) => {
+        const cancel = () => {
+          clearTimeout(timer);
+          reject(new IntakeClientError("NETWORK_ERROR", true));
+        };
+        const timer = setTimeout(() => {
+          input.signal.removeEventListener("abort", cancel);
+          resolve();
+        }, 3000);
+        input.signal.addEventListener("abort", cancel, { once: true });
+      });
+    try {
+      latest = await readQuestionGenerationStatus(input);
+      if (!["queued", "running"].includes(latest.modelJob?.state ?? ""))
+        return latest;
+    } catch (error) {
+      failure = error;
+      if (
+        !(error instanceof IntakeClientError) ||
+        !["NETWORK_ERROR", "NOT_FOUND", "UNAVAILABLE"].includes(error.code)
+      )
+        throw error;
+    }
+  }
+  if (latest) return latest;
+  throw failure;
 }
