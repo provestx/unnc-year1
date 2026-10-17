@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   readLocation,
+  locationHref,
   locationSearch,
   studyFileType,
   filterStudyFiles,
@@ -12,6 +13,16 @@ import {
   SYNC_TIMEOUT_MS,
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
+
+test("processing queue deep link restores its own route without private upload data", () => {
+  const state = readLocation(
+    "?view=processing&answer=private&filename=private&course=CALC",
+    "/processing",
+  );
+  assert.equal(state.view, "processing");
+  assert.equal(locationHref(state), "/processing");
+  assert.equal(readLocation(locationSearch(state)).view, "processing");
+});
 
 test("URL round-trip restores only whitelisted navigation state", () => {
   const state = readLocation(

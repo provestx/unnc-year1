@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 const app = path.resolve(import.meta.dirname, "../..");
 const require = createRequire(path.join(app, "package.json"));
@@ -85,6 +86,25 @@ async function open(t, role) {
     errors = [],
     catalog = [],
     tasks = [];
+  let queueState = "queued",
+    impactCount = 2,
+    withdrawn = false,
+    lifecycleRevision = null;
+  const lifecycleView = (count = true) => ({
+    materialVersionId: intake,
+    revision: lifecycleRevision,
+    state: withdrawn ? "withdrawn" : "active",
+    receiptIds: [intake],
+    withdrawnAt: withdrawn ? date : null,
+    retentionUntil: withdrawn
+      ? new Date(Date.parse(date) + 30 * 86400000).toISOString()
+      : null,
+    canRestore: withdrawn,
+    sharedMaterial: "retain",
+    otherActiveReferences: 0,
+    permanentCleanupRequiresConfirmation: true,
+    ...(count ? { affectedQuestionCount: impactCount } : {}),
+  });
   const principal = {
     contractVersion: version,
     kind: "account",
@@ -178,8 +198,105 @@ async function open(t, role) {
     }
     if (url.pathname === "/api/local/v2/materials/mine")
       return json({ contractVersion: version, materials: [] });
+    if (url.pathname === "/api/local/v2/materials/trash")
+      return json({
+        contractVersion: version,
+        materials: withdrawn ? [lifecycleView(false)] : [],
+      });
+    if (url.pathname === "/api/local/v2/materials/lifecycle")
+      return json({ contractVersion: version, lifecycle: lifecycleView() });
+    if (
+      [
+        "/api/local/v2/materials/withdraw",
+        "/api/local/v2/materials/restore",
+      ].includes(url.pathname)
+    ) {
+      const { contractVersion, ...input } = request.postDataJSON(),
+        action = url.pathname.split("/").at(-1);
+      assert.equal(contractVersion, version);
+      assert.equal(input.materialVersionId, intake);
+      assert.equal(input.expectedRevision, lifecycleRevision);
+      const canonical = (value) =>
+        Array.isArray(value)
+          ? value.map(canonical)
+          : value && typeof value === "object"
+            ? Object.fromEntries(
+                Object.entries(value)
+                  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                  .map(([key, entry]) => [key, canonical(entry)]),
+              )
+            : value;
+      const requestHash = createHash("sha256")
+        .update(JSON.stringify(canonical({ ownerId: account, action, input })))
+        .digest("hex");
+      withdrawn = action === "withdraw";
+      lifecycleRevision = "44444444-4444-4444-8444-444444444444";
+      queueState = withdrawn ? "deleted" : "archived";
+      return json({
+        contractVersion: version,
+        operationId: input.operationId,
+        requestHash,
+        action,
+        material: lifecycleView(false),
+      });
+    }
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
+    if (url.pathname === "/api/local/v2/intake/queue")
+      return json({
+        contractVersion: version,
+        nextCursor: null,
+        items: requests.some(
+          (item) => item.path === "/api/local/v2/intake/upload",
+        )
+          ? [
+              {
+                intakeId: intake,
+                filename: "synthetic.docx",
+                courseId,
+                courseName: catalog[0].name,
+                uploadedAt: date,
+                updatedAt: date,
+                generateExercises: role === "platform_owner",
+                state: queueState,
+                stage: queueState === "processing" ? "recognize" : null,
+                errorCode: queueState === "unknown" ? "UNAVAILABLE" : null,
+                materialVersionId: ["archived", "deleted"].includes(queueState)
+                  ? intake
+                  : null,
+                reviewRequired: queueState === "archived",
+              },
+            ]
+          : [],
+      });
+    if (url.pathname === "/api/local/v2/intake/status")
+      return json({
+        contractVersion: version,
+        intakeId: intake,
+        revision:
+          queueState === "cancelled" ? "queue-cancelled-1" : "queue-read-1",
+        state: queueState === "cancelled" ? "cancelled" : "staged",
+        attempt: 0,
+        receipt: null,
+        draft: null,
+        failure: null,
+        retentionUntil: "2026-10-23T09:00:00.000Z",
+      });
+    if (url.pathname === "/api/local/v2/intake/cancel") {
+      assert.equal(request.postDataJSON().expectedRevision, "queue-read-1");
+      queueState = "cancelled";
+      return route.fulfill({
+        status: 503,
+        json: {
+          contractVersion: version,
+          error: {
+            code: "UNAVAILABLE",
+            retryable: true,
+            requestId: "synthetic-cancel-unknown",
+          },
+        },
+      });
+    }
     if (url.pathname === "/api/local/v2/intake/upload")
       return json({
         contractVersion: version,
@@ -257,11 +374,20 @@ async function open(t, role) {
     await context.close();
     assert.deepEqual(errors, []);
   });
-  return { page, requests };
+  return {
+    page,
+    requests,
+    setQueueState: (value) => {
+      queueState = value;
+    },
+    setImpact: (value) => {
+      impactCount = value;
+    },
+  };
 }
 for (const role of ["user", "platform_owner"]) {
   test(`native ${role} top-level creation refreshes private grid/upload choices; task and practice links remain usable`, async (t) => {
-    const { page, requests } = await open(t, role);
+    const { page, requests, setQueueState, setImpact } = await open(t, role);
     const disclosure = page.locator("details.course-create-disclosure");
     await disclosure.waitFor({ state: "attached" });
     const summary = disclosure.locator(":scope > summary");
@@ -323,6 +449,7 @@ for (const role of ["user", "platform_owner"]) {
       .getByRole("button", { name: "打开本人的回忆练习 →", exact: true })
       .click();
     await page.waitForURL((url) => url.pathname.startsWith("/practice"));
+    await page.locator('.workbench-page[data-page^="practice:"]').waitFor();
     await page
       .getByRole("region", { name: "我的私人练习", exact: true })
       .waitFor();
@@ -367,22 +494,10 @@ for (const role of ["user", "platform_owner"]) {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       buffer: Buffer.from("Synthetic source only"),
     });
-    await page.getByRole("button", { name: "上传并读取", exact: true }).click();
-    await upload
-      .getByRole("combobox", { name: "课程", exact: true })
-      .getByRole("option", { name: /Fresh Native Course/ })
-      .waitFor({ state: "attached" })
-      .catch(async (error) => {
-        throw new Error(
-          error.message +
-            "\nSynthetic intake UI: " +
-            (await upload.innerText()) +
-            "\nRequests: " +
-            JSON.stringify(
-              requests.map(({ path, method }) => ({ path, method })),
-            ),
-        );
-      });
+    await upload.locator("input[type=file]").evaluate((element) => {
+      window.__queuedFileInput = element;
+      window.__queuedFile = element.files[0];
+    });
     assert.equal(
       await upload
         .getByRole("combobox", { name: "课程", exact: true })
@@ -393,6 +508,164 @@ for (const role of ["user", "platform_owner"]) {
       .getByRole("button", { name: "关闭上传卡片", exact: true })
       .click();
     await upload.waitFor({ state: "hidden" });
+    await page
+      .getByRole("link", { name: "回忆练习", exact: true })
+      .first()
+      .click();
+    await page.waitForURL((url) => url.pathname.startsWith("/practice"));
+    await page.locator('.workbench-page[data-page^="practice:"]').waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "上传资料", exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("dialog", { name: "上传资料", exact: true }).count(),
+      0,
+    );
+    await page
+      .getByRole("link", { name: "处理队列", exact: true })
+      .first()
+      .click();
+    await page.waitForURL((url) => url.pathname === "/processing");
+    await page.getByText("队列里还没有资料", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "返回课程", exact: true }).click();
+    await page.getByRole("button", { name: "上传资料", exact: true }).click();
+    await upload.waitFor();
+    assert.equal(
+      await upload
+        .locator("input[type=file]")
+        .evaluate(
+          (element) =>
+            element === window.__queuedFileInput &&
+            element.files[0] === window.__queuedFile,
+        ),
+      true,
+    );
+    const generation = upload.getByRole("checkbox", { name: /同时生成练习题/ });
+    assert.equal(await generation.isChecked(), false);
+    if (role === "platform_owner") await generation.check();
+    await page
+      .getByRole("button", { name: "上传并加入队列", exact: true })
+      .click();
+    await page.waitForURL((url) => url.pathname === "/processing");
+    await page.getByText("排队中", { exact: true }).waitFor();
+    const queuedUpload = requests.find(
+      (item) => item.path === "/api/local/v2/intake/upload",
+    );
+    assert.match(queuedUpload.body, /name="processingMode"\r\n\r\nautomatic/);
+    assert.match(
+      queuedUpload.body,
+      new RegExp('name="courseId"\\r\\n\\r\\n' + courseId),
+    );
+    assert.match(
+      queuedUpload.body,
+      new RegExp(
+        'name="generateExercises"\\r\\n\\r\\n' +
+          String(role === "platform_owner"),
+      ),
+    );
+    for (const state of ["processing", "archived", "unknown"]) {
+      setQueueState(state);
+      await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+      await page
+        .getByText(
+          state === "processing"
+            ? "处理中"
+            : state === "archived"
+              ? "AI 整理内容尚待人工核对。"
+              : "结果待确认",
+          { exact: state !== "archived" },
+        )
+        .first()
+        .waitFor();
+      if (state === "archived") {
+        setImpact(null);
+        await page
+          .getByRole("button", { name: "管理与删除资料", exact: true })
+          .click();
+        const manage = page.getByRole("region", {
+          name: "归档资料管理",
+          exact: true,
+        });
+        await manage
+          .getByText("关联练习题数量暂时无法核对，请刷新状态后再删除。", {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(
+          await manage
+            .getByRole("button", { name: "删除此资料", exact: true })
+            .isDisabled(),
+          true,
+        );
+        assert.equal(
+          requests.filter((item) => item.path.endsWith("/withdraw")).length,
+          0,
+        );
+        setImpact(2);
+        await manage
+          .getByRole("button", { name: "刷新本人材料状态", exact: true })
+          .click();
+        await manage.getByText(/此资料关联 2 道练习题/).waitFor();
+        page.once("dialog", async (dialog) => {
+          assert.match(dialog.message(), /2 道关联练习题/);
+          assert.match(dialog.message(), /作答与评分历史仍保留/);
+          await dialog.accept();
+        });
+        await manage
+          .getByRole("button", { name: "删除此资料", exact: true })
+          .click();
+        await page
+          .locator(".processing-state")
+          .filter({ hasText: /^已移入回收站$/ })
+          .waitFor();
+        await manage
+          .getByRole("button", { name: "恢复此资料", exact: true })
+          .click();
+        await page
+          .locator(".processing-state")
+          .filter({ hasText: /^已归档$/ })
+          .waitFor();
+        assert.equal(
+          requests.filter((item) => item.path.endsWith("/withdraw")).length,
+          1,
+        );
+        assert.equal(
+          requests.filter((item) => item.path.endsWith("/restore")).length,
+          1,
+        );
+        await manage
+          .getByRole("button", { name: "关闭管理", exact: true })
+          .click();
+      }
+    }
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "取消处理", exact: true }).click();
+    await page
+      .getByRole("button", { name: "核对本次取消操作", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "核对本次取消操作", exact: true })
+      .click();
+    await page
+      .getByText("已核对：处理已取消，不会继续自动归档。", { exact: true })
+      .waitFor();
+    assert.equal(
+      requests.filter((item) => item.path.endsWith("/cancel")).length,
+      1,
+    );
+    assert.equal(
+      requests.filter((item) =>
+        /\/intake\/(draft|confirm|resume)$/.test(item.path),
+      ).length,
+      0,
+    );
+    assert.equal(
+      requests.filter((item) => item.path === "/api/local/v2/intake/upload")
+        .length,
+      1,
+    );
+    await page.getByRole("button", { name: "返回课程", exact: true }).click();
     const courseReads = requests.filter(
       (item) => item.path === "/api/local/v2/courses" && item.method === "GET",
     ).length;

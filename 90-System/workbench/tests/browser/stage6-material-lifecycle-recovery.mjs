@@ -25,7 +25,7 @@ const reconcile = (page) =>
   });
 const withdraw = (page) =>
   panel(page).getByRole("button", {
-    name: "撤回此材料的本人上传资格",
+    name: "删除此资料",
     exact: true,
   });
 const originals = (page) =>
@@ -106,6 +106,11 @@ async function open(t, { failTrash = false } = {}) {
         route.abort("failed"),
       );
     const page = await context.newPage();
+    page.on("dialog", (dialog) =>
+      /^删除此资料会同时移除 \d+ 道关联练习题/.test(dialog.message())
+        ? dialog.accept()
+        : dialog.dismiss(),
+    );
     page.setDefaultTimeout(10000);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => {
