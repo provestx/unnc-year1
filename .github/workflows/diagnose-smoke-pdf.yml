@@ -18,6 +18,7 @@ on:
           - followup-schema
           - guided-acceptance
           - guided-retest
+          - performance-acceptance
           - queue-preflight
           - quota-window
       username:
@@ -110,6 +111,20 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node .github/scripts/diagnose-quota-window-20261017.mjs
+      - name: One fixed SELECT for published performance acceptance
+        if: inputs.mode == 'performance-acceptance'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DIAGNOSTIC_MODE: ${{ inputs.mode }}
+        run: node .github/scripts/diagnose-performance-acceptance-20261017.mjs
+      - name: Save allowlisted performance acceptance counts
+        if: always() && inputs.mode == 'performance-acceptance'
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-acceptance-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/performance-acceptance-20261017/structure.json
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Save allowlisted quota expiry checks
         if: always() && inputs.mode == 'quota-window'
         uses: actions/upload-artifact@v4
