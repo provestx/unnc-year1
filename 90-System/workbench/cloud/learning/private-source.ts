@@ -7,6 +7,7 @@ import {
   sourceUnitSchema,
   type Eligibility,
   type InitialQuestionSet,
+  type LearningSourceSnapshot,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import {
@@ -19,6 +20,7 @@ import { validatedStatus } from "../../lib/intake/status";
 import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
+import { assertLearningSourceSignal } from "./source";
 
 const revision = z.string().min(1).max(120);
 const instant = z.string().datetime({ offset: true });
@@ -193,8 +195,10 @@ export async function readPrivateOriginalSnapshot(
     preferQuestions?: boolean;
     intakeId?: string;
     receiptId?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<PrivateOriginalSnapshot | null> {
+  assertLearningSourceSignal(options.signal);
   if (
     !uuid.safeParse(ownerId).success ||
     !uuid.safeParse(versionId).success ||
@@ -209,6 +213,7 @@ export async function readPrivateOriginalSnapshot(
       .prepare(snapshotSql)
       .bind(...snapshotBindings(ownerId, versionId, options))
       .first();
+    assertLearningSourceSignal(options.signal);
     if (!raw) return null;
     const row = rowSchema.parse(raw);
     const stored = JSON.parse(row.versionPayload);
@@ -278,6 +283,7 @@ export async function readPrivateOriginalSnapshot(
       record.pages.reduce((sum, page) => sum + page.text.length, 0) > 250000
     )
       throw denied();
+    assertLearningSourceSignal(options.signal);
     const lifecycle = options.materialLifecycle
       ? await db
           .prepare(
@@ -286,6 +292,7 @@ export async function readPrivateOriginalSnapshot(
           .bind(ownerId, versionId)
           .first<{ revision: string; state: string }>()
       : null;
+    assertLearningSourceSignal(options.signal);
     if (
       lifecycle &&
       (lifecycle.state !== "active" ||
@@ -322,6 +329,12 @@ export async function readPrivateOriginalSnapshot(
         )
           throw denied();
       }
+    const sourceDigest = await requestHash({
+      domain: "private-original-source-v1",
+      ownerId,
+      row,
+    });
+    assertLearningSourceSignal(options.signal);
     return {
       row,
       recallQuestions,
@@ -331,11 +344,7 @@ export async function readPrivateOriginalSnapshot(
       version,
       pages: record.pages,
       title: z.string().min(1).max(200).parse(stored.title),
-      sourceDigest: await requestHash({
-        domain: "private-original-source-v1",
-        ownerId,
-        row,
-      }),
+      sourceDigest,
       lifecycleRevision: lifecycle?.revision ?? null,
     };
   } catch (error) {
@@ -349,39 +358,49 @@ export async function readPrivateOriginalSnapshot(
 // model-authored hashes nor missing questions can grant shared verification.
 export async function privateOriginalQuestionSet(
   snapshot: PrivateOriginalSnapshot,
+  signal?: AbortSignal,
 ): Promise<InitialQuestionSet | null> {
+  assertLearningSourceSignal(signal);
   if (!snapshot.recallQuestions.length) return null;
   const digest = snapshot.sourceDigest;
   const setId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  const questions = await Promise.all(
+    snapshot.recallQuestions.map(async (question, index) => {
+      const sourceText = await Promise.all(
+        question.sources.map(async (source) => {
+          assertLearningSourceSignal(signal);
+          const excerptHash = await bytesHash(
+            new TextEncoder().encode(source.excerpt),
+          );
+          assertLearningSourceSignal(signal);
+          return {
+            page: source.page,
+            ...(source.unit ? { unit: source.unit } : {}),
+            excerptHash,
+            text: source.excerpt,
+          };
+        }),
+      );
+      assertLearningSourceSignal(signal);
+      return {
+        questionId: `PRIVATE-${digest.slice(0, 16)}-${index + 1}`,
+        prompt: question.prompt,
+        sources: sourceText.map((source) => ({
+          page: source.page,
+          excerptHash: source.excerptHash,
+          ...(source.unit ? { unit: source.unit } : {}),
+        })),
+        sourceText,
+      };
+    }),
+  );
+  assertLearningSourceSignal(signal);
   return {
     setId,
     materialVersionId: snapshot.version.materialVersionId,
     revision: `private-original-v1:${digest}`,
     provenance: "private_original",
-    questions: await Promise.all(
-      snapshot.recallQuestions.map(async (question, index) => {
-        const sourceText = await Promise.all(
-          question.sources.map(async (source) => ({
-            page: source.page,
-            ...(source.unit ? { unit: source.unit } : {}),
-            excerptHash: await bytesHash(
-              new TextEncoder().encode(source.excerpt),
-            ),
-            text: source.excerpt,
-          })),
-        );
-        return {
-          questionId: `PRIVATE-${digest.slice(0, 16)}-${index + 1}`,
-          prompt: question.prompt,
-          sources: sourceText.map((source) => ({
-            page: source.page,
-            excerptHash: source.excerptHash,
-            ...(source.unit ? { unit: source.unit } : {}),
-          })),
-          sourceText,
-        };
-      }),
-    ),
+    questions,
   };
 }
 
@@ -445,28 +464,39 @@ export function createD1PrivateLearningSource(
   storage: PrivateStorage,
   options: { materialLifecycle?: boolean } = {},
 ) {
-  async function load(principal: TrustedPrincipal, versionId: string) {
+  async function load(
+    principal: TrustedPrincipal,
+    versionId: string,
+    signal?: AbortSignal,
+  ) {
+    assertLearningSourceSignal(signal);
     const ownerId = account(principal, "own:learning:read");
     const snapshot = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
       ...options,
       preferQuestions: true,
+      signal,
     });
+    assertLearningSourceSignal(signal);
     if (!snapshot) return null;
     const bytes = await storage.get(
       snapshot.original.original.privateStorageKey,
     );
+    assertLearningSourceSignal(signal);
     if (
       !(bytes instanceof Uint8Array) ||
       bytes.byteLength !== snapshot.receipt.byteLength ||
       (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
     )
       throw denied();
+    assertLearningSourceSignal(signal);
     // Metadata may have been revoked while the object read was in flight.
     const current = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
       ...options,
       intakeId: snapshot.row.intakeId,
       receiptId: snapshot.row.receiptId,
+      signal,
     });
+    assertLearningSourceSignal(signal);
     if (
       !current ||
       current.sourceDigest !== snapshot.sourceDigest ||
@@ -476,6 +506,33 @@ export function createD1PrivateLearningSource(
     return snapshot;
   }
   return {
+    async learningSourceSnapshot(
+      principal: TrustedPrincipal,
+      versionId: string,
+      signal?: AbortSignal,
+    ): Promise<LearningSourceSnapshot | null> {
+      const snapshot = await load(principal, versionId, signal);
+      assertLearningSourceSignal(signal);
+      if (!snapshot) return null;
+      const initialQuestions = await privateOriginalQuestionSet(
+        snapshot,
+        signal,
+      );
+      assertLearningSourceSignal(signal);
+      return {
+        eligibility: {
+          materialVersionId: versionId,
+          receiptId: snapshot.receipt.receiptId,
+          eligible: true,
+          reason: "verified_upload",
+          cleanState: "failed",
+          availablePages: [],
+          initialQuestions: initialQuestions ? "ready" : "unavailable",
+        },
+        initialQuestions,
+        qualificationRevision: snapshot.lifecycleRevision,
+      };
+    },
     async eligibility(
       principal: TrustedPrincipal,
       versionId: string,
