@@ -8,6 +8,8 @@ import {
 } from "../stage2-contracts";
 import {
   gradeSchema,
+  guidedSchema,
+  followupCandidateSchema,
   initialSetSchema,
   mutationSchema,
   openSchema,
@@ -17,6 +19,7 @@ import {
   type Mastery,
   type Receipt,
   type Selection,
+  type FollowupCandidate,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
 import {
@@ -50,6 +53,8 @@ const sessionSchema = z
         qualificationRevision: uuid.optional(),
       })
       .strict(),
+    mode: z.enum(["mastery", "drill"]).optional(),
+    guided: guidedSchema.optional(),
     answers: z
       .array(
         z
@@ -107,6 +112,7 @@ const historyEntry = z
     state: z.enum(["active", "archived"]),
     createdAt: timestamp,
     updatedAt: timestamp,
+    mode: z.enum(["mastery", "drill"]).optional(),
   })
   .strict();
 const masterySchema = z
@@ -231,6 +237,11 @@ export function validatedLearningSession(
   if (
     session.ownerId !== accountId ||
     session.sessionId !== expectedSessionId ||
+    (session.mode === "drill") !== !!session.guided ||
+    (session.guided &&
+      (session.source.questions.length !== 1 ||
+        session.guided.questionId !==
+          session.source.questions[0].questionId)) ||
     questions.size !== session.source.questions.length ||
     questions.size !== session.source.selection.questionIds.length ||
     session.source.selection.questionIds.some((id) => !questions.has(id)) ||
@@ -370,6 +381,31 @@ export function createLearningClient(options: {
       )
         throw invalid();
       return parsed.data.history;
+    },
+    async followups(): Promise<FollowupCandidate[]> {
+      const parsed = z
+        .object({
+          ...envelope,
+          candidates: z.array(followupCandidateSchema).max(100),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followups",
+            undefined,
+            LEARNING_SESSION_RESPONSE_MAX_BYTES,
+          ),
+        );
+      if (
+        !parsed.success ||
+        parsed.data.candidates.some(
+          (candidate) =>
+            candidate.source.questionIds.length !== 1 ||
+            candidate.source.questionIds[0] !== candidate.questionId,
+        )
+      )
+        throw invalid();
+      return parsed.data.candidates;
     },
     async session(sessionId: string): Promise<LearningSession> {
       uuid.parse(sessionId);
