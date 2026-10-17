@@ -152,6 +152,9 @@ export function CoursesView({
   };
   const accountPreview =
     data.accountPreview === true || data.userRole === "user";
+  const nativeAccount =
+    principal?.kind === "account" &&
+    principal.dataOwner === principal.accountId;
   const learningOpen = principal ? canUsePrivateLearning(principal) : false;
   const taskWriteOpen =
     principal?.kind === "account" &&
@@ -164,6 +167,7 @@ export function CoursesView({
   const selected =
     data.courses.find((c) => c.id === location.course) ||
     data.courses.find((c) => c.files.some((f) => f.path === location.file));
+  const nativeMaterials = nativeAccount && selected?.files.length === 0;
   // A newly loaded private catalog entry has no snapshot statistics. Avoid
   // presenting its empty adapter fields as confirmed material/question counts.
   const catalogOnly = (id: string) =>
@@ -556,17 +560,43 @@ export function CoursesView({
             </div>
             <div hidden={location.ctab !== "weakness"}>
               <h3>弱项与复习</h3>
-              <p>
-                {
-                  data.questions.filter(
-                    (q) =>
-                      q.course === selected.id &&
-                      q.active &&
-                      ["未掌握", "模糊"].includes(q.mastery),
-                  ).length
-                }{" "}
-                道题需要巩固 · {selected.due} 道到期
-              </p>
+              {nativeAccount ? (
+                <>
+                  <p>
+                    本页尚未汇总课程弱项数量。请到本人的练习中查看批改与补练。
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={!learningOpen}
+                    onClick={() =>
+                      navigate({ view: "practice", mode: "mastery" })
+                    }
+                  >
+                    去掌握检测
+                  </Button>{" "}
+                  <Button
+                    variant="outline"
+                    disabled={!learningOpen}
+                    onClick={() =>
+                      navigate({ view: "practice", mode: "drill" })
+                    }
+                  >
+                    去精细追问
+                  </Button>
+                </>
+              ) : (
+                <p>
+                  {
+                    data.questions.filter(
+                      (q) =>
+                        q.course === selected.id &&
+                        q.active &&
+                        ["未掌握", "模糊"].includes(q.mastery),
+                    ).length
+                  }{" "}
+                  道题需要巩固 · {selected.due} 道到期
+                </p>
+              )}
               {selected.files
                 .filter(
                   (f) =>
@@ -674,7 +704,15 @@ export function CoursesView({
               />
             </div>
           )}
-          {location.ctab === "materials" && (
+          {location.ctab === "materials" && nativeMaterials && (
+            <div className="empty-state">
+              <FolderOpen />
+              <h3>查看本人的已上传课件</h3>
+              <p>下方资料列表包含本人全部课程的已上传课件。</p>
+              <a href="#owned-material-library">前往本人资料列表 →</a>
+            </div>
+          )}
+          {location.ctab === "materials" && !nativeMaterials && (
             <>
               <div className="files-toolbar" hidden={catalogOnly(selected.id)}>
                 <span>
@@ -770,7 +808,12 @@ export function CoursesView({
                     <Button
                       variant="outline"
                       onClick={() =>
-                        navigate({ q: "", week: "all", type: "all", fpage: 1 })
+                        navigate({
+                          q: "",
+                          week: "all",
+                          type: "all",
+                          fpage: 1,
+                        })
                       }
                     >
                       清除筛选
