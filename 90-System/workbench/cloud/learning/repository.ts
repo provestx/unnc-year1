@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
   gradeSchema,
+  guidedSchema,
   LearningError,
   selectionSchema,
   learningQuestionSchema,
@@ -29,6 +30,8 @@ const sessionSchema = z
     sessionId: uuid,
     revision: uuid,
     source: sourceSchema,
+    mode: z.enum(["mastery", "drill"]).optional(),
+    guided: guidedSchema.optional(),
     answers: z
       .array(
         z
@@ -178,6 +181,10 @@ function consistentSession(value: LearningSession) {
   const questions = new Set(value.source.questions.map((q) => q.questionId));
   const answers = new Map(value.answers.map((a) => [a.answerId, a]));
   if (
+    (value.mode === "drill") !== !!value.guided ||
+    (value.guided &&
+      (value.source.questions.length !== 1 ||
+        value.guided.questionId !== value.source.questions[0].questionId)) ||
     questions.size !== value.source.questions.length ||
     questions.size !== value.source.selection.questionIds.length ||
     value.source.selection.questionIds.some((id) => !questions.has(id)) ||
@@ -217,6 +224,53 @@ function consistentMastery(value: Mastery, session: LearningSession) {
 // never from HTTP input; a check may read/assert but may not mutate state.
 export class D1LearningRepository implements LearningRepository {
   constructor(readonly db: D1Database) {}
+  async followupBases(ownerId: string) {
+    owner(ownerId);
+    const result = await this.db
+      .prepare(
+        `SELECT s.session_id AS sessionId,
+      json_extract(m.payload,'$.answerId') AS answerId
+      FROM private_learning_mastery m JOIN private_learning_sessions s
+      ON s.owner_id=m.owner_id AND s.session_id=m.session_id
+      WHERE m.owner_id=? AND json_extract(m.payload,'$.mastery')!='掌握'
+      AND COALESCE(json_extract(s.payload,'$.mode'),'mastery')='mastery'
+      AND NOT EXISTS(SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=m.owner_id
+        AND json_extract(done.payload,'$.mode')='drill' AND json_extract(done.payload,'$.guided.state')='passed'
+        AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
+        AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
+      ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
+      )
+      .bind(ownerId)
+      .all<{ sessionId: string; answerId: string }>();
+    if (
+      !result.success ||
+      result.results.some(
+        (basis) =>
+          !uuid.safeParse(basis.sessionId).success ||
+          !uuid.safeParse(basis.answerId).success,
+      )
+    )
+      throw unavailable();
+    return result.results;
+  }
+  async hasPassedFollowup(
+    ownerId: string,
+    basis: { sessionId: string; answerId: string },
+  ) {
+    owner(ownerId);
+    uuid.parse(basis.sessionId);
+    uuid.parse(basis.answerId);
+    return !!(await this.db
+      .prepare(
+        `SELECT 1 found FROM private_learning_sessions
+      WHERE owner_id=? AND json_extract(payload,'$.mode')='drill'
+      AND json_extract(payload,'$.guided.basis.sessionId')=?
+      AND json_extract(payload,'$.guided.basis.answerId')=?
+      AND json_extract(payload,'$.guided.state')='passed' LIMIT 1`,
+      )
+      .bind(ownerId, basis.sessionId, basis.answerId)
+      .first());
+  }
 
   private async batch(statements: readonly SqlCheck[]) {
     const results = await this.db.batch(
@@ -297,7 +351,7 @@ export class D1LearningRepository implements LearningRepository {
   ): Promise<
     readonly Pick<
       LearningSession,
-      "sessionId" | "revision" | "state" | "createdAt" | "updatedAt"
+      "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
     >[]
   > {
     owner(ownerId);
@@ -312,9 +366,16 @@ export class D1LearningRepository implements LearningRepository {
         .all<SessionRow>();
       if (!result.success) throw unavailable();
       return result.results.map((row) => {
-        const { sessionId, revision, state, createdAt, updatedAt } =
+        const { sessionId, revision, state, createdAt, updatedAt, mode } =
           this.decodeSession(row);
-        return { sessionId, revision, state, createdAt, updatedAt };
+        return {
+          sessionId,
+          revision,
+          state,
+          createdAt,
+          updatedAt,
+          ...(mode ? { mode } : {}),
+        };
       });
     } catch {
       throw unavailable();

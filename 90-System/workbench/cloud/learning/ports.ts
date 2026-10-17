@@ -7,6 +7,7 @@ import type {
   LearningCommitGuard,
   VerifiedSource,
   ValidatedGrade,
+  GuidedContext,
 } from "../../lib/learning/domain";
 
 export type LearningIdentityPort = Pick<AccessIdentityPort, "revalidate">;
@@ -18,6 +19,7 @@ export type LearningModelRequest = {
   requestHash: string;
   source: VerifiedSource;
   answers: readonly Answer[];
+  guided?: GuidedContext;
 };
 export interface LearningModelPort {
   readonly enabled: boolean;

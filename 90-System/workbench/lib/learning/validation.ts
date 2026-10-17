@@ -54,7 +54,13 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
   ): Promise<ValidatedGrade> {
     bounded(value);
     const parsed = gradeSchema.safeParse(value);
-    if (!parsed.success || parsed.data.items.length !== request.answers.length)
+    if (
+      !parsed.success ||
+      parsed.data.items.length !== request.answers.length ||
+      (request.guided &&
+        (request.answers.length !== 1 ||
+          request.answers[0].questionId !== request.guided.questionId))
+    )
       throw new LearningError("UNSAFE_OUTPUT", 422);
     const ids = new Set<string>();
     for (const item of parsed.data.items) {
@@ -71,10 +77,25 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
           (s) => !question.sources.some((qs) => canonical(qs) === canonical(s)),
         ) ||
         unsafe(item.feedback) ||
-        unsafe(item.nextPrompt)
+        unsafe(item.nextPrompt) ||
+        item.keyPoints?.some(unsafe) ||
+        (request.guided && !item.keyPoints?.length)
       )
         throw new LearningError("UNSAFE_OUTPUT", 422);
       ids.add(item.answerId);
+      if (!request.guided) delete item.keyPoints;
+      // Seeing the key points after saying "I don't know" is guided practice,
+      // never a passed check. The original response remains stored unchanged.
+      if (
+        request.guided &&
+        /^\s*(?:不会|不知道|不清楚|不懂|i (?:do not|don't) know)\s*[.!。！]?\s*$/iu.test(
+          answer.text,
+        )
+      ) {
+        item.verdict = "incorrect";
+        item.errorKind = "core";
+        item.feedback = "已显示当前小问要点，请补答后再继续。";
+      }
     }
     return parsed.data;
   },

@@ -14,6 +14,43 @@ export const selectionSchema = z
   .strict()
   .refine((v) => new Set(v.questionIds).size === v.questionIds.length);
 export type Selection = z.infer<typeof selectionSchema>;
+export const guidedBasisSchema = z
+  .object({ sessionId: uuid, answerId: uuid })
+  .strict();
+export const guidedSchema = z
+  .object({
+    basis: guidedBasisSchema,
+    questionId,
+    prompt: z.string().min(1).max(4000),
+    state: z.enum(["answering", "needs_correction", "passed"]),
+  })
+  .strict();
+export type GuidedContext = z.infer<typeof guidedSchema>;
+export const followupCandidateSchema = z
+  .object({
+    source: selectionSchema,
+    basis: guidedBasisSchema,
+    questionId,
+    prompt: z.string().min(1).max(4000),
+    feedback: z.string().min(1).max(2000),
+  })
+  .strict();
+export type FollowupCandidate = z.infer<typeof followupCandidateSchema>;
+// Old nextPrompt strings are not automatically usable small questions. Retain
+// unavailable history instead of mechanically splitting or inventing prompts.
+export function usableGuidedPrompt(prompt: string, original: string): boolean {
+  const clean = (value: string) =>
+    value.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+  return (
+    prompt.length <= 600 &&
+    clean(prompt) !== clean(original) &&
+    (prompt.match(/[?？]/gu)?.length ?? 0) === 1 &&
+    /[?？]\s*$/u.test(prompt) &&
+    !/[\r\n]|(?:^|\s)(?:\d+[.)、]|[①②③④⑤])|(?:答案|要点|提示|例如|比如|参考答案)|\b(?:hint|answer|key points|e\.g\.)\s*[:：]/iu.test(
+      prompt,
+    )
+  );
+}
 export const learningQuestionSchema = z
   .object({
     questionId,
@@ -75,8 +112,18 @@ const mutation = {
   expectedRevision: revision,
 };
 export const openSchema = z
-  .object({ operationId: uuid, source: selectionSchema })
-  .strict();
+  .object({
+    operationId: uuid,
+    source: selectionSchema,
+    mode: z.enum(["mastery", "drill"]).optional(),
+    basis: guidedBasisSchema.optional(),
+  })
+  .strict()
+  .refine((v) =>
+    v.mode === "drill"
+      ? !!v.basis && v.source.questionIds.length === 1
+      : !v.basis,
+  );
 export const saveSchema = z
   .object({ ...mutation, questionId, answer: z.string().min(1).max(8000) })
   .strict();
@@ -93,6 +140,11 @@ export const gradeSchema = z
             verdict: z.enum(["correct", "partial", "incorrect"]),
             errorKind: z.enum(["none", "minor", "core"]),
             feedback: z.string().min(1).max(2000),
+            keyPoints: z
+              .array(z.string().min(1).max(300))
+              .min(1)
+              .max(3)
+              .optional(),
             nextPrompt: z.string().min(1).max(4000),
             sources: z
               .array(
@@ -148,6 +200,8 @@ export type LearningSession = {
   sessionId: string;
   revision: string;
   source: VerifiedSource;
+  mode?: "mastery" | "drill";
+  guided?: GuidedContext;
   answers: Answer[];
   job: GradeJob | null;
   state: "active" | "archived";
@@ -212,7 +266,7 @@ export interface LearningRepository {
   ): Promise<
     readonly Pick<
       LearningSession,
-      "sessionId" | "revision" | "state" | "createdAt" | "updatedAt"
+      "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
     >[]
   >;
   mastery(ownerId: string, key: string): Promise<Mastery | null>;
@@ -222,6 +276,13 @@ export interface LearningRepository {
     operationId: string,
   ): Promise<Receipt | null>;
   commit(plan: CommitPlan): Promise<{ receipt: Receipt; applied: boolean }>;
+  hasPassedFollowup?(
+    ownerId: string,
+    basis: z.infer<typeof guidedBasisSchema>,
+  ): Promise<boolean>;
+  followupBases?(
+    ownerId: string,
+  ): Promise<readonly z.infer<typeof guidedBasisSchema>[]>;
 }
 export class LearningError extends Error {
   constructor(
