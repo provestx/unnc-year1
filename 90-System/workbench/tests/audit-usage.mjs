@@ -239,11 +239,11 @@ test("explicit synthetic execution retains safe usage and sends one fixed Flash 
     assert.ok(options.signal instanceof AbortSignal);
     const body = JSON.parse(options.body);
     assert.equal(body.model, "deepseek-flash");
-    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.thinking, { type: "enabled" });
     assert.deepEqual(body.response_format, { type: "json_object" });
     assert.equal(body.max_tokens, 8192);
     assert.equal(body.stream, false);
-    assert.ok(!Object.hasOwn(body, "reasoning_effort"));
+    assert.equal(body.reasoning_effort, "low");
     return Response.json({
       ...measured,
       choices: [

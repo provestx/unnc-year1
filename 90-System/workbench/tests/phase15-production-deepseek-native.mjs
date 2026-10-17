@@ -25,7 +25,8 @@ const body = JSON.stringify({
       }),
     },
   ],
-  thinking: { type: "disabled" },
+  thinking: { type: "enabled" },
+  reasoning_effort: "low",
   response_format: { type: "json_object" },
   max_tokens: 64,
   stream: false,
@@ -78,10 +79,15 @@ test(
       inspectorPort: 0,
       cf: false,
       log: new NoOpLog(),
-      outboundService(request) {
+      async outboundService(request) {
         outbound.push(request.url);
         assert.equal(request.url, endpoint);
         assert.equal(request.method, "POST");
+        const sent = await request.json();
+        assert.deepEqual(sent.thinking, { type: "enabled" });
+        assert.equal(sent.reasoning_effort, "low");
+        assert.equal(sent.max_tokens, 64);
+        assert.equal(sent.stream, false);
         return new Response(responseBody, {
           status,
           headers:

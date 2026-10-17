@@ -26,7 +26,8 @@ test("D1: reviewed open preserves signed admin legacy save/grading and charges o
     assert.equal(body.model, "deepseek-flash");
     assert.equal(body.max_tokens, 512);
     assert.equal(body.stream, false);
-    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.equal(body.reasoning_effort, "low");
     const { source } = JSON.parse(body.messages[1].content);
     assert.match(source, /Synthetic admin answer/);
     assert.match(source, /Synthetic revision: supply increases/);

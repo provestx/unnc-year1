@@ -177,7 +177,8 @@ function syntheticResponse(raw) {
 function assertRequest(body) {
   assert.equal(body.model, model);
   assert.equal(body.stream, false);
-  assert.deepEqual(body.thinking, { type: "disabled" });
+  assert.deepEqual(body.thinking, { type: "enabled" });
+  assert.equal(body.reasoning_effort, "low");
   assert.deepEqual(body.response_format, { type: "json_object" });
 }
 function intakeHarness(raw, { timeoutMs, respond } = {}) {
