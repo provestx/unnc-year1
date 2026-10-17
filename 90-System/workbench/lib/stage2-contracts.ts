@@ -869,7 +869,19 @@ export interface IntakePort {
     input: Operation & { intakeId: string },
   ): Promise<IntakeStatus>;
 }
+export type LearningSourceSnapshot = {
+  eligibility: Eligibility;
+  initialQuestions: InitialQuestionSet | null;
+  qualificationRevision: string | null;
+};
 export interface MaterialPort {
+  // Server-only, one fresh source read. Never accepted from an HTTP DTO or
+  // reused across requests; null means no currently available source.
+  learningSourceSnapshot?(
+    principal: TrustedPrincipal,
+    versionId: string,
+    signal?: AbortSignal,
+  ): Promise<LearningSourceSnapshot | null>;
   // Server-only qualification epoch; never supplied by HTTP or a shared DTO.
   learningSourceRevision?(
     principal: TrustedPrincipal,

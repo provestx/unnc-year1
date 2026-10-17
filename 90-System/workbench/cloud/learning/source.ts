@@ -13,18 +13,36 @@ import type {
 
 // MaterialPort itself verifies receipts, current exact-version permission and
 // clean-page question evidence. This adapter never accepts caller-supplied text.
+export function assertLearningSourceSignal(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503, true);
+}
+
 export async function resolveLearningSource(
   materials: Pick<
     MaterialPort,
-    "eligibility" | "initialQuestions" | "learningSourceRevision"
+    | "eligibility"
+    | "initialQuestions"
+    | "learningSourceRevision"
+    | "learningSourceSnapshot"
   >,
   actor: TrustedPrincipal,
   selection: Selection,
+  signal?: AbortSignal,
 ): Promise<VerifiedSource> {
-  const eligibility = await materials.eligibility(
-    actor,
-    selection.materialVersionId,
-  );
+  assertLearningSourceSignal(signal);
+  const snapshot = materials.learningSourceSnapshot
+    ? await materials.learningSourceSnapshot(
+        actor,
+        selection.materialVersionId,
+        signal,
+      )
+    : undefined;
+  assertLearningSourceSignal(signal);
+  if (snapshot === null) throw new LearningError("SOURCE_UNAVAILABLE", 403);
+  const eligibility = snapshot
+    ? snapshot.eligibility
+    : await materials.eligibility(actor, selection.materialVersionId);
+  assertLearningSourceSignal(signal);
   if (
     !eligibility.eligible ||
     eligibility.materialVersionId !== selection.materialVersionId ||
@@ -32,8 +50,11 @@ export async function resolveLearningSource(
   )
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const parsed = initialSetSchema.safeParse(
-    await materials.initialQuestions(actor, selection.materialVersionId),
+    snapshot
+      ? snapshot.initialQuestions
+      : await materials.initialQuestions(actor, selection.materialVersionId),
   );
+  assertLearningSourceSignal(signal);
   if (
     !eligibility.eligible ||
     eligibility.materialVersionId !== selection.materialVersionId ||
@@ -53,20 +74,27 @@ export async function resolveLearningSource(
     safeQuestions,
     parsed.data.provenance === "private_original",
   );
+  assertLearningSourceSignal(signal);
   const qualificationRevision =
-    (await materials.learningSourceRevision?.(
-      actor,
-      selection.materialVersionId,
-    )) ?? null;
+    snapshot?.qualificationRevision ??
+    (snapshot
+      ? null
+      : ((await materials.learningSourceRevision?.(
+          actor,
+          selection.materialVersionId,
+        )) ?? null));
+  assertLearningSourceSignal(signal);
+  const fingerprint = await learningSourceFingerprint(
+    selection,
+    safeQuestions,
+    qualificationRevision,
+  );
+  assertLearningSourceSignal(signal);
   return {
     selection: structuredClone(selection),
     questions: structuredClone(safeQuestions),
     ...(qualificationRevision ? { qualificationRevision } : {}),
-    fingerprint: await learningSourceFingerprint(
-      selection,
-      safeQuestions,
-      qualificationRevision,
-    ),
+    fingerprint,
   };
 }
 

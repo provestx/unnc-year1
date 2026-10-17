@@ -10,6 +10,7 @@ import { createD1QuestionEvidenceVerifier } from "./materials/question-evidence"
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
 import { PrivateLearningService } from "./learning/service";
+import { assertLearningSourceSignal } from "./learning/source";
 import { D1DailyUsage } from "./intake/daily-usage";
 import type { LearningModelPort } from "./learning/ports";
 import { ownedMaterialSchema } from "../lib/materials/display";
@@ -34,6 +35,7 @@ import type {
 import type {
   DraftProviderPort,
   MaterialPort,
+  LearningSourceSnapshot,
   Stage2WorkJob,
 } from "../lib/stage2-contracts";
 import type { createStage2AccessAssembly } from "./stage2-access-assembly";
@@ -77,7 +79,7 @@ type PrivateLearningSource = {
   [Method in LearningSourceMethod]: (
     ...args: Parameters<NonNullable<MaterialPort[Method]>>
   ) => Promise<Awaited<ReturnType<NonNullable<MaterialPort[Method]>>> | null>;
-};
+} & Pick<MaterialPort, "learningSourceSnapshot">;
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
 // discovered, installed or provisioned, and no production mock is substituted.
 export function createStage2Modules(
@@ -146,13 +148,29 @@ export function createStage2Modules(
   const learningModel: LearningModelPort | undefined = sourceModel && {
     enabled: sourceModel.enabled,
     async grade(request, signal, authorizeExecution) {
+      assertLearningSourceSignal(signal);
       await assertMaintenanceOpen(db);
-      const result = await sourceModel.grade(request, signal, async () => {
-        await assertMaintenanceOpen(db);
-        await authorizeExecution?.();
-        await assertMaintenanceOpen(db);
-      });
+      assertLearningSourceSignal(signal);
+      const result = await sourceModel.grade(
+        request,
+        signal,
+        async (stageSignal?: AbortSignal) => {
+          assertLearningSourceSignal(signal);
+          assertLearningSourceSignal(stageSignal);
+          await assertMaintenanceOpen(db);
+          assertLearningSourceSignal(signal);
+          assertLearningSourceSignal(stageSignal);
+          await authorizeExecution?.(stageSignal);
+          assertLearningSourceSignal(signal);
+          assertLearningSourceSignal(stageSignal);
+          await assertMaintenanceOpen(db);
+          assertLearningSourceSignal(signal);
+          assertLearningSourceSignal(stageSignal);
+        },
+      );
+      assertLearningSourceSignal(signal);
       await assertMaintenanceOpen(db);
+      assertLearningSourceSignal(signal);
       return result;
     },
   };
@@ -197,6 +215,45 @@ export function createStage2Modules(
   // never fabricates clean pages or shared-bank evidence; absent private
   // receipts alone permit falling back to the existing shared material path.
   const learningMaterials = {
+    async learningSourceSnapshot(
+      principal: Parameters<MaterialPort["eligibility"]>[0],
+      versionId: string,
+      signal?: AbortSignal,
+    ): Promise<LearningSourceSnapshot | null> {
+      assertLearningSourceSignal(signal);
+      const privateSnapshot =
+        await options.privateLearningSource?.learningSourceSnapshot?.(
+          principal,
+          versionId,
+          signal,
+        );
+      assertLearningSourceSignal(signal);
+      if (privateSnapshot) return privateSnapshot;
+      // Legacy/shared adapters retain their existing qualification checks.
+      // Only an absent private source permits this fallback; errors propagate.
+      const fallback = options.privateLearningSource?.learningSourceSnapshot
+        ? materials
+        : learningMaterials;
+      const eligibility = await fallback.eligibility(principal, versionId);
+      assertLearningSourceSignal(signal);
+      if (!eligibility.eligible || eligibility.initialQuestions !== "ready")
+        return {
+          eligibility,
+          initialQuestions: null,
+          qualificationRevision: null,
+        };
+      const initialQuestions = await fallback.initialQuestions(
+        principal,
+        versionId,
+      );
+      assertLearningSourceSignal(signal);
+      const qualificationRevision = await fallback.learningSourceRevision(
+        principal,
+        versionId,
+      );
+      assertLearningSourceSignal(signal);
+      return { eligibility, initialQuestions, qualificationRevision };
+    },
     eligibility: async (...args: Parameters<MaterialPort["eligibility"]>) =>
       (await options.privateLearningSource?.eligibility(...args)) ??
       materials.eligibility(...args),
@@ -258,11 +315,15 @@ export function createStage2Modules(
       return response;
     },
   };
-  async function safe<T>(work: () => Promise<T>) {
+  async function safe<T>(work: () => Promise<T>, signal?: AbortSignal) {
     try {
+      assertLearningSourceSignal(signal);
       await assertMaintenanceOpen(db);
+      assertLearningSourceSignal(signal);
       const result = await work();
+      assertLearningSourceSignal(signal);
       await assertMaintenanceOpen(db);
+      assertLearningSourceSignal(signal);
       return result;
     } catch (error) {
       if (error instanceof IntakeError || error instanceof AccessError)
@@ -387,6 +448,18 @@ export function createStage2Modules(
       resume: (actor, input) => safe(() => intake.resume(actor, input)),
     },
     materials: {
+      learningSourceSnapshot: (actor, id, signal) =>
+        safe(async () => {
+          const snapshot = await learningMaterials.learningSourceSnapshot(
+            actor,
+            id,
+            signal,
+          );
+          assertLearningSourceSignal(signal);
+          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          assertLearningSourceSignal(signal);
+          return snapshot;
+        }, signal),
       eligibility: (actor, id) =>
         safe(() => learningMaterials.eligibility(actor, id)),
       learningSourceRevision: (actor, id) =>

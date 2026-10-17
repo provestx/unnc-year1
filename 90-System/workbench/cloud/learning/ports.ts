@@ -26,7 +26,7 @@ export interface LearningModelPort {
   grade(
     request: LearningModelRequest,
     signal?: AbortSignal,
-    authorizeExecution?: () => Promise<void>,
+    authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
   ): Promise<ValidatedGrade>;
 }
 export type LearningBudgetRequest = {
@@ -67,7 +67,7 @@ export interface LearningGradeValidatorPort {
 }
 export interface LearningEgressPort {
   // Explicit current permission for this exact private answer/context payload.
-  authorize(request: LearningModelRequest): Promise<void>;
+  authorize(request: LearningModelRequest, signal?: AbortSignal): Promise<void>;
 }
 export type LearningDependencies = {
   identity: LearningIdentityPort;
@@ -75,7 +75,10 @@ export type LearningDependencies = {
   commitGuard: LearningCommitGuard;
   materials: Pick<
     import("../../lib/stage2-contracts").MaterialPort,
-    "eligibility" | "initialQuestions"
+    | "eligibility"
+    | "initialQuestions"
+    | "learningSourceRevision"
+    | "learningSourceSnapshot"
   >;
   model?: LearningModelPort;
   remaining?: (ownerId: string) => Promise<DailyUsageRemaining>;

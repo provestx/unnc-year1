@@ -1,0 +1,271 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { syntheticProvider } from "./fixtures/stage2-dataset.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+const code = await stage2Api(
+  { after },
+  {
+    additionalExports:
+      'export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/source.ts";',
+  },
+);
+async function setup(t, runtime) {
+  let identity, modules;
+  const f = await runtimeFixture(t, {
+    runtime,
+    api: code,
+    provider: {
+      ...syntheticProvider,
+      async classify(input) {
+        const draft = await syntheticProvider.classify(input);
+        return {
+          ...draft,
+          tasks: [],
+          recallQuestions: [
+            {
+              prompt: "What does the synthetic source tell you to review?",
+              sources: draft.classification.evidence,
+            },
+          ],
+        };
+      },
+    },
+    async beforeRuntime({ DB }) {
+      for (const migration of [
+        "0009-private-learning.sql",
+        "0010-owner-material-lifecycle.sql",
+      ])
+        for (const sql of stage3SchemaPlan(migration).statements)
+          await DB.prepare(sql).run();
+    },
+    extendModules(ports, options, { DB, api }) {
+      identity = ports.identity;
+      modules = api.createStage2Modules(DB, ports, {
+        ...options,
+        materialLifecycle: true,
+        learning: {},
+        privateLearningSource: api.createD1PrivateLearningSource(
+          DB,
+          options.storage,
+          { materialLifecycle: true },
+        ),
+      });
+      return modules;
+    },
+  });
+  const ready = await f.upload(ALICE);
+  const response = await f.call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: { ...f.confirmation(ready), tasks: [] },
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  const receipt = await response.json();
+  const actor = await identity.resolve(
+    await f.request(ALICE, "/learning/history"),
+  );
+  const other = await identity.resolve(
+    await f.request(BOB, "/learning/history"),
+  );
+  const privateSource = code.createD1PrivateLearningSource(f.DB, f.storage, {
+    materialLifecycle: true,
+  });
+  const initial = await privateSource.initialQuestions(
+    actor,
+    receipt.materialVersionId,
+  );
+  const selection = {
+    materialVersionId: receipt.materialVersionId,
+    setId: initial.setId,
+    setRevision: initial.revision,
+    questionIds: [initial.questions[0].questionId],
+  };
+  return { ...f, actor, other, selection, receipt, privateSource, modules };
+}
+function trace(f, interrupt = () => {}) {
+  const counts = { snapshot: 0, lifecycle: 0, object: 0, other: 0 };
+  const prepare = f.DB.prepare;
+  f.DB.prepare = (sql) => {
+    const kind = sql.includes("v.server_hash AS versionHash")
+      ? "snapshot"
+      : sql ===
+          "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?"
+        ? "lifecycle"
+        : "other";
+    const wrap = (statement) =>
+      new Proxy(statement, {
+        get(target, key) {
+          if (key === "bind") return (...args) => wrap(target.bind(...args));
+          if (["first", "all", "run"].includes(key))
+            return async (...args) => {
+              counts[kind]++;
+              const value = await target[key](...args);
+              await interrupt(kind, counts[kind]);
+              return value;
+            };
+          return target[key];
+        },
+      });
+    return wrap(prepare(sql));
+  };
+  const get = f.storage.get.bind(f.storage);
+  f.storage.get = async (key) => {
+    counts.object++;
+    const bytes = await get(key);
+    await interrupt("object", counts.object);
+    return bytes;
+  };
+  return counts;
+}
+const unavailable = { code: "UNAVAILABLE", status: 503 };
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: internal and public adapters each resolve one original, preserving the exact source`, async (t) => {
+    const f = await setup(t, runtime);
+    const old = await code.resolveLearningSource(
+      {
+        eligibility: f.privateSource.eligibility,
+        initialQuestions: f.privateSource.initialQuestions,
+        learningSourceRevision: f.privateSource.learningSourceRevision,
+      },
+      f.actor,
+      f.selection,
+    );
+    const counts = trace(f);
+    const service = await code.resolveLearningSource(
+      f.modules.learning.deps.materials,
+      f.actor,
+      f.selection,
+    );
+    assert.deepEqual(service, old);
+    assert.equal(counts.object, 1);
+    assert.equal(counts.snapshot, 2);
+    assert.equal(counts.lifecycle, 2);
+    const egress = await code.resolveLearningSource(
+      f.modules.materials,
+      f.actor,
+      f.selection,
+    );
+    assert.deepEqual(egress, old);
+    assert.equal(counts.object, 2);
+    assert.equal(counts.snapshot, 4);
+    assert.equal(counts.lifecycle, 4);
+  });
+  test(`${runtime}: combined source remains owner scoped and is not cached after receipt revocation`, async (t) => {
+    const f = await setup(t, runtime),
+      counts = trace(f);
+    assert.equal(
+      await f.privateSource.learningSourceSnapshot(
+        f.other,
+        f.selection.materialVersionId,
+      ),
+      null,
+    );
+    assert.equal(counts.object, 0);
+    await assert.rejects(
+      code.resolveLearningSource(f.modules.materials, f.other, f.selection),
+    );
+    await code.resolveLearningSource(f.modules.materials, f.actor, f.selection);
+    const previous = counts.object;
+    const stamp = new Date().toISOString();
+    await f.run(
+      "UPDATE material_upload_receipts SET revoked_at=?,payload=json_set(payload,'$.revokedAt',?) WHERE owner_id=?",
+      stamp,
+      stamp,
+      ALICE,
+    );
+    await assert.rejects(
+      code.resolveLearningSource(f.modules.materials, f.actor, f.selection),
+      { code: "SOURCE_UNAVAILABLE" },
+    );
+    assert.equal(counts.object, previous);
+  });
+  test(`${runtime}: withdrawal during original read prevents the public adapter returning text`, async (t) => {
+    const f = await setup(t, runtime);
+    trace(f, async (kind) => {
+      if (kind !== "object") return;
+      const value = {
+        ownerId: ALICE,
+        materialVersionId: f.selection.materialVersionId,
+        revision: crypto.randomUUID(),
+        state: "withdrawn",
+        withdrawnAt: new Date().toISOString(),
+        retentionUntil: new Date(Date.now() + 86400000).toISOString(),
+      };
+      await f.run(
+        "INSERT INTO material_lifecycle(owner_id,version_id,revision,state,withdrawn_at,retention_until,payload) VALUES(?,?,?,'withdrawn',?,?,?)",
+        ALICE,
+        f.selection.materialVersionId,
+        value.revision,
+        value.withdrawnAt,
+        value.retentionUntil,
+        JSON.stringify(value),
+      );
+    });
+    await assert.rejects(
+      code.resolveLearningSource(f.modules.materials, f.actor, f.selection),
+      { code: "SOURCE_UNAVAILABLE" },
+    );
+  });
+  for (const [phase, ordinal, expected] of [
+    ["before", 0, [0, 0, 0]],
+    ["snapshot", 1, [1, 0, 0]],
+    ["lifecycle", 1, [1, 1, 0]],
+    ["object", 1, [1, 1, 1]],
+    ["snapshot", 2, [2, 1, 1]],
+    ["lifecycle", 2, [2, 2, 1]],
+  ]) {
+    test(`${runtime}: abort after ${phase} ${ordinal} prevents every subsequent source I/O`, async (t) => {
+      const f = await setup(t, runtime),
+        controller = new AbortController();
+      const counts = trace(f, (kind, number) => {
+        if (kind === phase && number === ordinal) controller.abort();
+      });
+      if (phase === "before") controller.abort();
+      await assert.rejects(
+        code.resolveLearningSource(
+          f.modules.materials,
+          f.actor,
+          f.selection,
+          controller.signal,
+        ),
+        unavailable,
+      );
+      assert.deepEqual(
+        [counts.snapshot, counts.lifecycle, counts.object],
+        expected,
+      );
+    });
+  }
+}
+
+test("legacy material ports remain compatible and stop between I/O on abort", async () => {
+  const controller = new AbortController(),
+    calls = [];
+  const materials = {
+    async eligibility() {
+      calls.push("eligibility");
+      controller.abort();
+      return { eligible: true };
+    },
+    async initialQuestions() {
+      calls.push("questions");
+      throw new Error("must not read");
+    },
+  };
+  await assert.rejects(
+    code.resolveLearningSource(
+      materials,
+      {},
+      { materialVersionId: crypto.randomUUID() },
+      controller.signal,
+    ),
+    unavailable,
+  );
+  assert.deepEqual(calls, ["eligibility"]);
+});
