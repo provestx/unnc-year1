@@ -11,6 +11,7 @@ import {
   learningNavigationRelease,
   pageAcceptanceRelease,
   learningPreflightRelease,
+  learningRevalidationRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -225,6 +226,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [93, "codex/1.1-page-acceptance-fixes", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    [97, "codex/1.1-learning-revalidation", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
       94,
       "codex/1.1-model-preflight-deadline",
@@ -313,6 +315,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
             learningNavigationRelease.pullRequest,
             pageAcceptanceRelease.pullRequest,
             learningPreflightRelease.pullRequest,
+            learningRevalidationRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -408,6 +411,30 @@ test("PR94 only accepts the exact reviewed learning preflight branch", async () 
     [93, learningPreflightRelease.branch, false],
     [94, pageAcceptanceRelease.branch, false],
     [94, learningNavigationRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("only final PR97 can deploy the source/deadline simplification chain", async () => {
+  assert.deepEqual(learningRevalidationRelease, {
+    pullRequest: 97,
+    branch: "codex/1.1-learning-revalidation",
+  });
+  for (const [number, branch, allowed] of [
+    [97, learningRevalidationRelease.branch, true],
+    [95, learningRevalidationRelease.branch, false],
+    [96, learningRevalidationRelease.branch, false],
+    [97, "codex/1.1-learning-source-snapshot", false],
+    [97, "codex/1.1-learning-revalidation-deadlines", false],
   ]) {
     const operation = verifiedReleaseSource(
       {

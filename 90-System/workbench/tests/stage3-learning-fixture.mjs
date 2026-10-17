@@ -24,6 +24,7 @@ await build({
       'export * from "./cloud/learning/service.ts";',
       'export * from "./cloud/learning/repository.ts";',
       'export * from "./cloud/learning/model.ts";',
+      'export { resolveLearningSource } from "./cloud/learning/source.ts";',
       'export { stage2Request } from "./cloud/stage2-router.ts";',
       'export { DailyUsageError } from "./cloud/intake/daily-usage.ts";',
       'export * from "./lib/learning/validation.ts";',
@@ -217,6 +218,18 @@ export async function setup(t, options = {}) {
           "SELECT set_payload FROM fixture_learning_sources WHERE owner_id=? AND material_version_id=?",
         )
         .get(principal.accountId, materialId);
+      if (source) {
+        const current = await code.resolveLearningSource(
+          materials,
+          principal,
+          source.selection,
+        );
+        if (current.fingerprint !== source.fingerprint)
+          throw Object.assign(new Error("Synthetic learning source changed"), {
+            code: "SOURCE_UNAVAILABLE",
+            status: 403,
+          });
+      }
       return [
         {
           sql: `SELECT CASE WHEN EXISTS(

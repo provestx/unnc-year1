@@ -103,7 +103,7 @@ type DomainContext =
   | {
       kind: "learning";
       input: LearningModelRequest;
-      authorize: () => Promise<void>;
+      authorize: (signal?: AbortSignal) => Promise<void>;
       signal?: AbortSignal;
       actorHash: string;
     };
@@ -266,11 +266,20 @@ function bridge(
     realm === "reviewed" ? createModelExecutor : createSyntheticModelExecutor
   )({
     ...options.execution,
-    async revalidate(prepared, actor) {
+    async revalidate(prepared, actor, signal) {
       const context = contextFor(prepared);
+      const active = () => {
+        if (
+          signal?.aborted ||
+          (context.kind === "learning" && context.signal?.aborted)
+        )
+          throw new IntakeError("UNAVAILABLE", 503, true);
+      };
+      active();
       if ((await requestHash(actor)) !== context.actorHash)
         throw new IntakeError("FORBIDDEN", 403);
-      await options.revalidatePrepared(prepared, actor);
+      await options.revalidatePrepared(prepared, actor, signal);
+      active();
       if (context.kind === "intake") {
         if (context.input.signal?.aborted)
           throw new IntakeError("UNAVAILABLE", 503, true);
@@ -282,12 +291,17 @@ function bridge(
       } else {
         if (context.signal?.aborted)
           throw new LearningError("GRADE_UNCERTAIN", 503);
-        await context.authorize();
+        await context.authorize(signal);
+        active();
         const { actor, ...wire } = context.input;
-        await options.learningEgress.authorize({
-          ...structuredClone(wire),
-          actor,
-        });
+        await options.learningEgress.authorize(
+          {
+            ...structuredClone(wire),
+            actor,
+          },
+          signal,
+        );
+        active();
       }
     },
     async validateOutput(output, prepared) {
@@ -473,7 +487,7 @@ function bridge(
     async grade(
       raw: LearningModelRequest,
       signal?: AbortSignal,
-      authorizeExecution?: () => Promise<void>,
+      authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
     ): Promise<ValidatedGrade> {
       dataRecord(raw, [
         "actor",

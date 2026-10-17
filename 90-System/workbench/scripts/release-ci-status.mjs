@@ -38,6 +38,10 @@ export const learningPreflightRelease = Object.freeze({
   pullRequest: 94,
   branch: "codex/1.1-model-preflight-deadline",
 });
+export const learningRevalidationRelease = Object.freeze({
+  pullRequest: 97,
+  branch: "codex/1.1-learning-revalidation",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
@@ -46,6 +50,7 @@ const uploadScheduleSources = [
   learningNavigationRelease,
   pageAcceptanceRelease,
   learningPreflightRelease,
+  learningRevalidationRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],

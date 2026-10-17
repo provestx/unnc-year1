@@ -93,8 +93,16 @@ export function createD1LearningCommitGuard(
   options: { materialLifecycle?: boolean } = {},
 ): LearningCommitGuard {
   return {
-    async checks(principal, source) {
-      const identityChecks = await identity.transactionChecks(principal);
+    async checks(principal, source, signal) {
+      const active = () => {
+        if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
+      };
+      active();
+      const identityChecks = await identity.transactionChecks(
+        principal,
+        signal,
+      );
+      active();
       if (!identityChecks.length) throw new LearningError("UNAVAILABLE", 503);
       if (source === null) return identityChecks;
       if (
@@ -111,10 +119,12 @@ export function createD1LearningCommitGuard(
           db,
           principal.accountId,
           source.selection.materialVersionId,
-          { ...options, preferQuestions: true },
+          { ...options, preferQuestions: true, signal },
         );
+        active();
         if (!snapshot) throw new LearningError("SOURCE_UNAVAILABLE", 403);
         const set = await privateOriginalQuestionSet(snapshot);
+        active();
         const verified = await resolveLearningSource(
           {
             async eligibility() {
@@ -137,7 +147,9 @@ export function createD1LearningCommitGuard(
           },
           principal,
           source.selection,
+          signal,
         );
+        active();
         if (
           verified.fingerprint !== source.fingerprint ||
           (await learningSourceFingerprint(
@@ -161,6 +173,7 @@ export function createD1LearningCommitGuard(
             .bind(principal.accountId, source.selection.materialVersionId)
             .first<{ revision: string; state: string }>()
         : null;
+      active();
       if (
         lifecycle &&
         (lifecycle.state !== "active" ||
@@ -183,6 +196,7 @@ export function createD1LearningCommitGuard(
         : [];
       let raw: unknown;
       try {
+        active();
         raw = await db
           .prepare(readSnapshot)
           .bind(
@@ -195,6 +209,7 @@ export function createD1LearningCommitGuard(
       } catch {
         throw new LearningError("UNAVAILABLE", 503, true);
       }
+      active();
       const parsed = snapshotSchema.safeParse(raw);
       if (!parsed.success) throw new LearningError("SOURCE_UNAVAILABLE", 403);
       const snapshot = parsed.data;
@@ -263,7 +278,9 @@ export function createD1LearningCommitGuard(
           materials,
           principal,
           source.selection,
+          signal,
         );
+        active();
         if (
           verified.fingerprint !== source.fingerprint ||
           (await learningSourceFingerprint(

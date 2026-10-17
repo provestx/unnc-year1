@@ -43,9 +43,15 @@ export class PrivateLearningService {
   private now() {
     return (this.deps.now?.() ?? new Date()).toISOString();
   }
-  private async actor(principal: TrustedPrincipal) {
+  private async actor(principal: TrustedPrincipal, signal?: AbortSignal) {
+    if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
     const ownerId = account(principal);
-    const fresh = await this.deps.identity.revalidate(principal);
+    const fresh = await this.deps.identity.revalidate(
+      principal,
+      undefined,
+      signal,
+    );
+    if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
     if (
       account(fresh) !== ownerId ||
       fresh.grantRevision !== principal.grantRevision
@@ -56,25 +62,32 @@ export class PrivateLearningService {
   private async source(
     principal: TrustedPrincipal,
     selection: VerifiedSource["selection"],
+    signal?: AbortSignal,
   ) {
-    await this.actor(principal);
+    await this.actor(principal, signal);
     const source = await resolveLearningSource(
       this.deps.materials,
       principal,
       selection,
+      signal,
     );
-    await this.actor(principal);
+    await this.actor(principal, signal);
     return source;
   }
-  private async owned(principal: TrustedPrincipal, sessionId: string) {
-    const ownerId = await this.actor(principal);
+  private async owned(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    signal?: AbortSignal,
+  ) {
+    const ownerId = await this.actor(principal, signal);
     const value = await this.deps.repository.session(
       ownerId,
       parse(uuid, sessionId),
     );
+    if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
     if (!value || value.ownerId !== ownerId)
       throw new LearningError("NOT_FOUND", 404);
-    await this.actor(principal);
+    await this.actor(principal, signal);
     return value;
   }
   private async existing(
@@ -103,11 +116,13 @@ export class PrivateLearningService {
       expectedRevision: string | null;
       value: Mastery;
     }[] = [],
+    verifiedSource?: VerifiedSource,
   ) {
     const lifecycle = ["cancel", "archive", "recover"].includes(route);
     const source = lifecycle
       ? null
-      : await this.source(principal, next.source.selection);
+      : (verifiedSource ??
+        (await this.source(principal, next.source.selection)));
     if (source && source.fingerprint !== next.source.fingerprint)
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const ownerId = await this.actor(principal);
@@ -494,6 +509,8 @@ export class PrivateLearningService {
         hash,
         old,
         next,
+        [],
+        old.source,
       )
     ).receipt;
   }
@@ -513,6 +530,13 @@ export class PrivateLearningService {
     if (old.job.state !== "queued") return { state: old.job.state };
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    // The only original-object read in this execution. Later guards rebuild
+    // current D1 source evidence and assert its exact bytes atomically.
+    const verifiedSource = structuredClone(
+      await this.source(principal, old.source.selection),
+    );
+    if (verifiedSource.fingerprint !== old.source.fingerprint)
+      throw new LearningError("SOURCE_UNAVAILABLE", 403);
     const running = this.next(old);
     running.job!.state = "running";
     running.job!.delivery = "possibly_sent";
@@ -523,6 +547,8 @@ export class PrivateLearningService {
       old.job.requestHash,
       old,
       running,
+      [],
+      verifiedSource,
     );
     if (!claimed.applied) return { state: "running" as const };
     const controller = new AbortController();
@@ -543,12 +569,8 @@ export class PrivateLearningService {
     };
     try {
       // Recheck immediately before the potentially billable adapter is entered.
-      const authorizeExecution = async () => {
-        await this.actor(principal);
-        const source = await this.source(principal, request.source.selection);
-        if (source.fingerprint !== request.source.fingerprint)
-          throw new LearningError("SOURCE_UNAVAILABLE", 403);
-        const current = await this.owned(principal, sessionId);
+      const authorizeExecution = async (signal?: AbortSignal) => {
+        const current = await this.owned(principal, sessionId, signal);
         if (
           current.revision !== running.revision ||
           current.job?.state !== "running" ||
@@ -584,8 +606,15 @@ export class PrivateLearningService {
         request.requestHash,
         current,
         next,
+        [],
+        verifiedSource,
       );
-      return this.applyValidatedGrade(principal, sessionId, operationId);
+      return this.completeValidatedGrade(
+        principal,
+        sessionId,
+        operationId,
+        verifiedSource,
+      );
     } catch (error) {
       // A durable running claim survives auth/source/CAS failures; recovery can
       // mark it unknown, never infer no charge or rerun the provider blindly.
@@ -615,6 +644,8 @@ export class PrivateLearningService {
             request.requestHash,
             current,
             next,
+            [],
+            verifiedSource,
           );
         }
       } catch {
@@ -630,6 +661,14 @@ export class PrivateLearningService {
     sessionId: string,
     operationId: string,
   ) {
+    return this.completeValidatedGrade(principal, sessionId, operationId);
+  }
+  private async completeValidatedGrade(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    operationId: string,
+    verifiedSource?: VerifiedSource,
+  ) {
     parse(uuid, operationId);
     const old = await this.owned(principal, sessionId);
     if (!old.job || old.job.operationId !== operationId)
@@ -642,7 +681,8 @@ export class PrivateLearningService {
         old.job.requestHash,
       );
       if (!receipt) throw new LearningError("UNAVAILABLE", 503);
-      const source = await this.source(principal, old.source.selection);
+      const source =
+        verifiedSource ?? (await this.source(principal, old.source.selection));
       if (source.fingerprint !== old.source.fingerprint)
         throw new LearningError("SOURCE_UNAVAILABLE", 403);
       await this.actor(principal);
@@ -724,6 +764,7 @@ export class PrivateLearningService {
         old,
         next,
         mastery,
+        verifiedSource,
       )
     ).receipt;
     return { state: "complete" as const, receipt };
