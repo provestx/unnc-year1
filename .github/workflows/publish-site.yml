@@ -9,7 +9,7 @@ on:
         default: false
         required: false
       unvalidated_timeout_ui:
-        description: "仅 PR52/PR57/PR60/PR63/PR65/PR66/PR67/PR68/PR69/PR70/PR81 固定来源：构建 main，免 GitHub CI/smoke，保持完整维护设置"
+        description: "仅 PR52/PR57/PR60/PR63/PR65/PR66/PR67/PR68/PR69/PR70/PR81/PR82 固定来源：构建 main，免 GitHub CI/smoke，保持完整维护设置"
         type: boolean
         default: false
         required: false
