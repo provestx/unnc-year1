@@ -630,7 +630,8 @@ for (const kind of ["intake", "learning_session"]) {
         assert.ok(init.signal instanceof AbortSignal);
         const wire = JSON.parse(init.body);
         assert.equal(wire.model, "deepseek-flash");
-        assert.deepEqual(wire.thinking, { type: "disabled" });
+        assert.deepEqual(wire.thinking, { type: "enabled" });
+        assert.equal(wire.reasoning_effort, "low");
         assert.deepEqual(wire.response_format, { type: "json_object" });
         assert.equal(wire.stream, false);
         return response();
@@ -730,11 +731,20 @@ test("strict wire rejects unsupported provider/fields/invalid image content/dupl
     },
   );
   const wire = JSON.parse(f.body);
+  const withoutEffort = { ...wire };
+  delete withoutEffort.reasoning_effort;
+  const withoutThinking = { ...wire };
+  delete withoutThinking.thinking;
   const invalid = [
     { ...wire, model: "other-provider" },
     { ...wire, tools: [] },
     { ...wire, stream: true },
-    { ...wire, thinking: { type: "enabled" } },
+    withoutEffort,
+    withoutThinking,
+    { ...wire, reasoning_effort: "high" },
+    { ...wire, reasoning_effort: "max" },
+    { ...wire, thinking: { type: "disabled" } },
+    { ...wire, thinking: { type: "enabled", extra: true } },
     { ...wire, response_format: { type: "text" } },
     { ...wire, max_tokens: 8193 },
     { ...wire, max_tokens: 0 },

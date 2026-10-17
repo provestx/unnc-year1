@@ -249,7 +249,8 @@ test("followups: local Miniflare D1 failure, retry, cache reuse and load with ex
   adapters.bindSyntheticModelCompletion(env, async (body) => {
     assert.equal(body.model, model);
     assert.equal(body.stream, false);
-    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.equal(body.reasoning_effort, "low");
     sends++;
     return response(
       sends === 1

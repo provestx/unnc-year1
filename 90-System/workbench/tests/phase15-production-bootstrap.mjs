@@ -571,7 +571,8 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
     assert.ok(options.signal instanceof AbortSignal);
     const body = JSON.parse(options.body);
     assert.equal(body.model, "deepseek-flash");
-    assert.deepEqual(body.thinking, { type: "disabled" });
+    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.equal(body.reasoning_effort, "low");
     const domain = JSON.parse(JSON.parse(body.messages[1].content).source);
     assert.equal(domain.extractedPages[0].text, SOURCE);
     const draft = await syntheticProvider.classify(domain);
@@ -701,6 +702,30 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
   assert.equal(staged.state, "staged");
   await f.api.reconcileScheduledStage2(f.env);
   await f.api.reconcileScheduledStage2(f.env);
+  assert.equal(sends, 0, "Background reconciliation must not dispatch AI");
+  const parsedResponse = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: staged.intakeId,
+      expectedRevision: staged.revision,
+    },
+  });
+  assert.equal(parsedResponse.status, 200, await parsedResponse.clone().text());
+  const parsed = await parsedResponse.json();
+  assert.equal(parsed.modelJob.state, "queued", JSON.stringify(parsed));
+  assert.equal(sends, 0, "Foreground parse must not dispatch the model");
+  const modelResponse = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: parsed.modelJob.operationId,
+      intakeId: parsed.intakeId,
+      expectedRevision: parsed.revision,
+    },
+  });
+  assert.equal(modelResponse.status, 200, await modelResponse.clone().text());
   assert.ifError(stubFailure);
   const status = await (
     await call(ALICE, "/intake/status?intakeId=" + staged.intakeId)

@@ -177,10 +177,10 @@ globalThis.fetch = async (url, options) => {
   calls++;
   const input = JSON.parse(options.body);
   assert.equal(input.model, "deepseek-flash");
-  assert.deepEqual(input.thinking, { type: "disabled" });
+  assert.deepEqual(input.thinking, { type: "enabled" });
   assert.equal(input.max_tokens, 8192);
   assert.equal(input.stream, false);
-  assert.equal(input.reasoning_effort, undefined);
+  assert.equal(input.reasoning_effort, "low");
   modelInputs.push(input);
   if (modelGate) await modelGate;
   if (modelFailure) return new Response("synthetic failure", { status: 502 });

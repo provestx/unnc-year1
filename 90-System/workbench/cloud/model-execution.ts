@@ -47,6 +47,13 @@ export type ModelExecutionStore = BudgetStateStore;
 export type ModelCapture = {
   requestHash: string;
   requestBodySha256: string;
+  // Diagnostic fields from the exact hashed transport body; older captures
+  // omit them. They never grant execution or settlement authority.
+  requestParameters?: {
+    model: "deepseek-flash";
+    thinkingType: "enabled";
+    reasoningEffort: "low";
+  };
   sourceSha256: string;
   originalSha256: string;
   responseSha256: string;
@@ -516,9 +523,8 @@ function executor(
       }
       if (record) return uncertain();
       if (!options.transport || !options.verifySettlement) return disabled();
-      const hasImages = Array.isArray(
-        JSON.parse(state.body).messages[1].content,
-      );
+      const wire = JSON.parse(state.body);
+      const hasImages = Array.isArray(wire.messages[1].content);
       if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
         return disabled();
       checkModelExecutionProof(request, quote, permit, realm, now());
@@ -730,6 +736,11 @@ function executor(
           capture: {
             requestHash: request.requestHash,
             requestBodySha256: request.bodySha256,
+            requestParameters: {
+              model: wire.model,
+              thinkingType: wire.thinking.type,
+              reasoningEffort: wire.reasoning_effort,
+            },
             sourceSha256: request.sourceSha256,
             originalSha256: request.originalSha256,
             responseSha256,

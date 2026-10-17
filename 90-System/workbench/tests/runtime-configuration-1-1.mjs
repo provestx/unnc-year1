@@ -309,7 +309,8 @@ test("the actual provider boundary rechecks send permission inside its queued di
         }),
       },
     ],
-    thinking: { type: "disabled" },
+    thinking: { type: "enabled" },
+    reasoning_effort: "low",
     response_format: { type: "json_object" },
     max_tokens: 64,
     stream: false,
@@ -363,6 +364,8 @@ test("configured production wiring parses a private original, recognizes real qu
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.deepseek.com/chat/completions");
     const body = JSON.parse(init.body);
+    assert.deepEqual(body.thinking, { type: "enabled" });
+    assert.equal(body.reasoning_effort, "low");
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
     sends.push(input);
     const output =
@@ -472,6 +475,32 @@ test("configured production wiring parses a private original, recognizes real qu
     attempt: uploaded.attempt,
   });
   await runtime.reconcile(false);
+  const staged = await call(
+    ALICE,
+    "/intake/status?intakeId=" + uploaded.intakeId,
+  );
+  assert.equal(staged.state, "staged");
+  assert.equal(sends.length, 0, "Background and GET must not dispatch AI");
+  const parsed = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: staged.intakeId,
+      expectedRevision: staged.revision,
+    },
+  });
+  assert.equal(parsed.modelJob.state, "queued", JSON.stringify(parsed));
+  assert.equal(sends.length, 0, "Foreground parse must not dispatch the model");
+  await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: parsed.modelJob.operationId,
+      intakeId: parsed.intakeId,
+      expectedRevision: parsed.revision,
+    },
+  });
   const status = await call(
     ALICE,
     "/intake/status?intakeId=" + uploaded.intakeId,
@@ -594,6 +623,32 @@ test("configured production wiring parses a private original, recognizes real qu
     attempt: bobUpload.attempt,
   });
   await runtime.reconcile(false);
+  const bobStaged = await call(
+    BOB,
+    "/intake/status?intakeId=" + bobUpload.intakeId,
+  );
+  assert.equal(bobStaged.state, "staged");
+  assert.equal(sends.length, 2, "Background and GET must not dispatch AI");
+  const bobParsed = await call(BOB, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: bobStaged.intakeId,
+      expectedRevision: bobStaged.revision,
+    },
+  });
+  assert.equal(bobParsed.modelJob.state, "queued", JSON.stringify(bobParsed));
+  assert.equal(sends.length, 2, "Foreground parse must not dispatch the model");
+  await call(BOB, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: bobParsed.modelJob.operationId,
+      intakeId: bobParsed.intakeId,
+      expectedRevision: bobParsed.revision,
+    },
+  });
   const bobStatus = await call(
     BOB,
     "/intake/status?intakeId=" + bobUpload.intakeId,
@@ -885,6 +940,36 @@ test("configured production wiring parses a private original, recognizes real qu
     attempt: reserveUpload.attempt,
   });
   await runtime.reconcile(false);
+  const reserveStaged = await call(
+    BOB,
+    "/intake/status?intakeId=" + reserveUpload.intakeId,
+  );
+  assert.equal(reserveStaged.state, "staged");
+  assert.equal(sends.length, 6, "Background and GET must not dispatch AI");
+  const reserveParsed = await call(BOB, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: reserveStaged.intakeId,
+      expectedRevision: reserveStaged.revision,
+    },
+  });
+  assert.equal(
+    reserveParsed.modelJob.state,
+    "queued",
+    JSON.stringify(reserveParsed),
+  );
+  assert.equal(sends.length, 6, "Foreground parse must not dispatch the model");
+  await call(BOB, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: reserveParsed.modelJob.operationId,
+      intakeId: reserveParsed.intakeId,
+      expectedRevision: reserveParsed.revision,
+    },
+  });
   const reserveStatus = await call(
     BOB,
     "/intake/status?intakeId=" + reserveUpload.intakeId,

@@ -224,10 +224,70 @@ test("envelope: rejects an unknown message field", () => {
   assert.throws(() => modelResponseContent(body, model), unsafe);
 });
 
-test("envelope: rejects nonempty reasoning with thinking disabled", () => {
+test("envelope: accepts bounded reasoning and returns only final content", () => {
   const body = envelope();
-  body.choices[0].message.reasoning_content = "Synthetic reasoning.";
+  body.choices[0].message.reasoning_content =
+    'Synthetic thinking is not business JSON: {"synthetic":false}';
+  const final = modelResponseContent(body, model);
+  assert.equal(final, content);
+  assert.deepEqual(parseStrictModelJson(final), { synthetic: true });
+});
+
+test("envelope: rejects non-string reasoning metadata", () => {
+  for (const value of [{}, [], 0, false, undefined]) {
+    const body = envelope();
+    body.choices[0].message.reasoning_content = value;
+    assert.throws(() => modelResponseContent(body, model), unsafe);
+  }
+});
+
+test("envelope: bounds reasoning characters and UTF-8 bytes", () => {
+  const body = envelope();
+  const message = body.choices[0].message;
+  message.reasoning_content = "x".repeat(128_000);
+  assert.equal(modelResponseContent(body, model), content);
+  message.reasoning_content += "x";
   assert.throws(() => modelResponseContent(body, model), unsafe);
+  message.reasoning_content = "界".repeat(42_666) + "xx";
+  assert.equal(Buffer.byteLength(message.reasoning_content, "utf8"), 128_000);
+  assert.equal(modelResponseContent(body, model), content);
+  message.reasoning_content += "x";
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+});
+
+test("envelope: reasoning cannot replace absent or invalid final JSON", () => {
+  const body = envelope();
+  body.choices[0].message.reasoning_content = content;
+  for (const value of [undefined, null, {}, []]) {
+    body.choices[0].message.content = value;
+    assert.throws(() => modelResponseContent(body, model), unsafe);
+  }
+  for (const value of [
+    "",
+    "not JSON",
+    '{"synthetic":true,"synthetic":false}',
+  ]) {
+    body.choices[0].message.content = value;
+    assert.throws(
+      () => parseStrictModelJson(modelResponseContent(body, model)),
+      unsafe,
+    );
+  }
+});
+
+test("envelope: reasoning does not relax final content or streamed byte bounds", async () => {
+  const body = envelope();
+  const message = body.choices[0].message;
+  message.reasoning_content = "Synthetic reasoning.";
+  message.content = "x".repeat(48_000);
+  assert.equal(modelResponseContent(body, model).length, 48_000);
+  message.content += "x";
+  assert.throws(() => modelResponseContent(body, model), unsafe);
+  message.reasoning_content = "x".repeat(128_000);
+  message.content = "界".repeat(48_000);
+  const raw = JSON.stringify(body);
+  assert.ok(Buffer.byteLength(raw, "utf8") > 256_000);
+  await assert.rejects(readModelResponse(new Response(raw), signal()), unsafe);
 });
 
 test("envelope: rejects nonempty tool calls", () => {

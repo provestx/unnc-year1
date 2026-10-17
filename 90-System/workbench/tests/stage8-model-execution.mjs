@@ -249,7 +249,10 @@ async function fixture(t, runtime = "SQLite") {
         assert.equal(typeof output.text, "string");
         return output;
       },
-      transport: async () => {
+      transport: async (body) => {
+        const wire = JSON.parse(body);
+        assert.deepEqual(wire.thinking, { type: "enabled" });
+        assert.equal(wire.reasoning_effort, "low");
         sends++;
         return response();
       },
@@ -404,6 +407,11 @@ for (const runtime of ["SQLite", "D1"])
     assert.equal(results.filter((v) => v.status === "fulfilled").length, 1);
     assert.equal(f.sends(), 1);
     const winner = results.find((v) => v.status === "fulfilled").value;
+    assert.deepEqual(winner.capture.requestParameters, {
+      model: "deepseek-flash",
+      thinkingType: "enabled",
+      reasoningEffort: "low",
+    });
     assert.deepEqual(await execute(f.executor(), r), winner);
     assert.equal(f.sends(), 1);
     const pool = await f.pool();
@@ -421,6 +429,18 @@ for (const runtime of ["SQLite", "D1"])
         .execute(changed, api.quoteModelRequest(changed, f.clock()), r.permit),
       rejected("IDEMPOTENCY_CONFLICT"),
     );
+    assert.equal(f.sends(), 1);
+    const key = `execution.${r.raw.actor.accountId}.${r.raw.operationId}`;
+    const stored = await f.store.read(key);
+    const legacy = JSON.parse(stored);
+    delete legacy.receipt.capture.requestParameters;
+    assert.equal(
+      await f.store.compareAndSwap(key, stored, JSON.stringify(legacy)),
+      true,
+    );
+    const legacyWinner = structuredClone(winner);
+    delete legacyWinner.capture.requestParameters;
+    assert.deepEqual(await execute(f.executor(), r), legacyWinner);
     assert.equal(f.sends(), 1);
   });
 test("actual dispatch CAS acknowledgment loss never sends, refunds or issues another attempt", async (t) => {
