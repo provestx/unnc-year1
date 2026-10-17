@@ -4,6 +4,7 @@ import {
   taskDraftSchema,
   uuid,
   type TaskConfirmationPort,
+  type TaskDraft,
   type TaskWritePlan,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
@@ -15,11 +16,23 @@ import {
 } from "../site-tasks";
 import type { AccessIdentityPort } from "./identity";
 import { AccessError } from "./grants";
+import {
+  automaticAuthorityContext,
+  type AutomaticIntakeAuthority,
+} from "./automatic-intake-authority";
+import type { IntakeRepository } from "../intake/repository";
+import type { IntakeRecord } from "../intake/ports";
 
 type Statement = TaskWritePlan["statements"][number];
 type Predicate = { sql: string; bindings: Statement["bindings"] };
 type Env = { DB: D1Database };
+type Automatic = {
+  authority: AutomaticIntakeAuthority;
+  repository: IntakeRepository;
+  record: IntakeRecord;
+};
 type Prepared = {
+  automatic?: Automatic;
   principal: TrustedPrincipal;
   oldPayload: string | null;
   nextPayload: string;
@@ -95,6 +108,21 @@ export function createTaskConfirmationPort(
     now?: () => Date;
   } = {},
 ): TaskConfirmationPort & {
+  prepareAutomatic(
+    authority: AutomaticIntakeAuthority,
+    repository: IntakeRepository,
+    record: IntakeRecord,
+    operationId: string,
+    requestHash: string,
+    courseId: string,
+    evidenceVersionId: string,
+  ): Promise<TaskWritePlan>;
+  verifyAutomatic(
+    plan: TaskWritePlan,
+    authority: AutomaticIntakeAuthority,
+    repository: IntakeRepository,
+    record: IntakeRecord,
+  ): Promise<void>;
   gate(plan: TaskWritePlan, prerequisite: Predicate): Statement;
   winningGate(plan: TaskWritePlan): Predicate;
   committedCondition(plan: TaskWritePlan): Predicate;
@@ -139,6 +167,339 @@ export function createTaskConfirmationPort(
       bindings: [...gate.bindings, ...next.bindings],
     };
   }
+  async function assertChecks(checks: readonly Statement[]) {
+    try {
+      for (const check of checks) {
+        const result = await env.DB.prepare(check.sql)
+          .bind(...check.bindings)
+          .first<Record<string, unknown>>();
+        if (!result || Object.values(result)[0] !== 1)
+          throw new AccessError("FORBIDDEN");
+      }
+    } catch (error) {
+      if (error instanceof AccessError) throw error;
+      throw new TaskConfirmationError("UNAVAILABLE");
+    }
+  }
+  async function preparePlan(
+    principal: TrustedPrincipal,
+    accountId: string,
+    operationId: string,
+    requestHash: string,
+    inputTasks: readonly TaskDraft[],
+    courseId: string,
+    evidenceVersionId: string,
+    automatic?: Automatic,
+  ): Promise<TaskWritePlan> {
+    try {
+      if (
+        !uuid.safeParse(operationId).success ||
+        !sha256.safeParse(requestHash).success ||
+        !uuid.safeParse(courseId).success ||
+        !uuid.safeParse(evidenceVersionId).success ||
+        !Array.isArray(inputTasks) ||
+        inputTasks.length > 30
+      )
+        throw new TaskConfirmationError("INVALID_INPUT");
+      const drafts = inputTasks.map((task) => {
+        const result = taskDraftSchema.safeParse(task);
+        if (!result.success) throw new TaskConfirmationError("INVALID_INPUT");
+        return result.data;
+      });
+      if (
+        new Set(drafts.map((task) => task.draftTaskId.toLowerCase())).size !==
+          drafts.length ||
+        drafts.some(
+          (task) =>
+            task.deadline.basis === "needs_confirmation" ||
+            (task.deadline.basis === "none") !== (task.deadline.value === null),
+        )
+      )
+        throw new TaskConfirmationError("INVALID_INPUT");
+      const data = await load(accountId),
+        { payload, state } = await readSiteTaskState(env, data, {
+          ownerId: accountId,
+          source: "provided",
+        }),
+        time = (options.now?.() || new Date()).toISOString(),
+        operation = operationId.toLowerCase(),
+        ids = drafts.map(
+          (task) => "site_" + operation + "_" + task.draftTaskId.toLowerCase(),
+        );
+      if (state.tasks.some((task) => ids.includes(task.id || "")))
+        throw new TaskConfirmationError("IDEMPOTENCY_CONFLICT");
+      const tasks: Task[] = drafts.map((task, index) => ({
+        id: ids[index],
+        pageId: ids[index],
+        title: task.title,
+        type:
+          task.kind === "exam"
+            ? "考试"
+            : task.kind === "event"
+              ? "活动"
+              : ["assignment", "quiz", "preparation"].includes(task.kind)
+                ? "作业"
+                : "事务",
+        due: task.deadline.value,
+        start: null,
+        next: "",
+        notion: "",
+        course: courseId,
+        courseIds: [courseId],
+        courses: [courseId],
+        courseMapping: "website",
+        optional: false,
+        completed: false,
+        verified: true,
+        overdue: false,
+        withinWeek: false,
+        changed: false,
+        version: "site:" + operation,
+        syncStatus: "saved",
+        operationId: operation,
+        savedAt: time,
+      }));
+      const nextPayload = automatic
+          ? (payload ?? JSON.stringify(state))
+          : JSON.stringify({
+              ...state,
+              tasks: [...state.tasks, ...tasks],
+              updatedAt: time,
+            }),
+        expected = await digest(payload),
+        next = await digest(nextPayload),
+        intentHash = await digest({
+          owner: accountId,
+          operation,
+          requestHash,
+          drafts,
+          courseId,
+          evidenceVersionId,
+        }),
+        receiptPayload = JSON.stringify({
+          version: 1,
+          ownerId: accountId,
+          operationId: operation,
+          requestHash,
+          intentHash,
+          taskIds: ids,
+          courseId,
+          evidenceVersionId,
+          nextStateRevision: next,
+        }),
+        gatePayload = JSON.stringify({
+          version: 1,
+          ownerId: accountId,
+          operationId: operation,
+          requestHash,
+          intentHash,
+          expectedStateRevision: expected,
+          nextStateRevision: next,
+          courseId,
+          evidenceVersionId,
+        }),
+        plan: TaskWritePlan = {
+          ownerId: accountId,
+          operationId: operation,
+          requestHash,
+          expectedStateRevision: expected,
+          statements: [],
+          taskIds: Object.freeze(ids),
+          nextStateRevision: next,
+        };
+      const records = drafts.map((draft, index) => ({
+        taskId: ids[index],
+        draftId: draft.draftTaskId,
+        body: JSON.stringify({
+          format: "markdown-v1",
+          markdown: draft.body,
+          complete: true,
+        }),
+        evidence: JSON.stringify({
+          version: 1,
+          sources: draft.evidence,
+          deadline: draft.deadline,
+          kind: draft.kind,
+        }),
+      }));
+      prepared.set(plan, {
+        principal,
+        automatic,
+        oldPayload: payload,
+        nextPayload,
+        gatePayload,
+        receiptPayload,
+        courseId,
+        versionId: evidenceVersionId,
+        createdAt: time,
+        records,
+      });
+      const gate = gateCondition(plan),
+        post = committedCondition(plan),
+        unreceipted = {
+          sql: "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+          bindings: [receiptId(accountId, operation)],
+        },
+        writes: Statement[] = [
+          {
+            sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE (${gate.sql}) AND (${unreceipted.sql}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND (${gate.sql}) AND (${unreceipted.sql})`,
+            bindings: [
+              stateId(accountId),
+              nextPayload,
+              ...gate.bindings,
+              ...unreceipted.bindings,
+              payload,
+              ...gate.bindings,
+              ...unreceipted.bindings,
+            ],
+          },
+        ];
+      for (const [index, record] of records.entries()) {
+        writes.push({
+          sql: `INSERT INTO account_task_content(owner_id,task_key,read_at,edited_at,payload) SELECT ?,?,?,?,? WHERE (${post.sql}) AND (${unreceipted.sql})`,
+          bindings: [
+            accountId,
+            ids[index],
+            time,
+            time,
+            record.body,
+            ...post.bindings,
+            ...unreceipted.bindings,
+          ],
+        });
+        writes.push({
+          sql: `INSERT INTO material_task_links(owner_id,task_id,material_version_id,draft_task_id,evidence_json) SELECT ?,?,?,?,? WHERE (${post.sql}) AND (${unreceipted.sql})`,
+          bindings: [
+            accountId,
+            ids[index],
+            evidenceVersionId,
+            record.draftId,
+            record.evidence,
+            ...post.bindings,
+            ...unreceipted.bindings,
+          ],
+        });
+      }
+      const complete: Predicate = {
+        sql: `(${nextCondition(plan).sql}) AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)`,
+        bindings: [
+          ...nextCondition(plan).bindings,
+          receiptId(accountId, operation),
+          receiptPayload,
+        ],
+      };
+      writes.push(
+        {
+          sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${post.sql} ON CONFLICT(id) DO NOTHING`,
+          bindings: [
+            receiptId(accountId, operation),
+            receiptPayload,
+            ...post.bindings,
+          ],
+        },
+        // D1 does not roll back a zero-row CAS. A failed state mutation after
+        // a winning gate must deliberately abort the entire caller batch.
+        {
+          sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,NULL WHERE (${gate.sql}) AND NOT (${complete.sql})`,
+          bindings: [
+            "stage2-task-assert:" + accountId + ":" + operation,
+            ...gate.bindings,
+            ...complete.bindings,
+          ],
+        },
+      );
+      // D1's parameter bound is narrower than local SQLite's. Validate every
+      // record in small groups without reducing the 30-task contract limit.
+      for (let start = 0; start < records.length; start += 10) {
+        const check: Predicate = { sql: "1", bindings: [] };
+        for (const record of records.slice(start, start + 10)) {
+          check.sql +=
+            " AND EXISTS(SELECT 1 FROM account_task_content WHERE owner_id=? AND task_key=? AND payload=?) AND EXISTS(SELECT 1 FROM material_task_links WHERE owner_id=? AND task_id=? AND material_version_id=? AND draft_task_id=? AND evidence_json=?)";
+          check.bindings = [
+            ...check.bindings,
+            accountId,
+            record.taskId,
+            record.body,
+            accountId,
+            record.taskId,
+            evidenceVersionId,
+            record.draftId,
+            record.evidence,
+          ];
+        }
+        writes.push({
+          sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,NULL WHERE (${gate.sql}) AND NOT (${check.sql})`,
+          bindings: [
+            "stage2-task-assert:" + accountId + ":" + operation,
+            ...gate.bindings,
+            ...check.bindings,
+          ],
+        });
+      }
+      plan.statements = Object.freeze(
+        writes.map((write) =>
+          Object.freeze({
+            sql: write.sql,
+            bindings: Object.freeze([...write.bindings]),
+          }),
+        ),
+      );
+      return Object.freeze(plan);
+    } catch (error) {
+      if (error instanceof AccessError) throw error;
+      throw new TaskConfirmationError("UNAVAILABLE");
+    }
+  }
+
+  async function verifyPlan(plan: TaskWritePlan) {
+    const value = metadata(plan);
+    try {
+      const receipt = await env.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(receiptId(plan.ownerId, plan.operationId))
+        .first<{ payload: string }>();
+      if (!receipt || receipt.payload !== value.receiptPayload)
+        throw new TaskConfirmationError("REVISION_CONFLICT");
+      const state = await env.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(stateId(plan.ownerId))
+        .first<{ payload: string }>();
+      if (!state) throw new TaskConfirmationError("UNAVAILABLE");
+      const current = JSON.parse(state.payload);
+      if (
+        current.ownerId !== plan.ownerId ||
+        !Array.isArray(current.tasks) ||
+        !plan.taskIds.every((id) =>
+          current.tasks.some((task: Task) => task.id === id),
+        )
+      )
+        throw new TaskConfirmationError("UNAVAILABLE");
+      for (const record of value.records) {
+        const link = await env.DB.prepare(
+          "SELECT draft_task_id,evidence_json FROM material_task_links WHERE owner_id=? AND task_id=? AND material_version_id=?",
+        )
+          .bind(plan.ownerId, record.taskId, value.versionId)
+          .first<{ draft_task_id: string; evidence_json: string }>();
+        const body = await env.DB.prepare(
+          "SELECT payload FROM account_task_content WHERE owner_id=? AND task_key=?",
+        )
+          .bind(plan.ownerId, record.taskId)
+          .first<{ payload: string }>();
+        if (
+          !link ||
+          link.draft_task_id !== record.draftId ||
+          link.evidence_json !== record.evidence ||
+          body?.payload !== record.body
+        )
+          throw new TaskConfirmationError("UNAVAILABLE");
+      }
+    } catch (error) {
+      if (error instanceof TaskConfirmationError) throw error;
+      throw new TaskConfirmationError("UNAVAILABLE");
+    }
+  }
   return {
     async prepare(
       principal,
@@ -153,274 +514,69 @@ export function createTaskConfirmationPort(
           principal,
           "own:intake:confirm",
         );
-        if (
-          !uuid.safeParse(operationId).success ||
-          !sha256.safeParse(requestHash).success ||
-          !uuid.safeParse(courseId).success ||
-          !uuid.safeParse(evidenceVersionId).success ||
-          !Array.isArray(inputTasks) ||
-          inputTasks.length > 30
-        )
-          throw new TaskConfirmationError("INVALID_INPUT");
-        const drafts = inputTasks.map((task) => {
-          const result = taskDraftSchema.safeParse(task);
-          if (!result.success) throw new TaskConfirmationError("INVALID_INPUT");
-          return result.data;
-        });
-        if (
-          new Set(drafts.map((task) => task.draftTaskId.toLowerCase())).size !==
-            drafts.length ||
-          drafts.some(
-            (task) =>
-              task.deadline.basis === "needs_confirmation" ||
-              (task.deadline.basis === "none") !==
-                (task.deadline.value === null),
-          )
-        )
-          throw new TaskConfirmationError("INVALID_INPUT");
-        const data = await load(actor.accountId),
-          { payload, state } = await readSiteTaskState(env, data, {
-            ownerId: actor.accountId,
-            source: "provided",
-          }),
-          time = (options.now?.() || new Date()).toISOString(),
-          operation = operationId.toLowerCase(),
-          ids = drafts.map(
-            (task) =>
-              "site_" + operation + "_" + task.draftTaskId.toLowerCase(),
-          );
-        if (state.tasks.some((task) => ids.includes(task.id || "")))
-          throw new TaskConfirmationError("IDEMPOTENCY_CONFLICT");
-        const tasks: Task[] = drafts.map((task, index) => ({
-          id: ids[index],
-          pageId: ids[index],
-          title: task.title,
-          type:
-            task.kind === "exam"
-              ? "考试"
-              : task.kind === "event"
-                ? "活动"
-                : ["assignment", "quiz", "preparation"].includes(task.kind)
-                  ? "作业"
-                  : "事务",
-          due: task.deadline.value,
-          start: null,
-          next: "",
-          notion: "",
-          course: courseId,
-          courseIds: [courseId],
-          courses: [courseId],
-          courseMapping: "website",
-          optional: false,
-          completed: false,
-          verified: true,
-          overdue: false,
-          withinWeek: false,
-          changed: false,
-          version: "site:" + operation,
-          syncStatus: "saved",
-          operationId: operation,
-          savedAt: time,
-        }));
-        const nextPayload = JSON.stringify({
-            ...state,
-            tasks: [...state.tasks, ...tasks],
-            updatedAt: time,
-          }),
-          expected = await digest(payload),
-          next = await digest(nextPayload),
-          intentHash = await digest({
-            owner: actor.accountId,
-            operation,
-            requestHash,
-            drafts,
-            courseId,
-            evidenceVersionId,
-          }),
-          receiptPayload = JSON.stringify({
-            version: 1,
-            ownerId: actor.accountId,
-            operationId: operation,
-            requestHash,
-            intentHash,
-            taskIds: ids,
-            courseId,
-            evidenceVersionId,
-            nextStateRevision: next,
-          }),
-          gatePayload = JSON.stringify({
-            version: 1,
-            ownerId: actor.accountId,
-            operationId: operation,
-            requestHash,
-            intentHash,
-            expectedStateRevision: expected,
-            nextStateRevision: next,
-            courseId,
-            evidenceVersionId,
-          }),
-          plan: TaskWritePlan = {
-            ownerId: actor.accountId,
-            operationId: operation,
-            requestHash,
-            expectedStateRevision: expected,
-            statements: [],
-            taskIds: Object.freeze(ids),
-            nextStateRevision: next,
-          };
-        const records = drafts.map((draft, index) => ({
-          taskId: ids[index],
-          draftId: draft.draftTaskId,
-          body: JSON.stringify({
-            format: "markdown-v1",
-            markdown: draft.body,
-            complete: true,
-          }),
-          evidence: JSON.stringify({
-            version: 1,
-            sources: draft.evidence,
-            deadline: draft.deadline,
-            kind: draft.kind,
-          }),
-        }));
-        prepared.set(plan, {
+        return preparePlan(
           principal,
-          oldPayload: payload,
-          nextPayload,
-          gatePayload,
-          receiptPayload,
+          actor.accountId,
+          operationId,
+          requestHash,
+          inputTasks,
           courseId,
-          versionId: evidenceVersionId,
-          createdAt: time,
-          records,
-        });
-        const gate = gateCondition(plan),
-          post = committedCondition(plan),
-          unreceipted = {
-            sql: "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
-            bindings: [receiptId(actor.accountId, operation)],
-          },
-          writes: Statement[] = [
-            {
-              sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE (${gate.sql}) AND (${unreceipted.sql}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND (${gate.sql}) AND (${unreceipted.sql})`,
-              bindings: [
-                stateId(actor.accountId),
-                nextPayload,
-                ...gate.bindings,
-                ...unreceipted.bindings,
-                payload,
-                ...gate.bindings,
-                ...unreceipted.bindings,
-              ],
-            },
-          ];
-        for (const [index, record] of records.entries()) {
-          writes.push({
-            sql: `INSERT INTO account_task_content(owner_id,task_key,read_at,edited_at,payload) SELECT ?,?,?,?,? WHERE (${post.sql}) AND (${unreceipted.sql})`,
-            bindings: [
-              actor.accountId,
-              ids[index],
-              time,
-              time,
-              record.body,
-              ...post.bindings,
-              ...unreceipted.bindings,
-            ],
-          });
-          writes.push({
-            sql: `INSERT INTO material_task_links(owner_id,task_id,material_version_id,draft_task_id,evidence_json) SELECT ?,?,?,?,? WHERE (${post.sql}) AND (${unreceipted.sql})`,
-            bindings: [
-              actor.accountId,
-              ids[index],
-              evidenceVersionId,
-              record.draftId,
-              record.evidence,
-              ...post.bindings,
-              ...unreceipted.bindings,
-            ],
-          });
-        }
-        const complete: Predicate = {
-          sql: `(${nextCondition(plan).sql}) AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)`,
-          bindings: [
-            ...nextCondition(plan).bindings,
-            receiptId(actor.accountId, operation),
-            receiptPayload,
-          ],
-        };
-        writes.push(
-          {
-            sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${post.sql} ON CONFLICT(id) DO NOTHING`,
-            bindings: [
-              receiptId(actor.accountId, operation),
-              receiptPayload,
-              ...post.bindings,
-            ],
-          },
-          // D1 does not roll back a zero-row CAS. A failed state mutation after
-          // a winning gate must deliberately abort the entire caller batch.
-          {
-            sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,NULL WHERE (${gate.sql}) AND NOT (${complete.sql})`,
-            bindings: [
-              "stage2-task-assert:" + actor.accountId + ":" + operation,
-              ...gate.bindings,
-              ...complete.bindings,
-            ],
-          },
+          evidenceVersionId,
         );
-        // D1's parameter bound is narrower than local SQLite's. Validate every
-        // record in small groups without reducing the 30-task contract limit.
-        for (let start = 0; start < records.length; start += 10) {
-          const check: Predicate = { sql: "1", bindings: [] };
-          for (const record of records.slice(start, start + 10)) {
-            check.sql +=
-              " AND EXISTS(SELECT 1 FROM account_task_content WHERE owner_id=? AND task_key=? AND payload=?) AND EXISTS(SELECT 1 FROM material_task_links WHERE owner_id=? AND task_id=? AND material_version_id=? AND draft_task_id=? AND evidence_json=?)";
-            check.bindings = [
-              ...check.bindings,
-              actor.accountId,
-              record.taskId,
-              record.body,
-              actor.accountId,
-              record.taskId,
-              evidenceVersionId,
-              record.draftId,
-              record.evidence,
-            ];
-          }
-          writes.push({
-            sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,NULL WHERE (${gate.sql}) AND NOT (${check.sql})`,
-            bindings: [
-              "stage2-task-assert:" + actor.accountId + ":" + operation,
-              ...gate.bindings,
-              ...check.bindings,
-            ],
-          });
-        }
-        plan.statements = Object.freeze(
-          writes.map((write) =>
-            Object.freeze({
-              sql: write.sql,
-              bindings: Object.freeze([...write.bindings]),
-            }),
-          ),
-        );
-        return Object.freeze(plan);
       } catch (error) {
         if (error instanceof AccessError) throw error;
         throw new TaskConfirmationError("UNAVAILABLE");
       }
     },
+    async prepareAutomatic(
+      authority,
+      repository,
+      record,
+      operationId,
+      requestHash,
+      courseId,
+      evidenceVersionId,
+    ) {
+      const context = automaticAuthorityContext(authority, repository, record);
+      if (
+        repository.db !== env.DB ||
+        context.courseId !== courseId ||
+        context.ownerId !== record.ownerId
+      )
+        throw new AccessError("FORBIDDEN");
+      await assertChecks(context.checks);
+      return preparePlan(
+        context.principal,
+        context.ownerId,
+        operationId,
+        requestHash,
+        [],
+        courseId,
+        evidenceVersionId,
+        { authority, repository, record },
+      );
+    },
     gate(plan, prerequisite) {
       const value = metadata(plan);
       if (!prerequisite.sql || /;/.test(prerequisite.sql))
         throw new TaskConfirmationError("INVALID_INPUT");
+      const checks = value.automatic
+        ? automaticAuthorityContext(
+            value.automatic.authority,
+            value.automatic.repository,
+            value.automatic.record,
+          ).checks
+        : [];
+      const authorization = checks
+        .map((check) => ` AND ((${check.sql})=1)`)
+        .join("");
       const old = value.oldPayload,
         predicate =
           old === null
             ? "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)"
             : "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)";
       return {
-        sql: `INSERT INTO account_access_operations(actor_id,route,operation_id,request_hash,receipt,created_at) SELECT ?,?,?,?,?,? WHERE (${predicate}) AND (${prerequisite.sql}) ON CONFLICT(actor_id,route,operation_id) DO NOTHING`,
+        sql: `INSERT INTO account_access_operations(actor_id,route,operation_id,request_hash,receipt,created_at) SELECT ?,?,?,?,?,? WHERE (${predicate}) AND (${prerequisite.sql})${authorization} ON CONFLICT(actor_id,route,operation_id) DO NOTHING`,
         bindings: [
           plan.ownerId,
           TASK_CONFIRMATION_GATE_ROUTE,
@@ -431,6 +587,7 @@ export function createTaskConfirmationPort(
           stateId(plan.ownerId),
           ...(old === null ? [] : [old]),
           ...prerequisite.bindings,
+          ...checks.flatMap((check) => [...check.bindings]),
         ],
       };
     },
@@ -439,52 +596,27 @@ export function createTaskConfirmationPort(
     async verify(plan) {
       const value = metadata(plan);
       await identity.revalidate(value.principal, "own:intake:confirm");
-      try {
-        const receipt = await env.DB.prepare(
-          "SELECT payload FROM workbench_snapshot WHERE id=?",
-        )
-          .bind(receiptId(plan.ownerId, plan.operationId))
-          .first<{ payload: string }>();
-        if (!receipt || receipt.payload !== value.receiptPayload)
-          throw new TaskConfirmationError("REVISION_CONFLICT");
-        const state = await env.DB.prepare(
-          "SELECT payload FROM workbench_snapshot WHERE id=?",
-        )
-          .bind(stateId(plan.ownerId))
-          .first<{ payload: string }>();
-        if (!state) throw new TaskConfirmationError("UNAVAILABLE");
-        const current = JSON.parse(state.payload);
-        if (
-          current.ownerId !== plan.ownerId ||
-          !Array.isArray(current.tasks) ||
-          !plan.taskIds.every((id) =>
-            current.tasks.some((task: Task) => task.id === id),
-          )
-        )
-          throw new TaskConfirmationError("UNAVAILABLE");
-        for (const record of value.records) {
-          const link = await env.DB.prepare(
-            "SELECT draft_task_id,evidence_json FROM material_task_links WHERE owner_id=? AND task_id=? AND material_version_id=?",
-          )
-            .bind(plan.ownerId, record.taskId, value.versionId)
-            .first<{ draft_task_id: string; evidence_json: string }>();
-          const body = await env.DB.prepare(
-            "SELECT payload FROM account_task_content WHERE owner_id=? AND task_key=?",
-          )
-            .bind(plan.ownerId, record.taskId)
-            .first<{ payload: string }>();
-          if (
-            !link ||
-            link.draft_task_id !== record.draftId ||
-            link.evidence_json !== record.evidence ||
-            body?.payload !== record.body
-          )
-            throw new TaskConfirmationError("UNAVAILABLE");
-        }
-      } catch (error) {
-        if (error instanceof TaskConfirmationError) throw error;
-        throw new TaskConfirmationError("UNAVAILABLE");
-      }
+      await verifyPlan(plan);
+    },
+    async verifyAutomatic(plan, authority, repository, record) {
+      const value = metadata(plan),
+        context = automaticAuthorityContext(authority, repository, record);
+      if (
+        !value.automatic ||
+        value.automatic.authority !== authority ||
+        repository.db !== env.DB ||
+        context.ownerId !== plan.ownerId ||
+        context.courseId !== value.courseId
+      )
+        throw new AccessError("FORBIDDEN");
+      await assertChecks(context.currentChecks);
+      await assertChecks([
+        {
+          sql: `SELECT CASE WHEN (${gateCondition(plan).sql}) THEN 1 ELSE 0 END`,
+          bindings: gateCondition(plan).bindings,
+        },
+      ]);
+      await verifyPlan(plan);
     },
     async save(principal, input, data) {
       const actor = await identity.revalidate(principal, "own:tasks:write");
