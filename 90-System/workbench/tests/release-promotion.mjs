@@ -8,6 +8,7 @@ import {
   uploadReviewGateRelease,
   processingDeepLinkRelease,
   processingIntegratedRelease,
+  learningNavigationRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -217,6 +218,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      92,
+      "codex/1.1-learning-navigation-release",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       83,
       "codex/1.1-processing-deep-link-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -296,6 +302,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
             uploadReviewGateRelease.pullRequest,
             processingDeepLinkRelease.pullRequest,
             processingIntegratedRelease.pullRequest,
+            learningNavigationRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -345,6 +352,35 @@ test("PR83 accepts its exact source and rejects cross-paired upload branches", a
     [83, uploadReviewGateRelease.branch, false],
     [81, processingDeepLinkRelease.branch, false],
     [82, processingDeepLinkRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("only complete PR92 can release this dependency chain; PR87–91 remain closed", async () => {
+  assert.deepEqual(learningNavigationRelease, {
+    pullRequest: 92,
+    branch: "codex/1.1-learning-navigation-release",
+  });
+  for (const [number, branch, allowed] of [
+    [92, learningNavigationRelease.branch, true],
+    ...[87, 88, 89, 90, 91].map((number) => [
+      number,
+      learningNavigationRelease.branch,
+      false,
+    ]),
+    [92, processingIntegratedRelease.branch, false],
+    [86, learningNavigationRelease.branch, false],
+    [92, "codex/1.1-learning-record-panels", false],
+    [91, "codex/1.1-learning-record-panels", false],
   ]) {
     const operation = verifiedReleaseSource(
       {

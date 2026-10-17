@@ -26,11 +26,16 @@ export const processingIntegratedRelease = Object.freeze({
   pullRequest: 86,
   branch: "codex/1.1-processing-integrated-release",
 });
+export const learningNavigationRelease = Object.freeze({
+  pullRequest: 92,
+  branch: "codex/1.1-learning-navigation-release",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
   processingDeepLinkRelease,
   processingIntegratedRelease,
+  learningNavigationRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
