@@ -120,6 +120,8 @@ export function Stage2Workspace(props: WorkspaceProps) {
     />
   );
 }
+const personalOriginalCache = new Map<string, PersonalOriginal | null>();
+
 function WorkspaceSession({
   presentation = "inline",
   uploadOpen,
@@ -394,6 +396,7 @@ function WorkspaceSession({
     });
   const markWithdrawn = (versionId: string) => {
     setWithdrawnPreview(versionId);
+    personalOriginalCache.delete(versionId);
     setPersonalOriginal(null);
     setOriginalError(null);
     setOriginalBusy(false);
@@ -408,9 +411,10 @@ function WorkspaceSession({
     }
   };
   const currentOriginal =
-    personalOriginal?.materialVersionId === previewVersion
+    (personalOriginal?.materialVersionId === previewVersion
       ? personalOriginal
-      : null;
+      : null) ??
+    (previewVersion ? personalOriginalCache.get(previewVersion) ?? null : null);
   useEffect(() => {
     if (!previewVersion) return;
     if (withdrawnPreview === previewVersion) return;
@@ -440,6 +444,7 @@ function WorkspaceSession({
           .strict()
           .parse(await response.json());
         if (metadata.materialVersionId !== previewVersion) throw Error();
+        personalOriginalCache.set(previewVersion, metadata.personalOriginal);
         if (alive) {
           setPersonalOriginal(metadata.personalOriginal);
           setOriginalError(null);
