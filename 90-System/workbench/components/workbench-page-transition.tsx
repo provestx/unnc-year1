@@ -108,7 +108,9 @@ export function WorkbenchPageTransition({
           ? " course-page learning-page"
           : location.view === "practice"
             ? " practice-page learning-page"
-            : "")
+            : location.view === "processing"
+              ? " processing-page learning-page"
+              : "")
       }
       data-page={pageKey(location)}
     >

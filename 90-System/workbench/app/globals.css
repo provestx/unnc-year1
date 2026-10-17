@@ -2765,3 +2765,33 @@ a.task-open-main:hover h4,
   line-height: 1.7;
   color: #8b7449;
 }
+
+/* Press feedback composes with existing transforms, focus rings and layout. */
+:is(
+    button,
+    input[type="button"],
+    input[type="submit"],
+    input[type="reset"],
+    input[type="image"],
+    [role="button"],
+    [data-slot="button"]
+  ):not(:disabled):not([disabled]):not([aria-disabled="true"]):not(
+    [data-disabled]
+  ):active {
+  background-image: linear-gradient(rgb(0 0 0 / 8%), rgb(0 0 0 / 8%));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(
+      button,
+      input[type="button"],
+      input[type="submit"],
+      input[type="reset"],
+      input[type="image"],
+      [role="button"],
+      [data-slot="button"]
+    ):not(:disabled):not([disabled]):not([aria-disabled="true"]):not(
+      [data-disabled]
+    ):active {
+    scale: 0.985;
+  }
+}

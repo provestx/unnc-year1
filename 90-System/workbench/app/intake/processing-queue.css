@@ -74,6 +74,10 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+.processing-review-heading h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .processing-toolbar label {
   display: flex;
   align-items: center;
@@ -175,8 +179,14 @@
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
-.processing-item-body > button {
+.processing-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 14px;
+}
+.processing-item-actions:empty {
+  display: none;
 }
 .processing-empty {
   display: grid;

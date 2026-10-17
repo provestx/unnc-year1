@@ -23,6 +23,7 @@ import {
 import {
   BookOpen,
   Upload,
+  ListOrdered,
   CalendarDays,
   Brain,
   RefreshCw,
@@ -59,7 +60,8 @@ import { AccountTasksView } from "./account/tasks-view";
 import { AccountStatusView } from "./account/status-view";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { SiteMaintenance } from "./account/site-maintenance";
-import { Stage2Workspace } from "./stage2-workspace";
+import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
+import { ProcessingQueue } from "./intake/ProcessingQueue";
 import {
   useStage2Access,
   readStage2Access,
@@ -85,6 +87,7 @@ import "./practice-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
+  { id: "processing", label: "处理队列", icon: ListOrdered },
   { id: "practice", label: "回忆练习", icon: Brain },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
   { id: "history", label: "练习记录", icon: History },
@@ -92,7 +95,8 @@ const nav = [
 ];
 const pageDescriptions: Record<string, string> = {
   today: "先看今天的安排，再继续你的学习。",
-  courses: "浏览已有课程资料，或上传新资料并核对后保存。",
+  courses: "浏览课程资料，上传后到处理队列查看整理进度。",
+  processing: "资料自动排队整理，查看归档进度与需要核对的内容。",
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
   tasks: "安排下一步，按截止时间逐项完成。",
   history: "回看已保存的作答与反馈，找到下一次练习的重点。",
@@ -138,6 +142,9 @@ export default function Workbench() {
     [taskReadError, setTaskReadError] = useState("");
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [courseCatalogRevision, setCourseCatalogRevision] = useState(0);
+  const [materialChange, setMaterialChange] = useState<
+    (MaterialChange & { scope: string }) | null
+  >(null);
   const [privateCourses, setPrivateCourses] = useState<{
     scope: string;
     courses: readonly CourseIdentity[];
@@ -307,6 +314,15 @@ export default function Workbench() {
     // Practice remains mounted across internal pages. Its hidden drafts still
     // protect document exits, but cannot block another page's navigation.
     const { from, to } = transition;
+    if (
+      from.view !== to.view &&
+      [from.view, to.view].every((view) =>
+        ["courses", "practice", "processing"].includes(view),
+      ) &&
+      !protections.current.course &&
+      !protections.current.processing
+    )
+      return false;
     if (from.view === "practice")
       return (
         to.view !== "practice" &&
@@ -314,6 +330,7 @@ export default function Workbench() {
       );
     if (from.view === "history") return !!protections.current.history;
     if (from.view === "tasks") return !!protections.current.tasks;
+    if (from.view === "processing") return !!protections.current.processing;
     if (from.view === "courses")
       return !!protections.current.course || !!protections.current.intake;
     return false;
@@ -336,6 +353,11 @@ export default function Workbench() {
   const onIntakeProtection = useCallback(
     (value: boolean, contents?: Array<{ id: string; content: string }>) =>
       registerProtection("intake", value, contents),
+    [registerProtection],
+  );
+  const onProcessingProtection = useCallback(
+    (value: boolean, contents?: Array<{ id: string; content: string }>) =>
+      registerProtection("processing", value, contents),
     [registerProtection],
   );
   const onHistoryProtection = useCallback(
@@ -391,9 +413,10 @@ export default function Workbench() {
         isAccountPreview &&
         learningOpen &&
         !protections.current.course &&
+        !protections.current.processing &&
         from.view !== to.view &&
         [from.view, to.view].every((view) =>
-          ["courses", "practice"].includes(view),
+          ["courses", "practice", "processing"].includes(view),
         );
       const retainsEditor =
         sharesStage2Editor ||
@@ -416,7 +439,7 @@ export default function Workbench() {
     useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
   const view = location.view,
     practiceMode = location.mode as RecallMode;
-  const isLearningView = view === "courses" || view === "practice";
+  const isLearningView = ["courses", "practice", "processing"].includes(view);
   const setView = (view: string) => navigate({ view });
   const stage2ScopeKey = stage2
     ? JSON.stringify([
@@ -432,6 +455,15 @@ export default function Workbench() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  const updateMaterialChange = useCallback(
+    (change: { materialVersionId: string; action: "withdraw" | "restore" }) =>
+      setMaterialChange((previous) => ({
+        ...change,
+        scope: stage2ScopeKey,
+        sequence: (previous?.sequence ?? 0) + 1,
+      })),
+    [stage2ScopeKey],
+  );
   // Expire the request before committing another route or editor identity.
   // A rapid return must not revive it while a native close event is pending.
   if (
@@ -1088,6 +1120,7 @@ export default function Workbench() {
                 "today",
                 "tasks",
                 "courses",
+                "processing",
                 "practice",
                 "history",
                 "sync",
@@ -1434,7 +1467,9 @@ export default function Workbench() {
                 ? " course-workspace"
                 : view === "practice"
                   ? " practice-workspace"
-                  : "")
+                  : view === "processing"
+                    ? " processing-workspace"
+                    : "")
             }
           >
             <SiteMaintenance
@@ -1955,24 +1990,24 @@ export default function Workbench() {
                       <li>
                         <span>01</span>
                         <div>
-                          <strong>整理课程</strong>
-                          <p>找到课程，准备学习资料</p>
+                          <strong>选择课程</strong>
+                          <p>选择课程，再上传资料</p>
                         </div>
                         <BookOpen size={20} aria-hidden="true" />
                       </li>
                       <li>
                         <span>02</span>
                         <div>
-                          <strong>上传与核对</strong>
-                          <p>核对识别结果后保存</p>
+                          <strong>处理队列</strong>
+                          <p>识别整理后自动归档</p>
                         </div>
                         <CircleCheck size={20} aria-hidden="true" />
                       </li>
                       <li>
                         <span>03</span>
                         <div>
-                          <strong>阅读与练习</strong>
-                          <p>独立回忆，再查看反馈</p>
+                          <strong>开始练习</strong>
+                          <p>从归档资料进入练习</p>
                         </div>
                         <Brain size={20} aria-hidden="true" />
                       </li>
@@ -1989,22 +2024,30 @@ export default function Workbench() {
                             : "打开课程查看资料、任务与练习记录。"}
                         </p>
                       </div>
-                      {canUseIntake(
-                        stage2?.principal ?? null,
-                        "own:uploads:write",
-                      ) && (
+                      <div className="course-upload-actions">
+                        {canUseIntake(
+                          stage2?.principal ?? null,
+                          "own:uploads:write",
+                        ) && (
+                          <Button
+                            type="button"
+                            className="h-11"
+                            aria-haspopup="dialog"
+                            aria-expanded={uploadOpen}
+                            aria-controls={uploadDialogId}
+                            onClick={() => onUploadOpenChange(true)}
+                          >
+                            <Upload size={17} aria-hidden="true" />
+                            上传资料
+                          </Button>
+                        )}
                         <Button
-                          type="button"
-                          className="h-11"
-                          aria-haspopup="dialog"
-                          aria-expanded={uploadOpen}
-                          aria-controls={uploadDialogId}
-                          onClick={() => onUploadOpenChange(true)}
+                          variant="outline"
+                          onClick={() => navigate({ view: "processing" })}
                         >
-                          <Upload size={17} aria-hidden="true" />
-                          上传资料
+                          查看处理队列
                         </Button>
-                      )}
+                      </div>
                     </div>
                     <CoursesView
                       data={data}
@@ -2025,29 +2068,82 @@ export default function Workbench() {
                     />
                   </section>
                 )}
+                {view === "processing" &&
+                  stage2?.principal.kind === "account" &&
+                  accountSession?.csrfToken && (
+                    <ProcessingQueue
+                      key={uploadScopeKey}
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      courses={
+                        privateCourses?.scope === stage2ScopeKey
+                          ? privateCourses.courses
+                          : []
+                      }
+                      onCourses={(courseId) =>
+                        navigate({
+                          view: "courses",
+                          ...(courseId
+                            ? { course: courseId, ctab: "materials" }
+                            : {}),
+                        })
+                      }
+                      onPractice={() =>
+                        navigate({ view: "practice", mode: "mastery" })
+                      }
+                      onArchived={() => void refreshTasks()}
+                      onProtectionChange={onProcessingProtection}
+                      onMaterialChange={updateMaterialChange}
+                      onBeforeWithdraw={async () =>
+                        !protections.current.intake ||
+                        confirmLeave(
+                          "intake",
+                          "当前另有未保存的作答或上传草稿。删除后，关联题目在恢复资料前不可继续使用；草稿仍留在本页。确认继续？",
+                          false,
+                        )
+                      }
+                    />
+                  )}
                 {(view === "courses" ||
+                  view === "processing" ||
                   (view === "practice" && isAccountPreview && learningOpen)) &&
                   stage2 &&
                   accountSession?.csrfToken && (
-                    <Stage2Workspace
-                      key={stage2ScopeKey}
-                      presentation={
-                        view === "practice" ? "practice" : "courses"
-                      }
-                      uploadOpen={uploadOpen}
-                      onUploadOpenChange={onUploadOpenChange}
-                      uploadDialogId={uploadDialogId}
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
-                      mode={stage2.mode}
-                      learningEnabled
-                      learningMode={stage2.mode}
-                      courseRevision={courseCatalogRevision}
-                      onCoursesChanged={updateCourseCatalog}
-                      onCourseCreated={courseCreated}
-                      onChanged={() => void refreshTasks()}
-                      onProtectionChange={onIntakeProtection}
-                    />
+                    <div hidden={view === "processing"}>
+                      <Stage2Workspace
+                        key={stage2ScopeKey}
+                        presentation={
+                          view === "practice"
+                            ? "practice"
+                            : view === "processing"
+                              ? "processing"
+                              : "courses"
+                        }
+                        uploadOpen={uploadOpen}
+                        onUploadOpenChange={onUploadOpenChange}
+                        uploadDialogId={uploadDialogId}
+                        onQueued={() => {
+                          onUploadOpenChange(false);
+                          navigate({ view: "processing" });
+                        }}
+                        principal={stage2.principal}
+                        csrfToken={accountSession.csrfToken}
+                        mode={stage2.mode}
+                        learningEnabled
+                        materialLifecycleEnabled={view === "courses"}
+                        materialChange={
+                          materialChange?.scope === stage2ScopeKey
+                            ? materialChange
+                            : undefined
+                        }
+                        learningMode={stage2.mode}
+                        courseRevision={courseCatalogRevision}
+                        onCoursesChanged={updateCourseCatalog}
+                        onCourseCreated={courseCreated}
+                        onChanged={() => void refreshTasks()}
+                        onProtectionChange={onIntakeProtection}
+                      />
+                    </div>
                   )}
                 {view === "history" &&
                   isAccountPreview &&
