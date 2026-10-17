@@ -60,7 +60,7 @@ type BudgetResult = BudgetStart &
 export const APPROVED_PLATFORM_AI_LIMITS = {
   approvalId: "platform-ai-budget",
   currency: "CNY",
-  maxDailyCostMicros: 10_000_000,
+  maxDailyCostMicros: 13_000_000,
   maxTotalCostMicros: 100_000_000,
   maxAcceptanceCostMicros: 20_000_000,
   timeZone: "Asia/Shanghai",
