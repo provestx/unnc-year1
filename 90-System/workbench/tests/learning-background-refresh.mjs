@@ -1,0 +1,647 @@
+// Actual component operation functions + real queue/client, with gated local
+// ports and state setters. No browser, provider, real identity or database.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-learning-refresh-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const ts = require("typescript");
+const { build, transform } = createRequire(
+  require.resolve("wrangler/package.json"),
+)("esbuild");
+await build({
+  stdin: {
+    contents:
+      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "client.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  LearningMutationQueue,
+  LearningClientError,
+  createLearningClient,
+  practiceRemainingSchema,
+  uuid,
+} = await import(pathToFileURL(path.join(temp, "client.mjs")));
+const baseline = "a761b5e76f1cd27af81fd0ead97cf7432357b2fe";
+async function operationFactory(file, component, names, old = false) {
+  const source = old
+    ? execFileSync("git", ["show", `${baseline}:90-System/workbench/${file}`], {
+        cwd: app,
+        encoding: "utf8",
+      })
+    : fs.readFileSync(path.join(app, file), "utf8");
+  const tree = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const body = tree.statements.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === component,
+  ).body;
+  const selected = [];
+  for (const node of [...tree.statements, ...body.statements]) {
+    if (!ts.isVariableStatement(node)) continue;
+    for (const declaration of node.declarationList.declarations)
+      if (names.includes(declaration.name.getText(tree)))
+        selected.push(`const ${declaration.getText(tree)};`);
+  }
+  const found = names.filter((name) =>
+    selected.some((text) => text.startsWith(`const ${name} `)),
+  );
+  const compiled = await transform(selected.join("\n"), {
+    loader: "ts",
+    target: "es2022",
+  });
+  return new Function(
+    "context",
+    `with(context){${compiled.code};return {${found.join(",")}};}`,
+  );
+}
+const privateNames = [
+  "refreshHistory",
+  "invalidateReads",
+  "showSession",
+  "mutate",
+];
+const privateFactory = await operationFactory(
+  "app/learning/PrivateLearningPanel.tsx",
+  "BoundPrivateLearningPanel",
+  privateNames,
+);
+const panelSource = ts.createSourceFile(
+  "panel.tsx",
+  fs.readFileSync(
+    path.join(app, "app/learning/PrivateLearningPanel.tsx"),
+    "utf8",
+  ),
+  ts.ScriptTarget.Latest,
+  true,
+  ts.ScriptKind.TSX,
+);
+const panelBody = panelSource.statements.find(
+  (node) =>
+    ts.isFunctionDeclaration(node) &&
+    node.name?.text === "BoundPrivateLearningPanel",
+).body;
+const initialEffect = panelBody.statements.find(
+  (node) =>
+    ts.isExpressionStatement(node) &&
+    ts.isCallExpression(node.expression) &&
+    node.expression.expression.getText(panelSource) === "useEffect" &&
+    node.expression.arguments[0]
+      .getText(panelSource)
+      .includes("initialQuestionReader"),
+).expression.arguments[0];
+const initialCode = await transform(
+  `const effect=${initialEffect.getText(panelSource)};`,
+  { loader: "ts" },
+);
+const initialFactory = new Function(
+  "context",
+  `with(context){${initialCode.code};return effect;}`,
+);
+const beforeFactory = await operationFactory(
+  "app/learning/PrivateLearningPanel.tsx",
+  "BoundPrivateLearningPanel",
+  privateNames,
+  true,
+);
+const followupFactory = await operationFactory(
+  "app/learning/NativeFollowupPanel.tsx",
+  "BoundFollowupPanel",
+  [
+    "uncertain",
+    "grading",
+    "refresh",
+    "accept",
+    "run",
+    "commit",
+    "writable",
+    "canGrade",
+    "saveDraft",
+    "submit",
+  ],
+);
+const quotaSource = fs.readFileSync(
+  path.join(app, "hooks/use-temporary-learning-quota.ts"),
+  "utf8",
+);
+const quotaTree = ts.createSourceFile(
+  "quota.ts",
+  quotaSource,
+  ts.ScriptTarget.Latest,
+  true,
+);
+const quotaFunction = quotaTree.statements.find((node) =>
+  ts.isFunctionDeclaration(node),
+);
+const quotaCode = await transform(
+  quotaFunction.getText(quotaTree).replace(/^export /, ""),
+  { loader: "ts" },
+);
+const quotaFactory = new Function(
+  "context",
+  `with(context){${quotaCode.code};return useTemporaryLearningQuota;}`,
+);
+const ids = {
+  owner: "11111111-1111-4111-8111-111111111111",
+  material: "33333333-3333-4333-8333-333333333333",
+  set: "44444444-4444-4444-8444-444444444444",
+  session: "55555555-5555-4555-8555-555555555555",
+  revision: "66666666-6666-4666-8666-666666666666",
+};
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+const tick = async () => {
+  for (let n = 0; n < 16; n++) await Promise.resolve();
+};
+function fixture(factory = privateFactory, drill = false) {
+  const calls = [];
+  let current = {
+    ownerId: ids.owner,
+    sessionId: ids.session,
+    revision: ids.revision,
+    source: {
+      selection: {
+        materialVersionId: ids.material,
+        setId: ids.set,
+        setRevision: "v1",
+        questionIds: ["SYN-Q1"],
+      },
+      questions: [
+        {
+          questionId: "SYN-Q1",
+          prompt: "Synthetic source question?",
+          sources: [{ page: 1, excerptHash: "a".repeat(64) }],
+        },
+      ],
+      fingerprint: "b".repeat(64),
+    },
+    answers: [],
+    job: null,
+    state: "active",
+    mode: drill ? "drill" : "mastery",
+    ...(drill
+      ? {
+          guided: {
+            basis: { sessionId: ids.session, answerId: ids.revision },
+            questionId: "SYN-Q1",
+            prompt: "Which synthetic condition?",
+            state: "answering",
+          },
+        }
+      : {}),
+  };
+  const gate = (kind, value) => {
+    const pending = deferred();
+    calls.push({ kind, ...pending, value });
+    return pending.promise.then(() => structuredClone(value));
+  };
+  const client = {
+    async mutate(route, input) {
+      await gate("POST " + route, null);
+      current = {
+        ...current,
+        revision: crypto.randomUUID(),
+        ...(route === "answer"
+          ? {
+              answers: [
+                ...current.answers,
+                {
+                  answerId: crypto.randomUUID(),
+                  questionId: input.questionId,
+                  text: input.answer,
+                  grade: null,
+                },
+              ],
+            }
+          : {}),
+      };
+      return { sessionId: current.sessionId, revision: current.revision };
+    },
+    session: () => gate("session", current),
+    mastery: () => gate("mastery", [{ questionId: current.revision }]),
+    history: () =>
+      gate("history", [{ sessionId: ids.session, revision: current.revision }]),
+    followups: () => gate("followups", [{ questionId: current.revision }]),
+  };
+  const scope = {
+    controller: new AbortController(),
+    client,
+    queue: new LearningMutationQueue(client),
+    historyRead: 0,
+    masteryRead: 0,
+    read: 0,
+    mode: "approved_live",
+  };
+  const context = {
+    scopeRef: { current: scope },
+    inProgress: { current: false },
+    working: { current: false },
+    preserveOperationDraft: { current: false },
+    pendingRoute: { current: null },
+    gradeUncertain: { current: false },
+    presentation: "practice",
+    mode: "approved_live",
+    principal: { kind: "account", capabilities: ["own:learning:grade"] },
+    session: current,
+    answer: "original draft",
+    questionId: "SYN-Q1",
+    draft: drill ? "synthetic followup answer" : "",
+    history: [],
+    mastery: [],
+    candidates: [],
+    busy: false,
+    writing: false,
+    pending: false,
+    conflict: false,
+    error: "",
+    historyError: "",
+    masteryError: "",
+    refreshError: "",
+    notice: "",
+    loaded: false,
+    allowReplacement: () => true,
+    LearningClientError,
+    useCallback: (fn) => fn,
+  };
+  context.live = (value) =>
+    !value.controller.signal.aborted && context.scopeRef.current === value;
+  for (const name of [
+    "Session",
+    "Answer",
+    "Draft",
+    "QuestionId",
+    "History",
+    "Mastery",
+    "Candidates",
+    "Busy",
+    "Writing",
+    "Pending",
+    "Conflict",
+    "Error",
+    "HistoryError",
+    "MasteryError",
+    "RefreshError",
+    "Notice",
+    "Loaded",
+  ]) {
+    const key = name[0].toLowerCase() + name.slice(1);
+    context["set" + name] = (value) => {
+      context[key] = typeof value === "function" ? value(context[key]) : value;
+    };
+  }
+  const operations = factory(context);
+  return {
+    calls,
+    context,
+    scope,
+    operations,
+    call(kind, index = 0) {
+      const value = calls.filter((item) => item.kind === kind)[index];
+      assert.ok(value, `${kind} request ${index} must have started`);
+      return value;
+    },
+    input() {
+      return {
+        sessionId: ids.session,
+        expectedRevision: context.session.revision,
+        questionId: "SYN-Q1",
+        answer: context.answer,
+      };
+    },
+  };
+}
+async function releaseReadback(f) {
+  f.call("POST answer").resolve();
+  await tick();
+  assert.equal(f.context.busy, true);
+  assert.equal(f.scope.queue.hasPending, true);
+  f.call("session").resolve();
+  await tick();
+}
+
+test("before/after: same mutation + required readback, unlock moves before auxiliary reads", async () => {
+  const before = fixture(beforeFactory);
+  const old = before.operations.mutate("answer", before.input());
+  await releaseReadback(before);
+  assert.equal(before.context.busy, true);
+  assert.deepEqual(
+    before.calls.map((item) => item.kind),
+    ["POST answer", "session", "mastery"],
+  );
+  before.call("mastery").resolve();
+  await tick();
+  assert.equal(before.context.busy, true);
+  before.call("history").resolve();
+  await old;
+  assert.equal(before.context.busy, false);
+
+  const after = fixture();
+  const updated = after.operations.mutate("answer", after.input());
+  await releaseReadback(after);
+  await updated;
+  assert.equal(after.context.busy, false);
+  assert.equal(after.context.writing, false);
+  assert.equal(after.scope.queue.hasPending, false);
+  assert.deepEqual(
+    after.calls.map((item) => item.kind),
+    ["POST answer", "session", "mastery", "history"],
+  );
+  after.context.answer = "fresh unsaved draft after confirmation";
+  after.call("history").resolve();
+  after.call("mastery").resolve();
+  await tick();
+  assert.equal(after.context.answer, "fresh unsaved draft after confirmation");
+  assert.equal(after.calls.length, before.calls.length);
+});
+test("late old mastery/history cannot replace newer mutation state or errors", async () => {
+  const f = fixture();
+  const first = f.operations.mutate("answer", f.input());
+  await releaseReadback(f);
+  await first;
+  f.context.answer = "second draft";
+  const second = f.operations.mutate("answer", f.input());
+  f.call("mastery").resolve();
+  f.call("history").reject(new Error("late old read"));
+  await tick();
+  assert.deepEqual(f.context.mastery, []);
+  assert.equal(f.context.historyError, "");
+  f.call("POST answer", 1).resolve();
+  await tick();
+  f.call("session", 1).resolve();
+  await second;
+  f.call("mastery", 1).resolve();
+  f.call("history", 1).resolve();
+  await tick();
+  assert.equal(f.context.mastery[0].questionId, f.context.session.revision);
+  assert.equal(f.context.history[0].revision, f.context.session.revision);
+});
+test("background failure is informational and cannot discard an independently edited draft", async () => {
+  const f = fixture();
+  const pending = f.operations.mutate("answer", f.input());
+  await releaseReadback(f);
+  await pending;
+  f.context.answer = "keep this new draft";
+  f.call("mastery").reject(new Error("synthetic read unavailable"));
+  f.call("history").reject(new Error("synthetic read unavailable"));
+  await tick();
+  assert.equal(f.context.busy, false);
+  assert.equal(f.context.pending, false);
+  assert.equal(f.context.answer, "keep this new draft");
+  assert.equal(f.context.error, "");
+  assert.match(f.context.historyError, /已保存并核对/);
+  assert.match(f.context.masteryError, /暂未读取完成/);
+});
+test("scope replacement and abort suppress old auxiliary callbacks", async () => {
+  const f = fixture();
+  const pending = f.operations.mutate("answer", f.input());
+  await releaseReadback(f);
+  await pending;
+  f.scope.controller.abort();
+  f.context.scopeRef.current = null;
+  f.context.history = [{ sessionId: "new identity only" }];
+  f.context.mastery = [{ questionId: "new identity only" }];
+  f.call("mastery").resolve();
+  f.call("history").reject(new Error("old account"));
+  await tick();
+  assert.equal(f.context.mastery[0].questionId, "new identity only");
+  assert.equal(f.context.history[0].sessionId, "new identity only");
+  assert.equal(f.context.historyError, "");
+});
+test("shared initial-reader consumer aborts on effect replacement without changing drafts", async () => {
+  const f = fixture(),
+    pending = deferred();
+  let signal;
+  f.context.materialVersionId = ids.material;
+  f.context.uuid = uuid;
+  f.context.initial = null;
+  f.context.setInitial = (value) => {
+    f.context.initial = value;
+  };
+  f.context.setSelected = () => {
+    throw new Error("late initial selection must not replace current work");
+  };
+  f.context.initialQuestionReader = (_id, current) => {
+    signal = current;
+    return pending.promise;
+  };
+  const cleanup = initialFactory(f.context)();
+  assert.equal(signal.aborted, false);
+  cleanup();
+  assert.equal(signal.aborted, true);
+  pending.resolve({ questions: [] });
+  await tick();
+  assert.equal(f.context.initial, null);
+  assert.equal(f.context.answer, "original draft");
+});
+test("mutation/readback failure still preserves exact pending operation and original draft", async () => {
+  const f = fixture();
+  const pending = f.operations.mutate("answer", f.input());
+  f.call("POST answer").resolve();
+  await tick();
+  f.call("session").reject(new Error("readback unavailable"));
+  await pending;
+  assert.equal(f.context.answer, "original draft");
+  assert.equal(f.context.pending, true);
+  assert.equal(f.scope.queue.hasPending, true);
+  assert.equal(f.context.busy, false);
+  assert.deepEqual(
+    f.calls.map((item) => item.kind),
+    ["POST answer", "session"],
+  );
+});
+test("guided submit preserves answer/grade readbacks and unlocks before candidate/history refresh", async () => {
+  const f = fixture(followupFactory, true);
+  f.operations.submit(true);
+  f.call("POST answer").resolve();
+  await tick();
+  f.call("session").resolve();
+  await tick();
+  assert.equal(f.context.busy, true);
+  assert.equal(f.context.draft, "");
+  f.call("POST grade").resolve();
+  await tick();
+  assert.equal(f.context.busy, true);
+  assert.equal(f.scope.queue.hasPending, true);
+  f.call("session", 1).resolve();
+  await tick();
+  assert.equal(f.context.busy, false);
+  assert.equal(f.scope.queue.hasPending, false);
+  assert.deepEqual(
+    f.calls.map((item) => item.kind),
+    ["POST answer", "session", "POST grade", "session", "followups", "history"],
+  );
+  f.context.draft = "new independent correction";
+  f.call("history").resolve();
+  await tick();
+  assert.equal(
+    f.context.history.length,
+    1,
+    "fast history need not wait for candidates",
+  );
+  f.call("followups").reject(new Error("candidate read unavailable"));
+  await tick();
+  assert.equal(f.context.error, "");
+  assert.match(f.context.refreshError, /尚未读取完整/);
+  assert.equal(f.context.draft, "new independent correction");
+});
+test("new guided operation invalidates delayed candidate/history results", async () => {
+  const f = fixture(followupFactory, true);
+  const old = f.operations.refresh(f.scope);
+  f.operations.submit(false);
+  f.call("history").resolve();
+  f.call("followups").reject(new Error("old failure"));
+  await old;
+  assert.deepEqual(f.context.history, []);
+  assert.equal(f.context.refreshError, "");
+  f.call("POST answer").resolve();
+  await tick();
+  f.call("session").resolve();
+  await tick();
+  assert.equal(f.context.busy, false);
+  f.scope.controller.abort();
+  f.call("history", 1).resolve();
+  f.call("followups", 1).resolve();
+  await tick();
+  assert.deepEqual(f.context.candidates, []);
+});
+test("remaining callbacks ignore older responses and accept optional temporary expiry", async () => {
+  const replies = [],
+    seen = [];
+  const client = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic",
+    signal: new AbortController().signal,
+    onRemaining: (remaining) => seen.push(remaining),
+    fetch: async () => {
+      const reply = deferred();
+      replies.push(reply);
+      return reply.promise;
+    },
+  });
+  const remaining = {
+    day: "2026-10-17",
+    questions: 0,
+    practiceCostMicros: 0,
+    dailyCostMicros: 0,
+    totalCostMicros: 0,
+    temporaryUnlimitedUntil: "2026-10-18T00:00:00.000Z",
+  };
+  const first = client.history(),
+    second = client.history();
+  const response = (quota) =>
+    new Response(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        history: [],
+        remaining: quota,
+      }),
+      { headers: { "content-type": "application/json" } },
+    );
+  replies[1].resolve(response(remaining));
+  await second;
+  replies[0].resolve(response({ ...remaining, questions: 2 }));
+  await first;
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].questions, 0);
+  assert.equal(
+    seen[0].temporaryUnlimitedUntil,
+    remaining.temporaryUnlimitedUntil,
+  );
+  const concurrentHistory = client.history(),
+    initial = client.initial(ids.material);
+  replies[2].resolve(response(remaining));
+  await concurrentHistory;
+  assert.equal(
+    seen.length,
+    2,
+    "a material read cannot suppress a quota-bearing read",
+  );
+  replies[3].resolve(
+    new Response(
+      JSON.stringify({
+        setId: ids.set,
+        materialVersionId: ids.material,
+        revision: "v1",
+        provenance: "existing_verified",
+        questions: [
+          {
+            questionId: "SYN-Q1",
+            prompt: "Synthetic concept?",
+            sources: [{ page: 1, excerptHash: "a".repeat(64) }],
+          },
+        ],
+      }),
+      { headers: { "content-type": "application/json" } },
+    ),
+  );
+  await initial;
+  assert.equal(
+    practiceRemainingSchema.safeParse({
+      ...remaining,
+      dailyCostMicros: 10_000_001,
+    }).success,
+    false,
+  );
+});
+test("temporary quota display expires locally and retains normal numeric quotas", () => {
+  let now = Date.parse("2026-10-17T23:59:00Z"),
+    state = now,
+    callback,
+    delay,
+    effectDependency;
+  const context = {
+    Date: { now: () => now, parse: Date.parse },
+    Intl,
+    Number,
+    Math,
+    useState: () => [
+      state,
+      (value) => {
+        state = value;
+      },
+    ],
+    useEffect: (fn, deps) => {
+      if (deps[0] !== effectDependency) {
+        effectDependency = deps[0];
+        fn();
+      }
+    },
+    setTimeout: (fn, ms) => {
+      callback = fn;
+      delay = ms;
+      return 1;
+    },
+    clearTimeout: () => {},
+  };
+  const hook = quotaFactory(context);
+  assert.match(hook("2026-10-18T00:00:00.000Z"), /北京时间10月18日\s*08:00/);
+  assert.equal(delay, 60_000);
+  now += delay;
+  callback();
+  assert.equal(hook("2026-10-18T00:00:00.000Z"), "");
+  assert.equal(hook(undefined), "");
+});
