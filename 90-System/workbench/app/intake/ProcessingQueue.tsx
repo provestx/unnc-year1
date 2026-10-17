@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Archive,
   BookOpen,
@@ -8,6 +16,7 @@ import {
   FileText,
   RefreshCw,
   Sparkles,
+  X,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
@@ -23,6 +32,7 @@ import type {
 } from "../../lib/stage2-contracts";
 import { IntakePanel } from "./IntakePanel";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
+import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
 
 const labels: Record<UploadQueueItem["state"], string> = {
@@ -54,6 +64,27 @@ const date = (value: string) =>
     minute: "2-digit",
     hour12: false,
   });
+
+const privacyAttributes = [
+  "data-workbench-revalidating",
+  "data-workbench-session-hidden",
+  "data-workbench-maintenance",
+];
+const privacyBlocked = () =>
+  privacyAttributes.some((name) => document.documentElement.hasAttribute(name));
+
+function focusReviewEntry(element: HTMLButtonElement | null) {
+  if (
+    !element?.isConnected ||
+    document.visibilityState !== "visible" ||
+    privacyBlocked() ||
+    element.closest('[hidden], [inert], [aria-hidden="true"]') ||
+    !element.getClientRects().length
+  )
+    return;
+  element.scrollIntoView({ behavior: "instant", block: "nearest" });
+  element.focus({ preventScroll: true });
+}
 
 export function ProcessingQueue({
   principal,
@@ -96,6 +127,14 @@ export function ProcessingQueue({
     [error, setError] = useState("");
   const [filter, setFilter] = useState("all");
   const [review, setReview] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewEntryRequest, setReviewEntryRequest] = useState(0);
+  const reviewRegionId = useId();
+  const reviewTitleId = useId();
+  const reviewDescriptionId = useId();
+  const reviewDialog = useRef<HTMLDialogElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewEntry = useRef<HTMLButtonElement | null>(null);
   const [managed, setManaged] = useState<UploadQueueItem | null>(null);
   const [cancelAttempt, setCancelAttempt] = useState<{
     intakeId: string;
@@ -190,6 +229,40 @@ export function ProcessingQueue({
     }, 5000);
     return () => window.clearInterval(timer);
   }, [hasRunningItems, refresh]);
+  useLayoutEffect(() => {
+    const element = reviewDialog.current;
+    if (!element) return;
+    if (
+      reviewOpen &&
+      !privacyBlocked() &&
+      document.visibilityState === "visible"
+    ) {
+      if (!element.open) element.showModal();
+      element.scrollTop = 0;
+      reviewHeading.current?.focus({ preventScroll: true });
+    } else if (element.open) {
+      element.close();
+      focusReviewEntry(reviewEntry.current);
+    }
+  }, [review, reviewOpen, reviewEntryRequest]);
+  useLayoutEffect(() => {
+    const closeForPrivacy = () => {
+      if (!privacyBlocked() && document.visibilityState === "visible") return;
+      // Close the top layer immediately, preserving the mounted private editor.
+      reviewDialog.current?.close();
+      setReviewOpen(false);
+    };
+    const observer = new MutationObserver(closeForPrivacy);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: privacyAttributes,
+    });
+    document.addEventListener("visibilitychange", closeForPrivacy);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", closeForPrivacy);
+    };
+  }, []);
   const protectReview = useCallback(
     (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       reviewProtected.current = value;
@@ -292,15 +365,7 @@ export function ProcessingQueue({
       if (mounted.current) setCancelling(false);
     }
   };
-  const closeReview = () => {
-    if (
-      reviewProtected.current &&
-      !window.confirm("核对内容尚未保存，关闭会丢弃本页编辑。是否继续？")
-    )
-      return;
-    setReview(null);
-    protectReview(false);
-  };
+  const closeReview = () => setReviewOpen(false);
   const items = page?.items ?? [];
   const visible = items.filter(
     (item) =>
@@ -471,15 +536,25 @@ export function ProcessingQueue({
                 <div className="processing-item-actions">
                   {item.state === "needs_review" && (
                     <Button
+                      type="button"
                       variant="outline"
-                      onClick={() => {
+                      aria-haspopup="dialog"
+                      aria-expanded={reviewOpen && review === item.intakeId}
+                      aria-controls={
+                        review === item.intakeId ? reviewRegionId : undefined
+                      }
+                      onClick={(event) => {
                         if (
                           !review ||
                           review === item.intakeId ||
                           !reviewProtected.current ||
                           window.confirm("当前核对内容尚未保存。是否切换资料？")
-                        )
+                        ) {
+                          reviewEntry.current = event.currentTarget;
                           setReview(item.intakeId);
+                          setReviewOpen(true);
+                          setReviewEntryRequest((value) => value + 1);
+                        }
                       }}
                     >
                       核对资料与待办
@@ -561,13 +636,39 @@ export function ProcessingQueue({
         </div>
       )}
       {review && (
-        <section className="processing-review" aria-label="核对待归档资料">
-          <div className="processing-review-heading">
-            <h2>核对待归档资料</h2>
-            <Button variant="ghost" onClick={closeReview}>
-              关闭核对
+        <dialog
+          id={reviewRegionId}
+          ref={reviewDialog}
+          className="practice-upload-card processing-review-dialog"
+          aria-labelledby={reviewTitleId}
+          aria-describedby={reviewDescriptionId}
+          onCancel={(event) => {
+            event.preventDefault();
+            closeReview();
+          }}
+          onClose={() => {
+            // A previous native close event can arrive after reopening.
+            if (!reviewDialog.current?.open) setReviewOpen(false);
+          }}
+        >
+          <header className="practice-upload-card-heading processing-review-dialog-heading">
+            <div>
+              <h2 id={reviewTitleId} ref={reviewHeading} tabIndex={-1}>
+                核对待归档资料
+              </h2>
+              <p id={reviewDescriptionId}>
+                关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="关闭核对"
+              onClick={closeReview}
+            >
+              <X size={20} aria-hidden="true" />
             </Button>
-          </div>
+          </header>
           <IntakePanel
             key={review}
             principal={principal}
@@ -578,12 +679,13 @@ export function ProcessingQueue({
             onProtectionChange={protectReview}
             onCommitted={() => {
               protectReview(false);
+              setReviewOpen(false);
               setReview(null);
               onArchived();
               void refresh();
             }}
           />
-        </section>
+        </dialog>
       )}
       {managed?.materialVersionId && (
         <section className="processing-review" aria-label="归档资料管理">
