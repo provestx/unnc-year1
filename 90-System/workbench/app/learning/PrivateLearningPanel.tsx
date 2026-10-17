@@ -429,6 +429,13 @@ function BoundPrivateLearningPanel({
       )}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {busy && (
+        <p role="status">
+          {writing
+            ? "正在保存并核对练习，请稍候，无需重复提交。"
+            : "正在读取练习记录，请稍候。"}
+        </p>
+      )}
       {pending && !conflict && (
         <button type="button" disabled={busy} onClick={() => void mutate()}>
           继续核对原操作

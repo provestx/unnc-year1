@@ -9,6 +9,7 @@ import {
   processingDeepLinkRelease,
   processingIntegratedRelease,
   learningNavigationRelease,
+  pageAcceptanceRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -222,6 +223,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "codex/1.1-learning-navigation-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
+    [93, "codex/1.1-page-acceptance-fixes", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
       83,
       "codex/1.1-processing-deep-link-release",
@@ -303,6 +305,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
             processingDeepLinkRelease.pullRequest,
             processingIntegratedRelease.pullRequest,
             learningNavigationRelease.pullRequest,
+            pageAcceptanceRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -352,6 +355,29 @@ test("PR83 accepts its exact source and rejects cross-paired upload branches", a
     [83, uploadReviewGateRelease.branch, false],
     [81, processingDeepLinkRelease.branch, false],
     [82, processingDeepLinkRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("PR93 only accepts its exact branch, while PR92 and dependency guards remain intact", async () => {
+  assert.deepEqual(pageAcceptanceRelease, {
+    pullRequest: 93,
+    branch: "codex/1.1-page-acceptance-fixes",
+  });
+  for (const [number, branch, allowed] of [
+    [93, pageAcceptanceRelease.branch, true],
+    [92, pageAcceptanceRelease.branch, false],
+    [93, learningNavigationRelease.branch, false],
+    [93, "codex/1.1-learning-record-panels", false],
   ]) {
     const operation = verifiedReleaseSource(
       {

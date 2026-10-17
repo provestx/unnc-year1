@@ -682,6 +682,7 @@ function WorkspaceSession({
         )}
       {library.length > 0 && (
         <section
+          id="owned-material-library"
           aria-label="本人已上传课件"
           hidden={presentation === "practice"}
         >

@@ -30,12 +30,17 @@ export const learningNavigationRelease = Object.freeze({
   pullRequest: 92,
   branch: "codex/1.1-learning-navigation-release",
 });
+export const pageAcceptanceRelease = Object.freeze({
+  pullRequest: 93,
+  branch: "codex/1.1-page-acceptance-fixes",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
   processingDeepLinkRelease,
   processingIntegratedRelease,
   learningNavigationRelease,
+  pageAcceptanceRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
