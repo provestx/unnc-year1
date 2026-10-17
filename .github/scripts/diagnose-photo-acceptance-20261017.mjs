@@ -167,8 +167,12 @@ const acceptanceSql = `WITH matched AS (
   SELECT e.payload FROM workbench_snapshot e JOIN sample s
     ON e.id='stage2-budget:execution.'||s.owner_id||'.'||json_extract(s.payload,'$.status.modelJob.operationId')
 ), usage AS (
-  SELECT a.* FROM ai_daily_usage a JOIN sample s ON a.principal_key='native:'||s.owner_id
-  WHERE json_extract(a.budget_binding,'$.request.intakeId')=s.intake_id
+  SELECT a.*,CASE WHEN json_valid(a.budget_binding) THEN CASE
+    WHEN json_type(a.budget_binding,'$.request.maxOutputTokens')='integer'
+      AND json_extract(a.budget_binding,'$.request.maxOutputTokens') BETWEEN 1 AND 9007199254740991
+    THEN json_extract(a.budget_binding,'$.request.maxOutputTokens') ELSE NULL END ELSE NULL END AS safe_max_output_tokens
+  FROM ai_daily_usage a JOIN sample s ON a.principal_key='native:'||s.owner_id
+  WHERE (CASE WHEN json_valid(a.budget_binding) THEN json_extract(a.budget_binding,'$.request.intakeId') ELSE NULL END)=s.intake_id
     OR EXISTS(SELECT 1 FROM calls c WHERE c.attempt_id=a.attempt_id)
     OR EXISTS(SELECT 1 FROM executions e WHERE json_extract(e.payload,'$.attemptId')=a.attempt_id)
 )
@@ -224,6 +228,9 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'callReasoningTokens',${callTokenSum("reasoningTokens")},
     'callCompletionTokens',${callTokenSum("completionTokens")},
     'usageRecordCount',(SELECT COUNT(*) FROM usage),
+    'usageMaxOutputTokensCount',(SELECT COUNT(safe_max_output_tokens) FROM usage),
+    'usageMaxOutputTokensMin',(SELECT CASE WHEN COUNT(*)>0 AND COUNT(safe_max_output_tokens)=COUNT(*) THEN MIN(safe_max_output_tokens) ELSE NULL END FROM usage),
+    'usageMaxOutputTokensMax',(SELECT CASE WHEN COUNT(*)>0 AND COUNT(safe_max_output_tokens)=COUNT(*) THEN MAX(safe_max_output_tokens) ELSE NULL END FROM usage),
     'sentUsageCount',(SELECT COUNT(*) FROM usage WHERE sent_at IS NOT NULL),
     'settledUsageCount',(SELECT COUNT(*) FROM usage WHERE state='settled' AND charged_cost_micros IS NOT NULL),
     'unknownUsageCount',(SELECT COUNT(*) FROM usage WHERE state='unknown'),
@@ -281,6 +288,9 @@ const acceptanceSpec = {
   callReasoningTokens: nullableInteger,
   callCompletionTokens: nullableInteger,
   usageRecordCount: integer,
+  usageMaxOutputTokensCount: integer,
+  usageMaxOutputTokensMin: nullableInteger,
+  usageMaxOutputTokensMax: nullableInteger,
   sentUsageCount: integer,
   settledUsageCount: integer,
   unknownUsageCount: integer,
