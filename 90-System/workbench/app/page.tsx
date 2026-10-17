@@ -432,6 +432,10 @@ export default function Workbench() {
         );
       const retainsEditor =
         sharesStage2Editor ||
+        (isAccountPreview &&
+          learningOpen &&
+          from.view === "practice" &&
+          to.view === "practice") ||
         (from.view === "practice" && !protections.current.intake) ||
         (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
         (from.view === "courses" &&
