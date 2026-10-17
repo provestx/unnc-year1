@@ -35,6 +35,7 @@ import {
   recheckConsumedModelPermit,
   requirePreparedModelRequest,
   revalidatePreparedModelAuthority,
+  ModelPermitExpiredError,
   modelActorHash,
   type PreparedModelRequest,
   type ModelRequestQuote,
@@ -76,6 +77,8 @@ type Result = DraftAttemptResult | PlatformBudgetAttemptResult;
 type ExecutionPhase =
   | "send_authorization"
   | "identity_revalidation"
+  | "preflight_timeout"
+  | "permit_expiry"
   | "image_policy"
   | "transport"
   | "response_read"
@@ -118,6 +121,7 @@ export type ModelExecutionOptions = {
   revalidate(
     request: PreparedModelRequest,
     actor: RequestState["actor"],
+    signal?: AbortSignal,
   ): Promise<void>;
   validateOutput(
     output: Record<string, unknown>,
@@ -348,14 +352,14 @@ function ledgerFor(options: ModelExecutionOptions, state: RequestState) {
     if (!options.intakeLedger) return disabled();
     return options.guard.wrapLedger(options.intakeLedger) as {
       begin(start: Start): Promise<void>;
-      beforeSend?(start: Start): Promise<void>;
+      beforeSend?(start: Start, signal?: AbortSignal): Promise<void>;
       finish(result: Result): Promise<void>;
     };
   }
   if (!options.learningLedger) return disabled();
   return options.guard.wrapResourceLedger(options.learningLedger) as {
     begin(start: Start): Promise<void>;
-    beforeSend?(start: Start): Promise<void>;
+    beforeSend?(start: Start, signal?: AbortSignal): Promise<void>;
     finish(result: Result): Promise<void>;
   };
 }
@@ -416,14 +420,44 @@ function executor(
       const separateLearningPreflight =
         state.resource.kind === "learning_session" &&
         learningPreflightTimeout !== undefined;
-      const checkIdentity = async () => {
-        await revalidatePreparedModelAuthority(request);
-        if (control?.signal?.aborted) return uncertain();
-        if ((await modelActorHash(state.actor)) !== state.actorHash)
-          throw new IntakeError("FORBIDDEN", 403);
-        await options.revalidate(request, state.actor);
+      const learningDeadline = separateLearningPreflight
+        ? AbortSignal.timeout(learningPreflightTimeout)
+        : undefined;
+      const learningPreflightSignal = learningDeadline
+        ? control?.signal
+          ? AbortSignal.any([learningDeadline, control.signal])
+          : learningDeadline
+        : undefined;
+      const checkActive = (signal?: AbortSignal) => {
+        if (signal?.aborted) return uncertain();
       };
-      await checkIdentity();
+      const checkIdentity = async (signal = control?.signal) => {
+        checkActive(signal);
+        await revalidatePreparedModelAuthority(request, signal);
+        checkActive(signal);
+        const actorHash = await modelActorHash(state.actor);
+        checkActive(signal);
+        if (actorHash !== state.actorHash)
+          throw new IntakeError("FORBIDDEN", 403);
+        await options.revalidate(request, state.actor, signal);
+        checkActive(signal);
+      };
+      if (learningPreflightSignal) {
+        try {
+          await beforeDeadline(
+            () => checkIdentity(learningPreflightSignal),
+            learningPreflightSignal,
+          );
+        } catch (error) {
+          logExecutionFailure(
+            learningDeadline?.aborted
+              ? "preflight_timeout"
+              : "identity_revalidation",
+            error,
+          );
+          throw error;
+        }
+      } else await checkIdentity();
       const key = `execution.${state.actor.kind === "account" ? state.actor.accountId : ""}.${state.operationId}`;
       let raw = await options.store.read(key),
         record = snapshot(raw);
@@ -483,7 +517,7 @@ function executor(
         // Durable capture and usage settlement do not authorize disclosure.
         // Replays pass this same current identity/source check before returning.
         try {
-          await beforeDeadline(checkIdentity, signal);
+          await beforeDeadline(() => checkIdentity(signal), signal);
         } catch (error) {
           logExecutionFailure("receipt_identity", error);
           throw error;
@@ -542,6 +576,7 @@ function executor(
       const hasImages = Array.isArray(wire.messages[1].content);
       if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
         return disabled();
+      checkActive(learningPreflightSignal);
       checkModelExecutionProof(request, quote, permit, realm, now());
       record = {
         requestHash: request.requestHash,
@@ -553,6 +588,7 @@ function executor(
       if (!(await options.store.compareAndSwap(key, null, claim)))
         return uncertain();
       raw = claim;
+      checkActive(learningPreflightSignal);
       const base = {
         attemptId: state.attemptId,
         operationId: state.operationId,
@@ -612,17 +648,33 @@ function executor(
         return uncertain();
       raw = reserved;
       record = { ...record, start, state: "reserved" };
-      await ledger.begin(start);
-      await checkIdentity();
-      checkModelExecutionProof(request, quote, permit, realm, now());
-      const intent = JSON.stringify({ ...record, state: "dispatch_intent" });
-      if (!(await options.store.compareAndSwap(key, raw, intent)))
-        return uncertain();
-      raw = intent;
-      record = { ...record, state: "dispatch_intent" };
-      // Consume before the final budget CAS. Ambiguous CAS can never reuse permit.
-      checkModelExecutionProof(request, quote, permit, realm, now(), true);
-      if (!ledger.beforeSend) return disabled();
+      const prepareDispatch = async () => {
+        // Await write acknowledgments even after cancellation. Once money is
+        // reserved, the catch path must retain an auditable unknown outcome.
+        await ledger.begin(start);
+        if (learningPreflightSignal)
+          await beforeDeadline(
+            () => checkIdentity(learningPreflightSignal),
+            learningPreflightSignal,
+          );
+        else await checkIdentity();
+        checkModelExecutionProof(request, quote, permit, realm, now());
+        const intentRecord: RecordState = {
+          ...record!,
+          state: "dispatch_intent",
+        };
+        const intent = JSON.stringify(intentRecord);
+        if (!(await options.store.compareAndSwap(key, raw, intent)))
+          return uncertain();
+        raw = intent;
+        record = intentRecord;
+        checkActive(learningPreflightSignal);
+        // Consume before the final budget CAS. Ambiguous CAS cannot reuse permit.
+        checkModelExecutionProof(request, quote, permit, realm, now(), true);
+        if (!ledger.beforeSend) return disabled();
+      };
+      // Intake retains its original preparation and deadline boundaries.
+      if (!separateLearningPreflight) await prepareDispatch();
       let receipt: ModelExecutionReceipt | undefined,
         usage: ModelUsage | null = null;
       let usageSettled = false;
@@ -630,10 +682,8 @@ function executor(
       let interrupted = false;
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
-      const preflightSignal = executionSignal(
-        separateLearningPreflight ? learningPreflightTimeout : timeout,
-        control?.signal,
-      );
+      const preflightSignal =
+        learningPreflightSignal ?? executionSignal(timeout, control?.signal);
       let signal = preflightSignal;
       const preflight = (work: () => Promise<void>) =>
         beforeDeadline(work, preflightSignal, () => {
@@ -642,11 +692,12 @@ function executor(
       let result: Result;
       let blocked: IntakeError | undefined;
       try {
-        await preflight(() => ledger.beforeSend!(start));
+        if (separateLearningPreflight) await prepareDispatch();
+        await preflight(() => ledger.beforeSend!(start, preflightSignal));
         // Identity/source checks and the dispatch acknowledgment can cross a
         // Beijing day or month while the provider has still received nothing.
         preflightPhase = "identity_revalidation";
-        await preflight(checkIdentity);
+        await preflight(() => checkIdentity(preflightSignal));
         recheckConsumedModelPermit(request, permit, now());
         preflightPhase = "image_policy";
         await preflight(async () => {
@@ -799,6 +850,10 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
+        if (!transportStarted && learningDeadline?.aborted)
+          preflightPhase = "preflight_timeout";
+        else if (error instanceof ModelPermitExpiredError)
+          preflightPhase = "permit_expiry";
         logExecutionFailure(preflightPhase, error, validationStage);
         if (!transportStarted) blocked = sessionFailure(error);
         const finishedAt = new Date(now()).toISOString();

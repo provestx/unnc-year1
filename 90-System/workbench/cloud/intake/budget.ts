@@ -40,7 +40,10 @@ export type PlatformBudgetAttemptResult = PlatformBudgetAttemptStart &
   Omit<DraftAttemptResult, keyof DraftAttemptStart>;
 export interface PlatformBudgetLedger {
   begin(input: PlatformBudgetAttemptStart): Promise<void>;
-  beforeSend?(input: PlatformBudgetAttemptStart): Promise<void>;
+  beforeSend?(
+    input: PlatformBudgetAttemptStart,
+    signal?: AbortSignal,
+  ): Promise<void>;
   finish(input: PlatformBudgetAttemptResult): Promise<void>;
 }
 type BudgetStart = Omit<DraftAttemptStart, "intakeId"> & {
@@ -63,6 +66,9 @@ export const APPROVED_PLATFORM_AI_LIMITS = {
   timeZone: "Asia/Shanghai",
 } as const;
 const budgetDay = (iso: string) => chinaDate(new Date(iso));
+const checkActive = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+};
 const policySchema = z
   .object({
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
@@ -292,6 +298,7 @@ export class FiniteBudgetGuard {
         ledger: D1DailyUsage;
         resolve: (
           input: ApprovalRequest | ResourceApprovalRequest,
+          signal?: AbortSignal,
         ) => Promise<{ principalKey: string; questions: number }>;
       };
     } = {},
@@ -371,14 +378,17 @@ export class FiniteBudgetGuard {
       return total + (held ? budgetCost(r) : BigInt(0));
     }, BigInt(0));
   }
-  private async read(attemptId?: string) {
+  private async read(attemptId?: string, signal?: AbortSignal) {
+    checkActive(signal);
     const policy = this.policy;
     if (!policy || !this.options.store)
       throw new IntakeError("MODEL_DISABLED", 503);
     const hash = (await this.policyHash)!;
+    checkActive(signal);
     const raw = this.options.dailyUsage
       ? null
       : await this.options.store.read(policy.approvalId);
+    checkActive(signal);
     let state: BudgetState =
       raw === null
         ? {
@@ -388,10 +398,13 @@ export class FiniteBudgetGuard {
             reservations: [],
           }
         : await parsePlatformBudgetState(raw);
+    checkActive(signal);
     if (this.options.dailyUsage) {
       const row = await this.options.dailyUsage.ledger.budgetAttempt(
         attemptId!,
+        signal,
       );
+      checkActive(signal);
       let binding: z.infer<typeof bindingSchema>;
       try {
         binding = bindingSchema.parse(JSON.parse(row.budget_binding!));
@@ -400,10 +413,13 @@ export class FiniteBudgetGuard {
       }
       const r = binding.request;
       const digest = await requestHash(r);
+      checkActive(signal);
       await this.options.dailyUsage.ledger.settlementRequest(
         row.attemptId,
         digest,
+        signal,
       );
+      checkActive(signal);
       state = await stateSchema.parseAsync({
         schemaVersion: "platform-ai-budget-v2",
         policyHash: binding.policyHash ?? hash,
@@ -429,6 +445,7 @@ export class FiniteBudgetGuard {
           },
         ],
       });
+      checkActive(signal);
     }
     if (
       !this.options.runtime &&
@@ -467,10 +484,13 @@ export class FiniteBudgetGuard {
   private async usage(
     input: z.infer<typeof requestSchema>,
     digest: string,
+    signal?: AbortSignal,
   ): Promise<DailyUsageRequest> {
+    checkActive(signal);
     const request: DailyUsageRequest = {
       ...(await this.options.dailyUsage!.resolve(
         input as ApprovalRequest | ResourceApprovalRequest,
+        signal,
       )),
       attemptId: input.attemptId,
       requestHash: digest,
@@ -481,8 +501,9 @@ export class FiniteBudgetGuard {
         this.options.runtime ? undefined : (await this.policyHash)!,
       ),
     };
+    checkActive(signal);
     return this.options.runtime
-      ? this.options.dailyUsage!.ledger.preserveBudgetBinding(request)
+      ? this.options.dailyUsage!.ledger.preserveBudgetBinding(request, signal)
       : request;
   }
   private async write(
@@ -491,7 +512,9 @@ export class FiniteBudgetGuard {
     reservation: BudgetState["reservations"][number],
     action: "reserve" | "beforeSend" | "settle",
     billing?: BudgetResult["billing"],
+    signal?: AbortSignal,
   ) {
+    checkActive(signal);
     if (!this.options.dailyUsage)
       return this.options.store!.compareAndSwap(
         this.policy!.approvalId,
@@ -507,7 +530,9 @@ export class FiniteBudgetGuard {
         : await this.usage(
             parseBudgetRequest(reservation),
             reservation.requestHash,
+            signal,
           );
+    checkActive(signal);
     const ledger = this.options.dailyUsage.ledger;
     if (action === "settle")
       await ledger.settle(request, {
@@ -517,7 +542,8 @@ export class FiniteBudgetGuard {
           : {}),
         resultHash: reservation.resultHash!,
       });
-    else await ledger[action](request);
+    else if (action === "beforeSend") await ledger.beforeSend(request, signal);
+    else await ledger.reserve(request);
     return true;
   }
   private async approve(
@@ -683,9 +709,10 @@ export class FiniteBudgetGuard {
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
-  private async dispatch(input: BudgetStart) {
+  private async dispatch(input: BudgetStart, signal?: AbortSignal) {
     for (let tries = 0; tries < 8; tries++) {
-      const { raw, state } = await this.read(input.attemptId);
+      const { raw, state } = await this.read(input.attemptId, signal);
+      checkActive(signal);
       const reservation = this.matching(state, input);
       const now = this.now();
       if (
@@ -702,7 +729,16 @@ export class FiniteBudgetGuard {
         throw new IntakeError("MODEL_DISABLED", 503);
       reservation.dispatchedAt = now;
       state.revision++;
-      if (await this.write(raw, state, reservation, "beforeSend")) return;
+      const written = await this.write(
+        raw,
+        state,
+        reservation,
+        "beforeSend",
+        undefined,
+        signal,
+      );
+      checkActive(signal);
+      if (written) return;
     }
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
@@ -733,7 +769,7 @@ export class FiniteBudgetGuard {
   }
   private wrap<S extends BudgetStart, R extends BudgetResult>(ledger: {
     begin(input: S): Promise<void>;
-    beforeSend?(input: S): Promise<void>;
+    beforeSend?(input: S, signal?: AbortSignal): Promise<void>;
     finish(input: R): Promise<void>;
   }) {
     return {
@@ -747,11 +783,13 @@ export class FiniteBudgetGuard {
           throw new IntakeError("UNAVAILABLE", 503);
         await ledger.begin(input);
       },
-      beforeSend: async (input: S) => {
+      beforeSend: async (input: S, signal?: AbortSignal) => {
         // Runs after the potentially delayed audit begin and immediately
         // before dispatch. A reservation remains held throughout the gap.
-        await ledger.beforeSend?.(input);
-        await this.dispatch(input);
+        checkActive(signal);
+        await ledger.beforeSend?.(input, signal);
+        checkActive(signal);
+        await this.dispatch(input, signal);
       },
       finish: async (input: R) => {
         const { state } = await this.read(input.attemptId);

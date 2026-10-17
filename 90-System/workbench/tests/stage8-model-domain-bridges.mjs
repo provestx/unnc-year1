@@ -524,8 +524,9 @@ for (const runtime of ["SQLite", "D1"])
           execution: { ...f.options().execution, guard: f.guard(store) },
         })
         .draftProvider.classify(f.intake),
-      /DOMAIN_DISPATCH_ACK_LOST/,
+      rejects("UNAVAILABLE"),
     );
+    assert.equal(lost, true);
     await assert.rejects(
       f.bridge().draftProvider.classify(f.intake),
       rejects("UNAVAILABLE"),
@@ -534,7 +535,9 @@ for (const runtime of ["SQLite", "D1"])
     const pool = await f.pool();
     assert.equal(pool.reservations.length, 1);
     assert.ok(pool.reservations[0].dispatchedAt);
-    assert.equal(pool.reservations[0].state, "reserved");
+    assert.equal(pool.reservations[0].state, "unknown");
+    assert.equal(pool.reservations[0].reservedCostMicros, 1000000);
+    assert.equal(pool.reservations[0].chargedCostMicros, undefined);
   });
 test("learning settlement acknowledgment loss recovers same persisted result without another grade send", async (t) => {
   const f = await fixture(t);
@@ -560,8 +563,9 @@ test("learning settlement acknowledgment loss recovers same persisted result wit
         execution: { ...f.options().execution, guard: f.guard(store) },
       })
       .learningModel.grade(f.learning, undefined, async () => {}),
-    /LEARNING_SETTLE_ACK_LOST/,
+    rejects("UNAVAILABLE"),
   );
+  assert.equal(lost, true);
   const persisted = (
     await f.db
       .prepare("SELECT payload FROM private_learning_model_calls")
@@ -711,8 +715,9 @@ test("pre-aborted signal and late authorizeExecution failure do not send or leak
     f.bridge().learningModel.grade(f.learning, undefined, async () => {
       if (++checks === 3) throw new Error("RUNNING_JOB_CHANGED");
     }),
-    /RUNNING_JOB_CHANGED/,
+    rejects("UNAVAILABLE"),
   );
+  assert.equal(checks, 3);
   assert.equal(f.sends(), 0);
   assert.ok((await f.pool()).reservations[0].dispatchedAt);
 });

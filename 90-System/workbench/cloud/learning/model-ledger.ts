@@ -18,6 +18,7 @@ export type ReviewedLearningModelLedgerOptions = {
   // mandatory; an owner UUID or this ledger's name is never authorization.
   transactionChecks(
     start: PlatformBudgetAttemptStart,
+    signal?: AbortSignal,
   ): Promise<readonly LearningModelIdentityCheck[]>;
 };
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -141,6 +142,9 @@ const fail = (
     code === "UNAVAILABLE",
   );
 };
+const checkActive = (signal?: AbortSignal) => {
+  if (signal?.aborted) return fail();
+};
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const r = schema.safeParse(value);
   return r.success ? r.data : fail();
@@ -210,19 +214,23 @@ export function createReviewedLearningModelLedger(
     db = options.database;
   async function read(
     attemptId: string,
+    signal?: AbortSignal,
   ): Promise<{ row: Row; record: Stored } | null> {
+    checkActive(signal);
     const row = await db
       .prepare(
         "SELECT attempt_id,owner_id,session_id,state,payload FROM private_learning_model_calls WHERE attempt_id=?",
       )
       .bind(attemptId)
       .first<Row>();
+    checkActive(signal);
     if (!row) return null;
     if (
       typeof row.payload !== "string" ||
       new TextEncoder().encode(row.payload).length > 32000
     )
       return fail();
+    checkActive(signal);
     let value: unknown;
     try {
       value = JSON.parse(row.payload);
@@ -244,12 +252,19 @@ export function createReviewedLearningModelLedger(
             (record.result.billing === "unknown" ? "unknown" : "complete")))
     )
       return fail();
+    checkActive(signal);
     return { row, record };
   }
   async function checks(
     start: PlatformBudgetAttemptStart,
+    signal?: AbortSignal,
   ): Promise<D1PreparedStatement[]> {
-    const list = await options.transactionChecks(structuredClone(start));
+    checkActive(signal);
+    const list = await options.transactionChecks(
+      structuredClone(start),
+      signal,
+    );
+    checkActive(signal);
     if (!Array.isArray(list) || !list.length || list.length > 32)
       return fail("MODEL_DISABLED");
     let ownerCheck = false;
@@ -290,8 +305,10 @@ export function createReviewedLearningModelLedger(
   async function pendingChecks(
     start: PlatformBudgetAttemptStart,
     payload: string,
+    signal?: AbortSignal,
   ) {
-    const statements = await checks(start);
+    const statements = await checks(start, signal);
+    checkActive(signal);
     statements.push(
       db
         .prepare(
@@ -300,6 +317,7 @@ export function createReviewedLearningModelLedger(
         .bind(start.attemptId, start.ownerId, start.resource.id, payload),
     );
     const results = await db.batch(statements);
+    checkActive(signal);
     if (
       results.length !== statements.length ||
       results.some(
@@ -352,13 +370,13 @@ export function createReviewedLearningModelLedger(
       sameStart(saved.record, start);
       if (saved.row.state !== "pending") return fail("MODEL_DISABLED");
     },
-    async beforeSend(raw: PlatformBudgetAttemptStart) {
+    async beforeSend(raw: PlatformBudgetAttemptStart, signal?: AbortSignal) {
       const start = parse(startSchema, raw),
-        previous = await read(start.attemptId);
+        previous = await read(start.attemptId, signal);
       if (!previous || previous.row.state !== "pending")
         return fail("MODEL_DISABLED");
       sameStart(previous.record, start);
-      await pendingChecks(start, previous.row.payload);
+      await pendingChecks(start, previous.row.payload, signal);
     },
     async finish(raw: PlatformBudgetAttemptResult) {
       const result = parse(resultSchema, raw),

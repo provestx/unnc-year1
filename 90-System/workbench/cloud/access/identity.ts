@@ -19,6 +19,7 @@ import {
 } from "../accounts";
 import {
   AccessError,
+  assertAccessReadActive,
   readAccountAuthority,
   type AccountPrincipal,
 } from "./grants";
@@ -55,8 +56,12 @@ export type AccessIdentityPort = IdentityPort & {
   revalidate(
     principal: TrustedPrincipal,
     capability?: Capability,
+    signal?: AbortSignal,
   ): Promise<AccountPrincipal>;
-  transactionChecks(principal: TrustedPrincipal): Promise<
+  transactionChecks(
+    principal: TrustedPrincipal,
+    signal?: AbortSignal,
+  ): Promise<
     readonly {
       sql: string;
       bindings: readonly (string | number | null)[];
@@ -125,24 +130,35 @@ export function createIdentityPort(
   // Tokens and original requests stay server-only. Client-constructed principal
   // objects (even a byte-for-byte copy) are not evidence of authentication.
   const contexts = new WeakMap<TrustedPrincipal, Context>();
-  const authenticate = async (request: Request, touchSession: boolean) => {
+  const authenticate = async (
+    request: Request,
+    touchSession: boolean,
+    signal?: AbortSignal,
+  ) => {
+    assertAccessReadActive(signal);
     try {
       return await resolveAccountIdentity(
         env,
         request,
         options.legacyRole ?? (async () => null),
-        { touchSession },
+        { touchSession, signal },
       );
     } catch {
       throw new AccessError("UNAVAILABLE", 503, true);
     }
   };
-  const resolve = async (request: Request, touchSession: boolean) => {
-    const identity = await authenticate(request, touchSession);
+  const resolve = async (
+    request: Request,
+    touchSession: boolean,
+    signal?: AbortSignal,
+  ) => {
+    const identity = await authenticate(request, touchSession, signal);
+    assertAccessReadActive(signal);
     if (!identity) return null;
     let principal: TrustedPrincipal;
     if (identity.role === "user") {
-      const account = await readAccountAuthority(env.DB, identity.id);
+      const account = await readAccountAuthority(env.DB, identity.id, signal);
+      assertAccessReadActive(signal);
       if (!account) return null;
       principal = account.principal;
     } else if (identity.role === "admin") {
@@ -150,6 +166,7 @@ export function createIdentityPort(
         !identity.legacy && /^v2\.[a-f0-9]{64}$/.test(identity.token)
           ? await readLegacyOwnerBinding(env.DB)
           : null;
+      assertAccessReadActive(signal);
       const enrolled = binding
         ? await env.DB.prepare(
             "SELECT binding_revision FROM legacy_owner_sessions WHERE token_hash=?",
@@ -157,6 +174,7 @@ export function createIdentityPort(
             .bind(await tokenHash(identity.token))
             .first<{ binding_revision: string }>()
         : null;
+      assertAccessReadActive(signal);
       principal =
         binding && enrolled?.binding_revision === binding.bindingRevision
           ? principalFromLegacyOwner(binding)
@@ -258,11 +276,13 @@ export function createIdentityPort(
         throw error;
       }
     },
-    async revalidate(principal, capability) {
+    async revalidate(principal, capability, signal) {
+      assertAccessReadActive(signal);
       const context = contexts.get(principal);
       if (!context || principal.kind !== "account")
         throw new AccessError("FORBIDDEN");
-      const fresh = await resolve(context.request, false);
+      const fresh = await resolve(context.request, false, signal);
+      assertAccessReadActive(signal);
       if (!fresh) throw new AccessError("AUTH_REQUIRED", 401);
       if (
         fresh.kind !== "account" ||
@@ -274,9 +294,11 @@ export function createIdentityPort(
         throw new AccessError("FORBIDDEN");
       return fresh;
     },
-    async transactionChecks(principal) {
+    async transactionChecks(principal, signal) {
+      assertAccessReadActive(signal);
       const context = contexts.get(principal);
-      const fresh = await port.revalidate(principal);
+      const fresh = await port.revalidate(principal, undefined, signal);
+      assertAccessReadActive(signal);
       if (
         !context ||
         context.identity.role !== "user" ||
@@ -287,9 +309,19 @@ export function createIdentityPort(
       // SQLite/D1 time is evaluated inside the write batch, after any await.
       const now =
         "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+      const maintenance = await maintenanceOpenChecks(env.DB);
+      assertAccessReadActive(signal);
+      const lifecycle = await accountLifecycleChecks(
+        env.DB,
+        fresh.accountId,
+        signal,
+      );
+      assertAccessReadActive(signal);
+      const digest = await tokenHash(context.identity.token);
+      assertAccessReadActive(signal);
       return [
-        ...(await maintenanceOpenChecks(env.DB)),
-        ...(await accountLifecycleChecks(env.DB, fresh.accountId)),
+        ...maintenance,
+        ...lifecycle,
         {
           sql: `SELECT CASE WHEN EXISTS(
           SELECT 1 FROM auth_sessions s JOIN auth_users u ON u.id=s.user_id
@@ -299,11 +331,7 @@ export function createIdentityPort(
           AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')
           ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?
         ) THEN 1 ELSE 0 END`,
-          bindings: [
-            await tokenHash(context.identity.token),
-            fresh.accountId,
-            fresh.grantRevision,
-          ],
+          bindings: [digest, fresh.accountId, fresh.grantRevision],
         },
       ];
     },

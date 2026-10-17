@@ -28,6 +28,9 @@ export class AccessError extends Error {
     super(code);
   }
 }
+export function assertAccessReadActive(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new AccessError("UNAVAILABLE", 503, true);
+}
 export type AccountPrincipal = Extract<TrustedPrincipal, { kind: "account" }>;
 export const OWN_CAPABILITIES: readonly Capability[] = [
   "own:tasks:write",
@@ -54,11 +57,15 @@ export type AuthorityRecord = {
 export async function readAccountAuthority(
   db: D1Database,
   accountId: string,
+  signal?: AbortSignal,
 ): Promise<AuthorityRecord | null> {
+  assertAccessReadActive(signal);
   if (!uuid.safeParse(accountId).success) return null;
   if (hasLegacyOwnerBridge(db)) await readLegacyOwnerBinding(db);
-  if ((await accountLifecycleState(db, accountId)).state !== "active")
-    return null;
+  assertAccessReadActive(signal);
+  const lifecycle = await accountLifecycleState(db, accountId, signal);
+  assertAccessReadActive(signal);
+  if (lifecycle.state !== "active") return null;
   try {
     const row = await db
       .prepare(
@@ -82,6 +89,7 @@ export async function readAccountAuthority(
         owner_revision: string | null;
         grants: string;
       }>();
+    assertAccessReadActive(signal);
     if (!row) return null;
     if (
       Number(row.owner_count) > 1 ||
