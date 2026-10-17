@@ -1,0 +1,44 @@
+.learning-records {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.learning-records .learning-history ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.learning-records button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.learning-records .learning-answer-history article {
+  margin-top: 18px;
+  padding: 20px;
+  border: 1px solid #dce5dd;
+  border-radius: 12px;
+  background: #f8faf5;
+}
+.learning-records .learning-answer-history article h4 {
+  margin-top: 0;
+  color: #315a45;
+  font-size: 14px;
+}
+.learning-records .learning-answer-history p {
+  margin: 12px 0;
+  line-height: 1.8;
+}
+.learning-records .learning-question {
+  font-weight: 500;
+}
+.learning-records .learning-grade {
+  padding-top: 12px;
+  border-top: 1px solid #dce5dd;
+}
+@media (max-width: 480px) {
+  .learning-records .learning-answer-history article {
+    padding: 16px;
+  }
+}
