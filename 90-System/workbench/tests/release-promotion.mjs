@@ -5,6 +5,7 @@ import {
   verifiedReleaseSource,
   unvalidatedReleaseMode,
   uploadProcessingRelease,
+  uploadReviewGateRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -208,6 +209,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [68, "codex/1.1-deepseek-low", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
+    [
+      82,
+      "codex/1.1-upload-review-gate-release",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
     ...(uploadProcessingRelease.pullRequest > 0
       ? [
           [
@@ -271,7 +277,10 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
           testsRun: false,
           runId: null,
           artifactId: null,
-          ...(number === uploadProcessingRelease.pullRequest
+          ...([
+            uploadProcessingRelease.pullRequest,
+            uploadReviewGateRelease.pullRequest,
+          ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
         });
@@ -285,6 +294,29 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       }),
     /Invalid release source/,
   );
+});
+test("PR81 and PR82 accept only their own exact source branches", async () => {
+  assert.deepEqual(uploadReviewGateRelease, {
+    pullRequest: 82,
+    branch: "codex/1.1-upload-review-gate-release",
+  });
+  for (const [number, branch, allowed] of [
+    [81, uploadProcessingRelease.branch, true],
+    [82, uploadReviewGateRelease.branch, true],
+    [81, uploadReviewGateRelease.branch, false],
+    [82, uploadProcessingRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
 });
 test("only the locked complete upload PR can enable its schedule step", async () => {
   assert.deepEqual(uploadProcessingRelease, {

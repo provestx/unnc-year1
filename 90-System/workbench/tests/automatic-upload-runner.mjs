@@ -4,11 +4,19 @@ import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
+  COURSE,
   COURSE_ID,
   textPdf,
   syntheticProvider,
 } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+async function trustedDraft(input) {
+  const value = await syntheticProvider.classify(input);
+  value.classification.confidence = "high";
+  value.warnings = [];
+  return value;
+}
 
 async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
   const api = await stage2Api(t, {
@@ -23,9 +31,7 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
     mode: "synthetic",
     async classify(input) {
       calls++;
-      const value = await (classify
-        ? classify(input)
-        : syntheticProvider.classify(input));
+      const value = await (classify ? classify(input) : trustedDraft(input));
       if (input.generateExercises && !value.recallQuestions)
         value.recallQuestions = [
           {
@@ -407,5 +413,110 @@ for (const runtime of ["SQLite", "D1"]) {
       0,
     );
     assert.equal(f.calls(), 0);
+  });
+
+  for (const variant of [
+    "low",
+    "medium",
+    "warning",
+    "course",
+    "year",
+    "term",
+  ]) {
+    test(`${runtime}: ${variant} uncertainty preserves a review draft without automatic archive or retry`, async (t) => {
+      const otherId = "88888888-8888-4888-8888-888888888888";
+      const f = await setup(t, runtime, {
+        async classify(input) {
+          const value = await trustedDraft(input),
+            c = value.classification;
+          if (variant === "low" || variant === "medium") c.confidence = variant;
+          if (variant === "warning")
+            value.warnings = ["Classification needs checking"];
+          if (variant === "course") c.courseId = otherId;
+          if (variant === "year") {
+            c.courseId = null;
+            c.academicYear = "2027-2028";
+          }
+          if (variant === "term") {
+            c.courseId = null;
+            c.term = "semester_2";
+          }
+          return value;
+        },
+      });
+      if (variant === "course")
+        await f.run(
+          "INSERT INTO course_catalog VALUES(?,?)",
+          otherId,
+          JSON.stringify({
+            ...COURSE,
+            courseId: otherId,
+            name: "Other course",
+            code: "OTHER",
+          }),
+        );
+      const s = await f.upload();
+      await f.runAutomatic();
+      const record = await f.repository.load(s.intakeId);
+      assert.equal(record.status.state, "awaiting_confirmation");
+      assert.equal(record.status.modelJob.state, "complete");
+      assert.equal(record.autoProcess.state, "needs_review");
+      assert.equal(record.autoProcess.errorCode, "INVALID_INPUT");
+      assert.ok(record.draft);
+      assert.equal(record.autoProcess.lease, null);
+      assert.equal(f.calls(), 1);
+      assert.equal(
+        (await f.repository.automaticCandidates(new Date())).length,
+        0,
+      );
+      assert.equal(f.api.automaticClaim(record, new Date()), null);
+      assert.deepEqual(await f.runAutomatic(), []);
+      assert.deepEqual(await f.repository.load(s.intakeId), record);
+      assert.equal(f.calls(), 1);
+      for (const sql of [
+        "SELECT count(*) n FROM material_versions",
+        "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
+        "SELECT count(*) n FROM account_task_content",
+        "SELECT count(*) n FROM material_task_links",
+        "SELECT count(*) n FROM material_intake_operations WHERE route='/intake/confirm'",
+      ])
+        assert.equal((await f.DB.prepare(sql).first()).n, 0);
+      if (variant === "low") {
+        const response = await f.call(ALICE, "/intake/confirm", {
+          method: "POST",
+          input: { ...f.confirmation(record.status), tasks: [] },
+        });
+        assert.equal(response.status, 200);
+        assert.equal(f.calls(), 1);
+        assert.equal(
+          (await f.repository.load(s.intakeId)).status.state,
+          "committed",
+        );
+      }
+    });
+  }
+
+  test(`${runtime}: an explicit selected course fills null model course metadata without weakening review checks`, async (t) => {
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        const value = await trustedDraft(input);
+        value.classification.courseId = null;
+        value.classification.academicYear = null;
+        value.classification.term = null;
+        return value;
+      },
+    });
+    const s = await f.upload();
+    await f.runAutomatic();
+    const record = await f.repository.load(s.intakeId);
+    assert.equal(record.status.state, "committed");
+    assert.equal(f.calls(), 1);
+    const version = await f.repository.version(
+      record.status.receipt.materialVersionId,
+    );
+    assert.equal(version.version.courseId, COURSE_ID);
+    assert.equal(record.draft.value.classification.courseId, null); // preserve original model provenance
+    assert.deepEqual(await f.runAutomatic(), []);
+    assert.equal(f.calls(), 1);
   });
 }

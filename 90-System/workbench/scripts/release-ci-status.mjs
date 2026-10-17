@@ -9,11 +9,19 @@ const draft409Branch = "codex/1.1-draft409-fix";
 const draft409PullRequest = 51;
 const timeoutUiBranch = "codex/1.1-timeout-upload-ui";
 const timeoutUiPullRequest = 52;
-// Only actual complete release PR81 can enable the upload processing schedule.
+// Only these actual complete releases can enable/check the upload schedule.
 export const uploadProcessingRelease = Object.freeze({
   pullRequest: 81,
   branch: "codex/1.1-upload-processing-release",
 });
+export const uploadReviewGateRelease = Object.freeze({
+  pullRequest: 82,
+  branch: "codex/1.1-upload-review-gate-release",
+});
+const uploadScheduleSources = [
+  uploadProcessingRelease,
+  uploadReviewGateRelease,
+];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
   [57, "codex/1.1-course-ui-evidence"],
@@ -25,9 +33,10 @@ const timeoutUiSources = [
   [68, "codex/1.1-deepseek-low"],
   [69, "codex/1.1-low-output-room"],
   [70, "codex/1.1-course-dialog-release"],
-  ...(uploadProcessingRelease.pullRequest > 0
-    ? [[uploadProcessingRelease.pullRequest, uploadProcessingRelease.branch]]
-    : []),
+  ...uploadScheduleSources.map(({ pullRequest, branch }) => [
+    pullRequest,
+    branch,
+  ]),
 ];
 export function unvalidatedReleaseMode(env = process.env) {
   const draft409 = env.RELEASE_UNVALIDATED_DRAFT409 === "true";
@@ -110,8 +119,10 @@ async function verifiedFixedBuild(
     testsRun: false,
     runId: null,
     artifactId: null,
-    ...(pullRequest === uploadProcessingRelease.pullRequest &&
-    sourceBranch === uploadProcessingRelease.branch
+    ...(uploadScheduleSources.some(
+      (source) =>
+        source.pullRequest === pullRequest && source.branch === sourceBranch,
+    )
       ? { uploadProcessingSchedule: true }
       : {}),
   };
