@@ -13,6 +13,7 @@ on:
           - budget
           - acceptance
           - scheduler
+          - d1-processing
       username:
         description: 仅 acceptance 使用；不输出账号身份
         type: choice
@@ -54,6 +55,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node .github/scripts/diagnose-scheduler-preflight-20261017.mjs
+      - name: One fixed SELECT for D1 processing predicates
+        if: inputs.mode == 'd1-processing'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node .github/scripts/diagnose-d1-processing-20261017.mjs
       - name: Save allowlisted aggregates
         if: always() && (inputs.mode == 'budget' || inputs.mode == 'acceptance')
         uses: actions/upload-artifact@v4
@@ -68,5 +74,13 @@ jobs:
         with:
           name: scheduler-preflight-20261017-${{ github.run_id }}
           path: ${{ runner.temp }}/scheduler-preflight-20261017/structure.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Save allowlisted D1 processing predicates
+        if: always() && inputs.mode == 'd1-processing'
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-processing-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/d1-processing-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
