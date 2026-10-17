@@ -1,0 +1,420 @@
+// Fixed runner-only budget/sample SELECTs; never retries AI or writes D1.
+import fs from "node:fs";
+import path from "node:path";
+const REF = "refs/heads/codex/diagnose-intake-quota-20261017";
+const ENDPOINT =
+  "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query";
+const mode = process.env.DIAGNOSTIC_MODE;
+const report = {
+  scope: "fixed-photo-budget-or-acceptance-20261017",
+  status: "failed",
+  code: "DIAGNOSTIC_UNAVAILABLE",
+  queryCount: 0,
+  httpStatus: null,
+};
+class SafeFailure extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+const codes = new Set([
+  "RUNNER_SCOPE_REQUIRED",
+  "INPUT_INVALID",
+  "D1_REQUEST_UNAVAILABLE",
+  "D1_HTTP_ERROR",
+  "D1_RESPONSE_INVALID",
+  "D1_QUERY_REJECTED",
+  "D1_READ_ONLY_UNCONFIRMED",
+  "STRUCTURE_INVALID",
+]);
+const integer = (v) => Number.isSafeInteger(v) && v >= 0;
+const nullableInteger = (v) => v === null || integer(v);
+const bit = (v) => v === 0 || v === 1;
+const enumeration = (values) => (v) =>
+  [...values, "none", "unrecognized"].includes(v);
+const exact = (value, spec) => {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== Object.keys(spec).length ||
+    !Object.entries(spec).every(
+      ([k, check]) => Object.hasOwn(value, k) && check(value[k]),
+    )
+  )
+    throw new SafeFailure("STRUCTURE_INVALID");
+  return Object.fromEntries(Object.keys(spec).map((k) => [k, value[k]]));
+};
+const budgetSql =
+  "WITH boundary AS (\n  SELECT ? AS day, ? AS month, ? AS next_reserve\n), amounts AS (\n  SELECT day,purpose,state,reserved_cost_micros,charged_cost_micros,\n    CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END AS held,\n    CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END AS spent\n  FROM ai_daily_usage\n), totals AS (\n  SELECT\n    (SELECT COUNT(*) FROM ai_daily_usage WHERE attempt_id='__legacy_budget_import__' AND state='imported') AS importMarkerCount,\n    COALESCE(SUM(CASE WHEN a.day=b.day THEN 1 ELSE 0 END),0) AS currentDayRows,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month THEN 1 ELSE 0 END),0) AS currentMonthRows,\n    COALESCE(SUM(CASE WHEN a.day=b.day THEN a.held ELSE 0 END),0) AS currentDayHeldMicros,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month THEN a.held ELSE 0 END),0) AS currentMonthHeldMicros,\n    COALESCE(SUM(CASE WHEN a.day=b.day THEN a.spent ELSE 0 END),0) AS currentDaySettledMicros,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month THEN a.spent ELSE 0 END),0) AS currentMonthSettledMicros,\n    COALESCE(SUM(CASE WHEN a.day=b.day AND a.state='unknown' THEN 1 ELSE 0 END),0) AS currentDayUnknownRows,\n    COALESCE(SUM(CASE WHEN a.day=b.day AND a.state='unknown' THEN a.reserved_cost_micros ELSE 0 END),0) AS currentDayUnknownReservedMicros,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month AND a.state='unknown' THEN 1 ELSE 0 END),0) AS currentMonthUnknownRows,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month AND a.state='unknown' THEN a.reserved_cost_micros ELSE 0 END),0) AS currentMonthUnknownReservedMicros,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month AND a.day<b.day AND a.state='unknown' THEN 1 ELSE 0 END),0) AS earlierMonthUnknownRows,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month AND a.day<b.day AND a.state='unknown' THEN a.reserved_cost_micros ELSE 0 END),0) AS earlierMonthUnknownReservedMicros,\n    COALESCE(SUM(CASE WHEN a.day=b.day AND a.purpose='practice' THEN a.held+a.spent ELSE 0 END),0) AS currentDayPracticeCommittedMicros,\n    COALESCE(SUM(CASE WHEN a.day=b.day AND a.purpose='upload' THEN a.held+a.spent ELSE 0 END),0) AS currentDayUploadCommittedMicros,\n    COALESCE(SUM(CASE WHEN a.day=b.day THEN a.held+a.spent ELSE 0 END),0) AS currentDayCommittedMicros,\n    COALESCE(SUM(CASE WHEN substr(a.day,1,7)=b.month THEN a.held+a.spent ELSE 0 END),0) AS currentMonthCommittedMicros,\n    COALESCE(SUM(CASE WHEN a.state IS NOT NULL AND (a.reserved_cost_micros IS NULL OR a.reserved_cost_micros<0\n      OR (a.state='settled' AND (a.charged_cost_micros IS NULL OR a.charged_cost_micros<0 OR a.charged_cost_micros>a.reserved_cost_micros)))\n      THEN 1 ELSE 0 END),0) AS invalidMoneyRows\n  FROM boundary b LEFT JOIN amounts a ON 1=1\n)\nSELECT\n  CASE WHEN date('now','+8 hours')=b.day THEN 1 ELSE 0 END AS clockDayMatches,\n  CASE WHEN strftime('%Y-%m','now','+8 hours')=b.month THEN 1 ELSE 0 END AS clockMonthMatches,\n  t.*,\n  max(0,10000000-t.currentDayCommittedMicros) AS dailyRemainingMicros,\n  max(0,100000000-t.currentMonthCommittedMicros) AS monthlyRemainingMicros,\n  b.next_reserve AS nextUploadReserveMicros,\n  CASE WHEN t.currentDayCommittedMicros+b.next_reserve<=10000000 THEN 1 ELSE 0 END AS nextUploadFitsDaily,\n  CASE WHEN t.currentMonthCommittedMicros+b.next_reserve<=100000000 THEN 1 ELSE 0 END AS nextUploadFitsMonth,\n  CASE WHEN t.currentDayCommittedMicros+b.next_reserve<=10000000 AND t.currentMonthCommittedMicros+b.next_reserve<=100000000 THEN 1 ELSE 0 END AS nextUploadFitsBoth\nFROM totals t CROSS JOIN boundary b";
+const budgetKeys = [
+  "clockDayMatches",
+  "clockMonthMatches",
+  "importMarkerCount",
+  "currentDayRows",
+  "currentMonthRows",
+  "currentDayHeldMicros",
+  "currentMonthHeldMicros",
+  "currentDaySettledMicros",
+  "currentMonthSettledMicros",
+  "currentDayUnknownRows",
+  "currentDayUnknownReservedMicros",
+  "currentMonthUnknownRows",
+  "currentMonthUnknownReservedMicros",
+  "earlierMonthUnknownRows",
+  "earlierMonthUnknownReservedMicros",
+  "currentDayPracticeCommittedMicros",
+  "currentDayUploadCommittedMicros",
+  "currentDayCommittedMicros",
+  "currentMonthCommittedMicros",
+  "invalidMoneyRows",
+  "dailyRemainingMicros",
+  "monthlyRemainingMicros",
+  "nextUploadReserveMicros",
+  "nextUploadFitsDaily",
+  "nextUploadFitsMonth",
+  "nextUploadFitsBoth",
+];
+const budgetBits = new Set([
+  "clockDayMatches",
+  "clockMonthMatches",
+  "nextUploadFitsDaily",
+  "nextUploadFitsMonth",
+  "nextUploadFitsBoth",
+]);
+const intakeStates = [
+  "staged",
+  "validating",
+  "parsing",
+  "awaiting_confirmation",
+  "committed",
+  "failed",
+  "cancelled",
+  "reclaim_pending",
+  "reclaimed",
+];
+const jobStates = [
+  "queued",
+  "running",
+  "complete",
+  "failed",
+  "unknown",
+  "cancelled",
+];
+const failures = [
+  "AUTH_REQUIRED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "INVALID_INPUT",
+  "REVISION_CONFLICT",
+  "IDEMPOTENCY_CONFLICT",
+  "UPLOAD_REQUIRED",
+  "UNSAFE_OUTPUT",
+  "MODEL_DISABLED",
+  "USAGE_LIMIT",
+  "RECLAIMED",
+  "UNAVAILABLE",
+  "SOURCE_UNAVAILABLE",
+  "GRADE_UNCERTAIN",
+];
+const executionStates = [
+  "claimed",
+  "reserved",
+  "dispatch_intent",
+  "captured",
+  "complete",
+  "not_sent",
+  "unknown",
+];
+const outcomes = ["succeeded", "invalid_response", "failed", "timeout"];
+const failurePhases = [
+  "send_authorization",
+  "identity_revalidation",
+  "image_policy",
+  "transport",
+  "response_read",
+  "response_validation",
+  "capture_persist",
+  "ledger_finish",
+  "receipt_identity",
+];
+const enumSql = (expression, values) =>
+  `CASE WHEN ${expression} IS NULL THEN 'none' WHEN ${expression} IN (${values.map((v) => `'${v}'`).join(",")}) THEN ${expression} ELSE 'unrecognized' END`;
+const flag = (payload, key) =>
+  `CASE WHEN json_type(${payload},'${key}')='object' THEN 1 ELSE 0 END`;
+// Username and retention are bound values. No raw identity, filename, source,
+// provider output, hashes, receipts, or budget binding is projected.
+const acceptanceSql = `WITH matched AS (
+  SELECT i.* FROM material_intakes i JOIN auth_users u ON u.id=i.owner_id
+  WHERE u.username=? AND json_extract(i.payload,'$.status.retentionUntil')=?
+    AND json_extract(i.payload,'$.ownerId')=i.owner_id
+    AND json_extract(i.payload,'$.status.intakeId')=i.intake_id
+  LIMIT 2
+), sample AS (
+  SELECT * FROM matched WHERE (SELECT COUNT(*) FROM matched)=1
+), operations AS (
+  SELECT o.* FROM material_intake_operations o JOIN sample s ON o.intake_id=s.intake_id AND o.actor_id=s.owner_id
+), calls AS (
+  SELECT c.* FROM material_model_calls c JOIN sample s ON c.intake_id=s.intake_id
+), executions AS (
+  SELECT e.payload FROM workbench_snapshot e JOIN sample s
+    ON e.id='stage2-budget:execution.'||s.owner_id||'.'||json_extract(s.payload,'$.status.modelJob.operationId')
+), usage AS (
+  SELECT a.* FROM ai_daily_usage a JOIN sample s ON a.principal_key='native:'||s.owner_id
+  WHERE json_extract(a.budget_binding,'$.request.intakeId')=s.intake_id
+    OR EXISTS(SELECT 1 FROM calls c WHERE c.attempt_id=a.attempt_id)
+    OR EXISTS(SELECT 1 FROM executions e WHERE json_extract(e.payload,'$.attemptId')=a.attempt_id)
+)
+SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
+  (SELECT json_object(
+    'state',${enumSql("s.state", intakeStates)},
+    'mediaType',${enumSql("json_extract(s.payload,'$.status.document.mediaType')", ["image/png", "image/jpeg", "application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"])},
+    'sourceUnit',${enumSql("json_extract(s.payload,'$.status.document.sourceUnit')", ["image", "page", "slide", "document"])},
+    'modelJobState',${enumSql("json_extract(s.payload,'$.status.modelJob.state')", jobStates)},
+    'failureCode',${enumSql("json_extract(s.payload,'$.status.failure.code')", failures)},
+    'attempt',s.attempt,'jobAttempt',json_extract(s.payload,'$.status.modelJob.attempt'),
+    'parseAttempts',json_extract(s.payload,'$.parseAttempts'),
+    'pageCount',CASE WHEN json_type(s.payload,'$.pages')='array' THEN json_array_length(s.payload,'$.pages') ELSE NULL END,
+    'unitCount',json_extract(s.payload,'$.status.document.unitCount'),
+    'recognizedCharacters',(SELECT COALESCE(SUM(length(json_extract(p.value,'$.text'))),0) FROM json_each(s.payload,'$.pages') p),
+    'pagesTextPresent',CASE WHEN json_type(s.payload,'$.pages')='array' AND json_array_length(s.payload,'$.pages')=1 AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.pages') p WHERE json_type(p.value,'$.text')='text' AND length(trim(json_extract(p.value,'$.text')))>0) THEN 1 ELSE 0 END,
+    'parsedRevisionPresent',CASE WHEN json_type(s.payload,'$.parsedRevision')='text' THEN 1 ELSE 0 END,
+    'draftPresent',${flag("s.payload", "$.draft")},'statusDraftPresent',${flag("s.payload", "$.status.draft")},
+    'draftCompletionPresent',${flag("s.payload", "$.draftCompletion")},
+    'draftRecallCount',CASE WHEN json_type(s.payload,'$.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.draft.value.recallQuestions') ELSE NULL END,
+    'statusDraftRecallCount',CASE WHEN json_type(s.payload,'$.status.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.status.draft.value.recallQuestions') ELSE NULL END,
+    'draftCompletionMatches',CASE WHEN json_extract(s.payload,'$.draftCompletion.operationId')=json_extract(s.payload,'$.status.modelJob.operationId')
+      AND json_extract(s.payload,'$.draftCompletion.attempt')=json_extract(s.payload,'$.status.modelJob.attempt')
+      AND json_extract(s.payload,'$.draftCompletion.draftRevision')=json_extract(s.payload,'$.draft.revision')
+      AND json_extract(s.payload,'$.draft.revision')=json_extract(s.payload,'$.status.draft.revision')
+      AND json_extract(s.payload,'$.draft.value')=json_extract(s.payload,'$.status.draft.value')
+      AND EXISTS(SELECT 1 FROM operations o WHERE o.route='/intake/draft' AND o.state='complete'
+        AND o.operation_id=json_extract(s.payload,'$.draftCompletion.operationId')
+        AND json_extract(o.receipt,'$.modelJob.operationId')=o.operation_id
+        AND json_extract(o.receipt,'$.modelJob.state')='complete'
+        AND json_extract(o.receipt,'$.modelJob.attempt')=json_extract(s.payload,'$.draftCompletion.attempt')
+        AND json_extract(o.receipt,'$.draft.revision')=json_extract(s.payload,'$.draft.revision')
+        AND json_extract(o.receipt,'$.draft.value')=json_extract(s.payload,'$.draft.value')) THEN 1 ELSE 0 END,
+    'modelCallCount',(SELECT COUNT(*) FROM calls),
+    'succeededCallCount',(SELECT COUNT(*) FROM calls WHERE state='complete' AND json_extract(payload,'$.outcome')='succeeded'),
+    'pendingCallCount',(SELECT COUNT(*) FROM calls WHERE state='pending'),
+    'unknownCallCount',(SELECT COUNT(*) FROM calls WHERE state='unknown'),
+    'failedCallCount',(SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.outcome') IN ('failed','timeout','invalid_response')),
+    'usagePresentCallCount',(SELECT COUNT(*) FROM calls WHERE json_type(payload,'$.usage')='object'),
+    'executionCount',(SELECT COUNT(*) FROM executions),
+    'executionState',(SELECT ${enumSql("json_extract(e.payload,'$.state')", executionStates)} FROM executions e),
+    'executionOutcome',(SELECT ${enumSql("json_extract(e.payload,'$.result.outcome')", outcomes)} FROM executions e),
+    'executionFailureCode',(SELECT ${enumSql("json_extract(e.payload,'$.result.code')", failures)} FROM executions e),
+    'executionFailurePhase',(SELECT ${enumSql("json_extract(e.payload,'$.failurePhase')", failurePhases)} FROM executions e),
+    'executionReceiptPresent',COALESCE((SELECT ${flag("e.payload", "$.receipt")} FROM executions e),0),
+    'executionCapturePresent',COALESCE((SELECT ${flag("e.payload", "$.receipt.capture")} FROM executions e),0),
+    'captureKnownChargeMicros',(SELECT json_extract(e.payload,'$.receipt.capture.chargedCostMicros') FROM executions e),
+    'usageRecordCount',(SELECT COUNT(*) FROM usage),
+    'sentUsageCount',(SELECT COUNT(*) FROM usage WHERE sent_at IS NOT NULL),
+    'settledUsageCount',(SELECT COUNT(*) FROM usage WHERE state='settled' AND charged_cost_micros IS NOT NULL),
+    'unknownUsageCount',(SELECT COUNT(*) FROM usage WHERE state='unknown'),
+    'reservedOrSentUsageCount',(SELECT COUNT(*) FROM usage WHERE state IN ('reserved','sent')),
+    'notSentUsageCount',(SELECT COUNT(*) FROM usage WHERE state='not_sent'),
+    'heldMicros',(SELECT COALESCE(SUM(CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END),0) FROM usage),
+    'settledChargeMicros',(SELECT COALESCE(SUM(CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END),0) FROM usage),
+    'allUsageChargesKnown',CASE WHEN (SELECT COUNT(*) FROM usage)>0 AND NOT EXISTS(SELECT 1 FROM usage WHERE state<>'settled' OR charged_cost_micros IS NULL) THEN 1 ELSE 0 END
+  ) FROM sample s) AS sample`;
+const acceptanceSpec = {
+  state: enumeration(intakeStates),
+  mediaType: enumeration([
+    "image/png",
+    "image/jpeg",
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ]),
+  sourceUnit: enumeration(["image", "page", "slide", "document"]),
+  modelJobState: enumeration(jobStates),
+  failureCode: enumeration(failures),
+  attempt: integer,
+  jobAttempt: nullableInteger,
+  parseAttempts: nullableInteger,
+  pageCount: nullableInteger,
+  unitCount: nullableInteger,
+  recognizedCharacters: integer,
+  pagesTextPresent: bit,
+  parsedRevisionPresent: bit,
+  draftPresent: bit,
+  statusDraftPresent: bit,
+  draftCompletionPresent: bit,
+  draftRecallCount: nullableInteger,
+  statusDraftRecallCount: nullableInteger,
+  draftCompletionMatches: bit,
+  modelCallCount: integer,
+  succeededCallCount: integer,
+  pendingCallCount: integer,
+  unknownCallCount: integer,
+  failedCallCount: integer,
+  usagePresentCallCount: integer,
+  executionCount: integer,
+  executionState: (v) => v === null || enumeration(executionStates)(v),
+  executionOutcome: (v) => v === null || enumeration(outcomes)(v),
+  executionFailureCode: (v) => v === null || enumeration(failures)(v),
+  executionFailurePhase: (v) => v === null || enumeration(failurePhases)(v),
+  executionReceiptPresent: bit,
+  executionCapturePresent: bit,
+  captureKnownChargeMicros: nullableInteger,
+  usageRecordCount: integer,
+  sentUsageCount: integer,
+  settledUsageCount: integer,
+  unknownUsageCount: integer,
+  reservedOrSentUsageCount: integer,
+  notSentUsageCount: integer,
+  heldMicros: integer,
+  settledChargeMicros: integer,
+  allUsageChargesKnown: bit,
+};
+try {
+  if (
+    process.env.GITHUB_ACTIONS !== "true" ||
+    process.env.GITHUB_REPOSITORY !== "provestx/unnc-year1" ||
+    process.env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
+    process.env.GITHUB_REF !== REF ||
+    !process.env.RUNNER_TEMP ||
+    !process.env.CLOUDFLARE_API_TOKEN
+  )
+    throw new SafeFailure("RUNNER_SCOPE_REQUIRED");
+  if (!["budget", "acceptance"].includes(mode))
+    throw new SafeFailure("INPUT_INVALID");
+  let sql, params;
+  if (mode === "budget") {
+    sql = budgetSql;
+    params = ["2026-10-17", "2026-10", 1000000];
+  } else {
+    const username = process.env.DIAGNOSTIC_USERNAME,
+      retention = process.env.DIAGNOSTIC_RETENTION;
+    if (
+      !["provest", "provestx"].includes(username) ||
+      typeof retention !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(retention) ||
+      !Number.isFinite(Date.parse(retention)) ||
+      new Date(retention).toISOString() !== retention
+    )
+      throw new SafeFailure("INPUT_INVALID");
+    sql = acceptanceSql;
+    params = [username, retention];
+  }
+  let response;
+  report.queryCount = 1;
+  try {
+    response = await fetch(ENDPOINT, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ sql, params }),
+    });
+  } catch {
+    throw new SafeFailure("D1_REQUEST_UNAVAILABLE");
+  }
+  report.httpStatus = response.status;
+  if (!response.ok) throw new SafeFailure("D1_HTTP_ERROR");
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new SafeFailure("D1_RESPONSE_INVALID");
+  }
+  if (
+    body?.success !== true ||
+    !Array.isArray(body.result) ||
+    body.result.length !== 1 ||
+    body.result[0]?.success !== true
+  )
+    throw new SafeFailure("D1_QUERY_REJECTED");
+  const result = body.result[0];
+  if (result.meta?.rows_written !== 0 || result.meta?.changed_db !== false)
+    throw new SafeFailure("D1_READ_ONLY_UNCONFIRMED");
+  if (!Array.isArray(result.results) || result.results.length !== 1)
+    throw new SafeFailure("STRUCTURE_INVALID");
+  const raw = result.results[0];
+  if (mode === "budget") {
+    const totals = exact(
+      raw,
+      Object.fromEntries(
+        budgetKeys.map((key) => [key, budgetBits.has(key) ? bit : integer]),
+      ),
+    );
+    Object.assign(report, {
+      status: "success",
+      code: "FIXED_CURRENT_BUDGET_READ",
+      totals,
+      budgetBoundaryValid:
+        totals.clockDayMatches === 1 &&
+        totals.clockMonthMatches === 1 &&
+        totals.importMarkerCount === 1 &&
+        totals.invalidMoneyRows === 0,
+      semantics: {
+        committedMeansHeldPlusSettled: true,
+        oneYuanIsReservationNotActualCharge: true,
+        earlierDayUnknownOnlyCountsItsRecordedMonth: true,
+      },
+    });
+  } else {
+    exact(raw, {
+      matchedCount: (v) => integer(v) && v <= 2,
+      sample: (v) => v === null || typeof v === "string",
+    });
+    if (raw.matchedCount !== 1) {
+      if (raw.sample !== null) throw new SafeFailure("STRUCTURE_INVALID");
+      Object.assign(report, {
+        status: "success",
+        code: "TARGET_NOT_UNIQUE_DETAILS_SKIPPED",
+        matchedCount: raw.matchedCount,
+      });
+    } else {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw.sample);
+      } catch {
+        throw new SafeFailure("STRUCTURE_INVALID");
+      }
+      const sample = exact(parsed, acceptanceSpec);
+      Object.assign(report, {
+        status: "success",
+        code: "FIXED_PHOTO_SAMPLE_READ",
+        matchedCount: 1,
+        sample,
+        semantics: {
+          microsPerCny: 1000000,
+          sentAtIsLocalMarkerNotProviderReceipt: true,
+          unknownChargeIsNotZero: true,
+          frontendContentReviewStillRequired: true,
+        },
+      });
+    }
+  }
+  report.readOnly = { rowsWritten: 0, changedDb: false };
+} catch (error) {
+  report.code =
+    error instanceof SafeFailure && codes.has(error.code)
+      ? error.code
+      : "DIAGNOSTIC_UNAVAILABLE";
+  process.exitCode = 1;
+} finally {
+  const output = JSON.stringify(report, null, 2) + "\n";
+  try {
+    if (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_TEMP) {
+      const file = path.join(
+        process.env.RUNNER_TEMP,
+        "photo-acceptance-20261017",
+        "structure.json",
+      );
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, output);
+    }
+    console.log(output);
+  } catch {
+    console.log('{"status":"failed","code":"OUTPUT_UNAVAILABLE"}');
+    process.exitCode = 1;
+  }
+}

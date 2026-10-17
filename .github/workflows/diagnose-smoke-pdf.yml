@@ -1,8 +1,29 @@
-# Review and install with the companion script; no automatic trigger.
-name: 只读扫描资料表结构 2026-10-17
+# Fixed runner-only SELECT diagnostics. No AI, deployment, retry, or D1 writes.
+name: 只读照片验收与预算 2026-10-17
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 固定查询范围
+        type: choice
+        required: true
+        default: budget
+        options:
+          - budget
+          - acceptance
+      username:
+        description: 仅 acceptance 使用；不输出账号身份
+        type: choice
+        required: true
+        default: provestx
+        options:
+          - provest
+          - provestx
+      retention:
+        description: acceptance 新上传回包的精确 retentionUntil（24 字 ISO UTC）
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -19,15 +40,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: SELECT only the named artifact table structure
+      - name: One fixed budget or new photo sample SELECT
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node .github/scripts/diagnose-artifact-schema-20261017.mjs
+          DIAGNOSTIC_MODE: ${{ inputs.mode }}
+          DIAGNOSTIC_USERNAME: ${{ inputs.username }}
+          DIAGNOSTIC_RETENTION: ${{ inputs.retention }}
+        run: node .github/scripts/diagnose-photo-acceptance-20261017.mjs
       - name: Save allowlisted aggregates
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: artifact-schema-20261017-${{ github.run_id }}
-          path: ${{ runner.temp }}/artifact-schema-20261017/structure.json
+          name: photo-acceptance-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/photo-acceptance-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
