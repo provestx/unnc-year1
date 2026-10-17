@@ -214,16 +214,6 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'draftRecallAbsent',CASE WHEN json_type(s.payload,'$.draft.value.recallQuestions') IS NULL THEN 1 ELSE 0 END,
     'draftRecallCount',CASE WHEN json_type(s.payload,'$.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.draft.value.recallQuestions') ELSE NULL END,
     'statusDraftRecallCount',CASE WHEN json_type(s.payload,'$.status.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.status.draft.value.recallQuestions') ELSE NULL END,
-    'automaticIntentPresent',${flag("s.payload", "$.autoProcess")},
-    'automaticState',${enumSql("json_extract(s.payload,'$.autoProcess.state')", ["queued", "processing", "archived", "deleted", "cancelled", "needs_review", "failed", "unknown", "paused"])},
-    'automaticStage',${enumSql("json_extract(s.payload,'$.autoProcess.stage')", ["parse", "recognize", "archive"])},
-    'automaticGenerateExercises',CASE WHEN json_type(s.payload,'$.autoProcess.generateExercises') IS NULL THEN 'none' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='true' THEN 'enabled' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='false' THEN 'disabled' ELSE 'unrecognized' END,
-    'automaticReviewRequired',CASE WHEN json_type(s.payload,'$.autoProcess.reviewRequired') IN ('true','false') THEN json_extract(s.payload,'$.autoProcess.reviewRequired') ELSE NULL END,
-    'automaticSourceMatches',CASE WHEN json_extract(s.payload,'$.autoProcess.sourceSha256')=json_extract(s.payload,'$.original.serverSha256') THEN 1 ELSE 0 END,
-    'committedReceiptCount',(SELECT COUNT(*) FROM material_upload_receipts r WHERE r.intake_id=s.intake_id AND r.owner_id=s.owner_id AND r.receipt_id=json_extract(s.payload,'$.status.receipt.receiptId') AND r.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL),
-    'chosenCourseMatchesVersion',CASE WHEN EXISTS(SELECT 1 FROM material_versions v WHERE v.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND v.course_id=json_extract(s.payload,'$.autoProcess.courseId') AND v.server_hash=json_extract(s.payload,'$.original.serverSha256')) THEN 1 ELSE 0 END,
-    'archiveOperationCount',(SELECT COUNT(*) FROM archive_operations),
-    'archiveTaskCount',(SELECT CASE WHEN json_type(o.receipt,'$.taskIds')='array' THEN json_array_length(o.receipt,'$.taskIds') ELSE NULL END FROM archive_operations o),
     'draftCompletionMatches',CASE WHEN json_extract(s.payload,'$.draftCompletion.operationId')=json_extract(s.payload,'$.status.modelJob.operationId')
       AND json_extract(s.payload,'$.draftCompletion.attempt')=json_extract(s.payload,'$.status.modelJob.attempt')
       AND json_extract(s.payload,'$.draftCompletion.draftRevision')=json_extract(s.payload,'$.draft.revision')
@@ -235,7 +225,19 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
         AND json_extract(o.receipt,'$.modelJob.state')='complete'
         AND json_extract(o.receipt,'$.modelJob.attempt')=json_extract(s.payload,'$.draftCompletion.attempt')
         AND json_extract(o.receipt,'$.draft.revision')=json_extract(s.payload,'$.draft.revision')
-        AND json_extract(o.receipt,'$.draft.value')=json_extract(s.payload,'$.draft.value')) THEN 1 ELSE 0 END,
+        AND json_extract(o.receipt,'$.draft.value')=json_extract(s.payload,'$.draft.value')) THEN 1 ELSE 0 END
+  ) FROM sample s) AS sample,
+  (SELECT json_object(
+    'automaticIntentPresent',${flag("s.payload", "$.autoProcess")},
+    'automaticState',${enumSql("json_extract(s.payload,'$.autoProcess.state')", ["queued", "processing", "archived", "deleted", "cancelled", "needs_review", "failed", "unknown", "paused"])},
+    'automaticStage',${enumSql("json_extract(s.payload,'$.autoProcess.stage')", ["parse", "recognize", "archive"])},
+    'automaticGenerateExercises',CASE WHEN json_type(s.payload,'$.autoProcess.generateExercises') IS NULL THEN 'none' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='true' THEN 'enabled' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='false' THEN 'disabled' ELSE 'unrecognized' END,
+    'automaticReviewRequired',CASE WHEN json_type(s.payload,'$.autoProcess.reviewRequired') IN ('true','false') THEN json_extract(s.payload,'$.autoProcess.reviewRequired') ELSE NULL END,
+    'automaticSourceMatches',CASE WHEN json_extract(s.payload,'$.autoProcess.sourceSha256')=json_extract(s.payload,'$.original.serverSha256') THEN 1 ELSE 0 END,
+    'committedReceiptCount',(SELECT COUNT(*) FROM material_upload_receipts r WHERE r.intake_id=s.intake_id AND r.owner_id=s.owner_id AND r.receipt_id=json_extract(s.payload,'$.status.receipt.receiptId') AND r.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL),
+    'chosenCourseMatchesVersion',CASE WHEN EXISTS(SELECT 1 FROM material_versions v WHERE v.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND v.course_id=json_extract(s.payload,'$.autoProcess.courseId') AND v.server_hash=json_extract(s.payload,'$.original.serverSha256')) THEN 1 ELSE 0 END,
+    'archiveOperationCount',(SELECT COUNT(*) FROM archive_operations),
+    'archiveTaskCount',(SELECT CASE WHEN json_type(o.receipt,'$.taskIds')='array' THEN json_array_length(o.receipt,'$.taskIds') ELSE NULL END FROM archive_operations o),
     'modelCallCount',(SELECT COUNT(*) FROM calls),
     'succeededCallCount',(SELECT COUNT(*) FROM calls WHERE state='complete' AND json_extract(payload,'$.outcome')='succeeded'),
     'pendingCallCount',(SELECT COUNT(*) FROM calls WHERE state='pending'),
@@ -270,7 +272,7 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'heldMicros',(SELECT COALESCE(SUM(CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros ELSE 0 END),0) FROM usage),
     'settledChargeMicros',(SELECT COALESCE(SUM(CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END),0) FROM usage),
     'allUsageChargesKnown',CASE WHEN (SELECT COUNT(*) FROM usage)>0 AND NOT EXISTS(SELECT 1 FROM usage WHERE state<>'settled' OR charged_cost_micros IS NULL) THEN 1 ELSE 0 END
-  ) FROM sample s) AS sample`;
+  ) FROM sample s) AS sampleDetails`;
 const acceptanceSpec = {
   state: enumeration(intakeStates),
   mediaType: enumeration([
@@ -352,6 +354,32 @@ const acceptanceSpec = {
   heldMicros: integer,
   settledChargeMicros: integer,
   allUsageChargesKnown: bit,
+};
+// Keep each SQL json_object below D1's 127-argument limit. Merge only the two
+// fixed objects, reject overlap/extra fields, then apply the unchanged allowlist.
+const readAcceptanceSample = (raw) => {
+  exact(raw, {
+    matchedCount: (v) => integer(v) && v <= 2,
+    sample: (v) => v === null || typeof v === "string",
+    sampleDetails: (v) => v === null || typeof v === "string",
+  });
+  if (raw.matchedCount !== 1) {
+    if (raw.sample !== null || raw.sampleDetails !== null)
+      throw new SafeFailure("STRUCTURE_INVALID");
+    return null;
+  }
+  let parts;
+  try {
+    parts = [JSON.parse(raw.sample), JSON.parse(raw.sampleDetails)];
+  } catch {
+    throw new SafeFailure("STRUCTURE_INVALID");
+  }
+  if (
+    parts.some((v) => !v || typeof v !== "object" || Array.isArray(v)) ||
+    Object.keys(parts[0]).some((key) => Object.hasOwn(parts[1], key))
+  )
+    throw new SafeFailure("STRUCTURE_INVALID");
+  return exact({ ...parts[0], ...parts[1] }, acceptanceSpec);
 };
 const queueAcceptance = (sample, choice) => {
   const fixture = queueSamples[choice];
@@ -475,25 +503,14 @@ try {
       },
     });
   } else {
-    exact(raw, {
-      matchedCount: (v) => integer(v) && v <= 2,
-      sample: (v) => v === null || typeof v === "string",
-    });
+    const sample = readAcceptanceSample(raw);
     if (raw.matchedCount !== 1) {
-      if (raw.sample !== null) throw new SafeFailure("STRUCTURE_INVALID");
       Object.assign(report, {
         status: "success",
         code: "TARGET_NOT_UNIQUE_DETAILS_SKIPPED",
         matchedCount: raw.matchedCount,
       });
     } else {
-      let parsed;
-      try {
-        parsed = JSON.parse(raw.sample);
-      } catch {
-        throw new SafeFailure("STRUCTURE_INVALID");
-      }
-      const sample = exact(parsed, acceptanceSpec);
       Object.assign(report, {
         status: "success",
         code: "FIXED_PHOTO_SAMPLE_READ",

@@ -15,11 +15,17 @@ assert.ok(runtime > 0);
 const context = { process: { env: { DIAGNOSTIC_MODE: "acceptance" } } };
 vm.runInNewContext(
   source.slice(0, runtime).replace(/^import .*;\n/gm, "") +
-    "\nglobalThis.query = { acceptanceSql, acceptanceSpec, exact, queueSamples, queueAcceptance };",
+    "\nglobalThis.query = { acceptanceSql, acceptanceSpec, exact, queueSamples, queueAcceptance, readAcceptanceSample };",
   context,
 );
-const { acceptanceSql, acceptanceSpec, exact, queueSamples, queueAcceptance } =
-  context.query;
+const {
+  acceptanceSql,
+  acceptanceSpec,
+  exact,
+  queueSamples,
+  queueAcceptance,
+  readAcceptanceSample,
+} = context.query;
 const schema = `
   CREATE TABLE auth_users(id TEXT,username TEXT);
   CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,payload TEXT,state TEXT,attempt INTEGER);
@@ -114,8 +120,8 @@ test("only complete safe numeric output limits leave the fixed SELECT", async (t
         .prepare(acceptanceSql)
         .get("provestx", retention, null, null);
       assert.equal(raw.matchedCount, 1);
-      assert.equal(raw.sample.includes("PRIVATE_BINDING"), false);
-      const sample = exact(JSON.parse(raw.sample), acceptanceSpec);
+      assert.equal(JSON.stringify(raw).includes("PRIVATE_BINDING"), false);
+      const sample = readAcceptanceSample(raw);
       assert.equal(sample.usageRecordCount, bindings.length);
       assert.deepEqual(
         [
@@ -281,8 +287,8 @@ test("fixed new OFF/ON sources prove questions and exact automatic archive witho
             "intake-local",
             "provestx",
           ])
-            assert.equal(raw.sample.includes(secret), false);
-          return exact(JSON.parse(raw.sample), acceptanceSpec);
+            assert.equal(JSON.stringify(raw).includes(secret), false);
+          return readAcceptanceSample(raw);
         };
         const sample = read();
         assert.equal(
@@ -334,6 +340,7 @@ test("fixed new OFF/ON sources prove questions and exact automatic archive witho
         ]) {
           assert.equal(raw.matchedCount, 0);
           assert.equal(raw.sample, null);
+          assert.equal(raw.sampleDetails, null);
         }
         payload.autoProcess.generateExercises = "false";
         save();
@@ -386,6 +393,7 @@ test("fixed new OFF/ON sources prove questions and exact automatic archive witho
         const duplicate = query();
         assert.equal(duplicate.matchedCount, 2);
         assert.equal(duplicate.sample, null);
+        assert.equal(duplicate.sampleDetails, null);
       } finally {
         db.close();
       }
@@ -408,6 +416,41 @@ test("acceptance query is one fixed bound SELECT and structured output is fail c
     /\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|PRAGMA|ATTACH)\b|;/i,
   );
   assert.equal((acceptanceSql.match(/\?/g) || []).length, 4);
+  const argumentCounts = [];
+  for (const match of acceptanceSql.matchAll(/json_object\(/g)) {
+    let depth = 1,
+      quoted = false,
+      count = 1;
+    for (let i = match.index + match[0].length; i < acceptanceSql.length; i++) {
+      const char = acceptanceSql[i];
+      if (char === "'") {
+        if (quoted && acceptanceSql[i + 1] === "'") i++;
+        else quoted = !quoted;
+      } else if (!quoted) {
+        if (char === "(") depth++;
+        if (char === ")" && --depth === 0) break;
+        if (char === "," && depth === 1) count++;
+      }
+    }
+    argumentCounts.push(count);
+  }
+  assert.equal(argumentCounts.length, 2);
+  assert.equal(
+    argumentCounts.reduce((a, b) => a + b, 0),
+    128,
+  );
+  assert.ok(argumentCounts.every((count) => count <= 126));
+  for (const bad of [
+    { matchedCount: 0, sample: null, sampleDetails: "{}" },
+    { matchedCount: 1, sample: "{}", sampleDetails: null },
+    { matchedCount: 1, sample: "[]", sampleDetails: "{}" },
+    {
+      matchedCount: 1,
+      sample: '{"state":"committed"}',
+      sampleDetails: '{"state":"committed"}',
+    },
+  ])
+    assert.throws(() => readAcceptanceSample(bad), /STRUCTURE_INVALID/);
   assert.throws(
     () => exact({ unexpected: "private" }, acceptanceSpec),
     /STRUCTURE_INVALID/,
@@ -453,7 +496,9 @@ test("runner scope, fixed sample inputs and D1 read-only metadata stay enforced"
               {
                 success: true,
                 meta: { rows_written: 0, changed_db: false },
-                results: [{ matchedCount: 0, sample: null }],
+                results: [
+                  { matchedCount: 0, sample: null, sampleDetails: null },
+                ],
                 ...resultOverrides,
               },
             ],
