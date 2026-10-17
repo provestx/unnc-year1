@@ -11,6 +11,9 @@
 
 ## 发布与验收
 
+- 本地原生 D1/R2 配置测试 7/7、发布来源测试 5/5；tsc、ESLint、Prettier、diff 检查通过。空资料 build 成功；独立实码审查未发现 P1/P2。上述为本地定向验证，不是完整 CI。
+- [run39003222292](https://github.com/provestx/unnc-year1/actions/runs/39003222292) 的精确样本 SELECT 进一步确认唯一 usage 的持久 `maxOutputTokens` 为 4096（Count=1、Min=Max=4096），0 写入。没有输出 binding 全文或身份标识。
+
 - 保留固定 PR/head/main/tree 来源检查、空资料构建、完整备份、静态私有资产 retain、study 租约及完整维护设置。按既有授权跳过 GitHub CI，不请求 Claude。
 - 发布后使用全新无个人信息 JPEG 验收，先核对原日/月预算；只读诊断回读调用数、实际参数、输出上限、费用与草稿状态。不重试旧未知样本，不自动退款、回滚或清理。
 - 本文件中的首次失败证据不表示后续修正已通过真实验收；后续结果在 PR 记录。
