@@ -11,10 +11,11 @@ import {
 } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
-async function trustedDraft(input) {
+async function trustedDraft(input, { tasks = false } = {}) {
   const value = await syntheticProvider.classify(input);
   value.classification.confidence = "high";
   value.warnings = [];
+  if (!tasks) value.tasks = [];
   return value;
 }
 
@@ -149,7 +150,7 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(a.draft.value.recallQuestions?.length ?? 0, 0);
     assert.equal(b.draft.value.recallQuestions.length, 1);
-    assert.equal(a.draft.value.tasks.length, 1); // preserved extracted drafts
+    assert.equal(a.draft.value.tasks.length, 0);
     assert.equal(
       (
         await f.DB.prepare(
@@ -191,6 +192,77 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.api.automaticQueueItem(a).state, "archived");
     assert.equal(a.autoProcess.reviewRequired, true);
     assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: extracted tasks wait for explicit user confirmation and never auto-create tasks`, async (t) => {
+    const f = await setup(t, runtime, {
+      classify: (input) => trustedDraft(input, { tasks: true }),
+    });
+    const uploaded = await f.upload(true);
+    await f.runAutomatic();
+    const record = await f.repository.load(uploaded.intakeId);
+    assert.equal(record.status.state, "awaiting_confirmation");
+    assert.equal(record.status.modelJob.state, "complete");
+    assert.equal(record.autoProcess.state, "needs_review");
+    assert.equal(record.autoProcess.errorCode, null);
+    assert.equal(record.autoProcess.lease, null);
+    assert.equal(record.draft.value.tasks.length, 1);
+    assert.equal(record.draft.value.recallQuestions.length, 1);
+    assert.equal(f.calls(), 1);
+    for (const table of [
+      "account_task_content",
+      "material_task_links",
+      "material_versions",
+    ])
+      assert.equal(
+        (await f.DB.prepare(`SELECT count(*) n FROM ${table}`).first()).n,
+        0,
+      );
+    assert.deepEqual(await f.runAutomatic(), []);
+    assert.deepEqual(await f.repository.load(uploaded.intakeId), record);
+    assert.equal(f.calls(), 1);
+    const input = f.confirmation(record.status);
+    const response = await f.call(ALICE, "/intake/confirm", {
+      method: "POST",
+      input,
+    });
+    assert.equal(response.status, 200);
+    const receipt = await response.json();
+    assert.equal(receipt.saved, true);
+    assert.equal(
+      (await f.repository.load(uploaded.intakeId)).status.state,
+      "committed",
+    );
+    assert.equal(
+      f.api.automaticQueueItem(await f.repository.load(uploaded.intakeId))
+        .state,
+      "archived",
+    );
+    for (const table of [
+      "account_task_content",
+      "material_task_links",
+      "material_versions",
+    ])
+      assert.equal(
+        (await f.DB.prepare(`SELECT count(*) n FROM ${table}`).first()).n,
+        1,
+      );
+    const repeated = await f.call(ALICE, "/intake/confirm", {
+      method: "POST",
+      input,
+    });
+    assert.equal(repeated.status, 200);
+    assert.deepEqual(await repeated.json(), receipt);
+    assert.deepEqual(await f.runAutomatic(), []);
+    assert.equal(f.calls(), 1);
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM account_task_content",
+        ).first()
+      ).n,
+      1,
+    );
   });
 
   test(`${runtime}: one global runner wins and expired runner cannot save or resend a model result`, async (t) => {

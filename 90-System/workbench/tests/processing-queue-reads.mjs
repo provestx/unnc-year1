@@ -1,0 +1,214 @@
+// Execute the component's actual read/poll callbacks with gated read-only ports.
+// This is a local component-function check, not a browser or production test.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const app = path.resolve(import.meta.dirname, ".."),
+  require = createRequire(path.join(app, "package.json")),
+  ts = require("typescript"),
+  { transform } = createRequire(require.resolve("wrangler/package.json"))(
+    "esbuild",
+  ),
+  source = fs.readFileSync(
+    path.join(app, "app/intake/ProcessingQueue.tsx"),
+    "utf8",
+  ),
+  tree = ts.createSourceFile(
+    "queue.tsx",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  ),
+  body = tree.statements.find(
+    (node) =>
+      ts.isFunctionDeclaration(node) && node.name?.text === "ProcessingQueue",
+  ).body,
+  statements = [];
+for (const node of body.statements) {
+  if (ts.isVariableStatement(node)) {
+    for (const declaration of node.declarationList.declarations)
+      if (
+        ["invalidateReads", "refresh", "hasRunningItems"].includes(
+          declaration.name.getText(tree),
+        )
+      )
+        statements.push(`const ${declaration.getText(tree)};`);
+  } else if (
+    ts.isExpressionStatement(node) &&
+    node.expression.expression?.getText(tree) === "useEffect"
+  )
+    statements.push(node.getText(tree));
+  if (
+    statements.filter((statement) => statement.startsWith("useEffect"))
+      .length === 2
+  )
+    break;
+}
+const compiled = await transform(statements.join("\n"), {
+    loader: "ts",
+    target: "es2022",
+  }),
+  factory = new Function(
+    "context",
+    `with(context){${compiled.code};return {refresh,hasRunningItems};}`,
+  );
+const tick = async () => {
+  for (let n = 0; n < 10; n++) await Promise.resolve();
+};
+function fixture(states = []) {
+  const effects = [],
+    requests = [],
+    intervals = new Map(),
+    listeners = new Map();
+  const context = {
+    page: {
+      items: states.map((state, index) => ({ state, intakeId: String(index) })),
+    },
+    error: "",
+    busy: false,
+    mounted: { current: true },
+    reading: { current: null },
+    revision: { current: 0 },
+    useCallback: (fn) => fn,
+    useEffect: (fn) => effects.push(fn),
+    onProtectionChange: () => {},
+    window: {
+      setInterval(fn, delay) {
+        intervals.set(1, { fn, delay });
+        return 1;
+      },
+      clearInterval(id) {
+        intervals.delete(id);
+      },
+    },
+    document: {
+      visibilityState: "visible",
+      addEventListener: (kind, fn) => listeners.set(kind, fn),
+      removeEventListener: (kind, fn) => {
+        if (listeners.get(kind) === fn) listeners.delete(kind);
+      },
+    },
+    client: {
+      queue(cursor) {
+        let resolve, reject;
+        const promise = new Promise((yes, no) => {
+          resolve = yes;
+          reject = no;
+        });
+        requests.push({ cursor, resolve, reject });
+        return promise;
+      },
+    },
+  };
+  for (const name of ["Page", "Busy", "Error"]) {
+    const key = name[0].toLowerCase() + name.slice(1);
+    context[`set${name}`] = (value) => {
+      context[key] = typeof value === "function" ? value(context[key]) : value;
+    };
+  }
+  const operations = factory(context);
+  return { context, operations, effects, requests, intervals, listeners };
+}
+
+test("polling runs every five seconds only for queued or processing items, and cleanup stops it", async () => {
+  for (const state of [
+    "queued",
+    "processing",
+    "archived",
+    "deleted",
+    "cancelled",
+    "needs_review",
+    "failed",
+    "unknown",
+    "paused",
+  ]) {
+    const f = fixture([state]),
+      cleanup = f.effects[1]();
+    assert.equal(
+      f.intervals.size,
+      ["queued", "processing"].includes(state) ? 1 : 0,
+      state,
+    );
+    if (cleanup) {
+      const interval = f.intervals.get(1);
+      assert.equal(interval.delay, 5000);
+      f.context.document.visibilityState = "hidden";
+      interval.fn();
+      assert.equal(f.requests.length, 0);
+      f.context.document.visibilityState = "visible";
+      interval.fn();
+      interval.fn();
+      assert.equal(f.requests.length, 1, "in-flight reads are coalesced");
+      f.requests[0].resolve({ items: [{ state: "archived", intakeId: "0" }] });
+      await tick();
+      cleanup();
+      assert.equal(f.intervals.size, 0);
+      const terminal = fixture(f.context.page.items.map((item) => item.state));
+      terminal.effects[1]();
+      assert.equal(terminal.intervals.size, 0);
+    }
+  }
+});
+
+test("terminal queues still refresh on mount, visibility and explicit user refresh", async () => {
+  const f = fixture(["archived"]),
+    cleanup = f.effects[0]();
+  await tick();
+  assert.equal(f.requests.length, 1);
+  f.requests[0].resolve(f.context.page);
+  await tick();
+  f.listeners.get("visibilitychange")();
+  assert.equal(f.requests.length, 2);
+  f.requests[1].resolve(f.context.page);
+  await tick();
+  const manual = f.operations.refresh();
+  assert.equal(f.requests.length, 3);
+  f.requests[2].resolve(f.context.page);
+  await manual;
+  cleanup();
+  assert.equal(f.listeners.size, 0);
+});
+
+test("effect cleanup invalidates late reads and old finally cannot release a newer read lock", async () => {
+  const f = fixture(["processing"]),
+    cleanup = f.effects[0]();
+  await tick();
+  cleanup();
+  f.context.mounted.current = true;
+  const fresh = f.operations.refresh();
+  const newLock = f.context.reading.current;
+  assert.equal(f.requests.length, 2);
+  f.requests[0].resolve({
+    items: [{ state: "unknown", intakeId: "old-scope" }],
+  });
+  await tick();
+  assert.equal(f.context.reading.current, newLock);
+  assert.equal(f.context.page.items[0].intakeId, "0");
+  assert.equal(f.context.busy, true);
+  await f.operations.refresh();
+  assert.equal(f.requests.length, 2);
+  f.requests[1].resolve({
+    items: [{ state: "archived", intakeId: "new-scope" }],
+  });
+  await fresh;
+  assert.equal(f.context.page.items[0].intakeId, "new-scope");
+  assert.equal(f.context.busy, false);
+  assert.equal(f.context.reading.current, null);
+});
+
+test("failed queue GET retains confirmed data and never dispatches recognition", async () => {
+  const f = fixture(["needs_review"]),
+    saved = f.context.page;
+  const pending = f.operations.refresh();
+  f.requests[0].reject(new Error("local synthetic read unavailable"));
+  await pending;
+  assert.equal(f.context.page, saved);
+  assert.equal(f.context.busy, false);
+  assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
+  assert.match(source, /待办仅在你确认后保存/);
+  assert.match(source, /核对资料与待办/);
+});
