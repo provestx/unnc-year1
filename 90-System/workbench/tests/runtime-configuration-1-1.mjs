@@ -367,6 +367,10 @@ test("configured production wiring parses a private original, recognizes real qu
     assert.deepEqual(body.thinking, { type: "enabled" });
     assert.equal(body.reasoning_effort, "low");
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
+    assert.equal(
+      body.max_tokens,
+      input.domain === "unnc-intake-model-v1" ? 8192 : 2048,
+    );
     sends.push(input);
     const output =
       input.domain === "unnc-intake-model-v1"
@@ -583,14 +587,24 @@ test("configured production wiring parses a private original, recognizes real qu
   );
   const rows = (
     await f.DB.prepare(
-      "SELECT purpose,questions,state FROM ai_daily_usage WHERE state!='imported' ORDER BY purpose",
+      "SELECT purpose,questions,state,json_extract(budget_binding,'$.request.maxOutputTokens') AS maxOutputTokens FROM ai_daily_usage WHERE state!='imported' ORDER BY purpose",
     ).all()
   ).results;
   assert.deepEqual(
     rows.map((r) => ({ ...r })),
     [
-      { purpose: "practice", questions: 1, state: "settled" },
-      { purpose: "upload", questions: 0, state: "settled" },
+      {
+        purpose: "practice",
+        questions: 1,
+        state: "settled",
+        maxOutputTokens: 2048,
+      },
+      {
+        purpose: "upload",
+        questions: 0,
+        state: "settled",
+        maxOutputTokens: 8192,
+      },
     ],
   );
   const deniedRequest = await f.request(

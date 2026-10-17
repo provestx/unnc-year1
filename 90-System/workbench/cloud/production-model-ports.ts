@@ -104,6 +104,7 @@ export function createConfiguredProductionModelDomainPorts(
     policy: RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
     intakeTimeoutMs: 90000,
+    outputTokens: { intake: 8192, learning: 2048 },
     templates: [
       { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
       {

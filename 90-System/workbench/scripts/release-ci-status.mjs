@@ -18,6 +18,7 @@ const timeoutUiSources = [
   [66, "codex/1.1-image-upload-limit"],
   [67, "codex/1.1-scan-artifact-order"],
   [68, "codex/1.1-deepseek-low"],
+  [69, "codex/1.1-low-output-room"],
 ];
 export function unvalidatedReleaseMode(env = process.env) {
   const draft409 = env.RELEASE_UNVALIDATED_DRAFT409 === "true";
