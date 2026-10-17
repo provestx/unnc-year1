@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
+  Upload,
   CalendarDays,
   Brain,
   RefreshCw,
@@ -141,6 +143,12 @@ export default function Workbench() {
     courses: readonly CourseIdentity[];
   } | null>(null);
   const [showLegacyHistory, setShowLegacyHistory] = useState(false);
+  const uploadDialogId = useId();
+  const [uploadRequest, setUploadRequest] = useState<{
+    scope: string;
+    view: string;
+    open: boolean;
+  } | null>(null);
   const [accountSession, setAccountSession] = useState<AccountSession | null>(
       null,
     ),
@@ -418,6 +426,27 @@ export default function Workbench() {
         [...stage2.principal.capabilities].sort(),
       ])
     : "unconfirmed";
+  // An old route or authenticated editor must never reopen a new one's card.
+  const uploadScopeKey = JSON.stringify([
+    stage2ScopeKey,
+    accountSession?.csrfToken,
+    stage2?.mode,
+  ]);
+  // Expire the request before committing another route or editor identity.
+  // A rapid return must not revive it while a native close event is pending.
+  if (
+    uploadRequest &&
+    (uploadRequest.scope !== uploadScopeKey || uploadRequest.view !== view)
+  )
+    setUploadRequest(null);
+  const uploadOpen =
+    uploadRequest?.scope === uploadScopeKey &&
+    uploadRequest.view === view &&
+    uploadRequest.open;
+  const onUploadOpenChange = useCallback(
+    (open: boolean) => setUploadRequest({ scope: uploadScopeKey, view, open }),
+    [uploadScopeKey, view],
+  );
   const updateCourseCatalog = useCallback(
     (courses: readonly CourseIdentity[]) =>
       setPrivateCourses({ scope: stage2ScopeKey, courses }),
@@ -1964,8 +1993,16 @@ export default function Workbench() {
                         stage2?.principal ?? null,
                         "own:uploads:write",
                       ) && (
-                        <Button variant="outline" asChild>
-                          <a href="#intake-title">上传新资料</a>
+                        <Button
+                          type="button"
+                          className="h-11"
+                          aria-haspopup="dialog"
+                          aria-expanded={uploadOpen}
+                          aria-controls={uploadDialogId}
+                          onClick={() => onUploadOpenChange(true)}
+                        >
+                          <Upload size={17} aria-hidden="true" />
+                          上传资料
                         </Button>
                       )}
                     </div>
@@ -1997,6 +2034,9 @@ export default function Workbench() {
                       presentation={
                         view === "practice" ? "practice" : "courses"
                       }
+                      uploadOpen={uploadOpen}
+                      onUploadOpenChange={onUploadOpenChange}
+                      uploadDialogId={uploadDialogId}
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       mode={stage2.mode}

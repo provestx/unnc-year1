@@ -406,7 +406,7 @@ async function subject(t) {
     contexts.delete(context);
   });
   await page.goto(worker.url + "/courses");
-  await page.locator(fileSelector).waitFor();
+  await page.locator(fileSelector).waitFor({ state: "attached" });
   await ready(page);
   return { page, control };
 }
@@ -420,7 +420,22 @@ async function ready(page) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
 }
+async function openUpload(page) {
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  if (!(await dialog.isVisible())) {
+    await page.getByRole("button", { name: "上传资料", exact: true }).click();
+    await dialog.waitFor();
+  }
+}
+async function closeUpload(page) {
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  await dialog
+    .getByRole("button", { name: "关闭上传卡片", exact: true })
+    .click();
+  await dialog.waitFor({ state: "hidden" });
+}
 async function selected(page, name) {
+  await openUpload(page);
   await page.locator(fileSelector).setInputFiles({
     name,
     mimeType: "application/pdf",
@@ -454,6 +469,7 @@ test(
       void dialog.dismiss().catch((error) => dialogErrors.push(error.message));
     });
     const nav = page.getByRole("link", { name: "任务中心", exact: true });
+    await closeUpload(page);
     await nav.click();
     assert.equal(dialogs.length, 1);
     assert.equal(page.url(), originalUrl);
@@ -462,7 +478,9 @@ test(
     await nav.click();
     assert.equal(dialogs.length, 1);
     assert.equal(page.url(), originalUrl);
+    await openUpload(page);
     await textarea.fill("SYNTHETIC_DRAFT_B_CHANGED");
+    await closeUpload(page);
     await nav.click();
     assert.equal(dialogs.length, 2, "Changed draft needs a new leave decision");
     assert.equal(page.url(), originalUrl);
@@ -496,10 +514,13 @@ test(
       void dialog.dismiss().catch((error) => failures.push(error.message));
     });
     const nav = page.getByRole("link", { name: "任务中心", exact: true });
+    await closeUpload(page);
     await nav.click();
     assert.equal(dialogs.length, 1);
     const mutations = control.mutations.length;
+    await openUpload(page);
     await page.locator(".intake-task input[type=checkbox]").first().uncheck();
+    await closeUpload(page);
     await nav.click();
     assert.equal(dialogs.length, 2, "Task selection needs a new decision");
     assert.equal(page.url(), originalUrl);
@@ -526,20 +547,24 @@ test(
     const first = Buffer.from(textPdf());
     const second = Buffer.from(first);
     second[second.length - 1] ^= 1;
+    await openUpload(page);
     await input.setInputFiles({
       name: "SYNTHETIC_SAME.pdf",
       mimeType: "application/pdf",
       buffer: first,
     });
+    await closeUpload(page);
     await nav.click();
     assert.equal(dialogs.length, 1);
     await nav.click();
     assert.equal(dialogs.length, 1);
+    await openUpload(page);
     await input.setInputFiles({
       name: "SYNTHETIC_SAME.pdf",
       mimeType: "application/pdf",
       buffer: second,
     });
+    await closeUpload(page);
     await nav.click();
     assert.equal(
       dialogs.length,

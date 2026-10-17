@@ -248,7 +248,9 @@ async function open(t, role) {
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  await page.locator(".course-creator").waitFor({ state: "attached" });
+  await page
+    .locator("details.course-create-disclosure .course-creator")
+    .waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
     await context.unrouteAll({ behavior: "wait" });
@@ -356,22 +358,41 @@ for (const role of ["user", "platform_owner"]) {
       requests.some((item) => item.path === "/api/local/tasks/save"),
       false,
     );
-    await page.locator(".intake-panel input[type=file]").setInputFiles({
+    await page.getByRole("button", { name: "上传资料", exact: true }).click();
+    const upload = page.getByRole("dialog", { name: "上传资料", exact: true });
+    await upload.waitFor();
+    await upload.locator(".intake-panel input[type=file]").setInputFiles({
       name: "synthetic.docx",
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       buffer: Buffer.from("Synthetic source only"),
     });
     await page.getByRole("button", { name: "上传并读取", exact: true }).click();
-    await page
-      .locator(".intake-draft select")
-      .first()
+    await upload
+      .getByRole("combobox", { name: "课程", exact: true })
       .getByRole("option", { name: /Fresh Native Course/ })
-      .waitFor({ state: "attached" });
+      .waitFor({ state: "attached" })
+      .catch(async (error) => {
+        throw new Error(
+          error.message +
+            "\nSynthetic intake UI: " +
+            (await upload.innerText()) +
+            "\nRequests: " +
+            JSON.stringify(
+              requests.map(({ path, method }) => ({ path, method })),
+            ),
+        );
+      });
     assert.equal(
-      await page.locator(".intake-draft select").first().inputValue(),
+      await upload
+        .getByRole("combobox", { name: "课程", exact: true })
+        .inputValue(),
       courseId,
     );
+    await upload
+      .getByRole("button", { name: "关闭上传卡片", exact: true })
+      .click();
+    await upload.waitFor({ state: "hidden" });
     const courseReads = requests.filter(
       (item) => item.path === "/api/local/v2/courses" && item.method === "GET",
     ).length;

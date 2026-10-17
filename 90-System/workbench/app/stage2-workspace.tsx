@@ -50,7 +50,11 @@ const course = z
   })
   .strict();
 type WorkspaceProps = {
-  presentation?: "courses" | "practice";
+  // Standalone business previews keep their existing inline presentation.
+  presentation?: "courses" | "practice" | "inline";
+  uploadOpen?: boolean;
+  onUploadOpenChange?: (open: boolean) => void;
+  uploadDialogId?: string;
   principal: TrustedPrincipal;
   csrfToken: string;
   mode: "disabled" | "synthetic" | "approved_live";
@@ -98,7 +102,10 @@ export function Stage2Workspace(props: WorkspaceProps) {
   );
 }
 function WorkspaceSession({
-  presentation = "courses",
+  presentation = "inline",
+  uploadOpen,
+  onUploadOpenChange,
+  uploadDialogId,
   principal,
   csrfToken,
   mode,
@@ -484,7 +491,11 @@ function WorkspaceSession({
         </div>
       )}
       <PracticeUploadCard
-        floating={presentation === "practice"}
+        floating={presentation !== "inline"}
+        showTrigger={presentation === "practice"}
+        open={uploadOpen}
+        onOpenChange={onUploadOpenChange}
+        id={uploadDialogId}
         canUpload={canUseIntake(principal, "own:uploads:write")}
       >
         {mode === "synthetic" ? (

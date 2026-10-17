@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useId,
   useLayoutEffect,
   useRef,
@@ -24,45 +25,86 @@ const privacyBlocked = () =>
 export function PracticeUploadCard({
   floating,
   canUpload,
+  showTrigger = true,
+  open: requestedOpen,
+  onOpenChange,
+  id,
   children,
 }: {
   floating: boolean;
   canUpload: boolean;
+  showTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  id?: string;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = requestedOpen ?? localOpen;
+  const changeOpen = useCallback(
+    (value: boolean) => {
+      setLocalOpen(value);
+      onOpenChange?.(value);
+    },
+    [onOpenChange],
+  );
+  const ownDialogId = useId();
+  const dialogId = id ?? ownDialogId;
   const titleId = useId();
   const descriptionId = useId();
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (element.open) element.close();
-    if (!floating) element.setAttribute("open", "");
+    if (!floating) {
+      if (element.matches(":modal")) element.close();
+      element.setAttribute("open", "");
+    } else if (open && canUpload && !privacyBlocked()) {
+      if (element.open && !element.matches(":modal")) element.close();
+      if (!element.open) element.showModal();
+    } else {
+      if (element.open) element.close();
+      if (open) {
+        // Reject a request that the native surface cannot present. Defer the
+        // acknowledgement so this DOM synchronization never cascades renders.
+        let current = true;
+        queueMicrotask(() => {
+          if (current) changeOpen(false);
+        });
+        return () => {
+          current = false;
+        };
+      }
+    }
+  }, [floating, open, canUpload, changeOpen]);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
     // Gate transitions close the top layer immediately and release its inert
     // background, so the existing session/maintenance controls stay reachable.
     const observer = new MutationObserver(() => {
-      if (floating && privacyBlocked() && element.open) element.close();
+      if (floating && privacyBlocked()) {
+        if (element.open) element.close();
+        changeOpen(false);
+      }
     });
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: privacyAttributes,
     });
     return () => observer.disconnect();
-  }, [floating]);
+  }, [floating, changeOpen]);
   return (
     <>
-      {floating && canUpload && (
+      {floating && canUpload && showTrigger && (
         <div className="practice-upload-toolbar">
           <Button
             type="button"
             aria-haspopup="dialog"
             aria-expanded={open}
+            aria-controls={dialogId}
             onClick={() => {
-              if (!privacyBlocked() && dialog.current && !dialog.current.open) {
-                dialog.current.showModal();
-                setOpen(true);
-              }
+              if (!privacyBlocked()) changeOpen(true);
             }}
           >
             <Upload size={17} aria-hidden="true" />
@@ -71,6 +113,7 @@ export function PracticeUploadCard({
         </div>
       )}
       <dialog
+        id={dialogId}
         ref={dialog}
         className={
           floating ? "practice-upload-card" : "practice-upload-card-inline"
@@ -78,7 +121,10 @@ export function PracticeUploadCard({
         role={floating ? "dialog" : "presentation"}
         aria-labelledby={floating ? titleId : undefined}
         aria-describedby={floating ? descriptionId : undefined}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          // A previous close event may arrive after a new open request.
+          if (!dialog.current?.open) changeOpen(false);
+        }}
         onClick={(event) => {
           if (!floating || event.target !== event.currentTarget) return;
           const box = event.currentTarget.getBoundingClientRect();
