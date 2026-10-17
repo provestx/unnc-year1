@@ -37,6 +37,7 @@ type PreviewProps = {
   contributor: Contributor | null;
   personalOriginal?: PersonalOriginal | null;
   scopeKey?: string;
+  isOwned?: boolean;
 };
 export function MaterialPreview(props: PreviewProps) {
   return (
@@ -57,6 +58,7 @@ function BoundPreview({
   csrfToken,
   contributor,
   personalOriginal = null,
+  isOwned = false,
 }: PreviewProps) {
   const [access, setAccess] = useState<Eligibility | null>(null);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
@@ -163,7 +165,7 @@ function BoundPreview({
         aria-label="课件预览按钮栏"
       >
         <ContributorBadge contributor={contributor} />
-        {display.originalId && (
+        {display.originalId ? (
           <a
             href={
               "/api/local/v2/materials/original?originalId=" +
@@ -175,7 +177,16 @@ function BoundPreview({
           >
             我的私人原件
           </a>
-        )}
+        ) : isOwned || personalOriginal ? (
+          <button
+            type="button"
+            disabled
+            data-preferred="true"
+            aria-busy={accessBusy || !display.originalId}
+          >
+            我的私人原件
+          </button>
+        ) : null}
         {display.cleanPages.length ? (
           display.cleanPages.map((page) => (
             <a
@@ -208,7 +219,8 @@ function BoundPreview({
         </button>
       </div>
       <p>
-        {display.originalId && "本人课件优先查看私人原件。"}
+        {(display.originalId || personalOriginal || isOwned) &&
+          "本人课件优先查看私人原件。"}
         仅已验证的净副本和可靠初始题可共享。本人待办、作答与评分保持私有。
       </p>
       {accessBusy && <p role="status">正在读取课件资格。</p>}
