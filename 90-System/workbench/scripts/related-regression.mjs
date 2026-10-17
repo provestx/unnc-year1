@@ -8,6 +8,19 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  // The shared handler imports navigation helpers. Keep this seam bounded to
+  // their direct Node consumers instead of selecting almost every server suite.
+  [
+    /^lib\/workbench-state\.mjs$/,
+    [
+      "workbench-state",
+      "audit-navigation",
+      "multiuser-history",
+      "stage7-calendar-timezone",
+      "native-course-snapshot-display",
+      "legacy-task-confirmation-boundary",
+    ],
+  ],
   [
     /^(?:cloud\/intake|lib\/intake)\//,
     [

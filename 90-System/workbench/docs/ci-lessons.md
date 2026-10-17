@@ -302,3 +302,11 @@
 - 严格分类版 [39044907310](https://github.com/provestx/unnc-year1/actions/runs/39044907310)，job `117431598057`，候选/实际checkout `6fc0a5acd2a2bad422a831a23d34b614aefa813a`，仍一SELECT后HTTP400。只输出数字错误码7500和`complexity:1`特征桶，未披露原消息或SQL；这支持查询复杂度限制，不代表已测得精确上限。保留失败状态，不把安全分类成功记作数据库读取成功。
 - 缩小为精确 execution 的回执证明后，[39045229764](https://github.com/provestx/unnc-year1/actions/runs/39045229764)，job `117432521668`，实际checkout `d737bf26c7420f1b736208e502adadd2462e4e3b`，一条SELECT返回HTTP200、零写入。匹配执行与身份各1条；`response_validation`失败、费用`reported`且账本`settled`，实际7034 micros；回执和capture对象均0，旧两笔未知预占仍为2000000 micros。此结果收窄到结算后的响应校验，不支持后置receipt身份计时器假说；具体校验项仍须现有安全日志，不能猜测模型输出内容。
 - 下次最小检查：定向查询按待证命题只取必要字段，先确认真实D1可执行再扩展；复杂度特征不能冒称精确上限。401/403立即停，不输出原始错误、SQL、正文或凭据，不重发旧识别或批改，不把账务已知与会话未知混为一谈。
+
+
+## 2026-10-18：PR116 相关测试选择失败被 tee 掩盖
+
+- Run：[39056672984](https://github.com/provestx/unnc-year1/actions/runs/39056672984)，feature_checks job [117465938109](https://github.com/provestx/unnc-year1/actions/runs/39056672984/job/117465938109)；候选与实际 checkout 均为 `882c437b1bd9ce2dbb9fd5edaad1f9e740576001`。类型：CI 退出码传播与相关选择范围；格式、TypeScript 成功，但 Node suites 未开始，不能计为测试通过。
+- 已确认：选择器选中107个文件，超过原100文件限制而退出1；其中97个由 `lib/workbench-state.mjs → cloud/handler.ts` 的共享依赖扩散选入。默认 `/usr/bin/bash -e` 下 `node ... | tee ...` 仅返回 tee 的0，job因此假绿。
+- 最小修复：相关步骤显式 `shell: bash`，采用 Actions 的 `-eo pipefail`；导航工具使用既有有限 domain seam 机制，覆盖全部六个直接 Node 消费者，保留100文件限制及全部测试原断言。新增真实失败选择器经 bash/tee 仍退出1，以及101个共享handler消费者不会扩大导航seam的合成Git验证。本地针对性9文件102/102通过（含两个新增选择器/管道负例），actionlint和diff检查通过；复用本机依赖、Node24.19/macOS，不冒称Linux或完整回归。新HEAD实际相关选择和CI结果以新run为准，未执行不计通过。
+- 下次最小检查：凡测试命令经 tee 保存日志，明确检查 shell 的 pipefail；共享 handler 导入的前端小工具采用可审查的直接消费者seam，保留选择报告、实际执行结果与退出码。完整回归仍按用户本次要求跳过，不调用真实AI。
