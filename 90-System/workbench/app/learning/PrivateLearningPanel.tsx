@@ -7,6 +7,7 @@ import {
 } from "../../lib/stage2-contracts";
 import type { LearningSession, Mastery } from "../../lib/learning/domain";
 import type { RecallMode } from "../../lib/workbench-types";
+import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import {
   canUsePrivateLearning,
@@ -25,6 +26,7 @@ type Props = {
   csrfToken: string;
   materialVersionId?: string;
   initialRevision?: number;
+  initialQuestionReader?: InitialQuestionReader;
   withdrawnMaterialVersionId?: string;
   mode: "disabled" | "synthetic" | "approved_live";
   presentation?: "inline" | "practice" | "history";
