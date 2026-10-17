@@ -1,5 +1,10 @@
 import { gradeSchema, LearningError, type ValidatedGrade } from "./domain";
 import { canonical } from "../intake/primitives";
+import {
+  registerModelOutputDiagnostic,
+  unsafeModelSchema,
+  type ModelOutputReason,
+} from "../model-output-diagnostics";
 import type {
   LearningModelRequest,
   LearningGradeValidatorPort,
@@ -24,14 +29,24 @@ function unsafe(value: string) {
     (p) => p.test(normalized) || p.test(normalized.replace(/\s+/gu, " ")),
   );
 }
+function reject(
+  reason: ModelOutputReason,
+  schemaPath: string,
+  schemaIssue = "other",
+): never {
+  throw registerModelOutputDiagnostic(
+    new LearningError("UNSAFE_OUTPUT", 422),
+    reason,
+    { schemaPath, schemaIssue },
+  );
+}
 function bounded(value: unknown) {
   let nodes = 0,
     characters = 0;
   const visit = (v: unknown, depth: number) => {
-    if (++nodes > 10000 || depth > 16)
-      throw new LearningError("UNSAFE_OUTPUT", 422);
+    if (++nodes > 10000 || depth > 16) reject("output_bound", "root", "bounds");
     if (typeof v === "string") characters += v.length;
-    if (characters > 200000) throw new LearningError("UNSAFE_OUTPUT", 422);
+    if (characters > 200000) reject("output_bound", "root", "bounds");
     if (v && typeof v === "object") {
       for (const key in v) {
         if (Object.hasOwn(v, key)) {
@@ -54,34 +69,54 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
   ): Promise<ValidatedGrade> {
     bounded(value);
     const parsed = gradeSchema.safeParse(value);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      if (
+        issue?.code === "custom" &&
+        issue.path.length === 2 &&
+        issue.path[0] === "items" &&
+        typeof issue.path[1] === "number"
+      )
+        reject("grade_verdict_relation", "items.[]");
+      unsafeModelSchema(
+        "business_schema",
+        parsed.error.issues,
+        new LearningError("UNSAFE_OUTPUT", 422),
+      );
+    }
+    if (parsed.data.items.length !== request.answers.length)
+      reject("grade_count", "items");
     if (
-      !parsed.success ||
-      parsed.data.items.length !== request.answers.length ||
-      (request.guided &&
-        (request.answers.length !== 1 ||
-          request.answers[0].questionId !== request.guided.questionId))
+      request.guided &&
+      (request.answers.length !== 1 ||
+        request.answers[0].questionId !== request.guided.questionId)
     )
-      throw new LearningError("UNSAFE_OUTPUT", 422);
+      reject("grade_guided_context", "items");
     const ids = new Set<string>();
     for (const item of parsed.data.items) {
       const answer = request.answers.find((a) => a.answerId === item.answerId);
       const question = request.source.questions.find(
         (q) => q.questionId === item.questionId,
       );
+      if (!answer) reject("grade_answer_binding", "items.[].answerId");
+      if (!question) reject("grade_question_binding", "items.[].questionId");
+      if (answer.questionId !== item.questionId)
+        reject("grade_answer_question", "items.[].questionId");
+      if (ids.has(item.answerId))
+        reject("grade_duplicate_answer", "items.[].answerId");
       if (
-        !answer ||
-        !question ||
-        answer.questionId !== item.questionId ||
-        ids.has(item.answerId) ||
         item.sources.some(
           (s) => !question.sources.some((qs) => canonical(qs) === canonical(s)),
-        ) ||
-        unsafe(item.feedback) ||
-        unsafe(item.nextPrompt) ||
-        item.keyPoints?.some(unsafe) ||
-        (request.guided && !item.keyPoints?.length)
+        )
       )
-        throw new LearningError("UNSAFE_OUTPUT", 422);
+        reject("grade_source_binding", "items.[].sources");
+      if (unsafe(item.feedback)) reject("forbidden_text", "items.[].feedback");
+      if (unsafe(item.nextPrompt))
+        reject("forbidden_text", "items.[].nextPrompt");
+      if (item.keyPoints?.some(unsafe))
+        reject("forbidden_text", "items.[].keyPoints.[]");
+      if (request.guided && !item.keyPoints?.length)
+        reject("grade_guided_keypoints", "items.[].keyPoints");
       ids.add(item.answerId);
       if (!request.guided) delete item.keyPoints;
       // Seeing the key points after saying "I don't know" is guided practice,
