@@ -352,6 +352,27 @@ test("temporary daily budget PR98 accepts only its exact source branch", async (
     } else await assert.rejects(operation);
   }
 });
+test("budget restoration PR99 accepts only its exact source branch", async () => {
+  for (const [number, branch, allowed] of [
+    [99, "codex/1.1-restore-daily-budget-10", true],
+    [98, "codex/1.1-restore-daily-budget-10", false],
+    [99, "codex/1.1-temp-daily-budget-13", false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) {
+      const result = await operation;
+      assert.equal(result.validationScope, "unvalidated");
+      assert.equal(result.uploadProcessingSchedule, undefined);
+    } else await assert.rejects(operation);
+  }
+});
 test("PR81 and PR82 accept only their own exact source branches", async () => {
   assert.deepEqual(uploadReviewGateRelease, {
     pullRequest: 82,
