@@ -394,6 +394,14 @@ test("fixed new OFF/ON sources prove questions and exact automatic archive witho
 });
 
 test("acceptance query is one fixed bound SELECT and structured output is fail closed", () => {
+  assert.equal(
+    queueSamples["queue-off"].sha256,
+    "e19c025429d8047f90b848071194fadc152b4d47abbb37fa20a3700a5f55c10a",
+  );
+  assert.equal(
+    queueSamples["queue-on"].sha256,
+    "4da6a7b9b63bc39bfa889d0d92c9f63403a3d83bc63060e97a7107e59734def0",
+  );
   assert.match(acceptanceSql, /^WITH matched AS \(/);
   assert.doesNotMatch(
     acceptanceSql,

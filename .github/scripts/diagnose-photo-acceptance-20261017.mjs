@@ -9,11 +9,11 @@ const mode = process.env.DIAGNOSTIC_MODE;
 // Hashes constrain the SELECT; neither hashes nor uploaded text leave it.
 const queueSamples = Object.freeze({
   "queue-off": {
-    sha256: "46e49bd0075dce4d8fc69c32e7f1c4fa53e51edd7d69e39c64010d978ac93757",
+    sha256: "e19c025429d8047f90b848071194fadc152b4d47abbb37fa20a3700a5f55c10a",
     generateExercises: false,
   },
   "queue-on": {
-    sha256: "c7751a0a99a4157bb930bdf5b16d9960ac89cee678a2d46a6c7249d1ca6afbf9",
+    sha256: "4da6a7b9b63bc39bfa889d0d92c9f63403a3d83bc63060e97a7107e59734def0",
     generateExercises: true,
   },
 });
