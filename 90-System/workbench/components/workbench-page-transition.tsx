@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
-import { flushSync } from "react-dom";
 import type {
   LocationPresentation,
   NavigationTransition,
@@ -66,7 +65,7 @@ export function useWorkbenchPageTransition(): LocationPresentation {
         try {
           const animation = document.startViewTransition(() => {
             // A quick later navigation/filter wins over an older callback.
-            if (request === revision.current) flushSync(update);
+            if (request === revision.current) update();
           });
           active.current = animation;
           // Skipped captures can reject ready; state still commits as normal.
@@ -80,12 +79,12 @@ export function useWorkbenchPageTransition(): LocationPresentation {
           // An unavailable capture must never block an accepted navigation.
         }
       }
-      flushSync(update);
+      update();
       fallback.current =
         document
           .querySelector(".workbench-page")
           ?.animate([{ opacity: 0.4 }, { opacity: 1 }], {
-            duration: 160,
+            duration: 80,
             easing: "ease-out",
           }) ?? null;
     },
