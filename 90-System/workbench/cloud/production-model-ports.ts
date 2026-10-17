@@ -96,6 +96,7 @@ export type ProductionModelDomainOptions = {
   permitTtlMs?: number;
   timeoutMs?: number;
   intakeTimeoutMs?: number;
+  learningPreflightTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
   now?: () => number;
   fetch?: typeof fetch;
@@ -111,6 +112,7 @@ export function createConfiguredProductionModelDomainPorts(
     policy: RUNTIME_PLATFORM_BUDGET_POLICY,
     budgetStage: "standard",
     intakeTimeoutMs: 90000,
+    learningPreflightTimeoutMs: 75000,
     outputTokens: { intake: 8192, learning: 2048 },
     templates: [
       { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
@@ -710,6 +712,7 @@ export async function createProductionModelDomainPorts(
       now,
       timeoutMs: options.timeoutMs,
       intakeTimeoutMs: options.intakeTimeoutMs,
+      learningPreflightTimeoutMs: options.learningPreflightTimeoutMs,
       budgetStage: options.budgetStage ?? "acceptance",
     },
     async revalidatePrepared(request, actor) {

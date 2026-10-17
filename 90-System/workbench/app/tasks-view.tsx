@@ -592,7 +592,9 @@ export function TasksView({
             >
               <option value="">全部课程</option>
               {data.courses.map((c) => (
-                <option key={c.id}>{c.id}</option>
+                <option key={c.id} value={c.id}>
+                  {taskCourseLabel({ course: c.id }, data.courses)}
+                </option>
               ))}
             </select>
           </label>
@@ -797,7 +799,7 @@ export function TasksView({
                   )}
                 {data.courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.id} · {c.name}
+                    {taskCourseLabel({ course: c.id }, data.courses)}
                   </option>
                 ))}
               </select>

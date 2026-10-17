@@ -2,6 +2,7 @@
 // inside native workerd against disposable D1. Every outbound request is local.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -10,6 +11,19 @@ const require = createRequire(path.join(app, "package.json"));
 const { Miniflare, NoOpLog } = require("miniflare");
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
+);
+const learningMigration = fs.readFileSync(
+  path.join(app, "cloud/migrations/stage3-drafts/0009-private-learning.sql"),
+  "utf8",
+);
+const learningTables = [
+  "private_learning_sessions",
+  "private_learning_model_calls",
+].map(
+  (name) =>
+    learningMigration.match(
+      new RegExp(`CREATE TABLE ${name} \\([\\s\\S]*?\\n\\);`),
+    )[0],
 );
 const { outputFiles } = await build({
   stdin: {
@@ -25,15 +39,18 @@ const { outputFiles } = await build({
         APPROVED_PLATFORM_AI_LIMITS, D1BudgetStateStore, FiniteBudgetGuard,
       } from "./cloud/intake/budget.ts";
       import { D1DraftAttemptLedger } from "./cloud/intake/ledger.ts";
+      import { createReviewedLearningModelLedger } from "./cloud/learning/model-ledger.ts";
       import { createProductionDeepSeekTransport } from "./cloud/production-deepseek.ts";
 
       export default { async fetch(request, env) {
         const phase = new URL(request.url).pathname.slice(1);
+        const learning = phase.startsWith("learning-");
         let unavailable = false, faultedCalls = 0;
         // Successful statements use native D1; the outage is a synthetic port fault.
         const database = { prepare(sql) {
           function statement(native) {
             return {
+              native,
               bind(...values) { return statement(native.bind(...values)); },
               async first(...args) {
                 if (unavailable) { faultedCalls++; throw Error("SYNTHETIC_D1_FAILURE"); }
@@ -46,7 +63,7 @@ const { outputFiles } = await build({
             };
           }
           return statement(env.DB.prepare(sql));
-        }};
+        }, async batch(statements) { return env.DB.batch(statements.map(s => s.native)); }};
         const now = Date.parse("2026-10-14T12:00:00Z");
         const accountId = crypto.randomUUID();
         const raw = {
@@ -56,17 +73,17 @@ const { outputFiles } = await build({
             capabilities: ["own:uploads:write", "own:learning:grade"],
             grantRevision: "synthetic-1",
           },
-          purpose: "intake_draft", operationId: crypto.randomUUID(),
+          purpose: learning ? "private_learning_grade" : "intake_draft", operationId: crypto.randomUUID(),
           attemptId: crypto.randomUUID(),
-          resource: { kind: "intake", id: crypto.randomUUID() },
-          templateId: "intake", maxOutputTokens: 64,
+          resource: { kind: learning ? "learning_session" : "intake", id: crypto.randomUUID() },
+          templateId: learning ? "learning" : "intake", maxOutputTokens: 64,
           source: { kind: "text", text: "Synthetic source only.", originalSha256: "c".repeat(64) },
         };
         const authority = createSyntheticModelProofAuthority({
           evidenceRef: "synthetic-native-not-production",
           modelVersion: "SYNTHETIC", priceVersion: "SYNTHETIC",
           checkedAt: "2026-10-14T11:00:00Z", expiresAt: "2026-10-14T14:00:00Z",
-          purposes: ["intake_draft"],
+          purposes: ["intake_draft", "private_learning_grade"],
           bound: { kind: "hosted_complete_input", inputTokens: 1000,
             completeAcceptedBillableInput: true, evidenceSha256: "a".repeat(64) },
           settlement: {
@@ -76,27 +93,42 @@ const { outputFiles } = await build({
             fixedRequestChargeMicros: 0, noOtherChargesInSupportedScope: true,
             evidenceSha256: "b".repeat(64),
           }, maxOutputTokens: 64,
-        }, [{ id: "intake", purpose: "intake_draft", text: "SYNTHETIC: return JSON." }]);
+        }, [{ id: raw.templateId, purpose: raw.purpose, text: "SYNTHETIC: return JSON." }]);
         const prepared = await prepareModelRequest(authority, raw, now);
         const quote = quoteModelRequest(prepared, now);
         const permit = issueModelExecutionPermit(quote, new Date(now + 60000).toISOString(), now);
-        await env.DB.prepare("INSERT INTO material_intakes VALUES(?,'awaiting_confirmation',?)")
+        if (learning) {
+          await env.DB.prepare("INSERT INTO auth_users VALUES(?)").bind(accountId).run();
+          const revision = crypto.randomUUID(), time = new Date(now).toISOString();
+          await env.DB.prepare("INSERT INTO private_learning_sessions VALUES(?,?,?,'active',?,?,?)")
+            .bind(accountId, raw.resource.id, revision, time, time, JSON.stringify({
+              ownerId: accountId, sessionId: raw.resource.id, revision, state: "active",
+              createdAt: time, updatedAt: time, source: { fingerprint: prepared.sourceSha256 },
+              job: { state: "running", attemptId: raw.attemptId, operationId: raw.operationId,
+                requestHash: prepared.requestHash },
+            })).run();
+        } else await env.DB.prepare("INSERT INTO material_intakes VALUES(?,'awaiting_confirmation',?)")
           .bind(raw.resource.id, JSON.stringify({ workDeadline: "2030-01-01T00:00:00Z",
             status: { modelJob: { operationId: raw.operationId } } })).run();
         const store = new D1BudgetStateStore(database);
         const { timeZone, ...limits } = APPROVED_PLATFORM_AI_LIMITS;
         const guard = new FiniteBudgetGuard({
           store, now: () => new Date(now), policy: {
-            ...limits, model: "deepseek-flash", intakeIds: [raw.resource.id],
+            ...limits, model: "deepseek-flash", intakeIds: learning ? [] : [raw.resource.id],
+            ...(learning ? { resourceScopes: [raw.resource] } : {}),
             expiresAt: "2026-10-14T14:00:00Z", maxCalls: 10,
             perCallCostMicros: 1000000, maxInputBytes: 256000, maxOutputTokens: 64,
           },
         });
-        const nativeLedger = new D1DraftAttemptLedger(database);
+        const nativeLedger = learning ? createReviewedLearningModelLedger({
+          database, transactionChecks: async start => [{
+            sql: "SELECT COUNT(*)=1 FROM auth_users WHERE id=?", bindings: [start.ownerId],
+          }],
+        }) : new D1DraftAttemptLedger(database);
         let release, entered = false, lateFinished = false;
         const stalled = new Promise((resolve) => { release = resolve; });
         const stall = async () => { entered = true; await stalled; lateFinished = true; };
-        let identityChecks = 0, sends = 0, refunds = 0;
+        let identityChecks = 0, sends = 0, refunds = 0, slowBeforeSendMs = 0;
         const confirmNotSent = guard.confirmNotSent.bind(guard);
         guard.confirmNotSent = async (...args) => { refunds++; return confirmNotSent(...args); };
         const logs = [];
@@ -108,13 +140,24 @@ const { outputFiles } = await build({
         console.error = log;
         console.info = log;
         const transport = createProductionDeepSeekTransport({ GRADER_API_KEY: "SYNTHETIC_ONLY" });
+        const auditLedger = {
+            begin: (start) => nativeLedger.begin(start),
+            async beforeSend(start) {
+              if (["before-send", "learning-preflight-timeout"].includes(phase)) await stall();
+              if (phase === "learning-slow-before-send") {
+                const begin = Date.now();
+                await new Promise(resolve => setTimeout(resolve, 220));
+                slowBeforeSendMs = Date.now() - begin;
+              }
+              if (learning) await nativeLedger.beforeSend(start);
+            },
+            finish: (result) => nativeLedger.finish(result),
+        };
         const executor = createSyntheticModelExecutor({
           store, guard, timeoutMs: 150, now: () => now,
-          intakeLedger: {
-            begin: (start) => nativeLedger.begin(start),
-            beforeSend: phase === "before-send" ? stall : async () => {},
-            finish: (result) => nativeLedger.finish(result),
-          },
+          ...(learning ? { learningLedger: auditLedger,
+            learningPreflightTimeoutMs: phase === "learning-preflight-timeout" ? 150 : 1200,
+          } : { intakeLedger: auditLedger }),
           revalidate: async () => {
             if (identityChecks === 3 && phase === "receipt-identity") await stall();
             if (++identityChecks === 3) {
@@ -130,6 +173,8 @@ const { outputFiles } = await build({
             settlementRef: "synthetic-settlement" }),
           transport: async (body, signal, beforeSend) => {
             sends++;
+            if (phase === "learning-ignored-transport") return new Promise(() => {});
+            if (phase === "learning-late-transport") { await stall(); beforeSend(); }
             return transport(body, signal, beforeSend);
           },
         });
@@ -153,16 +198,16 @@ const { outputFiles } = await build({
         console.info = originalInfo;
         const persisted = JSON.parse(await store.read("execution." + accountId + "." + raw.operationId));
         const pool = JSON.parse(await store.read("platform-ai-budget"));
-        const call = await env.DB.prepare("SELECT state,payload FROM material_model_calls WHERE attempt_id=?")
+        const call = await env.DB.prepare("SELECT state,payload FROM " + (learning ? "private_learning_model_calls" : "material_model_calls") + " WHERE attempt_id=?")
           .bind(raw.attemptId).first();
         return Response.json({ phase, result, replay, entered, lateFinished,
-          sends, refunds, outageObserved, faultedCalls, logs,
+          sends, refunds, outageObserved, faultedCalls, logs, slowBeforeSendMs,
           execution: { state: persisted.state, billing: persisted.result?.billing ?? null,
             failurePhase: persisted.failurePhase ?? null },
           reservation: { state: pool.reservations[0].state,
             reservedCostMicros: pool.reservations[0].reservedCostMicros,
             chargedCostMicros: pool.reservations[0].chargedCostMicros ?? null },
-          call: { state: call.state, billing: JSON.parse(call.payload).billing ?? null },
+          call: { state: call.state, billing: (learning ? JSON.parse(call.payload).result?.billing : JSON.parse(call.payload).billing) ?? null },
         });
       }};
     `,
@@ -179,6 +224,11 @@ for (const phase of [
   "d1-outage",
   "receipt-identity",
   "success",
+  "learning-slow-before-send",
+  "learning-preflight-timeout",
+  "learning-provider-timeout",
+  "learning-ignored-transport",
+  "learning-late-transport",
 ]) {
   test(
     `native executor: ${phase} preserves send and billing boundaries`,
@@ -197,13 +247,15 @@ for (const phase of [
         log: new NoOpLog(),
         d1Databases: { DB: "synthetic-native-execution" },
         d1Persist: false,
-        outboundService(request) {
+        async outboundService(request) {
           outbound++;
           assert.equal(
             request.url,
             "https://api.deepseek.com/chat/completions",
           );
           assert.equal(request.method, "POST");
+          if (phase === "learning-provider-timeout")
+            await new Promise((resolve) => setTimeout(resolve, 350));
           return Response.json(
             {
               model: "deepseek-flash",
@@ -234,6 +286,8 @@ for (const phase of [
           "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
           "CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,state TEXT NOT NULL,payload TEXT NOT NULL)",
           "CREATE TABLE material_model_calls(attempt_id TEXT PRIMARY KEY,intake_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
+          "CREATE TABLE auth_users(id TEXT PRIMARY KEY)",
+          ...learningTables,
         ])
           await db.prepare(ddl).run();
         const result = await (
@@ -270,10 +324,16 @@ for (const phase of [
                 entry.status <= 599,
             );
         }
-        if (["success", "receipt-identity"].includes(phase)) {
+        if (
+          ["success", "receipt-identity", "learning-slow-before-send"].includes(
+            phase,
+          )
+        ) {
           assert.deepEqual(
             result.result,
-            phase === "success" ? { success: true } : { code: "UNAVAILABLE" },
+            phase === "receipt-identity"
+              ? { code: "UNAVAILABLE" }
+              : { success: true },
           );
           assert.deepEqual(result.replay, { success: true });
           assert.equal(outbound, 1);
@@ -281,6 +341,8 @@ for (const phase of [
           assert.equal(result.execution.state, "complete");
           assert.equal(result.reservation.state, "consumed");
           assert.equal(result.reservation.chargedCostMicros, 2016);
+          if (phase === "learning-slow-before-send")
+            assert.ok(result.slowBeforeSendMs > 150);
           const logs = [
             { step: "model_execution", phase: "fetch_enter" },
             { step: "model_execution", phase: "fetch_response", status: 200 },
@@ -305,6 +367,35 @@ for (const phase of [
         }
         assert.deepEqual(result.result, { code: "UNAVAILABLE" });
         assert.deepEqual(result.replay, { code: "UNAVAILABLE" });
+        if (phase.startsWith("learning-")) {
+          assert.equal(outbound, phase === "learning-provider-timeout" ? 1 : 0);
+          assert.equal(
+            result.sends,
+            phase === "learning-preflight-timeout" ? 0 : 1,
+          );
+          assert.equal(result.execution.state, "unknown");
+          assert.equal(result.execution.billing, "unknown");
+          assert.equal(
+            result.execution.failurePhase,
+            phase === "learning-preflight-timeout"
+              ? "send_authorization"
+              : "transport",
+          );
+          assert.equal(result.reservation.state, "unknown");
+          assert.equal(result.reservation.chargedCostMicros, null);
+          assert.deepEqual(result.call, {
+            state: "unknown",
+            billing: "unknown",
+          });
+          if (phase === "learning-preflight-timeout") {
+            assert.equal(result.entered, true);
+            assert.equal(result.lateFinished, true);
+            assert.ok(
+              !result.logs.some((entry) => entry.phase.startsWith("fetch_")),
+            );
+          }
+          return;
+        }
         assert.equal(outbound, 0);
         assert.equal(result.sends, 0);
         assert.equal(result.reservation.chargedCostMicros, null);

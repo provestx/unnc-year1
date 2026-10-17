@@ -213,7 +213,11 @@ async function fixture(t, kind = "intake") {
 
 test("deadline configuration validates both values and reports effective per-purpose metadata", async (t) => {
   const f = await fixture(t);
-  for (const key of ["timeoutMs", "intakeTimeoutMs"]) {
+  for (const key of [
+    "timeoutMs",
+    "intakeTimeoutMs",
+    "learningPreflightTimeoutMs",
+  ]) {
     for (const value of [0, -1, 1.5, NaN, Infinity, 150001])
       assert.throws(
         () => f.runner({ [key]: value }),
@@ -228,6 +232,7 @@ test("deadline configuration validates both values and reports effective per-pur
   const defaults = api.modelExecutorBinding(f.runner());
   assert.equal(defaults.timeoutMs, 15000);
   assert.equal(defaults.intakeTimeoutMs, 15000);
+  assert.equal(defaults.learningPreflightTimeoutMs, undefined);
   const configured = api.modelExecutorBinding(
     f.runner({ intakeTimeoutMs: 90000 }),
   );
@@ -247,6 +252,7 @@ test("deadline configuration validates both values and reports effective per-pur
   const deployed = api.modelExecutorBinding(production.executor);
   assert.equal(deployed.timeoutMs, 15000);
   assert.equal(deployed.intakeTimeoutMs, 90000);
+  assert.equal(deployed.learningPreflightTimeoutMs, 75000);
 });
 
 test("intake override changes only intake dispatch and legacy timeout remains compatible", async (t) => {
