@@ -143,6 +143,12 @@ const enumSql = (expression, values) =>
   `CASE WHEN ${expression} IS NULL THEN 'none' WHEN ${expression} IN (${values.map((v) => `'${v}'`).join(",")}) THEN ${expression} ELSE 'unrecognized' END`;
 const flag = (payload, key) =>
   `CASE WHEN json_type(${payload},'${key}')='object' THEN 1 ELSE 0 END`;
+const capturedResponse =
+  "json_extract(e.payload,'$.receipt.capture.rawResponse')";
+const capturedReasoningPath = "$.choices[0].message.reasoning_content";
+// Unknown token usage stays null, including when any matched call omits it.
+const callTokenSum = (key) =>
+  `(SELECT CASE WHEN COUNT(*)>0 AND COUNT(CASE WHEN json_type(payload,'$.usage.${key}')='integer' AND json_extract(payload,'$.usage.${key}')>=0 THEN 1 END)=COUNT(*) THEN SUM(json_extract(payload,'$.usage.${key}')) ELSE NULL END FROM calls)`;
 // Username and retention are bound values. No raw identity, filename, source,
 // provider output, hashes, receipts, or budget binding is projected.
 const acceptanceSql = `WITH matched AS (
@@ -210,6 +216,13 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'executionReceiptPresent',COALESCE((SELECT ${flag("e.payload", "$.receipt")} FROM executions e),0),
     'executionCapturePresent',COALESCE((SELECT ${flag("e.payload", "$.receipt.capture")} FROM executions e),0),
     'captureKnownChargeMicros',(SELECT json_extract(e.payload,'$.receipt.capture.chargedCostMicros') FROM executions e),
+    'captureRequestModel',COALESCE((SELECT ${enumSql("json_extract(e.payload,'$.receipt.capture.requestParameters.model')", ["deepseek-flash"])} FROM executions e),'none'),
+    'captureThinkingType',COALESCE((SELECT ${enumSql("json_extract(e.payload,'$.receipt.capture.requestParameters.thinkingType')", ["enabled", "disabled"])} FROM executions e),'none'),
+    'captureReasoningEffort',COALESCE((SELECT ${enumSql("json_extract(e.payload,'$.receipt.capture.requestParameters.reasoningEffort')", ["low", "high", "max"])} FROM executions e),'none'),
+    'captureReasoningContentPresent',COALESCE((SELECT CASE WHEN json_valid(${capturedResponse}) THEN CASE WHEN json_type(${capturedResponse},'${capturedReasoningPath}') IS NOT NULL THEN 1 ELSE 0 END ELSE 0 END FROM executions e),0),
+    'captureReasoningContentChars',COALESCE((SELECT CASE WHEN json_valid(${capturedResponse}) THEN CASE WHEN json_type(${capturedResponse},'${capturedReasoningPath}')='text' THEN length(json_extract(${capturedResponse},'${capturedReasoningPath}')) ELSE 0 END ELSE 0 END FROM executions e),0),
+    'callReasoningTokens',${callTokenSum("reasoningTokens")},
+    'callCompletionTokens',${callTokenSum("completionTokens")},
     'usageRecordCount',(SELECT COUNT(*) FROM usage),
     'sentUsageCount',(SELECT COUNT(*) FROM usage WHERE sent_at IS NOT NULL),
     'settledUsageCount',(SELECT COUNT(*) FROM usage WHERE state='settled' AND charged_cost_micros IS NOT NULL),
@@ -260,6 +273,13 @@ const acceptanceSpec = {
   executionReceiptPresent: bit,
   executionCapturePresent: bit,
   captureKnownChargeMicros: nullableInteger,
+  captureRequestModel: enumeration(["deepseek-flash"]),
+  captureThinkingType: enumeration(["enabled", "disabled"]),
+  captureReasoningEffort: enumeration(["low", "high", "max"]),
+  captureReasoningContentPresent: bit,
+  captureReasoningContentChars: integer,
+  callReasoningTokens: nullableInteger,
+  callCompletionTokens: nullableInteger,
   usageRecordCount: integer,
   sentUsageCount: integer,
   settledUsageCount: integer,
