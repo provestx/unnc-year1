@@ -24,6 +24,13 @@
 
 主报告 HEAD 是运行前基线，status 如实记录未提交修改；对应产品和测试源码哈希匹配最终文件。相邻 `source-hashes.json` 另记录所有改动源码、测试与构建样式哈希。最终截图等待原生页面过渡和弹窗有限动画完成后捕获。先前截图时序、测试选择器失败尝试保留在本机 outputs 与 /tmp 日志，不计为通过。
 
+## 串行集成核对
+
+- 集成基线 `68758205ed445ce65dc1f8ac2bc9cc7b3d35ba3b`，交付 `fd6a9645ab5bf3bf9552c00f38c46a0d16ecf7ce`，无冲突。三个产品文件的工作区、暂存区与交付逐字节一致。
+- 新整合工作区空资料 build、tsc、14 单元、三个产品 TSX 的 ESLint/Prettier 通过；上述 16 项与 2 项浏览器证据来自原交付基线，未将它们称为整合 HEAD 重跑。五套较广浏览器套件仍未执行。
+- 独立实码复核无 P1/P2。模型与预算后台文件没有 UI 改动。当前 low 的新 JPEG 实际验收已在 PR69 通过，UI 在其后独立发布，不额外调用 AI。
+- PR70 固定分支/head/main/tree 来源保护，发布仍保留完整备份、lease、retain 和维护原状态；GitHub CI 按用户授权跳过，不能称为 CI 全绿。生产 UI 回读另记 PR。
+
 ## 截图
 
 - [课程页桌面](after-course-dialog-final-1280-courses.png) · [手机](after-course-dialog-final-390-courses.png)
