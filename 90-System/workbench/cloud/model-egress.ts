@@ -18,7 +18,8 @@ export type ModelCompletionRequest = {
   model: "deepseek-flash";
   messages: { role: "system" | "user"; content: string }[];
   response_format: { type: "json_object" };
-  thinking: { type: "disabled" };
+  thinking: { type: "enabled" };
+  reasoning_effort: "low";
   max_tokens: number;
   stream: false;
 };

@@ -281,7 +281,8 @@ export function createDeepSeekDraftProvider(
       });
       const body = JSON.stringify({
         model: DEEPSEEK_MODEL,
-        thinking: { type: "disabled" },
+        thinking: { type: "enabled" },
+        reasoning_effort: "low",
         response_format: { type: "json_object" },
         max_tokens: maxOutputTokens,
         stream: false,

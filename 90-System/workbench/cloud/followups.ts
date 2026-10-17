@@ -108,7 +108,8 @@ export async function generateFollowups(
       {
         model: graderModel(env),
         response_format: { type: "json_object" },
-        thinking: { type: "disabled" },
+        thinking: { type: "enabled" },
+        reasoning_effort: "low",
         max_tokens: 8192,
         stream: false,
         messages: [

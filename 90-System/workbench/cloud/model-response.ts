@@ -230,7 +230,11 @@ export function modelResponseContent(
     insist(message.role === "assistant", "envelope_message");
   if ("reasoning_content" in message)
     insist(
-      message.reasoning_content === null || message.reasoning_content === "",
+      message.reasoning_content === null ||
+        (typeof message.reasoning_content === "string" &&
+          message.reasoning_content.length <= 128_000 &&
+          new TextEncoder().encode(message.reasoning_content).byteLength <=
+            128_000),
       "envelope_reasoning",
     );
   if ("tool_calls" in message)
@@ -243,5 +247,7 @@ export function modelResponseContent(
       message.content.length <= maxCharacters,
     "envelope_content",
   );
+  // Thinking metadata is bounded above but never becomes business content.
+  // Legacy disabled-thinking captures may omit it or retain null/empty values.
   return message.content;
 }
