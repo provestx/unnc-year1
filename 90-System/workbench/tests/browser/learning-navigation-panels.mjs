@@ -124,7 +124,7 @@ function Followup(){
   window.requestSession=()=>setTarget(t=>({sessionId:'${sessionId}',requestId:t.requestId+1}));
   return <NativeFollowupPanel {...props} active={active} practiceSessionId={target.sessionId} practiceRequestId={target.requestId}/>;
 }
-createRoot(document.getElementById('root')).render(route==='/today'?<AccountToday data={${JSON.stringify(data)}} onTask={t=>log('task',t.title)} onTasks={()=>log('tasks')} onCourses={()=>log('courses')} onPractice={m=>log('practice',m)} onHistory={()=>log('history')} practiceAvailable drillAvailable/>:route==='/history'?<PrivateLearningPanel {...props} presentation='history' onContinue={(...v)=>log('continue',...v)}/>:<Followup/>);`,
+createRoot(document.getElementById('root')).render(route==='/today'?<AccountToday data={${JSON.stringify(data)}} onTask={t=>log('task',t.title)} onTasks={()=>log('tasks')} onCourses={()=>log('courses')} onPractice={m=>log('practice',m)} onHistory={()=>log('history')} practiceAvailable drillAvailable/>:route==='/mastery'?<PrivateLearningPanel {...props} presentation='practice' materialVersionId='${material}'/>:route==='/history'?<PrivateLearningPanel {...props} presentation='history' onContinue={(...v)=>log('continue',...v)}/>:<Followup/>);`,
 );
 await build({
   entryPoints: [path.join(temp, "harness.tsx")],
@@ -139,6 +139,7 @@ await build({
 });
 const states = new Map(),
   conflicted = new Set(),
+  heldReads = new Map(),
   requests = [],
   errors = [];
 const canonical = (value) =>
@@ -155,6 +156,10 @@ const server = http.createServer(async (request, response) => {
   let current = states.get(scenario);
   if (!current) {
     current = fresh();
+    if (scenario === "mastery-busy") {
+      current.mode = "mastery";
+      delete current.guided;
+    }
     states.set(scenario, current);
   }
   const json = (value, status = 200) => {
@@ -179,6 +184,20 @@ const server = http.createServer(async (request, response) => {
     );
   }
   requests.push({ scenario, method: request.method, path: url.pathname });
+  if (scenario === "mastery-busy")
+    await heldReads.get(url.pathname.split("/").at(-1))?.promise;
+  if (url.pathname.endsWith("/initial-questions")) {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    return response.end(
+      JSON.stringify({
+        setId: set,
+        materialVersionId: material,
+        revision: source.setRevision,
+        provenance: "existing_verified",
+        questions: current.source.questions,
+      }),
+    );
+  }
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -186,7 +205,7 @@ const server = http.createServer(async (request, response) => {
           sessionId,
           revision: current.revision,
           state: current.state,
-          mode: "drill",
+          mode: current.mode,
           createdAt: date,
           updatedAt: date,
         },
@@ -197,6 +216,7 @@ const server = http.createServer(async (request, response) => {
       candidates: current.guided.state === "passed" ? [] : [candidate],
     });
   if (url.pathname.endsWith("/session")) return json({ session: current });
+  if (url.pathname.endsWith("/mastery")) return json({ mastery: [null] });
   const bytes = [];
   for await (const chunk of request) bytes.push(chunk);
   const body = JSON.parse(Buffer.concat(bytes).toString());
@@ -333,6 +353,57 @@ async function layout(page) {
   );
 }
 try {
+  const hold = (name) => {
+    let release;
+    const promise = new Promise((resolve) => (release = resolve));
+    heldReads.set(name, { promise, release });
+    return () => {
+      heldReads.delete(name);
+      release();
+    };
+  };
+  const mastery = await open("/mastery", 390, "mastery-busy");
+  const start = mastery.getByRole("button", {
+    name: "开始个人练习",
+    exact: true,
+  });
+  await start.waitFor();
+  const releaseOpen = hold("open");
+  await start.click();
+  const saving = mastery.getByText(
+    "正在保存并核对练习，请稍候，无需重复提交。",
+    { exact: true },
+  );
+  await saving.waitFor();
+  assert.equal(await start.isDisabled(), true);
+  const releaseHistory = hold("history");
+  releaseOpen();
+  await mastery.getByLabel("当前个人练习", { exact: true }).waitFor();
+  assert.equal(await saving.isVisible(), true);
+  assert.equal(await start.isDisabled(), true);
+  releaseHistory();
+  await saving.waitFor({ state: "hidden" });
+  assert.equal(await start.isEnabled(), true);
+  assert.equal(
+    requests.filter(
+      (r) =>
+        r.scenario === "mastery-busy" &&
+        r.method === "POST" &&
+        r.path.endsWith("/open"),
+    ).length,
+    1,
+  );
+  const releaseRead = hold("history");
+  await mastery
+    .getByRole("button", { name: "刷新练习列表", exact: true })
+    .click();
+  const reading = mastery.getByText("正在读取练习记录，请稍候。", {
+    exact: true,
+  });
+  await reading.waitFor();
+  assert.equal(await saving.isVisible(), false);
+  releaseRead();
+  await reading.waitFor({ state: "hidden" });
   for (const width of [320, 390, 1280]) {
     const page = await open("/today", width);
     assert.deepEqual(
@@ -534,9 +605,10 @@ try {
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS today sorting/navigation/320/390/1280; guided correction, 不会, repeated targets, inactive reads and hidden drafts; read-only history; uncertain grade and 409 GET-only reconciliation; synthetic component harness only.",
+    "PASS delayed mastery open/read busy status and single POST; today sorting/navigation/320/390/1280; guided correction, 不会, repeated targets, inactive reads and hidden drafts; read-only history; uncertain grade and 409 GET-only reconciliation; synthetic component harness only.",
   );
 } finally {
+  for (const held of heldReads.values()) held.release();
   for (const context of contexts) await context.close();
   await browser.close();
   await new Promise((resolve) => server.close(resolve));
