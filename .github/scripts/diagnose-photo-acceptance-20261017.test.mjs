@@ -434,12 +434,12 @@ test("acceptance query is one fixed bound SELECT and structured output is fail c
     }
     argumentCounts.push(count);
   }
-  assert.equal(argumentCounts.length, 2);
+  assert.deepEqual(argumentCounts, [40, 88]);
   assert.equal(
     argumentCounts.reduce((a, b) => a + b, 0),
     128,
   );
-  assert.ok(argumentCounts.every((count) => count <= 126));
+  assert.ok(argumentCounts.every((count) => count <= 88));
   for (const bad of [
     { matchedCount: 0, sample: null, sampleDetails: "{}" },
     { matchedCount: 1, sample: "{}", sampleDetails: null },

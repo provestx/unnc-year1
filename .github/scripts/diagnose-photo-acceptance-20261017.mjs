@@ -355,8 +355,9 @@ const acceptanceSpec = {
   settledChargeMicros: integer,
   allUsageChargesKnown: bit,
 };
-// Keep each SQL json_object below D1's 127-argument limit. Merge only the two
-// fixed objects, reject overlap/extra fields, then apply the unchanged allowlist.
+// This fixed query failed with one 128-argument json_object; the 40/88 split
+// succeeded in D1 run 39010118105. This is not a general function-limit claim.
+// Merge only the fixed objects, reject overlap/extra fields, then apply the allowlist.
 const readAcceptanceSample = (raw) => {
   exact(raw, {
     matchedCount: (v) => integer(v) && v <= 2,
