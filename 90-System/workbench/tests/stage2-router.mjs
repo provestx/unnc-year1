@@ -434,6 +434,101 @@ test("multipart fields reject client hash and pass bytes only after mutation gua
     assert.equal(f.calls.mutation, 1);
   }
 });
+test("automatic upload intent is all-or-none and never accepts caller authority", async () => {
+  const courseId = "44444444-4444-4444-8444-444444444444";
+  const automatic = {
+    processingMode: "automatic",
+    courseId,
+    generateExercises: "false",
+  };
+  for (const [fields, expected] of [
+    [{}, undefined],
+    [automatic, false],
+    [{ ...automatic, generateExercises: "true" }, true],
+    [{ courseId, generateExercises: "false" }, "invalid"],
+    [{ processingMode: "automatic", courseId }, "invalid"],
+    [{ ...automatic, courseId: "not-a-course" }, "invalid"],
+    [{ ...automatic, generateExercises: "FALSE" }, "invalid"],
+    [{ ...automatic, ownerId: id }, "invalid"],
+  ]) {
+    const f = fixture();
+    f.adapters.intake.upload = async (principal, input) => {
+      f.calls.service++;
+      assert.equal(principal, f.principal);
+      assert.equal(input.filename, "课件.pdf");
+      assert.deepEqual(
+        input.autoProcess,
+        expected === undefined
+          ? undefined
+          : { courseId, generateExercises: expected },
+      );
+      return { marker: "SYNTHETIC_ONLY" };
+    };
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", operation.operationId);
+    form.set("filename", "课件.pdf");
+    form.set("file", new Blob(["%PDF-SYNTHETIC-ONLY"]), "课件.pdf");
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    const response = await stage2Request(
+      new Request(origin + "/api/local/v2/intake/upload", {
+        method: "POST",
+        headers: { Origin: origin, "X-Workbench-CSRF": "synthetic-csrf" },
+        body: form,
+      }),
+      f.adapters,
+    );
+    assert.equal(response.status, expected === "invalid" ? 422 : 200);
+    assert.equal(f.calls.service, expected === "invalid" ? 0 : 1);
+    assert.equal(f.calls.mutation, 1);
+  }
+});
+test("queue GET is own authenticated metadata only, bounded and never dispatches", async () => {
+  const f = fixture();
+  f.adapters.intake.queue = async (principal, input) => {
+    f.calls.service++;
+    assert.equal(principal, f.principal);
+    assert.deepEqual(input, { cursor: "opaque-cursor", limit: 20 });
+    return { contractVersion: "unnc-stage2-v1", items: [], nextCursor: null };
+  };
+  const response = await stage2Request(
+    f.request("/api/local/v2/intake/queue?cursor=opaque-cursor&limit=20", {
+      method: "GET",
+    }),
+    f.adapters,
+  );
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.equal(f.calls.mutation, 0);
+  assert.equal(f.calls.service, 1);
+  for (const suffix of [
+    "?limit=0",
+    "?limit=51",
+    "?limit=1&limit=2",
+    "?ownerId=" + id,
+    "?cursor=" + "x".repeat(241),
+  ]) {
+    await code(
+      await stage2Request(
+        f.request("/api/local/v2/intake/queue" + suffix, { method: "GET" }),
+        f.adapters,
+      ),
+      422,
+      "INVALID_INPUT",
+    );
+  }
+  assert.equal(f.calls.service, 1);
+  f.adapters.identity.resolve = async () => null;
+  await code(
+    await stage2Request(
+      f.request("/api/local/v2/intake/queue", { method: "GET" }),
+      f.adapters,
+    ),
+    401,
+    "AUTH_REQUIRED",
+  );
+  assert.equal(f.calls.service, 1);
+});
 test("clean-page redirect fallback is refused without reading an original", async () => {
   const f = fixture();
   let originalReads = 0;

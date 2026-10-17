@@ -10,6 +10,7 @@ import type {
   UploadMediaType,
   SourceUnit,
 } from "../../lib/stage2-contracts";
+import type { AutomaticUploadIntent } from "./automatic-processing";
 
 export type ParsedPage = { page: number; text: string; unit?: SourceUnit };
 export type ParsedDocument = {
@@ -34,6 +35,7 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  autoProcess?: AutomaticUploadIntent;
   status: IntakeStatus;
   ownerId: string;
   filename: string;
