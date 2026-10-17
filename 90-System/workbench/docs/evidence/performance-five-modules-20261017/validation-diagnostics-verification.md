@@ -22,3 +22,7 @@
 按约800净增拆为静态理由PR110与执行记录依赖PR；PR110已合入main `2e91ae4861b2c9484b91b7a673e642fc5f678ad6`，本分支整合该main以包含已发布PR109核对悬浮窗。原核对窗真实provestx点击/关闭/Escape/重开已验收，真实资料正文不入库。此整合尚未发布；仅最终精确来源树可发布，静态理由依赖不单独部署。
 
 最终依赖PR实际为112：登记该精确来源，保留main/branch/tree失配拒绝。合入核对窗后的实际组合再次串行执行guided/configured14＋持久化8＋promotion16，38/38通过；日志`/tmp/unnc-learning-diagnostic-release-integration.log`。最终TypeScript、相关ESLint/Prettier、构建均通过，日志`/tmp/unnc-learning-diagnostic-release-{typescript,lint,format,build}.log`。原纯校验160对应的lib文件保持相同；不把复用结果称为新CI。此次仍无新真实AI。
+
+随后PR111已由另一发布线程合入并发布main `f19199dffce3f01ae431203ee6321b5364bae5e4`。本候选再合入该main，来源表同时保留PR111与112。交叉审查发现旧恢复工作台checkTask新增的提前completed/webChecked会在确认前显示“网站已保存”，其整对象rollback还可在晚到失败时覆盖刷新得到的新版行；因此最小撤去这两块，保留匹配回执后更新及非阻塞后台刷新。原生provest/provestx任务路径未改，核对悬浮窗不改；用户取消的掌握检测还原不实施。
+
+此最终整合本地实测：模型/guided/configured/持久化/来源38/38（`/tmp/unnc-learning-final-integration.log`）、legacy确认边界5/5、核对窗4/4（1280/390/320、GET9/写入0/外部0/页面错误0）；TypeScript、定向ESLint、Prettier和build通过（`/tmp/unnc-learning-final-{typescript,lint,format,build}.log`）。本地首次启动因沙箱端口和缺省Playwright缓存路径受限，已用获准本地端口与已安装Chrome重跑通过，不称为CI失败或线上证据。真实AI仍待本候选发布后用新操作验收。

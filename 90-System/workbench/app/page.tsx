@@ -111,7 +111,7 @@ const SESSION_RECHECK_INTERVAL_MS = 60_000;
 const SILENT_SESSION_RETRY_MS = 1000;
 // Keep the mounted editor state while hiding every private portal as well as
 // the main tree. Only the separate, public validation status remains visible.
-const sessionValidationCss = `html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-revalidating] body > :not(#workbench-session-validation):not(#workbench-maintenance) * { pointer-events: none !important; } html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance) *, html[data-workbench-maintenance] body > :not(#workbench-maintenance), html[data-workbench-maintenance] body > :not(#workbench-maintenance) * { visibility: hidden !important; pointer-events: none !important; }`;
+const sessionValidationCss = `html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance), html[data-workbench-session-hidden] body > :not(#workbench-session-validation):not(#workbench-maintenance) *, html[data-workbench-maintenance] body > :not(#workbench-maintenance), html[data-workbench-maintenance] body > :not(#workbench-maintenance) * { visibility: hidden !important; pointer-events: none !important; }`;
 type ValidationFocus = {
   element: HTMLElement;
   start?: number | null;
@@ -228,7 +228,9 @@ export default function Workbench() {
     const previousFetch = window.fetch;
     const guardPrivateInteraction = (event: Event) => {
       if (
-        document.documentElement.hasAttribute("data-workbench-revalidating") &&
+        document.documentElement.hasAttribute(
+          "data-workbench-session-hidden",
+        ) &&
         !(
           event.target instanceof Element &&
           event.target.closest("#workbench-session-validation")
@@ -822,9 +824,9 @@ export default function Workbench() {
             }
           : previous,
       );
-      await refreshTasks();
+      void refreshTasks();
     } catch (e) {
-      if (current())
+      if (current()) {
         setError(
           e instanceof Error && e.name === "AbortError"
             ? "保存响应超时，尚未确认结果；可再次点击重试或刷新查看。"
@@ -832,6 +834,7 @@ export default function Workbench() {
               ? e.message
               : "任务保存失败，请重试。",
         );
+      }
     } finally {
       clearTimeout(timeout);
       taskWriteBusy.current = false;
