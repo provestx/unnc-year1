@@ -522,9 +522,12 @@ const encoderBytes = (text: string) => new TextEncoder().encode(text);
 
 export async function revalidatePreparedModelAuthority(
   request: PreparedModelRequest,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
   const state = requirePreparedModelRequest(request);
   await state.authority.revalidate?.();
+  if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
 }
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
@@ -920,6 +923,11 @@ export function issueModelExecutionPermit(
   permits.set(permit, { request: state, expiresAt: expiry, used: false });
   return permit;
 }
+export class ModelPermitExpiredError extends IntakeError {
+  constructor() {
+    super("MODEL_DISABLED", 503);
+  }
+}
 export function checkModelExecutionProof(
   request: PreparedModelRequest,
   quote: ModelRequestQuote,
@@ -935,10 +943,10 @@ export function checkModelExecutionProof(
     !p ||
     p.request !== state ||
     p.used ||
-    p.expiresAt <= now ||
     state.authority.realm !== realm
   )
     return fail();
+  if (p.expiresAt <= now) throw new ModelPermitExpiredError();
   fresh(state.authority, now);
   if (consume) p.used = true;
   return state;
@@ -951,6 +959,7 @@ export function recheckConsumedModelPermit(
 ): void {
   const state = requirePreparedModelRequest(request),
     p = permits.get(permit);
-  if (!p || p.request !== state || !p.used || p.expiresAt <= now) return fail();
+  if (!p || p.request !== state || !p.used) return fail();
+  if (p.expiresAt <= now) throw new ModelPermitExpiredError();
   fresh(state.authority, now);
 }

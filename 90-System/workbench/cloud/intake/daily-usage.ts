@@ -64,6 +64,9 @@ const spent = "CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END";
 const activeQuestions =
   "CASE WHEN state IN ('reserved','sent','unknown','settled') THEN questions ELSE 0 END";
 const marker = "__legacy_budget_import__";
+const checkActive = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new DailyUsageError("UNAVAILABLE", 503);
+};
 
 // Only trusted server callers supply identity, quote and question count.
 export class D1DailyUsage {
@@ -97,27 +100,41 @@ export class D1DailyUsage {
       id,
     ).first<Row>();
   }
-  async settlementRequest(attemptId: string, requestHash: string) {
+  async settlementRequest(
+    attemptId: string,
+    requestHash: string,
+    signal?: AbortSignal,
+  ) {
+    checkActive(signal);
     const row = await this.row(attemptId);
+    checkActive(signal);
     if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
     const request = fields.strip().parse({
       ...row,
       requestHash,
       ...(row.budget_binding ? { budgetBinding: row.budget_binding } : {}),
     });
-    await this.match(request);
+    await this.match(request, signal);
+    checkActive(signal);
     return request;
   }
-  async budgetAttempt(attemptId: string) {
-    await this.boot();
+  async budgetAttempt(attemptId: string, signal?: AbortSignal) {
+    await this.boot(signal);
+    checkActive(signal);
     const row = await this.row(attemptId);
+    checkActive(signal);
     if (!row?.budget_binding || !row.reserved_at)
       throw new DailyUsageError("UNAVAILABLE", 503);
     return row;
   }
-  async preserveBudgetBinding(request: DailyUsageRequest) {
-    await this.boot();
+  async preserveBudgetBinding(
+    request: DailyUsageRequest,
+    signal?: AbortSignal,
+  ) {
+    await this.boot(signal);
+    checkActive(signal);
     const row = await this.row(request.attemptId);
+    checkActive(signal);
     if (!row?.budget_binding) return request;
     // Old request hashes include their original policyHash. Keep those bytes
     // for idempotency; the hash no longer decides whether runtime may spend.
@@ -130,19 +147,25 @@ export class D1DailyUsage {
     } catch {
       throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
     }
+    checkActive(signal);
     return {
       ...request,
       reservedCostMicros: row.reservedCostMicros,
       budgetBinding: row.budget_binding,
     };
   }
-  private async boot() {
-    if (await this.row(marker)) return;
+  private async boot(signal?: AbortSignal) {
+    checkActive(signal);
+    const imported = await this.row(marker);
+    checkActive(signal);
+    if (imported) return;
     const old = await this.statement(
       "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:platform-ai-budget'",
     ).first<{ payload: string }>();
+    checkActive(signal);
     if (!old) throw new DailyUsageError("UNAVAILABLE", 503);
     const state = await parsePlatformBudgetState(old.payload);
+    checkActive(signal);
     const statements = await Promise.all(
       state.reservations.map(async (r) => {
         const request = fields.strip().parse({
@@ -177,6 +200,7 @@ export class D1DailyUsage {
         );
       }),
     );
+    checkActive(signal);
     statements.push(
       this.statement(
         "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'1970-01-01','legacy:admin','upload',?,0,0,NULL,'imported') ON CONFLICT(attempt_id) DO NOTHING",
@@ -188,12 +212,18 @@ export class D1DailyUsage {
         old.payload,
       ),
     );
+    checkActive(signal);
     await this.run(statements);
+    checkActive(signal);
   }
-  async remaining(principalKey: string): Promise<DailyUsageRemaining> {
+  async remaining(
+    principalKey: string,
+    signal?: AbortSignal,
+  ): Promise<DailyUsageRemaining> {
     if (!principal.safeParse(principalKey).success)
       throw new DailyUsageError("INVALID_INPUT", 400);
-    await this.boot();
+    await this.boot(signal);
+    checkActive(signal);
     const day = this.day();
     const month = day.slice(0, 7);
     const totals = await this.statement(
@@ -204,6 +234,7 @@ export class D1DailyUsage {
       day,
       month,
     ).first<{ q: number; p: number; d: number; t: number }>();
+    checkActive(signal);
     if (
       !totals ||
       Object.values(totals).some((n) => !Number.isSafeInteger(n) || n < 0)
@@ -227,22 +258,26 @@ export class D1DailyUsage {
       totalCostMicros: Math.max(0, 100_000_000 - totals.t),
     };
   }
-  private async match(request: DailyUsageRequest) {
+  private async match(request: DailyUsageRequest, signal?: AbortSignal) {
+    checkActive(signal);
     if (!input.safeParse(request).success)
       throw new DailyUsageError("INVALID_INPUT", 400);
-    await this.boot();
+    await this.boot(signal);
+    checkActive(signal);
     const row = await this.row(request.attemptId);
+    checkActive(signal);
     if (row && row.request_hash !== (await requestHash(request)))
       throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
+    checkActive(signal);
     return row;
   }
-  private async receipt(row: Row, replayed: boolean) {
+  private async receipt(row: Row, replayed: boolean, signal?: AbortSignal) {
     return {
       attemptId: row.attemptId,
       day: row.day,
       state: row.state,
       replayed,
-      remaining: await this.remaining(row.principalKey),
+      remaining: await this.remaining(row.principalKey, signal),
     };
   }
   // Deterministic practice consumes question allowance, with no money hold or
@@ -403,15 +438,16 @@ export class D1DailyUsage {
     }
     return this.receipt((await this.row(request.attemptId))!, false);
   }
-  async beforeSend(request: DailyUsageRequest) {
-    const row = await this.match(request);
+  async beforeSend(request: DailyUsageRequest, signal?: AbortSignal) {
+    const row = await this.match(request, signal);
+    checkActive(signal);
     if (row?.state !== "reserved")
       throw new DailyUsageError("ATTEMPT_REPLAY", 409);
     if (!row || row.day !== this.day())
       throw new DailyUsageError(
         "DAY_CHANGED",
         409,
-        await this.remaining(request.principalKey),
+        await this.remaining(request.principalKey, signal),
       );
     const sentAt = (this.options.now?.() ?? new Date()).toISOString();
     const statements = [
@@ -427,10 +463,11 @@ export class D1DailyUsage {
     try {
       await this.run(statements);
     } catch {
+      checkActive(signal);
       throw new DailyUsageError(
         "ATTEMPT_REPLAY",
         409,
-        await this.remaining(request.principalKey),
+        await this.remaining(request.principalKey, signal),
       );
     }
     this.sendPeriods.set(request.attemptId, {
@@ -438,7 +475,10 @@ export class D1DailyUsage {
       sentAt,
       phase: "pending",
     });
-    return this.receipt((await this.row(request.attemptId))!, false);
+    checkActive(signal);
+    const saved = (await this.row(request.attemptId))!;
+    checkActive(signal);
+    return this.receipt(saved, false, signal);
   }
   assertSendPeriod(attemptId: string): void {
     const period = this.sendPeriods.get(attemptId);

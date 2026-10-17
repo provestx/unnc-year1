@@ -305,6 +305,8 @@ for (const phase of [
             [
               "send_authorization",
               "identity_revalidation",
+              "preflight_timeout",
+              "permit_expiry",
               "image_policy",
               "transport",
               "response_read",
@@ -378,7 +380,7 @@ for (const phase of [
           assert.equal(
             result.execution.failurePhase,
             phase === "learning-preflight-timeout"
-              ? "send_authorization"
+              ? "preflight_timeout"
               : "transport",
           );
           assert.equal(result.reservation.state, "unknown");

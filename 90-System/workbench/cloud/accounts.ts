@@ -49,6 +49,7 @@ import {
   accountLifecycleEnabled,
   accountLifecycleState,
 } from "./access/account-lifecycle";
+import { assertAccessReadActive } from "./access/grants";
 import {
   readLegacyOwnerBinding,
   resolveLegacyOwnerLogin,
@@ -536,15 +537,21 @@ async function identify(
   env: AccountEnv,
   request: Request,
   helpers: Helpers,
-  options: { touchSession?: boolean } = {},
+  options: { touchSession?: boolean; signal?: AbortSignal } = {},
 ): Promise<Identity | null> {
+  // Cancellation applies only to read-only revalidation. Session-touch writes
+  // retain their existing acknowledgement semantics.
+  const signal = options.touchSession === false ? options.signal : undefined;
+  assertAccessReadActive(signal);
   const token = cookie(request, cookiePolicy(env, request).session);
   if (!token) return null;
   if (/^v2\.[a-f0-9]{64}$/.test(token)) {
+    const digest = await tokenHash(token);
+    assertAccessReadActive(signal);
     const row = await env.DB.prepare(
       "SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?",
     )
-      .bind(await tokenHash(token))
+      .bind(digest)
       .first<{
         user_id: string | null;
         role: Identity["role"];
@@ -554,6 +561,7 @@ async function identify(
         last_seen_at: number;
         expires_at: number;
       }>();
+    assertAccessReadActive(signal);
     const now = Date.now();
     if (
       !row ||
@@ -583,15 +591,20 @@ async function identify(
       )
         .bind(now, await tokenHash(token), now)
         .run();
-    if (
-      row.role === "user" &&
-      (await accountLifecycleState(env.DB, row.user_id!)).state !== "active"
-    )
-      return null;
+    if (row.role === "user") {
+      const lifecycle = await accountLifecycleState(
+        env.DB,
+        row.user_id!,
+        signal,
+      );
+      assertAccessReadActive(signal);
+      if (lifecycle.state !== "active") return null;
+    }
     const legacyBinding =
       !hasNativeAccountPolicy(env.DB) && row.role === "admin"
         ? await readLegacyOwnerBinding(env.DB)
         : null;
+    assertAccessReadActive(signal);
     let username = legacyBinding ? "Provest" : row.username || row.role;
     if (row.role === "user" && env.STAGE2_ACCESS_ENABLED === "true") {
       const profile = await env.DB.prepare(
@@ -599,6 +612,7 @@ async function identify(
       )
         .bind(row.user_id)
         .first<{ display_username: string }>();
+      assertAccessReadActive(signal);
       username = accountDisplayNames(env.DB, {
         accountId: row.user_id!,
         usernameNormalized: username,
@@ -616,23 +630,25 @@ async function identify(
   }
   if (!env.SESSION_SECRET) return null;
   const role = await helpers.legacyRole(request, env.SESSION_SECRET);
+  assertAccessReadActive(signal);
   if (!role || (hasNativeAccountPolicy(env.DB) && role !== "admin"))
     return null;
-  if (
-    await env.DB.prepare(
-      "SELECT token_hash FROM auth_revoked_legacy WHERE token_hash=?",
-    )
-      .bind(await tokenHash(token))
-      .first()
+  const digest = await tokenHash(token);
+  assertAccessReadActive(signal);
+  const revoked = await env.DB.prepare(
+    "SELECT token_hash FROM auth_revoked_legacy WHERE token_hash=?",
   )
-    return null;
+    .bind(digest)
+    .first();
+  assertAccessReadActive(signal);
+  if (revoked) return null;
   return { id: "legacy:" + role, username: role, role, token, legacy: true };
 }
 export function resolveAccountIdentity(
   env: AccountEnv,
   request: Request,
   legacyRole: Helpers["legacyRole"],
-  options: { touchSession?: boolean } = {},
+  options: { touchSession?: boolean; signal?: AbortSignal } = {},
 ) {
   return identify(
     env,

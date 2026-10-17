@@ -1,5 +1,5 @@
 import { uuid } from "../../lib/stage2-contracts";
-import { AccessError } from "./grants";
+import { AccessError, assertAccessReadActive } from "./grants";
 import type { Contributor } from "../../lib/stage2-contracts";
 
 // Explicit server construction only. No env string or client flag enables this
@@ -19,12 +19,18 @@ export function bindAccountLifecycle(
 export function accountLifecycleEnabled(db: D1Database): boolean {
   return bindings.has(db);
 }
-export async function accountLifecycleState(db: D1Database, id: string) {
+export async function accountLifecycleState(
+  db: D1Database,
+  id: string,
+  signal?: AbortSignal,
+) {
+  assertAccessReadActive(signal);
   if (!bindings.has(db)) return { state: "active" as const, revision: null };
   const row = await db
     .prepare("SELECT state,revision FROM account_lifecycle WHERE user_id=?")
     .bind(id)
     .first<{ state: string; revision: string }>();
+  assertAccessReadActive(signal);
   if (!row) return { state: "active" as const, revision: null };
   if (
     !["active", "deactivated"].includes(row.state) ||
@@ -36,9 +42,15 @@ export async function accountLifecycleState(db: D1Database, id: string) {
     revision: row.revision,
   };
 }
-export async function accountLifecycleChecks(db: D1Database, id: string) {
+export async function accountLifecycleChecks(
+  db: D1Database,
+  id: string,
+  signal?: AbortSignal,
+) {
+  assertAccessReadActive(signal);
   if (!bindings.has(db)) return [];
-  const state = await accountLifecycleState(db, id);
+  const state = await accountLifecycleState(db, id, signal);
+  assertAccessReadActive(signal);
   if (state.state !== "active") throw new AccessError("FORBIDDEN");
   return [
     {
