@@ -660,6 +660,106 @@ test("scope mismatch causes zero network; permission refusal stops after one req
   }
 });
 
+test("HTTP 400 exposes only numeric codes and fixed classification buckets without retry or private error text", async () => {
+  const messages = [
+    ["bind", "Wrong number of bindings: PRIVATE_TOKEN SELECT PRIVATE_SQL"],
+    ["schema", "no such table: PRIVATE_BODY"],
+    ["syntax", "near PRIVATE_SQL: syntax error"],
+    ["complexity", "too many references to PRIVATE_SQL"],
+    ["permission", "not authorized PRIVATE_TOKEN"],
+    ["other", "PRIVATE_UNRECOGNIZED_ERROR"],
+  ];
+  for (const [bucket, message] of messages) {
+    let calls = 0,
+      bodyReads = 0;
+    const r = await performanceAcceptance(env, async () => {
+      calls++;
+      return {
+        status: 400,
+        ok: false,
+        json: async () => {
+          bodyReads++;
+          return {
+            success: false,
+            errors: [{ code: 7500, message, privateBody: "PRIVATE_BODY" }],
+            headers: { Authorization: "PRIVATE_TOKEN" },
+            sql: acceptanceSql,
+          };
+        },
+      };
+    });
+    assert.equal(calls, 1);
+    assert.equal(bodyReads, 1);
+    assert.equal(r.queryCount, 1);
+    assert.equal(r.code, "HTTP_ERROR");
+    assert.equal(r.httpStatus, 400);
+    assert.deepEqual(r.queryError, {
+      bodyState: "parsed",
+      numericCodes: [7500],
+      buckets: { [bucket]: 1 },
+    });
+    for (const secret of [
+      "PRIVATE_",
+      acceptanceSql,
+      env.CLOUDFLARE_API_TOKEN,
+      ...fixedParams,
+    ])
+      assert.equal(JSON.stringify(r).includes(secret), false);
+  }
+});
+
+test("HTTP 400 malformed error bodies cannot add strings, unsafe codes or unbounded buckets", async () => {
+  for (const errors of [
+    [{ code: "PRIVATE_CODE", message: "PRIVATE_MESSAGE" }],
+    [
+      { code: -1 },
+      { code: 1.5 },
+      { code: Number.MAX_SAFE_INTEGER },
+      { code: 7500, message: "X".repeat(8193) },
+    ],
+    [],
+    Array.from({ length: 21 }, () => ({
+      code: 7500,
+      message: "PRIVATE_MESSAGE",
+    })),
+  ]) {
+    const r = await performanceAcceptance(env, async () => ({
+      status: 400,
+      ok: false,
+      json: async () => ({ errors, PRIVATE_FIELD: "PRIVATE_BODY" }),
+    }));
+    assert.equal(r.code, "HTTP_ERROR");
+    assert.equal(r.queryError.numericCodes.every(Number.isSafeInteger), true);
+    assert.equal(
+      Object.keys(r.queryError.buckets).every((k) =>
+        [
+          "bind",
+          "schema",
+          "syntax",
+          "complexity",
+          "permission",
+          "other",
+        ].includes(k),
+      ),
+      true,
+    );
+    assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+  }
+  const r = await performanceAcceptance(env, async () => ({
+    status: 400,
+    ok: false,
+    json: async () => {
+      throw Error("PRIVATE_TOKEN");
+    },
+  }));
+  assert.deepEqual(r.queryError, {
+    bodyState: "unavailable",
+    numericCodes: [],
+    buckets: { other: 1 },
+  });
+  assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+});
+
 test("strict output rejects unfamiliar columns, missing/new unsafe counters and unconfirmed writes", async (t) => {
   const f = fixture();
   t.after(() => f.db.close());

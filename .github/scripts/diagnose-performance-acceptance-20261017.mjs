@@ -160,6 +160,68 @@ const validExtras = (row) =>
   );
 const extraKeys = [...countKeys, ...nullableKeys];
 const scope = "fixed-performance-acceptance-20261017";
+const errorBuckets = [
+  [
+    "permission",
+    /not authorized|unauthori[sz]ed|permission denied|not permitted|authentication|access denied/i,
+  ],
+  [
+    "bind",
+    /\bbind(?:ing)?s?\b|bound parameter|parameter (?:count|number|index)|incorrect number of bindings/i,
+  ],
+  [
+    "schema",
+    /no such (?:table|column|function)|unknown (?:table|column)|ambiguous column name|(?:table|column).*(?:does not exist|not found)/i,
+  ],
+  ["syntax", /syntax error|incomplete input|unrecognized token|misuse of/i],
+  [
+    "complexity",
+    /too many|expression tree|parser stack|query (?:is )?too complex|statement (?:is )?too long|exceed(?:s|ed)?.*(?:limit|maximum)|SQLITE_(?:TOOBIG|NOMEM)/i,
+  ],
+];
+// Raw messages are used only inside this classifier, never returned or logged.
+function summarizeQueryErrors(payload) {
+  const errors = payload?.errors;
+  if (!Array.isArray(errors) || errors.length < 1 || errors.length > 20)
+    return {
+      bodyState: "unrecognized",
+      numericCodes: [],
+      buckets: { other: 1 },
+    };
+  const numericCodes = new Set();
+  const buckets = {};
+  for (const error of errors) {
+    if (
+      Number.isSafeInteger(error?.code) &&
+      error.code >= 0 &&
+      error.code <= 999999999
+    )
+      numericCodes.add(error.code);
+    const text =
+      typeof error?.message === "string" && error.message.length <= 8192
+        ? error.message
+        : "";
+    const bucket =
+      errorBuckets.find(([, pattern]) => pattern.test(text))?.[0] ?? "other";
+    buckets[bucket] = (buckets[bucket] ?? 0) + 1;
+  }
+  return {
+    bodyState: "parsed",
+    numericCodes: [...numericCodes].sort((a, b) => a - b),
+    buckets,
+  };
+}
+async function queryErrors(response) {
+  try {
+    return summarizeQueryErrors(await response.json());
+  } catch {
+    return {
+      bodyState: "unavailable",
+      numericCodes: [],
+      buckets: { other: 1 },
+    };
+  }
+}
 export async function performanceAcceptance(env, fetchImpl) {
   if (env.DIAGNOSTIC_MODE !== "performance-acceptance")
     return {
@@ -186,7 +248,7 @@ export async function performanceAcceptance(env, fetchImpl) {
       queryCount: 0,
       httpStatus: null,
     };
-  let extras;
+  let extras, queryError;
   const report = await previousRead(
     { ...env, DIAGNOSTIC_MODE: "guided-retest" },
     async (url, options) => {
@@ -200,7 +262,11 @@ export async function performanceAcceptance(env, fetchImpl) {
         ...options,
         body: JSON.stringify({ sql: acceptanceSql, params: fixedParams }),
       });
-      if (!response.ok || [401, 403].includes(response.status)) return response;
+      if ([401, 403].includes(response.status)) return response;
+      if (!response.ok) {
+        if (response.status === 400) queryError = await queryErrors(response);
+        return response;
+      }
       let payload;
       try {
         payload = await response.json();
@@ -237,6 +303,8 @@ export async function performanceAcceptance(env, fetchImpl) {
     },
   );
   const result = { ...report, scope };
+  if (report.code === "HTTP_ERROR" && report.httpStatus === 400 && queryError)
+    result.queryError = queryError;
   if (report.code !== "FIXED_GUIDED_TEMP13_ACCEPTANCE_READ") return result;
   result.code = "FIXED_PERFORMANCE_ACCEPTANCE_READ";
   result.totals = { ...report.totals, ...extras };
