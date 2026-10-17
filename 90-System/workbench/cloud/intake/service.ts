@@ -12,6 +12,8 @@ import {
   sourceUnitSchema,
   intakeDocumentSchema,
   taskIdSchema,
+  uploadAutoProcessSchema,
+  uploadQueueQuerySchema,
   type Confirmation,
   type ConfirmationReceipt,
   type DraftProviderPort,
@@ -24,6 +26,7 @@ import {
   type TrustedPrincipal,
   type MaterialVersion,
   type TaskGatePredicate,
+  type UploadQueuePage,
 } from "../../lib/stage2-contracts";
 import {
   account,
@@ -71,6 +74,14 @@ import {
   readPrivateOriginalSnapshot,
   privateOriginalSnapshotChecks,
 } from "../learning/private-source";
+import { readAccountAuthority } from "../access/grants";
+import { accountLifecycleChecks } from "../access/account-lifecycle";
+import { maintenanceOpenChecks } from "../access/release-maintenance";
+import {
+  automaticQueueCursor,
+  automaticQueueItem,
+  readAutomaticQueueCursor,
+} from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_PAGES = 2000;
@@ -98,6 +109,7 @@ const uploadSchema = z
       .regex(/^[^\x00-\x1f\x7f/\\]+\.(pdf|pptx|docx|png|jpe?g)$/i),
     bytes: z.instanceof(Uint8Array),
     images: z.array(z.instanceof(Uint8Array)).min(1).max(8).optional(),
+    autoProcess: uploadAutoProcessSchema.optional(),
   })
   .strict();
 const routes = {
@@ -380,6 +392,7 @@ export class IntakeService implements IntakePort {
       serverSha256: serverHash,
       byteLength: input.bytes.length,
       ...(images.length ? { images } : {}),
+      ...(input.autoProcess ? { autoProcess: input.autoProcess } : {}),
     });
     const old = await this.replay(
       owner,
@@ -389,6 +402,50 @@ export class IntakeService implements IntakePort {
     );
     if (old?.state === "complete")
       return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
+    const authority = input.autoProcess
+      ? await readAccountAuthority(this.options.repository.db, owner)
+      : null;
+    if (
+      input.autoProcess &&
+      (!authority ||
+        principal.kind !== "account" ||
+        authority.principal.grantRevision !== principal.grantRevision ||
+        !authority.principal.capabilities.includes("own:intake:confirm"))
+    )
+      throw new IntakeError("FORBIDDEN", 403);
+    const selectedCourse = input.autoProcess
+      ? await this.options.repository.confirmationCourse(
+          owner,
+          input.autoProcess.courseId,
+        )
+      : null;
+    const consentChecks: Statement[] =
+      authority && selectedCourse
+        ? [
+            ...(await maintenanceOpenChecks(this.options.repository.db)),
+            ...(await accountLifecycleChecks(
+              this.options.repository.db,
+              owner,
+            )),
+            ...((await this.options.confirmationIdentityChecks?.(principal)) ??
+              []),
+            {
+              sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users u WHERE u.id=? AND u.role='user'
+        AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')
+        ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?)
+        AND EXISTS(SELECT 1 FROM course_catalog WHERE course_id=? AND payload=?)
+        AND COALESCE((SELECT payload FROM workbench_snapshot WHERE id=?),'null')=? THEN 1 ELSE 0 END`,
+              bindings: [
+                owner,
+                authority.principal.grantRevision,
+                selectedCourse.course.courseId,
+                selectedCourse.payload,
+                "private-course:" + selectedCourse.course.courseId,
+                selectedCourse.scopePayload ?? "null",
+              ],
+            },
+          ]
+        : [];
     const inspected = inspectDocument(input.bytes, input.filename);
     if (
       ["image/png", "image/jpeg"].includes(inspected.mediaType) &&
@@ -430,6 +487,29 @@ export class IntakeService implements IntakePort {
       ).toISOString(),
     };
     const record: IntakeRecord = {
+      ...(input.autoProcess && authority && selectedCourse
+        ? {
+            autoProcess: {
+              version: 1 as const,
+              authorizationRevision: crypto.randomUUID(),
+              grantRevision: authority.principal.grantRevision,
+              ...input.autoProcess,
+              courseName: selectedCourse.course.name,
+              requestedAt: stamp,
+              uploadOperationId: input.operationId,
+              uploadRequestHash: hash,
+              sourceSha256: serverHash,
+              parseOperationId: crypto.randomUUID(),
+              archiveOperationId: crypto.randomUUID(),
+              revokedAt: null,
+              reviewRequired: true,
+              state: "queued" as const,
+              stage: "parse" as const,
+              errorCode: null,
+              lease: null,
+            },
+          }
+        : {}),
       status,
       ownerId: owner,
       filename: input.filename,
@@ -471,6 +551,7 @@ export class IntakeService implements IntakePort {
         record,
         this.op(owner, routes.upload, input.operationId, hash, status),
         visualArtifacts,
+        consentChecks,
       );
     } catch {
       // A rejected response does not prove D1 rolled back. Read the operation
@@ -586,6 +667,50 @@ export class IntakeService implements IntakePort {
       status.failure = { code: "UNAVAILABLE", retryable: false };
     }
     return status;
+  }
+
+  async queue(
+    principal: TrustedPrincipal,
+    query: { cursor?: string; limit?: number } = {},
+  ): Promise<UploadQueuePage> {
+    const owner = account(principal);
+    const input = uploadQueueQuerySchema.safeParse(query);
+    if (!input.success) throw new IntakeError("INVALID_INPUT", 422);
+    const limit = input.data.limit ?? 20;
+    const rows = await this.options.repository.automaticPage(
+      owner,
+      readAutomaticQueueCursor(input.data.cursor),
+      limit,
+    );
+    const items = rows
+      .slice(0, limit)
+      .map((r) => automaticQueueItem(r, this.now()));
+    if (this.options.repository.options.materialLifecycle) {
+      const versions = items.flatMap((item) =>
+        item.materialVersionId ? [item.materialVersionId] : [],
+      );
+      if (versions.length) {
+        const lifecycle = await this.options.repository.db
+          .prepare(
+            `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
+          )
+          .bind(owner, ...versions)
+          .all<{ version_id: string }>();
+        const deleted = new Set(lifecycle.results.map((row) => row.version_id));
+        for (const item of items)
+          if (item.materialVersionId && deleted.has(item.materialVersionId)) {
+            item.state = "deleted";
+            item.stage = null;
+            item.errorCode = null;
+          }
+      }
+    }
+    return {
+      contractVersion: CONTRACT_VERSION,
+      items,
+      nextCursor:
+        rows.length > limit ? automaticQueueCursor(rows[limit - 1]) : null,
+    };
   }
 
   // Internal parser entry: callers supply a server-loaded outbox reference,
@@ -1444,6 +1569,15 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("RECLAIMED", 409);
     }
     const next = this.next(previous, target);
+    if (target === "cancelled" && next.autoProcess) {
+      next.autoProcess = {
+        ...next.autoProcess,
+        revokedAt: this.timestamp(),
+        state: "paused",
+        errorCode: "CANCELLED",
+        lease: null,
+      };
+    }
     next.status.attempt += 1;
     next.status.failure = null;
     next.status.draft = null;

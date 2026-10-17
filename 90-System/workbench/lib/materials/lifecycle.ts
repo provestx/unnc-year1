@@ -22,6 +22,8 @@ export const materialLifecycleViewSchema = z
     sharedMaterial: z.enum(["retain", "trash_restore_only"]),
     otherActiveReferences: z.number().int().nonnegative().nullable(),
     permanentCleanupRequiresConfirmation: z.literal(true),
+    // Read-only impact preview. Historic mutation receipts omit this field.
+    affectedQuestionCount: z.number().int().nonnegative().nullable().optional(),
   })
   .strict()
   .superRefine((value, context) => {

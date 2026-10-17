@@ -278,6 +278,8 @@ export function createStage2Modules(
               db,
               identity: ports.identity,
               storage,
+              initialQuestions: (actor, id) =>
+                learningMaterials.initialQuestions(actor, id),
               ...(typeof options.materialLifecycle === "object"
                 ? options.materialLifecycle
                 : {}),
@@ -367,6 +369,7 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      queue: (actor, query) => safe(() => intake.queue(actor, query)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),

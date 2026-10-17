@@ -24,6 +24,8 @@ const labels: Record<UploadQueueItem["state"], string> = {
   queued: "排队中",
   processing: "处理中",
   archived: "已归档",
+  deleted: "已移入回收站",
+  cancelled: "已取消处理",
   needs_review: "需要核对",
   failed: "处理失败",
   unknown: "结果待确认",

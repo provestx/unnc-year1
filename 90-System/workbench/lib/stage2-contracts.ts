@@ -71,6 +71,8 @@ export const uploadQueueItemSchema = z
       "queued",
       "processing",
       "archived",
+      "deleted",
+      "cancelled",
       "needs_review",
       "failed",
       "unknown",
