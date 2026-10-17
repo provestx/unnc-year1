@@ -1476,8 +1476,23 @@ async function cloudRequestInMaintenanceEpoch(
             if (own) {
               own.account = { id: identity.id, username: identity.username };
               own.userRole = "user";
-              own.accountPreview = true; // Practice/sync remain closed.
+              own.accountPreview = true;
               own.storageMode = "cloud";
+              // Projection metadata describes this successful read, not the
+              // empty snapshot created when the account first registered.
+              const readAt = new Date();
+              own.readAt = readAt.toISOString();
+              own.today = new Intl.DateTimeFormat("sv-SE", {
+                timeZone: "Asia/Shanghai",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+              }).format(readAt);
+              own.end = new Date(
+                Date.parse(own.today + "T12:00:00+08:00") + 6 * 86400000,
+              )
+                .toISOString()
+                .slice(0, 10);
               return accountJson(own);
             }
           } catch {

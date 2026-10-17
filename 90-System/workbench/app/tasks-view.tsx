@@ -9,6 +9,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import type { Data, Task } from "@/lib/workbench-types";
+import { taskCourseLabel } from "@/lib/task-course-label";
 import { equal } from "@/lib/tasks.mjs";
 import { sitePatchValues } from "@/lib/site-tasks.mjs";
 import {
@@ -474,7 +475,7 @@ export function TasksView({
         </div>
         <p>
           {t.due ? dueViews.get(t)?.display || t.due : "无截止"} ·{" "}
-          {(t.courses || []).join(" / ") || t.course || "未关联课程"} ·{" "}
+          {taskCourseLabel(t, data.courses)} ·{" "}
           {t.completed ? "已完成" : "未完成"}
         </p>
         {t.start && (

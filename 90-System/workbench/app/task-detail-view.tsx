@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { ArrowLeft, ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Data } from "@/lib/workbench-types";
+import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import type {
   TaskContentBlock,
   TaskDetail,
@@ -369,7 +370,7 @@ export function TaskDetailView({
             <header className="task-detail-heading">
               <div>
                 <span className="eyebrow">
-                  {task.id || task.pageId || "任务"} · {task.type || "事务"}
+                  {taskPublicId(task) || "任务详情"} · {task.type || "事务"}
                 </span>
                 <h1 tabIndex={-1} ref={heading}>
                   {task.title}
@@ -403,9 +404,7 @@ export function TaskDetailView({
               <div>
                 <dt>关联课程</dt>
                 <dd>
-                  {(task.courses || []).join(" / ") ||
-                    task.course ||
-                    (coursePending ? "课程名称待导入" : "未关联课程")}
+                  {taskCourseLabel(task, data.courses)}
                   {coursePending && (
                     <small className="task-course-unresolved">
                       部分课程名称尚未导入

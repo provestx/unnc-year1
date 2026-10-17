@@ -57,7 +57,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CoursesView, PracticeView, SyncView } from "./workbench-views";
 import { AccountTasksView } from "./account/tasks-view";
+import { AccountToday } from "./account/AccountToday";
+import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
+import { AccountManagement } from "./account/management-view";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { SiteMaintenance } from "./account/site-maintenance";
 import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
@@ -84,6 +87,7 @@ import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
 import "./course-workspace.css";
 import "./practice-workspace.css";
+import "./today-workspace.css";
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
@@ -100,7 +104,7 @@ const pageDescriptions: Record<string, string> = {
   practice: "先独立回忆并保存作答，再查看批改与反馈。",
   tasks: "安排下一步，按截止时间逐项完成。",
   history: "回看已保存的作答与反馈，找到下一次练习的重点。",
-  sync: "查看学习状态、可用额度与连接情况。",
+  sync: "查看可用额度、AI 状态与账号设置。",
 };
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
@@ -150,6 +154,14 @@ export default function Workbench() {
     courses: readonly CourseIdentity[];
   } | null>(null);
   const [showLegacyHistory, setShowLegacyHistory] = useState(false);
+  const [statusRefreshRevision, setStatusRefreshRevision] = useState(0);
+  const [nativeLearningTarget, setNativeLearningTarget] = useState<{
+    scope: string;
+    sequence: number;
+    mode: RecallMode;
+    sessionId?: string;
+    materialVersionId?: string;
+  } | null>(null);
   const uploadDialogId = useId();
   const [uploadRequest, setUploadRequest] = useState<{
     scope: string;
@@ -575,6 +587,20 @@ export default function Workbench() {
     if (isPreview) return;
     const id = taskRouteId(task);
     if (id) navigate({ view: "tasks", troute: id, tdetail: "" });
+  }
+  function openNativePractice(
+    sessionId?: string,
+    mode: RecallMode = "mastery",
+    materialVersionId?: string,
+  ) {
+    if (!navigate({ view: "practice", mode })) return;
+    setNativeLearningTarget((previous) => ({
+      scope: stage2ScopeKey,
+      sequence: (previous?.sequence ?? 0) + 1,
+      mode,
+      sessionId,
+      materialVersionId,
+    }));
   }
   function openHistory(course = "", status = "") {
     navigate({
@@ -1405,9 +1431,15 @@ export default function Workbench() {
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={() => void refresh()}
+                  onClick={() => {
+                    void refresh();
+                    if (view === "sync")
+                      setStatusRefreshRevision((value) => value + 1);
+                  }}
                   disabled={busy}
-                  aria-label="刷新我的资料"
+                  aria-label={
+                    view === "sync" ? "重新读取我的额度与状态" : "刷新我的资料"
+                  }
                 >
                   <RefreshCw className={busy ? "spin" : ""} size={15} />
                 </Button>
@@ -1541,20 +1573,13 @@ export default function Workbench() {
             )}
             {isAccountPreview && (
               <div
-                className={
-                  "account-preview-banner" +
-                  (isLearningView ? " account-learning-banner" : "")
-                }
+                className="account-preview-banner account-learning-banner"
                 role="status"
               >
-                <strong>
-                  {isLearningView ? "我的学习空间" : "账号系统 · 内测"}
-                </strong>
+                <strong>我的学习空间</strong>
                 <p>
                   当前账号：<b>{account?.username}</b>
-                  {isLearningView
-                    ? "。课程资料、作答和学习记录保存到本人账号。"
-                    : "。作答和评分保存到本人的网站账号。可从课程资料或回忆练习入口保存、恢复作答；AI 可用情况以练习中的提示为准。"}
+                  。课程资料、作答和学习记录保存到本人账号。
                 </p>
               </div>
             )}
@@ -1566,13 +1591,15 @@ export default function Workbench() {
                 >
                   <div>
                     <div className="eyebrow">
-                      {isLearningView
+                      {isLearningView || isAccountPreview
                         ? [
                             data.week && data.week !== "未登记"
                               ? data.week
                               : view === "practice"
                                 ? "回忆学习"
-                                : "课程学习",
+                                : view === "today"
+                                  ? "今日安排"
+                                  : "我的学习空间",
                             data.today,
                             data.today ? "北京时间" : "",
                           ]
@@ -1618,6 +1645,13 @@ export default function Workbench() {
                     data={data}
                     onCourses={() => navigate({ view: "courses" })}
                     onTask={openTask}
+                    onTasks={() => navigate({ view: "tasks" })}
+                    onPractice={(mode = "mastery") =>
+                      navigate({ view: "practice", mode })
+                    }
+                    onHistory={openHistory}
+                    practiceAvailable={learningOpen}
+                    drillAvailable={learningOpen}
                   />
                 )}{" "}
                 {view === "today" && !isAccountPreview && (
@@ -1681,6 +1715,7 @@ export default function Workbench() {
                               <span className="focus-sub">建议优先处理</span>
                             </div>
                             <TaskRow
+                              courses={data.courses}
                               task={earliestOverdue}
                               cloud={isCloud}
                               disabled={busy || !!checkingTask}
@@ -1695,6 +1730,7 @@ export default function Workbench() {
                               <span className="focus-sub">48 小时内截止</span>
                             </div>
                             <TaskRow
+                              courses={data.courses}
                               task={nearestMandatory}
                               cloud={isCloud}
                               disabled={busy || !!checkingTask}
@@ -1815,6 +1851,7 @@ export default function Workbench() {
                                   {focus.week.length} 项。
                                 </p>
                                 <TaskRow
+                                  courses={data.courses}
                                   task={nearestMandatory}
                                   cloud={isCloud}
                                   disabled={busy || !!checkingTask}
@@ -1834,6 +1871,7 @@ export default function Workbench() {
                                   <>
                                     <p className="muted">最近截止</p>
                                     <TaskRow
+                                      courses={data.courses}
                                       task={nearestMandatory}
                                       cloud={isCloud}
                                       disabled={busy || !!checkingTask}
@@ -1853,6 +1891,7 @@ export default function Workbench() {
                               .filter((t) => t.overdue)
                               .map((t) => (
                                 <TaskRow
+                                  courses={data.courses}
                                   key={taskRouteId(t)}
                                   task={t}
                                   cloud={isCloud}
@@ -1868,6 +1907,7 @@ export default function Workbench() {
                           .filter((t) => !t.optional)
                           .map((t) => (
                             <TaskRow
+                              courses={data.courses}
                               key={taskRouteId(t)}
                               task={t}
                               cloud={isCloud}
@@ -1886,6 +1926,7 @@ export default function Workbench() {
                           .filter((t) => t.optional)
                           .map((t) => (
                             <TaskRow
+                              courses={data.courses}
                               key={taskRouteId(t)}
                               task={t}
                               cloud={isCloud}
@@ -2080,16 +2121,28 @@ export default function Workbench() {
                           ? privateCourses.courses
                           : []
                       }
-                      onCourses={(courseId) =>
-                        navigate({
-                          view: "courses",
-                          ...(courseId
-                            ? { course: courseId, ctab: "materials" }
-                            : {}),
-                        })
-                      }
-                      onPractice={() =>
-                        navigate({ view: "practice", mode: "mastery" })
+                      onCourses={(courseId, materialVersionId) => {
+                        if (
+                          navigate({
+                            view: "courses",
+                            ...(courseId
+                              ? { course: courseId, ctab: "materials" }
+                              : {}),
+                          })
+                        )
+                          setNativeLearningTarget((previous) => ({
+                            scope: stage2ScopeKey,
+                            sequence: (previous?.sequence ?? 0) + 1,
+                            mode: "mastery",
+                            materialVersionId,
+                          }));
+                      }}
+                      onPractice={(materialVersionId) =>
+                        openNativePractice(
+                          undefined,
+                          "mastery",
+                          materialVersionId,
+                        )
                       }
                       onArchived={() => void refreshTasks()}
                       onProtectionChange={onProcessingProtection}
@@ -2137,6 +2190,24 @@ export default function Workbench() {
                             : undefined
                         }
                         learningMode={stage2.mode}
+                        practiceMode={practiceMode}
+                        practiceRequestId={
+                          nativeLearningTarget?.scope === stage2ScopeKey
+                            ? nativeLearningTarget.sequence
+                            : undefined
+                        }
+                        practiceSessionId={
+                          nativeLearningTarget?.scope === stage2ScopeKey &&
+                          nativeLearningTarget.mode === practiceMode
+                            ? nativeLearningTarget.sessionId
+                            : undefined
+                        }
+                        practiceMaterialVersionId={
+                          nativeLearningTarget?.scope === stage2ScopeKey
+                            ? nativeLearningTarget.materialVersionId
+                            : undefined
+                        }
+                        onPractice={openNativePractice}
                         courseRevision={courseCatalogRevision}
                         onCoursesChanged={updateCourseCatalog}
                         onCourseCreated={courseCreated}
@@ -2153,6 +2224,8 @@ export default function Workbench() {
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       mode={stage2.mode}
+                      presentation="history"
+                      onContinue={openNativePractice}
                       onProtectionChange={onHistoryProtection}
                     />
                   )}
@@ -2221,12 +2294,19 @@ export default function Workbench() {
                     key={stage2ScopeKey}
                     access={stage2}
                     csrfToken={accountSession?.csrfToken ?? null}
+                    refreshRevision={statusRefreshRevision}
                     onPractice={() => navigate({ view: "practice" })}
                     onHistory={openHistory}
                   />
                 )}
                 {view === "sync" && !isAccountPreview && (
                   <SyncView data={data} onChanged={() => void refresh()} />
+                )}
+                {view === "sync" && stage2 && accountSession?.csrfToken && (
+                  <AccountManagement
+                    principal={stage2.principal}
+                    csrfToken={accountSession.csrfToken}
+                  />
                 )}
                 <footer className="page-footer">
                   <CircleCheck size={15} />
@@ -2251,12 +2331,14 @@ export default function Workbench() {
 }
 function TaskRow({
   task: t,
+  courses = [],
   cloud,
   disabled,
   onCheck,
   onOpen,
 }: {
   task: Task;
+  courses?: Data["courses"];
   cloud?: boolean;
   disabled?: boolean;
   onCheck?: (task: Task, checked: boolean) => void;
@@ -2271,7 +2353,10 @@ function TaskRow({
       </div>
       <div className="task-copy">
         <div>
-          <span className="task-id">{t.id || "任务"}</span>
+          <span className="task-id">{taskCourseLabel(t, courses)}</span>
+          {taskPublicId(t) && (
+            <span className="task-id">{taskPublicId(t)}</span>
+          )}
           <span className="task-type">{t.type}</span>
           {t.webChecked && (
             <span className="task-type task-checked-tag">
@@ -2341,91 +2426,6 @@ function TaskRow({
   );
 }
 
-function AccountToday({
-  data,
-  onCourses,
-  onTask,
-}: {
-  data: Data;
-  onCourses: () => void;
-  onTask: (task: Task) => void;
-}) {
-  return (
-    <section className="account-today">
-      <div className="account-overview">
-        <div className="account-overview-icon">
-          <BookOpen size={25} />
-        </div>
-        <div>
-          <span>我的课程空间</span>
-          <h2>
-            {data.courses.length
-              ? `${data.courses.length} 门课程，只属于当前账号`
-              : "欢迎来到你的学习空间"}
-          </h2>
-          <p>
-            {data.courses.length
-              ? "继续上传资料、练习，或查看已保存的作答记录。"
-              : "先新建一门课程，再上传资料。核对识别结果并保存后，就可以开始练习。"}
-          </p>
-        </div>
-      </div>
-      {data.courses.length ? (
-        <>
-          <div className="account-stats">
-            <div>
-              <span>我的课程</span>
-              <strong>
-                {data.courses.length}
-                <small>门</small>
-              </strong>
-            </div>
-            <div>
-              <span>我的资料</span>
-              <strong>
-                {data.courses.reduce(
-                  (total, course) => total + course.files.length,
-                  0,
-                )}
-                <small>份</small>
-              </strong>
-            </div>
-            <div>
-              <span>使用状态</span>
-              <strong className="account-readonly-label">可保存与练习</strong>
-            </div>
-          </div>
-          <Button onClick={onCourses}>
-            <BookOpen size={16} />
-            查看我的课程与资料
-          </Button>
-        </>
-      ) : (
-        <div className="account-empty-detail">
-          <p>
-            课程、文件和练习记录均为空。切换账号后，会读取切换后账号自己的空间。
-          </p>
-          <Button variant="outline" onClick={onCourses}>
-            新建我的第一门课程
-          </Button>
-        </div>
-      )}
-      {data.tasks.length > 0 && (
-        <section className="account-task-section">
-          <h2>我的任务</h2>
-          <p>查看和管理自己的待办，完成后可在任务中勾选。</p>
-          {data.tasks.map((task, index) => (
-            <TaskRow
-              key={taskRouteId(task) || index}
-              task={task}
-              onOpen={onTask}
-            />
-          ))}
-        </section>
-      )}
-    </section>
-  );
-}
 function AccountFeatureUnavailable({
   feature,
   onCourses,
@@ -2513,7 +2513,7 @@ function WorkbenchNavigation({
               </a>
             </SidebarMenuButton>
           )}
-          {n.id === "practice" && !accountPreview && (
+          {n.id === "practice" && (!accountPreview || learningOpen) && (
             <SidebarMenuSub className="practice-sub-menu">
               {(["mastery", "drill"] as const).map((m) => (
                 <SidebarMenuSubItem key={m}>

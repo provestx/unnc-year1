@@ -18,6 +18,7 @@ import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
+import { NativeFollowupPanel } from "./learning/NativeFollowupPanel";
 import { QuestionRegeneration } from "./materials/QuestionRegeneration";
 import {
   personalOriginalSchema,
@@ -32,7 +33,7 @@ import {
   type TrustedPrincipal,
   type ConfirmationReceipt,
 } from "../lib/stage2-contracts";
-import type { Data } from "../lib/workbench-types";
+import type { Data, RecallMode } from "../lib/workbench-types";
 import "./stage2-workspace.css";
 
 const course = z
@@ -68,6 +69,15 @@ type WorkspaceProps = {
   learningEnabled?: boolean;
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
+  practiceMode?: RecallMode;
+  practiceSessionId?: string;
+  practiceRequestId?: number;
+  practiceMaterialVersionId?: string;
+  onPractice?: (
+    sessionId?: string,
+    mode?: RecallMode,
+    materialVersionId?: string,
+  ) => void;
   onChanged: () => void;
   courseRevision?: number;
   onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
@@ -122,6 +132,11 @@ function WorkspaceSession({
   onProtectionChange,
   learningEnabled = false,
   learningMode = "disabled",
+  practiceMode = "mastery",
+  practiceSessionId,
+  practiceRequestId = 0,
+  practiceMaterialVersionId,
+  onPractice,
   materialLifecycleEnabled = false,
   courseRevision = 0,
   onCoursesChanged,
@@ -153,12 +168,17 @@ function WorkspaceSession({
   } | null>(null);
   const readLocks = useRef({ library: false, courses: false, original: false });
   const [error, setError] = useState("");
+  const requestedMaterial = useRef<string | null>(null);
   const protection = useRef({
     intake: {
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
     },
     learning: {
+      active: false,
+      contents: [] as Array<{ id: string; content: string }>,
+    },
+    followup: {
       active: false,
       contents: [] as Array<{ id: string; content: string }>,
     },
@@ -234,6 +254,19 @@ function WorkspaceSession({
       reportProtection();
     },
     [reportProtection],
+  );
+  const protectFollowup = useCallback(
+    (value: boolean, content = "") => {
+      protection.current.followup = {
+        active: value,
+        contents: [{ id: `${learningProtectionId}:followup`, content }],
+      };
+      reportProtection();
+      leavePrompts.current.set("followup", value, [
+        { id: "followup", content },
+      ]);
+    },
+    [reportProtection, learningProtectionId],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -327,7 +360,7 @@ function WorkspaceSession({
   };
   const confirmLearningDiscard = () =>
     leavePrompts.current.request({
-      sources: ["learning"],
+      sources: ["learning", "followup"],
       destructive: true,
       message: "当前练习有未保存的作答或待核对操作。是否继续并离开本页练习？",
       confirm: (message: string) => window.confirm(message),
@@ -476,6 +509,7 @@ function WorkspaceSession({
       !leavePrompts.current.request({
         sources: [
           "learning",
+          "followup",
           ...protection.current.materials.contents.map((content) => content.id),
         ],
         destructive: true,
@@ -489,9 +523,22 @@ function WorkspaceSession({
     setReceipt(null);
     setTasks([]);
   };
+  useEffect(() => {
+    const request = `${practiceRequestId}:${practiceMaterialVersionId}`;
+    if (!practiceMaterialVersionId || requestedMaterial.current === request)
+      return;
+    const item = library.find(
+      (material) => material.materialVersionId === practiceMaterialVersionId,
+    );
+    if (!item) return;
+    requestedMaterial.current = request;
+    void Promise.resolve().then(() => selectMaterial(item));
+  });
   return (
     <section className="stage2-workspace">
-      <AdminTargetView principal={principal} csrfToken={csrfToken} />
+      {presentation === "inline" && (
+        <AdminTargetView principal={principal} csrfToken={csrfToken} />
+      )}
       {error && <p role="alert">{error}</p>}
       {libraryError && (
         <div>
@@ -592,42 +639,47 @@ function WorkspaceSession({
           onProtectionChange={protectIntake}
         />
       </PracticeUploadCard>
-      {presentation === "practice" && library.length > 0 && (
-        <section className="practice-material-picker" aria-label="选择练习课件">
-          <label>
-            练习课件
-            <select
-              aria-label="练习课件"
-              value={
-                library.some(
-                  (item) => item.materialVersionId === previewVersion,
-                )
-                  ? previewVersion
-                  : ""
-              }
-              onChange={(event) => {
-                const item = library.find(
-                  (item) => item.materialVersionId === event.target.value,
-                );
-                if (item) selectMaterial(item);
-              }}
-            >
-              <option value="" disabled>
-                选择已上传的课件
-              </option>
-              {library.map((item) => (
-                <option
-                  key={item.materialVersionId}
-                  value={item.materialVersionId}
-                >
-                  {item.filename}
+      {presentation === "practice" &&
+        practiceMode === "mastery" &&
+        library.length > 0 && (
+          <section
+            className="practice-material-picker"
+            aria-label="选择练习课件"
+          >
+            <label>
+              练习课件
+              <select
+                aria-label="练习课件"
+                value={
+                  library.some(
+                    (item) => item.materialVersionId === previewVersion,
+                  )
+                    ? previewVersion
+                    : ""
+                }
+                onChange={(event) => {
+                  const item = library.find(
+                    (item) => item.materialVersionId === event.target.value,
+                  );
+                  if (item) selectMaterial(item);
+                }}
+              >
+                <option value="" disabled>
+                  选择已上传的课件
                 </option>
-              ))}
-            </select>
-          </label>
-          <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
-        </section>
-      )}
+                {library.map((item) => (
+                  <option
+                    key={item.materialVersionId}
+                    value={item.materialVersionId}
+                  >
+                    {item.filename}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
+          </section>
+        )}
       {library.length > 0 && (
         <section
           aria-label="本人已上传课件"
@@ -693,6 +745,7 @@ function WorkspaceSession({
         </section>
       )}
       {learningEnabled &&
+        (presentation !== "practice" || practiceMode === "mastery") &&
         previewVersion &&
         previewVersion !== withdrawnPreview &&
         principal.kind === "account" &&
@@ -706,16 +759,55 @@ function WorkspaceSession({
             onReady={() => setQuestionRevision((value) => value + 1)}
           />
         )}
+      {learningEnabled &&
+        presentation === "courses" &&
+        previewVersion &&
+        onPractice && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onPractice(undefined, "mastery", previewVersion)}
+          >
+            去回忆练习
+          </Button>
+        )}
       {learningEnabled && (
-        <PrivateLearningPanel
-          principal={principal}
-          csrfToken={csrfToken}
-          materialVersionId={previewVersion}
-          mode={learningMode}
-          initialRevision={questionRevision}
-          withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
-          onProtectionChange={protectLearning}
-        />
+        <div
+          hidden={
+            presentation !== "inline" &&
+            (presentation !== "practice" || practiceMode !== "mastery")
+          }
+        >
+          <PrivateLearningPanel
+            principal={principal}
+            csrfToken={csrfToken}
+            materialVersionId={previewVersion}
+            mode={learningMode}
+            presentation={presentation === "inline" ? "inline" : "practice"}
+            practiceSessionId={
+              practiceMode === "mastery" ? practiceSessionId : undefined
+            }
+            practiceRequestId={practiceRequestId}
+            initialRevision={questionRevision}
+            withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+            onProtectionChange={protectLearning}
+          />
+        </div>
+      )}
+      {learningEnabled && (
+        <div hidden={presentation !== "practice" || practiceMode !== "drill"}>
+          <NativeFollowupPanel
+            principal={principal}
+            csrfToken={csrfToken}
+            mode={learningMode}
+            active={presentation === "practice" && practiceMode === "drill"}
+            practiceSessionId={
+              practiceMode === "drill" ? practiceSessionId : undefined
+            }
+            practiceRequestId={practiceRequestId}
+            onProtectionChange={protectFollowup}
+          />
+        </div>
       )}
       {materialLifecycleEnabled && (
         <MaterialLifecyclePanel
@@ -753,7 +845,8 @@ function WorkspaceSession({
           }}
         />
       )}
-      {principal.kind === "account" &&
+      {presentation === "inline" &&
+        principal.kind === "account" &&
         principal.capabilities.includes("business:body:read") && (
           <AdminBodyView
             enabled={principal.capabilities.includes("business:body:read")}

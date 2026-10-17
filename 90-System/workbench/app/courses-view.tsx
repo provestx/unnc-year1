@@ -483,9 +483,13 @@ export function CoursesView({
                   size="sm"
                   disabled={historyDisabled}
                   title={historyDisabled ? "多用户练习记录暂未开放" : undefined}
-                  onClick={() => onHistory(selected.id)}
+                  onClick={() => onHistory(accountPreview ? "" : selected.id)}
                 >
-                  {historyDisabled ? "练习记录 · 未开放" : "练习记录"}
+                  {historyDisabled
+                    ? "练习记录 · 未开放"
+                    : accountPreview
+                      ? "全部练习记录"
+                      : "练习记录"}
                   <ArrowLeft size={14} className="rotate-180" />
                 </Button>
               )}
@@ -634,7 +638,9 @@ export function CoursesView({
                 <button
                   onClick={() => onHistory(learningOpen ? "" : selected.id)}
                 >
-                  查看全部课程练习 →
+                  {accountPreview
+                    ? "查看本人的全部练习记录 →"
+                    : "查看全部课程练习 →"}
                 </button>
               )}
             </div>
