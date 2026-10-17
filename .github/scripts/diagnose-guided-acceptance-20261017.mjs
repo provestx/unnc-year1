@@ -33,8 +33,8 @@ matched AS (SELECT s.* FROM private_learning_sessions s JOIN versions v
 mastery_matches AS (SELECT * FROM matched WHERE COALESCE(json_extract(payload,'$.mode'),'mastery')='mastery'),
 drill_matches AS (SELECT * FROM matched WHERE json_extract(payload,'$.mode')='drill'),
 gate AS (SELECT 1 ok WHERE (SELECT COUNT(*) FROM owners)=1 AND (SELECT COUNT(*) FROM versions)=1
-  AND (SELECT COUNT(*) FROM mastery_matches)=1 AND (SELECT COUNT(*) FROM drill_matches)=1
-  AND (SELECT COUNT(*) FROM matched)=2),
+  AND (SELECT COUNT(*) FROM mastery_matches)=1 AND (SELECT COUNT(*) FROM drill_matches) BETWEEN 0 AND 1
+  AND (SELECT COUNT(*) FROM matched)=1+(SELECT COUNT(*) FROM drill_matches)),
 mastery AS (SELECT s.* FROM mastery_matches s,gate),
 drill AS (SELECT s.* FROM drill_matches s,gate WHERE
   json_extract(s.payload,'$.guided.basis.sessionId')=(SELECT session_id FROM mastery)
@@ -53,8 +53,9 @@ current_mastery AS (SELECT m.* FROM private_learning_mastery m JOIN mastery s
   ON m.owner_id=s.owner_id AND m.session_id=s.session_id),
 calls AS (SELECT c.* FROM private_learning_model_calls c JOIN sessions s
   ON c.owner_id=s.owner_id AND c.session_id=s.session_id),
-usage AS (SELECT a.* FROM ai_daily_usage a JOIN calls c ON c.attempt_id=a.attempt_id
-  AND a.principal_key='native:'||c.owner_id),
+usage AS (SELECT a.* FROM ai_daily_usage a JOIN sessions s ON a.principal_key='native:'||s.owner_id
+  AND (a.attempt_id=json_extract(s.payload,'$.job.attemptId')
+    OR EXISTS(SELECT 1 FROM calls c WHERE c.session_id=s.session_id AND c.attempt_id=a.attempt_id))),
 amounts AS (SELECT day,purpose,state,reserved_cost_micros,charged_cost_micros,
   CASE WHEN state IN ('reserved','sent','unknown') THEN reserved_cost_micros
     WHEN state='settled' THEN charged_cost_micros ELSE 0 END committed FROM ai_daily_usage)
@@ -65,6 +66,8 @@ SELECT
   (SELECT COUNT(*) FROM matched) totalSessionCount,
   (SELECT COUNT(*) FROM drill) drillBasisMatchCount,
   ${jobEnum("mastery")} masteryJobState,${jobEnum("drill")} drillJobState,
+  COALESCE((SELECT CASE WHEN json_extract(payload,'$.job.delivery') IN ('not_sent','possibly_sent','returned')
+    THEN json_extract(payload,'$.job.delivery') ELSE 'none' END FROM mastery),'none') masteryJobDelivery,
   COALESCE((SELECT CASE WHEN json_extract(payload,'$.guided.state') IN ('answering','needs_correction','passed')
     THEN json_extract(payload,'$.guided.state') ELSE 'none' END FROM drill),'none') guidedState,
   (SELECT COUNT(*) FROM original_answers) originalAnswerCount,
@@ -97,6 +100,11 @@ SELECT
   (SELECT COUNT(*) FROM calls WHERE state='complete' AND json_extract(payload,'$.result.outcome')='succeeded') succeededCallCount,
   (SELECT COUNT(*) FROM calls WHERE state='pending') pendingCallCount,
   (SELECT COUNT(*) FROM calls WHERE state='unknown') unknownCallCount,
+  (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.billing')='not_sent') notSentCallCount,
+  (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.billing')='unknown') unknownBillingCallCount,
+  (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.outcome')='timeout') timeoutCallCount,
+  (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.outcome')='failed') transportFailedCallCount,
+  (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.outcome')='invalid_response') invalidResponseCallCount,
   (SELECT COUNT(*) FROM calls WHERE json_extract(payload,'$.result.outcome') IN ('failed','timeout','invalid_response')) failedCallCount,
   (SELECT CASE WHEN COUNT(*)>0 AND COUNT(CASE WHEN json_type(payload,'$.result.durationMs')='integer'
     AND json_extract(payload,'$.result.durationMs')>=0 THEN 1 END)=COUNT(*)
@@ -107,6 +115,10 @@ SELECT
   (SELECT COUNT(*) FROM usage) usageRecordCount,
   (SELECT COUNT(*) FROM usage WHERE purpose='practice') practiceUsageCount,
   (SELECT COUNT(*) FROM usage WHERE sent_at IS NOT NULL) sentUsageCount,
+  (SELECT COUNT(*) FROM usage WHERE state='not_sent') notSentUsageCount,
+  (SELECT COUNT(*) FROM usage WHERE state='prepared') preparedUsageCount,
+  (SELECT COUNT(*) FROM usage WHERE state='reserved') reservedUsageCount,
+  (SELECT COUNT(*) FROM usage WHERE state='sent') sentStateUsageCount,
   (SELECT COUNT(*) FROM usage WHERE state='settled') settledUsageCount,
   (SELECT COUNT(*) FROM usage WHERE state='unknown') unknownUsageCount,
   (SELECT COUNT(*) FROM usage WHERE state IN ('reserved','sent')) heldUsageCount,
@@ -149,11 +161,20 @@ const countKeys = [
   "succeededCallCount",
   "pendingCallCount",
   "unknownCallCount",
+  "notSentCallCount",
+  "unknownBillingCallCount",
+  "timeoutCallCount",
+  "transportFailedCallCount",
+  "invalidResponseCallCount",
   "failedCallCount",
   "callIdentityMatchCount",
   "usageRecordCount",
   "practiceUsageCount",
   "sentUsageCount",
+  "notSentUsageCount",
+  "preparedUsageCount",
+  "reservedUsageCount",
+  "sentStateUsageCount",
   "settledUsageCount",
   "unknownUsageCount",
   "heldUsageCount",
@@ -181,6 +202,8 @@ spec.modelDurationMsTotal = spec.settledCostMicros = (v) =>
   v === null || (Number.isSafeInteger(v) && v >= 0);
 spec.clockDayMatches = (v) => v === 0 || v === 1;
 spec.masteryJobState = spec.drillJobState = (v) => jobs.includes(v);
+spec.masteryJobDelivery = (v) =>
+  ["not_sent", "possibly_sent", "returned", "none"].includes(v);
 spec.guidedState = (v) =>
   ["answering", "needs_correction", "passed", "none"].includes(v);
 class SafeFailure extends Error {}
@@ -271,8 +294,8 @@ export async function guidedAcceptance(env, fetchImpl) {
       row.ownerCount !== 1 ||
       row.sourceCount !== 1 ||
       row.masterySessionCount !== 1 ||
-      row.drillSessionCount !== 1 ||
-      row.totalSessionCount !== 2
+      row.drillSessionCount > 1 ||
+      row.totalSessionCount !== 1 + row.drillSessionCount
     ) {
       Object.assign(report, {
         status: "success",
@@ -341,6 +364,8 @@ export async function guidedAcceptance(env, fetchImpl) {
         allPredicatesPass: Object.values(checks).every(Boolean),
         semantics: {
           microsPerCny: 1000000,
+          sentAtIsLocalMarkerNotProviderReceipt: true,
+          readSuccessDoesNotMeanAcceptancePassed: true,
           unknownCostIsNotZero: true,
           masteryComparedWithImmutableOriginalGrade: true,
           frontendSourceReviewStillRequired: true,
@@ -357,8 +382,7 @@ if (
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   const report = await guidedAcceptance(process.env, globalThis.fetch);
-  if (report.status !== "success" || !report.allPredicatesPass)
-    process.exitCode = 1;
+  if (report.status !== "success") process.exitCode = 1;
   try {
     const output = JSON.stringify(report, null, 2) + "\n";
     if (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_TEMP) {

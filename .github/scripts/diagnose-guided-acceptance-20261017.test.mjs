@@ -123,18 +123,27 @@ function fixture(options = {}) {
       s.updatedAt,
       JSON.stringify(s),
     );
+  if (options.masteryOnly) {
+    master.answers[0].grade = null;
+    master.job = {
+      state: "unknown",
+      delivery: options.notSent ? "not_sent" : "possibly_sent",
+      attemptId: uid(50),
+    };
+  }
   putSession(master);
-  putSession(drill);
-  db.prepare("INSERT INTO private_learning_mastery VALUES (?,?,?,?,?)").run(
-    ownerId,
-    baseline.key,
-    baseline.revision,
-    masteryId,
-    JSON.stringify({
-      ...baseline,
-      ...(options.changedMastery ? { next: "2026-11-17" } : {}),
-    }),
-  );
+  if (!options.masteryOnly) putSession(drill);
+  if (!options.masteryOnly)
+    db.prepare("INSERT INTO private_learning_mastery VALUES (?,?,?,?,?)").run(
+      ownerId,
+      baseline.key,
+      baseline.revision,
+      masteryId,
+      JSON.stringify({
+        ...baseline,
+        ...(options.changedMastery ? { next: "2026-11-17" } : {}),
+      }),
+    );
   const audit = db.prepare(
     "INSERT INTO private_learning_operations VALUES (?,?,?,?,?,?,?,?)",
   );
@@ -157,37 +166,52 @@ function fixture(options = {}) {
       JSON.stringify({ version: 1, session: s, mastery: values }),
     );
   }
-  putAudit(master, 40, [baseline]);
-  putAudit(
-    {
-      ...drill,
-      revision: uid(33),
-      answers: [first],
-      guided: { ...drill.guided, state: "needs_correction" },
-    },
-    41,
-    options.drillPromotes ? [baseline] : [],
-  );
-  putAudit(drill, 42, []);
-  for (let n = 0; n < 3; n++) {
+  if (!options.masteryOnly) {
+    putAudit(master, 40, [baseline]);
+    putAudit(
+      {
+        ...drill,
+        revision: uid(33),
+        answers: [first],
+        guided: { ...drill.guided, state: "needs_correction" },
+      },
+      41,
+      options.drillPromotes ? [baseline] : [],
+    );
+    putAudit(drill, 42, []);
+  }
+  for (let n = 0; n < (options.masteryOnly ? 1 : 3); n++) {
     const sessionId = n === 0 ? masteryId : drillId,
       attemptId = uid(50 + n),
-      state = options.unknown && n === 2 ? "unknown" : "complete";
+      state = options.masteryOnly
+        ? options.notSent
+          ? "complete"
+          : "unknown"
+        : options.unknown && n === 2
+          ? "unknown"
+          : "complete";
     const start = {
       attemptId,
       ownerId,
       resource: { kind: "learning_session", id: sessionId },
     };
-    const result = { outcome: "succeeded", durationMs: 1200 + n * 100 };
-    db.prepare(
-      "INSERT INTO private_learning_model_calls VALUES (?,?,?,?,?)",
-    ).run(
-      attemptId,
-      ownerId,
-      sessionId,
-      state,
-      JSON.stringify({ version: 1, start, result }),
-    );
+    const result = options.masteryOnly
+      ? {
+          outcome: "timeout",
+          durationMs: 185700,
+          billing: options.notSent ? "not_sent" : "unknown",
+        }
+      : { outcome: "succeeded", durationMs: 1200 + n * 100 };
+    if (!options.noModelRow)
+      db.prepare(
+        "INSERT INTO private_learning_model_calls VALUES (?,?,?,?,?)",
+      ).run(
+        attemptId,
+        ownerId,
+        sessionId,
+        state,
+        JSON.stringify({ version: 1, start, result }),
+      );
     db.prepare(
       `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,sent_at)
       VALUES (?,'2026-10-17',?,'practice',?,1,?,?,?,?)`,
@@ -196,9 +220,15 @@ function fixture(options = {}) {
       `native:${ownerId}`,
       "a".repeat(64),
       options.overReserve && n === 2 ? 1000001 : 1000000,
-      state === "unknown" ? null : 100,
-      state === "unknown" ? "unknown" : "settled",
-      fixedParams[2],
+      state === "unknown" || options.notSent || options.noModelRow ? null : 100,
+      options.notSent
+        ? "not_sent"
+        : options.noModelRow
+          ? "reserved"
+          : state === "unknown"
+            ? "unknown"
+            : "settled",
+      options.notSent || options.noModelRow ? null : fixedParams[2],
     );
   }
   return {
@@ -376,4 +406,72 @@ test("unconfirmed writes, unknown columns, unsafe status or leaked body are reje
   });
   assert.equal(r.code, "REQUEST_UNAVAILABLE");
   assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+});
+
+test("partial mastery-only possibly-sent timeout remains visible and never passes acceptance", async (t) => {
+  const f = fixture({ masteryOnly: true });
+  t.after(() => f.db.close());
+  const r = await guidedAcceptance(env, async () => response(f.row()));
+  assert.equal(r.status, "success");
+  assert.equal(r.code, "FIXED_GUIDED_ACCEPTANCE_READ");
+  assert.equal(r.allPredicatesPass, false);
+  assert.equal(r.totals.masterySessionCount, 1);
+  assert.equal(r.totals.drillSessionCount, 0);
+  assert.equal(r.totals.masteryJobState, "unknown");
+  assert.equal(r.totals.masteryJobDelivery, "possibly_sent");
+  assert.equal(r.totals.modelCallCount, 1);
+  assert.equal(r.totals.unknownCallCount, 1);
+  assert.equal(r.totals.unknownBillingCallCount, 1);
+  assert.equal(r.totals.timeoutCallCount, 1);
+  assert.equal(r.totals.modelDurationMsTotal, 185700);
+  assert.equal(r.totals.sentUsageCount, 1);
+  assert.equal(r.totals.unknownUsageCount, 1);
+  assert.equal(r.totals.totalReservedMicros, 1000000);
+  assert.equal(r.totals.settledCostMicros, null);
+  assert.equal(r.totals.originalGradeAuditCount, 0);
+  assert.equal(r.totals.originalIncorrectCount, 0);
+  assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+});
+test("partial confirmed not-sent differs from unknown and reservation without model ledger is retained", async () => {
+  for (const options of [
+    { masteryOnly: true, notSent: true },
+    { masteryOnly: true, noModelRow: true },
+  ]) {
+    const f = fixture(options);
+    try {
+      const r = await guidedAcceptance(env, async () => response(f.row()));
+      assert.equal(r.status, "success");
+      assert.equal(r.allPredicatesPass, false);
+      assert.equal(r.totals.usageRecordCount, 1);
+      assert.equal(r.totals.sentUsageCount, 0);
+      assert.equal(r.totals.totalReservedMicros, 1000000);
+      assert.equal(r.totals.settledCostMicros, null);
+      if (options.notSent) {
+        assert.equal(r.totals.notSentCallCount, 1);
+        assert.equal(r.totals.notSentUsageCount, 1);
+        assert.equal(r.totals.masteryJobDelivery, "not_sent");
+      } else {
+        assert.equal(r.totals.modelCallCount, 0);
+        assert.equal(r.totals.reservedUsageCount, 1);
+        assert.equal(r.totals.heldUsageCount, 1);
+        assert.equal(r.totals.modelDurationMsTotal, null);
+      }
+    } finally {
+      f.db.close();
+    }
+  }
+});
+test("CLI read success is distinct from final acceptance predicates", () => {
+  const source = fs.readFileSync(
+    new URL("./diagnose-guided-acceptance-20261017.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /if \(report.status !== "success"\) process.exitCode = 1;/,
+  );
+  assert.doesNotMatch(
+    source,
+    /if \(report.status !== "success" \|\| !report.allPredicatesPass\)/,
+  );
 });
