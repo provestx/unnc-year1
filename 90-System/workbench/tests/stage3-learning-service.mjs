@@ -172,7 +172,7 @@ test("quota storage failure preserves private reads with null remaining but cann
   assert.equal(f.counters.reserves, 0);
 });
 
-test("server selects only nonblank latest ungraded answers; an unanswered round never reserves or sends", async (t) => {
+test("server requires every latest answer to be nonblank before grading; partial rounds never reserve or send", async (t) => {
   const f = await setup(t),
     opened = await f.service.open(f.alice, {
       operationId: op(),
@@ -194,11 +194,23 @@ test("server selects only nonblank latest ungraded answers; an unanswered round 
     questionId: "SYN-Q1",
     answer: "SYNTHETIC_ANSWER_ONLY",
   });
-  const request = mutation(answeredReceipt);
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(answeredReceipt)),
+    "INVALID_INPUT",
+  );
+  assert.equal(f.counters.reserves, 0);
+  assert.equal(f.counters.sends, 0);
+  const complete = await f.service.saveAnswer(f.alice, {
+    ...mutation(answeredReceipt),
+    questionId: "SYN-Q2",
+    answer: "Second answer",
+  });
+  const request = mutation(complete);
   await f.service.requestGrade(f.alice, request);
   const queuedSession = await f.service.readSession(f.alice, opened.sessionId);
   assert.deepEqual(queuedSession.job.answerIds, [
     queuedSession.answers[1].answerId,
+    queuedSession.answers[2].answerId,
   ]);
   await f.service.executeGrade(f.alice, opened.sessionId, request.operationId);
   const session = await f.service.readSession(f.alice, opened.sessionId);
@@ -431,7 +443,10 @@ for (const [name, change] of [
       " invalidates reads, saves, grading and stale-operation replay",
     async (t) => {
       const f = await setup(t),
-        openRequest = { operationId: op(), source: selection };
+        openRequest = {
+          operationId: op(),
+          source: { ...selection, questionIds: ["SYN-Q1"] },
+        };
       const opened = await f.service.open(f.alice, openRequest),
         saveRequest = {
           ...mutation(opened),
@@ -600,7 +615,7 @@ test("different operations racing one revision commit one answer and one receipt
 
 test("same-batch SQL fence rejects source revoked after preflight and rolls back persistence", async (t) => {
   const f = await setup(t),
-    saved = await answered(f),
+    saved = await answered(f, f.alice, "SYN-Q1", selection.questionIds),
     original = f.DB.batch.bind(f.DB);
   f.DB.batch = async (statements) => {
     f.eligible(false);
@@ -621,7 +636,7 @@ test("same-batch SQL fence rejects source revoked after preflight and rolls back
 
 test("same-batch SQL fence rejects exact auth session revoked after preflight", async (t) => {
   const f = await setup(t),
-    saved = await answered(f),
+    saved = await answered(f, f.alice, "SYN-Q1", selection.questionIds),
     original = f.DB.batch.bind(f.DB);
   f.DB.batch = async (statements) => {
     await f.revoke();
@@ -840,7 +855,7 @@ test("cancelled possibly-sent mixed question attempt cannot resend an unchanged 
       return { output: syntheticGrade(request) };
     },
   });
-  let receipt = await answered(f);
+  let receipt = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
   receipt = await f.service.saveAnswer(f.alice, {
     ...mutation(receipt),
     questionId: "SYN-Q2",
@@ -1166,4 +1181,51 @@ test("archive keeps persisted body and mastery; restore bounded by 30-day retent
       .text,
     "SYNTHETIC_ANSWER_ONLY",
   );
+});
+
+test("autosave replaces ungraded drafts, persists clearing, and retains graded originals", async (t) => {
+  const f = await setup(t);
+  let receipt = await f.service.open(f.alice, {
+    operationId: op(),
+    source: selection,
+    mode: "mastery",
+  });
+  const save = async (questionId, answer) => {
+    receipt = await f.service.saveAnswer(f.alice, {
+      ...mutation(receipt),
+      questionId,
+      answer,
+      draft: true,
+    });
+  };
+  await save("SYN-Q1", "First draft");
+  await save("SYN-Q1", "Revised draft");
+  let session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.equal(session.answers.length, 1);
+  assert.equal(session.answers[0].text, "Revised draft");
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(receipt)),
+    "INVALID_INPUT",
+  );
+  await save("SYN-Q2", "Second answer");
+  await save("SYN-Q1", " ");
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(receipt)),
+    "INVALID_INPUT",
+  );
+  assert.equal(f.counters.sends, 0);
+  assert.equal(f.counters.reserves, 0);
+  await save("SYN-Q1", "Final first answer");
+  const grade = mutation(receipt);
+  await f.service.requestGrade(f.alice, grade);
+  await f.service.executeGrade(f.alice, receipt.sessionId, grade.operationId);
+  session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.equal(session.answers.length, 2);
+  assert.ok(session.answers.every((answer) => answer.grade));
+  const originals = structuredClone(session.answers);
+  receipt = { sessionId: session.sessionId, revision: session.revision };
+  await save("SYN-Q1", "New answer after grading");
+  session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.deepEqual(session.answers.slice(0, 2), originals);
+  assert.equal(session.answers.length, 3);
 });

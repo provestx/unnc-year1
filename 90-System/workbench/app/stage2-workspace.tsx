@@ -75,6 +75,8 @@ type WorkspaceProps = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   practiceMaterialVersionId?: string;
+  onPracticeSessionOpen?: (sessionId: string) => void;
+  onPracticeSessionClose?: () => void;
   onPractice?: (
     sessionId?: string,
     mode?: RecallMode,
@@ -138,6 +140,8 @@ function WorkspaceSession({
   practiceSessionId,
   practiceRequestId = 0,
   practiceMaterialVersionId,
+  onPracticeSessionOpen,
+  onPracticeSessionClose,
   onPractice,
   materialLifecycleEnabled = false,
   courseRevision = 0,
@@ -819,6 +823,8 @@ function WorkspaceSession({
               practiceMode === "mastery" ? practiceSessionId : undefined
             }
             practiceRequestId={practiceRequestId}
+            onSessionOpen={onPracticeSessionOpen}
+            onSessionClose={onPracticeSessionClose}
             initialRevision={questionRevision}
             initialQuestionReader={initialQuestionReader}
             withdrawnMaterialVersionId={withdrawnPreview ?? undefined}

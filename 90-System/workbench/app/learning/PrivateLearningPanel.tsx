@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   uuid,
   type InitialQuestionSet,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { LearningSession, Mastery } from "../../lib/learning/domain";
+import { allQuestionsAnswered } from "../../lib/learning/completion";
+import { MasteryAnswerPage } from "./MasteryAnswerPage";
 import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
@@ -34,6 +36,8 @@ type Props = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
+  onSessionOpen?: (sessionId: string) => void;
+  onSessionClose?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
 type LearningScope = {
@@ -76,17 +80,26 @@ function BoundPrivateLearningPanel({
   practiceSessionId,
   practiceRequestId = 0,
   onContinue,
+  onSessionOpen,
+  onSessionClose,
   onProtectionChange,
 }: Props & { accountId: string }) {
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
   const preserveOperationDraft = useRef(false);
   const requestedSession = useRef<string | null>(null);
+  const previousSessionTarget = useRef(practiceSessionId);
   const leavePrompts = useRef(new LeavePromptCoordinator());
   const [history, setHistory] = useState<LearningHistory>([]);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [focusDraft, setFocusDraft] = useState("");
+  const onFocusDraftChange = useCallback(
+    (content: string) => setFocusDraft(content),
+    [],
+  );
   const [questionId, setQuestionId] = useState("");
   const [answer, setAnswer] = useState("");
   const [mastery, setMastery] = useState<(Mastery | null)[]>([]);
@@ -104,10 +117,10 @@ function BoundPrivateLearningPanel({
   );
   useEffect(() => {
     onProtectionChange?.(
-      Boolean(answer || writing || pending),
-      answer || (pending ? "pending" : writing ? "writing" : ""),
+      Boolean(answer || focusDraft || writing || pending),
+      focusDraft || answer || (pending ? "pending" : writing ? "writing" : ""),
     );
-  }, [answer, writing, pending, onProtectionChange]);
+  }, [answer, focusDraft, writing, pending, onProtectionChange]);
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const allowReplacement = () => {
     if (!answer) return true;
@@ -246,7 +259,12 @@ function BoundPrivateLearningPanel({
     if (!preserveDraft) setAnswer("");
     setMastery([]);
     setMasteryError("");
-    if (presentation === "history" || value.mode === "drill") return;
+    if (
+      presentation === "history" ||
+      value.mode === "drill" ||
+      presentation === "practice"
+    )
+      return;
     const current = () =>
       !scope.controller.signal.aborted &&
       scopeRef.current === scope &&
@@ -289,10 +307,39 @@ function BoundPrivateLearningPanel({
       showSession(result.session, scope, preserveOperationDraft.current);
       if (scope.controller.signal.aborted) return;
       setNotice("本人的练习记录已保存并核对。");
-      void refreshHistory(
-        scope,
-        "作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。",
-      );
+      if (route === "open" && presentation === "practice") {
+        setFocused(true);
+        onSessionOpen?.(result.session.sessionId);
+      }
+      if (route === "answer" && input && "draft" in input && input.draft) {
+        const {
+          sessionId,
+          revision,
+          state,
+          createdAt,
+          updatedAt,
+          mode: savedMode,
+        } = result.session;
+        setHistory((previous) =>
+          [
+            {
+              sessionId,
+              revision,
+              state,
+              createdAt,
+              updatedAt,
+              ...(savedMode ? { mode: savedMode } : {}),
+            },
+            ...previous.filter((entry) => entry.sessionId !== sessionId),
+          ].slice(0, 100),
+        );
+      } else {
+        void refreshHistory(
+          scope,
+          "作答记录已保存并核对，练习列表暂未刷新，请重试刷新列表。",
+        );
+      }
+      return result.session;
     } catch (failure) {
       if (!scope.controller.signal.aborted) {
         setPending(scope.queue.hasPending);
@@ -367,6 +414,10 @@ function BoundPrivateLearningPanel({
         return;
       }
       showSession(value, scope);
+      if (presentation === "practice") {
+        setFocused(true);
+        onSessionOpen?.(value.sessionId);
+      }
     } catch {
       if (!scope.controller.signal.aborted) {
         // A failed read did not replace the draft. The next retry needs fresh
@@ -380,6 +431,10 @@ function BoundPrivateLearningPanel({
     }
   };
   useEffect(() => {
+    const previous = previousSessionTarget.current;
+    previousSessionTarget.current = practiceSessionId;
+    if (previous && !practiceSessionId)
+      void Promise.resolve().then(() => setFocused(false));
     const request = `${practiceRequestId}:${practiceSessionId}`;
     if (
       !practiceSessionId ||
@@ -430,6 +485,7 @@ function BoundPrivateLearningPanel({
         .at(-1);
       return latest && !latest.grade;
     }) &&
+    (session.mode === "drill" || allQuestionsAnswered(session)) &&
     !grading &&
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
@@ -440,6 +496,80 @@ function BoundPrivateLearningPanel({
           .filter((entry) => entry.state === "active" && entry.mode !== "drill")
           .slice(0, 3)
       : history;
+  if (
+    presentation === "practice" &&
+    focused &&
+    session &&
+    session.mode !== "drill"
+  ) {
+    return (
+      <MasteryAnswerPage
+        key={session.sessionId}
+        session={session}
+        locked={locked}
+        pending={pending}
+        gradeable={Boolean(gradeable)}
+        grading={Boolean(grading)}
+        aiEnabled={mode !== "disabled"}
+        withdrawn={Boolean(
+          withdrawnMaterialVersionId &&
+          session.source.selection.materialVersionId ===
+            withdrawnMaterialVersionId,
+        )}
+        onDraftChange={onFocusDraftChange}
+        onSave={(id, text) =>
+          mutate("answer", {
+            sessionId: session.sessionId,
+            expectedRevision: session.revision,
+            questionId: id,
+            answer: text,
+            draft: true,
+          })
+        }
+        onGrade={() => {
+          if (mutationInput) void mutate("grade", mutationInput);
+        }}
+        onRefresh={() => void restoreHistory(session.sessionId)}
+        onBack={() => {
+          setFocused(false);
+          onSessionClose?.();
+        }}
+        messages={
+          <>
+            {error && <p role="alert">{error}</p>}
+            {session.readOnly && (
+              <p role="status">材料资格已更新，此练习只读。</p>
+            )}
+            {mode === "disabled" && (
+              <p>AI 批改暂未启用，已保存的作答可以稍后继续。</p>
+            )}
+            {pending && !conflict && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void mutate()}
+              >
+                继续核对原操作
+              </button>
+            )}
+            {conflict && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void recoverConflict()}
+              >
+                刷新当前练习并保留作答
+              </button>
+            )}
+            {(session.job?.state === "unknown" ||
+              session.job?.delivery === "possibly_sent") && (
+              <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+            )}
+          </>
+        }
+      />
+    );
+  }
   return (
     <section
       id="personal-practice"

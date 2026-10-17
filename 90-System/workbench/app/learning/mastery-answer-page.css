@@ -1,0 +1,92 @@
+.mastery-answer-page {
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: 8px 0 32px;
+  overflow-wrap: anywhere;
+}
+.mastery-answer-page header {
+  margin-bottom: 28px;
+}
+.mastery-answer-page h2 {
+  margin: 20px 0 12px;
+  font-size: 26px;
+}
+.mastery-answer-page h2:focus {
+  outline: none;
+}
+.mastery-answer-page p {
+  color: var(--text-secondary, #66736b);
+  line-height: 1.7;
+}
+.mastery-answer-page article {
+  margin: 24px 0;
+}
+.mastery-answer-page label {
+  display: block;
+}
+.mastery-question-number {
+  display: block;
+  margin-bottom: 10px;
+  color: #58755f;
+  font-size: 13px;
+}
+.mastery-question-text {
+  display: block;
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-weight: 500;
+}
+.mastery-answer-page textarea {
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  resize: vertical;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid #cbd8ce;
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: inherit;
+  font: inherit;
+  line-height: 1.8;
+}
+.mastery-answer-page textarea:focus {
+  outline: 2px solid #6e9475;
+  outline-offset: 2px;
+}
+.mastery-answer-page button {
+  min-height: 44px;
+  border: 1px solid #cbd8ce;
+  border-radius: 9px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+.mastery-answer-page button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mastery-answer-page footer {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid #dce5dd;
+}
+.mastery-answer-page footer button {
+  background: #315a45;
+  color: #fff;
+  margin: 0 10px 10px 0;
+}
+.practice-workspace:has(.mastery-answer-page) .page-heading,
+.stage2-workspace:has(.mastery-answer-page) > .practice-material-picker,
+.stage2-workspace:has(.mastery-answer-page) > [aria-label="补充回忆题"] {
+  display: none;
+}
+@media (max-width: 480px) {
+  .mastery-answer-page textarea {
+    min-height: 180px;
+    padding: 12px;
+  }
+  .mastery-answer-page footer button {
+    width: 100%;
+    margin-right: 0;
+  }
+}

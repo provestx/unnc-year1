@@ -125,7 +125,12 @@ export const openSchema = z
       : !v.basis,
   );
 export const saveSchema = z
-  .object({ ...mutation, questionId, answer: z.string().min(1).max(8000) })
+  .object({
+    ...mutation,
+    questionId,
+    answer: z.string().min(1).max(8000),
+    draft: z.boolean().optional(),
+  })
   .strict();
 export const mutationSchema = z.object(mutation).strict();
 export const gradeSchema = z
