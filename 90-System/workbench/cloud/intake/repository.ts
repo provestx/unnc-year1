@@ -177,6 +177,7 @@ export class IntakeRepository implements MaterialReadRepository {
   async compareAutomatic(
     previous: IntakeRecord,
     next: IntakeRecord,
+    checks: readonly Statement[] = [],
   ): Promise<boolean> {
     const before = automaticIntent(previous),
       after = automaticIntent(next);
@@ -195,7 +196,7 @@ export class IntakeRepository implements MaterialReadRepository {
       !Number.isFinite(Date.parse(next.touchedAt))
     )
       throw new IntakeError("INVALID_INPUT", 422);
-    const result = await this.db
+    const update = this.db
       .prepare(
         "UPDATE material_intakes SET payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?",
       )
@@ -205,8 +206,17 @@ export class IntakeRepository implements MaterialReadRepository {
         previous.ownerId,
         previous.status.revision,
         json(previous),
-      )
-      .run();
+      );
+    const result = checks.length
+      ? (
+          await this.db.batch([
+            ...checks.map((check) =>
+              this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
+            ),
+            update,
+          ])
+        ).at(-1)!
+      : await update.run();
     if (!result.success || !Number.isInteger(result.meta.changes))
       throw new IntakeError("UNAVAILABLE", 503);
     return result.meta.changes === 1;
@@ -548,6 +558,7 @@ export class IntakeRepository implements MaterialReadRepository {
       plan: TaskWritePlan,
       prerequisite: TaskGatePredicate,
     ) => Statement;
+    taskGateBeforeState?: boolean;
     displayName: string;
   }): Promise<ConfirmationReceipt> {
     const {
@@ -639,6 +650,19 @@ export class IntakeRepository implements MaterialReadRepository {
         "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND retention_until>?)",
         [s.intakeId, next.ownerId, r.committedAt],
       ),
+      ...(input.taskGate && input.taskGateBeforeState
+        ? [
+            input.taskGate(plan, {
+              sql: "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?)",
+              bindings: [
+                previous.status.intakeId,
+                previous.ownerId,
+                previous.status.revision,
+                json(previous),
+              ],
+            }),
+          ]
+        : []),
       this.cas(previous, next),
       this.recordCheckpoint(next),
       {
@@ -649,7 +673,7 @@ export class IntakeRepository implements MaterialReadRepository {
         "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND confirm_gate=?)",
         [s.intakeId, next.ownerId, s.revision, gate],
       ),
-      ...(input.taskGate
+      ...(input.taskGate && !input.taskGateBeforeState
         ? [
             input.taskGate(plan, {
               sql: "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND state='committed' AND confirm_gate=? AND retention_until>?)",
