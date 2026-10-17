@@ -95,6 +95,9 @@ type ValidationStage =
   | "inner_json"
   | "business"
   | "output_bound";
+type FailureDiagnostic = NonNullable<
+  ReturnType<typeof modelOutputDiagnostic>
+> & { validationStage: ValidationStage };
 type RecordState = {
   requestHash: string;
   actorHash: string;
@@ -111,6 +114,8 @@ type RecordState = {
   result?: Result;
   receipt?: ModelExecutionReceipt;
   failurePhase?: ExecutionPhase;
+  // Optional private metadata only; never an execution or settlement proof.
+  failureDiagnostic?: FailureDiagnostic;
 };
 export type ModelExecutionOptions = {
   store: ModelExecutionStore;
@@ -717,6 +722,7 @@ function executor(
       let interrupted = false;
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
+      let failureDiagnostic: FailureDiagnostic | undefined;
       const preflightSignal =
         learningPreflightSignal ?? executionSignal(timeout, control?.signal);
       let signal = preflightSignal;
@@ -889,6 +895,20 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
+        if (preflightPhase === "response_validation" && validationStage) {
+          const diagnostic = modelOutputDiagnostic(error);
+          if (diagnostic)
+            failureDiagnostic = {
+              validationStage,
+              reason: diagnostic.reason,
+              ...(diagnostic.schemaPath === undefined
+                ? {}
+                : { schemaPath: diagnostic.schemaPath }),
+              ...(diagnostic.schemaIssue === undefined
+                ? {}
+                : { schemaIssue: diagnostic.schemaIssue }),
+            };
+        }
         if (error instanceof LearningError)
           reportedFailure = { code: error.code, status: error.status };
         else if (error instanceof IntakeError && error.code === "UNSAFE_OUTPUT")
@@ -936,7 +956,12 @@ function executor(
       const entry: RecordState = {
         ...record,
         result,
-        ...(!receipt ? { failurePhase: preflightPhase } : {}),
+        ...(!receipt
+          ? {
+              failurePhase: preflightPhase,
+              ...(failureDiagnostic ? { failureDiagnostic } : {}),
+            }
+          : {}),
         ...(receipt ? { receipt } : {}),
         state: receipt
           ? "captured"
