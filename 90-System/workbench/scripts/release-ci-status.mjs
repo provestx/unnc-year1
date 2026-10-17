@@ -9,9 +9,9 @@ const draft409Branch = "codex/1.1-draft409-fix";
 const draft409PullRequest = 51;
 const timeoutUiBranch = "codex/1.1-timeout-upload-ui";
 const timeoutUiPullRequest = 52;
-// Zero keeps this source closed until the actual complete release PR exists.
+// Only actual complete release PR81 can enable the upload processing schedule.
 export const uploadProcessingRelease = Object.freeze({
-  pullRequest: 0,
+  pullRequest: 81,
   branch: "codex/1.1-upload-processing-release",
 });
 const timeoutUiSources = [

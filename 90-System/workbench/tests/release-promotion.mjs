@@ -287,6 +287,21 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
   );
 });
 test("only the locked complete upload PR can enable its schedule step", async () => {
+  assert.deepEqual(uploadProcessingRelease, {
+    pullRequest: 81,
+    branch: "codex/1.1-upload-processing-release",
+  });
+  const final = await verifiedReleaseSource(
+    {
+      sha: main,
+      repository,
+      request: fixture({
+        fixed: { number: 81, branch: uploadProcessingRelease.branch },
+      }),
+    },
+    { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+  );
+  assert.equal(final.uploadProcessingSchedule, true);
   for (const number of [
     0,
     ...Array.from({ length: 10 }, (_, index) => 71 + index),
@@ -302,10 +317,5 @@ test("only the locked complete upload PR can enable its schedule step", async ()
         },
         { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
       ),
-    );
-  if (uploadProcessingRelease.pullRequest === 0)
-    assert.equal(
-      uploadProcessingRelease.branch,
-      "codex/1.1-upload-processing-release",
     );
 });
