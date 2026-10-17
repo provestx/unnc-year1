@@ -9,7 +9,7 @@ on:
         default: false
         required: false
       unvalidated_timeout_ui:
-        description: "仅已列明固定来源（含PR92/PR93）：构建 main，免 GitHub CI/smoke，保持完整维护设置"
+        description: "仅已列明固定来源（含PR92/PR93/PR94）：构建 main，免 GitHub CI/smoke，保持完整维护设置"
         type: boolean
         default: false
         required: false

@@ -34,6 +34,10 @@ export const pageAcceptanceRelease = Object.freeze({
   pullRequest: 93,
   branch: "codex/1.1-page-acceptance-fixes",
 });
+export const learningPreflightRelease = Object.freeze({
+  pullRequest: 94,
+  branch: "codex/1.1-model-preflight-deadline",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
@@ -41,6 +45,7 @@ const uploadScheduleSources = [
   processingIntegratedRelease,
   learningNavigationRelease,
   pageAcceptanceRelease,
+  learningPreflightRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],

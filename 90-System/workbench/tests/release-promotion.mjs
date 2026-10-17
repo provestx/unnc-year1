@@ -10,6 +10,7 @@ import {
   processingIntegratedRelease,
   learningNavigationRelease,
   pageAcceptanceRelease,
+  learningPreflightRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -225,6 +226,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     ],
     [93, "codex/1.1-page-acceptance-fixes", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
+      94,
+      "codex/1.1-model-preflight-deadline",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       83,
       "codex/1.1-processing-deep-link-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -306,6 +312,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
             processingIntegratedRelease.pullRequest,
             learningNavigationRelease.pullRequest,
             pageAcceptanceRelease.pullRequest,
+            learningPreflightRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -378,6 +385,29 @@ test("PR93 only accepts its exact branch, while PR92 and dependency guards remai
     [92, pageAcceptanceRelease.branch, false],
     [93, learningNavigationRelease.branch, false],
     [93, "codex/1.1-learning-record-panels", false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("PR94 only accepts the exact reviewed learning preflight branch", async () => {
+  assert.deepEqual(learningPreflightRelease, {
+    pullRequest: 94,
+    branch: "codex/1.1-model-preflight-deadline",
+  });
+  for (const [number, branch, allowed] of [
+    [94, learningPreflightRelease.branch, true],
+    [93, learningPreflightRelease.branch, false],
+    [94, pageAcceptanceRelease.branch, false],
+    [94, learningNavigationRelease.branch, false],
   ]) {
     const operation = verifiedReleaseSource(
       {
