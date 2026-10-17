@@ -635,94 +635,126 @@ test("D1: automatic recognition rechecks consent, lease, grants and chosen cours
   );
 });
 
-test("D1: native visual classification reads the hash-bound private image and sends it once without an OCR request", async (t) => {
-  const f = await setup(t),
-    input = await f.input();
-  const markerBytes = Uint8Array.from([
-    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
-    0, 0, 63, 0, 1, 255, 217,
-  ]);
-  // Synthetic marker/scan bytes exceed the old 256 KiB request ceiling.
-  const bytes = new Uint8Array(300000);
-  bytes.set(markerBytes.subarray(0, markerBytes.length - 2));
-  bytes.set([255, 217], bytes.length - 2);
-  const hash = Buffer.from(
-    await crypto.subtle.digest("SHA-256", bytes),
-  ).toString("hex");
-  const document = {
-    mediaType: "image/jpeg",
-    sourceUnit: "image",
-    unitCount: 1,
-  };
-  input.document = document;
-  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
-  await f.alter(input, (r) => {
-    r.filename = "synthetic.jpeg";
-    r.byteLength = bytes.length;
-    r.original.serverSha256 = hash;
-    r.pages = input.extractedPages;
-    r.status.document = document;
-    r.status.receipt.serverSha256 = hash;
-    r.status.receipt.byteLength = bytes.length;
-  });
-  const record = JSON.parse(
-    (
-      await f.DB.prepare(
-        "SELECT payload FROM material_intakes WHERE intake_id=?",
-      )
-        .bind(input.intakeId)
-        .first()
-    ).payload,
-  );
-  const original = JSON.parse(
-    (
-      await f.DB.prepare(
-        "SELECT payload FROM material_originals WHERE original_id=?",
-      )
-        .bind(record.original.originalId)
-        .first()
-    ).payload,
-  );
-  original.original = record.original;
-  original.mediaType = "image/jpeg";
-  await f.run(
-    "UPDATE material_originals SET payload=? WHERE original_id=?",
-    JSON.stringify(original),
-    record.original.originalId,
-  );
-  const visualPages = [
-    { page: 1, unit: "image", text: "Synthetic recognized text." },
-  ];
-  const value = draft({ ...input, extractedPages: visualPages });
-  value.classification.evidence.forEach((e) => (e.unit = "image"));
-  value.tasks.forEach((task) =>
-    task.evidence.forEach((e) => (e.unit = "image")),
-  );
-  let reads = 0,
-    sends = 0;
-  const env = {
-    ...f.env,
-    MATERIAL_ORIGINALS: {
-      async get(key) {
-        reads++;
-        assert.equal(key, record.original.privateStorageKey);
-        return {
-          size: bytes.length,
-          async arrayBuffer() {
-            return bytes.slice().buffer;
-          },
-        };
+for (const mode of ["manual", "automatic-off", "automatic-on"])
+  test(`D1: ${mode} native visual classification captures the authorized review prompt and sends once`, async (t) => {
+    const f = await setup(t),
+      input = await f.input();
+    const markerBytes = Uint8Array.from([
+      255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1,
+      1, 0, 0, 63, 0, 1, 255, 217,
+    ]);
+    // Synthetic marker/scan bytes exceed the old 256 KiB request ceiling.
+    const bytes = new Uint8Array(300000);
+    bytes.set(markerBytes.subarray(0, markerBytes.length - 2));
+    bytes.set([255, 217], bytes.length - 2);
+    const hash = Buffer.from(
+      await crypto.subtle.digest("SHA-256", bytes),
+    ).toString("hex");
+    const document = {
+      mediaType: "image/jpeg",
+      sourceUnit: "image",
+      unitCount: 1,
+    };
+    input.document = document;
+    input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+    await f.alter(input, (r) => {
+      r.filename = "synthetic.jpeg";
+      r.byteLength = bytes.length;
+      r.original.serverSha256 = hash;
+      r.pages = input.extractedPages;
+      r.status.document = document;
+      r.status.receipt.serverSha256 = hash;
+      r.status.receipt.byteLength = bytes.length;
+    });
+    const record = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(input.intakeId)
+          .first()
+      ).payload,
+    );
+    if (mode !== "manual") {
+      input.generateExercises = mode === "automatic-on";
+      const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+      await f.alter(input, (r) => {
+        r.autoProcess = automaticIntent(
+          r,
+          input.generateExercises,
+          principal,
+          input.courses[0],
+        );
+      });
+    }
+    const original = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_originals WHERE original_id=?",
+        )
+          .bind(record.original.originalId)
+          .first()
+      ).payload,
+    );
+    original.original = record.original;
+    original.mediaType = "image/jpeg";
+    await f.run(
+      "UPDATE material_originals SET payload=? WHERE original_id=?",
+      JSON.stringify(original),
+      record.original.originalId,
+    );
+    const visualPages = [
+      { page: 1, unit: "image", text: "Synthetic recognized text." },
+    ];
+    const value = draft({ ...input, extractedPages: visualPages });
+    value.classification.evidence.forEach((e) => (e.unit = "image"));
+    value.tasks.forEach((task) =>
+      task.evidence.forEach((e) => (e.unit = "image")),
+    );
+    let reads = 0,
+      sends = 0;
+    const env = {
+      ...f.env,
+      MATERIAL_ORIGINALS: {
+        async get(key) {
+          reads++;
+          assert.equal(key, record.original.privateStorageKey);
+          return {
+            size: bytes.length,
+            async arrayBuffer() {
+              return bytes.slice().buffer;
+            },
+          };
+        },
       },
-    },
-  };
-  const visualPolicy = { ...f.options.policy, maxInputBytes: 11444908 };
-  await seedReviewedPool(f, { policy: visualPolicy });
-  const pair = await f.api.createProductionModelDomainPorts(env, {
-    ...f.options,
-    policy: visualPolicy,
-    async fetch(url, init) {
+    };
+    const visualPolicy = { ...f.options.policy, maxInputBytes: 11444908 };
+    await seedReviewedPool(f, { policy: visualPolicy });
+    const fetch = async (url, init) => {
       sends++;
       const wire = JSON.parse(init.body);
+      const actualPrompt = JSON.parse(wire.messages[1].content[0].text).source;
+      if (mode === "manual")
+        assert.match(actualPrompt, /Recognition requires user review\./);
+      else {
+        assert.doesNotMatch(actualPrompt, /Recognition requires user review\./);
+        assert.match(actualPrompt, /not-human-verified source marker/);
+        assert.match(
+          actualPrompt,
+          /only for actual OCR or classification ambiguity/,
+        );
+        assert.match(
+          actualPrompt,
+          /do not suppress warnings or inflate classification confidence/,
+        );
+        if (mode === "automatic-off") {
+          assert.match(
+            wire.messages[0].content,
+            /without generating exercises/,
+          );
+          assert.match(wire.messages[0].content, /Omit recallQuestions/);
+        } else assert.match(wire.messages[0].content, /propose 5-8/);
+      }
       assert.equal(
         wire.messages[1].content[1].image_url.url,
         "data:image/jpeg;base64," + Buffer.from(bytes).toString("base64"),
@@ -744,20 +776,37 @@ test("D1: native visual classification reads the hash-bound private image and se
           total_tokens: 1010,
         },
       });
-    },
+    };
+    let pair;
+    if (mode === "manual")
+      pair = await f.api.createProductionModelDomainPorts(env, {
+        ...f.options,
+        policy: visualPolicy,
+        fetch,
+      });
+    else {
+      const previousFetch = globalThis.fetch;
+      globalThis.fetch = fetch;
+      t.after(() => {
+        globalThis.fetch = previousFetch;
+      });
+      pair = await f.api.createConfiguredProductionModelDomainPorts(env, {
+        identity: f.options.identity,
+        materials: f.options.materials,
+      });
+    }
+    assert.deepEqual(await pair.draftProvider.classify(input), {
+      visualPages,
+      draft: value,
+    });
+    assert.deepEqual(await pair.draftProvider.classify(input), {
+      visualPages,
+      draft: value,
+    });
+    assert.equal(sends, 1);
+    assert.ok(reads >= 2);
+    assert.equal((await f.pool()).reservations[0].state, "consumed");
   });
-  assert.deepEqual(await pair.draftProvider.classify(input), {
-    visualPages,
-    draft: value,
-  });
-  assert.deepEqual(await pair.draftProvider.classify(input), {
-    visualPages,
-    draft: value,
-  });
-  assert.equal(sends, 1);
-  assert.ok(reads >= 2);
-  assert.equal((await f.pool()).reservations[0].state, "consumed");
-});
 
 // Synthetic nine-page PDF and private PNG/JPEG group; no external storage/model.
 async function scanFixture(t) {

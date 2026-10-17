@@ -279,3 +279,10 @@
 - 实际仅执行1次keys请求，HTTP200；service/trigger/type/message字段被确认，但outcome/cpu/wall字段未被确认，稳定码 `REQUIRED_KEYS_UNCONFIRMED` 退出1。后2次查询未执行，不重跑、不放宽字段断言或扩令牌范围；这不是生产写入失败，也不能冒称已读到取消原因。
 - 此前GET/SELECT诊断run38946481716成功且D1零写入：该样本model start在uploadedAt后19648ms，sent标记在其后32025ms；浏览器响应时间与uploadedAt相差2581ms，故sent距响应约29444ms。仍无HTTP/usage/capture；只能强指向30秒waitUntil生命周期，不认定唯一根因。当前版本usage_model=standard、cpu_ms字段缺失，不由此推断套餐或CPU上限；日志开关已开启也不代表本次聚合字段一定可查。
 - 下次最小检查：先用实际keys返回确认字段及类型，再只查询固定调用的聚合；文档字段名或离线模拟不能替代当次真实结构。未知结果继续保留预占，不自动重发/退额，不以更换图片或账号绕过验证边界。
+
+## 2026-10-17：固定 SELECT 验收对象超过 D1 函数参数边界
+
+- 只读诊断 Actions [39009786871](https://github.com/provestx/unnc-year1/actions/runs/39009786871)，job `117329665509`，执行一条固定新合成样本 SELECT 后收到 HTTP400，稳定码 `D1_HTTP_ERROR`。没有写入、AI 调用或识别重发；失败不记为真实验收通过。
+- 查询扩充后，单个 `json_object` 从52键/104实参变成64键/128实参；本地较新SQLite的26项检查未发现目标运行时的不兼容。原始错误体和SQL不输出，不把本地SQLite默认上限当作目标D1精确上限。
+- 最小修复：拆为两个固定SQL列，分别40和88实参；JS先拒绝缺列、非对象、重复键，再合并执行原64键严格白名单。新增实际SQL各函数实参不超过已实测88的断言，原26/26本地检查保持。修复只读run [39010118105](https://github.com/provestx/unnc-year1/actions/runs/39010118105) HTTP200、零写入，成功读到已有OFF识别1次、实际费用¥0.013162且预占归零；没有再次调用模型。该实测不声称已确定函数的精确最大参数数。
+- 下次最小检查：扩展聚合SELECT时统计每个JSON函数的实际参数数；真实D1限制不能用本地SQLite版本或替身测试代替。

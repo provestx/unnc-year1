@@ -6,6 +6,7 @@ import {
   unvalidatedReleaseMode,
   uploadProcessingRelease,
   uploadReviewGateRelease,
+  processingDeepLinkRelease,
 } from "../scripts/release-ci-status.mjs";
 const source = "1".repeat(40),
   main = "2".repeat(40),
@@ -210,6 +211,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
+      83,
+      "codex/1.1-processing-deep-link-release",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       82,
       "codex/1.1-upload-review-gate-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -280,6 +286,7 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
           ...([
             uploadProcessingRelease.pullRequest,
             uploadReviewGateRelease.pullRequest,
+            processingDeepLinkRelease.pullRequest,
           ].includes(number)
             ? { uploadProcessingSchedule: true }
             : {}),
@@ -305,6 +312,30 @@ test("PR81 and PR82 accept only their own exact source branches", async () => {
     [82, uploadReviewGateRelease.branch, true],
     [81, uploadReviewGateRelease.branch, false],
     [82, uploadProcessingRelease.branch, false],
+  ]) {
+    const operation = verifiedReleaseSource(
+      {
+        sha: main,
+        repository,
+        request: fixture({ fixed: { number, branch } }),
+      },
+      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+    );
+    if (allowed) assert.equal((await operation).uploadProcessingSchedule, true);
+    else await assert.rejects(operation);
+  }
+});
+test("PR83 accepts its exact source and rejects cross-paired upload branches", async () => {
+  assert.deepEqual(processingDeepLinkRelease, {
+    pullRequest: 83,
+    branch: "codex/1.1-processing-deep-link-release",
+  });
+  for (const [number, branch, allowed] of [
+    [83, processingDeepLinkRelease.branch, true],
+    [83, uploadProcessingRelease.branch, false],
+    [83, uploadReviewGateRelease.branch, false],
+    [81, processingDeepLinkRelease.branch, false],
+    [82, processingDeepLinkRelease.branch, false],
   ]) {
     const operation = verifiedReleaseSource(
       {

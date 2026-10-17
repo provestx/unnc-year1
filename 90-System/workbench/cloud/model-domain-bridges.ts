@@ -342,6 +342,8 @@ function bridge(
         !uuid.safeParse(resolved.attemptId).success ||
         resolved.operationId !== input.operationId ||
         !sha256.safeParse(resolved.originalSha256).success ||
+        (resolved.automaticAuthorizationHash !== undefined &&
+          !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
         (resolved.generateExercises ?? true) !==
           (input.generateExercises ?? true)
       )
@@ -416,6 +418,11 @@ function bridge(
         input.generateExercises === false
           ? "classification/task evidence"
           : "classification/task evidence and recall question source";
+      // Only server-resolved consent selects this branch; executor revalidation
+      // verifies the same authorization hash before send and result disclosure.
+      const reviewInstruction = resolved.automaticAuthorizationHash
+        ? "The system retains an AI-recognized, not-human-verified source marker. Use draft.warnings only for actual OCR or classification ambiguity; do not add a generic review warning merely because the upload is automatic or an image. Preserve every real uncertainty: do not suppress warnings or inflate classification confidence."
+        : "Recognition requires user review.";
       const prepared = await prepareModelRequest(
         options.authority,
         {
@@ -435,8 +442,8 @@ function bridge(
                   text:
                     sourceText +
                     (resolved.images
-                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". Recognition requires user review.`
-                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". Recognition requires user review.`),
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                   originalSha256: resolved.originalSha256,
                 }
               : {
