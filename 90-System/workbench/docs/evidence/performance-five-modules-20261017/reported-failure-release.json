@@ -1,0 +1,19 @@
+{
+  "head": "ff11785ab9fc8c5d3717110e6c7152bc52cc4938",
+  "merge": "45c01900d20fe4ccc09c1b65ab2896a4b014fe56",
+  "tree": "b0f6d034f132d92458e4160e731a27812ce6709d",
+  "treesEqual": true,
+  "pullRequest": 108,
+  "releaseRun": 39047075869,
+  "workflow": "https://github.com/provestx/unnc-year1/actions/runs/39047075869",
+  "job": 117437833498,
+  "conclusion": "success",
+  "publicVersionMatches": true,
+  "backupArtifact": "release-backup-39047075869",
+  "fullD1Export": true,
+  "timeTravel": true,
+  "assetsRetain": true,
+  "d1LeaseReleased": true,
+  "aiSmoke": false,
+  "ci": false
+}
