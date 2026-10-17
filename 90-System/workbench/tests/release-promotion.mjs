@@ -331,11 +331,14 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     /Invalid release source/,
   );
 });
-test("temporary daily budget PR98 accepts only its exact source branch", async () => {
+test("temporary daily budget releases accept only their exact source branches", async () => {
   for (const [number, branch, allowed] of [
     [98, "codex/1.1-temp-daily-budget-13", true],
     [97, "codex/1.1-temp-daily-budget-13", false],
     [98, "codex/1.1-learning-revalidation", false],
+    [100, "codex/1.1-finish-acceptance-daily13", true],
+    [99, "codex/1.1-finish-acceptance-daily13", false],
+    [100, "codex/1.1-temp-daily-budget-13", false],
   ]) {
     const operation = verifiedReleaseSource(
       {
