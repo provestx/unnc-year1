@@ -20,6 +20,7 @@ on:
           - guided-retest
           - performance-acceptance
           - fixed-receipt-proof
+          - grade-validation-log
           - queue-preflight
           - quota-window
       username:
@@ -138,6 +139,22 @@ jobs:
         with:
           name: fixed-receipt-proof-20261017-${{ github.run_id }}
           path: ${{ runner.temp }}/fixed-receipt-proof-20261017/structure.json
+          if-no-files-found: ignore
+          retention-days: 3
+      # This new case requires new user authorization before dispatch.
+      # Existing credentials only; insufficient telemetry permission stops.
+      - name: Read only the fixed existing grade validation log
+        if: inputs.mode == 'grade-validation-log'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DIAGNOSTIC_MODE: ${{ inputs.mode }}
+        run: node .github/scripts/diagnose-grade-validation-log-20261017.mjs
+      - name: Save allowlisted validation log fields
+        if: always() && inputs.mode == 'grade-validation-log'
+        uses: actions/upload-artifact@v4
+        with:
+          name: grade-validation-log-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/grade-validation-log-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
       - name: Save allowlisted quota expiry checks
