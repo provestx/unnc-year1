@@ -59,6 +59,8 @@ function fixture() {
     ,
     firstOld,
     secondOld,
+    oldVersionId,
+    domainRequestHash,
   ] = fixedReceiptParams;
   const ownerId = uid(1);
   db.prepare("INSERT INTO auth_users VALUES(?,?)").run(ownerId, username);
@@ -103,6 +105,7 @@ function fixture() {
       state: "unknown",
       attemptId,
       operationId,
+      requestHash: domainRequestHash,
       delivery: "possibly_sent",
     },
   };
@@ -125,6 +128,7 @@ function fixture() {
     ownerId,
     resource: { kind: "learning_session", id: sessionId },
     startedAt: createdAt,
+    payloadHash: domainRequestHash,
   };
   const result = {
     outcome: "succeeded",
@@ -146,6 +150,8 @@ function fixture() {
   ).run(attemptId, `native:${ownerId}`, "a".repeat(64), createdAt, createdAt);
   const execution = {
     attemptId,
+    // Prepared transport hash differs from the learning-domain request hash.
+    requestHash: "b".repeat(64),
     state: "complete",
     start,
     result,
@@ -171,6 +177,10 @@ function fixture() {
       revision: uid(120 + index),
       createdAt: oldSince,
       updatedAt: oldSince,
+      source: {
+        ...source,
+        selection: { ...source.selection, materialVersionId: oldVersionId },
+      },
       job: {
         state: "unknown",
         attemptId: oldAttempt,
@@ -208,6 +218,12 @@ function fixture() {
     ownerId,
     session,
     execution,
+    saveExecution() {
+      db.prepare("UPDATE workbench_snapshot SET payload=? WHERE id=?").run(
+        JSON.stringify(execution),
+        `stage2-budget:execution.${ownerId}.${operationId}`,
+      );
+    },
     row() {
       reads++;
       return { ...db.prepare(receiptProofSql).get(...fixedReceiptParams) };
@@ -240,18 +256,18 @@ test("fixed receipt SELECT compiles against real DDL, executes once and preserve
   });
   assert.equal(calls, 1);
   assert.equal(f.reads(), 1);
-  assert.equal(fixedReceiptParams.length, 13);
+  assert.equal(fixedReceiptParams.length, 15);
   assert.equal(
     receiptTargetBinding.sessionId,
-    "326387be-51ef-4ef5-a262-8a22db602366",
+    "7ad4be6b-74bd-4d32-9527-a7e87c6e1283",
   );
   assert.equal(
     receiptTargetBinding.attemptId,
-    "89b30b27-566f-4c99-ac6c-ef45332aaa27",
+    "3811410d-ae3e-431e-85aa-7d1a5ef68006",
   );
   assert.equal(
     receiptTargetBinding.operationId,
-    "a3aa5212-4178-4e1f-9656-b313fcbbd9b0",
+    "5af7f130-67ae-455b-b3c6-9cf5304f5ec4",
   );
   assert.equal(r.status, "success");
   assert.equal(r.code, "FIXED_RECEIPT_PROOF_READ");
@@ -262,6 +278,15 @@ test("fixed receipt SELECT compiles against real DDL, executes once and preserve
   assert.equal(r.totals.sessionGradePresentCount, 0);
   assert.equal(r.totals.executionRecordCount, 1);
   assert.equal(r.totals.executionIdentityMatchCount, 1);
+  assert.equal(r.totals.requestHashMatchCount, 1);
+  assert.equal(r.totals.failureDiagnosticPresentCount, 0);
+  for (const key of [
+    "failureDiagnosticStage",
+    "failureDiagnosticReason",
+    "failureDiagnosticSchemaPath",
+    "failureDiagnosticSchemaIssue",
+  ])
+    assert.equal(r.totals[key], "none");
   assert.equal(r.totals.executionState, "complete");
   assert.equal(r.totals.resultPresentCount, 1);
   assert.equal(r.totals.receiptPresentCount, 1);
@@ -289,6 +314,129 @@ test("fixed receipt SELECT compiles against real DDL, executes once and preserve
     assert.equal(JSON.stringify(r).includes(secret), false);
 });
 
+test("response validation reads only the four static diagnostic fields and preserves settlement evidence", async (t) => {
+  const f = fixture();
+  t.after(() => f.db.close());
+  f.execution.failurePhase = "response_validation";
+  f.execution.failureDiagnostic = {
+    validationStage: "business",
+    reason: "business_schema",
+    schemaPath: "items.[].verdict",
+    schemaIssue: "enum",
+    privateBody: "PRIVATE_DIAGNOSTIC_BODY",
+    actualPath: ["items", 7, "verdict"],
+  };
+  f.execution.result.outcome = "failed";
+  f.execution.result.code = "UNSAFE_OUTPUT";
+  delete f.execution.receipt;
+  f.saveExecution();
+  let calls = 0;
+  const r = await fixedReceiptProof(env, async () => {
+    calls++;
+    return response(f.row());
+  });
+  assert.equal(calls, 1);
+  assert.equal(r.code, "FIXED_RECEIPT_PROOF_READ");
+  assert.equal(r.totals.failureDiagnosticPresentCount, 1);
+  assert.equal(r.totals.failureDiagnosticStage, "business");
+  assert.equal(r.totals.failureDiagnosticReason, "business_schema");
+  assert.equal(r.totals.failureDiagnosticSchemaPath, "items.[].verdict");
+  assert.equal(r.totals.failureDiagnosticSchemaIssue, "enum");
+  assert.equal(r.totals.receiptPresentCount, 0);
+  assert.equal(r.totals.usageState, "settled");
+  assert.equal(r.totals.chargedCostMicros, 7034);
+  assert.equal(r.totals.oldUnknownReservedMicros, 2000000);
+  assert.doesNotMatch(JSON.stringify(r), /PRIVATE_|actualPath|privateBody/);
+});
+
+test("semantic and parser reasons need no schema details; unknown strings or wrong phases never escape", async (t) => {
+  const f = fixture();
+  t.after(() => f.db.close());
+  for (const [diagnostic, expected] of [
+    [
+      { validationStage: "business", reason: "grade_verdict_relation" },
+      ["business", "grade_verdict_relation", "none", "none"],
+    ],
+    [
+      { validationStage: "inner_json", reason: "json_duplicate_key" },
+      ["inner_json", "json_duplicate_key", "none", "none"],
+    ],
+    [
+      {
+        validationStage: "PRIVATE_STAGE",
+        reason: "PRIVATE_REASON",
+        schemaPath: "items.7.PRIVATE_FIELD",
+        schemaIssue: "PRIVATE_ISSUE",
+      },
+      ["unrecognized", "unrecognized", "unrecognized", "unrecognized"],
+    ],
+  ]) {
+    f.execution.failurePhase = "response_validation";
+    f.execution.failureDiagnostic = diagnostic;
+    f.saveExecution();
+    const r = await fixedReceiptProof(env, async () => response(f.row()));
+    assert.equal(r.code, "FIXED_RECEIPT_PROOF_READ");
+    assert.deepEqual(
+      [
+        r.totals.failureDiagnosticStage,
+        r.totals.failureDiagnosticReason,
+        r.totals.failureDiagnosticSchemaPath,
+        r.totals.failureDiagnosticSchemaIssue,
+      ],
+      expected,
+    );
+    assert.doesNotMatch(JSON.stringify(r), /PRIVATE_|items\.7/);
+  }
+  f.execution.failurePhase = "transport";
+  f.saveExecution();
+  const row = f.row();
+  assert.equal(row.failureDiagnosticPresentCount, 1);
+  assert.equal(row.failureDiagnosticReason, "none");
+  assert.equal(row.failureDiagnosticStage, "none");
+});
+
+test("domain request hash consistency is separate from transport hash and flags mismatched call identity", (t) => {
+  const f = fixture();
+  t.after(() => f.db.close());
+  assert.notEqual(
+    f.execution.requestHash,
+    f.session.job.requestHash,
+    "these hashes have different contracts",
+  );
+  assert.equal(f.row().requestHashMatchCount, 1);
+  f.db
+    .prepare(
+      "UPDATE private_learning_model_calls SET payload=json_set(payload,'$.start.payloadHash',?)",
+    )
+    .run("c".repeat(64));
+  assert.equal(f.row().requestHashMatchCount, 0);
+  f.execution.start.payloadHash = "d".repeat(64);
+  f.saveExecution();
+  assert.equal(f.row().requestHashMatchCount, 0);
+});
+
+test("a different new sample version does not erase the two old UNKNOWN reservations", (t) => {
+  const f = fixture();
+  t.after(() => f.db.close());
+  const newVersion = uid(500),
+    params = [...fixedReceiptParams];
+  params[2] = newVersion;
+  f.db.prepare("UPDATE material_versions SET version_id=?").run(newVersion);
+  f.db
+    .prepare("UPDATE material_upload_receipts SET version_id=?")
+    .run(newVersion);
+  f.db
+    .prepare(
+      "UPDATE private_learning_sessions SET payload=json_set(payload,'$.source.selection.materialVersionId',?) WHERE session_id=?",
+    )
+    .run(newVersion, f.session.sessionId);
+  const row = f.db.prepare(receiptProofSql).get(...params);
+  assert.equal(row.targetMatchCount, 1);
+  assert.equal(row.oldUnknownSessionCount, 2);
+  assert.equal(row.oldUnknownUsageCount, 2);
+  assert.equal(row.oldUnknownReservedMicros, 2000000);
+});
+
 test("wrong fixed identity, job, creation or revoked source hides every detailed receipt field", async () => {
   for (const change of [
     (f) => f.db.prepare("UPDATE auth_users SET username='other'").run(),
@@ -304,6 +452,12 @@ test("wrong fixed identity, job, creation or revoked source hides every detailed
           "UPDATE private_learning_sessions SET payload=json_set(payload,'$.job.operationId',?) WHERE session_id=?",
         )
         .run(uid(999), f.session.sessionId),
+    (f) =>
+      f.db
+        .prepare(
+          "UPDATE private_learning_sessions SET payload=json_set(payload,'$.job.requestHash',?) WHERE session_id=?",
+        )
+        .run("c".repeat(64), f.session.sessionId),
     (f) =>
       f.db
         .prepare(
