@@ -20,3 +20,5 @@
 以上是本地相关验证，不是新一次真实AI成功。历史UNKNOWN不重发、不退额、不回填诊断；后续新合成验收仍须按已有授权及真实结果判断。
 
 按约800净增拆为静态理由PR110与执行记录依赖PR；PR110已合入main `2e91ae4861b2c9484b91b7a673e642fc5f678ad6`，本分支整合该main以包含已发布PR109核对悬浮窗。原核对窗真实provestx点击/关闭/Escape/重开已验收，真实资料正文不入库。此整合尚未发布；仅最终精确来源树可发布，静态理由依赖不单独部署。
+
+最终依赖PR实际为112：登记该精确来源，保留main/branch/tree失配拒绝。合入核对窗后的实际组合再次串行执行guided/configured14＋持久化8＋promotion16，38/38通过；日志`/tmp/unnc-learning-diagnostic-release-integration.log`。最终TypeScript、相关ESLint/Prettier、构建均通过，日志`/tmp/unnc-learning-diagnostic-release-{typescript,lint,format,build}.log`。原纯校验160对应的lib文件保持相同；不把复用结果称为新CI。此次仍无新真实AI。

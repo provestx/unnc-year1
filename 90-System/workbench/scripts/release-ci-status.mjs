@@ -68,6 +68,7 @@ const timeoutUiSources = [
   [107, "codex/1.1-performance-first-batch"],
   [108, "codex/1.1-learning-reported-failure"],
   [109, "codex/1.1-processing-review-dialog"],
+  [112, "codex/1.1-learning-validation-diagnostics"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

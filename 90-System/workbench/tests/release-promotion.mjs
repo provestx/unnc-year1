@@ -373,11 +373,12 @@ test("budget restoration PR99 accepts only its exact source branch", async () =>
     } else await assert.rejects(operation);
   }
 });
-test("performance, reported-failure and review-dialog releases permit only their exact unchanged merged tree", async () => {
+test("performance, reported-failure, review-dialog and diagnostic releases require their exact unchanged merged tree", async () => {
   for (const fixed of [
     { number: 107, branch: "codex/1.1-performance-first-batch" },
     { number: 108, branch: "codex/1.1-learning-reported-failure" },
     { number: 109, branch: "codex/1.1-processing-review-dialog" },
+    { number: 112, branch: "codex/1.1-learning-validation-diagnostics" },
   ]) {
     for (const options of [
       { fixed },
