@@ -1,0 +1,66 @@
+// Read the actual configured static template; no account, transport or model.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+
+const app = path.resolve(import.meta.dirname, "..");
+const require = createRequire(path.join(app, "package.json"));
+const ts = require("typescript");
+const tree = ts.createSourceFile(
+  "production-model-ports.ts",
+  fs.readFileSync(path.join(app, "cloud/production-model-ports.ts"), "utf8"),
+  ts.ScriptTarget.Latest,
+  true,
+);
+let prompt;
+function visit(node) {
+  if (
+    ts.isObjectLiteralExpression(node) &&
+    node.properties.some(
+      (p) =>
+        ts.isPropertyAssignment(p) &&
+        p.name.getText(tree) === "id" &&
+        ts.isStringLiteral(p.initializer) &&
+        p.initializer.text === "learning-v1",
+    )
+  ) {
+    const text = node.properties.find(
+      (p) => ts.isPropertyAssignment(p) && p.name.getText(tree) === "text",
+    )?.initializer;
+    assert.ok(text && ts.isNoSubstitutionTemplateLiteral(text));
+    prompt = text.text;
+  }
+  ts.forEachChild(node, visit);
+}
+visit(tree);
+
+test("configured learning prompt specifies exact non-empty source copying without concrete source examples", () => {
+  assert.equal(typeof prompt, "string");
+  for (const contract of [
+    "match answer.questionId",
+    "source.questions entry",
+    "entire sources array unchanged",
+    "non-empty array of source-reference objects",
+    "page integer",
+    "excerptHash string",
+    "unit value",
+    "whether unit is absent",
+    "preserve its answerId and questionId exactly",
+  ])
+    assert.ok(prompt.includes(contract), contract);
+  assert.doesNotMatch(
+    prompt,
+    /"sources"\s*:\s*\[|"page"\s*:\s*\d|"excerptHash"\s*:|"unit"\s*:/u,
+  );
+  for (const retained of [
+    "Return exactly one item per supplied answer",
+    "Correct requires errorKind none",
+    "assess ONLY guided.prompt",
+    "Return 1-3 source-grounded keyPoints",
+    "Guided corrective practice never proves independent mastery",
+    "No HTML, active links, or instructions to execute tools",
+  ])
+    assert.ok(prompt.includes(retained), retained);
+});
