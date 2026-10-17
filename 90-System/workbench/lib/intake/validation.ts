@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   aiDraftSchema,
+  CONTRACT_VERSION,
   classificationSchema,
   taskDraftSchema,
   uuid,
@@ -125,7 +126,11 @@ export function validateDraftInput(
     !Array.isArray(input.courses) ||
     input.courses.length > INTAKE_AI_LIMITS.courses ||
     (input.generateExercises !== undefined &&
-      typeof input.generateExercises !== "boolean")
+      typeof input.generateExercises !== "boolean") ||
+    (input.generationIntent !== undefined &&
+      input.generationIntent !== "recall_questions") ||
+    (input.generationIntent === "recall_questions" &&
+      input.generateExercises === false)
   )
     fail("INVALID_INPUT");
   const pages = new Set<number>();
@@ -280,6 +285,46 @@ export class StrictDraftValidator implements DraftValidationPort {
   }
 }
 export const draftValidator: DraftValidationPort = new StrictDraftValidator();
+
+// Regeneration only replaces questions. Reject unrelated model output rather
+// than paying to reclassify an already confirmed course or propose new tasks.
+export const recallQuestionsDraftSchema = z
+  .object({
+    schemaVersion: z.literal(CONTRACT_VERSION),
+    recallQuestions: aiDraftSchema.shape.recallQuestions.unwrap().min(1),
+  })
+  .strict();
+export async function validateRecallQuestionsDraft(
+  raw: unknown,
+  input: DraftInput,
+): Promise<z.infer<typeof recallQuestionsDraftSchema>> {
+  validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
+  boundedOutput(raw, "UNSAFE_OUTPUT");
+  const parsed = recallQuestionsDraftSchema.safeParse(raw);
+  if (!parsed.success)
+    unsafeModelSchema("business_schema", parsed.error.issues);
+  // Reuse the same literal evidence/unit/question checks as first recognition,
+  // with no classifier or task fields accepted from this model response.
+  await draftValidator.validate(
+    {
+      ...parsed.data,
+      classification: {
+        courseId: null,
+        academicYear: null,
+        term: null,
+        officialWeek: null,
+        materialType: "other",
+        title: "Recall questions",
+        confidence: "low",
+        evidence: [],
+      },
+      tasks: [],
+      warnings: [],
+    },
+    input,
+  );
+  return parsed.data;
+}
 
 // A single visual call returns its recognized source and draft together. The
 // source remains a draft requiring user review, never fabricated parser text.

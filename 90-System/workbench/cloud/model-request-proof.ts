@@ -11,6 +11,8 @@ import {
   deepSeekUsageCostMicros,
   INTAKE_NO_EXERCISES_TEMPLATE_ID,
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
+  INTAKE_RECALL_ONLY_TEMPLATE_ID,
+  INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
   screenshotContent,
 } from "./intake/deepseek";
 import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
@@ -319,10 +321,14 @@ export async function createConfiguredModelEvidenceRoot(
   if (
     map.size !== 2 &&
     !(
-      map.size === 3 &&
+      (map.size === 3 || map.size === 4) &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.purpose === "intake_draft" &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.text ===
-        INTAKE_NO_EXERCISES_SYSTEM_PROMPT
+        INTAKE_NO_EXERCISES_SYSTEM_PROMPT &&
+      (map.size === 3 ||
+        (map.get(INTAKE_RECALL_ONLY_TEMPLATE_ID)?.purpose === "intake_draft" &&
+          map.get(INTAKE_RECALL_ONLY_TEMPLATE_ID)?.text ===
+            INTAKE_RECALL_ONLY_SYSTEM_PROMPT))
     )
   )
     return fail("INVALID_INPUT");

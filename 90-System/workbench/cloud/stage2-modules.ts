@@ -470,6 +470,13 @@ export function createStage2Modules(
       queue: (actor, query) => safe(() => intake.queue(actor, query)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
+      regenerateQuestionsStatus: (actor, input) =>
+        safe(async () => {
+          await ports.identity.revalidate(actor);
+          const result = await intake.regenerateQuestionsStatus(actor, input);
+          await ports.identity.revalidate(actor);
+          return result;
+        }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       status: (actor, id) => safe(() => intake.status(actor, id)),
       draft: (actor, input) =>

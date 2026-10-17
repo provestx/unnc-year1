@@ -28,7 +28,9 @@ async function learningSchema(f) {
 
 test("configured production regenerates missing questions from confirmed original pages with quota and unknown replay protection", async (t) => {
   const OriginalDate = Date;
-  const fixedNow = Date.now();
+  // This case checks the ordinary finite-budget path before the separately
+  // authorized temporary quota window, not that window's opt-in behavior.
+  const fixedNow = Date.parse("2026-10-16T04:00:00.000Z");
   class FixedDate extends OriginalDate {
     constructor(...args) {
       super(...(args.length ? args : [fixedNow]));
@@ -50,6 +52,13 @@ test("configured production regenerates missing questions from confirmed origina
     origin: "https://runtime.example.invalid",
   });
   await learningSchema(f);
+  // The real D1 SQL clock is not mocked. Keep these disposable auth sessions
+  // live for that clock while domain/model timestamps use the fixed test day.
+  await f.run(
+    "UPDATE auth_sessions SET last_seen_at=?,expires_at=?",
+    OriginalDate.now(),
+    OriginalDate.now() + 3_600_000,
+  );
   // Remove the fixture's shared synthetic course to start both accounts empty.
   await f.run("DELETE FROM course_catalog");
   await f.run(
@@ -82,7 +91,7 @@ test("configured production regenerates missing questions from confirmed origina
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
     sends.push(input);
     if (loseResponse) throw new Error("SYNTHETIC_RESPONSE_LOST_AFTER_FETCH");
-    const output =
+    let output =
       input.domain === "unnc-intake-model-v1"
         ? {
             schemaVersion: "unnc-stage2-v1",
@@ -125,6 +134,17 @@ test("configured production regenerates missing questions from confirmed origina
               ).sources,
             })),
           };
+    if (input.generationIntent === "recall_questions") {
+      assert.match(
+        body.messages[0].content,
+        /intake-recall-only-v1|Generate active recall questions/,
+      );
+      assert.equal(body.max_tokens, 4096);
+      output = {
+        schemaVersion: output.schemaVersion,
+        recallQuestions: output.recallQuestions,
+      };
+    }
     return Response.json({
       model: "deepseek-flash",
       choices: [
@@ -187,17 +207,25 @@ test("configured production regenerates missing questions from confirmed origina
       method: "POST",
       form,
     });
-    await runtime.process({
-      kind: "parse",
-      intakeId: upload.intakeId,
-      revision: upload.revision,
-      attempt: upload.attempt,
+    const parsed = await call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: upload.intakeId,
+        expectedRevision: upload.revision,
+      },
     });
-    await runtime.reconcile(false);
-    const draft = await call(
-      ALICE,
-      "/intake/status?intakeId=" + upload.intakeId,
-    );
+    assert.equal(parsed.modelJob.state, "queued");
+    const draft = await call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: parsed.modelJob.operationId,
+        intakeId: upload.intakeId,
+        expectedRevision: parsed.revision,
+      },
+    });
     assert.equal(draft.modelJob.state, "complete");
     assert.equal(draft.draft.value.recallQuestions, undefined);
     const receipt = await call(ALICE, "/intake/confirm", {
@@ -261,6 +289,7 @@ test("configured production regenerates missing questions from confirmed origina
   );
   assert.equal(sends.length, 2);
   assert.equal(sends[1].domain, "unnc-intake-model-v1");
+  assert.equal(sends[1].generationIntent, "recall_questions");
   assert.equal(
     sends[1].extractedPages[0].text,
     sends[0].extractedPages[0].text,
@@ -311,6 +340,18 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(unknown.state, "committed");
   assert.equal(unknown.modelJob.state, "unknown");
   assert.equal(sends.length, 4);
+  assert.deepEqual(
+    await call(
+      ALICE,
+      "/materials/regenerate-questions?" + new URLSearchParams(unknownInput),
+    ),
+    unknown,
+  );
+  assert.equal(
+    sends.length,
+    4,
+    "read-only unknown status sends no model request",
+  );
   await call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
     input: unknownInput,
@@ -341,7 +382,7 @@ test("configured production regenerates missing questions from confirmed origina
         const bound = statement.bind(...bindings);
         return {
           async first(...args) {
-            if (++sourceReads === 2)
+            if (++sourceReads === 3)
               throw new Error("SYNTHETIC_POST_CAS_SOURCE_READ_FAILURE");
             return bound.first(...args);
           },
@@ -358,7 +399,7 @@ test("configured production regenerates missing questions from confirmed origina
   } finally {
     f.DB.prepare = prepare;
   }
-  assert.ok(sourceReads >= 2);
+  assert.ok(sourceReads >= 3);
   assert.equal(beforeProvider.state, "committed");
   assert.equal(beforeProvider.modelJob.state, "failed");
   assert.equal(
