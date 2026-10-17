@@ -307,6 +307,7 @@ export class IntakeRepository implements MaterialReadRepository {
     record: IntakeRecord,
     op: IntakeOperation,
     visualArtifacts: readonly VisualUploadArtifact[] = [],
+    checks: readonly Statement[] = [],
   ): Promise<void> {
     const s = record.status;
     const expected = await this.visualUploadArtifacts(record);
@@ -321,6 +322,7 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT");
     const prefix = `visual/${record.ownerId}/${s.intakeId}/`;
     await this.batch([
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
       {
         sql: "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
         bindings: [

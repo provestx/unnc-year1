@@ -99,7 +99,11 @@ export function automaticQueueItem(
     state = "unknown";
     stage = "recognize";
     errorCode = record.status.failure?.code ?? "UNAVAILABLE";
-  } else if (intent.revokedAt || record.status.state === "cancelled") {
+  } else if (record.status.state === "cancelled") {
+    state = "cancelled";
+    stage = null;
+    errorCode = "CANCELLED";
+  } else if (intent.revokedAt) {
     state = "paused";
     errorCode = "CANCELLED";
   }

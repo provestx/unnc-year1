@@ -26,6 +26,7 @@ type BoundAuthority = Readonly<{
   courseId: string;
   principal: TrustedPrincipal;
   checks: readonly Statement[];
+  currentChecks: readonly Statement[];
 }>;
 const authorities = new WeakMap<object, BoundAuthority>();
 const denied = (): never => {
@@ -95,6 +96,19 @@ export async function authorizeAutomaticIntake(
     record.ownerId,
     intent.courseId,
   );
+  const intakeCheck: Statement = {
+    sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes
+    WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?
+    AND julianday(retention_until)>julianday('now')
+    AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+    AND julianday(json_extract(payload,'$.autoProcess.lease.until'))>julianday('now')) THEN 1 ELSE 0 END`,
+    bindings: [
+      record.status.intakeId,
+      record.ownerId,
+      record.status.revision,
+      payload,
+    ],
+  };
   const checks: Statement[] = [
     ...(await maintenanceOpenChecks(repository.db)),
     ...(await accountLifecycleChecks(repository.db, record.ownerId)),
@@ -120,19 +134,7 @@ export async function authorizeAutomaticIntake(
       ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?) THEN 1 ELSE 0 END`,
       bindings: [record.ownerId, intent.grantRevision],
     },
-    {
-      sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes
-      WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?
-      AND julianday(retention_until)>julianday('now')
-      AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-      AND julianday(json_extract(payload,'$.autoProcess.lease.until'))>julianday('now')) THEN 1 ELSE 0 END`,
-      bindings: [
-        record.status.intakeId,
-        record.ownerId,
-        record.status.revision,
-        payload,
-      ],
-    },
+    intakeCheck,
     {
       sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM course_catalog WHERE course_id=? AND payload=?)
       AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)) OR
@@ -169,6 +171,18 @@ export async function authorizeAutomaticIntake(
             bindings: Object.freeze([...check.bindings]),
           }),
         ),
+      ),
+      // Successful archive replaces the exact old intake row. Postcommit
+      // readback still checks every independent authority/source predicate.
+      currentChecks: Object.freeze(
+        checks
+          .filter((check) => check !== intakeCheck)
+          .map((check) =>
+            Object.freeze({
+              sql: check.sql,
+              bindings: Object.freeze([...check.bindings]),
+            }),
+          ),
       ),
     }),
   );

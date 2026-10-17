@@ -4,6 +4,7 @@ import {
   uuid,
   uploadMediaSchema,
   sourceUnitSchema,
+  type InitialQuestionSet,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import {
@@ -26,6 +27,7 @@ import {
   validId,
 } from "../../lib/intake/primitives";
 import { validateCleanManifest } from "../../lib/materials/cleaning";
+import { initialSetSchema } from "../../lib/learning/domain";
 import type { AccessIdentityPort } from "../access/identity";
 import type { PrivateStorage } from "../intake/ports";
 
@@ -200,6 +202,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       db: D1Database;
       identity: Pick<AccessIdentityPort, "revalidate" | "transactionChecks">;
       storage: Pick<PrivateStorage, "get">;
+      initialQuestions?: (
+        principal: TrustedPrincipal,
+        materialVersionId: string,
+      ) => Promise<InitialQuestionSet | null>;
       now?: () => Date;
     },
   ) {}
@@ -456,8 +462,28 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         permanentCleanupRequiresConfirmation: true,
       });
     }
+    let affectedQuestionCount: number | null = null;
+    if (view.state === "active" && view.receiptIds.length) {
+      try {
+        const questions = await this.options.initialQuestions?.(
+          actor,
+          materialVersionId,
+        );
+        if (questions === null) affectedQuestionCount = 0;
+        else {
+          const parsed = initialSetSchema.safeParse(questions);
+          if (
+            parsed.success &&
+            parsed.data.materialVersionId === materialVersionId
+          )
+            affectedQuestionCount = parsed.data.questions.length;
+        }
+      } catch {
+        // An unavailable or unproven source must never be guessed as zero.
+      }
+    }
     await this.actor(principal);
-    return view;
+    return { ...view, affectedQuestionCount };
   }
   async listTrash(principal: TrustedPrincipal) {
     const actor = await this.actor(principal);
