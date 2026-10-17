@@ -356,6 +356,12 @@ async function dispatch(
         history: await learning.readHistory(principal, input.limit),
       });
     }
+    if (path.endsWith("/followups")) {
+      query(url, z.object({}).strict());
+      return learningJson({
+        candidates: await learning.readFollowups(principal),
+      });
+    }
     const raw = await readJson(request);
     if (
       !raw ||

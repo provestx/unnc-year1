@@ -233,7 +233,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "authenticated",
     scope: "self",
   },
-  ...["session", "history"].map((name) => ({
+  ...["session", "history", "followups"].map((name) => ({
     method: "GET" as const,
     path: "/api/local/v2/learning/" + name,
     module: "B" as const,

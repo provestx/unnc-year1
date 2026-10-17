@@ -19,6 +19,7 @@ import {
   selectionSchema,
   initialSetSchema,
   gradeSchema,
+  guidedSchema,
   LearningError,
   type ValidatedGrade,
 } from "../lib/learning/domain";
@@ -182,6 +183,7 @@ const learningSchema = z
     attemptId: uuid,
     requestHash: sha256,
     source: sourceSchema,
+    guided: guidedSchema.optional(),
     answers: z
       .array(
         z
@@ -481,6 +483,7 @@ function bridge(
         "requestHash",
         "source",
         "answers",
+        "guided",
       ]);
       account(raw.actor, "own:learning:grade");
       if (!authorizeExecution || signal?.aborted)
