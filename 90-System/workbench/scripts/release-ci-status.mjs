@@ -22,10 +22,15 @@ export const processingDeepLinkRelease = Object.freeze({
   pullRequest: 83,
   branch: "codex/1.1-processing-deep-link-release",
 });
+export const processingIntegratedRelease = Object.freeze({
+  pullRequest: 86,
+  branch: "codex/1.1-processing-integrated-release",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
   processingDeepLinkRelease,
+  processingIntegratedRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],

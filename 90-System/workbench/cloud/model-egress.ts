@@ -209,6 +209,34 @@ export async function legacyModelRound<T>(
   try {
     const result = await running;
     if (pending.length) checkCount();
+    if (expectedCalls === 0) {
+      await revalidate();
+      if (questions > 0) {
+        const idHash = await requestHash({ principalKey, context });
+        const attemptId =
+          operationId === undefined
+            ? `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-8${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`
+            : operationId;
+        if (typeof attemptId !== "string")
+          throw new IntakeError("INVALID_INPUT");
+        const receipt = await usage.deterministicPractice(
+          {
+            principalKey,
+            attemptId,
+            questions,
+            requestHash: await requestHash({
+              principalKey,
+              context,
+              deterministic: true,
+              questions,
+            }),
+          },
+          await requestHash(result),
+        );
+        if (receipt.replayed)
+          throw new DailyUsageError("ATTEMPT_REPLAY", 409, receipt.remaining);
+      }
+    }
     await processing;
     return result;
   } catch (error) {

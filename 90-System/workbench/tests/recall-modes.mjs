@@ -493,6 +493,86 @@ test("all correct drill counts one parent result and one streak; all dont-know f
     assert.equal(r.body.items[0].streak, unknown ? 0 : 1);
   }
 });
+for (const mode of ["recall", "drill"]) {
+  for (const allUnknown of [false, true]) {
+    test(
+      `${mode}: ${allUnknown ? "all" : "mixed"} dont-know counts both parents with exact model sends and replay`,
+      { timeout: 5000 },
+      async () => {
+        reset();
+        calls = 0;
+        modelVerdict = "正确";
+        const second = { ...q, id: "CALC-W03-RQ02" };
+        const snap = { ...data, questions: [q, second] };
+        sql
+          .prepare(
+            "UPDATE workbench_snapshot SET payload=? WHERE id='personal'",
+          )
+          .run(JSON.stringify(snap));
+        const input =
+          mode === "drill"
+            ? [
+                ...items(["answered", "answered"]).map((item) => ({
+                  ...item,
+                  answer: "不会",
+                })),
+                ...items(["answered", "answered"]).map((item) => ({
+                  ...item,
+                  id: second.id,
+                  answer: allUnknown ? "不会" : item.answer,
+                })),
+              ]
+            : [
+                { id, answer: "不会", state: "answered" },
+                {
+                  id: second.id,
+                  answer: allUnknown ? "不会" : "Synthetic answer",
+                  state: "answered",
+                },
+              ];
+        const saved = await request("/api/local/sessions", {
+          ...(mode === "drill" ? { mode } : {}),
+          items: input,
+          finish: true,
+        });
+        assert.equal(saved.status, 200);
+        const result = await request("/api/local/sessions/grade", {
+          id: saved.body.id,
+        });
+        assert.equal(result.status, 200);
+        assert.equal(calls, allUnknown ? 0 : 1);
+        assert.deepEqual(
+          result.body.items.map((item) => item.verdict),
+          ["错误", allUnknown ? "错误" : "正确"],
+        );
+        const rows = sql
+          .prepare("SELECT * FROM ai_daily_usage WHERE purpose='practice'")
+          .all();
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].questions, 2);
+        if (allUnknown) {
+          assert.equal(rows[0].reserved_cost_micros, 0);
+          assert.equal(rows[0].charged_cost_micros, 0);
+          assert.equal(rows[0].sent_at, null);
+        }
+        assert.equal(
+          (await request("/api/local/sessions/grade", { id: saved.body.id }))
+            .status,
+          200,
+        );
+        assert.equal(calls, allUnknown ? 0 : 1);
+        assert.equal(
+          sql
+            .prepare(
+              "SELECT count(*) n FROM ai_daily_usage WHERE purpose='practice'",
+            )
+            .get().n,
+          1,
+        );
+      },
+    );
+  }
+}
 test("unstructured source generation is cached, concurrent requests reuse claim, malformed result retryable", async () => {
   reset();
   calls = 0;

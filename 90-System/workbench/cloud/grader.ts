@@ -122,6 +122,9 @@ export function unchanged(item: Item, prev: Question | undefined): ReviewItem {
     next: prev?.next || "",
   };
 }
+export const isDontKnowAnswer = (answer: string): boolean =>
+  answer.trim() === "不会" || !answer.trim();
+
 export async function gradeItem(
   env: GraderEnv,
   item: Item,
@@ -133,7 +136,7 @@ export async function gradeItem(
   step = false,
 ): Promise<ReviewItem> {
   assertModelCompletionEnabled(env);
-  const dontKnow = item.answer.trim() === "不会" || !item.answer.trim();
+  const dontKnow = isDontKnowAnswer(item.answer);
   if (dontKnow && !step) {
     const nextStem = item.question.trim();
     const sub = splitNumberedSubquestions(nextStem);
@@ -148,7 +151,7 @@ export async function gradeItem(
       gaps: "学生选择“不会”或未作答",
       misconceptions: "",
       keyPoints: [],
-      knowledgePoint: prev?.knowledgePoint || "",
+      knowledgePoint: "",
       basis: "学生自选不会/未作答，按未掌握处理",
       uncertain: "",
       nextStem,

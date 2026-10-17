@@ -292,4 +292,5 @@
 - 发布 [39010397005](https://github.com/provestx/unnc-year1/actions/runs/39010397005)，job `117331535443`，main `7989bf9b292361577a9fbc389c1b355f2a4c2a59`、PR83 head `36775ceccf7e89f9a8fa7b8899940a707bf4831b`。来源核验在构建、租约和生产变更前失败：`Merged main tree differs from the fixed hotfix source`。线上仍为此前已确认的 `e5770932b3e3524ffa90604ea3cc8e946ddb0ef9`，不把此run记作发布成功。
 - 准确差异为期间合入PR84的 grader、handler、recall-modes 三文件。保留当前main/tree/分支来源校验，不能放宽或重跑失效候选；用户已明确授权统一核查后一起发布，重新从完整main建立候选。
 - 集成检查同时发现S025混合“不会+正常回答”的模型调用计划数与真正发送数不符，并须保留原题数计数；修复和验证在新候选完成后单独记录，不以原单一路径检查冒充混合场景已通过。
+- 新候选已修正实际调用数与题数分离，零模型专用入口仅新增零预占/零费用的幂等settled计题，不修改旧unknown。完整recall27/27、原生D1预算及正式bootstrap11/11通过；修复两处不存在的Question知识点字段后，TypeScript与相关recall5/5通过。真实schema只读 [39011386657](https://github.com/provestx/unnc-year1/actions/runs/39011386657) 的7个约束旗标、1表/7约束/14列均匹配，零写入；不把结构读取冒称生产零模型计题业务已执行。
 - 下次最小检查：发布前核对所有并行合入内容；源码tree不同必须形成新的完整候选，再验证受影响路径，不把来源检查视为可豁免的CI。
