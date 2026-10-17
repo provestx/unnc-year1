@@ -973,21 +973,39 @@ export class IntakeService implements IntakePort {
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
-    const receipt = await this.options.repository.receipt(
+    const hash = await requestHash(input);
+    const existing = await this.replay(
       owner,
-      input.materialVersionId,
+      routes.regenerate,
+      input.operationId,
+      hash,
     );
-    if (!receipt) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    const previous = await this.own(principal, receipt.intakeId);
+    if (existing && !existing.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503);
+    const source = existing
+      ? null
+      : await readPrivateOriginalSnapshot(
+          this.options.repository.db,
+          owner,
+          input.materialVersionId,
+          {
+            ...this.options.repository.options,
+            allowQuestionGeneration: true,
+            preferQuestions: true,
+          },
+        );
+    const intakeId = existing?.intakeId ?? source?.row.intakeId;
+    if (!intakeId) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const previous = await this.own(principal, intakeId);
     return this.draftAttempt(
       principal,
       {
         contractVersion: CONTRACT_VERSION,
         operationId: input.operationId,
-        intakeId: receipt.intakeId,
+        intakeId,
         expectedRevision: previous.status.revision,
       },
-      { versionId: input.materialVersionId, hash: await requestHash(input) },
+      { versionId: input.materialVersionId, hash },
     );
   }
   private async draftAttempt(
@@ -1029,7 +1047,11 @@ export class IntakeService implements IntakePort {
           this.options.repository.db,
           owner,
           regenerate.versionId,
-          { ...this.options.repository.options, allowQuestionGeneration: true },
+          {
+            ...this.options.repository.options,
+            allowQuestionGeneration: true,
+            intakeId: input.intakeId,
+          },
         )
       : null;
     if (regenerate) {
@@ -1119,6 +1141,7 @@ export class IntakeService implements IntakePort {
             {
               ...this.options.repository.options,
               allowQuestionGeneration: true,
+              intakeId: input.intakeId,
             },
           )
         : null;

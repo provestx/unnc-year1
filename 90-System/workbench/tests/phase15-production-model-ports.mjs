@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";',
+      'export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {MaterialService} from "./cloud/materials/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {createD1QuestionEvidenceVerifier} from "./cloud/materials/question-evidence.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -393,6 +393,246 @@ test("D1: production model bridge accepts a visible course without an optional c
   const usage = await f.pool();
   assert.equal(usage.reservations.length, 1);
   assert.equal(usage.reservations[0].state, "consumed");
+});
+
+function automaticIntent(record, generateExercises, principal, course) {
+  return {
+    version: 1,
+    authorizationRevision: crypto.randomUUID(),
+    grantRevision: principal.grantRevision,
+    courseId: course.courseId,
+    courseName: course.name,
+    generateExercises,
+    requestedAt: new Date().toISOString(),
+    uploadOperationId: crypto.randomUUID(),
+    uploadRequestHash: "a".repeat(64),
+    sourceSha256: record.original.serverSha256,
+    parseOperationId: crypto.randomUUID(),
+    archiveOperationId: crypto.randomUUID(),
+    revokedAt: null,
+    reviewRequired: true,
+    state: "processing",
+    stage: "recognize",
+    errorCode: null,
+    lease: {
+      token: crypto.randomUUID(),
+      until: new Date(Date.now() + 60000).toISOString(),
+    },
+  };
+}
+
+test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
+  const f = await setup(t);
+  const input = await f.input();
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  await f.alter(input, (record) => {
+    record.autoProcess = automaticIntent(
+      record,
+      false,
+      principal,
+      input.courses[0],
+    );
+  });
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const wire = JSON.parse(init.body);
+    assert.deepEqual(wire.thinking, { type: "enabled" });
+    assert.equal(wire.reasoning_effort, "low");
+    assert.equal(wire.max_tokens, 8192);
+    assert.match(wire.messages[0].content, /without generating exercises/);
+    assert.match(wire.messages[0].content, /Omit recallQuestions/);
+    assert.doesNotMatch(wire.messages[0].content, /propose 5-8/);
+    return f.options.fetch(url, init);
+  };
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+  });
+  const pair = await f.api.createConfiguredProductionModelDomainPorts(f.env, {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  });
+  for (const forged of [input, { ...input, generateExercises: true }])
+    await assert.rejects(
+      pair.draftProvider.classify(forged),
+      (error) => error.code === "FORBIDDEN",
+    );
+  assert.equal(f.sends(), 0);
+  assert.equal(f.keyReads(), 0);
+  const request = { ...input, generateExercises: false };
+  const result = await pair.draftProvider.classify(request);
+  assert.equal(result.classification.courseId, input.courses[0].courseId);
+  assert.equal(
+    result.tasks.length,
+    1,
+    "Recognition still organizes task drafts",
+  );
+  assert.equal(result.recallQuestions, undefined);
+  assert.deepEqual(await pair.draftProvider.classify(request), result);
+  assert.equal(f.sends(), 1);
+  await f.alter(input, (record) => {
+    record.autoProcess.generateExercises = true;
+  });
+  await assert.rejects(
+    pair.draftProvider.classify(request),
+    (error) => error.code === "FORBIDDEN",
+  );
+  assert.equal(
+    f.sends(),
+    1,
+    "Changed intent cannot resend or disclose the old capture",
+  );
+});
+
+test("D1: old reviewed wiring fails closed on recognition-only jobs without its explicit trusted template", async (t) => {
+  const f = await setup(t);
+  const input = await f.input();
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  await f.alter(input, (record) => {
+    record.autoProcess = automaticIntent(
+      record,
+      false,
+      principal,
+      input.courses[0],
+    );
+  });
+  await assert.rejects(
+    f.pair.draftProvider.classify({ ...input, generateExercises: false }),
+    (error) => error.code === "MODEL_DISABLED",
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(f.keyReads(), 0);
+  assert.equal((await f.pool()).reservations.length, 0);
+});
+
+test("D1: automatic recognition rechecks consent, lease, grants and chosen course before send and disclosure", async (t) => {
+  const f = await setup(t);
+  const input = { ...(await f.input()), generateExercises: false };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = f.options.fetch;
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+  });
+  const pair = await f.api.createConfiguredProductionModelDomainPorts(f.env, {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  });
+  const runner = {
+    schemaVersion: "automatic-upload-runner-v1",
+    token: crypto.randomUUID(),
+    until: new Date(Date.now() - 1).toISOString(),
+  };
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES('automatic-upload-runner:v1',?)",
+    JSON.stringify(runner),
+  );
+  for (const change of [
+    (intent) => {
+      intent.revokedAt = new Date().toISOString();
+    },
+    (intent) => {
+      intent.state = "queued";
+    },
+    (intent) => {
+      intent.grantRevision = "outdated-authority";
+    },
+    (intent) => {
+      intent.lease = null;
+    },
+    (intent) => {
+      intent.lease.until = new Date(f.options.now() - 1).toISOString();
+    },
+    (intent) => {
+      intent.sourceSha256 = "b".repeat(64);
+    },
+    (intent) => {
+      intent.courseId = crypto.randomUUID();
+    },
+    (intent) => {
+      intent.lease.runnerToken = runner.token;
+    },
+    (intent) => {
+      intent.lease.runnerToken = crypto.randomUUID();
+    },
+  ]) {
+    await f.alter(input, (record) => {
+      record.autoProcess = automaticIntent(
+        record,
+        false,
+        principal,
+        input.courses[0],
+      );
+      change(record.autoProcess);
+    });
+    await assert.rejects(pair.draftProvider.classify(input), (error) =>
+      ["FORBIDDEN", "UNAVAILABLE"].includes(error.code),
+    );
+  }
+  assert.equal(f.sends(), 0);
+  assert.equal(f.keyReads(), 0);
+  assert.equal((await f.pool()).reservations.length, 0);
+  await f.alter(input, (record) => {
+    record.autoProcess = automaticIntent(
+      record,
+      false,
+      principal,
+      input.courses[0],
+    );
+  });
+  f.beforeResponse(async () => {
+    await f.alter(input, (record) => {
+      record.autoProcess.lease.token = crypto.randomUUID();
+    });
+  });
+  await assert.rejects(
+    pair.draftProvider.classify(input),
+    (error) => error.code === "FORBIDDEN",
+  );
+  assert.equal(
+    f.sends(),
+    1,
+    "A changed lease never causes an automatic second send",
+  );
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(
+    pool.reservations[0].state,
+    "consumed",
+    "Reported paid work is retained without disclosing stale output",
+  );
+  const next = {
+    ...(await f.input("SYNTHETIC second runner source.")),
+    generateExercises: false,
+  };
+  runner.until = new Date(Date.now() + 60000).toISOString();
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+    JSON.stringify(runner),
+  );
+  await f.alter(next, (record) => {
+    record.autoProcess = automaticIntent(
+      record,
+      false,
+      principal,
+      next.courses[0],
+    );
+    record.autoProcess.lease.runnerToken = runner.token;
+  });
+  f.beforeResponse(async () => {
+    await f.run(
+      "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+      JSON.stringify({ ...runner, token: crypto.randomUUID() }),
+    );
+  });
+  await assert.rejects(
+    pair.draftProvider.classify(next),
+    (error) => error.code === "FORBIDDEN",
+  );
+  assert.equal(
+    f.sends(),
+    2,
+    "A replaced global runner cannot disclose or resend its paid result",
+  );
 });
 
 test("D1: native visual classification reads the hash-bound private image and sends it once without an OCR request", async (t) => {

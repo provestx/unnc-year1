@@ -28,7 +28,10 @@ export const automaticUploadIntentSchema = z
     state: uploadQueueItemSchema.shape.state,
     stage: uploadQueueItemSchema.shape.stage,
     errorCode: uploadQueueItemSchema.shape.errorCode,
-    lease: z.object({ token: uuid, until: timestamp }).strict().nullable(),
+    lease: z
+      .object({ token: uuid, until: timestamp, runnerToken: uuid.optional() })
+      .strict()
+      .nullable(),
   })
   .strict();
 export type AutomaticUploadIntent = z.infer<typeof automaticUploadIntentSchema>;
@@ -90,6 +93,13 @@ export function automaticQueueItem(
     state = "archived";
     stage = null;
     errorCode = null;
+  } else if (record.status.state === "cancelled") {
+    state = "cancelled";
+    stage = null;
+    errorCode = "CANCELLED";
+  } else if (intent.revokedAt) {
+    state = "paused";
+    errorCode = "CANCELLED";
   } else if (
     record.status.modelJob?.state === "unknown" ||
     (record.status.modelJob?.state === "running" &&
@@ -99,13 +109,12 @@ export function automaticQueueItem(
     state = "unknown";
     stage = "recognize";
     errorCode = record.status.failure?.code ?? "UNAVAILABLE";
-  } else if (record.status.state === "cancelled") {
-    state = "cancelled";
-    stage = null;
-    errorCode = "CANCELLED";
-  } else if (intent.revokedAt) {
-    state = "paused";
-    errorCode = "CANCELLED";
+  } else if (
+    record.status.state === "failed" ||
+    record.status.modelJob?.state === "failed"
+  ) {
+    state = "failed";
+    errorCode = record.status.failure?.code ?? "UNAVAILABLE";
   }
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,

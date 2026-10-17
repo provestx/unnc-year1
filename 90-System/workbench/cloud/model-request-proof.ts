@@ -9,6 +9,8 @@ import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
   deepSeekUsageCostMicros,
+  INTAKE_NO_EXERCISES_TEMPLATE_ID,
+  INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   screenshotContent,
 } from "./intake/deepseek";
 import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
@@ -314,7 +316,16 @@ export async function createConfiguredModelEvidenceRoot(
       return fail("INVALID_INPUT");
     map.set(template.id, Object.freeze({ ...template }));
   }
-  if (map.size !== 2) return fail("INVALID_INPUT");
+  if (
+    map.size !== 2 &&
+    !(
+      map.size === 3 &&
+      map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.purpose === "intake_draft" &&
+      map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.text ===
+        INTAKE_NO_EXERCISES_SYSTEM_PROMPT
+    )
+  )
+    return fail("INVALID_INPUT");
   const token = Object.freeze({}) as ReviewedModelEvidenceRoot;
   reviewedRoots.set(token, {
     realm: "reviewed",

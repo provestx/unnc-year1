@@ -142,7 +142,26 @@ const snapshotSql = `SELECT
    AND done.operation_id=COALESCE(json_extract(i.payload,'$.draftCompletion.operationId'),json_extract(i.payload,'$.status.modelJob.operationId'))
    AND done.route=COALESCE(json_extract(i.payload,'$.draftCompletion.route'),'/intake/draft') AND done.state='complete'
  WHERE r.owner_id=? AND r.version_id=? AND r.committed_at IS NOT NULL
- ORDER BY (r.revoked_at IS NOT NULL),r.committed_at,r.receipt_id LIMIT 1`;
+   AND (? IS NULL OR i.intake_id=?) AND (? IS NULL OR r.receipt_id=?)
+ ORDER BY (r.revoked_at IS NOT NULL),
+   CASE WHEN ?=1 THEN CASE WHEN json_array_length(i.payload,'$.draft.value.recallQuestions')>0
+     AND done.receipt IS NOT NULL AND json_extract(done.receipt,'$.modelJob.state')='complete'
+     AND json_extract(done.receipt,'$.draft.revision')=json_extract(i.payload,'$.draft.revision')
+     THEN 0 ELSE 1 END ELSE 0 END,r.committed_at,r.receipt_id LIMIT 1`;
+
+const snapshotBindings = (
+  ownerId: string,
+  versionId: string,
+  options: { intakeId?: string; receiptId?: string; preferQuestions?: boolean },
+) => [
+  ownerId,
+  versionId,
+  options.intakeId ?? null,
+  options.intakeId ?? null,
+  options.receiptId ?? null,
+  options.receiptId ?? null,
+  options.preferQuestions ? 1 : 0,
+];
 
 export type PrivateOriginalSnapshot = {
   row: z.infer<typeof rowSchema>;
@@ -169,12 +188,27 @@ export async function readPrivateOriginalSnapshot(
   options: {
     materialLifecycle?: boolean;
     allowQuestionGeneration?: boolean;
+    // Question reads can prefer the later completed question-bearing upload
+    // without changing the generic original/history selection.
+    preferQuestions?: boolean;
+    intakeId?: string;
+    receiptId?: string;
   } = {},
 ): Promise<PrivateOriginalSnapshot | null> {
-  if (!uuid.safeParse(ownerId).success || !uuid.safeParse(versionId).success)
+  if (
+    !uuid.safeParse(ownerId).success ||
+    !uuid.safeParse(versionId).success ||
+    (options.intakeId !== undefined &&
+      !uuid.safeParse(options.intakeId).success) ||
+    (options.receiptId !== undefined &&
+      !uuid.safeParse(options.receiptId).success)
+  )
     throw denied();
   try {
-    const raw = await db.prepare(snapshotSql).bind(ownerId, versionId).first();
+    const raw = await db
+      .prepare(snapshotSql)
+      .bind(...snapshotBindings(ownerId, versionId, options))
+      .first();
     if (!raw) return null;
     const row = rowSchema.parse(raw);
     const stored = JSON.parse(row.versionPayload);
@@ -366,8 +400,10 @@ export function privateOriginalSnapshotChecks(
       AND intakeId=? AND intakeRevision=? AND intakeState='committed' AND intakePayload=?
       AND completionPayload IS ?) THEN 1 ELSE 0 END`,
       bindings: [
-        snapshot.ownerId,
-        r.versionId,
+        ...snapshotBindings(snapshot.ownerId, r.versionId, {
+          intakeId: r.intakeId,
+          receiptId: r.receiptId,
+        }),
         r.versionId,
         r.versionRevision,
         r.versionHash,
@@ -411,12 +447,10 @@ export function createD1PrivateLearningSource(
 ) {
   async function load(principal: TrustedPrincipal, versionId: string) {
     const ownerId = account(principal, "own:learning:read");
-    const snapshot = await readPrivateOriginalSnapshot(
-      db,
-      ownerId,
-      versionId,
-      options,
-    );
+    const snapshot = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
+      ...options,
+      preferQuestions: true,
+    });
     if (!snapshot) return null;
     const bytes = await storage.get(
       snapshot.original.original.privateStorageKey,
@@ -428,12 +462,11 @@ export function createD1PrivateLearningSource(
     )
       throw denied();
     // Metadata may have been revoked while the object read was in flight.
-    const current = await readPrivateOriginalSnapshot(
-      db,
-      ownerId,
-      versionId,
-      options,
-    );
+    const current = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
+      ...options,
+      intakeId: snapshot.row.intakeId,
+      receiptId: snapshot.row.receiptId,
+    });
     if (
       !current ||
       current.sourceDigest !== snapshot.sourceDigest ||
