@@ -31,8 +31,6 @@ const eligibility = z
   .strict();
 const questions = initialSetSchema;
 
-const eligibilityCache = new Map<string, Eligibility>();
-
 type PreviewProps = {
   materialVersionId: string;
   csrfToken: string;
@@ -62,12 +60,11 @@ function BoundPreview({
   personalOriginal = null,
   isOwned = false,
 }: PreviewProps) {
-  const cachedAccess = eligibilityCache.get(materialVersionId) ?? null;
-  const [access, setAccess] = useState<Eligibility | null>(cachedAccess);
+  const [access, setAccess] = useState<Eligibility | null>(null);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [accessError, setAccessError] = useState("");
   const [initialError, setInitialError] = useState("");
-  const [accessBusy, setAccessBusy] = useState(!cachedAccess);
+  const [accessBusy, setAccessBusy] = useState(true);
   const [initialBusy, setInitialBusy] = useState(false);
   const accessRequest = useRef<AbortController | null>(null);
   const initialRequest = useRef<AbortController | null>(null);
@@ -101,10 +98,9 @@ function BoundPreview({
       if (!response.ok) throw Error();
       const value = eligibility.parse(await response.json());
       if (value.materialVersionId !== materialVersionId) throw Error();
-      eligibilityCache.set(materialVersionId, value);
       if (accessRequest.current === controller) setAccess(value);
     } catch {
-      if (accessRequest.current === controller && !cachedAccess)
+      if (accessRequest.current === controller)
         setAccessError("课件资格读取未完成，请稍后重试。");
     } finally {
       if (accessRequest.current === controller) {
@@ -112,7 +108,7 @@ function BoundPreview({
         setAccessBusy(false);
       }
     }
-  }, [materialVersionId, csrfToken, cachedAccess]);
+  }, [materialVersionId, csrfToken]);
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
