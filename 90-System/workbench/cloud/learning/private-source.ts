@@ -21,6 +21,10 @@ import { projectCourseCatalog } from "../../lib/materials/courses";
 import { LearningError, type SqlCheck } from "../../lib/learning/domain";
 import type { PrivateStorage } from "../intake/ports";
 import { assertLearningSourceSignal } from "./source";
+import {
+  ownedMaterialSchema,
+  type OwnedMaterial,
+} from "../../lib/materials/display";
 
 const revision = z.string().min(1).max(120);
 const instant = z.string().datetime({ offset: true });
@@ -464,6 +468,28 @@ export function createD1PrivateLearningSource(
   storage: PrivateStorage,
   options: { materialLifecycle?: boolean } = {},
 ) {
+  const describe = async (
+    snapshot: PrivateOriginalSnapshot | null,
+    signal?: AbortSignal,
+  ): Promise<LearningSourceSnapshot | null> => {
+    assertLearningSourceSignal(signal);
+    if (!snapshot) return null;
+    const initialQuestions = await privateOriginalQuestionSet(snapshot, signal);
+    assertLearningSourceSignal(signal);
+    return {
+      eligibility: {
+        materialVersionId: snapshot.version.materialVersionId,
+        receiptId: snapshot.receipt.receiptId,
+        eligible: true,
+        reason: "verified_upload",
+        cleanState: "failed",
+        availablePages: [],
+        initialQuestions: initialQuestions ? "ready" : "unavailable",
+      },
+      initialQuestions,
+      qualificationRevision: snapshot.lifecycleRevision,
+    };
+  };
   async function load(
     principal: TrustedPrincipal,
     versionId: string,
@@ -506,6 +532,153 @@ export function createD1PrivateLearningSource(
     return snapshot;
   }
   return {
+    // Listing reveals only display metadata. It checks persisted ownership,
+    // receipt and lifecycle links without claiming the original bytes exist.
+    // Opening/initial questions/model execution still use the full load above.
+    async library(principal: TrustedPrincipal): Promise<OwnedMaterial[]> {
+      const ownerId = account(principal, "own:learning:read");
+      try {
+        const rows = await db
+          .prepare(
+            `SELECT r.version_id versionId,r.committed_at committedAt,r.receipt_id receiptId,
+        r.payload receiptPayload,v.payload versionPayload,v.revision versionRevision,v.server_hash versionHash,
+        c.payload coursePayload,c.course_id courseId,s.payload scopePayload,
+        o.payload originalPayload,o.original_id originalId,o.revision originalRevision,
+        i.intake_id intakeId,i.revision intakeRevision,
+        json_object('ownerId',json_extract(i.payload,'$.ownerId'),'original',json_extract(i.payload,'$.original'),
+          'filename',json_extract(i.payload,'$.filename'),'byteLength',json_extract(i.payload,'$.byteLength'),
+          'revision',json_extract(i.payload,'$.status.revision'),'receipt',json_extract(i.payload,'$.status.receipt')) intakeMetadata,
+        l.state lifecycleState,l.revision lifecycleRevision,
+        m.account_id contributorId,m.display_name contributorName,a.state contributorState,a.revision contributorRevision
+        FROM material_upload_receipts r
+        JOIN material_versions v ON v.version_id=r.version_id
+        JOIN course_catalog c ON c.course_id=v.course_id
+        LEFT JOIN workbench_snapshot s ON s.id='private-course:'||c.course_id
+        JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
+        JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+        LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
+        LEFT JOIN material_contributors m ON m.version_id=r.version_id
+        LEFT JOIN account_lifecycle a ON a.user_id=m.account_id
+        WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
+          AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
+          AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 50`,
+          )
+          .bind(ownerId)
+          .all<Record<string, unknown>>();
+        if (!rows.success) throw denied();
+        const result: OwnedMaterial[] = [];
+        for (const row of rows.results) {
+          const receipt = receiptSchema.parse(
+            JSON.parse(String(row.receiptPayload)),
+          );
+          const version = versionSchema.parse(
+            JSON.parse(String(row.versionPayload)).version,
+          );
+          const original = originalSchema.parse(
+            JSON.parse(String(row.originalPayload)),
+          );
+          const intake = z
+            .object({
+              ownerId: uuid,
+              original: originalRef,
+              filename: z.string().min(1).max(200),
+              byteLength,
+              revision,
+              receipt: receiptSchema.omit({ revokedAt: true }),
+            })
+            .strict()
+            .parse(JSON.parse(String(row.intakeMetadata)));
+          const course = projectCourseCatalog(
+            JSON.parse(String(row.coursePayload)),
+            row.scopePayload as string | null,
+            ownerId,
+          );
+          if (!course) continue;
+          const statusReceipt = { ...receipt };
+          Reflect.deleteProperty(statusReceipt, "revokedAt");
+          if (
+            receipt.accountId !== ownerId ||
+            intake.ownerId !== ownerId ||
+            original.original.ownerId !== ownerId ||
+            receipt.receiptId !== row.receiptId ||
+            receipt.materialVersionId !== row.versionId ||
+            version.materialVersionId !== row.versionId ||
+            receipt.intakeId !== row.intakeId ||
+            original.intakeId !== row.intakeId ||
+            receipt.originalId !== row.originalId ||
+            original.original.originalId !== row.originalId ||
+            original.revision !== row.originalRevision ||
+            receipt.committedAt !== row.committedAt ||
+            Date.parse(receipt.verifiedAt) > Date.parse(receipt.committedAt) ||
+            version.revision !== row.versionRevision ||
+            version.serverSha256 !== row.versionHash ||
+            version.courseId !== row.courseId ||
+            course.courseId !== row.courseId ||
+            receipt.serverSha256 !== version.serverSha256 ||
+            original.original.serverSha256 !== version.serverSha256 ||
+            receipt.byteLength !== version.byteLength ||
+            intake.byteLength !== version.byteLength ||
+            original.mediaType !== version.mediaType ||
+            original.original.privateStorageKey !==
+              `original/${ownerId}/${String(row.originalId)}` ||
+            canonical(intake.original) !== canonical(original.original) ||
+            intake.revision !== row.intakeRevision ||
+            canonical(intake.receipt) !== canonical(statusReceipt)
+          )
+            throw denied();
+          if (row.lifecycleState !== null) {
+            if (
+              !uuid.safeParse(row.lifecycleRevision).success ||
+              !["active", "withdrawn"].includes(String(row.lifecycleState))
+            )
+              throw denied();
+            if (row.lifecycleState !== "active") continue;
+          }
+          if (
+            row.contributorState !== null &&
+            (!uuid.safeParse(row.contributorRevision).success ||
+              !["active", "deactivated"].includes(String(row.contributorState)))
+          )
+            throw denied();
+          result.push(
+            ownedMaterialSchema.parse({
+              materialVersionId: row.versionId,
+              filename: intake.filename,
+              committedAt: row.committedAt,
+              contributor:
+                row.contributorId === null
+                  ? null
+                  : row.contributorState === "deactivated"
+                    ? { deleted: true }
+                    : {
+                        accountId: row.contributorId,
+                        displayName: row.contributorName,
+                      },
+            }),
+          );
+        }
+        return result;
+      } catch (error) {
+        if (error instanceof LearningError) throw error;
+        throw denied();
+      }
+    },
+    async learningSourceMetadata(
+      principal: TrustedPrincipal,
+      versionId: string,
+      signal?: AbortSignal,
+    ): Promise<LearningSourceSnapshot | null> {
+      const ownerId = account(principal, "own:learning:read");
+      const snapshot = await readPrivateOriginalSnapshot(
+        db,
+        ownerId,
+        versionId,
+        { ...options, preferQuestions: true, signal },
+      );
+      return describe(snapshot, signal);
+    },
     async learningSourceSnapshot(
       principal: TrustedPrincipal,
       versionId: string,
@@ -514,24 +687,7 @@ export function createD1PrivateLearningSource(
       const snapshot = await load(principal, versionId, signal);
       assertLearningSourceSignal(signal);
       if (!snapshot) return null;
-      const initialQuestions = await privateOriginalQuestionSet(
-        snapshot,
-        signal,
-      );
-      assertLearningSourceSignal(signal);
-      return {
-        eligibility: {
-          materialVersionId: versionId,
-          receiptId: snapshot.receipt.receiptId,
-          eligible: true,
-          reason: "verified_upload",
-          cleanState: "failed",
-          availablePages: [],
-          initialQuestions: initialQuestions ? "ready" : "unavailable",
-        },
-        initialQuestions,
-        qualificationRevision: snapshot.lifecycleRevision,
-      };
+      return describe(snapshot, signal);
     },
     async eligibility(
       principal: TrustedPrincipal,

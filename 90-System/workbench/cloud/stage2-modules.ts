@@ -79,7 +79,11 @@ type PrivateLearningSource = {
   [Method in LearningSourceMethod]: (
     ...args: Parameters<NonNullable<MaterialPort[Method]>>
   ) => Promise<Awaited<ReturnType<NonNullable<MaterialPort[Method]>>> | null>;
-} & Pick<MaterialPort, "learningSourceSnapshot">;
+} & Pick<MaterialPort, "learningSourceSnapshot" | "learningSourceMetadata"> & {
+    library?(
+      principal: Parameters<MaterialPort["eligibility"]>[0],
+    ): Promise<import("../lib/materials/display").OwnedMaterial[]>;
+  };
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
 // discovered, installed or provisioned, and no production mock is substituted.
 export function createStage2Modules(
@@ -215,6 +219,26 @@ export function createStage2Modules(
   // never fabricates clean pages or shared-bank evidence; absent private
   // receipts alone permit falling back to the existing shared material path.
   const learningMaterials = {
+    async learningSourceMetadata(
+      principal: Parameters<MaterialPort["eligibility"]>[0],
+      versionId: string,
+      signal?: AbortSignal,
+    ): Promise<LearningSourceSnapshot | null> {
+      assertLearningSourceSignal(signal);
+      const value =
+        await options.privateLearningSource?.learningSourceMetadata?.(
+          principal,
+          versionId,
+          signal,
+        );
+      assertLearningSourceSignal(signal);
+      // Only private absence falls back. A revoked/corrupt private snapshot
+      // throws and can never borrow another source namespace.
+      return (
+        value ??
+        learningMaterials.learningSourceSnapshot(principal, versionId, signal)
+      );
+    },
     async learningSourceSnapshot(
       principal: Parameters<MaterialPort["eligibility"]>[0],
       versionId: string,
@@ -260,6 +284,13 @@ export function createStage2Modules(
     initialQuestions: async (
       ...args: Parameters<MaterialPort["initialQuestions"]>
     ) => {
+      if (options.privateLearningSource?.learningSourceSnapshot) {
+        const snapshot =
+          await options.privateLearningSource.learningSourceSnapshot(...args);
+        return snapshot
+          ? snapshot.initialQuestions
+          : materials.initialQuestions(...args);
+      }
       if (await options.privateLearningSource?.eligibility(...args))
         return options.privateLearningSource!.initialQuestions(...args);
       return materials.initialQuestions(...args);
@@ -393,6 +424,11 @@ export function createStage2Modules(
     materialLibrary: (actor) =>
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
+        if (options.privateLearningSource?.library) {
+          const items = await options.privateLearningSource.library(fresh);
+          await ports.identity.revalidate(actor);
+          return items;
+        }
         const rows = await db
           .prepare(
             `SELECT r.version_id,r.committed_at,json_extract(i.payload,'$.filename') filename
@@ -448,6 +484,17 @@ export function createStage2Modules(
       resume: (actor, input) => safe(() => intake.resume(actor, input)),
     },
     materials: {
+      learningSourceMetadata: (actor, id, signal) =>
+        safe(async () => {
+          const value = await learningMaterials.learningSourceMetadata(
+            actor,
+            id,
+            signal,
+          );
+          assertLearningSourceSignal(signal);
+          await ports.identity.revalidate(actor, undefined, signal);
+          return value;
+        }, signal),
       learningSourceSnapshot: (actor, id, signal) =>
         safe(async () => {
           const snapshot = await learningMaterials.learningSourceSnapshot(
@@ -484,16 +531,19 @@ export function createStage2Modules(
         }),
       initialQuestions: (actor, id) =>
         safe(async () => {
-          const result = await learningMaterials.initialQuestions(actor, id);
+          const snapshot = await learningMaterials.learningSourceSnapshot(
+            actor,
+            id,
+          );
           if (options.materialLifecycle) {
             await ports.identity.revalidate(actor);
             if (
-              (await learningMaterials.eligibility(actor, id))
-                .initialQuestions !== "ready"
+              !snapshot?.eligibility.eligible ||
+              snapshot.eligibility.initialQuestions !== "ready"
             )
               throw new IntakeError("UPLOAD_REQUIRED", 403);
           }
-          return result;
+          return snapshot?.initialQuestions ?? null;
         }),
       bodyReader,
     },
