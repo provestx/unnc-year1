@@ -9,26 +9,39 @@ import {
   type LearningHistory,
   type PracticeRemaining,
 } from "@/lib/learning/client";
+import "./status-view.css";
 
 export function AccountStatusView({
   access,
   csrfToken,
   onPractice,
   onHistory,
+  refreshRevision = 0,
 }: {
   access: Stage2Access | null;
   csrfToken: string | null;
   onPractice: () => void;
   onHistory: () => void;
+  refreshRevision?: number;
 }) {
   const [result, setResult] = useState<{
     history: LearningHistory;
     remaining: PracticeRemaining | null;
+    readAt: string;
   } | null>(null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [settledRead, setSettledRead] = useState("");
   const owner = access?.owner;
   const enabled = !!access && canUsePrivateLearning(access.principal);
+  const readKey = JSON.stringify([
+    enabled,
+    owner,
+    csrfToken,
+    retry,
+    refreshRevision,
+  ]);
+  const reading = enabled && !!csrfToken && settledRead !== readKey;
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) return;
     const controller = new AbortController();
@@ -44,12 +57,13 @@ export function AccountStatusView({
     const timeout = setTimeout(() => {
       controller.abort();
       setError("状态读取超时，请重试。");
+      setSettledRead(readKey);
     }, 15_000);
     void client
       .history()
       .then((history) => {
         if (!controller.signal.aborted) {
-          setResult({ history, remaining });
+          setResult({ history, remaining, readAt: new Date().toISOString() });
           setError("");
         }
       })
@@ -59,12 +73,15 @@ export function AccountStatusView({
           window.dispatchEvent(new Event("workbench-auth-expired"));
         setError("暂时无法读取我的状态，请重试。");
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (!controller.signal.aborted) setSettledRead(readKey);
+      });
     return () => {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [enabled, owner, csrfToken, retry]);
+  }, [enabled, owner, csrfToken, retry, refreshRevision, readKey]);
   const remaining = result?.remaining;
   const platform = !remaining
     ? "暂未取得额度，请稍后刷新"
@@ -78,15 +95,31 @@ export function AccountStatusView({
           ? "练习额度已用尽，已保存的作答保留，请次日或下月再试"
           : "练习额度可用，实际批改按本轮题数和费用核验";
   return (
-    <section className="account-today" aria-label="我的状态">
-      <p>这里只显示当前账号的网站学习状态。</p>
+    <section
+      className="account-status-view"
+      aria-label="我的状态"
+      aria-busy={reading}
+    >
+      <header className="account-status-heading">
+        <div>
+          <h2>额度与 AI</h2>
+          <p>作答始终保留；批改前还会核对本轮题数和费用。</p>
+        </div>
+        <Button
+          variant="outline"
+          disabled={reading}
+          onClick={() => setRetry((n) => n + 1)}
+        >
+          {reading ? "正在读取…" : "刷新我的状态"}
+        </Button>
+      </header>
       {error && <p role="alert">{error}</p>}
       {!enabled || !csrfToken ? (
         <p role="status">正在确认当前账号的学习权限。</p>
       ) : (
         <>
           {!result && !error && <p role="status">正在读取我的状态…</p>}
-          <div className="account-stats">
+          <div className="account-status-metrics">
             <div>
               <span>今日剩余批改题额</span>
               <strong>
@@ -110,27 +143,16 @@ export function AccountStatusView({
               {access?.mode === "synthetic" && <p>当前为模拟评分环境。</p>}
             </div>
           </div>
-          <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
-            刷新我的状态
-          </Button>
-          <h2>最近练习记录</h2>
-          {result?.history.length ? (
-            <ul>
-              {result.history.slice(0, 5).map((entry) => (
-                <li key={entry.sessionId}>
-                  {new Date(entry.updatedAt).toLocaleString("zh-CN", {
-                    timeZone: "Asia/Shanghai",
-                    hour12: false,
-                  })}{" "}
-                  · {entry.state === "archived" ? "已归档" : "已保存"}
-                </li>
-              ))}
-            </ul>
-          ) : result ? (
-            <p>
-              还没有保存的练习。先到课程与资料上传并确认一份资料，再开始练习。
+          {result && (
+            <p className="account-status-read-time">
+              额度读取于{" "}
+              {new Date(result.readAt).toLocaleString("zh-CN", {
+                timeZone: "Asia/Shanghai",
+                hour12: false,
+              })}
+              {error ? " · 当前显示上次成功读取的结果" : ""}
             </p>
-          ) : null}
+          )}
           <div className="flex flex-wrap gap-2">
             <Button onClick={onPractice}>进入回忆练习</Button>
             <Button variant="outline" onClick={onHistory}>

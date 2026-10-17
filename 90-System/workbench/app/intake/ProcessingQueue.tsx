@@ -69,8 +69,8 @@ export function ProcessingQueue({
   principal: TrustedPrincipal;
   csrfToken: string;
   courses: readonly CourseIdentity[];
-  onCourses: (courseId?: string) => void;
-  onPractice: () => void;
+  onCourses: (courseId?: string, materialVersionId?: string) => void;
+  onPractice: (materialVersionId?: string) => void;
   onArchived: () => void;
   onBeforeWithdraw: (materialVersionId: string) => Promise<boolean>;
   onMaterialChange: (change: {
@@ -478,8 +478,11 @@ export function ProcessingQueue({
                     <Button
                       onClick={() =>
                         item.generateExercises
-                          ? onPractice()
-                          : onCourses(item.courseId)
+                          ? onPractice(item.materialVersionId ?? undefined)
+                          : onCourses(
+                              item.courseId,
+                              item.materialVersionId ?? undefined,
+                            )
                       }
                     >
                       {item.generateExercises ? "去回忆练习" : "查看归档资料"}
