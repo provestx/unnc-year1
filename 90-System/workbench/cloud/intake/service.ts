@@ -1449,6 +1449,21 @@ export class IntakeService implements IntakePort {
       record.ownerId,
       intent.courseId,
     );
+    const classification = record.draft.value.classification;
+    // The user selected the destination. Missing model course metadata can be
+    // filled from that choice; uncertain or contradictory content needs review.
+    if (
+      classification.confidence !== "high" ||
+      record.draft.value.warnings.length !== 0 ||
+      classification.evidence.length === 0 ||
+      (classification.courseId !== null &&
+        classification.courseId !== intent.courseId) ||
+      (classification.academicYear !== null &&
+        classification.academicYear !== course.course.academicYear) ||
+      (classification.term !== null &&
+        classification.term !== course.course.term)
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
     return this.confirmWith(
       context.principal,
       {
