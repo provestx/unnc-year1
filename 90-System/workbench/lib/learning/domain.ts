@@ -246,6 +246,7 @@ export interface LearningCommitGuard {
   checks(
     principal: TrustedPrincipal,
     source: VerifiedSource | null,
+    signal?: AbortSignal,
   ): Promise<readonly SqlCheck[]>;
 }
 export type CommitPlan = {

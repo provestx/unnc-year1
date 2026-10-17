@@ -36,7 +36,6 @@ import { D1LearningRepository } from "./learning/repository";
 import { createReviewedLearningModelLedger } from "./learning/model-ledger";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { learningModelHash } from "./learning/model";
-import { resolveLearningSource } from "./learning/source";
 import {
   readPrivateOriginalSnapshot,
   privateOriginalSnapshotChecks,
@@ -245,6 +244,7 @@ export async function createProductionModelDomainPorts(
   const intake = new IntakeRepository(db, { materialLifecycle: true });
   const learning = new D1LearningRepository(db);
   const learningRequests = new Map<string, LearningModelRequest>();
+  const learningSignals = new WeakMap<LearningModelRequest, AbortSignal>();
   const intakeRequests = new Map<string, DraftInput>();
   const generationChecks = new Map<
     string,
@@ -256,8 +256,15 @@ export async function createProductionModelDomainPorts(
       if ("resource" in input) {
         const request =
           input.attemptId && learningRequests.get(input.attemptId);
-        if (!request) return forbidden();
-        await authorizeLearning(request);
+        if (
+          !request ||
+          request.sessionId !== input.resource.id ||
+          account(request.actor) !== input.ownerId ||
+          request.operationId !== input.operationId ||
+          request.requestHash !== input.payloadHash ||
+          request.source.fingerprint !== input.sourceFingerprint
+        )
+          return forbidden();
         return {
           principalKey: `native:${account(request.actor)}`,
           questions: request.answers.length,
@@ -272,10 +279,17 @@ export async function createProductionModelDomainPorts(
   async function activeActor(
     actor: TrustedPrincipal,
     capability: "own:uploads:write" | "own:learning:grade",
+    signal?: AbortSignal,
   ) {
+    const active = () => {
+      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    };
+    active();
     const ownerId = account(actor, capability);
     await assertMaintenanceOpen(db);
-    const current = await readAccountAuthority(db, ownerId);
+    active();
+    const current = await readAccountAuthority(db, ownerId, signal);
+    active();
     if (
       !current ||
       !current.principal.capabilities.includes(capability) ||
@@ -507,12 +521,26 @@ export async function createProductionModelDomainPorts(
     generationChecks.set(context.attemptId, checks);
     return context;
   }
-  async function authorizeLearning(input: LearningModelRequest) {
+  async function authorizeLearning(
+    input: LearningModelRequest,
+    signal = learningSignals.get(input),
+  ) {
+    const active = () => {
+      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    };
+    active();
+    if (signal) learningSignals.set(input, signal);
     // Native accounts grade only their persisted, currently authorized own job.
-    await activeActor(input.actor, "own:learning:grade");
+    await activeActor(input.actor, "own:learning:grade", signal);
     const identity = options.identity();
-    const actor = await identity.revalidate(input.actor, "own:learning:grade");
+    const actor = await identity.revalidate(
+      input.actor,
+      "own:learning:grade",
+      signal,
+    );
+    active();
     const session = await learning.session(actor.accountId, input.sessionId);
+    active();
     const job = session?.job;
     if (
       !session ||
@@ -537,19 +565,33 @@ export async function createProductionModelDomainPorts(
       )) !== (await requestHash(input.answers))
     )
       return forbidden();
-    const source = await resolveLearningSource(
-      options.materials(),
-      input.actor,
-      input.source.selection,
-    );
-    if ((await requestHash(source)) !== (await requestHash(input.source)))
-      return forbidden();
-    const checks = await createD1LearningCommitGuard(db, identity, {
+    // The service has read and hash-verified one fixed original snapshot for
+    // this execution. Rebuild current D1 evidence instead of downloading it
+    // again; exact source/lifecycle predicates still run in the send batch.
+    active();
+    const sourceChecks = await createD1LearningCommitGuard(db, identity, {
       materialLifecycle: true,
-    }).checks(input.actor, input.source);
+    }).checks(input.actor, input.source, signal);
+    active();
+    const checks = [
+      ...sourceChecks,
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM private_learning_sessions WHERE owner_id=? AND session_id=? AND revision=? AND state='active' AND json_extract(payload,'$.job.state')='running' AND json_extract(payload,'$.job.operationId')=? AND json_extract(payload,'$.job.attemptId')=? AND json_extract(payload,'$.job.requestHash')=? AND json_extract(payload,'$.source.fingerprint')=?) THEN 1 ELSE 0 END",
+        bindings: [
+          actor.accountId,
+          input.sessionId,
+          session.revision,
+          input.operationId,
+          input.attemptId,
+          input.requestHash,
+          input.source.fingerprint,
+        ],
+      },
+    ];
     const results = await db.batch(
       checks.map((check) => db.prepare(check.sql).bind(...check.bindings)),
     );
+    active();
     if (
       results.length !== checks.length ||
       results.some(
@@ -561,10 +603,11 @@ export async function createProductionModelDomainPorts(
     )
       return forbidden();
     learningRequests.set(input.attemptId, input);
+    return checks;
   }
   const learningLedger = createReviewedLearningModelLedger({
     database: db,
-    async transactionChecks(start) {
+    async transactionChecks(start, signal) {
       const input = learningRequests.get(start.attemptId);
       if (
         !input ||
@@ -575,10 +618,7 @@ export async function createProductionModelDomainPorts(
         input.source.fingerprint !== start.sourceFingerprint
       )
         return forbidden();
-      await authorizeLearning(input);
-      return createD1LearningCommitGuard(db, options.identity(), {
-        materialLifecycle: true,
-      }).checks(input.actor, input.source);
+      return authorizeLearning(input, signal);
     },
   });
   // Data scopes come from the authenticated current native job, while every
@@ -715,12 +755,13 @@ export async function createProductionModelDomainPorts(
       learningPreflightTimeoutMs: options.learningPreflightTimeoutMs,
       budgetStage: options.budgetStage ?? "acceptance",
     },
-    async revalidatePrepared(request, actor) {
+    async revalidatePrepared(request, actor, signal) {
       await activeActor(
         actor,
         requirePreparedModelRequest(request).purpose === "intake_draft"
           ? "own:uploads:write"
           : "own:learning:grade",
+        signal,
       );
     },
     resolveIntake,
@@ -740,7 +781,11 @@ export async function createProductionModelDomainPorts(
       )
         return forbidden();
     },
-    learningEgress: { authorize: authorizeLearning },
+    learningEgress: {
+      async authorize(input, signal) {
+        await authorizeLearning(input, signal);
+      },
+    },
     learningValidator: strictGradeValidator,
     templates: {
       intake: template("intake_draft"),

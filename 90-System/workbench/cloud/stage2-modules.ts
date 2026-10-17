@@ -456,7 +456,8 @@ export function createStage2Modules(
             signal,
           );
           assertLearningSourceSignal(signal);
-          if (options.materialLifecycle) await ports.identity.revalidate(actor);
+          if (options.materialLifecycle)
+            await ports.identity.revalidate(actor, undefined, signal);
           assertLearningSourceSignal(signal);
           return snapshot;
         }, signal),
