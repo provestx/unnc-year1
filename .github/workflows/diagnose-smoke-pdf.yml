@@ -15,6 +15,7 @@ on:
           - scheduler
           - d1-processing
           - zero-model-schema
+          - followup-schema
           - queue-preflight
       username:
         description: acceptance/queue-preflight 使用；不输出账号身份
@@ -83,6 +84,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node .github/scripts/diagnose-zero-model-schema-20261017.mjs
+      - name: One fixed SELECT for native guided-learning schema
+        if: inputs.mode == 'followup-schema'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DIAGNOSTIC_MODE: ${{ inputs.mode }}
+        run: node .github/scripts/diagnose-followup-schema-20261017.mjs
       - name: Save allowlisted aggregates
         if: always() && (inputs.mode == 'budget' || inputs.mode == 'acceptance')
         uses: actions/upload-artifact@v4
@@ -121,5 +128,13 @@ jobs:
         with:
           name: zero-model-schema-20261017-${{ github.run_id }}
           path: ${{ runner.temp }}/zero-model-schema-20261017/structure.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Save allowlisted native guided-learning schema checks
+        if: always() && inputs.mode == 'followup-schema'
+        uses: actions/upload-artifact@v4
+        with:
+          name: followup-schema-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/followup-schema-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
