@@ -26,6 +26,15 @@ on:
         description: acceptance 新上传回包的精确 retentionUntil（24 字 ISO UTC）
         type: string
         required: false
+      sample:
+        description: acceptance 固定样本；queue-off/queue-on 另按固定SHA约束，不输出正文
+        type: choice
+        required: true
+        default: legacy
+        options:
+          - legacy
+          - queue-off
+          - queue-on
 
 permissions:
   contents: read
@@ -49,6 +58,7 @@ jobs:
           DIAGNOSTIC_MODE: ${{ inputs.mode }}
           DIAGNOSTIC_USERNAME: ${{ inputs.username }}
           DIAGNOSTIC_RETENTION: ${{ inputs.retention }}
+          DIAGNOSTIC_SAMPLE: ${{ inputs.sample }}
         run: node .github/scripts/diagnose-photo-acceptance-20261017.mjs
       - name: Read fixed Worker schedules and settings with GET only
         if: inputs.mode == 'scheduler'

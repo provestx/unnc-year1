@@ -5,6 +5,18 @@ const REF = "refs/heads/codex/diagnose-intake-quota-20261017";
 const ENDPOINT =
   "https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query";
 const mode = process.env.DIAGNOSTIC_MODE;
+// Only these fresh, non-personal JPEG fixtures may opt into queue acceptance.
+// Hashes constrain the SELECT; neither hashes nor uploaded text leave it.
+const queueSamples = Object.freeze({
+  "queue-off": {
+    sha256: "46e49bd0075dce4d8fc69c32e7f1c4fa53e51edd7d69e39c64010d978ac93757",
+    generateExercises: false,
+  },
+  "queue-on": {
+    sha256: "c7751a0a99a4157bb930bdf5b16d9960ac89cee678a2d46a6c7249d1ca6afbf9",
+    generateExercises: true,
+  },
+});
 const report = {
   scope: "fixed-photo-budget-or-acceptance-20261017",
   status: "failed",
@@ -156,11 +168,18 @@ const acceptanceSql = `WITH matched AS (
   WHERE u.username=? AND json_extract(i.payload,'$.status.retentionUntil')=?
     AND json_extract(i.payload,'$.ownerId')=i.owner_id
     AND json_extract(i.payload,'$.status.intakeId')=i.intake_id
+    AND (? IS NULL OR json_extract(i.payload,'$.original.serverSha256')=?)
   LIMIT 2
 ), sample AS (
   SELECT * FROM matched WHERE (SELECT COUNT(*) FROM matched)=1
 ), operations AS (
   SELECT o.* FROM material_intake_operations o JOIN sample s ON o.intake_id=s.intake_id AND o.actor_id=s.owner_id
+), archive_operations AS (
+  SELECT o.* FROM operations o JOIN sample s ON o.route='/intake/confirm' AND o.state='complete'
+    AND o.operation_id=json_extract(s.payload,'$.autoProcess.archiveOperationId')
+    AND json_extract(o.receipt,'$.intakeId')=s.intake_id
+    AND json_extract(o.receipt,'$.materialVersionId')=json_extract(s.payload,'$.status.receipt.materialVersionId')
+    AND json_extract(o.receipt,'$.uploadReceiptId')=json_extract(s.payload,'$.status.receipt.receiptId')
 ), calls AS (
   SELECT c.* FROM material_model_calls c JOIN sample s ON c.intake_id=s.intake_id
 ), executions AS (
@@ -192,8 +211,19 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'parsedRevisionPresent',CASE WHEN json_type(s.payload,'$.parsedRevision')='text' THEN 1 ELSE 0 END,
     'draftPresent',${flag("s.payload", "$.draft")},'statusDraftPresent',${flag("s.payload", "$.status.draft")},
     'draftCompletionPresent',${flag("s.payload", "$.draftCompletion")},
+    'draftRecallAbsent',CASE WHEN json_type(s.payload,'$.draft.value.recallQuestions') IS NULL THEN 1 ELSE 0 END,
     'draftRecallCount',CASE WHEN json_type(s.payload,'$.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.draft.value.recallQuestions') ELSE NULL END,
     'statusDraftRecallCount',CASE WHEN json_type(s.payload,'$.status.draft.value.recallQuestions')='array' THEN json_array_length(s.payload,'$.status.draft.value.recallQuestions') ELSE NULL END,
+    'automaticIntentPresent',${flag("s.payload", "$.autoProcess")},
+    'automaticState',${enumSql("json_extract(s.payload,'$.autoProcess.state')", ["queued", "processing", "archived", "deleted", "cancelled", "needs_review", "failed", "unknown", "paused"])},
+    'automaticStage',${enumSql("json_extract(s.payload,'$.autoProcess.stage')", ["parse", "recognize", "archive"])},
+    'automaticGenerateExercises',CASE WHEN json_type(s.payload,'$.autoProcess.generateExercises') IS NULL THEN 'none' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='true' THEN 'enabled' WHEN json_type(s.payload,'$.autoProcess.generateExercises')='false' THEN 'disabled' ELSE 'unrecognized' END,
+    'automaticReviewRequired',CASE WHEN json_type(s.payload,'$.autoProcess.reviewRequired') IN ('true','false') THEN json_extract(s.payload,'$.autoProcess.reviewRequired') ELSE NULL END,
+    'automaticSourceMatches',CASE WHEN json_extract(s.payload,'$.autoProcess.sourceSha256')=json_extract(s.payload,'$.original.serverSha256') THEN 1 ELSE 0 END,
+    'committedReceiptCount',(SELECT COUNT(*) FROM material_upload_receipts r WHERE r.intake_id=s.intake_id AND r.owner_id=s.owner_id AND r.receipt_id=json_extract(s.payload,'$.status.receipt.receiptId') AND r.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL),
+    'chosenCourseMatchesVersion',CASE WHEN EXISTS(SELECT 1 FROM material_versions v WHERE v.version_id=json_extract(s.payload,'$.status.receipt.materialVersionId') AND v.course_id=json_extract(s.payload,'$.autoProcess.courseId') AND v.server_hash=json_extract(s.payload,'$.original.serverSha256')) THEN 1 ELSE 0 END,
+    'archiveOperationCount',(SELECT COUNT(*) FROM archive_operations),
+    'archiveTaskCount',(SELECT CASE WHEN json_type(o.receipt,'$.taskIds')='array' THEN json_array_length(o.receipt,'$.taskIds') ELSE NULL END FROM archive_operations o),
     'draftCompletionMatches',CASE WHEN json_extract(s.payload,'$.draftCompletion.operationId')=json_extract(s.payload,'$.status.modelJob.operationId')
       AND json_extract(s.payload,'$.draftCompletion.attempt')=json_extract(s.payload,'$.status.modelJob.attempt')
       AND json_extract(s.payload,'$.draftCompletion.draftRevision')=json_extract(s.payload,'$.draft.revision')
@@ -227,6 +257,7 @@ SELECT (SELECT COUNT(*) FROM matched) AS matchedCount,
     'captureReasoningContentChars',COALESCE((SELECT CASE WHEN json_valid(${capturedResponse}) THEN CASE WHEN json_type(${capturedResponse},'${capturedReasoningPath}')='text' THEN length(json_extract(${capturedResponse},'${capturedReasoningPath}')) ELSE 0 END ELSE 0 END FROM executions e),0),
     'callReasoningTokens',${callTokenSum("reasoningTokens")},
     'callCompletionTokens',${callTokenSum("completionTokens")},
+    'modelDurationMsTotal',(SELECT CASE WHEN COUNT(*)>0 AND COUNT(CASE WHEN json_type(payload,'$.durationMs')='integer' AND json_extract(payload,'$.durationMs')>=0 THEN 1 END)=COUNT(*) THEN SUM(json_extract(payload,'$.durationMs')) ELSE NULL END FROM calls),
     'usageRecordCount',(SELECT COUNT(*) FROM usage),
     'usageMaxOutputTokensCount',(SELECT COUNT(safe_max_output_tokens) FROM usage),
     'usageMaxOutputTokensMin',(SELECT CASE WHEN COUNT(*)>0 AND COUNT(safe_max_output_tokens)=COUNT(*) THEN MIN(safe_max_output_tokens) ELSE NULL END FROM usage),
@@ -263,8 +294,29 @@ const acceptanceSpec = {
   draftPresent: bit,
   statusDraftPresent: bit,
   draftCompletionPresent: bit,
+  draftRecallAbsent: bit,
   draftRecallCount: nullableInteger,
   statusDraftRecallCount: nullableInteger,
+  automaticIntentPresent: bit,
+  automaticState: enumeration([
+    "queued",
+    "processing",
+    "archived",
+    "deleted",
+    "cancelled",
+    "needs_review",
+    "failed",
+    "unknown",
+    "paused",
+  ]),
+  automaticStage: enumeration(["parse", "recognize", "archive"]),
+  automaticGenerateExercises: enumeration(["enabled", "disabled"]),
+  automaticReviewRequired: (v) => v === null || bit(v),
+  automaticSourceMatches: bit,
+  committedReceiptCount: integer,
+  chosenCourseMatchesVersion: bit,
+  archiveOperationCount: integer,
+  archiveTaskCount: nullableInteger,
   draftCompletionMatches: bit,
   modelCallCount: integer,
   succeededCallCount: integer,
@@ -287,6 +339,7 @@ const acceptanceSpec = {
   captureReasoningContentChars: integer,
   callReasoningTokens: nullableInteger,
   callCompletionTokens: nullableInteger,
+  modelDurationMsTotal: nullableInteger,
   usageRecordCount: integer,
   usageMaxOutputTokensCount: integer,
   usageMaxOutputTokensMin: nullableInteger,
@@ -300,6 +353,33 @@ const acceptanceSpec = {
   settledChargeMicros: integer,
   allUsageChargesKnown: bit,
 };
+const queueAcceptance = (sample, choice) => {
+  const fixture = queueSamples[choice];
+  if (!fixture) throw new SafeFailure("INPUT_INVALID");
+  return {
+    fixture: choice,
+    sourceHashConstrained: true,
+    exerciseChoiceMatches:
+      sample.automaticGenerateExercises ===
+      (fixture.generateExercises ? "enabled" : "disabled"),
+    expectedQuestionsObserved:
+      sample.draftPresent === 1 &&
+      sample.statusDraftPresent === 1 &&
+      sample.modelJobState === "complete" &&
+      sample.draftCompletionMatches === 1 &&
+      (fixture.generateExercises
+        ? (sample.draftRecallCount ?? 0) > 0
+        : sample.draftRecallCount === 0 || sample.draftRecallAbsent === 1),
+    archivedToChosenCourse:
+      sample.state === "committed" &&
+      sample.automaticState === "archived" &&
+      sample.automaticSourceMatches === 1 &&
+      sample.committedReceiptCount === 1 &&
+      sample.chosenCourseMatchesVersion === 1 &&
+      sample.archiveOperationCount === 1 &&
+      sample.archiveTaskCount === 0,
+  };
+};
 try {
   if (
     process.env.GITHUB_ACTIONS !== "true" ||
@@ -312,23 +392,28 @@ try {
     throw new SafeFailure("RUNNER_SCOPE_REQUIRED");
   if (!["budget", "acceptance"].includes(mode))
     throw new SafeFailure("INPUT_INVALID");
-  let sql, params;
+  let sql,
+    params,
+    sampleChoice = "legacy";
   if (mode === "budget") {
     sql = budgetSql;
     params = ["2026-10-17", "2026-10", 1000000];
   } else {
     const username = process.env.DIAGNOSTIC_USERNAME,
       retention = process.env.DIAGNOSTIC_RETENTION;
+    sampleChoice = process.env.DIAGNOSTIC_SAMPLE || "legacy";
     if (
       !["provest", "provestx"].includes(username) ||
       typeof retention !== "string" ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(retention) ||
       !Number.isFinite(Date.parse(retention)) ||
-      new Date(retention).toISOString() !== retention
+      new Date(retention).toISOString() !== retention ||
+      !["legacy", ...Object.keys(queueSamples)].includes(sampleChoice)
     )
       throw new SafeFailure("INPUT_INVALID");
     sql = acceptanceSql;
-    params = [username, retention];
+    const sampleHash = queueSamples[sampleChoice]?.sha256 ?? null;
+    params = [username, retention, sampleHash, sampleHash];
   }
   let response;
   report.queryCount = 1;
@@ -414,6 +499,9 @@ try {
         code: "FIXED_PHOTO_SAMPLE_READ",
         matchedCount: 1,
         sample,
+        ...(sampleChoice !== "legacy"
+          ? { queueAcceptance: queueAcceptance(sample, sampleChoice) }
+          : {}),
         semantics: {
           microsPerCny: 1000000,
           sentAtIsLocalMarkerNotProviderReceipt: true,
