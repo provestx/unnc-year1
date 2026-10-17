@@ -19,6 +19,7 @@ on:
           - guided-acceptance
           - guided-retest
           - performance-acceptance
+          - fixed-receipt-proof
           - queue-preflight
           - quota-window
       username:
@@ -123,6 +124,20 @@ jobs:
         with:
           name: performance-acceptance-20261017-${{ github.run_id }}
           path: ${{ runner.temp }}/performance-acceptance-20261017/structure.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: One fixed SELECT for the exact pending receipt
+        if: inputs.mode == 'fixed-receipt-proof'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DIAGNOSTIC_MODE: ${{ inputs.mode }}
+        run: node .github/scripts/diagnose-fixed-receipt-proof-20261017.mjs
+      - name: Save allowlisted exact receipt structure
+        if: always() && inputs.mode == 'fixed-receipt-proof'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixed-receipt-proof-20261017-${{ github.run_id }}
+          path: ${{ runner.temp }}/fixed-receipt-proof-20261017/structure.json
           if-no-files-found: ignore
           retention-days: 3
       - name: Save allowlisted quota expiry checks
