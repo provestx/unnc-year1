@@ -78,6 +78,12 @@ import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
 import {
+  automaticAuthorityContext,
+  authorizeAutomaticIntake,
+  type AutomaticIntakeAuthority,
+} from "../access/automatic-intake-authority";
+import type { createTaskConfirmationPort } from "../access/task-confirmation";
+import {
   automaticQueueCursor,
   automaticQueueItem,
   readAutomaticQueueCursor,
@@ -126,7 +132,13 @@ type Options = {
   parser: DocumentParser;
   provider: DraftProviderPort;
   validator: DraftValidationPort;
-  tasks: TaskConfirmationPort;
+  tasks: TaskConfirmationPort &
+    Partial<
+      Pick<
+        ReturnType<typeof createTaskConfirmationPort>,
+        "prepareAutomatic" | "verifyAutomatic"
+      >
+    >;
   // A's SQL postconditions run inside the SAME batch, before contribution is
   // committed. verify() after the batch is an additional readback, not rollback.
   taskChecks?: (plan: TaskWritePlan) => readonly Statement[];
@@ -716,16 +728,66 @@ export class IntakeService implements IntakePort {
   // Internal parser entry: callers supply a server-loaded outbox reference,
   // never a user-supplied parse result. Foreground POSTs atomically claim their
   // operation before parsing; background adapters retain the default interface.
+  async parseAutomatic(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<boolean> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const input = {
+      contractVersion: CONTRACT_VERSION,
+      operationId: record.autoProcess!.parseOperationId,
+      intakeId: record.status.intakeId,
+      expectedRevision: record.status.revision,
+    };
+    return this.process(
+      {
+        intakeId: record.status.intakeId,
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      },
+      {
+        ...this.op(
+          context.ownerId,
+          routes.draft,
+          input.operationId,
+          await requestHash(input),
+          null,
+          "pending",
+        ),
+        intakeId: input.intakeId,
+      },
+      context.executionChecks,
+      record,
+    );
+  }
   async process(
     job: ParseJob,
     requestOperation?: IntakeOperation,
+    automaticChecks: readonly Statement[] = [],
+    automaticSnapshot?: IntakeRecord,
   ): Promise<boolean> {
     let previous = await this.options.repository.load(validId(job.intakeId));
+    if (
+      automaticSnapshot &&
+      JSON.stringify(previous) !== JSON.stringify(automaticSnapshot)
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     if (
       !previous ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
-      !["staged", "validating"].includes(previous.status.state)
+      !(
+        ["staged", "validating"].includes(previous.status.state) ||
+        (automaticChecks.length &&
+          previous.autoProcess &&
+          previous.status.state === "parsing" &&
+          previous.workDeadline &&
+          Date.parse(previous.workDeadline) <= this.now().getTime())
+      )
     )
       return false;
     if (this.now().getTime() >= Date.parse(previous.status.retentionUntil))
@@ -744,7 +806,11 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("UNAVAILABLE", 503);
     if (previous.parseAttempts >= (this.options.maxAttempts || 3))
-      return this.fail(previous, new IntakeError("UNAVAILABLE", 503, false));
+      return this.fail(
+        previous,
+        new IntakeError("UNAVAILABLE", 503, false),
+        automaticChecks,
+      );
     if (
       previous.status.state === "staged" ||
       (requestOperation && !previous.workDeadline)
@@ -759,6 +825,7 @@ export class IntakeService implements IntakePort {
           previous,
           validating,
           requestOperation,
+          automaticChecks,
         ))
       )
         return false;
@@ -779,7 +846,18 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("INVALID_INPUT", 422);
       const parsing = this.next(previous, "parsing");
       parsing.parseAttempts += 1;
-      if (!(await this.options.repository.change(previous, parsing)))
+      if (automaticChecks.length)
+        parsing.workDeadline = new Date(
+          this.now().getTime() + this.timeoutMs,
+        ).toISOString();
+      if (
+        !(await this.options.repository.change(
+          previous,
+          parsing,
+          undefined,
+          automaticChecks,
+        ))
+      )
         return false;
       previous = parsing;
       const document = await this.withTimeout(
@@ -840,9 +918,14 @@ export class IntakeService implements IntakePort {
           revision: ready.status.revision,
           attempt: ready.status.attempt,
         };
-      return this.options.repository.change(previous, ready);
+      return this.options.repository.change(
+        previous,
+        ready,
+        undefined,
+        automaticChecks,
+      );
     } catch (error) {
-      return this.fail(previous, error);
+      return this.fail(previous, error, automaticChecks);
     } finally {
       controller.abort();
       if (this.controllers.get(job.intakeId) === controller)
@@ -868,7 +951,11 @@ export class IntakeService implements IntakePort {
       clearTimeout(timer);
     }
   }
-  private async fail(previous: IntakeRecord, error: unknown): Promise<boolean> {
+  private async fail(
+    previous: IntakeRecord,
+    error: unknown,
+    checks: readonly Statement[] = [],
+  ): Promise<boolean> {
     logIntakeFailure("intake_background", error, previous.status.intakeId);
     const next = this.next(
       previous,
@@ -894,7 +981,7 @@ export class IntakeService implements IntakePort {
       next.draft = null;
       delete next.draftCompletion;
     }
-    return this.options.repository.change(previous, next);
+    return this.options.repository.change(previous, next, undefined, checks);
   }
   private parseOperation(input: Operation & { intakeId: string }) {
     const parsed = intakeOperationSchema.safeParse(input);
@@ -1008,10 +1095,40 @@ export class IntakeService implements IntakePort {
       { versionId: input.materialVersionId, hash },
     );
   }
+  async recognizeAutomatic(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob;
+    if (
+      record.status.state !== "awaiting_confirmation" ||
+      job?.state !== "queued" ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return this.draftAttempt(
+      context.principal,
+      {
+        contractVersion: CONTRACT_VERSION,
+        operationId: job.operationId,
+        intakeId: record.status.intakeId,
+        expectedRevision: record.status.revision,
+      },
+      undefined,
+      authority,
+    );
+  }
   private async draftAttempt(
     principal: TrustedPrincipal,
     raw: Operation & { intakeId: string },
     regenerate?: { versionId: string; hash: string },
+    automatic?: AutomaticIntakeAuthority,
   ): Promise<IntakeStatus> {
     const route = regenerate ? routes.regenerate : routes.draft;
     const owner = account(principal, "own:uploads:write"),
@@ -1026,7 +1143,17 @@ export class IntakeService implements IntakePort {
       true,
     );
     if (replay) return replay;
-    const previous = await this.own(principal, input.intakeId);
+    const previous = automatic
+      ? await this.options.repository.load(input.intakeId)
+      : await this.own(principal, input.intakeId);
+    if (!previous) throw new IntakeError("NOT_FOUND", 404);
+    if (automatic) {
+      validatedStatus(previous.status, owner, input.intakeId);
+      this.validateOriginalLink(previous);
+    }
+    const automaticContext = automatic
+      ? automaticAuthorityContext(automatic, this.options.repository, previous)
+      : null;
     if (!regenerate) this.unexpired(previous);
     if (regenerate && previous.status.modelJob?.state === "unknown")
       return clone(previous.status);
@@ -1080,7 +1207,7 @@ export class IntakeService implements IntakePort {
           ...((await this.options.confirmationIdentityChecks?.(principal)) ??
             []),
         ]
-      : [];
+      : (automaticContext?.checks ?? []);
     if (
       previous.workDeadline ||
       previous.status.modelJob?.state === "unknown" ||
@@ -1159,6 +1286,9 @@ export class IntakeService implements IntakePort {
         courses: await this.options.repository.courses(owner),
         signal: controller.signal,
         operationId: input.operationId,
+        generateExercises: regenerate
+          ? true
+          : (working.autoProcess?.generateExercises ?? true),
       };
       providerStarted = true;
       const rawDraft = await this.withTimeout(
@@ -1237,6 +1367,13 @@ export class IntakeService implements IntakePort {
         this.controllers.delete(input.intakeId);
     }
     const op = this.op(owner, route, input.operationId, hash, next.status);
+    const freshAutomatic = automatic
+      ? await authorizeAutomaticIntake(
+          this.options.repository,
+          working,
+          this.now(),
+        )
+      : null;
     const checks = regenerate
       ? [
           ...(workingSource && !next.status.failure
@@ -1248,7 +1385,13 @@ export class IntakeService implements IntakePort {
           ...((await this.options.confirmationIdentityChecks?.(principal)) ??
             []),
         ]
-      : [];
+      : freshAutomatic
+        ? automaticAuthorityContext(
+            freshAutomatic,
+            this.options.repository,
+            working,
+          ).checks
+        : [];
     if (!(await this.options.repository.change(working, next, op, checks)))
       throw new IntakeError("REVISION_CONFLICT", 409);
     return clone(next.status);
@@ -1256,6 +1399,79 @@ export class IntakeService implements IntakePort {
   async confirm(
     principal: TrustedPrincipal,
     raw: Confirmation,
+  ): Promise<ConfirmationReceipt> {
+    return this.confirmWith(principal, raw);
+  }
+  async confirmAutomatic(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<ConfirmationReceipt> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const intent = record.autoProcess!,
+      job = record.status.modelJob,
+      completion = record.draftCompletion;
+    if (
+      !record.draft ||
+      job?.state !== "complete" ||
+      !completion ||
+      completion.operationId !== job.operationId ||
+      completion.attempt !== job.attempt ||
+      completion.draftRevision !== record.draft.revision ||
+      completion.route !== routes.draft ||
+      record.status.failure
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const operation = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      completion.operationId,
+    );
+    const receipt =
+      operation?.state === "complete"
+        ? validatedStatus(
+            operation.receipt,
+            record.ownerId,
+            record.status.intakeId,
+          )
+        : null;
+    if (
+      !receipt ||
+      receipt.revision !== record.status.revision ||
+      receipt.draft?.revision !== record.draft.revision ||
+      canonical(receipt.draft.value) !== canonical(record.draft.value)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const course = await this.options.repository.confirmationCourse(
+      record.ownerId,
+      intent.courseId,
+    );
+    return this.confirmWith(
+      context.principal,
+      {
+        contractVersion: CONTRACT_VERSION,
+        operationId: intent.archiveOperationId,
+        intakeId: record.status.intakeId,
+        expectedRevision: record.status.revision,
+        draftRevision: record.draft.revision,
+        classification: {
+          ...record.draft.value.classification,
+          courseId: intent.courseId,
+          academicYear: course.course.academicYear,
+          term: course.course.term,
+        },
+        tasks: [],
+      },
+      authority,
+    );
+  }
+  private async confirmWith(
+    principal: TrustedPrincipal,
+    raw: Confirmation,
+    automatic?: AutomaticIntakeAuthority,
   ): Promise<ConfirmationReceipt> {
     const owner = account(principal, "own:intake:confirm"),
       parsed = confirmationSchema.safeParse(raw);
@@ -1280,7 +1496,25 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("UNAVAILABLE", 503, true);
       return clone(value);
     }
-    const previous = await this.own(principal, input.intakeId);
+    const previous = automatic
+      ? await this.options.repository.load(input.intakeId)
+      : await this.own(principal, input.intakeId);
+    if (!previous) throw new IntakeError("NOT_FOUND", 404);
+    if (automatic) {
+      validatedStatus(previous.status, owner, input.intakeId);
+      this.validateOriginalLink(previous);
+    }
+    const automaticContext = automatic
+      ? automaticAuthorityContext(automatic, this.options.repository, previous)
+      : null;
+    if (
+      automaticContext &&
+      (automaticContext.ownerId !== owner ||
+        previous.autoProcess?.archiveOperationId !== input.operationId ||
+        automaticContext.courseId !== input.classification.courseId ||
+        input.tasks.length)
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     this.unexpired(previous);
     if (
       previous.status.state !== "awaiting_confirmation" ||
@@ -1437,14 +1671,27 @@ export class IntakeService implements IntakePort {
       );
     let plan: TaskWritePlan;
     try {
-      plan = await this.options.tasks.prepare(
+      const args = [
         principal,
         input.operationId,
         hash,
         selection.tasks,
         courseId,
         versionId,
-      );
+      ] as const;
+      if (automatic) {
+        if (!this.options.tasks.prepareAutomatic)
+          throw new IntakeError("UNAVAILABLE", 503);
+        plan = await this.options.tasks.prepareAutomatic(
+          automatic,
+          this.options.repository,
+          previous,
+          input.operationId,
+          hash,
+          courseId,
+          versionId,
+        );
+      } else plan = await this.options.tasks.prepare(...args);
     } catch (error) {
       // The first receipt read can precede a concurrent winner while native A
       // prepare sees its already-created task IDs. Read the same operation's
@@ -1492,6 +1739,14 @@ export class IntakeService implements IntakePort {
     const next = this.next(previous, "committed"),
       stamp = this.timestamp();
     next.workDeadline = null;
+    if (automatic && next.autoProcess)
+      next.autoProcess = {
+        ...next.autoProcess,
+        state: "archived",
+        stage: null,
+        errorCode: null,
+        lease: null,
+      };
     const receipt: StoredReceipt = {
       ...previous.status.receipt,
       materialVersionId: versionId,
@@ -1531,15 +1786,28 @@ export class IntakeService implements IntakePort {
       course,
       taskChecks: this.options.taskChecks?.(plan) || [],
       identityChecks:
-        (await this.options.confirmationIdentityChecks?.(principal)) ?? [],
+        automaticContext?.checks ??
+        (await this.options.confirmationIdentityChecks?.(principal)) ??
+        [],
       taskGate: this.options.taskGate,
+      taskGateBeforeState: Boolean(automatic),
       displayName: principal.username,
     });
     // A concurrent same-operation loser has a speculative next task revision.
     // Its batch was rolled back and the repository read the winning receipt.
     // Rechecking the loser's plan would reject an already committed operation.
-    if (result.intakeRevision === next.status.revision)
-      await this.options.tasks.verify(plan);
+    if (result.intakeRevision === next.status.revision) {
+      if (automatic) {
+        if (!this.options.tasks.verifyAutomatic)
+          throw new IntakeError("UNAVAILABLE", 503);
+        await this.options.tasks.verifyAutomatic(
+          plan,
+          automatic,
+          this.options.repository,
+          previous,
+        );
+      } else await this.options.tasks.verify(plan);
+    }
     return clone(result);
   }
   private async versionId(course: string, hash: string): Promise<string> {

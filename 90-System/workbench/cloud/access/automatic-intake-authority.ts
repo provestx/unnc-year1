@@ -7,6 +7,7 @@ import { requestHash } from "../../lib/intake/primitives";
 import { automaticIntent } from "../intake/automatic-processing";
 import type { IntakeRecord } from "../intake/ports";
 import type { IntakeRepository, Statement } from "../intake/repository";
+import { automaticRunnerChecks } from "../intake/automatic-runner-lease";
 import { readAccountAuthority } from "./grants";
 import { accountLifecycleChecks } from "./account-lifecycle";
 import {
@@ -27,6 +28,7 @@ type BoundAuthority = Readonly<{
   principal: TrustedPrincipal;
   checks: readonly Statement[];
   currentChecks: readonly Statement[];
+  executionChecks: readonly Statement[];
 }>;
 const authorities = new WeakMap<object, BoundAuthority>();
 const denied = (): never => {
@@ -110,6 +112,9 @@ export async function authorizeAutomaticIntake(
     ],
   };
   const checks: Statement[] = [
+    ...(intent.lease.runnerToken
+      ? await automaticRunnerChecks(repository.db, intent.lease.runnerToken)
+      : []),
     ...(await maintenanceOpenChecks(repository.db)),
     ...(await accountLifecycleChecks(repository.db, record.ownerId)),
     {
@@ -155,6 +160,26 @@ export async function authorizeAutomaticIntake(
     },
   ];
   const token = Object.freeze({}) as AutomaticIntakeAuthority;
+  const leaseCheck: Statement = {
+    sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=?
+    AND json_extract(payload,'$.autoProcess.authorizationRevision')=?
+    AND json_extract(payload,'$.autoProcess.lease.token')=?
+    AND COALESCE(json_extract(payload,'$.autoProcess.lease.runnerToken'),'')=?
+    AND json_extract(payload,'$.autoProcess.sourceSha256')=?
+    AND json_extract(payload,'$.original.serverSha256')=?
+    AND json_extract(payload,'$.autoProcess.state')='processing'
+    AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+    AND julianday(json_extract(payload,'$.autoProcess.lease.until'))>julianday('now')) THEN 1 ELSE 0 END`,
+    bindings: [
+      record.status.intakeId,
+      record.ownerId,
+      intent.authorizationRevision,
+      intent.lease.token,
+      intent.lease.runnerToken ?? "",
+      intent.sourceSha256,
+      record.original.serverSha256,
+    ],
+  };
   authorities.set(
     token,
     Object.freeze({
@@ -183,6 +208,15 @@ export async function authorizeAutomaticIntake(
               bindings: Object.freeze([...check.bindings]),
             }),
           ),
+      ),
+      executionChecks: Object.freeze(
+        [...checks.filter((check) => check !== intakeCheck), leaseCheck].map(
+          (check) =>
+            Object.freeze({
+              sql: check.sql,
+              bindings: Object.freeze([...check.bindings]),
+            }),
+        ),
       ),
     }),
   );
