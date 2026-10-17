@@ -379,6 +379,7 @@ test("performance, reported-failure, review-dialog and frontend-unblock releases
     { number: 108, branch: "codex/1.1-learning-reported-failure" },
     { number: 109, branch: "codex/1.1-processing-review-dialog" },
     { number: 111, branch: "perf/1.1-frontend-unblock" },
+    { number: 113, branch: "perf/1.1-original-button-cache" },
   ]) {
     for (const options of [
       { fixed },
