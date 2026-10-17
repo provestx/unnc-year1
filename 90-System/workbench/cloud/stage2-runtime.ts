@@ -80,6 +80,7 @@ export type Stage2Package = {
   provider: DraftProviderPort;
   catalog: (accountId?: string) => Promise<readonly CourseIdentity[]>;
   background: {
+    automatic?(dryRun: boolean): Promise<readonly string[]>;
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
     enqueue(job: Stage2WorkJob): Promise<void>;
@@ -412,6 +413,16 @@ export function createStage2Runtime(
         return modules.background.reclaim(dryRun);
       });
     },
+    async automatic(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        return modules.background.automatic?.(dryRun) ?? [];
+      });
+    },
   };
   if (options.productionAuthority)
     productionRuntimes.set(runtime, {
@@ -457,6 +468,7 @@ export async function commitReviewedProductionRuntime(
 
 export async function reconcileScheduledStage2(
   env: AccountEnv & { STAGE2_MAINTENANCE_ENABLED?: string },
+  cron?: string,
 ) {
   const runtime = stage2Runtime(env);
   if (!runtime) return;
@@ -466,7 +478,11 @@ export async function reconcileScheduledStage2(
     : hasSiteMaintenance(env.DB)
       ? (await readSiteMaintenance(env.DB)).enabled
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
-  return runtime.reconcile(dryRun);
+  // Existing afternoon schedules keep their previous behavior. Only the
+  // separately installed minute trigger executes the new opted-in queue.
+  return cron === "* * * * *"
+    ? runtime.automatic(dryRun)
+    : runtime.reconcile(dryRun);
 }
 
 export async function stage2PublicRequest(

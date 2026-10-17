@@ -1,0 +1,411 @@
+// Actual intake/task services and SQLite/native D1; synthetic model, no egress.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  COURSE_ID,
+  textPdf,
+  syntheticProvider,
+} from "./fixtures/stage2-dataset.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+  });
+  let modules,
+    direct,
+    calls = 0;
+  const provider = {
+    provider: "deepseek",
+    mode: "synthetic",
+    async classify(input) {
+      calls++;
+      const value = await (classify
+        ? classify(input)
+        : syntheticProvider.classify(input));
+      if (input.generateExercises && !value.recallQuestions)
+        value.recallQuestions = [
+          {
+            prompt: "What is the synthetic source?",
+            sources: value.classification.evidence,
+          },
+        ];
+      return value;
+    },
+  };
+  const f = await runtimeFixture(t, {
+    api,
+    runtime,
+    provider,
+    parser,
+    runtimeOptions: { requestDrivenIntake: true },
+    async beforeRuntime({ DB, run }) {
+      for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
+        .statements)
+        await run(sql);
+      api.bindAccountLifecycle(DB, []);
+      api.bindSiteMaintenance(DB);
+    },
+    extendModules(ports, options, { DB }) {
+      modules = api.createStage2Modules(DB, ports, {
+        ...options,
+        requestDrivenIntake: true,
+        materialLifecycle: true,
+        ...(beforeArchive
+          ? {
+              materialAdapters: {
+                async initialCandidates() {
+                  await beforeArchive();
+                  return [];
+                },
+              },
+            }
+          : {}),
+      });
+      direct = new api.IntakeService({
+        ...options,
+        repository: new api.IntakeRepository(DB),
+        validator: api.draftValidator,
+        tasks: ports.tasks,
+        autoDraft: true,
+        requestDrivenIntake: true,
+      });
+      return modules;
+    },
+  });
+  const repository = new api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  async function upload(generateExercises = false) {
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
+    form.set("filename", "队列.pdf");
+    form.set("file", new Blob([textPdf()]), "队列.pdf");
+    form.set("processingMode", "automatic");
+    form.set("courseId", COURSE_ID);
+    form.set("generateExercises", String(generateExercises));
+    const response = await f.call(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  }
+  const persist = (r) =>
+    f.run(
+      "UPDATE material_intakes SET state=?,revision=?,payload=? WHERE intake_id=?",
+      r.status.state,
+      r.status.revision,
+      JSON.stringify(r),
+      r.status.intakeId,
+    );
+  return {
+    ...f,
+    repository,
+    upload,
+    persist,
+    direct,
+    runAutomatic: (dryRun = false) => f.instance.automatic(dryRun),
+    calls: () => calls,
+  };
+}
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: after leaving the page, opted uploads archive once with optional questions and no formal tasks`, async (t) => {
+    const f = await setup(t, runtime),
+      off = await f.upload(false),
+      on = await f.upload(true);
+    await f.stage(ALICE, textPdf(), "legacy.pdf");
+    await f.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
+    assert.equal(f.calls(), 0);
+    assert.deepEqual(
+      await f.api.reconcileScheduledStage2(f.env, "30,50 14 * * *"),
+      [],
+    );
+    assert.equal(f.calls(), 0);
+    assert.equal((await f.runAutomatic(true)).length, 1);
+    assert.equal(f.calls(), 0);
+    await f.api.reconcileScheduledStage2(f.env, "* * * * *");
+    await f.runAutomatic();
+    await f.runAutomatic();
+    assert.equal(f.calls(), 2);
+    const a = await f.repository.load(off.intakeId),
+      b = await f.repository.load(on.intakeId);
+    assert.equal(a.status.state, "committed");
+    assert.equal(b.status.state, "committed");
+    assert.equal(
+      a.status.receipt.materialVersionId,
+      b.status.receipt.materialVersionId,
+    );
+    assert.equal(a.draft.value.recallQuestions?.length ?? 0, 0);
+    assert.equal(b.draft.value.recallQuestions.length, 1);
+    assert.equal(a.draft.value.tasks.length, 1); // preserved extracted drafts
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM account_task_content",
+        ).first()
+      ).n,
+      0,
+    );
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_task_links").first())
+        .n,
+      0,
+    );
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      1,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
+        ).first()
+      ).n,
+      2,
+    );
+    assert.equal(
+      (await f.repository.automaticCandidates(new Date())).length,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_intakes WHERE state='staged'",
+        ).first()
+      ).n,
+      1,
+    );
+    assert.equal(f.api.automaticQueueItem(a).state, "archived");
+    assert.equal(a.autoProcess.reviewRequired, true);
+    assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: one global runner wins and expired runner cannot save or resend a model result`, async (t) => {
+    let release, started;
+    const waiting = new Promise((r) => (started = r)),
+      gate = new Promise((r) => (release = r));
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        started();
+        await gate;
+        return syntheticProvider.classify(input);
+      },
+    });
+    const s = await f.upload();
+    const running = f.runAutomatic();
+    await waiting;
+    assert.deepEqual(await f.runAutomatic(), []);
+    assert.equal(f.calls(), 1);
+    const row = await f.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id='automatic-upload-runner:v1'",
+    ).first();
+    const lease = JSON.parse(row.payload);
+    lease.until = new Date(Date.now() - 1000).toISOString();
+    await f.run(
+      "UPDATE workbench_snapshot SET payload=? WHERE id='automatic-upload-runner:v1'",
+      JSON.stringify(lease),
+    );
+    release();
+    await running;
+    const r = await f.repository.load(s.intakeId);
+    assert.notEqual(r.status.state, "committed");
+    assert.equal(r.draft, null);
+    assert.equal(
+      f.api.automaticQueueItem(r, new Date(Date.now() + 180000)).state,
+      "unknown",
+    );
+    await f.runAutomatic();
+    assert.equal(f.calls(), 1);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      0,
+    );
+  });
+
+  test(`${runtime}: stale per-intake authority cannot parse after token rotation without status revision change`, async (t) => {
+    const f = await setup(t, runtime),
+      s = await f.upload();
+    const runner = await f.api.acquireAutomaticRunner(f.DB);
+    const previous = await f.repository.load(s.intakeId),
+      claimed = f.api.automaticClaim(previous, new Date());
+    claimed.autoProcess.lease.runnerToken = runner.token;
+    assert.equal(await f.repository.compareAutomatic(previous, claimed), true);
+    const authority = await f.api.authorizeAutomaticIntake(
+      f.repository,
+      claimed,
+    );
+    const rotated = structuredClone(claimed);
+    rotated.autoProcess.lease.token = crypto.randomUUID();
+    assert.equal(await f.repository.compareAutomatic(claimed, rotated), true);
+    await assert.rejects(f.direct.parseAutomatic(authority, claimed));
+    assert.deepEqual(await f.repository.load(s.intakeId), rotated);
+    assert.equal(f.calls(), 0);
+    await f.api.releaseAutomaticRunner(f.DB, runner);
+  });
+
+  test(`${runtime}: crash after persisted parser/model failure projects failed without any retry`, async (t) => {
+    const f = await setup(t, runtime),
+      s = await f.upload(),
+      r = await f.repository.load(s.intakeId);
+    r.status.state = "failed";
+    r.status.failure = { code: "UNAVAILABLE", retryable: true };
+    r.autoProcess.state = "processing";
+    await f.persist(r);
+    assert.equal(f.api.automaticQueueItem(r).state, "failed");
+    assert.deepEqual(await f.runAutomatic(), []);
+    assert.equal(f.calls(), 0);
+    r.status.state = "awaiting_confirmation";
+    r.status.modelJob = { state: "failed" };
+    await f.persist(r);
+    assert.equal(f.api.automaticQueueItem(r).state, "failed");
+    await f.runAutomatic();
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: every parser CAS rejects a mid-parse token rotation`, async (t) => {
+    let f, rotated;
+    f = await setup(t, runtime, {
+      parser: {
+        async parse(...args) {
+          const [record] = await f.repository.automaticPage(ALICE, null, 1);
+          rotated = structuredClone(record);
+          rotated.autoProcess.lease.token = crypto.randomUUID();
+          assert.equal(
+            await f.repository.compareAutomatic(record, rotated),
+            true,
+          );
+          return f.api.createIntakeDocumentParser().parse(...args);
+        },
+      },
+    });
+    const s = await f.upload();
+    await f.runAutomatic();
+    assert.deepEqual(await f.repository.load(s.intakeId), rotated);
+    assert.equal(rotated.status.state, "parsing");
+    assert.equal(rotated.pages.length, 0);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: explicit cancellation during recognition prevents later archive`, async (t) => {
+    let release, started;
+    const waiting = new Promise((r) => (started = r)),
+      gate = new Promise((r) => (release = r));
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        started();
+        await gate;
+        return syntheticProvider.classify(input);
+      },
+    });
+    const s = await f.upload(),
+      running = f.runAutomatic();
+    await waiting;
+    const current = await f.repository.load(s.intakeId);
+    const cancel = await f.call(ALICE, "/intake/cancel", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: s.intakeId,
+        expectedRevision: current.status.revision,
+      },
+    });
+    assert.equal(cancel.status, 200);
+    release();
+    await running;
+    const cancelled = await f.repository.load(s.intakeId);
+    assert.equal(cancelled.status.state, "cancelled");
+    assert.equal(cancelled.draft, null);
+    assert.equal(f.api.automaticQueueItem(cancelled).state, "cancelled");
+    await f.runAutomatic();
+    assert.equal(f.calls(), 1);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      0,
+    );
+  });
+
+  test(`${runtime}: authority changed after archive preparation rolls back the joint receipt/version/task batch`, async (t) => {
+    let f;
+    f = await setup(t, runtime, {
+      async beforeArchive() {
+        await f.run(
+          "INSERT INTO account_grant_state(user_id,revision) VALUES(?,'late-archive')",
+          ALICE,
+        );
+      },
+    });
+    const s = await f.upload();
+    await f.runAutomatic();
+    const r = await f.repository.load(s.intakeId);
+    assert.equal(f.calls(), 1);
+    assert.notEqual(r.status.state, "committed");
+    assert.ok(r.draft);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_upload_receipts WHERE committed_at IS NOT NULL",
+        ).first()
+      ).n,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM account_access_operations WHERE route LIKE '%task-gate'",
+        ).first()
+      ).n,
+      0,
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM account_task_content",
+        ).first()
+      ).n,
+      0,
+    );
+    await f.runAutomatic();
+    assert.equal(f.calls(), 1);
+  });
+
+  test(`${runtime}: maintenance prevents runner and intake claims before any work`, async (t) => {
+    const f = await setup(t, runtime),
+      s = await f.upload();
+    const before = await f.repository.load(s.intakeId);
+    await f.run(
+      "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?)",
+      JSON.stringify({
+        enabled: true,
+        message: "网站正在升级",
+        estimatedRestoreAt: "稍后",
+        retryAfter: 60,
+      }),
+    );
+    await assert.rejects(f.runAutomatic());
+    assert.deepEqual(await f.repository.load(s.intakeId), before);
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM workbench_snapshot WHERE id='automatic-upload-runner:v1'",
+        ).first()
+      ).n,
+      0,
+    );
+    assert.equal(f.calls(), 0);
+  });
+}

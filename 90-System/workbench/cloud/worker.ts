@@ -39,7 +39,7 @@ export default {
       // Missing configured resources leave background work unavailable.
       return;
     }
-    if (env) await reconcileScheduledStage2(env);
+    if (env) await reconcileScheduledStage2(env, _event.cron);
   },
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {

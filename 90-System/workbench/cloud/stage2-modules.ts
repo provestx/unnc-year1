@@ -4,6 +4,7 @@ import { MaterialLifecycleService } from "./materials/lifecycle";
 import { projectContributor } from "./access/account-lifecycle";
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
+import { runAutomaticUploads } from "./intake/automatic-runner";
 import { MaterialService } from "./materials/service";
 import { createD1QuestionEvidenceVerifier } from "./materials/question-evidence";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
@@ -435,6 +436,8 @@ export function createStage2Modules(
         (await repository.courses(accountId)).map(validateCourseIdentity),
       ),
     background: {
+      automatic: (dryRun = true) =>
+        runAutomaticUploads(repository, intake, dryRun),
       async process(job) {
         if (options.requestDrivenIntake) return false;
         await assertMaintenanceOpen(db);
