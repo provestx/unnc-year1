@@ -224,6 +224,53 @@ function consistentMastery(value: Mastery, session: LearningSession) {
 // never from HTTP input; a check may read/assert but may not mutate state.
 export class D1LearningRepository implements LearningRepository {
   constructor(readonly db: D1Database) {}
+  async followupCandidates(ownerId: string) {
+    owner(ownerId);
+    const rows = await this.db
+      .prepare(
+        `SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
+      m.mastery_key,m.revision AS mastery_revision,m.payload AS mastery_payload,
+      json_extract(m.payload,'$.answerId') AS answerId
+      FROM private_learning_mastery m JOIN private_learning_sessions s ON s.owner_id=m.owner_id AND s.session_id=m.session_id
+      WHERE m.owner_id=? AND json_extract(m.payload,'$.mastery')!='掌握'
+      AND COALESCE(json_extract(s.payload,'$.mode'),'mastery')='mastery'
+      AND NOT EXISTS(SELECT 1 FROM private_learning_sessions done WHERE done.owner_id=m.owner_id
+        AND json_extract(done.payload,'$.mode')='drill' AND json_extract(done.payload,'$.guided.state')='passed'
+        AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
+        AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
+      ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
+      )
+      .bind(ownerId)
+      .all<
+        SessionRow & {
+          mastery_key: string;
+          mastery_revision: string;
+          mastery_payload: string;
+          answerId: string;
+        }
+      >();
+    if (!rows.success) throw unavailable();
+    return rows.results.map((row) => {
+      if (row.owner_id !== ownerId || !uuid.safeParse(row.answerId).success)
+        throw unavailable();
+      const session = this.decodeSession(row);
+      const mastery = this.decodeMastery({
+        owner_id: row.owner_id,
+        session_id: row.session_id,
+        mastery_key: row.mastery_key,
+        revision: row.mastery_revision,
+        payload: row.mastery_payload,
+      });
+      consistentMastery(mastery, session);
+      if (
+        mastery.answerId !== row.answerId ||
+        mastery.mastery === "掌握" ||
+        session.mode === "drill"
+      )
+        throw unavailable();
+      return { session, mastery, answerId: row.answerId };
+    });
+  }
   async followupBases(ownerId: string) {
     owner(ownerId);
     const result = await this.db

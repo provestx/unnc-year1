@@ -875,6 +875,13 @@ export type LearningSourceSnapshot = {
   qualificationRevision: string | null;
 };
 export interface MaterialPort {
+  // Display/candidate discovery only. This fresh persisted source does not
+  // prove original-object availability and never authorizes opening or grading.
+  learningSourceMetadata?(
+    principal: TrustedPrincipal,
+    versionId: string,
+    signal?: AbortSignal,
+  ): Promise<LearningSourceSnapshot | null>;
   // Server-only, one fresh source read. Never accepted from an HTTP DTO or
   // reused across requests; null means no currently available source.
   learningSourceSnapshot?(

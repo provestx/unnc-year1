@@ -8,6 +8,8 @@ import type {
   VerifiedSource,
   ValidatedGrade,
   GuidedContext,
+  LearningSession,
+  Mastery,
 } from "../../lib/learning/domain";
 
 export type LearningIdentityPort = Pick<AccessIdentityPort, "revalidate">;
@@ -71,7 +73,15 @@ export interface LearningEgressPort {
 }
 export type LearningDependencies = {
   identity: LearningIdentityPort;
-  repository: LearningRepository;
+  repository: LearningRepository & {
+    followupCandidates?(ownerId: string): Promise<
+      readonly {
+        session: LearningSession;
+        mastery: Mastery;
+        answerId: string;
+      }[]
+    >;
+  };
   commitGuard: LearningCommitGuard;
   materials: Pick<
     import("../../lib/stage2-contracts").MaterialPort,
@@ -79,6 +89,7 @@ export type LearningDependencies = {
     | "initialQuestions"
     | "learningSourceRevision"
     | "learningSourceSnapshot"
+    | "learningSourceMetadata"
   >;
   model?: LearningModelPort;
   remaining?: (ownerId: string) => Promise<DailyUsageRemaining>;

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
+import {
+  uuid,
+  type TrustedPrincipal,
+  type LearningSourceSnapshot,
+} from "../../lib/stage2-contracts";
 import { account, canonical, requestHash } from "../../lib/intake/primitives";
 import {
   openSchema,
@@ -218,6 +222,84 @@ export class PrivateLearningService {
   ): Promise<FollowupCandidate[]> {
     const ownerId = await this.actor(principal);
     const candidates: FollowupCandidate[] = [];
+    if (this.deps.repository.followupCandidates) {
+      // This map belongs only to this read. A single persisted source snapshot
+      // serves questions from the same owner/version/set; opening a candidate
+      // still performs the independent full original/hash validation.
+      const sources = new Map<string, Promise<LearningSourceSnapshot | null>>();
+      for (const {
+        session,
+        mastery,
+        answerId,
+      } of await this.deps.repository.followupCandidates(ownerId)) {
+        if (session.ownerId !== ownerId || mastery.ownerId !== ownerId)
+          throw new LearningError("FORBIDDEN", 403);
+        const answer = session.answers.find((a) => a.answerId === answerId);
+        const question = session.source.questions.find(
+          (q) => q.questionId === answer?.questionId,
+        );
+        if (
+          !answer?.grade ||
+          !question ||
+          answer.grade.verdict === "correct" ||
+          !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) ||
+          mastery.sessionId !== session.sessionId ||
+          mastery.answerId !== answerId ||
+          mastery.key !== keyFor(session.source, question.questionId)
+        )
+          continue;
+        const selection = {
+          ...session.source.selection,
+          questionIds: [question.questionId],
+        };
+        try {
+          const resolver = this.deps.materials.learningSourceMetadata;
+          let current: VerifiedSource;
+          if (resolver) {
+            const key = JSON.stringify([
+              ownerId,
+              selection.materialVersionId,
+              selection.setId,
+              selection.setRevision,
+            ]);
+            let snapshot = sources.get(key);
+            if (!snapshot) {
+              snapshot = resolver.call(
+                this.deps.materials,
+                principal,
+                selection.materialVersionId,
+              );
+              sources.set(key, snapshot);
+            }
+            const metadata = await snapshot;
+            current = await resolveLearningSource(
+              {
+                ...this.deps.materials,
+                learningSourceSnapshot: async () => metadata,
+              },
+              principal,
+              selection,
+            );
+          } else current = await this.source(principal, selection);
+          if (canonical(current.questions[0]) !== canonical(question)) continue;
+          candidates.push({
+            source: selection,
+            basis: { sessionId: session.sessionId, answerId },
+            questionId: question.questionId,
+            prompt: answer.grade.nextPrompt,
+            feedback: answer.grade.feedback,
+          });
+        } catch (error) {
+          if (
+            !(error instanceof LearningError) ||
+            error.code !== "SOURCE_UNAVAILABLE"
+          )
+            throw error;
+        }
+      }
+      await this.actor(principal);
+      return candidates;
+    }
     if (this.deps.repository.followupBases) {
       for (const basis of await this.deps.repository.followupBases(ownerId)) {
         const session = await this.owned(principal, basis.sessionId);
