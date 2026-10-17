@@ -425,7 +425,7 @@ async function subject(t, actor = ALICE) {
     contexts.delete(context);
   });
   await page.goto(worker.url + "/courses");
-  await page.locator(fileSelector).waitFor();
+  await page.locator(fileSelector).waitFor({ state: "attached" });
   await ready(page);
   return { page, control };
 }
@@ -562,7 +562,15 @@ function retained(actual, expected, caret = false) {
     for (const field of ["start", "end", "direction", "focused"])
       assert.equal(actual[field], expected[field], field);
 }
+async function openUpload(page) {
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  if (!(await dialog.isVisible())) {
+    await page.getByRole("button", { name: "上传资料", exact: true }).click();
+    await dialog.waitFor();
+  }
+}
 async function selected(page, name) {
+  await openUpload(page);
   await page.locator(fileSelector).setInputFiles({
     name,
     mimeType: "application/pdf",

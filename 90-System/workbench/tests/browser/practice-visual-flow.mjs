@@ -85,6 +85,9 @@ async function check(name, run) {
 }
 async function capture(page, name) {
   const filename = `${phase}-${name}.png`;
+  await page.evaluate(async () => {
+    await Promise.all(window.__practiceTransitionPromises || []);
+  });
   const modal = page.locator("dialog:modal");
   if (await modal.count()) {
     await modal.evaluate(async (element) => {
@@ -136,11 +139,16 @@ async function open(width, username, reducedMotion = "no-preference") {
   await context.addInitScript(() => {
     window.__practiceTransitions = 0;
     window.__practiceAnimations = 0;
+    window.__practiceTransitionPromises = [];
     if (document.startViewTransition) {
       const start = document.startViewTransition.bind(document);
       document.startViewTransition = (...args) => {
         window.__practiceTransitions++;
-        return start(...args);
+        const transition = start(...args);
+        window.__practiceTransitionPromises.push(
+          transition.finished.catch(() => {}),
+        );
+        return transition;
       };
     }
     const animate = Element.prototype.animate;
@@ -234,12 +242,10 @@ async function nav(page, label, pathname) {
         ?.startsWith(view + ":"),
     view,
   );
-  if (view === "practice") {
-    await uploadTrigger(page).waitFor({ state: "visible" });
-    await page
-      .locator("dialog.practice-upload-card[open]")
-      .waitFor({ state: "detached" });
-  }
+  await uploadTrigger(page).waitFor({ state: "visible" });
+  await page
+    .locator("dialog.practice-upload-card[open]")
+    .waitFor({ state: "detached" });
   if (page.viewportSize().width <= 600)
     await page
       .locator('[data-slot="sheet-content"]')
@@ -262,6 +268,16 @@ async function assertDialogDraft(view, filename) {
       })),
     { same: true, text: view.dialogLearningDraft },
   );
+  if (view.uploadCourseId)
+    assert.deepEqual(
+      await view.page
+        .locator('.intake-course-step select[aria-label="课程"]')
+        .evaluate((element) => ({
+          same: element === window.__courseUploadChoice,
+          value: element.value,
+        })),
+      { same: true, value: view.uploadCourseId },
+    );
 }
 async function assertClosedFocus(page) {
   await uploadDialog(page).waitFor({ state: "hidden" });
@@ -489,14 +505,95 @@ try {
       },
     );
     await check(
-      "课程与练习之间切换保留同一文件input、FileList和当前练习草稿",
+      "课程上传默认关闭，浮层开关与跨页保持同一文件、课程选择和练习草稿",
       async () => {
         const view = views[0];
         await nav(view.page, "课程与资料", "/courses");
-        await view.page
-          .locator('input[type="file"]')
-          .waitFor({ state: "visible" });
+        assert.equal(
+          await view.page.locator('input[type="file"]').isVisible(),
+          false,
+        );
+        assert.equal(
+          await view.page.locator(".practice-upload-card-inline").count(),
+          0,
+        );
+        assert.equal(await uploadTrigger(view.page).count(), 1);
+        const courseURL = view.page.url();
+        await capture(view.page, "1280-courses");
+        await uploadTrigger(view.page).evaluate((element) => {
+          window.__practiceUploadTrigger = element;
+        });
+        let dialog = await openUpload(view.page);
+        const choice = dialog.getByRole("combobox", {
+          name: "课程",
+          exact: true,
+        });
+        view.uploadCourseId = await choice
+          .locator("option")
+          .evaluateAll(
+            (options) =>
+              options.find(
+                (option) => option.value && option.value !== "__new__",
+              )?.value,
+          );
+        assert.ok(
+          view.uploadCourseId,
+          "Synthetic native source has an owned course",
+        );
+        await choice.selectOption(view.uploadCourseId);
+        await choice.evaluate((element) => {
+          window.__courseUploadChoice = element;
+        });
         await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
+        await capture(view.page, "1280-course-upload-dialog");
+        for (const close of ["escape", "button", "outside"]) {
+          if (close === "escape") await view.page.keyboard.press("Escape");
+          else if (close === "button")
+            await dialog
+              .getByRole("button", { name: "关闭上传卡片", exact: true })
+              .click();
+          else await view.page.mouse.click(1, 1);
+          await assertClosedFocus(view.page);
+          assert.equal(
+            view.page.url(),
+            courseURL,
+            "Dialog open/close must not change the route or hash",
+          );
+          await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
+          if (close !== "outside") dialog = await openUpload(view.page);
+        }
+        await check(
+          "上传浮层打开时浏览器返回再前进不会恢复旧弹窗或丢失草稿",
+          async () => {
+            await openUpload(view.page);
+            await view.page.goBack();
+            await view.page.waitForFunction(
+              () =>
+                location.pathname === "/practice/mastery" &&
+                document
+                  .querySelector(".workbench-page")
+                  ?.getAttribute("data-page")
+                  ?.startsWith("practice:") &&
+                !document.querySelector("dialog.practice-upload-card")?.open,
+            );
+            await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
+            await view.page.goForward();
+            await view.page.waitForFunction(
+              () =>
+                location.pathname === "/courses" &&
+                document
+                  .querySelector(".workbench-page")
+                  ?.getAttribute("data-page")
+                  ?.startsWith("courses:") &&
+                !document.querySelector("dialog.practice-upload-card")?.open,
+            );
+            assert.equal(
+              await view.page.locator('input[type="file"]').isVisible(),
+              false,
+            );
+            await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
+          },
+        );
         await check(
           "共享编辑器切页仍保护未保存的新建课程草稿，取消后留在课程页",
           async () => {
@@ -544,40 +641,92 @@ try {
       },
     );
     await check(
-      "320和390px上传浮层不溢出，关闭和文件选择控件可用",
+      "320和390px课程与练习上传浮层不溢出，入口和关闭控件可用",
       async () => {
         for (const view of [views[1], mobile]) {
-          await uploadTrigger(view.page).evaluate((element) => {
-            window.__practiceUploadTrigger = element;
-          });
-          const dialog = await openUpload(view.page),
-            box = await dialog.boundingBox();
-          assert.ok(
-            box &&
-              box.x >= 0 &&
-              box.x + box.width <= view.width &&
-              box.y >= 0 &&
-              box.y + box.height <= 844,
-          );
-          const close = dialog.getByRole("button", {
-              name: "关闭上传卡片",
-              exact: true,
-            }),
-            closeBox = await close.boundingBox();
-          assert.ok(closeBox && closeBox.width >= 44 && closeBox.height >= 44);
-          assert.ok(
-            await dialog
-              .locator('input[type="file"]')
-              .evaluate(
-                (element) =>
-                  parseFloat(getComputedStyle(element).fontSize) >= 16,
-              ),
-          );
-          await noOverflow(view.page);
-          await capture(view.page, `${view.width}-upload-dialog`);
-          await close.click();
-          await assertClosedFocus(view.page);
+          for (const presentation of ["practice", "courses"]) {
+            if (presentation === "courses") {
+              await nav(view.page, "课程与资料", "/courses");
+              assert.equal(
+                await view.page.locator('input[type="file"]').isVisible(),
+                false,
+              );
+              const triggerBox = await uploadTrigger(view.page).boundingBox();
+              assert.ok(
+                triggerBox && triggerBox.width >= 44 && triggerBox.height >= 44,
+              );
+              await noOverflow(view.page);
+              await capture(view.page, `${view.width}-courses`);
+            }
+            await uploadTrigger(view.page).evaluate((element) => {
+              window.__practiceUploadTrigger = element;
+            });
+            const dialog = await openUpload(view.page),
+              box = await dialog.boundingBox();
+            assert.ok(
+              box &&
+                box.x >= 0 &&
+                box.x + box.width <= view.width &&
+                box.y >= 0 &&
+                box.y + box.height <= 844,
+            );
+            const close = dialog.getByRole("button", {
+                name: "关闭上传卡片",
+                exact: true,
+              }),
+              closeBox = await close.boundingBox();
+            assert.ok(
+              closeBox && closeBox.width >= 44 && closeBox.height >= 44,
+            );
+            assert.ok(
+              await dialog
+                .locator('input[type="file"]')
+                .evaluate(
+                  (element) =>
+                    parseFloat(getComputedStyle(element).fontSize) >= 16,
+                ),
+            );
+            await noOverflow(view.page);
+            await capture(
+              view.page,
+              `${view.width}-${presentation === "courses" ? "course-" : ""}upload-dialog`,
+            );
+            await close.click();
+            await assertClosedFocus(view.page);
+          }
+          await nav(view.page, "回忆练习", "/practice/mastery");
         }
+      },
+    );
+    await check(
+      "课程上传浮层遇隐私和维护门禁立即关闭且保留文件与课程选择",
+      async () => {
+        const view = views[0];
+        await nav(view.page, "课程与资料", "/courses");
+        for (const attribute of [
+          "data-workbench-revalidating",
+          "data-workbench-session-hidden",
+          "data-workbench-maintenance",
+        ]) {
+          const dialog = await openUpload(view.page);
+          const state = await dialog.evaluate((element, attribute) => {
+            document.documentElement.setAttribute(attribute, "true");
+            return {
+              visibility: getComputedStyle(element).visibility,
+              pointer: getComputedStyle(element).pointerEvents,
+            };
+          }, attribute);
+          assert.deepEqual(state, { visibility: "hidden", pointer: "none" });
+          await view.page.waitForFunction(
+            () => !document.querySelector("dialog.practice-upload-card")?.open,
+          );
+          await view.page.evaluate(
+            (attribute) => document.documentElement.removeAttribute(attribute),
+            attribute,
+          );
+          await assertDialogDraft(view, "synthetic-dialog-draft.pdf");
+        }
+        await nav(view.page, "回忆练习", "/practice/mastery");
       },
     );
     await check(
@@ -604,29 +753,18 @@ try {
       await dialog
         .getByRole("button", { name: "关闭上传卡片", exact: true })
         .click();
-      await reduced.page
-        .getByRole("button", { name: "切换导航", exact: true })
-        .click();
-      await reduced.page
-        .locator(".nav-item")
-        .getByText("课程与资料", { exact: true })
-        .click();
-      await reduced.page.waitForFunction(
-        () => location.pathname === "/courses",
+      await nav(reduced.page, "课程与资料", "/courses");
+      const courseDialog = await openUpload(reduced.page);
+      assert.deepEqual(
+        await courseDialog.evaluate((element) => ({
+          name: getComputedStyle(element).animationName,
+          running: element.getAnimations({ subtree: true }).length,
+        })),
+        { name: "none", running: 0 },
       );
-      await reduced.page
-        .locator('[data-slot="sheet-content"]')
-        .waitFor({ state: "hidden" });
-      await reduced.page
-        .getByRole("button", { name: "切换导航", exact: true })
-        .click();
-      await reduced.page
-        .locator(".nav-item")
-        .getByText("回忆练习", { exact: true })
-        .click();
-      await reduced.page.waitForFunction(
-        () => location.pathname === "/practice/mastery",
-      );
+      await reduced.page.keyboard.press("Escape");
+      await courseDialog.waitFor({ state: "hidden" });
+      await nav(reduced.page, "回忆练习", "/practice/mastery");
       assert.deepEqual(
         await reduced.page.evaluate(() => ({
           transitions: window.__practiceTransitions,

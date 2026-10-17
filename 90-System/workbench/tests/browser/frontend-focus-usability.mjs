@@ -532,10 +532,16 @@ try {
   });
   await user.page.goto(worker.url + "/courses");
   const fileSelector = ".intake-panel input[type=file]";
-  await user.page.locator(fileSelector).waitFor();
   await user.page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
+  await user.page
+    .getByRole("button", { name: "上传资料", exact: true })
+    .click();
+  await user.page
+    .getByRole("dialog", { name: "上传资料", exact: true })
+    .waitFor();
+  await user.page.locator(fileSelector).waitFor();
   await user.page.locator(fileSelector).setInputFiles({
     name: "synthetic-focus.pdf",
     mimeType: "application/pdf",
