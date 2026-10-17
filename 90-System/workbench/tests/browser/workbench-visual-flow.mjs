@@ -57,6 +57,9 @@ const provenance = {
       "app/globals.css",
       "app/course-workspace.css",
       "app/courses-view.tsx",
+      "app/stage2-workspace.tsx",
+      "components/practice-upload-card.tsx",
+      "components/practice-upload-card.css",
       "components/workbench-page-transition.tsx",
       "hooks/use-workbench-location.ts",
       "tests/browser/workbench-visual-flow.mjs",
@@ -511,11 +514,25 @@ try {
           },
         );
         await check(
-          "上传锚点与浏览器返回保持课程路由和同一文件草稿",
+          "课程上传浮层开关保持路由、同一文件草稿和入口焦点",
           async () => {
-            const file = page.locator('.intake-panel input[type="file"]');
+            const file = page.locator('.intake-panel input[type="file"]'),
+              trigger = page.getByRole("button", {
+                name: "上传资料",
+                exact: true,
+              }),
+              dialog = page.getByRole("dialog", {
+                name: "上传资料",
+                exact: true,
+              }),
+              beforeURL = page.url(),
+              before = await transitionCount(page);
+            assert.equal(await file.isVisible(), false);
+            assert.equal(await trigger.count(), 1);
+            await trigger.click();
+            await dialog.waitFor();
             await file.setInputFiles({
-              name: "synthetic-anchor-draft.pdf",
+              name: "synthetic-modal-draft.pdf",
               mimeType: "application/pdf",
               buffer: Buffer.from(
                 "%PDF-1.4\nSynthetic file selection only\n%%EOF",
@@ -524,27 +541,29 @@ try {
             await file.evaluate((element) => {
               window.__uiFlowFile = element;
             });
-            const before = await transitionCount(page);
-            await page
-              .getByRole("link", { name: "上传新资料", exact: true })
+            await dialog
+              .getByRole("button", { name: "关闭上传卡片", exact: true })
               .click();
-            assert.equal(new URL(page.url()).pathname, "/courses");
-            assert.equal(new URL(page.url()).hash, "#intake-title");
-            const target = await page.locator("#intake-title").boundingBox();
-            assert.ok(
-              target && target.y >= 0 && target.y < page.viewportSize().height,
+            await dialog.waitFor({ state: "hidden" });
+            assert.equal(page.url(), beforeURL);
+            assert.equal(
+              await trigger.evaluate(
+                (element) => document.activeElement === element,
+              ),
+              true,
             );
-            await page.goBack();
-            await page.waitForFunction(() => location.hash === "");
-            assert.equal(new URL(page.url()).pathname, "/courses");
             assert.equal(await transitionCount(page), before);
+            await trigger.click();
+            await dialog.waitFor();
             assert.deepEqual(
               await file.evaluate((element) => ({
                 same: element === window.__uiFlowFile,
                 name: element.files[0]?.name,
               })),
-              { same: true, name: "synthetic-anchor-draft.pdf" },
+              { same: true, name: "synthetic-modal-draft.pdf" },
             );
+            await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "hidden" });
           },
         );
         const source = await nativeFixture.seedLearning(page.context());

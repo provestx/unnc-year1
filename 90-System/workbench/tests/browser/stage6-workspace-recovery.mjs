@@ -432,7 +432,7 @@ async function subject(t, width = 1280, readStatus = {}) {
     contexts.delete(context);
   });
   await page.goto(worker.url + "/courses");
-  await page.locator(fileSelector).waitFor();
+  await page.locator(fileSelector).waitFor({ state: "attached" });
   await ready(page);
   return { page, control };
 }
@@ -446,7 +446,22 @@ async function ready(page) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
 }
+async function openUpload(page) {
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  if (!(await dialog.isVisible())) {
+    await page.getByRole("button", { name: "上传资料", exact: true }).click();
+    await dialog.waitFor();
+  }
+}
+async function closeUpload(page) {
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  await dialog
+    .getByRole("button", { name: "关闭上传卡片", exact: true })
+    .click();
+  await dialog.waitFor({ state: "hidden" });
+}
 async function selected(page, name) {
+  await openUpload(page);
   await page.locator(fileSelector).setInputFiles({
     name,
     mimeType: "application/pdf",
@@ -475,6 +490,7 @@ async function rememberFile(page, name) {
   await page
     .locator(fileSelector)
     .evaluate((element) => (window.__readFile = element));
+  await closeUpload(page);
 }
 async function readState(page, control) {
   return {
@@ -581,6 +597,7 @@ test(
       window.__readDraft = element;
       element.setSelectionRange(4, 17, "backward");
     });
+    await closeUpload(page);
     const requests = count(control, libraryPath);
     delete control.readStatus[libraryPath];
     const held = holdRead(control, libraryPath);
