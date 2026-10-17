@@ -211,6 +211,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
+      85,
+      "codex/s025-release-lock",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       83,
       "codex/1.1-processing-deep-link-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",

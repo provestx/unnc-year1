@@ -38,6 +38,7 @@ const timeoutUiSources = [
   [68, "codex/1.1-deepseek-low"],
   [69, "codex/1.1-low-output-room"],
   [70, "codex/1.1-course-dialog-release"],
+  [85, "codex/s025-release-lock"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,
