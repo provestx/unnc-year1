@@ -86,6 +86,7 @@ function fixture(options = {}) {
       questionIds: [targetBinding.questionId],
     },
     questions: [{ questionId: targetBinding.questionId }],
+    fingerprint: fixedParams[10],
   };
   const master = {
     ownerId,
@@ -240,40 +241,45 @@ function fixture(options = {}) {
       options.notSent || options.noModelRow ? null : fixedParams[2],
     );
   }
-  const oldSession = {
-    ...master,
-    sessionId: fixedParams[8],
-    revision: uid(140),
-    createdAt: fixedParams[4],
-    updatedAt: fixedParams[4],
-    answers: [{ ...originalAnswer, grade: null }],
-    job: {
-      state: "unknown",
-      delivery: "possibly_sent",
-      attemptId: uid(150),
-      operationId: uid(151),
-    },
-  };
-  putSession(oldSession);
-  db.prepare("INSERT INTO private_learning_model_calls VALUES (?,?,?,?,?)").run(
-    uid(150),
-    ownerId,
-    oldSession.sessionId,
-    "unknown",
-    JSON.stringify({
-      version: 1,
-      start: {
-        attemptId: uid(150),
-        ownerId,
-        resource: { kind: "learning_session", id: oldSession.sessionId },
+  for (let oldIndex = 0; oldIndex < 2; oldIndex++) {
+    const attemptId = uid(150 + oldIndex * 100);
+    const oldSession = {
+      ...master,
+      sessionId: fixedParams[8 + oldIndex],
+      revision: uid(140 + oldIndex),
+      createdAt: fixedParams[4],
+      updatedAt: fixedParams[4],
+      answers: [{ ...originalAnswer, grade: null }],
+      job: {
+        state: "unknown",
+        delivery: "possibly_sent",
+        attemptId,
+        operationId: uid(151 + oldIndex * 100),
       },
-      result: { outcome: "timeout", billing: "unknown", durationMs: 185700 },
-    }),
-  );
-  db.prepare(
-    `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,sent_at)
-    VALUES (?,'2026-10-17',?,'practice',?,1,1000000,NULL,'unknown',?)`,
-  ).run(uid(150), `native:${ownerId}`, "a".repeat(64), fixedParams[4]);
+    };
+    putSession(oldSession);
+    db.prepare(
+      "INSERT INTO private_learning_model_calls VALUES (?,?,?,?,?)",
+    ).run(
+      attemptId,
+      ownerId,
+      oldSession.sessionId,
+      "unknown",
+      JSON.stringify({
+        version: 1,
+        start: {
+          attemptId,
+          ownerId,
+          resource: { kind: "learning_session", id: oldSession.sessionId },
+        },
+        result: { outcome: "timeout", billing: "unknown", durationMs: 185700 },
+      }),
+    );
+    db.prepare(
+      `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,sent_at)
+      VALUES (?,'2026-10-17',?,'practice',?,1,1000000,NULL,'unknown',?)`,
+    ).run(attemptId, `native:${ownerId}`, "a".repeat(64), fixedParams[4]);
+  }
   return {
     db,
     ownerId,
@@ -309,15 +315,15 @@ test("new fixed window/session/question SELECT compiles against real DDL and exc
   });
   assert.equal(count, 1);
   assert.equal(r.status, "success");
-  assert.equal(r.code, "FIXED_GUIDED_RETEST_READ");
+  assert.equal(r.code, "FIXED_GUIDED_TEMP13_ACCEPTANCE_READ");
   assert.equal(r.allPredicatesPass, true);
   assert.equal(r.totals.modelCallCount, 3);
   assert.equal(r.totals.modelDurationMsTotal, 3900);
   assert.equal(r.totals.totalReservedMicros, 3000000);
   assert.equal(r.totals.settledCostMicros, 300);
-  assert.equal(r.totals.oldUnknownCallCount, 1);
-  assert.equal(r.totals.oldUnknownReservedMicros, 1000000);
-  assert.equal(r.totals.dailyCommittedMicros, 1000300);
+  assert.equal(r.totals.oldUnknownCallCount, 2);
+  assert.equal(r.totals.oldUnknownReservedMicros, 2000000);
+  assert.equal(r.totals.dailyCommittedMicros, 2000300);
   assert.deepEqual(r.readOnly, { rowsWritten: 0, changedDb: false });
   for (const secret of [
     "PRIVATE_",
@@ -342,10 +348,16 @@ test("missing/wrong owner source time, duplicate mastery/drill or wrong exact ta
           "UPDATE private_learning_sessions SET created_at=?,payload=json_set(payload,'$.createdAt',?) WHERE session_id=?",
         )
         .run(
-          "2026-10-17T09:52:59.999Z",
-          "2026-10-17T09:52:59.999Z",
+          "2026-10-17T13:09:59.999Z",
+          "2026-10-17T13:09:59.999Z",
           f.master.sessionId,
         ),
+    (f) =>
+      f.db
+        .prepare(
+          "UPDATE private_learning_sessions SET payload=json_set(payload,'$.source.fingerprint',?) WHERE session_id=?",
+        )
+        .run("f".repeat(64), f.master.sessionId),
     (f) => f.putSession({ ...f.master, sessionId: uid(90), revision: uid(91) }),
     (f) => f.putSession({ ...f.drill, sessionId: uid(90), revision: uid(91) }),
     (f) =>
@@ -383,7 +395,7 @@ test("new and old boundary instants stay separate; unrelated account/source neve
     ...f.master,
     sessionId: uid(98),
     revision: uid(99),
-    createdAt: "2026-10-17T09:52:59.999Z",
+    createdAt: "2026-10-17T13:09:59.999Z",
   });
   f.putSession({
     ...f.master,
@@ -392,7 +404,7 @@ test("new and old boundary instants stay separate; unrelated account/source neve
     source: { selection: { materialVersionId: uid(102) } },
   });
   assert.deepEqual(f.row(), before);
-  assert.equal(fixedParams[2], "2026-10-17T09:53:00.000Z");
+  assert.equal(fixedParams[2], "2026-10-17T13:10:00.000Z");
   assert.equal(fixedParams[5], fixedParams[2]);
 });
 test("unknown result, excess reserve, guided mastery mutation or malformed points cannot pass", async () => {
@@ -468,7 +480,7 @@ test("one new mastery timeout remains diagnostic success, fails acceptance and r
   assert.equal(r.totals.unknownCallCount, 1);
   assert.equal(r.totals.totalReservedMicros, 1000000);
   assert.equal(r.totals.settledCostMicros, null);
-  assert.equal(r.totals.oldUnknownReservedMicros, 1000000);
+  assert.equal(r.totals.oldUnknownReservedMicros, 2000000);
   assert.equal(r.checks.oldUnknownPreserved, true);
 });
 test("scope failures avoid network; permission error stops once without body; no retry", async () => {
@@ -536,4 +548,82 @@ test("unknown columns, unsafe counters, unconfirmed writes and multiple results 
   }));
   assert.equal(r.code, "QUERY_REJECTED");
   assert.equal(r.totals, undefined);
+});
+
+test("temporary 13 ceiling applies only to this historical acceptance cohort and keeps month/practice bounds", async () => {
+  for (const [additional, day, purpose, expected] of [
+    [10000000, "2026-10-17", "upload", true],
+    [11000000, "2026-10-17", "upload", false],
+    [5000000, "2026-10-17", "practice", false],
+    [100000000, "2026-10-16", "upload", false],
+  ]) {
+    const f = fixture();
+    try {
+      f.db
+        .prepare(
+          `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state)
+        VALUES (?,?,'legacy:admin',?,?,0,?,NULL,'unknown')`,
+        )
+        .run(uid(700), day, purpose, "d".repeat(64), additional);
+      const r = await guidedRetest(env, async () => response(f.row()));
+      assert.equal(r.scope, "fixed-guided-temp13-acceptance-20261017");
+      assert.equal(r.checks.platformLimitsPreserved, expected);
+      assert.equal(r.allPredicatesPass, expected);
+      assert.equal(r.checks.oldUnknownPreserved, true);
+      assert.equal(
+        r.semantics.currentConfiguredLimitMustBeReadSeparately,
+        true,
+      );
+      assert.equal(
+        r.semantics.temporary13CeilingIsHistoricalAcceptanceBoundary,
+        true,
+      );
+    } finally {
+      f.db.close();
+    }
+  }
+});
+test("preflight timeout and permit expiry remain distinct safe phases; unknown phases cannot leak", async () => {
+  for (const phase of [
+    "preflight_timeout",
+    "permit_expiry",
+    "PRIVATE_UNKNOWN_PHASE",
+  ]) {
+    const f = fixture({ masteryOnly: true });
+    try {
+      f.db
+        .prepare("INSERT INTO workbench_snapshot VALUES (?,?)")
+        .run(
+          `stage2-budget:execution.${f.ownerId}.${uid(160)}`,
+          JSON.stringify({
+            state: "unknown",
+            attemptId: uid(50),
+            failurePhase: phase,
+            start: {
+              attemptId: uid(50),
+              operationId: uid(160),
+              ownerId: f.ownerId,
+              resource: { kind: "learning_session", id: f.master.sessionId },
+            },
+            result: {
+              outcome: "failed",
+              code: "UNAVAILABLE",
+              billing: "unknown",
+              durationMs: 75000,
+            },
+          }),
+        );
+      const r = await guidedRetest(env, async () => response(f.row()));
+      assert.equal(r.status, "success");
+      assert.equal(
+        r.totals.executionFailurePhase,
+        phase.startsWith("PRIVATE_") ? "unrecognized" : phase,
+      );
+      assert.equal(r.allPredicatesPass, false);
+      assert.equal(r.totals.oldUnknownReservedMicros, 2000000);
+      assert.equal(JSON.stringify(r).includes("PRIVATE_"), false);
+    } finally {
+      f.db.close();
+    }
+  }
 });

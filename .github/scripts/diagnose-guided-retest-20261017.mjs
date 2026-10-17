@@ -1,4 +1,4 @@
-// Fixed runner-only SELECT for the newly authorized retest; no AI or writes.
+// Fixed runner-only SELECT for the temporary-13-CNY acceptance; no AI or writes.
 // Reuse the reviewed aggregate/redaction contract without widening the old scope.
 import fs from "node:fs";
 import path from "node:path";
@@ -12,27 +12,30 @@ import {
 // Filled only from the new session returned by the legitimate frontend.
 // A missing binding stops before network; no environment-provided target/SQL.
 export const targetBinding = Object.freeze({
-  sessionId: "d3a1d691-7f7a-4fd3-b316-e294b8d00bee",
+  sessionId: "20f0e27c-ac4b-4487-b91b-c170082500d2",
   questionId: "PRIVATE-aedcf7eb0b302556-2",
 });
 export const fixedParams = Object.freeze([
   "provestx",
   "4da6a7b9b63bc39bfa889d0d92c9f63403a3d83bc63060e97a7107e59734def0",
-  "2026-10-17T09:53:00.000Z",
+  "2026-10-17T13:10:00.000Z",
   "2026-10-18T00:00:00.000Z",
   "2026-10-17T08:00:00.000Z",
-  "2026-10-17T09:53:00.000Z",
+  "2026-10-17T13:10:00.000Z",
   targetBinding.sessionId,
   targetBinding.questionId,
   "2681bf10-43ad-4e69-86ef-25c8183de307",
+  "d3a1d691-7f7a-4fd3-b316-e294b8d00bee",
+  "1402c217b560df651a556e42ac2cc1e0fa35758e95a9b5c841eadbdd09c1005e",
 ]);
 const oldBoundary =
   "WITH boundary AS (SELECT ? username,? source_hash,? since,? until),";
 const newBoundary =
-  "WITH boundary AS (SELECT ? username,? source_hash,? since,? until,? old_since,? old_until,? expected_session,? expected_question,? old_expected_session),";
+  "WITH boundary AS (SELECT ? username,? source_hash,? since,? until,? old_since,? old_until,? expected_session,? expected_question,? old_expected_session,? second_old_session,? expected_fingerprint),";
 const oldGate = "gate AS (SELECT 1 ok WHERE (SELECT COUNT(*) FROM owners)=1";
 const newGate = `fixed_target AS (SELECT s.* FROM mastery_matches s,boundary b
   WHERE s.session_id=b.expected_session
+  AND json_extract(s.payload,'$.source.fingerprint')=b.expected_fingerprint
   AND json_array_length(s.payload,'$.source.selection.questionIds')=1
   AND json_extract(s.payload,'$.source.selection.questionIds[0]')=b.expected_question
   AND json_array_length(s.payload,'$.source.questions')=1
@@ -44,7 +47,7 @@ const newAmounts = `old_sessions AS (SELECT s.* FROM private_learning_sessions s
   ON s.owner_id=v.owner_id AND json_extract(s.payload,'$.source.selection.materialVersionId')=v.version_id
   JOIN boundary b ON s.created_at>=b.old_since AND s.created_at<b.old_until
   WHERE COALESCE(json_extract(s.payload,'$.mode'),'mastery')='mastery'
-    AND s.session_id=b.old_expected_session),
+    AND s.session_id IN (b.old_expected_session,b.second_old_session)),
 old_calls AS (SELECT c.* FROM private_learning_model_calls c JOIN old_sessions s
   ON c.owner_id=s.owner_id AND c.session_id=s.session_id),
 old_usage AS (SELECT a.* FROM ai_daily_usage a JOIN old_sessions s
@@ -62,6 +65,7 @@ const newSelect = `SELECT
   (SELECT COUNT(*) FROM old_calls WHERE state='unknown') oldUnknownCallCount,
   (SELECT COUNT(*) FROM old_usage) oldUsageRecordCount,
   (SELECT COUNT(*) FROM old_usage WHERE state='unknown' AND charged_cost_micros IS NULL) oldUnknownUsageCount,
+  (SELECT COUNT(*) FROM old_usage WHERE state='unknown' AND charged_cost_micros IS NULL AND reserved_cost_micros=1000000) oldOneYuanUnknownUsageCount,
   (SELECT COALESCE(SUM(reserved_cost_micros),0) FROM old_usage WHERE state='unknown') oldUnknownReservedMicros,
   (SELECT COUNT(*) FROM owners) ownerCount,`;
 function fixedReplace(source, from, to) {
@@ -74,6 +78,10 @@ export const acceptanceSql = [
   [oldGate, newGate],
   [oldAmounts, newAmounts],
   [oldSelect, newSelect],
+  [
+    "'send_authorization','identity_revalidation','image_policy'",
+    "'send_authorization','identity_revalidation','preflight_timeout','permit_expiry','image_policy'",
+  ],
 ].reduce((sql, [from, to]) => fixedReplace(sql, from, to), previousSql);
 const extraKeys = [
   "fixedTargetMatchCount",
@@ -83,19 +91,22 @@ const extraKeys = [
   "oldUnknownCallCount",
   "oldUsageRecordCount",
   "oldUnknownUsageCount",
+  "oldOneYuanUnknownUsageCount",
   "oldUnknownReservedMicros",
 ];
 const safeCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const newPhases = new Set(["preflight_timeout", "permit_expiry"]);
+const scope = "fixed-guided-temp13-acceptance-20261017";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const baseFailure = (code) => ({
-  scope: "fixed-guided-retest-20261017",
+  scope,
   status: "failed",
   code,
   queryCount: 0,
   httpStatus: null,
 });
-export function summarizeRetest(report, extras) {
-  const result = { ...report, scope: "fixed-guided-retest-20261017" };
+export function summarizeRetest(report, extras, phase) {
+  const result = { ...report, scope };
   if (report.code !== "FIXED_GUIDED_ACCEPTANCE_READ") return result;
   if (!extras || extras.fixedTargetMatchCount !== 1) {
     delete result.totals;
@@ -104,25 +115,34 @@ export function summarizeRetest(report, extras) {
     result.allPredicatesPass = false;
     return result;
   }
-  result.code = "FIXED_GUIDED_RETEST_READ";
+  result.code = "FIXED_GUIDED_TEMP13_ACCEPTANCE_READ";
   result.totals = { ...report.totals, ...extras };
+  if (newPhases.has(phase)) result.totals.executionFailurePhase = phase;
   result.checks = {
     ...report.checks,
     fixedNewSingleQuestionSession: extras.fixedTargetMatchCount === 1,
     oldUnknownPreserved:
-      extras.oldMasterySessionCount === 1 &&
-      extras.oldUnknownSessionCount === 1 &&
-      extras.oldModelCallCount === 1 &&
-      extras.oldUnknownCallCount === 1 &&
-      extras.oldUsageRecordCount === 1 &&
-      extras.oldUnknownUsageCount === 1 &&
-      extras.oldUnknownReservedMicros === 1000000,
+      extras.oldMasterySessionCount === 2 &&
+      extras.oldUnknownSessionCount === 2 &&
+      extras.oldModelCallCount === 2 &&
+      extras.oldUnknownCallCount === 2 &&
+      extras.oldUsageRecordCount === 2 &&
+      extras.oldUnknownUsageCount === 2 &&
+      extras.oldOneYuanUnknownUsageCount === 2 &&
+      extras.oldUnknownReservedMicros === 2000000,
+    platformLimitsPreserved:
+      report.totals.clockDayMatches === 1 &&
+      report.totals.dailyCommittedMicros <= 13000000 &&
+      report.totals.monthlyCommittedMicros <= 100000000 &&
+      report.totals.dailyPracticeCommittedMicros <= 7000000,
   };
   result.allPredicatesPass = Object.values(result.checks).every(Boolean);
   result.semantics = {
     ...report.semantics,
     newAuthorizationWindowSeparate: true,
     oldUnknownIncludedOnlyInSeparatePreservationCounts: true,
+    temporary13CeilingIsHistoricalAcceptanceBoundary: true,
+    currentConfiguredLimitMustBeReadSeparately: true,
   };
   return result;
 }
@@ -136,7 +156,7 @@ export async function guidedRetest(env, fetchImpl) {
     targetBinding.questionId.length > 120
   )
     return baseFailure("TARGET_BINDING_REQUIRED");
-  let extras;
+  let extras, phase;
   const report = await previousRead(
     { ...env, DIAGNOSTIC_MODE: "guided-acceptance" },
     async (url, options) => {
@@ -170,6 +190,12 @@ export async function guidedRetest(env, fetchImpl) {
         extras = Object.fromEntries(extraKeys.map((key) => [key, row[key]]));
         const redacted = { ...row };
         for (const key of extraKeys) delete redacted[key];
+        if (newPhases.has(redacted.executionFailurePhase)) {
+          phase = redacted.executionFailurePhase;
+          // The unchanged legacy validator still validates every other field;
+          // only these two explicitly allowlisted new phases are restored above.
+          redacted.executionFailurePhase = "unrecognized";
+        }
         payload = {
           ...payload,
           result: [
@@ -188,7 +214,7 @@ export async function guidedRetest(env, fetchImpl) {
       };
     },
   );
-  return summarizeRetest(report, extras);
+  return summarizeRetest(report, extras, phase);
 }
 if (
   process.argv[1] &&
