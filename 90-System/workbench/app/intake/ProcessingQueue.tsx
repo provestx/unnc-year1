@@ -249,7 +249,15 @@ export function ProcessingQueue({
     const closeForPrivacy = () => {
       if (!privacyBlocked() && document.visibilityState === "visible") return;
       // Close the top layer immediately, preserving the mounted private editor.
-      reviewDialog.current?.close();
+      const element = reviewDialog.current;
+      element?.close();
+      // Native close may restore focus to the now-concealed trigger itself.
+      const focused = document.activeElement;
+      if (
+        focused instanceof HTMLElement &&
+        (element?.contains(focused) || focused === reviewEntry.current)
+      )
+        focused.blur();
       setReviewOpen(false);
     };
     const observer = new MutationObserver(closeForPrivacy);
