@@ -3,6 +3,7 @@
 export const locationDefaults = {
   view: "today",
   mode: "mastery",
+  psid: "",
   course: "",
   week: "all",
   file: "",
@@ -71,6 +72,12 @@ export function readLocation(search, pathname = "") {
     state.view = "practice";
     state.mode = path.split("/").at(-1);
   } else if (p.get("mode") === "drill") state.mode = "drill";
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      p.get("psid") || "",
+    )
+  )
+    state.psid = p.get("psid");
   for (const key of ["course", "pcourse", "hcourse", "tcourse"]) {
     const value = p.get(key);
     if (
@@ -183,7 +190,7 @@ const pageLocationKeys = {
   tasks: ["troute", ...taskLocationKeys],
   courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
   processing: [],
-  practice: ["mode", "pcourse"],
+  practice: ["mode", "pcourse", "psid"],
   history: [
     "hroute",
     "hcourse",

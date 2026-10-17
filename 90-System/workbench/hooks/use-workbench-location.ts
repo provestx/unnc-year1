@@ -151,7 +151,15 @@ export function useWorkbenchLocation(
     (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
       if (restoring.current !== null) return false;
       const next = readLocation(
-        locationSearch({ ...current.current, ...patch }),
+        locationSearch({
+          ...current.current,
+          ...patch,
+          ...(patch.mode !== undefined &&
+          patch.mode !== current.current.mode &&
+          patch.psid === undefined
+            ? { psid: "" }
+            : {}),
+        }),
       );
       if (locationSearch(next) === locationSearch(current.current)) return true;
       if (

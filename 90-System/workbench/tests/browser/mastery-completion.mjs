@@ -1,0 +1,331 @@
+// Actual React and learning client; disposable HTTP fixture, no real AI or accounts.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+const app = path.resolve(import.meta.dirname, "../..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mastery-completion-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const owner = randomUUID(),
+  material = randomUUID(),
+  setId = randomUUID();
+const sources = [{ page: 1, excerptHash: "a".repeat(64) }];
+const questions = [1, 2].map((n) => ({
+  questionId: `Q${n}`,
+  prompt: `Explain concept ${n}.`,
+  sources,
+}));
+const selection = {
+  materialVersionId: material,
+  setId,
+  setRevision: "test-1",
+  questionIds: ["Q1", "Q2"],
+};
+const principal = {
+  contractVersion: "unnc-stage2-v1",
+  kind: "account",
+  accountId: owner,
+  dataOwner: owner,
+  username: "Synthetic",
+  role: "user",
+  grantRevision: "test-1",
+  capabilities: [
+    "own:learning:read",
+    "own:learning:write",
+    "own:learning:grade",
+  ],
+};
+let session,
+  gradeCalls = 0,
+  loseNextSaveReply = false;
+const operations = new Map(),
+  seenSaves = [],
+  errors = [];
+fs.writeFileSync(
+  path.join(temp, "harness.tsx"),
+  `
+
+import {createRoot} from 'react-dom/client';
+import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
+function Harness(){
+ const {location:route,navigate}=useWorkbenchLocation(()=>false);
+ return <><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
+ onSessionOpen={value=>navigate({view:'practice',mode:'mastery',psid:value})}
+ onSessionClose={()=>navigate({psid:''})}/></>;
+}
+createRoot(document.getElementById('root')).render(<Harness/>);`,
+);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  alias: { "@": app },
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const canonical = (value) =>
+  JSON.stringify(value, function (_key, v) {
+    return v && !Array.isArray(v) && typeof v === "object"
+      ? Object.fromEntries(
+          Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : v;
+  });
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, "http://local");
+  const json = (value) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }),
+    );
+  };
+  if (url.pathname === "/harness.js" || url.pathname === "/harness.css") {
+    response.setHeader(
+      "Content-Type",
+      url.pathname.endsWith("css") ? "text/css" : "text/javascript",
+    );
+    return response.end(
+      fs.readFileSync(path.join(temp, url.pathname.slice(1))),
+    );
+  }
+  if (!url.pathname.startsWith("/api/"))
+    return response.end(
+      '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>*{box-sizing:border-box}body{margin:20px;font-family:sans-serif}</style></head><body><div id="root"></div><script src="/harness.js"></script></body></html>',
+    );
+  if (url.pathname.endsWith("/initial-questions")) {
+    response.setHeader("Content-Type", "application/json");
+    return response.end(
+      JSON.stringify({
+        setId,
+        materialVersionId: material,
+        revision: "test-1",
+        provenance: "existing_verified",
+        questions,
+      }),
+    );
+  }
+  if (url.pathname.endsWith("/history"))
+    return json({
+      history: session
+        ? [
+            {
+              ...Object.fromEntries(
+                [
+                  "sessionId",
+                  "revision",
+                  "state",
+                  "createdAt",
+                  "updatedAt",
+                  "mode",
+                ].map((key) => [key, session[key]]),
+              ),
+            },
+          ]
+        : [],
+    });
+  if (url.pathname.endsWith("/session")) return json({ session });
+  if (url.pathname.endsWith("/mastery")) return json({ mastery: [null, null] });
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  delete body.contractVersion;
+  const route = url.pathname.split("/").at(-1);
+  const prior = operations.get(body.operationId);
+  if (route === "answer") seenSaves.push(body);
+  if (prior) return json({ receipt: prior });
+  const now = new Date().toISOString();
+  if (route === "open")
+    session = {
+      ownerId: owner,
+      sessionId: randomUUID(),
+      revision: randomUUID(),
+      source: { selection, questions, fingerprint: "b".repeat(64) },
+      mode: "mastery",
+      answers: [],
+      job: null,
+      state: "active",
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: null,
+      retentionUntil: null,
+    };
+  if (route === "answer") {
+    assert.equal(body.expectedRevision, session.revision);
+    const index = session.answers.findLastIndex(
+      (answer) => answer.questionId === body.questionId,
+    );
+    const answer = {
+      answerId: randomUUID(),
+      questionId: body.questionId,
+      text: body.answer,
+      savedAt: now,
+      grade: null,
+    };
+    if (body.draft && index >= 0) session.answers[index] = answer;
+    else session.answers.push(answer);
+  }
+  if (route === "grade") {
+    gradeCalls++;
+    assert.ok(
+      questions.every((question) =>
+        session.answers
+          .filter((answer) => answer.questionId === question.questionId)
+          .at(-1)
+          ?.text.trim(),
+      ),
+    );
+    session.job = {
+      operationId: body.operationId,
+      attemptId: randomUUID(),
+      requestHash: "d".repeat(64),
+      state: "queued",
+      delivery: "not_sent",
+      answerIds: session.answers.map((answer) => answer.answerId),
+    };
+  }
+  session.revision = randomUUID();
+  session.updatedAt = now;
+  const receipt = {
+    status: "saved",
+    sessionId: session.sessionId,
+    revision: session.revision,
+    operationId: body.operationId,
+    requestHash: createHash("sha256").update(canonical(body)).digest("hex"),
+  };
+  operations.set(body.operationId, receipt);
+  if (route === "answer" && loseNextSaveReply) {
+    loseNextSaveReply = false;
+    response.writeHead(503, { "Content-Type": "text/plain" });
+    return response.end("synthetic lost reply");
+  }
+  return json({ receipt });
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(origin);
+  await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
+  const focused = page.getByRole("region", {
+    name: "掌握检测作答页",
+    exact: true,
+  });
+  await focused.waitFor();
+  assert.equal(await page.locator("textarea:visible").count(), 2);
+  assert.equal(await page.getByText("掌握情况：", { exact: false }).count(), 0);
+  const grade = page.getByRole("button", { name: "开始 AI 批改", exact: true });
+  assert.ok(await grade.isDisabled());
+  await page
+    .getByRole("textbox", { name: "第 1 题作答", exact: true })
+    .fill("First answer");
+  await page
+    .getByRole("button", { name: "返回练习列表", exact: true })
+    .waitFor();
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.mastery-answer-page header p[role="status"]')
+      ?.textContent.includes("作答已自动保存"),
+  );
+  assert.equal(gradeCalls, 0);
+  assert.ok(await grade.isDisabled());
+  await page.reload();
+  await focused.waitFor();
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .inputValue(),
+    "First answer",
+  );
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 2 题作答", exact: true })
+      .inputValue(),
+    "",
+  );
+  await page
+    .getByRole("textbox", { name: "第 2 题作答", exact: true })
+    .fill(" \n ");
+  assert.ok(await grade.isDisabled());
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.mastery-answer-page header p[role="status"]')
+      ?.textContent.includes("作答已自动保存"),
+  );
+  loseNextSaveReply = true;
+  await page
+    .getByRole("textbox", { name: "第 2 题作答", exact: true })
+    .fill("Second answer");
+  await page
+    .getByRole("button", { name: "继续核对原操作", exact: true })
+    .click();
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(".mastery-answer-page footer button")?.disabled,
+  );
+  assert.equal(gradeCalls, 0);
+  assert.equal(seenSaves.at(-1).operationId, seenSaves.at(-2).operationId);
+  assert.equal(session.answers.length, 2);
+  await page
+    .getByRole("textbox", { name: "第 1 题作答", exact: true })
+    .fill("");
+  assert.ok(await grade.isDisabled());
+  await page.waitForFunction(() =>
+    document
+      .querySelector('.mastery-answer-page header p[role="status"]')
+      ?.textContent.includes("作答已自动保存"),
+  );
+  await page.reload();
+  await focused.waitFor();
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .inputValue(),
+    "",
+  );
+  assert.ok(await grade.isDisabled());
+  await page
+    .getByRole("textbox", { name: "第 1 题作答", exact: true })
+    .fill("Final first answer");
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(".mastery-answer-page footer button")?.disabled,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
+  await grade.click();
+  await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
+  assert.equal(gradeCalls, 1);
+  await page.getByRole("button", { name: "切换精细追问", exact: true }).click();
+  await page.waitForURL("**/practice/drill");
+  assert.equal(new URL(page.url()).searchParams.has("psid"), false);
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; lost save reply reuses operation; one complete grade; mobile layout; no real AI.",
+  );
+} finally {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+}

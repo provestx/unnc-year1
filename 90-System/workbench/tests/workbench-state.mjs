@@ -14,6 +14,13 @@ import {
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
 
+test("mastery resume links retain only a valid session ID, never answer text", () => {
+  const id = "44444444-4444-4444-8444-444444444444";
+  const state = readLocation(`?psid=${id}&answer=private`, "/practice/mastery");
+  assert.equal(locationHref(state), `/practice/mastery?psid=${id}`);
+  assert.equal(readLocation("?psid=invalid", "/practice/mastery").psid, "");
+});
+
 test("processing queue deep link restores its own route without private upload data", () => {
   const state = readLocation(
     "?view=processing&answer=private&filename=private&course=CALC",

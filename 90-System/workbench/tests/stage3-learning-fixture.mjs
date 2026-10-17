@@ -376,10 +376,15 @@ export async function setup(t, options = {}) {
   };
 }
 
-export async function answered(f, actor = f.alice, questionId = "SYN-Q1") {
+export async function answered(
+  f,
+  actor = f.alice,
+  questionId = "SYN-Q1",
+  questionIds = [questionId],
+) {
   const opened = await f.service.open(actor, {
     operationId: op(),
-    source: selection,
+    source: { ...selection, questionIds },
   });
   return f.service.saveAnswer(actor, {
     ...mutation(opened),

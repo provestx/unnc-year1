@@ -30,6 +30,7 @@ import {
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
+import { allQuestionsAnswered } from "../../lib/learning/completion";
 
 const keyFor = (source: VerifiedSource, questionId: string) =>
   `${source.selection.materialVersionId}:${source.selection.setId}:${questionId}`;
@@ -512,17 +513,30 @@ export class PrivateLearningService {
       throw new LearningError("REVISION_CONFLICT", 409);
     if (!old.source.questions.some((q) => q.questionId === request.questionId))
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
-    if (old.answers.length >= 100)
+    // Autosave updates an ungraded draft in place. Answers referenced by a job
+    // and graded originals remain immutable evidence.
+    const draftIndex = old.answers.findLastIndex(
+      (answer) => answer.questionId === request.questionId,
+    );
+    const replaceDraft =
+      request.draft === true &&
+      old.mode !== "drill" &&
+      draftIndex >= 0 &&
+      !old.answers[draftIndex].grade &&
+      !old.job?.answerIds.includes(old.answers[draftIndex].answerId);
+    if (!replaceDraft && old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413);
     const next = this.next(old);
     if (next.guided) next.guided.state = "answering";
-    next.answers.push({
+    const answer = {
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
       text: request.answer,
       savedAt: this.now(),
       grade: null,
-    });
+    };
+    if (replaceDraft) next.answers[draftIndex] = answer;
+    else next.answers.push(answer);
     if (next.job && ["queued", "running", "validated"].includes(next.job.state))
       next.job.state = "cancelled";
     const saved = (
@@ -545,6 +559,8 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
+    if (old.mode !== "drill" && !allQuestionsAnswered(old))
+      throw new LearningError("INVALID_INPUT", 422);
     if (!(this.deps.model ?? disabledLearningModel).enabled)
       throw new LearningError("MODEL_DISABLED", 503);
     if (old.job?.state === "unknown")
@@ -612,6 +628,8 @@ export class PrivateLearningService {
     if (old.job.state !== "queued") return { state: old.job.state };
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    if (old.mode !== "drill" && !allQuestionsAnswered(old))
+      throw new LearningError("INVALID_INPUT", 422);
     // The only original-object read in this execution. Later guards rebuild
     // current D1 source evidence and assert its exact bytes atomically.
     const verifiedSource = structuredClone(

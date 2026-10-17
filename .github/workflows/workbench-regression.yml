@@ -63,6 +63,7 @@ jobs:
       - name: TypeScript
         run: npm exec tsc -- --noEmit
       - name: Related Node tests only; complete regression remains a separate manual option
+        shell: bash
         env:
           RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

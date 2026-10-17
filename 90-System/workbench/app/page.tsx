@@ -339,7 +339,9 @@ export default function Workbench() {
       return false;
     if (from.view === "practice")
       return (
-        to.view !== "practice" &&
+        (to.view !== "practice" ||
+          from.mode !== to.mode ||
+          from.psid !== to.psid) &&
         (!!protections.current.practice || !!protections.current.intake)
       );
     if (from.view === "history") return !!protections.current.history;
@@ -437,7 +439,9 @@ export default function Workbench() {
         (isAccountPreview &&
           learningOpen &&
           from.view === "practice" &&
-          to.view === "practice") ||
+          to.view === "practice" &&
+          from.mode === to.mode &&
+          from.psid === to.psid) ||
         (from.view === "practice" && !protections.current.intake) ||
         (from.view === "tasks" && to.view === "tasks" && !to.troute) ||
         (from.view === "courses" &&
@@ -599,7 +603,7 @@ export default function Workbench() {
     mode: RecallMode = "mastery",
     materialVersionId?: string,
   ) {
-    if (!navigate({ view: "practice", mode })) return;
+    if (!navigate({ view: "practice", mode, psid: sessionId || "" })) return;
     setNativeLearningTarget((previous) => ({
       scope: stage2ScopeKey,
       sequence: (previous?.sequence ?? 0) + 1,
@@ -2203,12 +2207,19 @@ export default function Workbench() {
                             ? nativeLearningTarget.sequence
                             : undefined
                         }
-                        practiceSessionId={
-                          nativeLearningTarget?.scope === stage2ScopeKey &&
-                          nativeLearningTarget.mode === practiceMode
-                            ? nativeLearningTarget.sessionId
-                            : undefined
-                        }
+                        practiceSessionId={location.psid || undefined}
+                        onPracticeSessionOpen={(sessionId) => {
+                          if (view !== "practice") return;
+                          navigate({
+                            view: "practice",
+                            mode: "mastery",
+                            psid: sessionId,
+                          });
+                        }}
+                        onPracticeSessionClose={() => {
+                          navigate({ psid: "" });
+                          setNativeLearningTarget(null);
+                        }}
                         practiceMaterialVersionId={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.materialVersionId

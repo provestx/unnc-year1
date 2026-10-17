@@ -191,3 +191,79 @@ test("an earlier dependency selects existing domain coverage and reports later s
   );
   assert.equal(result.fullNode, false);
 });
+
+test("shared navigation helpers keep direct consumers without fanning through the global handler", (t) => {
+  const f = fixture(t);
+  const names = [
+    "workbench-state",
+    "audit-navigation",
+    "multiuser-history",
+    "stage7-calendar-timezone",
+    "native-course-snapshot-display",
+    "legacy-task-confirmation-boundary",
+  ];
+  f.write("lib/workbench-state.mjs", "export const route = 1;\n");
+  f.write("cloud/handler.ts", 'import "../lib/workbench-state.mjs";\n');
+  for (const name of names)
+    f.write(`tests/${name}.mjs`, 'import "../lib/workbench-state.mjs";\n');
+  for (let i = 0; i < 101; i++)
+    f.write(`tests/server-${i}.mjs`, 'import "../cloud/handler.ts";\n');
+  const base = f.commit();
+  f.write("lib/workbench-state.mjs", "export const route = 2;\n");
+  const result = selectRelatedRegression({
+    cwd: f.cwd,
+    base,
+    head: f.commit(),
+  });
+  assert.deepEqual(
+    result.selectedFiles,
+    names.map((name) => `tests/${name}.mjs`).sort(),
+  );
+  assert.equal(result.fullNode, false);
+});
+
+test("CI bash pipeline preserves selector failure through tee", (t) => {
+  const f = fixture(t);
+  const workflow = fs.readFileSync(
+    new URL(
+      "../../../.github/workflows/workbench-regression.yml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const step = workflow
+    .split("      - name: Related Node tests only;")[1]
+    .split("      - name:")[0];
+  assert.match(step, /shell: bash/);
+  assert.match(step, /node scripts\/related-regression\.mjs \| tee/);
+  const result = spawnSync(
+    "bash",
+    [
+      "--noprofile",
+      "--norc",
+      "-eo",
+      "pipefail",
+      "-c",
+      '"$NODE_BINARY" "$RELATED_RUNNER" 2>&1 | tee "$SELECTION_LOG"',
+    ],
+    {
+      cwd: f.cwd,
+      env: {
+        ...f.env,
+        NODE_BINARY: process.execPath,
+        RELATED_RUNNER: runner,
+        SELECTION_LOG: path.join(f.root, "selection.log"),
+        RELATED_BASE_SHA: "invalid",
+        RELATED_HEAD_SHA: f.base,
+      },
+      encoding: "utf8",
+      timeout: 15000,
+    },
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 1);
+  assert.match(
+    fs.readFileSync(path.join(f.root, "selection.log"), "utf8"),
+    /RELATED_REGRESSION_FAILED/,
+  );
+});
