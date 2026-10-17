@@ -373,10 +373,11 @@ test("budget restoration PR99 accepts only its exact source branch", async () =>
     } else await assert.rejects(operation);
   }
 });
-test("performance PR107 and reported-failure PR108 permit only their exact unchanged merged tree", async () => {
+test("performance PR107, reported-failure PR108 and frontend-unblock PR111 permit only their exact unchanged merged tree", async () => {
   for (const fixed of [
     { number: 107, branch: "codex/1.1-performance-first-batch" },
     { number: 108, branch: "codex/1.1-learning-reported-failure" },
+    { number: 111, branch: "perf/1.1-frontend-unblock" },
   ]) {
     for (const options of [
       { fixed },
