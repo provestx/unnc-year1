@@ -9,7 +9,7 @@ on:
         default: false
         required: false
       unvalidated_timeout_ui:
-        description: "仅 PR52/PR57/PR60/PR63/PR65/PR66/PR67/PR68/PR69/PR70 固定修复与界面：构建 main，免 GitHub CI/smoke，保持完整维护设置"
+        description: "仅 PR52/PR57/PR60/PR63/PR65/PR66/PR67/PR68/PR69/PR70/PR81 固定来源：构建 main，免 GitHub CI/smoke，保持完整维护设置"
         type: boolean
         default: false
         required: false
@@ -143,12 +143,28 @@ jobs:
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
           RELEASE_AI_SMOKE: ${{ inputs.ai_smoke && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
+      - name: Enable upload processing schedule only for the exact final release
+        id: upload_schedule
+        if: success() && steps.release.outcome == 'success' && steps.ci.outputs.upload-processing-schedule == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/upload-processing-schedule.mjs
+      - name: Save safe upload processing schedule readback
+        if: always() && steps.ci.outputs.upload-processing-schedule == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upload-processing-schedule-${{ github.run_id }}
+          path: ${{ runner.temp }}/upload-processing-schedule/structure.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Revoke temporary smoke sessions and login, retain audit links
         if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && steps.lease.outcome == 'success' && (steps.release.outcome == 'success' || steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/release-smoke-account.mjs --cleanup
       - name: Keep maintenance enabled if the release command failed or was interrupted
+        # Code-only releases preserve maintenance even on failure. A schedule
+        # failure fails this job without silently toggling the user's setting.
         if: always() && env.RELEASE_UNVALIDATED_TIMEOUT_UI != 'true' && (steps.release.outcome == 'failure' || steps.release.outcome == 'cancelled')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

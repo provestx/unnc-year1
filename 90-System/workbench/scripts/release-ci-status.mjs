@@ -9,6 +9,11 @@ const draft409Branch = "codex/1.1-draft409-fix";
 const draft409PullRequest = 51;
 const timeoutUiBranch = "codex/1.1-timeout-upload-ui";
 const timeoutUiPullRequest = 52;
+// Only actual complete release PR81 can enable the upload processing schedule.
+export const uploadProcessingRelease = Object.freeze({
+  pullRequest: 81,
+  branch: "codex/1.1-upload-processing-release",
+});
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
   [57, "codex/1.1-course-ui-evidence"],
@@ -20,6 +25,9 @@ const timeoutUiSources = [
   [68, "codex/1.1-deepseek-low"],
   [69, "codex/1.1-low-output-room"],
   [70, "codex/1.1-course-dialog-release"],
+  ...(uploadProcessingRelease.pullRequest > 0
+    ? [[uploadProcessingRelease.pullRequest, uploadProcessingRelease.branch]]
+    : []),
 ];
 export function unvalidatedReleaseMode(env = process.env) {
   const draft409 = env.RELEASE_UNVALIDATED_DRAFT409 === "true";
@@ -102,6 +110,10 @@ async function verifiedFixedBuild(
     testsRun: false,
     runId: null,
     artifactId: null,
+    ...(pullRequest === uploadProcessingRelease.pullRequest &&
+    sourceBranch === uploadProcessingRelease.branch
+      ? { uploadProcessingSchedule: true }
+      : {}),
   };
 }
 export const verifiedDraft409Build = (options) =>
@@ -308,7 +320,7 @@ if (
     });
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `run-id=${result.runId ?? ""}\nartifact-id=${result.artifactId ?? ""}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\npr-head-sha=${result.prHeadSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\n`,
+      `run-id=${result.runId ?? ""}\nartifact-id=${result.artifactId ?? ""}\nsource-sha=${result.sha}\nmain-sha=${result.mainSha ?? ""}\npr-head-sha=${result.prHeadSha ?? ""}\ntree=${result.tree}\nvalidation-scope=${result.validationScope}\nfull-regression=${result.fullRegression}\nupload-processing-schedule=${result.uploadProcessingSchedule === true}\n`,
     );
     console.log(
       result.validationScope === "unvalidated"
