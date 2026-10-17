@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 6 as const;
+export const CONTRACT_REVISION = 7 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -48,6 +48,52 @@ export const intakeDocumentSchema = z
   });
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
+export const uploadAutoProcessSchema = z
+  .object({ courseId: uuid, generateExercises: z.boolean() })
+  .strict();
+export type UploadAutoProcessInput = z.infer<typeof uploadAutoProcessSchema>;
+export const uploadQueueQuerySchema = z
+  .object({
+    cursor: z.string().min(1).max(240).optional(),
+    limit: z.number().int().min(1).max(50).optional(),
+  })
+  .strict();
+export const uploadQueueItemSchema = z
+  .object({
+    intakeId: uuid,
+    filename: z.string().min(1).max(200),
+    courseId: uuid,
+    courseName: z.string().min(1).max(200),
+    uploadedAt: z.string().datetime({ offset: true }),
+    updatedAt: z.string().datetime({ offset: true }),
+    generateExercises: z.boolean(),
+    state: z.enum([
+      "queued",
+      "processing",
+      "archived",
+      "needs_review",
+      "failed",
+      "unknown",
+      "paused",
+    ]),
+    stage: z.enum(["parse", "recognize", "archive"]).nullable(),
+    errorCode: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,79}$/)
+      .nullable(),
+    materialVersionId: uuid.nullable(),
+    reviewRequired: z.boolean(),
+  })
+  .strict();
+export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;
+export const uploadQueuePageSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    items: z.array(uploadQueueItemSchema).max(50),
+    nextCursor: z.string().min(1).max(240).nullable(),
+  })
+  .strict();
+export type UploadQueuePage = z.infer<typeof uploadQueuePageSchema>;
 export const modelJobSchema = z
   .object({
     operationId: uuid,
@@ -279,6 +325,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "GET",
     path: "/api/local/v2/intake/status",
+    module: "B",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/queue",
     module: "B",
     capability: "authenticated",
     scope: "self",
@@ -756,6 +809,7 @@ export interface DraftProviderPort {
     courses: readonly CourseIdentity[];
     signal?: AbortSignal; // Server work deadline/cancellation only; never wire JSON.
     operationId?: string; // Server-owned model job/ledger linkage, never authority.
+    generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
   }): Promise<unknown>;
 }
 export interface DraftValidationPort {
@@ -772,6 +826,7 @@ export interface DraftValidationPort {
       }[];
       document?: IntakeDocument;
       courses: readonly CourseIdentity[];
+      generateExercises?: boolean;
     },
   ): Promise<AiDraft>;
 }
@@ -787,9 +842,14 @@ export interface IntakePort {
       filename: string;
       bytes: Uint8Array;
       images?: Uint8Array[];
+      autoProcess?: UploadAutoProcessInput;
     },
   ): Promise<IntakeStatus>;
   status(principal: TrustedPrincipal, intakeId: string): Promise<IntakeStatus>;
+  queue?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof uploadQueueQuerySchema>,
+  ): Promise<UploadQueuePage>;
   draft(
     principal: TrustedPrincipal,
     input: Operation & { intakeId: string },

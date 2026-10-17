@@ -1,0 +1,166 @@
+import { z } from "zod";
+import {
+  uploadQueueItemSchema,
+  uuid,
+  sha256,
+  type UploadQueueItem,
+} from "../../lib/stage2-contracts";
+import { IntakeError } from "../../lib/intake/errors";
+import type { IntakeRecord } from "./ports";
+
+const timestamp = z.string().datetime({ offset: true });
+export const automaticUploadIntentSchema = z
+  .object({
+    version: z.literal(1),
+    authorizationRevision: uuid,
+    grantRevision: z.string().min(1).max(200),
+    courseId: uuid,
+    courseName: z.string().min(1).max(200),
+    generateExercises: z.boolean(),
+    requestedAt: timestamp,
+    uploadOperationId: uuid,
+    uploadRequestHash: sha256,
+    sourceSha256: sha256,
+    parseOperationId: uuid,
+    archiveOperationId: uuid,
+    revokedAt: timestamp.nullable(),
+    reviewRequired: z.boolean(),
+    state: uploadQueueItemSchema.shape.state,
+    stage: uploadQueueItemSchema.shape.stage,
+    errorCode: uploadQueueItemSchema.shape.errorCode,
+    lease: z.object({ token: uuid, until: timestamp }).strict().nullable(),
+  })
+  .strict();
+export type AutomaticUploadIntent = z.infer<typeof automaticUploadIntentSchema>;
+
+// Data is not authority. Only the internal adapter can bind a persisted intent
+// to current account/course/source checks; no client-supplied owner is accepted.
+export function automaticIntent(
+  record: IntakeRecord,
+): AutomaticUploadIntent | null {
+  if (record.autoProcess === undefined) return null;
+  const parsed = automaticUploadIntentSchema.safeParse(record.autoProcess);
+  if (
+    !parsed.success ||
+    parsed.data.sourceSha256 !== record.original.serverSha256 ||
+    record.original.ownerId !== record.ownerId
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
+  return parsed.data;
+}
+
+const cursorSchema = z
+  .object({ uploadedAt: timestamp, intakeId: uuid })
+  .strict();
+export type AutomaticQueueCursor = z.infer<typeof cursorSchema>;
+export function readAutomaticQueueCursor(
+  raw?: string,
+): AutomaticQueueCursor | null {
+  if (raw === undefined) return null;
+  try {
+    if (!raw.length || raw.length > 240 || !/^[A-Za-z0-9+/=]+$/.test(raw))
+      throw Error();
+    return cursorSchema.parse(JSON.parse(atob(raw)));
+  } catch {
+    throw new IntakeError("INVALID_INPUT", 422);
+  }
+}
+export function automaticQueueCursor(record: IntakeRecord): string {
+  return btoa(
+    JSON.stringify(
+      cursorSchema.parse({
+        uploadedAt: record.uploadedAt,
+        intakeId: record.status.intakeId,
+      }),
+    ),
+  );
+}
+
+export function automaticQueueItem(
+  record: IntakeRecord,
+  now = new Date(),
+): UploadQueueItem {
+  const intent = automaticIntent(record);
+  if (!intent) throw new IntakeError("INVALID_INPUT", 422);
+  let state = intent.state;
+  let stage = intent.stage;
+  let errorCode = intent.errorCode;
+  const materialVersionId = record.status.receipt?.materialVersionId ?? null;
+  if (record.status.state === "committed" && materialVersionId) {
+    state = "archived";
+    stage = null;
+    errorCode = null;
+  } else if (
+    record.status.modelJob?.state === "unknown" ||
+    (record.status.modelJob?.state === "running" &&
+      record.workDeadline !== null &&
+      Date.parse(record.workDeadline) <= now.getTime())
+  ) {
+    state = "unknown";
+    stage = "recognize";
+    errorCode = record.status.failure?.code ?? "UNAVAILABLE";
+  } else if (intent.revokedAt || record.status.state === "cancelled") {
+    state = "paused";
+    errorCode = "CANCELLED";
+  }
+  return uploadQueueItemSchema.parse({
+    intakeId: record.status.intakeId,
+    filename: record.filename,
+    courseId: intent.courseId,
+    courseName: intent.courseName,
+    uploadedAt: record.uploadedAt,
+    updatedAt: record.touchedAt,
+    generateExercises: intent.generateExercises,
+    state,
+    stage,
+    errorCode,
+    materialVersionId,
+    reviewRequired: intent.reviewRequired,
+  });
+}
+
+export function automaticClaim(
+  record: IntakeRecord,
+  now: Date,
+): IntakeRecord | null {
+  const intent = automaticIntent(record);
+  if (
+    !intent ||
+    intent.revokedAt ||
+    !["queued", "processing"].includes(intent.state) ||
+    ["committed", "cancelled", "reclaim_pending", "reclaimed"].includes(
+      record.status.state,
+    ) ||
+    ["running", "unknown"].includes(record.status.modelJob?.state ?? "") ||
+    Date.parse(record.status.retentionUntil) <= now.getTime() ||
+    (intent.lease !== null && Date.parse(intent.lease.until) > now.getTime())
+  )
+    return null;
+  const next = structuredClone(record);
+  next.touchedAt = now.toISOString();
+  next.autoProcess = {
+    ...intent,
+    state: "processing",
+    stage:
+      record.status.state === "staged"
+        ? "parse"
+        : record.status.modelJob?.state === "queued"
+          ? "recognize"
+          : "archive",
+    lease: {
+      token: crypto.randomUUID(),
+      until: new Date(now.getTime() + 180000).toISOString(),
+    },
+  };
+  return next;
+}
+
+export function automaticConsent(intent: AutomaticUploadIntent): string {
+  const { state, stage, errorCode, lease, revokedAt, ...consent } = intent;
+  void state;
+  void stage;
+  void errorCode;
+  void lease;
+  void revokedAt;
+  return JSON.stringify(consent);
+}

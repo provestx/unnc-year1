@@ -111,12 +111,18 @@ function requestLimit(request: Request) {
       : JSON_LIMIT;
 }
 const queryIntake = z.object({ intakeId: uuid }).strict();
+const queryQueue = z
+  .object({
+    cursor: z.string().min(1).max(240).optional(),
+    limit: z.coerce.number().int().min(1).max(50).optional(),
+  })
+  .strict();
 const queryOriginal = z.object({ originalId: uuid }).strict();
 const queryVersion = z.object({ materialVersionId: uuid }).strict();
 const queryPage = queryVersion
   .extend({ page: z.coerce.number().int().min(1).max(2000) })
   .strict();
-const uploadFields = z
+const legacyUploadFields = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
     operationId: uuid,
@@ -127,6 +133,16 @@ const uploadFields = z
       .regex(/^[^\x00-\x1f]+$/),
   })
   .strict();
+const uploadFields = z.union([
+  legacyUploadFields,
+  legacyUploadFields
+    .extend({
+      processingMode: z.literal("automatic"),
+      courseId: uuid,
+      generateExercises: z.enum(["true", "false"]),
+    })
+    .strict(),
+]);
 function privateResponse(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "private, no-store");
@@ -273,6 +289,14 @@ async function readUpload(request: Request) {
     filename: fields.filename,
     bytes: new Uint8Array(await file.arrayBuffer()),
     ...(images.length ? { images } : {}),
+    ...("processingMode" in fields
+      ? {
+          autoProcess: {
+            courseId: fields.courseId,
+            generateExercises: fields.generateExercises === "true",
+          },
+        }
+      : {}),
   };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
@@ -442,6 +466,10 @@ async function dispatch(
     );
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
+    if (path.endsWith("/queue"))
+      return json(
+        await requireAdapter(intake.queue)(principal, query(url, queryQueue)),
+      );
     if (path.endsWith("/status"))
       return json(
         await intake.status(principal, query(url, queryIntake).intakeId),
