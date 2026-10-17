@@ -1,16 +1,19 @@
 import { z } from "zod";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
-import { account, requestHash } from "../../lib/intake/primitives";
+import { account, canonical, requestHash } from "../../lib/intake/primitives";
 import {
   openSchema,
   saveSchema,
   mutationSchema,
   selectionSchema,
+  usableGuidedPrompt,
   LearningError,
   type LearningSession,
   type Mastery,
   type Receipt,
   type VerifiedSource,
+  type FollowupCandidate,
+  type GuidedContext,
 } from "../../lib/learning/domain";
 import { strictGradeValidator } from "../../lib/learning/validation";
 import { schedule, chinaDate } from "../grader";
@@ -134,6 +137,121 @@ export class PrivateLearningService {
       updatedAt: this.now(),
     };
   }
+  private async passed(ownerId: string, basis: GuidedContext["basis"]) {
+    if (this.deps.repository.hasPassedFollowup)
+      return this.deps.repository.hasPassedFollowup(ownerId, basis);
+    // In-memory repositories used for offline verification have no JSON query.
+    for (const entry of await this.deps.repository.history(ownerId, 100)) {
+      const session = await this.deps.repository.session(
+        ownerId,
+        entry.sessionId,
+      );
+      if (
+        session?.guided?.state === "passed" &&
+        canonical(session.guided.basis) === canonical(basis)
+      )
+        return true;
+    }
+    return false;
+  }
+  private async followup(
+    principal: TrustedPrincipal,
+    session: LearningSession,
+    answerId: string,
+  ): Promise<FollowupCandidate | null> {
+    if (session.mode === "drill") return null;
+    const answer = session.answers.find((value) => value.answerId === answerId);
+    const question = session.source.questions.find(
+      (q) => q.questionId === answer?.questionId,
+    );
+    if (
+      !answer?.grade ||
+      !question ||
+      answer.grade.verdict === "correct" ||
+      !usableGuidedPrompt(answer.grade.nextPrompt, question.prompt)
+    )
+      return null;
+    const mastery = await this.deps.repository.mastery(
+      session.ownerId,
+      keyFor(session.source, question.questionId),
+    );
+    const basis = { sessionId: session.sessionId, answerId };
+    if (
+      !mastery ||
+      mastery.mastery === "掌握" ||
+      mastery.sessionId !== session.sessionId ||
+      mastery.answerId !== answerId ||
+      (await this.passed(session.ownerId, basis))
+    )
+      return null;
+    const selection = {
+      ...session.source.selection,
+      questionIds: [question.questionId],
+    };
+    const current = await this.source(principal, selection);
+    if (canonical(current.questions[0]) !== canonical(question)) return null;
+    return {
+      source: selection,
+      basis,
+      questionId: question.questionId,
+      prompt: answer.grade.nextPrompt,
+      feedback: answer.grade.feedback,
+    };
+  }
+  async readFollowups(
+    principal: TrustedPrincipal,
+  ): Promise<FollowupCandidate[]> {
+    const ownerId = await this.actor(principal);
+    const candidates: FollowupCandidate[] = [];
+    if (this.deps.repository.followupBases) {
+      for (const basis of await this.deps.repository.followupBases(ownerId)) {
+        const session = await this.owned(principal, basis.sessionId);
+        try {
+          const candidate = await this.followup(
+            principal,
+            session,
+            basis.answerId,
+          );
+          if (candidate) candidates.push(candidate);
+        } catch (error) {
+          if (
+            !(error instanceof LearningError) ||
+            error.code !== "SOURCE_UNAVAILABLE"
+          )
+            throw error;
+        }
+      }
+      await this.actor(principal);
+      return candidates;
+    }
+    for (const entry of await this.deps.repository.history(ownerId, 100)) {
+      const session = await this.owned(principal, entry.sessionId);
+      if (session.mode === "drill") continue;
+      for (const question of session.source.questions) {
+        const latest = session.answers
+          .filter((a) => a.questionId === question.questionId && a.grade)
+          .at(-1);
+        if (!latest) continue;
+        try {
+          const candidate = await this.followup(
+            principal,
+            session,
+            latest.answerId,
+          );
+          if (candidate) candidates.push(candidate);
+        } catch (error) {
+          if (
+            !(error instanceof LearningError) ||
+            error.code !== "SOURCE_UNAVAILABLE"
+          )
+            throw error;
+        }
+        if (candidates.length === 20) return candidates;
+      }
+    }
+    await this.actor(principal);
+    return candidates;
+  }
   async open(principal: TrustedPrincipal, input: unknown): Promise<Receipt> {
     const request = parse(openSchema, input),
       ownerId = await this.actor(principal);
@@ -152,12 +270,34 @@ export class PrivateLearningService {
       await this.actor(principal);
       return existing;
     }
+    let guided: GuidedContext | undefined;
+    if (request.mode === "drill" && request.basis) {
+      const parent = await this.owned(principal, request.basis.sessionId);
+      const candidate = await this.followup(
+        principal,
+        parent,
+        request.basis.answerId,
+      );
+      if (
+        !candidate ||
+        canonical(candidate.source) !== canonical(request.source)
+      )
+        throw new LearningError("SOURCE_UNAVAILABLE", 403);
+      guided = {
+        basis: candidate.basis,
+        questionId: candidate.questionId,
+        prompt: candidate.prompt,
+        state: "answering",
+      };
+    }
     const now = this.now();
     const next: LearningSession = {
       ownerId,
       sessionId: crypto.randomUUID(),
       revision: crypto.randomUUID(),
       source,
+      ...(request.mode ? { mode: request.mode } : {}),
+      ...(guided ? { guided } : {}),
       answers: [],
       job: null,
       state: "active",
@@ -271,11 +411,14 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     if (old.state !== "active")
       throw new LearningError("REVISION_CONFLICT", 409);
+    if (old.guided?.state === "passed")
+      throw new LearningError("REVISION_CONFLICT", 409);
     if (!old.source.questions.some((q) => q.questionId === request.questionId))
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     if (old.answers.length >= 100)
       throw new LearningError("INVALID_INPUT", 413);
     const next = this.next(old);
+    if (next.guided) next.guided.state = "answering";
     next.answers.push({
       answerId: crypto.randomUUID(),
       questionId: request.questionId,
@@ -333,6 +476,7 @@ export class PrivateLearningService {
       requestHash: "",
       source: old.source,
       answers: latest,
+      ...(old.guided ? { guided: old.guided } : {}),
     };
     next.job = {
       operationId: request.operationId,
@@ -395,6 +539,7 @@ export class PrivateLearningService {
         if (!answer) throw new LearningError("UNAVAILABLE", 503);
         return structuredClone(answer);
       }),
+      ...(old.guided ? { guided: old.guided } : {}),
     };
     try {
       // Recheck immediately before the potentially billable adapter is entered.
@@ -521,6 +666,7 @@ export class PrivateLearningService {
         if (!answer) throw new LearningError("UNAVAILABLE", 503);
         return answer;
       }),
+      ...(old.guided ? { guided: old.guided } : {}),
     };
     if ((await learningModelHash(request)) !== request.requestHash)
       throw new LearningError("UNAVAILABLE", 503);
@@ -533,6 +679,11 @@ export class PrivateLearningService {
     for (const item of grade.items) {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
       answer.grade = item;
+      if (next.guided) {
+        next.guided.state =
+          item.verdict === "correct" ? "passed" : "needs_correction";
+        continue;
+      }
       const key = keyFor(next.source, item.questionId);
       const prev = await this.deps.repository.mastery(next.ownerId, key);
       // schedule is the existing pure policy function; gradeItem is never called.
