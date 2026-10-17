@@ -142,6 +142,9 @@ export type ModelExecutionOptions = {
   now?: () => number;
   timeoutMs?: number;
   intakeTimeoutMs?: number;
+  // Opt-in learning-only bound for local send authorization. Network/response
+  // time then starts immediately before transport, after the D1 checks finish.
+  learningPreflightTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
 };
 export interface ModelExecutor {
@@ -159,6 +162,7 @@ const executors = new WeakMap<
     instanceId: string;
     timeoutMs: number;
     intakeTimeoutMs: number;
+    learningPreflightTimeoutMs?: number;
     budgetStage: "acceptance" | "standard";
     transportPresent: boolean;
     settlementVerifierPresent: boolean;
@@ -280,8 +284,8 @@ const executionSignal = (timeout: number, signal?: AbortSignal) => {
   const deadline = AbortSignal.timeout(timeout);
   return signal ? AbortSignal.any([deadline, signal]) : deadline;
 };
-async function beforeDeadline(
-  work: () => Promise<void>,
+async function beforeDeadline<T>(
+  work: () => Promise<T>,
   signal: AbortSignal,
   onInterrupted = () => {},
 ) {
@@ -297,8 +301,9 @@ async function beforeDeadline(
   });
   try {
     // A late identity/storage acknowledgment cannot resume the return/send path.
-    await Promise.race([work(), aborted]);
+    const result = await Promise.race([work(), aborted]);
     if (signal.aborted) throw expired();
+    return result;
   } finally {
     signal.removeEventListener("abort", abort);
   }
@@ -382,8 +387,15 @@ function executor(
   const now = options.now ?? Date.now;
   const defaultTimeout = options.timeoutMs ?? 15000;
   const intakeTimeout = options.intakeTimeoutMs ?? defaultTimeout;
+  const learningPreflightTimeout = options.learningPreflightTimeoutMs;
   if (
-    [defaultTimeout, intakeTimeout].some(
+    [
+      defaultTimeout,
+      intakeTimeout,
+      ...(learningPreflightTimeout === undefined
+        ? []
+        : [learningPreflightTimeout]),
+    ].some(
       (value) => !Number.isSafeInteger(value) || value < 1 || value > 150000,
     ) ||
     !["acceptance", "standard"].includes(options.budgetStage ?? "acceptance")
@@ -401,6 +413,9 @@ function executor(
       if (state.authority.realm !== realm) return disabled();
       const timeout =
         state.resource.kind === "intake" ? intakeTimeout : defaultTimeout;
+      const separateLearningPreflight =
+        state.resource.kind === "learning_session" &&
+        learningPreflightTimeout !== undefined;
       const checkIdentity = async () => {
         await revalidatePreparedModelAuthority(request);
         if (control?.signal?.aborted) return uncertain();
@@ -615,9 +630,13 @@ function executor(
       let interrupted = false;
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
-      const signal = executionSignal(timeout, control?.signal);
+      const preflightSignal = executionSignal(
+        separateLearningPreflight ? learningPreflightTimeout : timeout,
+        control?.signal,
+      );
+      let signal = preflightSignal;
       const preflight = (work: () => Promise<void>) =>
-        beforeDeadline(work, signal, () => {
+        beforeDeadline(work, preflightSignal, () => {
           interrupted = true;
         });
       let result: Result;
@@ -650,11 +669,27 @@ function executor(
             throw new ModelNotSentError();
           throw error;
         }
-        const response = await options.transport(state.body, signal, () => {
-          options.guard.assertSendPeriod(start);
-          options.guard.markTransportStarted(start);
-          transportStarted = true;
-        });
+        // Configured learning starts its network/response clock here, so local
+        // D1 authorization cannot consume the provider's wait. Intake retains
+        // its existing shared deadline. Both remain bounded by caller abort.
+        if (separateLearningPreflight)
+          signal = executionSignal(timeout, control?.signal);
+        const dispatch = () =>
+          options.transport!(state.body, signal, () => {
+            if (separateLearningPreflight) {
+              if (preflightSignal.aborted || signal.aborted) {
+                interrupted = true;
+                throw new IntakeError("UNAVAILABLE", 503, true);
+              }
+              recheckConsumedModelPermit(request, permit, now());
+            }
+            options.guard.assertSendPeriod(start);
+            options.guard.markTransportStarted(start);
+            transportStarted = true;
+          });
+        const response = separateLearningPreflight
+          ? await beforeDeadline(dispatch, signal)
+          : await dispatch();
         preflightPhase = "response_read";
         const bytes = await rawResponse(response, signal);
         preflightPhase = "response_validation";
@@ -835,6 +870,9 @@ function executor(
       instanceId: crypto.randomUUID(),
       timeoutMs: defaultTimeout,
       intakeTimeoutMs: intakeTimeout,
+      ...(learningPreflightTimeout === undefined
+        ? {}
+        : { learningPreflightTimeoutMs: learningPreflightTimeout }),
       budgetStage: options.budgetStage ?? "acceptance",
       transportPresent: typeof options.transport === "function",
       settlementVerifierPresent: typeof options.verifySettlement === "function",
