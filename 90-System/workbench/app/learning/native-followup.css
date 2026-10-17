@@ -1,0 +1,62 @@
+.native-followup {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #d9e3da;
+  border-radius: 16px;
+  background: #faf9f3;
+  color: #203d31;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.native-followup :is(p, h3, h4, h5, ul, label) {
+  margin-block: 12px;
+}
+.native-followup button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 1px solid #527661;
+  border-radius: 8px;
+  background: #eaf0e9;
+  color: #203d31;
+  font: inherit;
+  white-space: normal;
+  text-align: left;
+}
+.native-followup button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.native-followup :is(button, textarea):focus-visible {
+  outline: 3px solid #3b7457;
+  outline-offset: 3px;
+}
+.native-followup textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #8b9f90;
+  border-radius: 8px;
+  background: #fffef9;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.native-followup .followup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 16px;
+}
+.native-followup :is(.followup-prompt, .followup-answer) {
+  padding: 14px;
+  border: 1px solid #d9e3da;
+  border-radius: 10px;
+  background: #fffef9;
+  white-space: pre-wrap;
+}
+.native-followup [role="alert"] {
+  color: #8a3028;
+}
