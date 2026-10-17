@@ -18,9 +18,14 @@ export const uploadReviewGateRelease = Object.freeze({
   pullRequest: 82,
   branch: "codex/1.1-upload-review-gate-release",
 });
+export const processingDeepLinkRelease = Object.freeze({
+  pullRequest: 83,
+  branch: "codex/1.1-processing-deep-link-release",
+});
 const uploadScheduleSources = [
   uploadProcessingRelease,
   uploadReviewGateRelease,
+  processingDeepLinkRelease,
 ];
 const timeoutUiSources = [
   [timeoutUiPullRequest, timeoutUiBranch],
