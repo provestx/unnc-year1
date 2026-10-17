@@ -228,7 +228,9 @@ export default function Workbench() {
     const previousFetch = window.fetch;
     const guardPrivateInteraction = (event: Event) => {
       if (
-        document.documentElement.hasAttribute("data-workbench-session-hidden") &&
+        document.documentElement.hasAttribute(
+          "data-workbench-session-hidden",
+        ) &&
         !(
           event.target instanceof Element &&
           event.target.closest("#workbench-session-validation")
@@ -772,19 +774,6 @@ export default function Workbench() {
       );
       return;
     }
-    const previousTask = t;
-    setData((previous) =>
-      previous
-        ? {
-            ...previous,
-            tasks: previous.tasks.map((task) =>
-              (task.pageId || taskRouteId(task)) === id
-                ? { ...task, completed: nextChecked, webChecked: nextChecked }
-                : task,
-            ),
-          }
-        : previous,
-    );
     const attemptKey = JSON.stringify([identity, id, t.version, nextChecked]),
       opId = taskAttempts.current.get(attemptKey) || crypto.randomUUID();
     taskAttempts.current.set(attemptKey, opId);
@@ -838,16 +827,6 @@ export default function Workbench() {
       void refreshTasks();
     } catch (e) {
       if (current()) {
-        setData((previous) =>
-          previous
-            ? {
-                ...previous,
-                tasks: previous.tasks.map((task) =>
-                  (task.pageId || taskRouteId(task)) === id ? previousTask : task,
-                ),
-              }
-            : previous,
-        );
         setError(
           e instanceof Error && e.name === "AbortError"
             ? "保存响应超时，尚未确认结果；可再次点击重试或刷新查看。"

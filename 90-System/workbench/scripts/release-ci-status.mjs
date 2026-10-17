@@ -69,6 +69,7 @@ const timeoutUiSources = [
   [108, "codex/1.1-learning-reported-failure"],
   [109, "codex/1.1-processing-review-dialog"],
   [111, "perf/1.1-frontend-unblock"],
+  [112, "codex/1.1-learning-validation-diagnostics"],
   [113, "perf/1.1-original-button-cache"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
