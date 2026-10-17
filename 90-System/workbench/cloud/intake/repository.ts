@@ -8,6 +8,12 @@ import type {
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import {
+  automaticIntent,
+  automaticConsent,
+  automaticClaim,
+  type AutomaticQueueCursor,
+} from "./automatic-processing";
+import {
   privateCourseScopeSchema,
   projectCourseCatalog,
 } from "../../lib/materials/courses";
@@ -107,6 +113,110 @@ export class IntakeRepository implements MaterialReadRepository {
       .bind(intakeId)
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
+  }
+  async automaticPage(
+    ownerId: string,
+    cursor: AutomaticQueueCursor | null,
+    limit: number,
+  ) {
+    if (
+      !uuid.safeParse(ownerId).success ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const rows = await this.db
+      .prepare(
+        `SELECT payload FROM material_intakes WHERE owner_id=?
+      AND json_extract(payload,'$.autoProcess.version')=1
+      AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
+        (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
+      ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
+      )
+      .bind(
+        ownerId,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.intakeId ?? null,
+        limit + 1,
+      )
+      .all<{ payload: string }>();
+    return rows.results.map(({ payload }) => {
+      const record = JSON.parse(payload) as IntakeRecord;
+      if (record.ownerId !== ownerId || !automaticIntent(record))
+        throw new IntakeError("UNAVAILABLE", 503);
+      return record;
+    });
+  }
+  async automaticCandidates(
+    now: Date,
+    limit = 4,
+  ): Promise<readonly IntakeRecord[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 4)
+      throw new IntakeError("INVALID_INPUT", 422);
+    const rows = await this.db
+      .prepare(
+        `SELECT payload FROM material_intakes WHERE
+      json_extract(payload,'$.autoProcess.version')=1
+      AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+      AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+      AND state IN ('staged','validating','parsing','awaiting_confirmation')
+      AND retention_until>?
+      AND COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown')
+      AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
+      ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
+      )
+      .bind(now.toISOString(), now.toISOString(), limit)
+      .all<{ payload: string }>();
+    return rows.results.map(
+      ({ payload }) => JSON.parse(payload) as IntakeRecord,
+    );
+  }
+  async compareAutomatic(
+    previous: IntakeRecord,
+    next: IntakeRecord,
+  ): Promise<boolean> {
+    const before = automaticIntent(previous),
+      after = automaticIntent(next);
+    const unchanged = (record: IntakeRecord) => {
+      const { autoProcess, touchedAt, ...rest } = record;
+      void autoProcess;
+      void touchedAt;
+      return json(rest);
+    };
+    if (
+      !before ||
+      !after ||
+      automaticConsent(before) !== automaticConsent(after) ||
+      (before.revokedAt !== null && after.revokedAt !== before.revokedAt) ||
+      unchanged(previous) !== unchanged(next) ||
+      !Number.isFinite(Date.parse(next.touchedAt))
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const result = await this.db
+      .prepare(
+        "UPDATE material_intakes SET payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?",
+      )
+      .bind(
+        json(next),
+        previous.status.intakeId,
+        previous.ownerId,
+        previous.status.revision,
+        json(previous),
+      )
+      .run();
+    if (!result.success || !Number.isInteger(result.meta.changes))
+      throw new IntakeError("UNAVAILABLE", 503);
+    return result.meta.changes === 1;
+  }
+  async claimAutomatic(
+    previous: IntakeRecord,
+    now: Date,
+  ): Promise<IntakeRecord | null> {
+    const next = automaticClaim(previous, now);
+    return next && (await this.compareAutomatic(previous, next)) ? next : null;
   }
   async operation(
     actorId: string,
@@ -302,7 +412,9 @@ export class IntakeRepository implements MaterialReadRepository {
   }
   private cas(previous: IntakeRecord, next: IntakeRecord): Statement {
     return {
-      sql: "UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=?",
+      // own() validates legacy status with Zod, which may reorder its keys.
+      // Fence the persisted consent/lease without comparing that status JSON.
+      sql: "UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=?",
       bindings: [
         next.status.state,
         next.status.revision,
@@ -314,18 +426,20 @@ export class IntakeRepository implements MaterialReadRepository {
         previous.status.revision,
         previous.status.attempt,
         previous.status.state,
+        json(previous.autoProcess ?? null),
       ],
     };
   }
   private recordCheckpoint(next: IntakeRecord): Statement {
     return checkpoint(
-      "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=?)",
+      "EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=?)",
       [
         next.status.intakeId,
         next.ownerId,
         next.status.revision,
         next.status.attempt,
         next.status.state,
+        json(next.autoProcess ?? null),
       ],
     );
   }

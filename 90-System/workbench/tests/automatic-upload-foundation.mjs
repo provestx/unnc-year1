@@ -1,0 +1,309 @@
+// Disposable real schema and D1 batches; no external calls or model execution.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+async function setup(t, runtime) {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+  });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime,
+    runtimeOptions: { requestDrivenIntake: true },
+    async beforeRuntime({ DB, run }) {
+      for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
+        .statements)
+        await run(sql);
+      api.bindAccountLifecycle(DB, []);
+      api.bindSiteMaintenance(DB);
+    },
+    extendModules(ports, options, { DB }) {
+      return api.createStage2Modules(DB, ports, {
+        ...options,
+        requestDrivenIntake: true,
+      });
+    },
+  });
+  const repository = new api.IntakeRepository(f.DB);
+  const persist = (r) =>
+    f.run(
+      "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+      JSON.stringify(r),
+      r.status.intakeId,
+    );
+  // The route is deliberately not activated in this foundation slice. Seed the
+  // exact future persisted consent/hash around an actual staged upload receipt.
+  async function optIn(owner = ALICE, name = "队列资料.pdf") {
+    const s = await f.stage(owner, textPdf(), name);
+    const r = await repository.load(s.intakeId);
+    const op = await f.DB.prepare(
+      "SELECT operation_id FROM material_intake_operations WHERE intake_id=? AND route='/intake/upload'",
+    )
+      .bind(s.intakeId)
+      .first();
+    const autoProcess = { courseId: COURSE_ID, generateExercises: false };
+    const hash = await api.requestHash({
+      contractVersion: "unnc-stage2-v1",
+      operationId: op.operation_id,
+      filename: r.filename,
+      serverSha256: r.original.serverSha256,
+      byteLength: r.byteLength,
+      ...(r.images?.length ? { images: r.images } : {}),
+      autoProcess,
+    });
+    await f.run(
+      "UPDATE material_intake_operations SET request_hash=? WHERE actor_id=? AND route='/intake/upload' AND operation_id=?",
+      hash,
+      owner,
+      op.operation_id,
+    );
+    r.autoProcess = {
+      version: 1,
+      authorizationRevision: crypto.randomUUID(),
+      grantRevision: (await api.readAccountAuthority(f.DB, owner)).principal
+        .grantRevision,
+      ...autoProcess,
+      courseName: COURSE.name,
+      requestedAt: r.uploadedAt,
+      uploadOperationId: op.operation_id,
+      uploadRequestHash: hash,
+      sourceSha256: r.original.serverSha256,
+      parseOperationId: crypto.randomUUID(),
+      archiveOperationId: crypto.randomUUID(),
+      revokedAt: null,
+      reviewRequired: true,
+      state: "queued",
+      stage: "parse",
+      errorCode: null,
+      lease: null,
+    };
+    await persist(r);
+    return r;
+  }
+  return { ...f, repository, persist, optIn };
+}
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: automatic metadata is self scoped, paginated and never dispatches`, async (t) => {
+    const f = await setup(t, runtime),
+      { api, repository } = f;
+    const a = await f.optIn(),
+      b = await f.optIn(ALICE, "second.pdf");
+    await f.optIn(BOB);
+    await f.stage(ALICE, textPdf(), "legacy.pdf");
+    const first = await repository.automaticPage(ALICE, null, 1);
+    assert.equal(first.length, 2); // one item plus a lookahead
+    const cursor = api.automaticQueueCursor(first[0]);
+    assert.ok(cursor.length < 240);
+    const rest = await repository.automaticPage(
+      ALICE,
+      api.readAutomaticQueueCursor(cursor),
+      1,
+    );
+    assert.equal(rest.length, 1);
+    assert.deepEqual(
+      new Set([first[0].status.intakeId, rest[0].status.intakeId]),
+      new Set([a.status.intakeId, b.status.intakeId]),
+    );
+    assert.throws(() => api.readAutomaticQueueCursor("invalid!"));
+    const item = api.automaticQueueItem(a);
+    assert.equal(item.filename, "队列资料.pdf");
+    assert.equal(item.generateExercises, false);
+    assert.equal(item.reviewRequired, true);
+    assert.equal(item.state, "queued");
+    assert.equal("original" in item, false);
+    assert.equal("draft" in item, false);
+    assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: one durable lease wins and stale consent cannot overwrite it`, async (t) => {
+    const f = await setup(t, runtime),
+      { api, repository } = f;
+    const r = await f.optIn(),
+      now = new Date();
+    const results = await Promise.all([
+      repository.claimAutomatic(r, now),
+      repository.claimAutomatic(r, now),
+    ]);
+    assert.equal(results.filter(Boolean).length, 1);
+    const winner = results.find(Boolean);
+    assert.equal(
+      winner.autoProcess.lease.until,
+      new Date(now.getTime() + 180000).toISOString(),
+    );
+    assert.equal(await repository.claimAutomatic(winner, now), null);
+    const stale = structuredClone(r);
+    stale.status.revision = crypto.randomUUID();
+    await assert.rejects(repository.change(r, stale));
+    assert.deepEqual(
+      (await repository.load(r.status.intakeId)).autoProcess,
+      winner.autoProcess,
+    );
+    const expired = structuredClone(winner);
+    expired.autoProcess.lease.until = new Date(now.getTime() - 1).toISOString();
+    await f.persist(expired);
+    assert.equal((await repository.automaticCandidates(now)).length, 1);
+    const reclaimed = await repository.claimAutomatic(expired, now);
+    assert.ok(reclaimed);
+    assert.notEqual(
+      reclaimed.autoProcess.lease.token,
+      winner.autoProcess.lease.token,
+    );
+    for (const state of ["running", "unknown"]) {
+      const uncertain = structuredClone(expired);
+      uncertain.status.modelJob = { state };
+      uncertain.workDeadline = new Date(now.getTime() - 1).toISOString();
+      await f.persist(uncertain);
+      assert.equal(api.automaticClaim(uncertain, now), null);
+      assert.equal((await repository.automaticCandidates(now)).length, 0);
+      const before = JSON.stringify(await repository.load(r.status.intakeId));
+      assert.equal(api.automaticQueueItem(uncertain, now).state, "unknown");
+      assert.equal(
+        JSON.stringify(await repository.load(r.status.intakeId)),
+        before,
+      );
+    }
+  });
+
+  test(`${runtime}: internal authority binds current owner, upload, source and lease without a saved session`, async (t) => {
+    const f = await setup(t, runtime),
+      { api, repository } = f;
+    const r = await repository.claimAutomatic(await f.optIn(), new Date());
+    await f.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
+    const token = await api.authorizeAutomaticIntake(repository, r);
+    const context = api.automaticAuthorityContext(token, repository, r);
+    assert.equal(context.ownerId, ALICE);
+    assert.equal(context.courseId, COURSE_ID);
+    assert.throws(() => api.automaticAuthorityContext({}, repository, r));
+    assert.throws(() =>
+      api.automaticAuthorityContext(token, new api.IntakeRepository({}), r),
+    );
+    const changed = structuredClone(r);
+    changed.autoProcess.lease.token = crypto.randomUUID();
+    assert.throws(() =>
+      api.automaticAuthorityContext(token, repository, changed),
+    );
+    for (const check of context.checks) {
+      const value = await f.DB.prepare(check.sql)
+        .bind(...check.bindings)
+        .first();
+      assert.equal(Object.values(value)[0], 1);
+    }
+    const original = await repository.original(r.original.originalId);
+    for (const mutation of [
+      async () => {
+        const altered = structuredClone(r);
+        altered.autoProcess.revokedAt = new Date().toISOString();
+        await f.persist(altered);
+      },
+      async () =>
+        f.run(
+          "UPDATE material_intake_operations SET request_hash=? WHERE actor_id=? AND route='/intake/upload'",
+          "f".repeat(64),
+          ALICE,
+        ),
+      async () =>
+        f.run(
+          "UPDATE material_originals SET payload=? WHERE original_id=?",
+          JSON.stringify({
+            ...original,
+            original: { ...original.original, serverSha256: "e".repeat(64) },
+          }),
+          r.original.originalId,
+        ),
+    ]) {
+      await mutation();
+      await assert.rejects(api.authorizeAutomaticIntake(repository, r));
+      await f.persist(r);
+      await f.run(
+        "UPDATE material_intake_operations SET request_hash=? WHERE actor_id=? AND route='/intake/upload'",
+        r.autoProcess.uploadRequestHash,
+        ALICE,
+      );
+      await f.run(
+        "UPDATE material_originals SET payload=? WHERE original_id=?",
+        JSON.stringify(original),
+        r.original.originalId,
+      );
+    }
+    assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: captured authority rejects later grant, lifecycle, course, maintenance and lease changes in one atomic batch`, async (t) => {
+    const f = await setup(t, runtime),
+      { api, repository } = f;
+    const r = await repository.claimAutomatic(await f.optIn(), new Date());
+    const token = await api.authorizeAutomaticIntake(repository, r);
+    const { checks } = api.automaticAuthorityContext(token, repository, r);
+    const fence = () =>
+      f.DB.batch([
+        f.DB.prepare(
+          "INSERT INTO workbench_snapshot VALUES('automatic-sentinel','{}')",
+        ),
+        ...checks.map((c) =>
+          f.DB.prepare(
+            `SELECT CASE WHEN (${c.sql})=1 THEN 1 ELSE json('automatic-fence-failed') END`,
+          ).bind(...c.bindings),
+        ),
+      ]);
+    const noPartialWrite = async () => {
+      await assert.rejects(fence());
+      assert.equal(
+        await f.DB.prepare(
+          "SELECT id FROM workbench_snapshot WHERE id='automatic-sentinel'",
+        ).first(),
+        null,
+      );
+    };
+    await f.run("INSERT INTO account_grant_state VALUES(?,'changed')", ALICE);
+    await noPartialWrite();
+    await assert.rejects(api.authorizeAutomaticIntake(repository, r));
+    await f.run("DELETE FROM account_grant_state WHERE user_id=?", ALICE);
+    await f.run(
+      "INSERT INTO account_lifecycle VALUES(?,'deactivated',?,?)",
+      ALICE,
+      crypto.randomUUID(),
+      new Date().toISOString(),
+    );
+    await noPartialWrite();
+    await assert.rejects(api.authorizeAutomaticIntake(repository, r));
+    await f.run("DELETE FROM account_lifecycle WHERE user_id=?", ALICE);
+    await f.run(
+      "UPDATE course_catalog SET payload=? WHERE course_id=?",
+      JSON.stringify({ ...COURSE, name: "Changed" }),
+      COURSE_ID,
+    );
+    await noPartialWrite();
+    await f.run(
+      "UPDATE course_catalog SET payload=? WHERE course_id=?",
+      JSON.stringify(COURSE),
+      COURSE_ID,
+    );
+    await f.run(
+      "INSERT INTO task_sync_state VALUES('site:maintenance',?)",
+      JSON.stringify({
+        enabled: true,
+        message: "网站正在升级",
+        estimatedRestoreAt: "稍后",
+        retryAfter: 60,
+      }),
+    );
+    await noPartialWrite();
+    await assert.rejects(api.authorizeAutomaticIntake(repository, r));
+    await f.run("DELETE FROM task_sync_state WHERE id='site:maintenance'");
+    const expired = structuredClone(r);
+    expired.autoProcess.lease.until = new Date(Date.now() - 1000).toISOString();
+    await f.persist(expired);
+    await noPartialWrite();
+    await assert.rejects(api.authorizeAutomaticIntake(repository, expired));
+  });
+}
