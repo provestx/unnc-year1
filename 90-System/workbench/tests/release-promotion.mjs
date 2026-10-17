@@ -373,23 +373,27 @@ test("budget restoration PR99 accepts only its exact source branch", async () =>
     } else await assert.rejects(operation);
   }
 });
-test("performance PR107 permits only its exact unchanged merged tree, never dependency sources", async () => {
-  const fixed = { number: 107, branch: "codex/1.1-performance-first-batch" };
-  for (const options of [
-    { fixed },
-    { fixed: { ...fixed, number: 106 } },
-    { fixed: { ...fixed, branch: "codex/1.1-performance-budget" } },
-    { fixed, sourceMoved: true },
-    { fixed, movedMain: true },
-    { fixed, treeMismatch: true },
+test("performance PR107 and reported-failure PR108 permit only their exact unchanged merged tree", async () => {
+  for (const fixed of [
+    { number: 107, branch: "codex/1.1-performance-first-batch" },
+    { number: 108, branch: "codex/1.1-learning-reported-failure" },
   ]) {
-    const operation = verifiedReleaseSource(
-      { sha: main, repository, request: fixture(options) },
-      { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
-    );
-    if (options.fixed === fixed && Object.keys(options).length === 1)
-      assert.equal((await operation).validationScope, "unvalidated");
-    else await assert.rejects(operation);
+    for (const options of [
+      { fixed },
+      { fixed: { ...fixed, number: 106 } },
+      { fixed: { ...fixed, branch: "codex/1.1-performance-budget" } },
+      { fixed, sourceMoved: true },
+      { fixed, movedMain: true },
+      { fixed, treeMismatch: true },
+    ]) {
+      const operation = verifiedReleaseSource(
+        { sha: main, repository, request: fixture(options) },
+        { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+      );
+      if (options.fixed === fixed && Object.keys(options).length === 1)
+        assert.equal((await operation).validationScope, "unvalidated");
+      else await assert.rejects(operation);
+    }
   }
 });
 test("PR81 and PR82 accept only their own exact source branches", async () => {

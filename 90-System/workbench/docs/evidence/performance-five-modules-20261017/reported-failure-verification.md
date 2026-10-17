@@ -15,6 +15,8 @@
 
 TypeScript `--noEmit --incremental false`、三个产品和两个测试的ESLint/Prettier、最终框架构建、diff检查均通过。对应日志为`/tmp/unnc-reported-failure-{typescript,lint,format,build}.log`。
 
+随后仅登记实际PR108的发布来源（`scripts/release-ci-status.mjs`），不改产品文件；扩展原精确tree/branch/PR核验用例，完整`release-promotion.mjs`16/16通过，保留main移动、来源移动及tree失配拒绝，日志`/tmp/unnc-reported-failure-promotion.log`。GitHub发布会对最终main重新构建并记录未运行CI/smoke的真实范围。
+
 独立只读审查未发现阻断，另跑新configured/service的SQLite3项与原ledger SQLite5项通过。额外原ledger原生D1全套在启动74秒无进展后取消，不计通过；上述56项中实际configured/D1三模式已分别通过，取消结果不替代也不抹去其范围。
 
 本批按现有用户指令不运行GitHub回归CI或Claude。未执行新付费调用、生产写入、旧UNKNOWN重发或退款。此分类修复尚未发布，不代表真实AI全链路验收通过。
