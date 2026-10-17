@@ -262,7 +262,7 @@ function fixture(factory = privateFactory, drill = false) {
     preserveOperationDraft: { current: false },
     pendingRoute: { current: null },
     gradeUncertain: { current: false },
-    presentation: "practice",
+    presentation: "inline",
     mode: "approved_live",
     principal: { kind: "account", capabilities: ["own:learning:grade"] },
     session: current,
@@ -376,6 +376,29 @@ test("before/after: same mutation + required readback, unlock moves before auxil
   assert.equal(after.context.answer, "fresh unsaved draft after confirmation");
   assert.equal(after.calls.length, before.calls.length);
 });
+test("practice answer readback hides mastery and its background history cannot discard a fresh draft", async () => {
+  const f = fixture();
+  f.context.presentation = "practice";
+  f.context.mastery = [{ questionId: "old mastery must stay hidden" }];
+  const pending = f.operations.mutate("answer", f.input());
+  await releaseReadback(f);
+  await pending;
+  assert.equal(f.context.busy, false);
+  assert.equal(f.scope.queue.hasPending, false);
+  assert.deepEqual(
+    f.calls.map((item) => item.kind),
+    ["POST answer", "session", "history"],
+  );
+  assert.deepEqual(f.context.mastery, []);
+  assert.equal(f.context.masteryError, "");
+  f.context.answer = "fresh practice draft";
+  f.call("history").reject(new Error("synthetic read unavailable"));
+  await tick();
+  assert.equal(f.context.answer, "fresh practice draft");
+  assert.equal(f.context.error, "");
+  assert.match(f.context.historyError, /已保存并核对/);
+});
+
 test("late old mastery/history cannot replace newer mutation state or errors", async () => {
   const f = fixture();
   const first = f.operations.mutate("answer", f.input());

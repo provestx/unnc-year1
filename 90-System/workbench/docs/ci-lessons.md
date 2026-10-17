@@ -310,3 +310,11 @@
 - 已确认：选择器选中107个文件，超过原100文件限制而退出1；其中97个由 `lib/workbench-state.mjs → cloud/handler.ts` 的共享依赖扩散选入。默认 `/usr/bin/bash -e` 下 `node ... | tee ...` 仅返回 tee 的0，job因此假绿。
 - 最小修复：相关步骤显式 `shell: bash`，采用 Actions 的 `-eo pipefail`；导航工具使用既有有限 domain seam 机制，覆盖全部六个直接 Node 消费者，保留100文件限制及全部测试原断言。新增真实失败选择器经 bash/tee 仍退出1，以及101个共享handler消费者不会扩大导航seam的合成Git验证。本地针对性9文件102/102通过（含两个新增选择器/管道负例），actionlint和diff检查通过；复用本机依赖、Node24.19/macOS，不冒称Linux或完整回归。新HEAD实际相关选择和CI结果以新run为准，未执行不计通过。
 - 下次最小检查：凡测试命令经 tee 保存日志，明确检查 shell 的 pipefail；共享 handler 导入的前端小工具采用可审查的直接消费者seam，保留选择报告、实际执行结果与退出码。完整回归仍按用户本次要求跳过，不调用真实AI。
+
+
+## 2026-10-18：PR116 旧后台刷新夹具仍假设作答页读取掌握度
+
+- Run：[39057724822](https://github.com/provestx/unnc-year1/actions/runs/39057724822)，job [117469042847](https://github.com/provestx/unnc-year1/actions/runs/39057724822/job/117469042847)，候选及实际 checkout 均 `a506b8cdda10434920811944d1af671ce480020d`；格式、TypeScript成功，38文件498项中494 pass / 4 fail，cancel/skip/todo均0，child exit1 / signal null / spawnError null，pipefail正确使job失败。
+- 已确认：4项均为 `learning-background-refresh.mjs` 的夹具固定 `presentation=practice`，仍期待保存后发起 mastery 读取；当前产品明确在作答阶段隐藏掌握提示，practice路径只执行已保存答案的session核对和后台history，inline路径保留mastery读取。失败是旧测试模式假设未同步，不恢复作答时评分／掌握度提示。
+- 最小修复：原4项后台mastery/history竞态断言保留，夹具改为真实支持的inline模式；另明确验证practice保存后没有mastery请求、旧掌握状态清空、history失败不覆盖新草稿。仅修改该测试与本记录，产品代码不变；本地完整该文件11/11通过、Prettier与diff检查通过。新HEAD CI结果独立核对。
+- 下次最小检查：组件按presentation分流时，让后台刷新和作答隐藏提示分别覆盖合法模式；保留读回确认、迟到响应隔离及草稿保护断言，不能通过删去mastery断言掩盖错误。
