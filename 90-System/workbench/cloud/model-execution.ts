@@ -714,8 +714,8 @@ function executor(
           // the same ledger's independent, acknowledged zero-send proof below.
           if (
             error instanceof DailyUsageError &&
-            error.code === "DAY_CHANGED" &&
-            error.status === 409
+            ((error.code === "DAY_CHANGED" && error.status === 409) ||
+              (error.code === "USAGE_LIMIT" && error.status === 429))
           )
             throw new ModelNotSentError();
           throw error;

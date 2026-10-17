@@ -6,10 +6,15 @@ import { Miniflare, NoOpLog } from "miniflare";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { modelReviewFixture } from "./fixtures/stage8-model-review-fixture.mjs";
 
-async function fixture(t) {
+async function fixture(t, now = "2026-10-16T12:00:00.000Z") {
+  // Legacy tests have no auth/session clock. Freeze their server Date so normal
+  // quota regressions remain normal-quota tests during the authorized window.
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+  let databaseTime = now;
   const api = await stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/model-egress.ts"; export * from "./cloud/grader.ts"; export * from "./cloud/intake/daily-usage.ts"; export * from "./cloud/production-model-ports.ts"; export * from "./cloud/model-request-proof.ts";',
+      'export * from "./cloud/model-egress.ts"; export * from "./cloud/grader.ts"; export * from "./cloud/intake/daily-usage.ts"; export * from "./cloud/intake/quota-window.ts"; export * from "./cloud/production-model-ports.ts"; export * from "./cloud/model-request-proof.ts";',
   });
   let outbound = 0;
   const mf = new Miniflare({
@@ -32,7 +37,18 @@ async function fixture(t) {
     await mf.dispose();
     assert.equal(outbound, 0);
   });
-  const DB = await mf.getD1Database("DB");
+  const nativeDB = await mf.getD1Database("DB");
+  const DB = new Proxy(nativeDB, {
+    get(target, key) {
+      if (key === "prepare")
+        return (sql) =>
+          target.prepare(
+            sql.replaceAll("unixepoch('now')", `unixepoch('${databaseTime}')`),
+          );
+      const value = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
   for (const file of [
     "cloud/schema.sql",
     "cloud/migrations/0012-ai-daily-usage.sql",
@@ -141,6 +157,10 @@ async function fixture(t) {
     usage,
     round,
     calls: () => calls,
+    time(value) {
+      databaseTime = value;
+      t.mock.timers.setTime(Date.parse(value));
+    },
     missing: () => {
       missing = true;
     },
@@ -579,3 +599,160 @@ test("native D1: reviewed legacy binding clamps output, preserves exact source h
     globalThis.fetch = savedFetch;
   }
 });
+
+test("native D1: active temporary window lifts cumulative legacy quotas, then automatically restores them without changing unknown rows", async (t) => {
+  const f = await fixture(t, "2026-10-17T23:59:59.500Z");
+  const oldId = crypto.randomUUID();
+  await f.DB.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-18','legacy:admin','practice',?,100,100000000,NULL,'unknown')",
+  )
+    .bind(oldId, "b".repeat(64))
+    .run();
+  const old = await f.DB.prepare(
+    "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+  )
+    .bind(oldId)
+    .first();
+  assert.equal(
+    (await f.round("legacy:admin", crypto.randomUUID()))[0].verdict,
+    "正确",
+  );
+  assert.equal(
+    (await f.usage.remaining("legacy:admin")).temporaryUnlimitedUntil,
+    f.api.TEMPORARY_QUOTA_UNTIL,
+  );
+  f.time(f.api.TEMPORARY_QUOTA_UNTIL);
+  const remaining = await f.usage.remaining("legacy:admin");
+  assert.equal(remaining.temporaryUnlimitedUntil, undefined);
+  assert.equal(remaining.questions, 0);
+  assert.equal(remaining.dailyCostMicros, 0);
+  assert.equal(remaining.monthlyCostMicros, 0);
+  await assert.rejects(f.round("legacy:admin", crypto.randomUUID()), {
+    code: "USAGE_LIMIT",
+  });
+  assert.equal(f.calls(), 1);
+  assert.deepEqual(
+    await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+      .bind(oldId)
+      .first(),
+    old,
+  );
+});
+
+for (const crossAt of ["first-final-prepare", "second-final-prepare"])
+  test(`native D1: reviewed legacy ${crossAt} crossing quota expiry never sends the expired item and retains conservative unknown`, async (t) => {
+    const f = await fixture(t, "2026-10-17T23:59:59.500Z");
+    const review = await modelReviewFixture(f.api);
+    const live = { DB: f.DB, GRADER_API_KEY: "SYNTHETIC_ONLY" };
+    const options = {
+      ...review.options(),
+      policy: {
+        ...f.api.APPROVED_PLATFORM_AI_LIMITS,
+        model: "deepseek-flash",
+        intakeIds: [crypto.randomUUID()],
+        expiresAt: new Date(500).toISOString(),
+        maxCalls: 1000,
+        perCallCostMicros: 100000,
+        maxInputBytes: 256000,
+        maxOutputTokens: 128,
+      },
+      identity() {
+        throw Error("No native identity");
+      },
+      materials() {
+        throw Error("No native material");
+      },
+    };
+    delete options.policy.timeZone;
+    const savedFetch = globalThis.fetch;
+    let sends = 0,
+      prepares = 0;
+    globalThis.fetch = async () => {
+      sends++;
+      return Response.json({
+        model: "deepseek-flash",
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content: JSON.stringify({
+                verdict: "正确",
+                core_error: false,
+                substantive: false,
+                gaps: "",
+                misconceptions: "",
+                key_points: ["Synthetic"],
+                knowledge_point: "Synthetic",
+                basis: "Synthetic source",
+                uncertain: "",
+                next_stem: "Synthetic next?",
+                next_questions: [],
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 64, total_tokens: 164 },
+      });
+    };
+    t.after(() => {
+      globalThis.fetch = savedFetch;
+    });
+    const pair = await f.api.createProductionModelDomainPorts(live, options);
+    f.api.bindReviewedLegacyCompletion(live, pair, async (body, usage) => {
+      if (!usage) {
+        prepares++;
+        if (prepares === (crossAt === "first-final-prepare" ? 2 : 4))
+          f.time(f.api.TEMPORARY_QUOTA_UNTIL);
+      }
+      return { body, costMicros: usage ? 712 : 1_000_000 };
+    });
+    const answers = crossAt === "first-final-prepare" ? ["A"] : ["A", "B"];
+    const id = crypto.randomUUID();
+    const round = () =>
+      f.api.legacyModelRound(
+        live,
+        "legacy:admin",
+        id,
+        { route: "synthetic-window-legacy" },
+        answers.length,
+        async () => {},
+        (scoped) =>
+          Promise.all(
+            answers.map((answer, n) =>
+              f.api.gradeItem(
+                scoped,
+                {
+                  id: `SYN${n}`,
+                  course: "SYN",
+                  week: "Week01",
+                  question: "Synthetic?",
+                  answer,
+                  state: "answered",
+                },
+                undefined,
+                "Synthetic",
+                "Synthetic source",
+                "2026-10-17",
+              ),
+            ),
+          ),
+      );
+    await assert.rejects(round(), { code: "UNAVAILABLE" });
+    assert.equal(sends, crossAt === "first-final-prepare" ? 0 : 1);
+    const row = await f.DB.prepare(
+      "SELECT * FROM ai_daily_usage WHERE attempt_id=?",
+    )
+      .bind(id)
+      .first();
+    assert.equal(row.state, "unknown");
+    assert.equal(row.reserved_cost_micros, answers.length * 1_000_000);
+    assert.equal(row.charged_cost_micros, null);
+    await assert.rejects(round(), { code: "ATTEMPT_REPLAY" });
+    assert.equal(sends, crossAt === "first-final-prepare" ? 0 : 1);
+    assert.deepEqual(
+      await f.DB.prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+        .bind(id)
+        .first(),
+      row,
+    );
+  });

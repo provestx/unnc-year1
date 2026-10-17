@@ -9,6 +9,12 @@ import {
   encodeBudgetBinding,
   type FiniteBudgetPolicy,
 } from "./budget";
+import {
+  TEMPORARY_QUOTA_SQL,
+  TEMPORARY_QUOTA_UNTIL,
+  temporaryQuotaActive,
+  temporaryQuotaReservation,
+} from "./quota-window";
 
 const principal = z.union([
   z.enum(["legacy:admin", "legacy:preview"]),
@@ -31,7 +37,15 @@ const input = fields.refine(
 export type DailyUsageRequest = z.infer<typeof input>;
 export type DailyUsageRemaining = PracticeRemaining;
 type State = "reserved" | "sent" | "settled" | "unknown" | "not_sent";
-export type DailyUsageReceipt = Awaited<ReturnType<D1DailyUsage["reserve"]>>;
+type CommandReceipt = {
+  attemptId: string;
+  day: string;
+  state: State;
+  replayed: boolean;
+};
+export type DailyUsageReceipt = CommandReceipt & {
+  remaining: DailyUsageRemaining;
+};
 export class DailyUsageError extends Error {
   constructor(
     public readonly code:
@@ -70,11 +84,13 @@ const checkActive = (signal?: AbortSignal) => {
 
 // Only trusted server callers supply identity, quote and question count.
 export class D1DailyUsage {
+  private bootPromise?: Promise<void>;
   private readonly sendPeriods = new Map<
     string,
     {
       day: string;
       sentAt: string;
+      temporary: boolean;
       phase: "pending" | "started" | "cancelled";
     }
   >();
@@ -84,6 +100,13 @@ export class D1DailyUsage {
   ) {}
   private day() {
     return chinaDate(this.options.now?.() ?? new Date());
+  }
+  private temporaryActive() {
+    return temporaryQuotaActive(this.options.now?.() ?? new Date());
+  }
+  private checkTemporaryPeriod(reservedAt: string | null) {
+    if (temporaryQuotaReservation(reservedAt) && !this.temporaryActive())
+      throw new DailyUsageError("USAGE_LIMIT", 429);
   }
   private statement(sql: string, ...values: unknown[]) {
     return this.database.prepare(sql).bind(...values);
@@ -105,16 +128,27 @@ export class D1DailyUsage {
     requestHash: string,
     signal?: AbortSignal,
   ) {
-    checkActive(signal);
+    await this.boot(signal);
     const row = await this.row(attemptId);
     checkActive(signal);
     if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
+    return this.restoredRequest(row, requestHash, signal);
+  }
+  private async restoredRequest(
+    row: Row,
+    digest: string,
+    signal?: AbortSignal,
+  ) {
     const request = fields.strip().parse({
       ...row,
-      requestHash,
+      requestHash: digest,
       ...(row.budget_binding ? { budgetBinding: row.budget_binding } : {}),
     });
-    await this.match(request, signal);
+    if (
+      !input.safeParse(request).success ||
+      row.request_hash !== (await requestHash(request))
+    )
+      throw new DailyUsageError("IDEMPOTENCY_CONFLICT", 409);
     checkActive(signal);
     return request;
   }
@@ -125,6 +159,13 @@ export class D1DailyUsage {
     checkActive(signal);
     if (!row?.budget_binding || !row.reserved_at)
       throw new DailyUsageError("UNAVAILABLE", 503);
+    let original;
+    try {
+      original = parseBudgetRequest(JSON.parse(row.budget_binding).request);
+    } catch {
+      throw new DailyUsageError("UNAVAILABLE", 503);
+    }
+    await this.restoredRequest(row, await requestHash(original), signal);
     return row;
   }
   async preserveBudgetBinding(
@@ -155,6 +196,15 @@ export class D1DailyUsage {
     };
   }
   private async boot(signal?: AbortSignal) {
+    checkActive(signal);
+    this.bootPromise ??= this.importLegacy(signal).catch((error) => {
+      this.bootPromise = undefined;
+      throw error;
+    });
+    await this.bootPromise;
+    checkActive(signal);
+  }
+  private async importLegacy(signal?: AbortSignal) {
     checkActive(signal);
     const imported = await this.row(marker);
     checkActive(signal);
@@ -256,6 +306,9 @@ export class D1DailyUsage {
       monthlyCostMicros: Math.max(0, 100_000_000 - totals.t),
       // Kept for older clients; this value now means the current natural month.
       totalCostMicros: Math.max(0, 100_000_000 - totals.t),
+      ...(this.temporaryActive()
+        ? { temporaryUnlimitedUntil: TEMPORARY_QUOTA_UNTIL }
+        : {}),
     };
   }
   private async match(request: DailyUsageRequest, signal?: AbortSignal) {
@@ -271,13 +324,31 @@ export class D1DailyUsage {
     checkActive(signal);
     return row;
   }
-  private async receipt(row: Row, replayed: boolean, signal?: AbortSignal) {
+  private async receipt(
+    row: Row,
+    replayed: boolean,
+    signal?: AbortSignal,
+  ): Promise<DailyUsageReceipt>;
+  private async receipt(
+    row: Row,
+    replayed: boolean,
+    signal: AbortSignal | undefined,
+    includeRemaining: boolean,
+  ): Promise<CommandReceipt | DailyUsageReceipt>;
+  private async receipt(
+    row: Row,
+    replayed: boolean,
+    signal?: AbortSignal,
+    includeRemaining = true,
+  ): Promise<CommandReceipt | DailyUsageReceipt> {
     return {
       attemptId: row.attemptId,
       day: row.day,
       state: row.state,
       replayed,
-      remaining: await this.remaining(row.principalKey, signal),
+      ...(includeRemaining
+        ? { remaining: await this.remaining(row.principalKey, signal) }
+        : {}),
     };
   }
   // Deterministic practice consumes question allowance, with no money hold or
@@ -321,7 +392,7 @@ export class D1DailyUsage {
     if (previous) return this.receipt(previous, true);
     const day = this.day(),
       stamp = (this.options.now?.() ?? new Date()).toISOString();
-    const admission = `(SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100`;
+    const admission = `((SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`;
     let inserted = false;
     try {
       const result = await this.run([
@@ -340,6 +411,7 @@ export class D1DailyUsage {
           request.principalKey,
           day,
           request.questions,
+          Number(this.temporaryActive()),
         ),
         this.statement(
           "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='settled' AND reserved_cost_micros=0 AND charged_cost_micros=0 AND sent_at IS NULL AND result_hash=?) THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
@@ -361,13 +433,26 @@ export class D1DailyUsage {
     }
     return this.receipt((await existing())!, !inserted);
   }
-  async reserve(request: DailyUsageRequest, policy?: FiniteBudgetPolicy) {
+  async reserve(
+    request: DailyUsageRequest,
+    policy?: FiniteBudgetPolicy,
+  ): Promise<DailyUsageReceipt>;
+  async reserve(
+    request: DailyUsageRequest,
+    policy: FiniteBudgetPolicy | undefined,
+    includeRemaining: false,
+  ): Promise<CommandReceipt>;
+  async reserve(
+    request: DailyUsageRequest,
+    policy?: FiniteBudgetPolicy,
+    includeRemaining = true,
+  ) {
     const previous = await this.match(request);
     if (previous && previous.state !== "not_sent")
-      return this.receipt(previous, true);
+      return this.receipt(previous, true, undefined, includeRemaining);
     const day = this.day(),
       hash = await requestHash(request);
-    const admission = `(?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)>=3000000+?)) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
+    const admission = `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
     const values = [
       request.questions,
       request.principalKey,
@@ -384,6 +469,7 @@ export class D1DailyUsage {
       request.reservedCostMicros,
       day.slice(0, 7),
       request.reservedCostMicros,
+      Number(this.temporaryActive()),
       policy?.maxCalls ?? null,
       policy?.maxCalls ?? null,
       policy?.maxAcceptanceCostMicros ?? null,
@@ -426,7 +512,8 @@ export class D1DailyUsage {
       await this.run(statements);
     } catch {
       const row = await this.match(request);
-      if (row && row.state !== "not_sent") return this.receipt(row, true);
+      if (row && row.state !== "not_sent")
+        return this.receipt(row, true, undefined, includeRemaining);
       const remaining = await this.remaining(request.principalKey);
       const decision = await this.statement(
         `SELECT (${admission}) AS allowed`,
@@ -436,9 +523,27 @@ export class D1DailyUsage {
         throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
       throw new DailyUsageError("UNAVAILABLE", 503, remaining);
     }
-    return this.receipt((await this.row(request.attemptId))!, false);
+    return this.receipt(
+      (await this.row(request.attemptId))!,
+      false,
+      undefined,
+      includeRemaining,
+    );
   }
-  async beforeSend(request: DailyUsageRequest, signal?: AbortSignal) {
+  async beforeSend(
+    request: DailyUsageRequest,
+    signal?: AbortSignal,
+  ): Promise<DailyUsageReceipt>;
+  async beforeSend(
+    request: DailyUsageRequest,
+    signal: AbortSignal | undefined,
+    includeRemaining: false,
+  ): Promise<CommandReceipt>;
+  async beforeSend(
+    request: DailyUsageRequest,
+    signal?: AbortSignal,
+    includeRemaining = true,
+  ) {
     const row = await this.match(request, signal);
     checkActive(signal);
     if (row?.state !== "reserved")
@@ -449,12 +554,15 @@ export class D1DailyUsage {
         409,
         await this.remaining(request.principalKey, signal),
       );
+    this.checkTemporaryPeriod(row.reserved_at);
+    const temporary = temporaryQuotaReservation(row.reserved_at);
     const sentAt = (this.options.now?.() ?? new Date()).toISOString();
     const statements = [
       this.statement(
-        "UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'",
+        `UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved' AND (?=0 OR ${TEMPORARY_QUOTA_SQL})`,
         sentAt,
         request.attemptId,
+        Number(temporary),
       ),
       this.statement(
         "SELECT CASE WHEN changes()=1 THEN 1 ELSE json('USAGE_ALREADY_SENT') END AS verified",
@@ -473,17 +581,20 @@ export class D1DailyUsage {
     this.sendPeriods.set(request.attemptId, {
       day: row.day,
       sentAt,
+      temporary,
       phase: "pending",
     });
     checkActive(signal);
     const saved = (await this.row(request.attemptId))!;
     checkActive(signal);
-    return this.receipt(saved, false, signal);
+    return this.receipt(saved, false, signal, includeRemaining);
   }
   assertSendPeriod(attemptId: string): void {
     const period = this.sendPeriods.get(attemptId);
     if (!period || period.day !== this.day())
       throw new DailyUsageError("DAY_CHANGED", 409);
+    if (period.temporary && !this.temporaryActive())
+      throw new DailyUsageError("USAGE_LIMIT", 429);
   }
   markTransportStarted(attemptId: string): void {
     this.assertSendPeriod(attemptId);
@@ -533,6 +644,7 @@ export class D1DailyUsage {
     if (!row || row.day !== this.day())
       throw new DailyUsageError("DAY_CHANGED", 409);
     if (row.state !== "sent") throw new DailyUsageError("ATTEMPT_REPLAY", 409);
+    this.checkTemporaryPeriod(row.reserved_at);
   }
   async settle(
     request: DailyUsageRequest,
@@ -541,6 +653,24 @@ export class D1DailyUsage {
       chargedCostMicros?: number;
       resultHash?: string;
     },
+  ): Promise<DailyUsageReceipt>;
+  async settle(
+    request: DailyUsageRequest,
+    outcome: {
+      billing: "reported" | "unknown" | "not_sent";
+      chargedCostMicros?: number;
+      resultHash?: string;
+    },
+    includeRemaining: false,
+  ): Promise<CommandReceipt>;
+  async settle(
+    request: DailyUsageRequest,
+    outcome: {
+      billing: "reported" | "unknown" | "not_sent";
+      chargedCostMicros?: number;
+      resultHash?: string;
+    },
+    includeRemaining = true,
   ) {
     const row = await this.match(request);
     if (!row) throw new DailyUsageError("UNAVAILABLE", 503);
@@ -564,7 +694,7 @@ export class D1DailyUsage {
         (state === "not_sent" && row.charged_cost_micros === null)) &&
       row.result_hash === (outcome.resultHash ?? null)
     )
-      return this.receipt(row, true);
+      return this.receipt(row, true, undefined, includeRemaining);
     if (
       !(row.state === "reserved" || row.state === "sent") ||
       (state === "not_sent" && row.state !== "reserved") ||
@@ -590,6 +720,11 @@ export class D1DailyUsage {
       ),
     ]);
     this.sendPeriods.delete(request.attemptId);
-    return this.receipt((await this.row(row.attemptId))!, false);
+    return this.receipt(
+      (await this.row(row.attemptId))!,
+      false,
+      undefined,
+      includeRemaining,
+    );
   }
 }

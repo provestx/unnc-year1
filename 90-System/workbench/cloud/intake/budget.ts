@@ -414,12 +414,6 @@ export class FiniteBudgetGuard {
       const r = binding.request;
       const digest = await requestHash(r);
       checkActive(signal);
-      await this.options.dailyUsage.ledger.settlementRequest(
-        row.attemptId,
-        digest,
-        signal,
-      );
-      checkActive(signal);
       state = await stateSchema.parseAsync({
         schemaVersion: "platform-ai-budget-v2",
         policyHash: binding.policyHash ?? hash,
@@ -535,15 +529,20 @@ export class FiniteBudgetGuard {
     checkActive(signal);
     const ledger = this.options.dailyUsage.ledger;
     if (action === "settle")
-      await ledger.settle(request, {
-        billing: billing!,
-        ...(reservation.chargedCostMicros !== undefined
-          ? { chargedCostMicros: reservation.chargedCostMicros }
-          : {}),
-        resultHash: reservation.resultHash!,
-      });
-    else if (action === "beforeSend") await ledger.beforeSend(request, signal);
-    else await ledger.reserve(request);
+      await ledger.settle(
+        request,
+        {
+          billing: billing!,
+          ...(reservation.chargedCostMicros !== undefined
+            ? { chargedCostMicros: reservation.chargedCostMicros }
+            : {}),
+          resultHash: reservation.resultHash!,
+        },
+        false,
+      );
+    else if (action === "beforeSend")
+      await ledger.beforeSend(request, signal, false);
+    else await ledger.reserve(request, undefined, false);
     return true;
   }
   private async approve(
@@ -576,6 +575,7 @@ export class FiniteBudgetGuard {
       const receipt = await this.options.dailyUsage.ledger.reserve(
         usage,
         this.options.runtime ? undefined : policy,
+        false,
       );
       if (receipt.state !== "reserved") return null;
       return {
