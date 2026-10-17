@@ -29,6 +29,7 @@ import type {
 import { assertDraftLedgerDatabase } from "./intake/ledger";
 import { DEEPSEEK_IMAGE_STOP_KEY } from "./intake/deepseek";
 import { DailyUsageError } from "./intake/daily-usage";
+import { LearningError } from "../lib/learning/domain";
 import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
@@ -176,6 +177,40 @@ const executorResources = new WeakMap<
   object,
   Readonly<ModelExecutionOptions>
 >();
+type ReportedFailure = Readonly<{
+  executor: ModelExecutor;
+  request: PreparedModelRequest;
+  requestHash: string;
+  attemptId: string;
+  actorHash: string;
+  realm: "synthetic" | "reviewed";
+  code: LearningError["code"];
+  status: number;
+}>;
+const reportedFailures = new WeakMap<object, ReportedFailure>();
+// Only an acknowledged execution/ledger failure can supply this provenance.
+// Copied errors, public billing fields and another request/executor cannot.
+export function consumeReportedModelFailure(
+  error: unknown,
+  executor: ModelExecutor,
+  request: PreparedModelRequest,
+): Pick<ReportedFailure, "code" | "status"> | null {
+  if (!error || typeof error !== "object") return null;
+  const failure = reportedFailures.get(error);
+  if (!failure || failure.executor !== executor || failure.request !== request)
+    return null;
+  const state = requirePreparedModelRequest(request);
+  if (
+    failure.realm !== executors.get(executor)?.realm ||
+    failure.realm !== state.authority.realm ||
+    failure.requestHash !== request.requestHash ||
+    failure.attemptId !== state.attemptId ||
+    failure.actorHash !== state.actorHash
+  )
+    return null;
+  reportedFailures.delete(error);
+  return { code: failure.code, status: failure.status };
+}
 export async function reviewedModelExecutorResourcesBinding(
   executor: ModelExecutor,
   database: D1Database,
@@ -691,6 +726,10 @@ function executor(
         });
       let result: Result;
       let blocked: IntakeError | undefined;
+      let reportedFailure: Pick<ReportedFailure, "code" | "status"> = {
+        code: "UNAVAILABLE",
+        status: 503,
+      };
       try {
         if (separateLearningPreflight) await prepareDispatch();
         await preflight(() => ledger.beforeSend!(start, preflightSignal));
@@ -850,6 +889,10 @@ function executor(
           providerRequestId,
         };
       } catch (error) {
+        if (error instanceof LearningError)
+          reportedFailure = { code: error.code, status: error.status };
+        else if (error instanceof IntakeError && error.code === "UNSAFE_OUTPUT")
+          reportedFailure = { code: error.code, status: error.status };
         if (!transportStarted && learningDeadline?.aborted)
           preflightPhase = "preflight_timeout";
         else if (error instanceof ModelPermitExpiredError)
@@ -913,6 +956,27 @@ function executor(
       if (!receipt) {
         if (result.billing === "not_sent") throw new ModelNotSentError();
         if (blocked) throw blocked;
+        if (
+          state.purpose === "private_learning_grade" &&
+          result.billing === "reported"
+        ) {
+          // Both the failed execution and the monetary/native ledger have
+          // acknowledged persistence above. No lost ACK can mint this proof.
+          const error = new LearningError(
+            reportedFailure.code,
+            reportedFailure.status,
+          );
+          reportedFailures.set(error, {
+            executor: port,
+            request,
+            requestHash: request.requestHash,
+            attemptId: state.attemptId,
+            actorHash: state.actorHash,
+            realm,
+            ...reportedFailure,
+          });
+          throw error;
+        }
         return uncertain();
       }
       return finishCaptured(entry, captured, signal);

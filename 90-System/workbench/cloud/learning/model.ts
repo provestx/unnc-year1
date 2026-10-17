@@ -20,11 +20,12 @@ export class LearningNotSentError extends Error {}
 export class LearningModelFailure extends LearningError {
   constructor(
     readonly outcome: "not_sent" | "unknown" | "reported",
-    code?: "UNSAFE_OUTPUT",
+    code?: LearningError["code"],
+    status = 503,
   ) {
     super(
       code ?? (outcome === "not_sent" ? "UNAVAILABLE" : "GRADE_UNCERTAIN"),
-      503,
+      status,
     );
   }
 }
