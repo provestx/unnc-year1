@@ -15,6 +15,11 @@ import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import type { IntakeRecord } from "./intake/ports";
+import {
+  automaticIntent,
+  automaticConsent,
+} from "./intake/automatic-processing";
+import { automaticRunnerChecks } from "./intake/automatic-runner-lease";
 import { D1DraftAttemptLedger } from "./intake/ledger";
 import { D1DailyUsage } from "./intake/daily-usage";
 import {
@@ -57,6 +62,8 @@ import { createProductionDeepSeekTransport } from "./production-deepseek";
 import {
   deepSeekUsageCostMicros,
   INTAKE_SYSTEM_PROMPT,
+  INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
+  INTAKE_NO_EXERCISES_TEMPLATE_ID,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
 import { inspectDocument } from "../lib/intake/parsing";
@@ -107,6 +114,11 @@ export function createConfiguredProductionModelDomainPorts(
     outputTokens: { intake: 8192, learning: 2048 },
     templates: [
       { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
+      {
+        id: INTAKE_NO_EXERCISES_TEMPLATE_ID,
+        purpose: "intake_draft",
+        text: INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
+      },
       {
         id: "learning-v1",
         purpose: "private_learning_grade",
@@ -293,7 +305,11 @@ export async function createProductionModelDomainPorts(
     const committedQuestions =
       status.state === "committed" &&
       status.modelJob?.intent === "recall_questions";
+    const automatic = committedQuestions ? null : automaticIntent(record);
+    const generateExercises = automatic?.generateExercises ?? true;
     if (
+      typeof generateExercises !== "boolean" ||
+      generateExercises !== (input.generateExercises ?? true) ||
       row.owner_id !== record.ownerId ||
       row.state !== status.state ||
       row.revision !== status.revision ||
@@ -330,6 +346,28 @@ export async function createProductionModelDomainPorts(
     const current = await readAccountAuthority(db, record.ownerId);
     if (!current) return forbidden();
     account(current.principal, "own:uploads:write");
+    let automaticAuthorizationHash: string | undefined;
+    if (automatic) {
+      if (
+        automatic.state !== "processing" ||
+        automatic.revokedAt !== null ||
+        !automatic.lease ||
+        Date.parse(automatic.lease.until) <= now() ||
+        automatic.grantRevision !== current.principal.grantRevision
+      )
+        return forbidden();
+      const course = await intake.confirmationCourse(
+        record.ownerId,
+        automatic.courseId,
+      );
+      automaticAuthorizationHash = await requestHash({
+        consent: automaticConsent(automatic),
+        leaseToken: automatic.lease.token,
+        runnerToken: automatic.lease.runnerToken ?? null,
+        coursePayload: course.payload,
+        courseScope: course.scopePayload,
+      });
+    }
     const hash = await requestHash({
       namespace: "unnc-production-intake-model-attempt-v1",
       intakeId: input.intakeId,
@@ -347,7 +385,11 @@ export async function createProductionModelDomainPorts(
         db,
         record.ownerId,
         status.receipt.materialVersionId,
-        { materialLifecycle: true, allowQuestionGeneration: true },
+        {
+          materialLifecycle: true,
+          allowQuestionGeneration: true,
+          intakeId: input.intakeId,
+        },
       );
       if (
         !snapshot ||
@@ -440,7 +482,15 @@ export async function createProductionModelDomainPorts(
         throw new IntakeError("UNAVAILABLE", 503, true);
       }
     }
+    // Private image reads above may be slow; an expired worker lease cannot
+    // regain dispatch authority merely because it was live at the first read.
+    if (automatic?.lease && Date.parse(automatic.lease.until) <= now())
+      return forbidden();
+    if (automatic?.lease?.runnerToken)
+      await automaticRunnerChecks(db, automatic.lease.runnerToken);
     const context = {
+      generateExercises,
+      ...(automaticAuthorizationHash ? { automaticAuthorizationHash } : {}),
       actor: current.principal,
       operationId: input.operationId,
       attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
@@ -636,7 +686,11 @@ export async function createProductionModelDomainPorts(
     }
   }
   const template = (purpose: "intake_draft" | "private_learning_grade") => {
-    const list = options.templates.filter((t) => t.purpose === purpose);
+    const list = options.templates.filter(
+      (t) =>
+        t.purpose === purpose &&
+        !(options.configured && t.id === INTAKE_NO_EXERCISES_TEMPLATE_ID),
+    );
     if (list.length !== 1) return disabled();
     return list[0].id;
   };
@@ -671,6 +725,9 @@ export async function createProductionModelDomainPorts(
         current.attemptId !== context.attemptId ||
         current.originalSha256 !== context.originalSha256 ||
         current.imagesSha256 !== context.imagesSha256 ||
+        current.generateExercises !== context.generateExercises ||
+        current.automaticAuthorizationHash !==
+          context.automaticAuthorizationHash ||
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
         (await modelActorHash(current.actor)) !==
@@ -682,6 +739,9 @@ export async function createProductionModelDomainPorts(
     learningValidator: strictGradeValidator,
     templates: {
       intake: template("intake_draft"),
+      ...(options.configured
+        ? { intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID }
+        : {}),
       learning: template("private_learning_grade"),
     },
     outputTokens: options.outputTokens ?? { intake: 4096, learning: 2048 },

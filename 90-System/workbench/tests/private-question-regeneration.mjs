@@ -68,6 +68,7 @@ async function fixture(t, runtime, mode = "synthetic") {
       return api.createStage2Modules(DB, ports, {
         ...options,
         materialLifecycle: true,
+        learning: {},
         privateLearningSource: api.createD1PrivateLearningSource(
           DB,
           options.storage,
@@ -78,8 +79,8 @@ async function fixture(t, runtime, mode = "synthetic") {
   });
   const post = (actor, route, input) =>
     f.call(actor, route, { method: "POST", input });
-  async function confirm(status) {
-    const response = await post(ALICE, "/intake/confirm", {
+  async function confirm(status, actor = ALICE) {
+    const response = await post(actor, "/intake/confirm", {
       ...f.confirmation(status),
       tasks: [],
     });
@@ -102,6 +103,173 @@ async function fixture(t, runtime, mode = "synthetic") {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: OFF then ON reuses the version, selects completed private questions and preserves recoverable history`, async (t) => {
+    const f = await fixture(t, runtime);
+    const off = await f.confirm(await f.upload(ALICE));
+    assert.notEqual((await f.initial(off)).status, 200);
+    f.control.questions = true;
+    const on = await f.confirm(await f.upload(ALICE));
+    assert.equal(on.materialVersionId, off.materialVersionId);
+    assert.notEqual(on.intakeId, off.intakeId);
+    const generic = await f.api.readPrivateOriginalSnapshot(
+      f.DB,
+      ALICE,
+      on.materialVersionId,
+      { materialLifecycle: true },
+    );
+    assert.equal(
+      generic.row.intakeId,
+      off.intakeId,
+      "Generic original selection stays on its earliest receipt",
+    );
+    const selected = await f.api.readPrivateOriginalSnapshot(
+      f.DB,
+      ALICE,
+      on.materialVersionId,
+      { materialLifecycle: true, preferQuestions: true },
+    );
+    assert.equal(selected.row.intakeId, on.intakeId);
+    for (const check of f.api.privateOriginalSnapshotChecks(selected, {
+      materialLifecycle: true,
+    }))
+      assert.equal(
+        Object.values(
+          await f.DB.prepare(check.sql)
+            .bind(...check.bindings)
+            .first(),
+        )[0],
+        1,
+      );
+    const initial = await (await f.initial(on)).json();
+    assert.equal(initial.questions.length, 1);
+    const operationId = op();
+    const reused = await (await f.regenerate(on, operationId)).json();
+    assert.equal(reused.intakeId, on.intakeId);
+    assert.deepEqual(
+      await (await f.regenerate(on, operationId)).json(),
+      reused,
+    );
+    assert.equal(
+      f.control.sends,
+      2,
+      "Existing completed questions never need another model call",
+    );
+    const contributor = await f.DB.prepare(
+      "SELECT receipt_id FROM material_contributors WHERE version_id=?",
+    )
+      .bind(on.materialVersionId)
+      .first();
+    assert.equal(contributor.receipt_id, off.uploadReceiptId);
+    const bob = await f.confirm(await f.upload(BOB), BOB);
+    assert.equal(bob.materialVersionId, on.materialVersionId);
+    const other = await f.confirm(
+      await f.upload(
+        ALICE,
+        textPdf("SYNTHETIC_SOURCE_ONLY. A distinct retained source."),
+      ),
+    );
+    const source = {
+      materialVersionId: on.materialVersionId,
+      setId: initial.setId,
+      setRevision: initial.revision,
+      questionIds: initial.questions.map((question) => question.questionId),
+    };
+    const open = await f.post(ALICE, "/learning/open", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      source,
+    });
+    assert.equal(open.status, 200, await open.clone().text());
+    const opened = (await open.json()).receipt;
+    const answer = await f.post(ALICE, "/learning/answer", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      sessionId: opened.sessionId,
+      expectedRevision: opened.revision,
+      questionId: source.questionIds[0],
+      answer: "Synthetic retained historical answer.",
+    });
+    assert.equal(answer.status, 200, await answer.clone().text());
+    const saved = await f.DB.prepare(
+      "SELECT payload FROM private_learning_sessions WHERE session_id=?",
+    )
+      .bind(opened.sessionId)
+      .first();
+    const lifecycle = await f.call(
+      ALICE,
+      "/materials/lifecycle?materialVersionId=" + on.materialVersionId,
+    );
+    assert.equal(lifecycle.status, 200, await lifecycle.clone().text());
+    const view = (await lifecycle.json()).lifecycle;
+    const removed = await f.post(ALICE, "/materials/withdraw", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      materialVersionId: on.materialVersionId,
+      expectedRevision: view.revision,
+    });
+    assert.equal(removed.status, 200, await removed.clone().text());
+    const withdrawn = (await removed.json()).material;
+    assert.notEqual((await f.initial(on)).status, 200);
+    assert.notEqual((await f.regenerate(on)).status, 200);
+    assert.notEqual(
+      (
+        await f.post(ALICE, "/learning/open", {
+          contractVersion: "unnc-stage2-v1",
+          operationId: op(),
+          source,
+        })
+      ).status,
+      200,
+    );
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT payload FROM private_learning_sessions WHERE session_id=?",
+      )
+        .bind(opened.sessionId)
+        .first(),
+      saved,
+    );
+    const history = await f.call(ALICE, "/learning/history");
+    assert.equal(history.status, 200);
+    assert.equal(
+      (await history.json()).history.some(
+        (item) => item.sessionId === opened.sessionId,
+      ),
+      true,
+    );
+    assert.equal(
+      (await f.initial(bob, BOB)).status,
+      200,
+      "Another owner keeps access to the same version",
+    );
+    assert.equal(
+      (await f.initial(other)).status,
+      200,
+      "A distinct source remains available",
+    );
+    const restored = await f.post(ALICE, "/materials/restore", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      materialVersionId: on.materialVersionId,
+      expectedRevision: withdrawn.revision,
+    });
+    assert.equal(restored.status, 200, await restored.clone().text());
+    assert.equal((await f.initial(on)).status, 200);
+    assert.deepEqual(
+      await f.DB.prepare(
+        "SELECT payload FROM private_learning_sessions WHERE session_id=?",
+      )
+        .bind(opened.sessionId)
+        .first(),
+      saved,
+    );
+    assert.equal(
+      f.control.sends,
+      4,
+      "Question reuse, deletion and restoration do not call the model",
+    );
+  });
+
   test(`${runtime}: committed upload without questions regenerates once and preserves confirmed data`, async (t) => {
     const f = await fixture(t, runtime);
     const status = await f.upload(ALICE);
@@ -332,7 +500,9 @@ for (const runtime of ["SQLite", "D1"]) {
     const prepare = f.DB.prepare;
     let reads = 0;
     f.DB.prepare = (sql) => {
-      if (sql.startsWith("SELECT\n v.version_id") && ++reads === 2)
+      // Initial question-source selection precedes the two pinned reads;
+      // inject only the post-claim read, not the initial eligibility lookup.
+      if (sql.startsWith("SELECT\n v.version_id") && ++reads === 3)
         throw new Error("Controlled transient source read failure");
       return prepare(sql);
     };
@@ -345,7 +515,7 @@ for (const runtime of ["SQLite", "D1"]) {
     }
     assert.equal(response.status, 200, await response.clone().text());
     const failed = await response.json();
-    assert.equal(reads, 2);
+    assert.equal(reads, 3);
     assert.equal(failed.modelJob.state, "failed");
     assert.equal(f.control.sends, 1);
     const row = await f.DB.prepare(

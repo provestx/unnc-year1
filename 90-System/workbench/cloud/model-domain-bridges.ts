@@ -56,6 +56,8 @@ import {
 
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
+  generateExercises?: boolean;
+  automaticAuthorizationHash?: string;
   actor: TrustedPrincipal;
   operationId: string;
   attemptId: string;
@@ -80,7 +82,7 @@ export type ModelDomainBridgeOptions = {
   ): Promise<void>;
   learningEgress: LearningEgressPort;
   learningValidator: LearningGradeValidatorPort;
-  templates: { intake: string; learning: string };
+  templates: { intake: string; intakeNoExercises?: string; learning: string };
   outputTokens: { intake: number; learning: number };
   maxDomainBytes: number;
   permitTtlMs: number;
@@ -160,6 +162,7 @@ const intakeSchema = z
       .min(1)
       .max(2000),
     document: intakeDocumentSchema.optional(),
+    generateExercises: z.boolean().optional(),
     courses,
     operationId: uuid,
   })
@@ -322,6 +325,7 @@ function bridge(
         "intakeId",
         "extractedPages",
         "document",
+        "generateExercises",
         "courses",
         "signal",
         "operationId",
@@ -337,7 +341,9 @@ function bridge(
       if (
         !uuid.safeParse(resolved.attemptId).success ||
         resolved.operationId !== input.operationId ||
-        !sha256.safeParse(resolved.originalSha256).success
+        !sha256.safeParse(resolved.originalSha256).success ||
+        (resolved.generateExercises ?? true) !==
+          (input.generateExercises ?? true)
       )
         throw new IntakeError("FORBIDDEN", 403);
       const actorHash = await requestHash(resolved.actor);
@@ -401,6 +407,15 @@ function bridge(
             upstreamOcrCaptureSha256: upstream.captureHash,
           })
         : text;
+      const templateId =
+        input.generateExercises === false
+          ? options.templates.intakeNoExercises
+          : options.templates.intake;
+      if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
+      const evidenceKinds =
+        input.generateExercises === false
+          ? "classification/task evidence"
+          : "classification/task evidence and recall question source";
       const prepared = await prepareModelRequest(
         options.authority,
         {
@@ -409,7 +424,7 @@ function bridge(
           operationId: resolved.operationId,
           attemptId: resolved.attemptId,
           resource: { kind: "intake", id: input.intakeId },
-          templateId: options.templates.intake,
+          templateId,
           maxOutputTokens: options.outputTokens.intake,
           source:
             resolved.image || resolved.images
@@ -420,8 +435,8 @@ function bridge(
                   text:
                     sourceText +
                     (resolved.images
-                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every classification/task evidence and recall question source must include unit "page". Recognition requires user review.`
-                      : '\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every classification/task evidence and recall question source must include unit "image", never omit unit or use "page". Recognition requires user review.'),
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". Recognition requires user review.`
+                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". Recognition requires user review.`),
                   originalSha256: resolved.originalSha256,
                 }
               : {

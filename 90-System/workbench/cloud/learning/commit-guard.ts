@@ -111,7 +111,7 @@ export function createD1LearningCommitGuard(
           db,
           principal.accountId,
           source.selection.materialVersionId,
-          options,
+          { ...options, preferQuestions: true },
         );
         if (!snapshot) throw new LearningError("SOURCE_UNAVAILABLE", 403);
         const set = await privateOriginalQuestionSet(snapshot);

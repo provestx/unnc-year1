@@ -123,7 +123,9 @@ export function validateDraftInput(
     !input.extractedPages.length ||
     input.extractedPages.length > INTAKE_AI_LIMITS.pages ||
     !Array.isArray(input.courses) ||
-    input.courses.length > INTAKE_AI_LIMITS.courses
+    input.courses.length > INTAKE_AI_LIMITS.courses ||
+    (input.generateExercises !== undefined &&
+      typeof input.generateExercises !== "boolean")
   )
     fail("INVALID_INPUT");
   const pages = new Set<number>();
@@ -247,6 +249,11 @@ export class StrictDraftValidator implements DraftValidationPort {
     const parsed = aiDraftSchema.safeParse(raw);
     if (!parsed.success)
       unsafeModelSchema("business_schema", parsed.error.issues);
+    if (
+      input.generateExercises === false &&
+      parsed.data.recallQuestions?.length
+    )
+      fail("UNSAFE_OUTPUT", "business_question");
     validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
     const pages = new Map(
       input.extractedPages.map((page) => [page.page, page]),

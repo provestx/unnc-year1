@@ -24,6 +24,7 @@ await build({
       'export {gradeItem} from "./cloud/grader.ts";',
       'export {generateFollowups,loadFollowups} from "./cloud/followups.ts";',
       'export {bindSyntheticModelCompletion} from "./cloud/model-egress.ts";',
+      'export {validateVisualDraft} from "./lib/intake/validation.ts";',
     ].join("\n"),
     resolveDir: app,
     sourcefile: "synthetic-strict-adapters.ts",
@@ -181,7 +182,10 @@ function assertRequest(body) {
   assert.equal(body.reasoning_effort, "low");
   assert.deepEqual(body.response_format, { type: "json_object" });
 }
-function intakeHarness(raw, { timeoutMs, respond } = {}) {
+function intakeHarness(
+  raw,
+  { timeoutMs, respond, input = draftInput(), inspectRequest } = {},
+) {
   const calls = { sends: 0, begin: [], finish: [] };
   const provider = adapters.createDeepSeekDraftProvider({
     mode: "synthetic",
@@ -205,14 +209,89 @@ function intakeHarness(raw, { timeoutMs, respond } = {}) {
         },
       },
       async respond(body) {
-        assertRequest(JSON.parse(body));
+        const request = JSON.parse(body);
+        assertRequest(request);
+        inspectRequest?.(request);
         calls.sends++;
         return respond ? respond() : syntheticResponse(raw);
       },
     },
   });
-  return { calls, run: () => provider.classify(draftInput()) };
+  return { calls, run: () => provider.classify(input) };
 }
+
+test("intake: recognition-only still recognizes and organizes without requesting or generating exercises", async () => {
+  for (const recallQuestions of [undefined, []]) {
+    const value = draftFixture();
+    if (recallQuestions !== undefined) value.recallQuestions = recallQuestions;
+    const h = intakeHarness(output(value), {
+      input: { ...draftInput(), generateExercises: false },
+      inspectRequest(request) {
+        assert.match(
+          request.messages[0].content,
+          /without generating exercises/,
+        );
+        assert.match(request.messages[0].content, /Omit recallQuestions/);
+        assert.doesNotMatch(request.messages[0].content, /propose 5-8/);
+      },
+    });
+    assert.deepEqual(await h.run(), value);
+    assert.equal(h.calls.sends, 1);
+    assert.equal(h.calls.finish[0].outcome, "succeeded");
+  }
+});
+
+test("intake: recognition-only rejects generated questions instead of silently discarding them", async () => {
+  const value = draftFixture();
+  value.recallQuestions = [
+    {
+      prompt: "Explain the source?",
+      sources: [{ page: 1, excerpt: "SYNTHETIC_SOURCE_ONLY" }],
+    },
+  ];
+  const h = intakeHarness(output(value), {
+    input: { ...draftInput(), generateExercises: false },
+  });
+  await assert.rejects(h.run(), (error) => error.code === "UNSAFE_OUTPUT");
+  assert.equal(h.calls.sends, 1);
+  assert.equal(h.calls.finish[0].outcome, "invalid_response");
+  const legacy = intakeHarness(output(value));
+  assert.deepEqual(
+    await legacy.run(),
+    value,
+    "Absent legacy choice still generates questions",
+  );
+});
+
+test("intake: recognition-only visual validation preserves OCR and rejects generated exercises", async () => {
+  const value = draftFixture();
+  for (const evidence of [
+    value.classification.evidence,
+    ...value.tasks.map((task) => task.evidence),
+  ])
+    for (const item of evidence) item.unit = "image";
+  const input = {
+    ...draftInput(),
+    generateExercises: false,
+    document: { mediaType: "image/jpeg", sourceUnit: "image", unitCount: 1 },
+    extractedPages: [{ page: 1, unit: "image", text: "" }],
+  };
+  const visualPages = [{ page: 1, unit: "image", text: source }];
+  assert.deepEqual(
+    await adapters.validateVisualDraft({ visualPages, draft: value }, input),
+    { visualPages, draft: value },
+  );
+  value.recallQuestions = [
+    {
+      prompt: "Explain the source?",
+      sources: [{ page: 1, unit: "image", excerpt: "SYNTHETIC_SOURCE_ONLY" }],
+    },
+  ];
+  await assert.rejects(
+    adapters.validateVisualDraft({ visualPages, draft: value }, input),
+    (error) => error.code === "UNSAFE_OUTPUT",
+  );
+});
 function graderHarness(raw) {
   const env = {};
   const calls = { sends: 0 };
