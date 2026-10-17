@@ -1,0 +1,170 @@
+import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
+import { authorizeAutomaticIntake } from "../access/automatic-intake-authority";
+import {
+  assertMaintenanceOpen,
+  maintenanceOpenChecks,
+} from "../access/release-maintenance";
+import { automaticClaim, automaticIntent } from "./automatic-processing";
+import {
+  acquireAutomaticRunner,
+  automaticRunnerChecks,
+  releaseAutomaticRunner,
+} from "./automatic-runner-lease";
+import type { IntakeRepository } from "./repository";
+import type { IntakeService } from "./service";
+import type { IntakeRecord } from "./ports";
+
+// One opted-in upload per scheduled invocation. Legacy outboxes and every
+// sent/uncertain model job stay outside this executor, even after a lost worker.
+export async function runAutomaticUploads(
+  repository: IntakeRepository,
+  service: IntakeService,
+  dryRun = true,
+): Promise<readonly string[]> {
+  const [candidate] = await repository.automaticCandidates(new Date(), 1);
+  if (!candidate) return [];
+  const id = candidate.status.intakeId;
+  if (dryRun) return [id];
+  await assertMaintenanceOpen(repository.db);
+  const runner = await acquireAutomaticRunner(repository.db);
+  if (!runner) return [];
+  const guards = async () => [
+    ...(await maintenanceOpenChecks(repository.db)),
+    ...(await automaticRunnerChecks(repository.db, runner.token)),
+  ];
+  let ownedToken: string | null = null;
+  async function finish(
+    record: IntakeRecord,
+    state: NonNullable<IntakeRecord["autoProcess"]>["state"],
+    errorCode: string | null = null,
+  ) {
+    if (
+      record.autoProcess?.lease?.runnerToken !== runner!.token ||
+      record.autoProcess.lease.token !== ownedToken
+    )
+      return;
+    const next = structuredClone(record);
+    next.touchedAt = new Date().toISOString();
+    next.autoProcess = { ...record.autoProcess, state, errorCode, lease: null };
+    if (await repository.compareAutomatic(record, next, await guards()))
+      ownedToken = null;
+  }
+  try {
+    for (let phase = 0; phase < 3; phase++) {
+      const checks = await guards();
+      const record = await repository.load(id);
+      if (!record) break;
+      const intent = automaticIntent(record),
+        job = record.status.modelJob;
+      if (
+        !intent ||
+        intent.revokedAt ||
+        record.status.state === "committed" ||
+        record.status.state === "cancelled"
+      )
+        break;
+      if (job?.state === "running" || job?.state === "unknown") break;
+      if (record.status.state === "failed" || job?.state === "failed") {
+        const claimed = automaticClaim(record, new Date());
+        if (claimed) {
+          claimed.autoProcess!.lease!.runnerToken = runner.token;
+          if (await repository.compareAutomatic(record, claimed, checks)) {
+            ownedToken = claimed.autoProcess!.lease!.token;
+            await finish(
+              claimed,
+              "failed",
+              record.status.failure?.code ?? "UNAVAILABLE",
+            );
+          }
+        }
+        break;
+      }
+      const parse = ["staged", "validating", "parsing"].includes(
+        record.status.state,
+      );
+      if (
+        parse &&
+        record.workDeadline &&
+        Date.parse(record.workDeadline) > Date.now()
+      )
+        break;
+      const stage = parse
+        ? "parse"
+        : job?.state === "queued"
+          ? "recognize"
+          : job?.state === "complete"
+            ? "archive"
+            : null;
+      const claimed = automaticClaim(record, new Date());
+      if (!claimed) break;
+      claimed.autoProcess!.lease!.runnerToken = runner.token;
+      claimed.autoProcess!.stage = stage;
+      if (!(await repository.compareAutomatic(record, claimed, checks))) break;
+      ownedToken = claimed.autoProcess!.lease!.token;
+      if (!stage) {
+        await finish(claimed, "needs_review", "MODEL_DISABLED");
+        break;
+      }
+      const authority = await authorizeAutomaticIntake(repository, claimed);
+      if (stage === "parse") await service.parseAutomatic(authority, claimed);
+      else if (stage === "recognize")
+        await service.recognizeAutomatic(authority, claimed);
+      else await service.confirmAutomatic(authority, claimed);
+      const latest = await repository.load(id);
+      if (
+        !latest ||
+        latest.status.state === "committed" ||
+        latest.autoProcess?.revokedAt
+      )
+        break;
+      const current = latest.status.modelJob;
+      if (current?.state === "running" || current?.state === "unknown") {
+        await finish(
+          latest,
+          "unknown",
+          latest.status.failure?.code ?? "UNAVAILABLE",
+        );
+        break;
+      }
+      if (latest.status.state === "failed" || current?.state === "failed") {
+        await finish(
+          latest,
+          "failed",
+          latest.status.failure?.code ?? "UNAVAILABLE",
+        );
+        break;
+      }
+      await finish(latest, "queued");
+    }
+    return [id];
+  } catch (error) {
+    logIntakeFailure("intake_background", error, id);
+    const latest = await repository.load(id);
+    if (
+      latest &&
+      latest.status.state !== "committed" &&
+      !latest.autoProcess?.revokedAt
+    ) {
+      const job = latest.status.modelJob;
+      const code = error instanceof IntakeError ? error.code : "UNAVAILABLE";
+      const state =
+        job?.state === "running" || job?.state === "unknown"
+          ? "unknown"
+          : ["FORBIDDEN", "MAINTENANCE_CLOSED", "UPLOAD_REQUIRED"].includes(
+                code,
+              )
+            ? "paused"
+            : latest.draft
+              ? "needs_review"
+              : "failed";
+      try {
+        await finish(latest, state, code);
+      } catch {
+        /* Expired/stolen runner cannot write. */
+      }
+    }
+    return [id];
+  } finally {
+    await releaseAutomaticRunner(repository.db, runner);
+  }
+}
