@@ -137,18 +137,23 @@ const editSchema = aiDraftSchema
   .strict();
 
 export type IntakeClientCode = ErrorCode | "NETWORK_ERROR" | "INVALID_RESPONSE";
+export type UploadInputIssue =
+  "filename" | "empty" | "file_size" | "image_size" | "course" | "scan_images";
 export class IntakeClientError extends Error {
   constructor(
     readonly code: IntakeClientCode,
     readonly retryable = false,
     readonly status: number | null = null,
+    readonly uploadIssue?: UploadInputIssue,
+    readonly requestId?: string,
   ) {
     super(code);
     this.name = "IntakeClientError";
   }
 }
 const invalid = () => new IntakeClientError("INVALID_RESPONSE", true);
-const invalidInput = () => new IntakeClientError("INVALID_INPUT");
+const invalidInput = (issue?: UploadInputIssue) =>
+  new IntakeClientError("INVALID_INPUT", false, null, issue);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 function draftIsConsistent(draft: AiDraft): boolean {
@@ -313,6 +318,8 @@ export function createIntakeClient(
         parsed.data.error.code,
         parsed.data.error.retryable,
         response.status,
+        undefined,
+        parsed.data.error.requestId,
       );
     }
     return value;
@@ -331,36 +338,32 @@ export function createIntakeClient(
   };
   return {
     async upload({ operationId, file, images = [], autoProcess }) {
+      if (!uuid.safeParse(operationId).success) throw invalidInput();
       if (
-        !uuid.safeParse(operationId).success ||
         !file.name ||
         file.name.length > 200 ||
-        file.size <= 0 ||
-        file.size > 20 * 1024 * 1024 ||
-        (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024) ||
-        !/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name) ||
-        (file.type &&
-          ![
-            "application/pdf",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "image/png",
-            "image/jpeg",
-          ].includes(file.type))
+        /[\x00-\x1f\x7f/\\]/.test(file.name) ||
+        !/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name)
       )
-        throw invalidInput();
+        throw invalidInput("filename");
+      if (file.size <= 0) throw invalidInput("empty");
+      if (file.size > 20 * 1024 * 1024) throw invalidInput("file_size");
+      if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024)
+        throw invalidInput("image_size");
+      // File.type is untrusted browser/provider metadata, not a content check.
+      // The server inspects the actual bytes against the supported extension.
       if (
         autoProcess &&
         (!uuid.safeParse(autoProcess.courseId).success ||
           typeof autoProcess.generateExercises !== "boolean")
       )
-        throw invalidInput();
+        throw invalidInput("course");
       if (
         images.length > 8 ||
         images.some((image) => image.type !== "image/png" || image.size <= 0) ||
         images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
       )
-        throw invalidInput();
+        throw invalidInput("scan_images");
       const form = new FormData();
       form.set("contractVersion", CONTRACT_VERSION);
       form.set("operationId", operationId);

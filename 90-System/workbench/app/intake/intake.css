@@ -272,3 +272,7 @@
   outline: 2px solid #27776c;
   outline-offset: 3px;
 }
+.intake-error-request {
+  display: block;
+  overflow-wrap: anywhere;
+}

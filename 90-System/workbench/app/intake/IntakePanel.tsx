@@ -32,6 +32,7 @@ import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
 import { preparePdfUpload } from "../../lib/intake/pdf-upload";
+import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
   principal: TrustedPrincipal | null;
@@ -833,8 +834,16 @@ function OwnedIntakePanel({
 
       {error && (
         <p className="intake-error" role="alert">
-          {errors[error.code] ?? "处理未完成，请稍后重试。"}{" "}
+          {(!status && !intakeId ? uploadErrorMessage(error) : null) ??
+            errors[error.code] ??
+            "处理未完成，请稍后重试。"}{" "}
           <span className="intake-error-code">{error.code}</span>
+          {error.status !== null && <span> · HTTP {error.status}</span>}
+          {error.requestId && (
+            <small className="intake-error-request">
+              错误编号：{error.requestId}
+            </small>
+          )}
         </p>
       )}
 

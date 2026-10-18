@@ -408,7 +408,7 @@ test("the UI capability helper rejects preview, legacy and forged account owners
   }
 });
 
-test("upload limits and invalid file names or MIME types fail before transport", async () => {
+test("upload limits and invalid file names fail before transport", async () => {
   let calls = 0;
   const api = client(async () => {
     calls += 1;
@@ -417,7 +417,7 @@ test("upload limits and invalid file names or MIME types fail before transport",
   const files = [
     new File([], "empty.pdf", { type: "application/pdf" }),
     new File(["synthetic"], "executable.exe", { type: "application/pdf" }),
-    new File(["synthetic"], "fake.pdf", { type: "application/octet-stream" }),
+    new File(["synthetic"], "../file.pdf", { type: "application/pdf" }),
     new File(["synthetic"], "x".repeat(201) + ".pdf", {
       type: "application/pdf",
     }),

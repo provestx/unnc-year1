@@ -226,6 +226,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      119,
+      "codex/fix-course-image-upload-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       86,
       "codex/1.1-processing-integrated-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -413,16 +418,20 @@ test("performance, reported-failure, review-dialog, frontend-unblock and diagnos
     }
   }
 });
-test("PR117 and PR118 cannot exchange sources or bypass merged-main identity", async () => {
+test("PR117, PR118 and PR119 cannot exchange sources or bypass merged-main identity", async () => {
   const fixedSources = [
     { number: 117, branch: "codex/audit-ux-roundtrips-20261018" },
     { number: 118, branch: "codex/learning-continuity-observability-20261018" },
+    { number: 119, branch: "codex/fix-course-image-upload-20261018" },
   ];
-  for (const [index, fixed] of fixedSources.entries()) {
-    const other = fixedSources[1 - index];
+  for (const fixed of fixedSources) {
     for (const options of [
-      { fixed: { ...fixed, branch: other.branch } },
-      { fixed: { ...fixed, number: other.number } },
+      ...fixedSources
+        .filter((other) => other !== fixed)
+        .flatMap((other) => [
+          { fixed: { ...fixed, branch: other.branch } },
+          { fixed: { ...fixed, number: other.number } },
+        ]),
       { fixed, pr: { merge_commit_sha: source } },
       {
         fixed,

@@ -1,0 +1,25 @@
+import type { IntakeClientError, UploadInputIssue } from "./client";
+
+const messages: Record<UploadInputIssue, string> = {
+  filename:
+    "请选择 PDF、PPTX、DOCX、PNG 或 JPEG，文件名最多 200 个字符且不能包含路径。",
+  empty: "文件没有内容，尚未上传。",
+  file_size: "文件超过大小限制：图片最多 8 MiB，PDF、PPTX、DOCX 最多 20 MiB。",
+  image_size: "图片超过 8 MiB 的上传大小限制，尚未上传。",
+  course: "请选择当前账号中的课程后上传。",
+  scan_images: "扫描 PDF 的截图必须为 PNG，最多 8 页且合计不超过 8 MiB。",
+};
+
+// Upload has no classification, task or deadline inputs. Keep its rejection
+// separate from the later draft-confirmation form, without guessing its cause.
+export function uploadErrorMessage(error: IntakeClientError): string | null {
+  if (error.code !== "INVALID_INPUT") return null;
+  if (error.uploadIssue) return messages[error.uploadIssue];
+  if (error.status === 413)
+    return "上传未通过大小或暂存容量限制。图片最多 8 MiB，其他支持的文件最多 20 MiB；同时暂存最多 5 份，每日上传最多 100 MiB。";
+  if (error.status === 415)
+    return "上传请求的格式未被接受。请保留错误编号以便排查。";
+  if (error.status !== null)
+    return "上传校验未通过。请保留错误编号以便排查文件读取或上传选项的问题。";
+  return "上传前校验未通过，文件尚未发送。请核对文件大小与所选课程。";
+}
