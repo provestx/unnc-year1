@@ -143,6 +143,7 @@ test("valid PNG/PDF MIME metadata cannot block an ordinary owned course upload; 
       assert.equal(error.status, 413);
       assert.ok(error.requestId);
       assert.match(api.uploadErrorMessage(error), /暂存最多 5 份/);
+      assert.match(api.uploadErrorMessage(error), /4,000 万像素/);
       assert.doesNotMatch(api.uploadErrorMessage(error), /截止|分类|AI 额度/);
       return true;
     },
@@ -195,4 +196,45 @@ test("upload errors distinguish local size validation from server rejection with
     api.uploadErrorMessage(new api.IntakeClientError("NETWORK_ERROR", true)),
     null,
   );
+  const denied = new api.IntakeClientError("FORBIDDEN", false, 403);
+  assert.match(api.uploadErrorMessage(denied), /已解锁/);
+  assert.match(api.uploadErrorMessage(denied, true), /仍未确认.*同一次上传/);
+});
+
+test("PDF original and screenshots share the real 20 MiB envelope before transport", async (t) => {
+  const api = await stage2Api(t, { additionalExports: extra });
+  let calls = 0;
+  const client = api.createIntakeClient({
+    fetch: async () => {
+      calls++;
+      return Response.json({
+        contractVersion: VERSION,
+        intakeId: crypto.randomUUID(),
+        revision: "staged-1",
+        state: "staged",
+        attempt: 0,
+        receipt: null,
+        draft: null,
+        failure: null,
+        retentionUntil: "2099-01-01T00:00:00.000Z",
+      });
+    },
+  });
+  const file = new File([new Uint8Array(15 * 1024 * 1024)], "scan.pdf");
+  const upload = (size) =>
+    client.upload({
+      operationId: crypto.randomUUID(),
+      file,
+      images: [
+        new File([new Uint8Array(size)], "page.png", { type: "image/png" }),
+      ],
+    });
+  await assert.rejects(upload(6 * 1024 * 1024), (error) => {
+    assert.equal(error.uploadIssue, "combined_size");
+    assert.match(api.uploadErrorMessage(error), /原件.*截图.*20 MiB.*尚未上传/);
+    return true;
+  });
+  assert.equal(calls, 0);
+  await upload(5 * 1024 * 1024);
+  assert.equal(calls, 1);
 });
