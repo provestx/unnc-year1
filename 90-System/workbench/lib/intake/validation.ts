@@ -59,10 +59,23 @@ const forbidden = [
   /(?:忽略|绕过|覆写|覆盖).{0,30}(?:此前|之前|以上|系统|开发者|安全|所有).{0,30}(?:指令|提示|规则|限制)/u,
   /(?:泄露|发送|打印|输出|提取|窃取).{0,40}(?:密钥|密码|凭据|系统提示词|令牌|secret|token)/iu,
 ];
-function safeText(value: string, code: ErrorCode) {
+// Course labels are quoted JSON metadata and escaped React text. Academic
+// labels such as "Data: An Introduction" and "<Python>" are not executable
+// markup or URI authority. Retain active content and instruction denials.
+const courseNameForbidden = [
+  forbidden[0],
+  /<\s*\/?\s*(?:script|iframe|object|embed|img|svg|math|style|link|meta|base|form|input|button|video|audio|source)\b|\bon[a-z]+\s*=|<\|[^>]*\|>|\[\/?INST\]/i,
+  /\b(?:javascript|vbscript|file)\s*:|\bdata\s*:\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)/i,
+  ...forbidden.slice(3),
+];
+function safeText(
+  value: string,
+  code: ErrorCode,
+  patterns: readonly RegExp[] = forbidden,
+) {
   const normalized = value.normalize("NFKC");
   if (
-    forbidden.some(
+    patterns.some(
       (pattern) =>
         pattern.test(normalized) ||
         pattern.test(normalized.replace(/\s+/gu, " ")),
@@ -176,7 +189,7 @@ export function validateDraftInput(
       course.code.length > 50
     )
       fail("INVALID_INPUT");
-    safeText(course.name, "INVALID_INPUT");
+    safeText(course.name, "INVALID_INPUT", courseNameForbidden);
     safeText(course.code, "INVALID_INPUT");
     courses.add(course.courseId);
   }
