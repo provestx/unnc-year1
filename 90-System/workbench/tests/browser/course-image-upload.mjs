@@ -204,10 +204,35 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
       await page.waitForFunction(() => Boolean(document.body.dataset.queued));
   }
   await page.reload();
+  const active = new TextEncoder().encode(
+    new TextDecoder()
+      .decode(textPdf())
+      .replace("/Root 1 0 R >>", "/Root 1 0 R /OpenAction 7 0 R >>"),
+  );
+  await page
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "active.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(active),
+    });
+  const beforeUnsafe = trace.length;
+  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("alert").filter({ hasText: "UNSAFE_OUTPUT" }).waitFor();
+  assert.match(
+    await page.getByRole("alert").textContent(),
+    /安全校验.*尚未上传/,
+  );
+  assert.doesNotMatch(await page.getByRole("alert").textContent(), /HTTP/);
+  assert.equal(trace.length, beforeUnsafe);
   await page.locator("input[type=file]").setInputFiles({
     name: "lecture.pdf",
     mimeType: "application/octet-stream",
-    buffer: Buffer.from(textPdf()),
+    buffer: Buffer.from(
+      textPdf(
+        "The /Encrypt dictionary and /OpenAction entry are lecture text.",
+      ),
+    ),
   });
   await page.getByRole("button", { name: "上传并加入队列" }).click();
   await page.waitForFunction(() => Boolean(document.body.dataset.queued));

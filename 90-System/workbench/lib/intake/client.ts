@@ -138,7 +138,14 @@ const editSchema = aiDraftSchema
 
 export type IntakeClientCode = ErrorCode | "NETWORK_ERROR" | "INVALID_RESPONSE";
 export type UploadInputIssue =
-  "filename" | "empty" | "file_size" | "image_size" | "course" | "scan_images";
+  | "filename"
+  | "empty"
+  | "file_size"
+  | "image_size"
+  | "course"
+  | "scan_images"
+  | "pdf_read"
+  | "pdf_preparation";
 export class IntakeClientError extends Error {
   constructor(
     readonly code: IntakeClientCode,

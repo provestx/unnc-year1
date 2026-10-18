@@ -39,8 +39,11 @@ function pdfFixture(
   text = "Synthetic lecture. Read chapter 1.",
   extra = "",
   uri = null,
+  rawContent = null,
 ) {
-  const content = `BT /F1 12 Tf 30 100 Td (${text.replace(/[\\()]/g, "\\$&")}) Tj ET`;
+  const content =
+    rawContent ??
+    `BT /F1 12 Tf 30 100 Td (${text.replace(/[\\()]/g, "\\$&")}) Tj ET`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -67,6 +70,53 @@ function pdfFixture(
   source += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R ${extra} >>\nstartxref\n${xref}\n%%EOF\n`;
   return enc.encode(source);
 }
+test("PDF body strings and comments may describe Encrypt or OpenAction without becoming active structure", async () => {
+  const parser = p.createPdfDocumentParser(pdfOptions);
+  for (const text of [
+    "The /Encrypt dictionary is optional.",
+    "The /OpenAction entry is optional.",
+    "Compare (/Encrypt) and /JavaScript entries; escaped parentheses are text.",
+  ]) {
+    const bytes = pdfFixture(text);
+    assert.equal(
+      p.inspectDocument(bytes, "lecture.pdf").mediaType,
+      "application/pdf",
+    );
+    const result = await parser.parse(bytes, "lecture.pdf");
+    assert.match(result.pages[0].text, /dictionary|entry|Compare/);
+  }
+  await parser.parse(
+    pdfFixture("Ordinary lecture", "% /Encrypt /OpenAction\n"),
+    "comment.pdf",
+  );
+  for (const [name, expected] of [
+    ["En#63rypt", "INVALID_INPUT"],
+    ["OpenAction", "UNSAFE_OUTPUT"],
+    ["Java#53cript", "UNSAFE_OUTPUT"],
+  ]) {
+    await assert.rejects(
+      parser.parse(
+        pdfFixture("The /Encrypt word is ordinary text.", `/${name} 7 0 R`),
+        "active.pdf",
+      ),
+      code(expected),
+    );
+  }
+  for (const raw of [
+    "%opaque data without a line break",
+    "(opaque unmatched string",
+    "\u0080 binary stream bytes",
+  ]) {
+    assert.throws(
+      () =>
+        p.inspectDocument(
+          pdfFixture("", "/OpenAction 7 0 R", null, raw),
+          "active-after-stream.pdf",
+        ),
+      code("UNSAFE_OUTPUT"),
+    );
+  }
+});
 function fakePdf({
   count = 1,
   text = "Safe synthetic text",

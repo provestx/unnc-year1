@@ -151,6 +151,94 @@ function checkBytes(
   if (bytes.byteLength > limits.maxBytes) throw tooLarge();
   return extension;
 }
+function pdfStructuralText(source: string): string {
+  // PDF literal strings, hex strings and comments are data, not name tokens.
+  // Keep the old conservative scan for opaque/broken syntax. The complete
+  // PDF.js action/attachment/annotation checks below remain mandatory.
+  const parts: string[] = [];
+  const lengths: (number | null)[] = [];
+  let closedLength: number | null = null;
+  // Object streams contain PDF objects, rather than ordinary stream data.
+  // Ambiguous/encoded layouts retain the original strict preflight.
+  if (
+    /\/ObjStm(?=[\s/<>\[\]()])/i.test(
+      source.replace(/#([\da-f]{2})/gi, (_, h: string) =>
+        String.fromCharCode(parseInt(h, 16)),
+      ),
+    )
+  )
+    return source;
+  let copied = 0;
+  for (let i = 0; i < source.length; i++) {
+    const start = i;
+    const stream =
+      source.startsWith("stream", i) && /\s/.test(source[i - 1] ?? "")
+        ? /^stream(?:\r\n|\n|\r)/.exec(source.slice(i, i + 8))
+        : null;
+    if (stream) {
+      if (closedLength === null) return source;
+      const data = i + stream[0].length,
+        end = data + closedLength;
+      if (
+        !Number.isSafeInteger(end) ||
+        end > source.length ||
+        !/^(?:\r\n|\n|\r)?endstream(?=[\s/<>\[\]()])/i.test(
+          source.slice(end, end + 32),
+        )
+      )
+        return source;
+      parts.push(source.slice(copied, data), " ");
+      copied = end;
+      i = end - 1;
+      closedLength = null;
+      continue;
+    } else if (source[i] === "%") {
+      while (i < source.length && !/[\r\n]/.test(source[i])) i++;
+    } else if (source[i] === "(") {
+      let depth = 1;
+      for (i++; i < source.length && depth; i++) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === "(") {
+          if (++depth > 64) return source;
+        } else if (source[i] === ")") depth--;
+      }
+      if (depth) return source;
+    } else if (source[i] === "<" && source[i + 1] !== "<") {
+      for (i++; i < source.length && source[i] !== ">"; i++)
+        if (!/[\da-f\s]/i.test(source[i])) return source;
+      if (i === source.length) return source;
+      i++;
+    } else {
+      if (source[i] === "<" && source[i + 1] === "<") {
+        lengths.push(null);
+        i++;
+      } else if (source[i] === ">" && source[i + 1] === ">") {
+        if (!lengths.length) return source;
+        closedLength = lengths.pop() ?? null;
+        i++;
+      } else if (source[i] === "/" && lengths.length) {
+        if (!/^\/Length(?=[\s/<>\[\]()])/.test(source.slice(i, i + 16)))
+          continue;
+        if (lengths[lengths.length - 1] !== null) return source;
+        const length = /^\/Length\s+(\d+)(?!\d)(?!\s+\d+\s+R)/.exec(
+          source.slice(i, i + 80),
+        );
+        if (!length) return source;
+        lengths[lengths.length - 1] = Number(length[1]);
+      }
+      const value = source.charCodeAt(i);
+      if (value > 126 || (value < 32 && !/[\t\n\f\r]/.test(source[i])))
+        return source;
+      continue;
+    }
+    if (parts.length > 200_000) return source;
+    parts.push(source.slice(copied, start), " ");
+    copied = i;
+    i--;
+  }
+  parts.push(source.slice(copied));
+  return parts.join("");
+}
 function pdfPreflight(bytes: Uint8Array) {
   const source = latin.decode(bytes);
   if (
@@ -159,8 +247,18 @@ function pdfPreflight(bytes: Uint8Array) {
   )
     throw bad();
   // Decode PDF name escapes so /Java#53cript is not a raw-token bypass.
-  const names = source.replace(/#([\da-f]{2})/gi, (_, hex: string) =>
+  let names = source.replace(/#([\da-f]{2})/gi, (_, hex: string) =>
     String.fromCharCode(parseInt(hex, 16)),
+  );
+  if (
+    !/\/(?:Encrypt|JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|EmbeddedFiles|RichMedia|XFA|AcroForm|GoToR|GoToE|SubmitForm|ImportData)(?=[\s/<>\[\]()])/i.test(
+      names,
+    )
+  )
+    return;
+  names = pdfStructuralText(source).replace(
+    /#([\da-f]{2})/gi,
+    (_, hex: string) => String.fromCharCode(parseInt(hex, 16)),
   );
   if (/\/(?:Encrypt)(?=[\s/<>\[\]()])/i.test(names)) throw bad();
   if (

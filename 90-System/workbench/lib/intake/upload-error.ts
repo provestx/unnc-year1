@@ -8,13 +8,18 @@ const messages: Record<UploadInputIssue, string> = {
   image_size: "图片超过 8 MiB 的上传大小限制，尚未上传。",
   course: "请选择当前账号中的课程后上传。",
   scan_images: "扫描 PDF 的截图必须为 PNG，最多 8 页且合计不超过 8 MiB。",
+  pdf_read: "当前 PDF 读取校验未通过，文件尚未上传。",
+  pdf_preparation:
+    "当前设备暂未完成 PDF 读取或截图准备，文件尚未上传；可以重试。",
 };
 
 // Upload has no classification, task or deadline inputs. Keep its rejection
 // separate from the later draft-confirmation form, without guessing its cause.
 export function uploadErrorMessage(error: IntakeClientError): string | null {
-  if (error.code !== "INVALID_INPUT") return null;
   if (error.uploadIssue) return messages[error.uploadIssue];
+  if (error.code === "UNSAFE_OUTPUT")
+    return "文件安全校验未通过，尚未上传。请保留错误编号以便排查。";
+  if (error.code !== "INVALID_INPUT") return null;
   if (error.status === 413)
     return "上传未通过大小或暂存容量限制。图片最多 8 MiB，其他支持的文件最多 20 MiB；同时暂存最多 5 份，每日上传最多 100 MiB。";
   if (error.status === 415)
