@@ -71,6 +71,7 @@ function running(record, deadline = expired) {
   return record;
 }
 async function fixture(t) {
+  let clock = now;
   let outbound = 0,
     modelCalls = 0,
     parserCalls = 0;
@@ -118,7 +119,7 @@ async function fixture(t) {
   const service = new IntakeService({
     repository: repo,
     storage,
-    now: () => new Date(now),
+    now: () => new Date(clock),
     requestDrivenIntake: true,
     parser: {
       async parse() {
@@ -154,12 +155,13 @@ async function fixture(t) {
   async function save(record) {
     await db
       .prepare(
-        "UPDATE material_intakes SET state=?,revision=?,attempt=?,payload=? WHERE intake_id=?",
+        "UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=?",
       )
       .bind(
         record.status.state,
         record.status.revision,
         record.status.attempt,
+        record.status.retentionUntil,
         JSON.stringify(record),
         record.status.intakeId,
       )
@@ -183,6 +185,9 @@ async function fixture(t) {
     upload,
     seed,
     save,
+    setNow: (value) => {
+      clock = value;
+    },
     usage: () => repo.usage(who.accountId, now.slice(0, 10), now),
   };
 }
@@ -446,4 +451,306 @@ test("expired jobs still consume the unchanged 100 MiB daily byte allowance", as
       error.diagnostic.stage === "preflight",
   );
   assert.deepEqual(await oldEvidence(f, records), before);
+});
+
+function expiredStaged(record) {
+  record.status.retentionUntil = expired;
+  return record;
+}
+function withAutomatic(record, lease = null) {
+  record.autoProcess = {
+    version: 1,
+    authorizationRevision: crypto.randomUUID(),
+    grantRevision: "synthetic",
+    courseId: crypto.randomUUID(),
+    courseName: "Synthetic",
+    generateExercises: false,
+    requestedAt: record.uploadedAt,
+    uploadOperationId: crypto.randomUUID(),
+    uploadRequestHash: "1".repeat(64),
+    sourceSha256: record.original.serverSha256,
+    parseOperationId: crypto.randomUUID(),
+    archiveOperationId: crypto.randomUUID(),
+    revokedAt: null,
+    reviewRequired: true,
+    state: "queued",
+    stage: "parse",
+    errorCode: null,
+    lease,
+  };
+  return record;
+}
+
+test("expired staged nondrafts free only active slots, retaining rows, originals, operations and daily bytes", async (t) => {
+  const f = await fixture(t);
+  f.setNow("2026-10-10T11:59:59.999Z");
+  const old = await f.seed(5);
+  f.setNow(now);
+  const before = await oldEvidence(f, old);
+  assert.ok(old.every((record) => record.status.retentionUntil === expired));
+  assert.deepEqual(await f.usage(), { active: 0, bytes: 0 });
+  assert.equal(
+    (await f.service.status(who, old[0].status.intakeId)).state,
+    "staged",
+  );
+  assert.equal(
+    await f.service.process({
+      intakeId: old[0].status.intakeId,
+      revision: old[0].status.revision,
+      attempt: old[0].status.attempt,
+    }),
+    false,
+  );
+  assert.equal((await f.upload()).state, "staged");
+  assert.deepEqual(await f.usage(), { active: 1, bytes: pdfBytes.length });
+  assert.deepEqual(await oldEvidence(f, old), before);
+});
+
+test("staged expiry is canonical and fail-closed; retained work, drafts and live leases keep a slot", async (t) => {
+  const f = await fixture(t),
+    [base] = await f.seed(1, expiredStaged);
+  const variants = [
+    ["plain expired", (value) => value, 0],
+    [
+      "boundary inclusive",
+      (value) => {
+        value.status.retentionUntil = now;
+      },
+      0,
+    ],
+    [
+      "live retention",
+      (value) => {
+        value.status.retentionUntil = live;
+      },
+      1,
+    ],
+    ...[
+      "",
+      "invalid",
+      "2026-10-17T11:59:59Z",
+      "2026-10-17T19:59:59.999+08:00",
+      "2026-02-30T00:00:00.000Z",
+    ].map((date) => [
+      "invalid retention " + date,
+      (value) => {
+        value.status.retentionUntil = date;
+      },
+      1,
+    ]),
+    [
+      "expired automatic lease",
+      (value) =>
+        withAutomatic(value, { token: crypto.randomUUID(), until: expired }),
+      0,
+    ],
+    ...["paused", "failed", "cancelled"].map((state) => [
+      "expired automatic " + state,
+      (value) => {
+        withAutomatic(value);
+        value.autoProcess.state = state;
+      },
+      0,
+    ]),
+    ...["unknown", "archived", "unrecognized"].map((state) => [
+      "uncertain automatic " + state,
+      (value) => {
+        withAutomatic(value);
+        value.autoProcess.state = state;
+      },
+      1,
+    ]),
+    [
+      "live automatic lease",
+      (value) =>
+        withAutomatic(value, { token: crypto.randomUUID(), until: live }),
+      1,
+    ],
+    [
+      "missing lease token",
+      (value) => withAutomatic(value, { until: expired }),
+      1,
+    ],
+    [
+      "invalid lease token",
+      (value) => withAutomatic(value, { token: "not-a-token", until: expired }),
+      1,
+    ],
+    [
+      "invalid automatic lease",
+      (value) =>
+        withAutomatic(value, { token: crypto.randomUUID(), until: "invalid" }),
+      1,
+    ],
+    [
+      "missing lease field",
+      (value) => {
+        withAutomatic(value);
+        delete value.autoProcess.lease;
+      },
+      1,
+    ],
+    [
+      "offset lease",
+      (value) =>
+        withAutomatic(value, {
+          token: crypto.randomUUID(),
+          until: "2026-10-17T19:59:59.999+08:00",
+        }),
+      1,
+    ],
+    [
+      "root draft",
+      (value) => {
+        value.draft = { revision: value.status.revision, value: draft(false) };
+      },
+      1,
+    ],
+    [
+      "status draft",
+      (value) => {
+        value.status.draft = {
+          revision: value.status.revision,
+          value: draft(false),
+        };
+      },
+      1,
+    ],
+    ...["running", "unknown", "queued", "failed"].map((state) => [
+      "model " + state,
+      (value) => {
+        value.status.modelJob = { state };
+      },
+      1,
+    ]),
+    [
+      "work deadline",
+      (value) => {
+        value.workDeadline = expired;
+      },
+      1,
+    ],
+    [
+      "missing work deadline",
+      (value) => {
+        delete value.workDeadline;
+      },
+      1,
+    ],
+    [
+      "malformed automatic intent",
+      (value) => {
+        value.autoProcess = {};
+      },
+      1,
+    ],
+  ];
+  for (const [name, modify, active] of variants) {
+    const value = structuredClone(base);
+    modify(value);
+    await f.save(value);
+    assert.equal((await f.usage()).active, active, name);
+  }
+  await f.save(base);
+  for (const mutate of [
+    (value) => {
+      delete value.status.retentionUntil;
+    },
+    (value) => {
+      value.status.retentionUntil = null;
+    },
+    (value) => {
+      value.status.state = "failed";
+    },
+  ]) {
+    const value = structuredClone(base);
+    mutate(value);
+    await f.db
+      .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+      .bind(JSON.stringify(value), base.status.intakeId)
+      .run();
+    assert.equal((await f.usage()).active, 1);
+  }
+  for (const state of [
+    "failed",
+    "committed",
+    "cancelled",
+    "reclaim_pending",
+    "reclaimed",
+  ]) {
+    const value = structuredClone(base);
+    value.status.state = state;
+    await f.save(value);
+    assert.equal((await f.usage()).active, 0, state);
+  }
+});
+
+test("concurrent uploads beside expired staged records still admit exactly five new active rows", async (t) => {
+  const f = await fixture(t),
+    old = await f.seed(5, expiredStaged),
+    before = await oldEvidence(f, old);
+  const results = await Promise.allSettled(
+    Array.from({ length: 10 }, () => f.upload()),
+  );
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    5,
+  );
+  for (const result of results.filter((result) => result.status === "rejected"))
+    assert.ok(uploadCapacityError(result.reason));
+  assert.equal((await f.usage()).active, 5);
+  assert.deepEqual(await oldEvidence(f, old), before);
+});
+
+test("a delayed automatic lease cannot reactivate an excluded staged row as the sixth active task", async (t) => {
+  const f = await fixture(t),
+    [previous] = await f.seed(1, (value) =>
+      withAutomatic(expiredStaged(value)),
+    );
+  await f.seed(5);
+  const before = await oldEvidence(f, [previous]);
+  const next = structuredClone(previous);
+  next.autoProcess.state = "processing";
+  next.autoProcess.lease = { token: crypto.randomUUID(), until: live };
+  next.touchedAt = now;
+  await assert.rejects(f.repo.compareAutomatic(previous, next));
+  assert.deepEqual(await oldEvidence(f, [previous]), before);
+  assert.equal((await f.usage()).active, 5);
+  const stale = structuredClone(previous);
+  stale.status.revision = crypto.randomUUID();
+  const staleNext = structuredClone(stale);
+  staleNext.autoProcess.lease = next.autoProcess.lease;
+  assert.equal(await f.repo.compareAutomatic(stale, staleNext), false);
+  const paused = structuredClone(previous);
+  paused.autoProcess.state = "paused";
+  paused.autoProcess.errorCode = "FORBIDDEN";
+  paused.touchedAt = now;
+  assert.equal(await f.repo.compareAutomatic(previous, paused), true);
+  assert.equal((await f.usage()).active, 5);
+});
+
+test("staged TTL renewal, new work or a draft cannot reactivate a sixth task through the general CAS", async (t) => {
+  const f = await fixture(t),
+    [previous] = await f.seed(1, expiredStaged);
+  await f.seed(5);
+  const before = await oldEvidence(f, [previous]);
+  for (const mutate of [
+    (value) => {
+      value.status.retentionUntil = live;
+    },
+    (value) => {
+      value.draft = { revision: value.status.revision, value: draft(false) };
+    },
+    (value) => {
+      value.status.modelJob = { state: "unknown" };
+    },
+  ]) {
+    const next = structuredClone(previous);
+    next.status.revision = crypto.randomUUID();
+    next.touchedAt = now;
+    mutate(next);
+    await assert.rejects(f.repo.change(previous, next), capacityError);
+    assert.deepEqual(await oldEvidence(f, [previous]), before);
+    assert.equal((await f.usage()).active, 5);
+  }
 });

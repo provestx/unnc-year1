@@ -287,7 +287,7 @@ test("unknown or forged diagnostic tags cannot escape headers or logs, and unrel
   }
 });
 
-test("expired staged queue projections still occupy the unchanged capacity policy; diagnostics do not delete or relax it", async (t) => {
+test("expired staged queue projections no longer occupy active slots; old rows and bytes stay intact", async (t) => {
   const f = await setup(t),
     expired = new Date(Date.now() - 86400000).toISOString();
   for (let index = 0; index < 5; index++) {
@@ -315,11 +315,9 @@ test("expired staged queue projections still occupy the unchanged capacity polic
     ),
   );
   const puts = f.flags.puts;
-  await assert.rejects(f.upload(), (error) =>
-    expectedResource(error, "ACTIVE_INTAKES", "preflight"),
-  );
-  assert.equal(f.flags.puts, puts);
-  assert.equal(await f.rowCount(), 5);
-  assert.equal(f.objects.size, 5);
-  safeLogs(f, "ACTIVE_INTAKES", "preflight");
+  assert.equal((await f.upload()).state, "staged");
+  assert.equal(f.flags.puts, puts + 1);
+  assert.equal(await f.rowCount(), 6);
+  assert.equal(f.objects.size, 6);
+  assert.equal(f.logs.length, 0);
 });
