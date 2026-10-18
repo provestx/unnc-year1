@@ -279,11 +279,14 @@ const server = http.createServer(async (request, response) => {
       attemptId: randomUUID(),
       requestHash: "d".repeat(64),
       answerIds: state.session.answers.map((answer) => answer.answerId),
-      state: "unknown",
-      delivery: "possibly_sent",
+      state: scenario === "unsent-preparation" ? "failed" : "unknown",
+      delivery:
+        scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
     };
     state.session.revision = randomUUID();
-    return failure("GRADE_UNCERTAIN", 409);
+    return scenario === "unsent-preparation"
+      ? failure("INVALID_INPUT", 400)
+      : failure("GRADE_UNCERTAIN", 409);
   } else return failure();
   const receipt = {
     status: "saved",
@@ -507,6 +510,50 @@ for (const scenario of ["open-lost", "readback-lost"])
       await f.context.close();
     }
   });
+test("a GET-confirmed preparation not_sent preserves the saved answer and unlocks editing without resending", async () => {
+  const f = await open("unsent-preparation");
+  try {
+    await assertContext(f.page);
+    await start(f.page).click();
+    const input = f.page.getByRole("textbox", {
+      name: "我的作答",
+      exact: true,
+    });
+    await input.fill("SYNTHETIC_SAVED_BEFORE_REJECTION");
+    await f.page
+      .getByRole("button", { name: "提交并检查", exact: true })
+      .click();
+    await f.page
+      .getByText("本轮检查未发送，作答已保留。请调整作答后重试。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(posts("unsent-preparation", "grade").length, 1);
+    assert.equal(
+      states.get("unsent-preparation").session.answers.at(-1).text,
+      "SYNTHETIC_SAVED_BEFORE_REJECTION",
+    );
+    assert.ok(states.get("unsent-preparation").sessionReads >= 1);
+    const correction = f.page.getByRole("textbox", {
+      name: "我的补答",
+      exact: true,
+    });
+    assert.equal(await correction.isEnabled(), true);
+    await correction.fill("SYNTHETIC_EXPLICIT_NEW_DRAFT");
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isEnabled(),
+      true,
+    );
+    assert.equal(posts("unsent-preparation", "grade").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
 test("active dirty/pending/UNKNOWN followup preserves its answer when another feedback is selected", async () => {
   const f = await open("protected");
   const { page } = f;
