@@ -77,6 +77,11 @@ const timeoutUiSources = [
   [117, "codex/audit-ux-roundtrips-20261018"],
   [118, "codex/learning-continuity-observability-20261018"],
   [119, "codex/fix-course-image-upload-20261018"],
+  [120, "codex/fix-upload-recovery-20261018"],
+  [121, "codex/fix-course-name-intake-20261018"],
+  [122, "codex/fix-processing-pagination-20261018"],
+  [123, "codex/fix-expired-upload-status-20261018"],
+  [124, "codex/fix-pdf-literal-preflight-20261018"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,
