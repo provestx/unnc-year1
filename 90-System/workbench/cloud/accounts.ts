@@ -537,7 +537,11 @@ async function identify(
   env: AccountEnv,
   request: Request,
   helpers: Helpers,
-  options: { touchSession?: boolean; signal?: AbortSignal } = {},
+  options: {
+    touchSession?: boolean;
+    signal?: AbortSignal;
+    readDisplayName?: boolean;
+  } = {},
 ): Promise<Identity | null> {
   // Cancellation applies only to read-only revalidation. Session-touch writes
   // retain their existing acknowledgement semantics.
@@ -606,7 +610,11 @@ async function identify(
         : null;
     assertAccessReadActive(signal);
     let username = legacyBinding ? "Provest" : row.username || row.role;
-    if (row.role === "user" && env.STAGE2_ACCESS_ENABLED === "true") {
+    if (
+      row.role === "user" &&
+      env.STAGE2_ACCESS_ENABLED === "true" &&
+      options.readDisplayName !== false
+    ) {
       const profile = await env.DB.prepare(
         "SELECT display_username FROM account_profiles WHERE user_id=?",
       )
@@ -648,7 +656,11 @@ export function resolveAccountIdentity(
   env: AccountEnv,
   request: Request,
   legacyRole: Helpers["legacyRole"],
-  options: { touchSession?: boolean; signal?: AbortSignal } = {},
+  options: {
+    touchSession?: boolean;
+    signal?: AbortSignal;
+    readDisplayName?: boolean;
+  } = {},
 ) {
   return identify(
     env,

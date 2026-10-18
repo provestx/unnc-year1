@@ -277,12 +277,16 @@ export class D1DailyUsage {
     const day = this.day();
     const month = day.slice(0, 7);
     const totals = await this.statement(
-      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN ${held}+${spent} ELSE 0 END),0) t FROM ai_daily_usage`,
+      // All four totals concern this Beijing month. Keep the exact CASE
+      // predicates, but use the existing day index to exclude older history.
+      `SELECT COALESCE(SUM(CASE WHEN principal_key=? AND day=? THEN ${activeQuestions} ELSE 0 END),0) q,COALESCE(SUM(CASE WHEN purpose='practice' AND day=? THEN ${held}+${spent} ELSE 0 END),0) p,COALESCE(SUM(CASE WHEN day=? THEN ${held}+${spent} ELSE 0 END),0) d,COALESCE(SUM(CASE WHEN substr(day,1,7)=? THEN ${held}+${spent} ELSE 0 END),0) t FROM ai_daily_usage WHERE day>=? AND day<date(?,'+1 month')`,
       principalKey,
       day,
       day,
       day,
       month,
+      month,
+      month + "-01",
     ).first<{ q: number; p: number; d: number; t: number }>();
     checkActive(signal);
     if (
