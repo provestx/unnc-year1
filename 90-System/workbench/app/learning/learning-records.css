@@ -67,7 +67,7 @@
   top: 50%;
   left: 50%;
   z-index: 51;
-  transform: translate(-50%, -50%);
+  translate: -50% -50%;
   width: min(760px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 48px);

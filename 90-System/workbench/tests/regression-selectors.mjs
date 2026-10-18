@@ -100,13 +100,16 @@ test("actual Node CLI executes the previously omitted production-package failure
 });
 test("browser selection preserves all previous files and includes integrated recovery flows", () => {
   const selected = selectBrowserRegression(app);
-  assert.equal(selected.length, 35);
+  assert.equal(selected.length, 36);
   assert.equal(new Set(selected).size, selected.length);
   assert.ok(selected.includes("tests/browser/stage6-maintenance.mjs"));
   assert.ok(selected.includes("tests/browser/registration-transient.mjs"));
   assert.ok(selected.includes("tests/browser/frontend-focus-usability.mjs"));
   assert.ok(selected.includes("tests/browser/production-smoke-pdf.mjs"));
   assert.ok(selected.includes("tests/browser/pdf-passive-upload.mjs"));
+  assert.ok(
+    selected.includes("tests/browser/saved-practice-dialog-layout.mjs"),
+  );
   assert.ok(selected.includes("tests/browser/stage6-focus-scope.mjs"));
   assert.ok(selected.includes("tests/browser/stage7-draft-leave.mjs"));
   assert.ok(selected.includes("tests/browser/stage6-workspace-recovery.mjs"));

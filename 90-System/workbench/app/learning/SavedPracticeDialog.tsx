@@ -35,6 +35,7 @@ export function SavedPracticeDialog({
   entry,
   session,
   busy,
+  writing,
   pending,
   error,
   recovery,
@@ -49,6 +50,7 @@ export function SavedPracticeDialog({
   entry: LearningHistory[number];
   session: LearningSession | null;
   busy: boolean;
+  writing: boolean;
   pending: boolean;
   error: string;
   recovery: React.ReactNode;
@@ -68,13 +70,13 @@ export function SavedPracticeDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !locked) onClose();
+        if (!open && !writing && !pending) onClose();
       }}
     >
       <DialogContent
         className="saved-practice-dialog"
         closeButtonLabel="关闭练习卡片"
-        showCloseButton={!locked}
+        showCloseButton={!writing && !pending}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (
