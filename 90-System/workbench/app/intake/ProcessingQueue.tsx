@@ -146,6 +146,7 @@ export function ProcessingQueue({
     mounted = useRef(true),
     reading = useRef<number | null>(null),
     revision = useRef(0);
+  const queueWindow = useRef({ pages: 1, oldestId: null as string | null });
   const protectedSlots = useRef(
     new Map<string, { id: string; content: string }>(),
   );
@@ -170,21 +171,59 @@ export function ProcessingQueue({
       reading.current = request;
       setBusy(true);
       try {
-        const next = await client.queue(cursor);
+        let next = await client.queue(cursor);
         if (!mounted.current || request !== revision.current) return;
+        let pages = 1;
+        const seenCursors = new Set<string>();
+        // A poll must cover the already visible older rows. New uploads can
+        // shift page boundaries, so continue to the previous oldest item.
+        const oldest = cursor ? null : queueWindow.current.oldestId;
+        while (
+          oldest &&
+          next.nextCursor &&
+          !next.items.some((item) => item.intakeId === oldest)
+        ) {
+          // Bounded reads: on excessive churn or a cyclic cursor preserve the
+          // entire confirmed window and keep its active polling/error state.
+          if (
+            pages >= queueWindow.current.pages + 4 ||
+            seenCursors.has(next.nextCursor)
+          )
+            throw new Error("Queue window changed during refresh");
+          seenCursors.add(next.nextCursor);
+          const older = await client.queue(next.nextCursor);
+          if (!mounted.current || request !== revision.current) return;
+          next = {
+            ...older,
+            items: Array.from(
+              new Map(
+                [...next.items, ...older.items].map((item) => [
+                  item.intakeId,
+                  item,
+                ]),
+              ).values(),
+            ),
+          };
+          pages++;
+        }
+        queueWindow.current = {
+          pages: cursor ? queueWindow.current.pages + 1 : pages,
+          oldestId:
+            next.items.at(-1)?.intakeId ??
+            (cursor ? queueWindow.current.oldestId : null),
+        };
         setPage((previous) =>
           cursor && previous
             ? {
                 ...next,
-                items: [
-                  ...previous.items.filter(
-                    (item) =>
-                      !next.items.some(
-                        (fresh) => fresh.intakeId === item.intakeId,
-                      ),
-                  ),
-                  ...next.items,
-                ],
+                items: Array.from(
+                  new Map(
+                    [...previous.items, ...next.items].map((item) => [
+                      item.intakeId,
+                      item,
+                    ]),
+                  ).values(),
+                ),
               }
             : next,
         );
