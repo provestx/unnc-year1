@@ -161,7 +161,7 @@ async function matchingReceipt(input) {
     intakeRevision: "intake-3",
     materialVersionId: ID.material,
     uploadReceiptId: ID.receipt,
-    taskIds: [],
+    taskIds: input.tasks.map((task) => task.draftTaskId),
     contributor: {
       accountId: ID.account,
       displayName: "Synthetic_Contributor",
@@ -182,7 +182,7 @@ const render = () => root.render(<>
   <IntakePanel {...window.__fixture}
     onCommitted={(receipt) => { window.__receipts.push(receipt); document.getElementById("saved-result").textContent = "已保存的资料 · " + receipt.materialVersionId; }}
     onIntakeIdChange={(id) => window.__intakeIds.push(id)}
-    onProtectionChange={(value) => { window.__protected = value; }} />
+    onProtectionChange={(value, contents) => { window.__protected = value; window.__protectedContents = contents; }} />
   <p id="saved-result"></p>
 </>);
 window.__setCourses = (courses) => { window.__fixture.exactCourses = courses; render(); };
@@ -297,6 +297,15 @@ const server = http.createServer(async (request, response) => {
             ? "failed"
             : "awaiting_confirmation",
       );
+      if (scenario === "deadline-source") {
+        fixture.current.draft.value.tasks[0].deadline = {
+          basis: "source",
+          value: "2026-10-20T18:00:00+08:00",
+        };
+        fixture.current.draft.value.tasks[0].evidence = [
+          { page: 1, excerpt: "Synthetic deadline 2026-10-20T18:00:00+08:00" },
+        ];
+      }
       if (
         [
           "poll-recovery",
@@ -778,7 +787,7 @@ test("lost confirmation remains protected after committed status and retries its
     assert.equal(await page.evaluate(() => window.__protected), true);
     await record(page, "unresolved-confirmation");
     await page
-      .getByRole("button", { name: "重试同一次确认", exact: true })
+      .getByRole("button", { name: "确认上次保存结果", exact: true })
       .click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     assert.equal(
@@ -808,7 +817,7 @@ for (const action of ["cancel", "resume"]) {
         assert.equal(await page.evaluate(() => window.__protected), true);
         await page
           .getByRole("button", {
-            name: action === "cancel" ? "重试同一次取消" : "重试同一次恢复",
+            name: action === "cancel" ? "核对上次取消结果" : "核对上次恢复结果",
             exact: true,
           })
           .click();
@@ -955,5 +964,100 @@ test("a later trusted course catalog enables upload without replacing the select
     await assertClean(opened);
   } finally {
     await context.close();
+  }
+});
+
+test("deadline controls on mobile preserve material evidence and show personal-plan basis after editing", async () => {
+  const opened = await open("deadline-source", 360);
+  const { page } = opened;
+  try {
+    assert.equal(
+      await page.getByLabel("截止日期", { exact: true }).inputValue(),
+      "2026-10-20",
+    );
+    assert.equal(
+      await page.getByLabel("截止时间", { exact: true }).inputValue(),
+      "18:00:00",
+    );
+    await page.getByLabel("截止日期", { exact: true }).fill("2026-10-21");
+    await page
+      .getByText("依据已变更：材料中的截止 → 我的计划。", { exact: false })
+      .waitFor();
+    await page.getByLabel("截止时间", { exact: true }).fill("09:30");
+    await page
+      .getByLabel("截止时区（UTC 偏移）", { exact: true })
+      .selectOption("-05:00");
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+    const input = JSON.parse(posts("deadline-source", "confirm")[0].body);
+    assert.deepEqual(input.tasks[0].deadline, {
+      basis: "proposed",
+      value: "2026-10-21T09:30:00-05:00",
+    });
+    assert.equal(
+      input.tasks[0].evidence[0].excerpt,
+      "Synthetic deadline 2026-10-20T18:00:00+08:00",
+    );
+    const viewport = await viewportState(page);
+    assert.ok(viewport.scrollWidth <= viewport.width);
+    await assertClean(opened);
+  } finally {
+    await opened.context.close();
+  }
+});
+
+test("unfinished dates and pending confirmation cannot create a save operation; no deadline remains explicit", async () => {
+  const opened = await open("deadline-incomplete", 360);
+  const { page } = opened;
+  try {
+    await page.getByLabel("截止性质", { exact: true }).selectOption("proposed");
+    const before = await page.evaluate(() =>
+      JSON.stringify(window.__protectedContents),
+    );
+    await page.getByLabel("截止日期", { exact: true }).fill("2026-12-30");
+    await page
+      .getByText("请补全有效的日期与时间后保存。", { exact: false })
+      .waitFor();
+    const partial = await page.evaluate(() =>
+      JSON.stringify(window.__protectedContents),
+    );
+    assert.notEqual(partial, before);
+    await page.getByLabel("截止日期", { exact: true }).fill("2026-12-31");
+    await page.waitForFunction(
+      (previous) => JSON.stringify(window.__protectedContents) !== previous,
+      partial,
+    );
+    assert.equal(await page.evaluate(() => window.__protected), true);
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(posts("deadline-incomplete", "confirm").length, 0);
+    await page
+      .getByLabel("截止性质", { exact: true })
+      .selectOption("needs_confirmation");
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    assert.equal(posts("deadline-incomplete", "confirm").length, 0);
+    await page.getByLabel("截止性质", { exact: true }).selectOption("none");
+    assert.equal(
+      await page.getByLabel("截止日期", { exact: true }).isDisabled(),
+      true,
+    );
+    await page
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .click();
+    await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+    assert.deepEqual(
+      JSON.parse(posts("deadline-incomplete", "confirm")[0].body).tasks[0]
+        .deadline,
+      { basis: "none", value: null },
+    );
+    await assertClean(opened);
+  } finally {
+    await opened.context.close();
   }
 });

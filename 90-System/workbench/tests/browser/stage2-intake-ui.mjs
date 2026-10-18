@@ -963,7 +963,7 @@ test(
         .click();
       await page.getByText("处理异常，结果待确认", { exact: true }).waitFor();
       await page
-        .getByRole("button", { name: "重试同一次确认", exact: true })
+        .getByRole("button", { name: "确认上次保存结果", exact: true })
         .click();
       await page.getByText("已确认保存到网站", { exact: true }).waitFor();
       const posted = requests.filter(

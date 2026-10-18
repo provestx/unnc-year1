@@ -89,7 +89,9 @@ test("native courses already projected into snapshot do not claim empty material
     const own = data([course()]),
       snapshot = structuredClone(own);
     const materials = render(own, principal(role), courseId);
-    assert.match(materials, /下方资料列表包含本人全部课程的已上传课件/);
+    assert.match(materials, /下方默认显示当前课程的已上传课件/);
+    assert.match(materials, /也可切换至全部课程/);
+    assert.doesNotMatch(materials, /下方资料列表包含本人全部课程/);
     assert.match(materials, /href="#owned-material-library"/);
     assert.doesNotMatch(materials, /份资料|课程已登记，等待资料|0 条记录/);
     const weakness = render(own, principal(role), courseId, "weakness");

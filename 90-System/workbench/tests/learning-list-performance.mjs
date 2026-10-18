@@ -10,6 +10,7 @@ import {
 import {
   syntheticProvider,
   SOURCE,
+  COURSE,
   textPdf,
 } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
@@ -287,9 +288,11 @@ for (const runtime of ["SQLite", "D1"]) {
         assert.deepEqual(Object.keys(item).sort(), [
           "committedAt",
           "contributor",
+          "courseId",
           "filename",
           "materialVersionId",
         ]);
+      assert.ok(items.every((item) => item.courseId === COURSE.courseId));
       const serialized = JSON.stringify(items);
       assert.ok(!serialized.includes("SYNTHETIC_SOURCE_ONLY"));
       assert.ok(!serialized.includes(questionPrompts[0]));
@@ -423,3 +426,20 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.modelRequests.length, 1);
   });
 }
+
+test("material list course metadata requires explicit client opt-in; cached strict clients keep the old shape", async (t) => {
+  const f = await setup(t, "SQLite");
+  const legacy = await f.call(ALICE, "/materials/mine");
+  assert.equal(legacy.status, 200);
+  const previous = await legacy.json();
+  assert.equal("courseId" in previous.materials[0], false);
+  const updated = await f.call(ALICE, "/materials/mine", {
+    headers: { "X-Workbench-Material-Course": "1" },
+  });
+  assert.equal(updated.status, 200);
+  const current = await updated.json();
+  assert.equal(current.materials[0].courseId, COURSE.courseId);
+  const { courseId: _courseId, ...item } = current.materials[0];
+  void _courseId;
+  assert.deepEqual(item, previous.materials[0]);
+});

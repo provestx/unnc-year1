@@ -315,7 +315,7 @@ test("D1 UI: quota denial retains both saved and unsaved answers and retries onl
     .filter({ hasText: "剩余 0/100 题" })
     .waitFor();
   await view.panel
-    .getByRole("button", { name: "继续核对原操作", exact: true })
+    .getByRole("button", { name: "查看上次批改状态", exact: true })
     .click();
   await view.panel
     .getByRole("alert")
@@ -510,7 +510,7 @@ test(
       .getByRole("button", { name: "保存本题作答", exact: true })
       .click();
     await view.panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "确认上次保存结果", exact: true })
       .waitFor();
     assert.equal(
       await view.panel.getByLabel("我的新作答", { exact: false }).isDisabled(),
@@ -524,7 +524,7 @@ test(
     );
     assert.equal(committed.receipt.status, "saved");
     await view.panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "确认上次保存结果", exact: true })
       .click();
     await savedAnswer(view.panel, "SYNTHETIC_LOST_REPLY_ANSWER").waitFor();
     assert.equal(requestBodies.length, 2);

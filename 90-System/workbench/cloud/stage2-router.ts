@@ -405,7 +405,17 @@ async function dispatch(
         receipt.operationId,
       );
     } else throw new Stage2BoundaryError("NOT_FOUND");
-    return learningJson({ receipt });
+    // Older clients require a receipt-only envelope. Opt in explicitly so mixed
+    // asset versions keep their existing strict response validation.
+    if (request.headers.get("X-Learning-Readback") !== "session")
+      return learningJson({ receipt });
+    // Keep the normal identity/source-validated readback in this request, so a
+    // trusted mutation response can confirm saving without a second full GET.
+    const session = await learning.readSession(principal, receipt.sessionId);
+    const bound = path.endsWith("/grade")
+      ? session.job?.operationId === receipt.operationId
+      : session.revision === receipt.revision;
+    return learningJson({ receipt, ...(bound ? { session } : {}) });
   }
   if (path === "/api/local/v2/me") {
     query(url, z.object({}).strict());
@@ -565,7 +575,19 @@ async function dispatch(
       const library = await requireAdapter(adapters.materialLibrary)(principal);
       const valid = ownedMaterialSchema.array().max(50).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
-      return json({ contractVersion: CONTRACT_VERSION, materials: valid.data });
+      // Older cached clients use a strict item schema. Only upgraded clients
+      // opt into the extra display metadata; identity/eligibility is unchanged.
+      const courseMetadata =
+        request.headers.get("X-Workbench-Material-Course") === "1";
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        materials: courseMetadata
+          ? valid.data
+          : valid.data.map(({ courseId: _courseId, ...material }) => {
+              void _courseId;
+              return material;
+            }),
+      });
     }
     if (path.endsWith("/preview")) {
       const input = query(url, queryVersion);

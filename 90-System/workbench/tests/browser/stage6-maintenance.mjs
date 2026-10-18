@@ -266,7 +266,7 @@ test(
       .click();
     assert.equal((await deniedSave).status(), 503);
     await panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "确认上次保存结果", exact: true })
       .waitFor();
     assert.equal(
       await panel.getByLabel("我的新作答", { exact: false }).isDisabled(),
@@ -307,7 +307,7 @@ test(
         response.request().method() === "POST",
     );
     await panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "确认上次保存结果", exact: true })
       .click();
     assert.equal((await recovered).status(), 200);
     await savedAnswer(panel, answer).waitFor();

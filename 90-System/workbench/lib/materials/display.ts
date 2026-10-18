@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { uuid, contributorSchema, type Eligibility } from "../stage2-contracts";
+import {
+  uuid,
+  contributorSchema,
+  type Eligibility,
+  type CourseIdentity,
+} from "../stage2-contracts";
 
 // Only MaterialService.personalOriginal supplies this per-session descriptor.
 // It is display metadata, never a grant to read the original endpoint.
@@ -15,6 +20,8 @@ export const ownedMaterialSchema = z
   .object({
     materialVersionId: uuid,
     filename: z.string().min(1).max(200),
+    // Absent on older responses; unknown affiliation is never inferred.
+    courseId: uuid.nullable().optional(),
     committedAt: z.string().datetime({ offset: true }),
     contributor: contributorSchema.nullable(),
   })
@@ -54,4 +61,30 @@ export function selectMaterialPreview(
         : ("unavailable" as const),
     initialReady: qualified && access.initialQuestions === "ready",
   };
+}
+
+// A legacy route may use an explicit catalog alias. Display names and filenames
+// never establish a course association; ambiguous aliases match no course.
+export function resolveMaterialCourseId(
+  selected: string | undefined,
+  courses: readonly CourseIdentity[],
+): string | null {
+  if (!selected) return null;
+  const exact = courses.find((course) => course.courseId === selected);
+  if (exact) return exact.courseId;
+  const matches = courses.filter((course) =>
+    course.aliases.some(
+      (alias) => alias.source === "legacy" && alias.value === selected,
+    ),
+  );
+  return matches.length === 1 ? matches[0].courseId : null;
+}
+
+export function materialsForCourse(
+  materials: readonly OwnedMaterial[],
+  courseId: string | null,
+): OwnedMaterial[] {
+  return courseId
+    ? materials.filter((material) => material.courseId === courseId)
+    : [];
 }

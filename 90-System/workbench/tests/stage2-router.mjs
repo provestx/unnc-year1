@@ -114,6 +114,11 @@ test("learning receipt includes own-account remaining without another quota rese
   };
   f.adapters.learning = {
     saveAnswer: async () => receipt,
+    readSession: async (principal, sessionId) => {
+      assert.equal(principal, f.principal);
+      assert.equal(sessionId, receipt.sessionId);
+      return { sessionId, revision: receipt.revision };
+    },
     remaining: async (principal) => {
       assert.equal(principal, f.principal);
       return remaining;
@@ -121,6 +126,7 @@ test("learning receipt includes own-account remaining without another quota rese
   };
   const response = await stage2Request(
     f.request("/api/local/v2/learning/answer", {
+      headers: { "X-Learning-Readback": "session" },
       body: JSON.stringify({
         contractVersion: "unnc-stage2-v1",
         operationId: intakeId,
@@ -136,6 +142,7 @@ test("learning receipt includes own-account remaining without another quota rese
   assert.deepEqual(await response.json(), {
     contractVersion: "unnc-stage2-v1",
     receipt,
+    session: { sessionId: receipt.sessionId, revision: receipt.revision },
     remaining,
   });
 });
@@ -555,4 +562,91 @@ test("clean-page redirect fallback is refused without reading an original", asyn
     "UNAVAILABLE",
   );
   assert.equal(originalReads, 0);
+});
+
+test("learning readback is opt-in, binds exact answer revision or grade job, and keeps read failures closed", async () => {
+  for (const [route, optIn, snapshot, include] of [
+    ["answer", false, null, false],
+    ["answer", true, { sessionId: versionId, revision: "r1" }, true],
+    ["answer", true, { sessionId: versionId, revision: "r2" }, false],
+    [
+      "grade",
+      true,
+      { sessionId: versionId, revision: "r2", job: { operationId: intakeId } },
+      true,
+    ],
+    [
+      "grade",
+      true,
+      { sessionId: versionId, revision: "r2", job: { operationId: id } },
+      false,
+    ],
+  ]) {
+    const f = fixture();
+    f.principal.capabilities.push("own:learning:write", "own:learning:grade");
+    const receipt = {
+      status: "saved",
+      operationId: intakeId,
+      requestHash: "1".repeat(64),
+      sessionId: versionId,
+      revision: "r1",
+    };
+    let reads = 0;
+    f.adapters.learning = {
+      saveAnswer: async () => receipt,
+      requestGrade: async () => receipt,
+      executeGrade: async () => ({ state: "complete" }),
+      readSession: async (principal, sessionId) => {
+        reads++;
+        assert.equal(principal, f.principal);
+        assert.equal(sessionId, receipt.sessionId);
+        return snapshot;
+      },
+      remaining: async () => null,
+    };
+    const response = await stage2Request(
+      f.request("/api/local/v2/learning/" + route, {
+        headers: optIn ? { "X-Learning-Readback": "session" } : {},
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          operationId: intakeId,
+          sessionId: versionId,
+          expectedRevision: "r0",
+          ...(route === "answer"
+            ? { questionId: "q1", answer: "SYNTHETIC" }
+            : {}),
+        }),
+      }),
+      f.adapters,
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.deepEqual(body, {
+      contractVersion: "unnc-stage2-v1",
+      receipt,
+      ...(include ? { session: snapshot } : {}),
+      remaining: null,
+    });
+    assert.equal(reads, Number(optIn));
+  }
+  const f = fixture();
+  f.principal.capabilities.push("own:learning:write");
+  f.adapters.learning = {
+    saveAnswer: async () => ({ sessionId: versionId, revision: "r1" }),
+    readSession: async () => {
+      throw new Stage2BoundaryError("SOURCE_UNAVAILABLE", 403);
+    },
+  };
+  const response = await stage2Request(
+    f.request("/api/local/v2/learning/answer", {
+      headers: { "X-Learning-Readback": "session" },
+      body: JSON.stringify({ contractVersion: "unnc-stage2-v1" }),
+    }),
+    f.adapters,
+  );
+  assert.equal(response.status, 403);
+  const body = await response.json();
+  assert.equal(body.error.code, "SOURCE_UNAVAILABLE");
+  assert.equal(body.receipt, undefined);
+  assert.equal(body.session, undefined);
 });

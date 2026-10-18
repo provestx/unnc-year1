@@ -61,6 +61,7 @@
   display: block;
   width: 100%;
   box-sizing: border-box;
+  min-width: 0;
   border: 1px solid var(--border, #cad2dc);
   border-radius: 7px;
   background: var(--background, #fff);
@@ -126,6 +127,9 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
+}
+.intake-fields > label {
+  min-width: 0;
 }
 .intake-wide {
   grid-column: 1 / -1;

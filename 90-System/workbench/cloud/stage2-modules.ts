@@ -431,8 +431,9 @@ export function createStage2Modules(
         }
         const rows = await db
           .prepare(
-            `SELECT r.version_id,r.committed_at,json_extract(i.payload,'$.filename') filename
+            `SELECT r.version_id,r.committed_at,json_extract(v.payload,'$.version.courseId') course_id,json_extract(i.payload,'$.filename') filename
         FROM material_upload_receipts r JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
+        JOIN material_versions v ON v.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
@@ -442,6 +443,7 @@ export function createStage2Modules(
           .bind(fresh.accountId)
           .all<{
             version_id: string;
+            course_id: string;
             committed_at: string;
             filename: string;
           }>();
@@ -455,6 +457,7 @@ export function createStage2Modules(
               ownedMaterialSchema.parse({
                 materialVersionId: row.version_id,
                 filename: row.filename,
+                courseId: row.course_id,
                 committedAt: row.committed_at,
                 contributor: await projectContributor(
                   db,

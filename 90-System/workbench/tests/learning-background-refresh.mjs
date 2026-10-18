@@ -219,6 +219,9 @@ function fixture(factory = privateFactory, drill = false) {
     return pending.promise.then(() => structuredClone(value));
   };
   const client = {
+    async mutateWithSession(route, input) {
+      return { receipt: await this.mutate(route, input) };
+    },
     async mutate(route, input) {
       await gate("POST " + route, null);
       current = {
@@ -306,6 +309,10 @@ function fixture(factory = privateFactory, drill = false) {
     "RefreshError",
     "Notice",
     "Loaded",
+    "HistoryState",
+    "InitialState",
+    "RefreshLoading",
+    "OperationRoute",
   ]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context["set" + name] = (value) => {

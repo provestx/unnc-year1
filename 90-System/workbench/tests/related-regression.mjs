@@ -267,3 +267,53 @@ test("CI bash pipeline preserves selector failure through tee", (t) => {
     /RELATED_REGRESSION_FAILED/,
   );
 });
+
+test("durable upload scheduler keeps direct alarm and runner coverage without global handler fan-out", (t) => {
+  const f = fixture(t);
+  const names = [
+    "automatic-upload-wakeup",
+    "automatic-upload-runner",
+    "runtime-configuration-1-1",
+  ];
+  f.write("cloud/routine-fire.ts", "export const alarm = 1;\n");
+  f.write("cloud/handler.ts", 'import "./routine-fire.ts";\n');
+  for (const name of names)
+    f.write(`tests/${name}.mjs`, 'import "../cloud/routine-fire.ts";\n');
+  for (let index = 0; index < 101; index++)
+    f.write(
+      `tests/global-server-${index}.mjs`,
+      'import "../cloud/handler.ts";\n',
+    );
+  const base = f.commit();
+  f.write("cloud/routine-fire.ts", "export const alarm = 2;\n");
+  const result = selectRelatedRegression({
+    cwd: f.cwd,
+    base,
+    head: f.commit(),
+  });
+  assert.deepEqual(
+    result.selectedFiles,
+    names.map((name) => `tests/${name}.mjs`).sort(),
+  );
+  assert.equal(result.fullNode, false);
+  assert.ok(
+    result.selectedFiles.every((file) =>
+      result.reasons[file].some((reason) =>
+        reason.endsWith("cloud/routine-fire.ts"),
+      ),
+    ),
+  );
+});
+
+test("unmapped dependencies still traverse their consumers and retain the 100-suite refusal", (t) => {
+  const f = fixture(t);
+  f.write("lib/unmapped.ts", "export const value = 1;\n");
+  for (let index = 0; index < 101; index++)
+    f.write(`tests/unmapped-${index}.mjs`, 'import "../lib/unmapped.ts";\n');
+  const base = f.commit();
+  f.write("lib/unmapped.ts", "export const value = 2;\n");
+  assert.throws(
+    () => selectRelatedRegression({ cwd: f.cwd, base, head: f.commit() }),
+    /Related suite budget exceeds 100/,
+  );
+});

@@ -531,7 +531,7 @@ test("mastery readback interruption also requires retry before saved", async (t)
     bind(...args) {
       return wrap(statement.bind(...args));
     },
-    async first() {
+    async all() {
       if (
         committed &&
         !interrupted &&
@@ -540,7 +540,7 @@ test("mastery readback interruption also requires retry before saved", async (t)
         interrupted = true;
         throw new Error("SYNTHETIC_MASTERY_READ_INTERRUPTION");
       }
-      return statement.first();
+      return statement.all();
     },
   });
   const flaky = {
@@ -737,4 +737,47 @@ test("immutable operation evidence cannot be updated or deleted", async (t) => {
     /immutable/,
   );
   assert.equal(snapshot(f.db), before);
+});
+
+test("batch mastery reads use one owner-scoped query, preserve requested order and reject invalid or corrupt rows", async (t) => {
+  const f = await seeded(t);
+  const values = f.graded.mastery.map((m) => m.value);
+  let queries = 0;
+  const repository = new D1LearningRepository({
+    ...f.d1,
+    prepare(sql) {
+      if (sql.includes("FROM private_learning_mastery")) queries++;
+      return f.d1.prepare(sql);
+    },
+  });
+  const keys = [values[1].key, "missing", values[0].key];
+  assert.deepEqual(await repository.masteryBatch(aliceId, keys), [
+    values[1],
+    null,
+    values[0],
+  ]);
+  assert.equal(queries, 1);
+  assert.deepEqual(await repository.masteryBatch(bobId, keys), [
+    null,
+    null,
+    null,
+  ]);
+  assert.deepEqual(await repository.masteryBatch(aliceId, []), []);
+  for (const invalid of [
+    [values[0].key, values[0].key],
+    [""],
+    Array.from({ length: 21 }, (_, index) => "key-" + index),
+  ])
+    await rejects(repository.masteryBatch(aliceId, invalid), "INVALID_INPUT");
+  f.db.exec("PRAGMA ignore_check_constraints=ON");
+  f.db
+    .prepare(
+      "UPDATE private_learning_mastery SET payload=? WHERE owner_id=? AND mastery_key=?",
+    )
+    .run(
+      JSON.stringify({ ...values[0], ownerId: bobId }),
+      aliceId,
+      values[0].key,
+    );
+  await rejects(repository.masteryBatch(aliceId, keys), "UNAVAILABLE");
 });

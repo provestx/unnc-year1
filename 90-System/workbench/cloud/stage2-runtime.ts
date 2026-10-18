@@ -36,6 +36,8 @@ import {
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
 import { logIntakeFailure } from "../lib/intake/errors";
+import { notifyAutomaticUploadWakeup } from "./intake/automatic-wakeup";
+import type { RoutineFireNamespace } from "./routine-fire";
 import type { PrivateLearningService } from "./learning/service";
 import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
 import { bindAccountNamePolicy } from "./access/account-names";
@@ -323,6 +325,13 @@ export function createStage2Runtime(
         access.request(request),
       );
       if (!response) return null;
+      if (options.requestDrivenIntake)
+        await notifyAutomaticUploadWakeup(
+          request,
+          response,
+          (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
+            .ROUTINE_FIRE,
+        );
       if (
         !options.requestDrivenIntake &&
         waitUntil &&

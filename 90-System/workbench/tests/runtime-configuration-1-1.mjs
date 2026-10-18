@@ -549,7 +549,7 @@ test("configured production wiring parses a private original, recognizes real qu
       source,
     },
   });
-  const saved = await call(ALICE, "/learning/answer", {
+  let saved = await call(ALICE, "/learning/answer", {
     method: "POST",
     input: {
       contractVersion: "unnc-stage2-v1",
@@ -560,6 +560,46 @@ test("configured production wiring parses a private original, recognizes real qu
       answer: "The next best alternative forgone.",
     },
   });
+  // PR116 requires a confirmed current answer for every selected question.
+  // A partial round must fail before either model dispatch or quota reservation.
+  const partial = await call(
+    ALICE,
+    "/learning/grade",
+    {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        sessionId: opened.receipt.sessionId,
+        expectedRevision: saved.receipt.revision,
+      },
+    },
+    422,
+  );
+  assert.equal(partial.error.code, "INVALID_INPUT");
+  assert.equal(sends.length, 1, "A partial round never dispatches grading");
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT COUNT(*) AS n FROM ai_daily_usage WHERE purpose='practice'",
+      ).first()
+    ).n,
+    0,
+  );
+  for (const questionId of source.questionIds.slice(1)) {
+    saved = await call(ALICE, "/learning/answer", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        sessionId: opened.receipt.sessionId,
+        expectedRevision: saved.receipt.revision,
+        questionId,
+        answer:
+          "Scarce resources have alternative uses; compare the benefits with the opportunity cost of the choice.",
+      },
+    });
+  }
   const gradeInput = {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
@@ -573,17 +613,34 @@ test("configured production wiring parses a private original, recognizes real qu
     "/learning/session?sessionId=" + opened.receipt.sessionId,
   );
   assert.equal(aliceRefreshed.session.job.state, "complete");
-  assert.equal(aliceRefreshed.session.answers[0].grade.verdict, "correct");
+  assert.equal(
+    aliceRefreshed.session.answers.length,
+    source.questionIds.length,
+  );
+  assert.ok(
+    aliceRefreshed.session.answers.every(
+      (answer) => answer.grade?.verdict === "correct",
+    ),
+  );
   assert.deepEqual(
     (await call(ALICE, "/learning/history")).history.map(
       (entry) => entry.sessionId,
     ),
     [opened.receipt.sessionId],
   );
-  assert.equal(sends.length, 2);
   assert.equal(
-    sends[1].source.questions[0].sourceText[0].text,
-    extractedSource,
+    sends.length,
+    2,
+    "One completed round and its replay dispatch grading once",
+  );
+  assert.deepEqual(
+    sends[1].answers.map((answer) => answer.questionId),
+    source.questionIds,
+  );
+  assert.ok(
+    sends[1].source.questions.every(
+      (question) => question.sourceText[0].text === extractedSource,
+    ),
   );
   const rows = (
     await f.DB.prepare(
@@ -595,7 +652,7 @@ test("configured production wiring parses a private original, recognizes real qu
     [
       {
         purpose: "practice",
-        questions: 1,
+        questions: source.questionIds.length,
         state: "settled",
         maxOutputTokens: 2048,
       },
@@ -758,7 +815,7 @@ test("configured production wiring parses a private original, recognizes real qu
       source: bobSource,
     },
   });
-  const bobSaved = await call(BOB, "/learning/answer", {
+  let bobSaved = await call(BOB, "/learning/answer", {
     method: "POST",
     input: {
       contractVersion: "unnc-stage2-v1",
@@ -769,6 +826,20 @@ test("configured production wiring parses a private original, recognizes real qu
       answer: "The alternative forgone when choosing.",
     },
   });
+  for (const questionId of bobSource.questionIds.slice(1)) {
+    bobSaved = await call(BOB, "/learning/answer", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        sessionId: bobOpened.receipt.sessionId,
+        expectedRevision: bobSaved.receipt.revision,
+        questionId,
+        answer:
+          "Scarcity means choosing between alternative uses of resources and their benefits.",
+      },
+    });
+  }
   const bobGrade = {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
@@ -783,7 +854,19 @@ test("configured production wiring parses a private original, recognizes real qu
     "/learning/session?sessionId=" + bobOpened.receipt.sessionId,
   );
   assert.equal(bobRefreshed.session.job.state, "complete");
-  assert.equal(bobRefreshed.session.answers[0].grade.verdict, "correct");
+  assert.equal(
+    bobRefreshed.session.answers.length,
+    bobSource.questionIds.length,
+  );
+  assert.ok(
+    bobRefreshed.session.answers.every(
+      (answer) => answer.grade?.verdict === "correct",
+    ),
+  );
+  assert.deepEqual(
+    sends[4].answers.map((answer) => answer.questionId),
+    bobSource.questionIds,
+  );
   assert.deepEqual(
     (await call(BOB, "/learning/history")).history.map(
       (entry) => entry.sessionId,
@@ -834,12 +917,17 @@ test("configured production wiring parses a private original, recognizes real qu
   );
 
   const answerOne = async (actor, source) => {
+    // Quota edges intentionally use a fully answered one-question selection.
+    const singleQuestionSource = {
+      ...source,
+      questionIds: source.questionIds.slice(0, 1),
+    };
     const opened = await call(actor, "/learning/open", {
       method: "POST",
       input: {
         contractVersion: "unnc-stage2-v1",
         operationId: crypto.randomUUID(),
-        source,
+        source: singleQuestionSource,
       },
     });
     const saved = await call(actor, "/learning/answer", {
@@ -849,7 +937,7 @@ test("configured production wiring parses a private original, recognizes real qu
         operationId: crypto.randomUUID(),
         sessionId: opened.receipt.sessionId,
         expectedRevision: opened.receipt.revision,
-        questionId: source.questionIds[0],
+        questionId: singleQuestionSource.questionIds[0],
         answer: "The next best alternative forgone.",
       },
     });
@@ -861,13 +949,17 @@ test("configured production wiring parses a private original, recognizes real qu
     };
   };
   const priorQuestions = crypto.randomUUID();
+  const alreadyGraded = source.questionIds.length;
+  const earlierQuestions = 100 - alreadyGraded - 1;
   await f.run(
-    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,? ,?,'practice',?,98,1,1,'settled')",
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,? ,?,'practice',?,?,1,1,'settled')",
     priorQuestions,
     beijingDay,
     "native:" + ALICE,
     "c".repeat(64),
+    earlierQuestions,
   );
+  assert.equal((await call(ALICE, "/learning/history")).remaining.questions, 1);
   const hundredth = await answerOne(ALICE, source);
   await call(ALICE, "/learning/grade", { method: "POST", input: hundredth });
   assert.equal(sends.length, 6, "the account's 100th question is graded");

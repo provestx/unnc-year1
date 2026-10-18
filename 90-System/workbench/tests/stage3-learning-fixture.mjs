@@ -160,12 +160,13 @@ export async function setup(t, options = {}) {
   }
   let clock = new Date("2026-10-13T00:00:00.000Z");
   const identity = code.createIdentityPort({ DB, ACCOUNTS_ENABLED: "true" });
-  async function resolve(id) {
+  async function resolve(id, request) {
     const { token, hash } = tokenByAccount.get(id);
     const principal = await identity.resolve(
-      new Request("https://synthetic.invalid/api/local/v2/me", {
-        headers: { Cookie: "__Host-workbench=" + token },
-      }),
+      request ??
+        new Request("https://synthetic.invalid/api/local/v2/me", {
+          headers: { Cookie: "__Host-workbench=" + token },
+        }),
     );
     assert.ok(
       principal,
@@ -346,8 +347,8 @@ export async function setup(t, options = {}) {
     advance(days) {
       clock = new Date(clock.getTime() + days * 86400000);
     },
-    async principal(id) {
-      return resolve(id);
+    async principal(id, request) {
+      return resolve(id, request);
     },
     async revoke(id = aliceId) {
       sql

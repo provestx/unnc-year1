@@ -44,7 +44,14 @@ const principal = {
 };
 let session,
   gradeCalls = 0,
-  loseNextSaveReply = false;
+  loseNextSaveReply = false,
+  initialFailure = true,
+  historyFailure = true,
+  failNextSessionRead = false,
+  rejectNextAnswerRevision = false,
+  completeGrade = false,
+  releaseInitial;
+let initialGate = Promise.resolve();
 const operations = new Map(),
   seenSaves = [],
   errors = [];
@@ -104,6 +111,11 @@ const server = http.createServer(async (request, response) => {
       '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>*{box-sizing:border-box}body{margin:20px;font-family:sans-serif}</style></head><body><div id="root"></div><script src="/harness.js"></script></body></html>',
     );
   if (url.pathname.endsWith("/initial-questions")) {
+    if (initialFailure) {
+      response.writeHead(503);
+      return response.end("synthetic read failure");
+    }
+    await initialGate;
     response.setHeader("Content-Type", "application/json");
     return response.end(
       JSON.stringify({
@@ -115,7 +127,11 @@ const server = http.createServer(async (request, response) => {
       }),
     );
   }
-  if (url.pathname.endsWith("/history"))
+  if (url.pathname.endsWith("/history")) {
+    if (historyFailure) {
+      response.writeHead(503);
+      return response.end("synthetic history failure");
+    }
     return json({
       history: session
         ? [
@@ -134,7 +150,31 @@ const server = http.createServer(async (request, response) => {
           ]
         : [],
     });
-  if (url.pathname.endsWith("/session")) return json({ session });
+  }
+  if (url.pathname.endsWith("/session")) {
+    if (failNextSessionRead) {
+      failNextSessionRead = false;
+      response.writeHead(503);
+      return response.end("synthetic readback failure");
+    }
+    if (completeGrade && session?.job?.state === "queued") {
+      session.job.state = "complete";
+      session.job.delivery = "returned";
+      session.answers.forEach((answer) => {
+        answer.grade = {
+          answerId: answer.answerId,
+          questionId: answer.questionId,
+          verdict: "correct",
+          errorKind: "none",
+          feedback: `Feedback for ${answer.questionId} in current session.`,
+          keyPoints: ["Synthetic explanation"],
+          nextPrompt: "Explain again?",
+          sources,
+        };
+      });
+    }
+    return json({ session });
+  }
   if (url.pathname.endsWith("/mastery")) return json({ mastery: [null, null] });
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -160,6 +200,20 @@ const server = http.createServer(async (request, response) => {
       archivedAt: null,
       retentionUntil: null,
     };
+  if (route === "answer" && rejectNextAnswerRevision) {
+    rejectNextAnswerRevision = false;
+    response.writeHead(409, { "Content-Type": "application/json" });
+    return response.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        error: {
+          code: "REVISION_CONFLICT",
+          retryable: false,
+          requestId: randomUUID(),
+        },
+      }),
+    );
+  }
   if (route === "answer") {
     assert.equal(body.expectedRevision, session.revision);
     const index = session.answers.findLastIndex(
@@ -223,6 +277,27 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
   await page.goto(origin);
+  await page
+    .getByText("回忆题读取失败，暂时无法判断是否有可用题目。", { exact: true })
+    .waitFor();
+  await page.getByText(/练习记录读取失败/).waitFor();
+  assert.equal(
+    await page.getByText("暂无练习记录。", { exact: true }).count(),
+    0,
+  );
+  assert.equal(await page.getByText(/此课件还没有可用的回忆题/).count(), 0);
+  initialFailure = false;
+  initialGate = new Promise((resolve) => {
+    releaseInitial = resolve;
+  });
+  await page
+    .getByRole("button", { name: "重试读取回忆题", exact: true })
+    .click();
+  await page.getByText("正在读取此课件的回忆题…", { exact: true }).waitFor();
+  releaseInitial();
+  historyFailure = false;
+  await page.getByRole("button", { name: "刷新练习列表", exact: true }).click();
+  await page.getByText("暂无练习记录。", { exact: true }).waitFor();
   await page.getByRole("button", { name: "开始个人练习", exact: true }).click();
   const focused = page.getByRole("region", {
     name: "掌握检测作答页",
@@ -233,9 +308,19 @@ try {
   assert.equal(await page.getByText("掌握情况：", { exact: false }).count(), 0);
   const grade = page.getByRole("button", { name: "开始 AI 批改", exact: true });
   assert.ok(await grade.isDisabled());
+  failNextSessionRead = true;
   await page
     .getByRole("textbox", { name: "第 1 题作答", exact: true })
     .fill("First answer");
+  await page.getByText("有作答待保存", { exact: false }).waitFor();
+  await page
+    .getByRole("button", { name: "确认上次保存结果", exact: true })
+    .waitFor();
+  assert.ok(await grade.isDisabled());
+  await page.getByText(/保存结果待确认，请确认上次保存结果/).waitFor();
+  await page
+    .getByRole("button", { name: "确认上次保存结果", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "返回练习列表", exact: true })
     .waitFor();
@@ -274,7 +359,7 @@ try {
     .getByRole("textbox", { name: "第 2 题作答", exact: true })
     .fill("Second answer");
   await page
-    .getByRole("button", { name: "继续核对原操作", exact: true })
+    .getByRole("button", { name: "确认上次保存结果", exact: true })
     .click();
   await page.waitForFunction(
     () =>
@@ -301,9 +386,29 @@ try {
     "",
   );
   assert.ok(await grade.isDisabled());
+  rejectNextAnswerRevision = true;
   await page
     .getByRole("textbox", { name: "第 1 题作答", exact: true })
     .fill("Final first answer");
+  await page
+    .getByText("保存失败，练习状态已变化，当前输入仍保留", { exact: false })
+    .waitFor();
+  assert.ok(await grade.isDisabled());
+  const priorSaveCount = seenSaves.length;
+  await page
+    .getByRole("button", { name: "刷新当前练习并保留作答", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "重试自动保存", exact: true })
+    .waitFor();
+  assert.equal(seenSaves.length, priorSaveCount);
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .inputValue(),
+    "Final first answer",
+  );
+  await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await page.waitForFunction(
     () =>
       !document.querySelector(".mastery-answer-page footer button")?.disabled,
@@ -317,12 +422,45 @@ try {
   await grade.click();
   await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
   assert.equal(gradeCalls, 1);
+  completeGrade = true;
+  await page
+    .getByRole("button", { name: "查看上次批改状态", exact: true })
+    .click();
+  const feedback = page.getByRole("link", {
+    name: "查看本轮反馈",
+    exact: true,
+  });
+  await feedback.waitFor();
+  assert.equal(
+    await page
+      .getByRole("region", { name: "本轮批改反馈", exact: true })
+      .count(),
+    0,
+  );
+  await feedback.click();
+  await page
+    .getByRole("region", { name: "本轮批改反馈", exact: true })
+    .waitFor();
+  await page
+    .getByText("Feedback for Q1 in current session.", { exact: false })
+    .waitFor();
+  assert.equal(new URL(page.url()).hash, `#feedback-${session.sessionId}`);
+  assert.equal(
+    await page.evaluate(() => document.activeElement.id),
+    `feedback-${session.sessionId}`,
+  );
+  assert.ok(
+    await page
+      .getByRole("region", { name: "本轮批改反馈", exact: true })
+      .evaluate((element) => element.getBoundingClientRect().top < innerHeight),
+  );
+  assert.equal(gradeCalls, 1);
   await page.getByRole("button", { name: "切换精细追问", exact: true }).click();
   await page.waitForURL("**/practice/drill");
   assert.equal(new URL(page.url()).searchParams.has("psid"), false);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; lost save reply reuses operation; one complete grade; mobile layout; no real AI.",
+    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; one complete grade; current-session feedback reveal; mobile layout; no real AI.",
   );
 } finally {
   await browser.close();

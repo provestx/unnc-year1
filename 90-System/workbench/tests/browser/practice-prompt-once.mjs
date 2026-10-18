@@ -519,7 +519,7 @@ try {
         .getByRole("button", { name: "AI 批改已保存作答", exact: true })
         .click();
       const retry = panel.getByRole("button", {
-        name: "继续核对原操作",
+        name: "查看上次批改状态",
         exact: true,
       });
       await retry.waitFor();

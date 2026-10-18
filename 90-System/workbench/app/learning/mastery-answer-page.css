@@ -90,3 +90,24 @@
     margin-right: 0;
   }
 }
+
+.mastery-question-save-state {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-secondary, #66736b);
+  font-size: 13px;
+}
+.mastery-answer-page footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #315a45;
+  border-radius: 9px;
+  color: #315a45;
+  background: var(--surface, #fff);
+}
+.mastery-feedback {
+  scroll-margin-top: 20px;
+  padding-top: 20px;
+}

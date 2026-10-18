@@ -70,6 +70,9 @@ function BoundFollowupPanel({
   const scopeRef = useRef<Scope | null>(null),
     working = useRef(false);
   const pendingRoute = useRef<LearningRoute | null>(null);
+  const [operationRoute, setOperationRoute] = useState<LearningRoute | null>(
+    null,
+  );
   const gradeUncertain = useRef(false);
   const requested = useRef("");
   const leave = useRef(new LeavePromptCoordinator());
@@ -84,6 +87,7 @@ function BoundFollowupPanel({
   const [busy, setBusy] = useState(false),
     [pending, setPending] = useState(false),
     [conflict, setConflict] = useState(false);
+  const [refreshLoading, setRefreshLoading] = useState(false);
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
     [refreshError, setRefreshError] = useState(""),
@@ -106,6 +110,7 @@ function BoundFollowupPanel({
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
       setRefreshError("");
+      setRefreshLoading(true);
       const failed = () => {
         if (current())
           setRefreshError("追问或最近记录尚未读取完整，请刷新重试。");
@@ -120,6 +125,7 @@ function BoundFollowupPanel({
           if (current()) setHistory(value);
         }, failed),
       ]);
+      if (current()) setRefreshLoading(false);
     },
     [live],
   );
@@ -171,6 +177,7 @@ function BoundFollowupPanel({
     if (!scope || working.current) return;
     working.current = true;
     scope.read++;
+    setRefreshLoading(false);
     setBusy(true);
     setError("");
     setRefreshError("");
@@ -212,6 +219,7 @@ function BoundFollowupPanel({
     input: LearningMutationInput,
   ) => {
     pendingRoute.current = route;
+    setOperationRoute(route);
     if (route === "grade") gradeUncertain.current = false;
     const result = await scope.queue.perform(route, input);
     accept(result.session, scope);
@@ -465,16 +473,23 @@ function BoundFollowupPanel({
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <button type="button" disabled={busy} onClick={reconcile}>
-          {conflict ? "刷新当前练习并保留草稿" : "核对原操作"}
+          {conflict
+            ? "刷新当前练习并保留草稿"
+            : operationRoute === "grade"
+              ? "查看上次批改状态"
+              : operationRoute === "answer"
+                ? "确认上次保存结果"
+                : "确认上次操作结果"}
         </button>
       )}
+      {refreshLoading && <p role="status">正在读取追问与最近记录…</p>}
       {!session && (
         <div>
           <h4>可继续的追问</h4>
           <p>
             {!loaded
-              ? error
-                ? "可用追问尚未读取完成，请刷新重试。"
+              ? refreshError
+                ? "可用追问读取失败，暂时无法判断是否有可用追问。请重试读取。"
                 : "正在读取可用追问…"
               : next
                 ? `有 ${candidates.length} 项来自本人已检查作答的追问。`
@@ -540,8 +555,33 @@ function BoundFollowupPanel({
                 : "检查尚未完成，请刷新已有结果；不会自动重发。"}
             </p>
           )}
+          <p role="status">
+            {draft.trim()
+              ? pending && operationRoute === "answer"
+                ? "保存结果待确认，请确认上次保存结果。"
+                : busy && operationRoute === "answer"
+                  ? "正在保存并确认作答…"
+                  : error
+                    ? "作答尚未确认保存，当前输入已保留。"
+                    : "当前输入待保存。"
+              : latest
+                ? "作答已确认保存。"
+                : "尚未作答。"}
+          </p>
+          {latest?.grade && (
+            <a
+              className="followup-feedback-link"
+              href={`#followup-feedback-${session.sessionId}-${latest.answerId}`}
+            >
+              查看本轮反馈
+            </a>
+          )}
           {session.answers.map((answer, index) => (
-            <article className="followup-answer" key={answer.answerId}>
+            <article
+              className="followup-answer"
+              key={answer.answerId}
+              id={`followup-feedback-${session.sessionId}-${answer.answerId}`}
+            >
               <h4>
                 {index === 0 ? "原答" : `补答 ${index}`} ·{" "}
                 {stamp(answer.savedAt)}
@@ -634,7 +674,7 @@ function BoundFollowupPanel({
               disabled={locked}
               onClick={() => void loadSession(session.sessionId)}
             >
-              刷新已有结果
+              读取已有批改结果
             </button>
             {session.state === "archived" ? (
               <button

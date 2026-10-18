@@ -2226,6 +2226,7 @@ export default function Workbench() {
                             : undefined
                         }
                         onPractice={openNativePractice}
+                        currentCourseId={location.course}
                         courseRevision={courseCatalogRevision}
                         onCoursesChanged={updateCourseCatalog}
                         onCourseCreated={courseCreated}

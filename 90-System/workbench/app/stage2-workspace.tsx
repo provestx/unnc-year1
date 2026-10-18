@@ -25,6 +25,8 @@ import { createInitialQuestionReader } from "../lib/materials/initial-question-r
 import {
   personalOriginalSchema,
   ownedMaterialSchema,
+  resolveMaterialCourseId,
+  materialsForCourse,
   type PersonalOriginal,
   type OwnedMaterial,
 } from "../lib/materials/display";
@@ -83,6 +85,7 @@ type WorkspaceProps = {
     materialVersionId?: string,
   ) => void;
   onChanged: () => void;
+  currentCourseId?: string;
   courseRevision?: number;
   onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
   onCourseCreated?: () => void;
@@ -144,6 +147,7 @@ function WorkspaceSession({
   onPracticeSessionClose,
   onPractice,
   materialLifecycleEnabled = false,
+  currentCourseId,
   courseRevision = 0,
   onCoursesChanged,
   onCourseCreated,
@@ -155,6 +159,22 @@ function WorkspaceSession({
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
   const [library, setLibrary] = useState<OwnedMaterial[]>([]);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const libraryCourseScope = currentCourseId ?? "";
+  const [libraryFilter, setLibraryFilter] = useState({
+    course: libraryCourseScope,
+    all: false,
+  });
+  if (libraryFilter.course !== libraryCourseScope)
+    setLibraryFilter({ course: libraryCourseScope, all: false });
+  const selectedCourseId = resolveMaterialCourseId(currentCourseId, courses);
+  // Switching courses always starts with that course, even after viewing all.
+  const showAllCourses =
+    libraryFilter.course === libraryCourseScope && libraryFilter.all;
+  const visibleLibrary =
+    presentation === "courses" && !showAllCourses
+      ? materialsForCourse(library, selectedCourseId)
+      : library;
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
@@ -286,6 +306,7 @@ function WorkspaceSession({
         const response = await fetch("/api/local/v2/materials/mine", {
           credentials: "same-origin",
           cache: "no-store",
+          headers: { "X-Workbench-Material-Course": "1" },
           signal: controller.signal,
         });
         if (!response.ok) throw Error();
@@ -298,6 +319,7 @@ function WorkspaceSession({
           .parse(await response.json());
         if (alive) {
           setLibrary(data.materials);
+          setLibraryLoaded(true);
           setSelectedMaterial((current) =>
             current
               ? (data.materials.find(
@@ -326,6 +348,16 @@ function WorkspaceSession({
   }, [libraryRevision, libraryRetry, presentation]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+  const previewCourseId =
+    selectedMaterial?.courseId ??
+    library.find(
+      (item) => item.materialVersionId === receipt?.materialVersionId,
+    )?.courseId;
+  const previewInCourse =
+    !previewVersion ||
+    presentation !== "courses" ||
+    showAllCourses ||
+    Boolean(selectedCourseId && previewCourseId === selectedCourseId);
   const initialAccountId =
     principal.kind === "account" ? principal.accountId : undefined;
   const initialQuestionRead = useMemo(
@@ -711,15 +743,53 @@ function WorkspaceSession({
             <p>选择课件开始新练习，或在下方继续已保存的练习。</p>
           </section>
         )}
-      {library.length > 0 && (
+      {(presentation === "courses" || library.length > 0) && (
         <section
           id="owned-material-library"
           aria-label="本人已上传课件"
           hidden={presentation === "practice"}
         >
           <h3>已上传的课件</h3>
+          {presentation === "courses" && (
+            <label className="material-library-scope">
+              资料课程范围
+              <select
+                value={showAllCourses ? "all" : "current"}
+                onChange={(event) =>
+                  setLibraryFilter({
+                    course: libraryCourseScope,
+                    all: event.target.value === "all",
+                  })
+                }
+              >
+                <option value="current">当前课程</option>
+                <option value="all">全部课程</option>
+              </select>
+            </label>
+          )}
+          {!libraryLoaded && !libraryError && (
+            <p role="status">正在读取本人课件…</p>
+          )}
+          {libraryLoaded && !libraryError && visibleLibrary.length === 0 && (
+            <p>
+              {presentation === "courses" && !showAllCourses
+                ? selectedCourseId
+                  ? "当前课程暂无已上传课件。"
+                  : "请选择课程以查看对应资料，或切换至全部课程。"
+                : "暂无已上传课件。"}
+            </p>
+          )}
+          {presentation === "courses" &&
+            !showAllCourses &&
+            libraryLoaded &&
+            library.some((item) => !item.courseId) && (
+              <p>部分资料的课程归属尚未确认，可切换“全部课程”查看。</p>
+            )}
+          {libraryError && libraryLoaded && (
+            <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
+          )}
           <ul>
-            {library.map((item) => (
+            {visibleLibrary.map((item) => (
               <li key={item.materialVersionId}>
                 <button type="button" onClick={() => selectMaterial(item)}>
                   {item.filename}
@@ -729,162 +799,168 @@ function WorkspaceSession({
           </ul>
         </section>
       )}
-      {selectedMaterial && (
-        <section aria-label="当前本人课件" hidden={presentation === "practice"}>
-          <h3>{selectedMaterial.filename}</h3>
-          {withdrawnPreview === selectedMaterial.materialVersionId ? (
-            <p role="alert">
-              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
-            </p>
-          ) : (
-            <MaterialPreview
-              scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
-              materialVersionId={selectedMaterial.materialVersionId}
-              csrfToken={csrfToken}
-              contributor={selectedMaterial.contributor}
-              personalOriginal={currentOriginal}
-              isOwned={true}
-            />
-          )}
-        </section>
-      )}
-      {receipt && (
-        <section
-          className="stage2-receipt"
-          aria-label="本人入库结果"
-          hidden={presentation === "practice"}
-        >
-          <h3>入库已确认</h3>
-          {withdrawnPreview === receipt.materialVersionId ? (
-            <p role="alert">
-              此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
-            </p>
-          ) : (
-            <MaterialPreview
-              scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
-              materialVersionId={receipt.materialVersionId}
-              csrfToken={csrfToken}
-              contributor={receipt.contributor}
-              personalOriginal={currentOriginal}
-              isOwned={true}
-            />
-          )}
-          <p>
-            已保存 {receipt.taskIds.length}{" "}
-            项本人待办。净副本和初始题仍需可靠来源验证。
-          </p>
-          <ul>
-            {tasks.map((task) => (
-              <li key={task.id}>{task.title}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {learningEnabled &&
-        (presentation !== "practice" || practiceMode === "mastery") &&
-        previewVersion &&
-        previewVersion !== withdrawnPreview &&
-        principal.kind === "account" &&
-        principal.capabilities.includes("own:uploads:write") && (
-          <QuestionRegeneration
-            key={previewVersion}
-            accountId={principal.accountId}
-            csrfToken={csrfToken}
-            materialVersionId={previewVersion}
-            initialRevision={questionRevision}
-            initialQuestionReader={initialQuestionReader}
-            onReady={() => setQuestionRevision((value) => value + 1)}
-          />
-        )}
-      {learningEnabled &&
-        presentation === "courses" &&
-        previewVersion &&
-        onPractice && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onPractice(undefined, "mastery", previewVersion)}
+      {/* Preserve pending work in memory while hiding another course's details. */}
+      <div hidden={!previewInCourse}>
+        {selectedMaterial && (
+          <section
+            aria-label="当前本人课件"
+            hidden={presentation === "practice"}
           >
-            去回忆练习
-          </Button>
+            <h3>{selectedMaterial.filename}</h3>
+            {withdrawnPreview === selectedMaterial.materialVersionId ? (
+              <p role="alert">
+                此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+              </p>
+            ) : (
+              <MaterialPreview
+                scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
+                materialVersionId={selectedMaterial.materialVersionId}
+                csrfToken={csrfToken}
+                contributor={selectedMaterial.contributor}
+                personalOriginal={currentOriginal}
+                isOwned={true}
+              />
+            )}
+          </section>
         )}
-      {learningEnabled && (
-        <div
-          hidden={
-            presentation !== "inline" &&
-            (presentation !== "practice" || practiceMode !== "mastery")
-          }
-        >
-          <PrivateLearningPanel
+        {receipt && (
+          <section
+            className="stage2-receipt"
+            aria-label="本人入库结果"
+            hidden={presentation === "practice"}
+          >
+            <h3>入库已确认</h3>
+            {withdrawnPreview === receipt.materialVersionId ? (
+              <p role="alert">
+                此版本已撤回，本页作答仍保留。离开前请处理未保存的内容。
+              </p>
+            ) : (
+              <MaterialPreview
+                scopeKey={`${courseScope}:${libraryRevision}:${questionRevision}`}
+                materialVersionId={receipt.materialVersionId}
+                csrfToken={csrfToken}
+                contributor={receipt.contributor}
+                personalOriginal={currentOriginal}
+                isOwned={true}
+              />
+            )}
+            <p>
+              已保存 {receipt.taskIds.length}{" "}
+              项本人待办。净副本和初始题仍需可靠来源验证。
+            </p>
+            <ul>
+              {tasks.map((task) => (
+                <li key={task.id}>{task.title}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {learningEnabled &&
+          (presentation !== "practice" || practiceMode === "mastery") &&
+          previewVersion &&
+          previewVersion !== withdrawnPreview &&
+          principal.kind === "account" &&
+          principal.capabilities.includes("own:uploads:write") && (
+            <QuestionRegeneration
+              key={previewVersion}
+              accountId={principal.accountId}
+              csrfToken={csrfToken}
+              materialVersionId={previewVersion}
+              initialRevision={questionRevision}
+              initialQuestionReader={initialQuestionReader}
+              onReady={() => setQuestionRevision((value) => value + 1)}
+            />
+          )}
+        {learningEnabled &&
+          presentation === "courses" &&
+          previewVersion &&
+          onPractice && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onPractice(undefined, "mastery", previewVersion)}
+            >
+              去回忆练习
+            </Button>
+          )}
+        {learningEnabled && (
+          <div
+            hidden={
+              presentation !== "inline" &&
+              (presentation !== "practice" || practiceMode !== "mastery")
+            }
+          >
+            <PrivateLearningPanel
+              principal={principal}
+              csrfToken={csrfToken}
+              materialVersionId={previewVersion}
+              mode={learningMode}
+              presentation={presentation === "inline" ? "inline" : "practice"}
+              practiceSessionId={
+                practiceMode === "mastery" ? practiceSessionId : undefined
+              }
+              practiceRequestId={practiceRequestId}
+              onSessionOpen={onPracticeSessionOpen}
+              onSessionClose={onPracticeSessionClose}
+              initialRevision={questionRevision}
+              initialQuestionReader={initialQuestionReader}
+              withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+              onProtectionChange={protectLearning}
+            />
+          </div>
+        )}
+        {learningEnabled && (
+          <div hidden={presentation !== "practice" || practiceMode !== "drill"}>
+            <NativeFollowupPanel
+              principal={principal}
+              csrfToken={csrfToken}
+              mode={learningMode}
+              active={presentation === "practice" && practiceMode === "drill"}
+              practiceSessionId={
+                practiceMode === "drill" ? practiceSessionId : undefined
+              }
+              practiceRequestId={practiceRequestId}
+              onProtectionChange={protectFollowup}
+            />
+          </div>
+        )}
+        {materialLifecycleEnabled && (
+          <MaterialLifecyclePanel
             principal={principal}
             csrfToken={csrfToken}
             materialVersionId={previewVersion}
-            mode={learningMode}
-            presentation={presentation === "inline" ? "inline" : "practice"}
-            practiceSessionId={
-              practiceMode === "mastery" ? practiceSessionId : undefined
-            }
-            practiceRequestId={practiceRequestId}
-            onSessionOpen={onPracticeSessionOpen}
-            onSessionClose={onPracticeSessionClose}
-            initialRevision={questionRevision}
-            initialQuestionReader={initialQuestionReader}
-            withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
-            onProtectionChange={protectLearning}
+            onProtectionChange={protectMaterials}
+            onReconciled={reconcileLifecycle}
+            onBeforeWithdraw={async (versionId) => {
+              if (versionId !== previewVersion) return true;
+              if (!confirmLearningDiscard()) return false;
+              withdrawalConsent.current = {
+                materialVersionId: versionId,
+                learningVersion: learningVersion.current.version,
+              };
+              return true;
+            }}
+            onChange={({ action, materialVersionId: savedVersion }) => {
+              setLibraryRevision((value) => value + 1);
+              if (action === "withdraw" && savedVersion === previewVersion) {
+                markWithdrawn(savedVersion);
+                const consent = withdrawalConsent.current;
+                if (
+                  (consent?.materialVersionId === savedVersion &&
+                    consent.learningVersion ===
+                      learningVersion.current.version) ||
+                  confirmLearningDiscard()
+                )
+                  clearPreview();
+                withdrawalConsent.current = null;
+              }
+              if (action === "restore" && savedVersion === withdrawnPreview)
+                setWithdrawnPreview(null);
+              onChanged();
+            }}
           />
-        </div>
-      )}
-      {learningEnabled && (
-        <div hidden={presentation !== "practice" || practiceMode !== "drill"}>
-          <NativeFollowupPanel
-            principal={principal}
-            csrfToken={csrfToken}
-            mode={learningMode}
-            active={presentation === "practice" && practiceMode === "drill"}
-            practiceSessionId={
-              practiceMode === "drill" ? practiceSessionId : undefined
-            }
-            practiceRequestId={practiceRequestId}
-            onProtectionChange={protectFollowup}
-          />
-        </div>
-      )}
-      {materialLifecycleEnabled && (
-        <MaterialLifecyclePanel
-          principal={principal}
-          csrfToken={csrfToken}
-          materialVersionId={previewVersion}
-          onProtectionChange={protectMaterials}
-          onReconciled={reconcileLifecycle}
-          onBeforeWithdraw={async (versionId) => {
-            if (versionId !== previewVersion) return true;
-            if (!confirmLearningDiscard()) return false;
-            withdrawalConsent.current = {
-              materialVersionId: versionId,
-              learningVersion: learningVersion.current.version,
-            };
-            return true;
-          }}
-          onChange={({ action, materialVersionId: savedVersion }) => {
-            setLibraryRevision((value) => value + 1);
-            if (action === "withdraw" && savedVersion === previewVersion) {
-              markWithdrawn(savedVersion);
-              const consent = withdrawalConsent.current;
-              if (
-                (consent?.materialVersionId === savedVersion &&
-                  consent.learningVersion ===
-                    learningVersion.current.version) ||
-                confirmLearningDiscard()
-              )
-                clearPreview();
-              withdrawalConsent.current = null;
-            }
-            if (action === "restore" && savedVersion === withdrawnPreview)
-              setWithdrawnPreview(null);
-            onChanged();
-          }}
-        />
-      )}
+        )}
+      </div>
       {presentation === "inline" &&
         principal.kind === "account" &&
         principal.capabilities.includes("business:body:read") && (

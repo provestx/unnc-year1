@@ -1,0 +1,279 @@
+// Real local Durable Object alarm; synthetic runtime ports, no model or egress.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { Miniflare, NoOpLog } from "miniflare";
+import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+async function bundle(t, native = false) {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-upload-wakeup-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const outfile = path.join(temp, "worker.mjs");
+  await build({
+    stdin: {
+      contents: `export {RoutineFire} from "./cloud/routine-fire.ts";
+      ${native ? "" : 'export * from "./cloud/intake/automatic-wakeup.ts";'}
+      import {notifyAutomaticUploadWakeup} from "./cloud/intake/automatic-wakeup.ts";
+      export default {async fetch(request,env){await notifyAutomaticUploadWakeup(request,new Response("saved"),env.ROUTINE_FIRE);return new Response("saved");}};`,
+      resolveDir: app,
+      loader: "ts",
+    },
+    outfile,
+    bundle: true,
+    platform: native ? "browser" : "node",
+    format: "esm",
+    plugins: [
+      {
+        name: "synthetic-alarm-runtime-only",
+        setup(b) {
+          b.onResolve({ filter: /^\.\/production-assembly$/ }, () => ({
+            path: "assembly",
+            namespace: "fixture",
+          }));
+          b.onResolve({ filter: /^\.\/stage2-runtime$/ }, () => ({
+            path: "runtime",
+            namespace: "fixture",
+          }));
+          b.onResolve({ filter: /^cloudflare:workers$/ }, () =>
+            native
+              ? { path: "cloudflare:workers", external: true }
+              : { path: "base", namespace: "fixture" },
+          );
+          b.onLoad(
+            { filter: /.*/, namespace: "fixture" },
+            ({ path: name }) => ({
+              contents:
+                name === "base"
+                  ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
+                  : name === "assembly"
+                    ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
+                    : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();}',
+            }),
+          );
+        },
+      },
+    ],
+  });
+  return { outfile, api: native ? null : await import(pathToFileURL(outfile)) };
+}
+
+test("notification awaits persistence, skips rejected/unrelated requests, and leaves saved receipt intact after failure", async (t) => {
+  const { api } = await bundle(t);
+  let calls = 0,
+    persist;
+  const namespace = {
+    idFromName(name) {
+      assert.equal(name, api.AUTOMATIC_UPLOAD_WAKEUP);
+      return name;
+    },
+    get() {
+      return {
+        scheduleAutomaticUploads() {
+          calls++;
+          return new Promise((resolve) => (persist = resolve));
+        },
+      };
+    },
+  };
+  let returned = false;
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/intake/upload",
+    {
+      method: "POST",
+    },
+  );
+  const receipt = new Response("saved");
+  const notification = api
+    .notifyAutomaticUploadWakeup(request, receipt, namespace)
+    .then(() => (returned = true));
+  await Promise.resolve();
+  assert.equal(returned, false);
+  persist();
+  await notification;
+  assert.equal(returned, true);
+  for (const [route, method, status] of [
+    ["upload", "POST", 403],
+    ["upload", "GET", 200],
+    ["confirm", "POST", 200],
+    ["status", "GET", 200],
+  ])
+    await api.notifyAutomaticUploadWakeup(
+      new Request(`https://synthetic.invalid/api/local/v2/intake/${route}`, {
+        method,
+      }),
+      new Response(null, { status }),
+      namespace,
+    );
+  assert.equal(calls, 1);
+  const logs = [];
+  const oldError = console.error;
+  console.error = (value) => logs.push(value);
+  t.after(() => (console.error = oldError));
+  await api.notifyAutomaticUploadWakeup(request, receipt, {
+    idFromName: (name) => name,
+    get() {
+      throw new Error("synthetic lost RPC reply");
+    },
+  });
+  assert.deepEqual(logs.map(JSON.parse), [
+    { step: "intake_dispatch", code: "UNAVAILABLE" },
+  ]);
+  assert.equal(await receipt.text(), "saved");
+});
+
+test("dedicated instance coalesces durable alarms and reconstruction invokes only the existing automatic runner", async (t) => {
+  const { api } = await bundle(t);
+  let alarm = null,
+    sets = 0;
+  const events = [];
+  const env = {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    DB: {
+      prepare() {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                events.push(args);
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const context = (name) => ({
+    id: { equals: (other) => name === other },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+        sets++;
+      },
+    },
+  });
+  const instance = new api.RoutineFire(
+    context(api.AUTOMATIC_UPLOAD_WAKEUP),
+    env,
+  );
+  await instance.scheduleAutomaticUploads();
+  const first = alarm;
+  await instance.scheduleAutomaticUploads();
+  assert.equal(alarm, first);
+  assert.equal(sets, 1);
+  assert.deepEqual(events, []);
+  const restarted = new api.RoutineFire(
+    context(api.AUTOMATIC_UPLOAD_WAKEUP),
+    env,
+  );
+  await restarted.alarm();
+  assert.deepEqual(events, [
+    ["assembly", ""],
+    ["automatic", "* * * * *"],
+  ]);
+  assert.equal(
+    (
+      await restarted.fetch(
+        new Request(
+          "https://synthetic.invalid/v1/claude_code/routines/test/fire",
+        ),
+      )
+    ).status,
+    404,
+  );
+  const proxy = new api.RoutineFire(context("anthropic-wnam"), env);
+  await assert.rejects(proxy.scheduleAutomaticUploads(), /unavailable/);
+  await proxy.alarm();
+  assert.equal(events.length, 2);
+});
+
+test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {
+  let wakes = 0;
+  const f = await runtimeFixture(t, {
+    runtimeOptions: { requestDrivenIntake: true },
+    beforeRuntime({ env, DB }) {
+      env.ROUTINE_FIRE = {
+        idFromName: (name) => name,
+        get() {
+          return {
+            async scheduleAutomaticUploads() {
+              assert.equal(
+                (
+                  await DB.prepare(
+                    "SELECT count(*) n FROM material_intakes",
+                  ).first()
+                ).n,
+                1,
+              );
+              wakes++;
+            },
+          };
+        },
+      };
+    },
+  });
+  const rejected = await f.instance.request(
+    new Request("http://127.0.0.1/api/local/v2/intake/upload", {
+      method: "POST",
+    }),
+  );
+  assert.ok(rejected.status >= 400);
+  assert.equal(wakes, 0);
+  const saved = await f.stage(ALICE);
+  assert.equal(wakes, 1);
+  assert.equal(
+    (await f.call(ALICE, "/intake/status?intakeId=" + saved.intakeId)).status,
+    200,
+  );
+  assert.equal(wakes, 1);
+});
+
+test("native workerd alarm continues after successful upload notification returns, with outbound traffic disabled", async (t) => {
+  const { outfile } = await bundle(t, true);
+  const mf = new Miniflare({
+    modules: true,
+    modulesRoot: path.dirname(outfile),
+    scriptPath: outfile,
+    compatibilityDate: "2026-05-15",
+    durableObjects: {
+      ROUTINE_FIRE: { className: "RoutineFire", useSQLite: true },
+    },
+    d1Databases: ["DB"],
+    log: new NoOpLog(),
+    outboundService() {
+      throw new Error("NETWORK_DISABLED");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db.exec("CREATE TABLE events(kind TEXT,value TEXT)");
+  const response = await mf.dispatchFetch(
+    "https://synthetic.invalid/api/local/v2/intake/upload",
+    { method: "POST" },
+  );
+  assert.equal(await response.text(), "saved");
+  let events;
+  const deadline = Date.now() + 5000;
+  do {
+    events = (
+      await db.prepare("SELECT kind,value FROM events ORDER BY rowid").all()
+    ).results;
+    if (events.length === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } while (Date.now() < deadline);
+  assert.deepEqual(events, [
+    { kind: "assembly", value: "" },
+    { kind: "automatic", value: "* * * * *" },
+  ]);
+});
