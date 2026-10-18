@@ -14,6 +14,9 @@ import {
   taskIdSchema,
   uploadAutoProcessSchema,
   uploadQueueQuerySchema,
+  intakeMetadataSchema,
+  type IntakeMetadata,
+  type LegacyIntakePage,
   type Confirmation,
   type ConfirmationReceipt,
   type DraftProviderPort,
@@ -87,6 +90,7 @@ import {
 import type { createTaskConfirmationPort } from "../access/task-confirmation";
 import {
   automaticQueueCursor,
+  automaticUploadIntentSchema,
   automaticQueueItem,
   readAutomaticQueueCursor,
 } from "./automatic-processing";
@@ -194,6 +198,14 @@ export class IntakeService implements IntakePort {
     const ownerId = account(principal);
     validId(id);
     const r = await this.options.repository.load(id);
+    return this.ownedRecord(ownerId, id, r);
+  }
+  private ownedRecord(
+    ownerId: string,
+    id: string,
+    r: IntakeRecord | null,
+  ): IntakeRecord {
+    validId(id);
     if (
       !r ||
       r.ownerId !== ownerId ||
@@ -680,7 +692,9 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
   ): Promise<IntakeStatus> {
-    const record = await this.own(principal, intakeId);
+    return this.statusSnapshot(await this.own(principal, intakeId));
+  }
+  private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
     if (
       status.state === "awaiting_confirmation" &&
@@ -694,6 +708,64 @@ export class IntakeService implements IntakePort {
       status.failure = { code: "UNAVAILABLE", retryable: false };
     }
     return status;
+  }
+
+  private metadataItem(record: IntakeRecord): IntakeMetadata {
+    const status = this.statusSnapshot(record);
+    const intent = automaticUploadIntentSchema.safeParse(record.autoProcess);
+    // Only persisted, validated explicit intent supplies a course; never infer
+    // a legacy assignment from a filename or an unconfirmed draft proposal.
+    const course =
+      intent.success &&
+      intent.data.sourceSha256 === record.original.serverSha256
+        ? { courseId: intent.data.courseId, name: intent.data.courseName }
+        : null;
+    return intakeMetadataSchema.parse({
+      intakeId: record.status.intakeId,
+      filename: record.filename,
+      state: status.state,
+      revision: record.status.revision,
+      attempt: record.status.attempt,
+      uploadedAt: record.uploadedAt,
+      updatedAt: record.touchedAt,
+      retentionUntil: record.status.retentionUntil,
+      course,
+      hasDraft: record.draft != null || record.status.draft != null,
+      hasMaterial: !!record.status.receipt?.materialVersionId,
+      modelState: status.modelJob?.state ?? null,
+      failureCode: status.failure?.code ?? null,
+    });
+  }
+  async metadata(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<IntakeMetadata> {
+    return this.metadataItem(await this.own(principal, intakeId));
+  }
+  async legacy(
+    principal: TrustedPrincipal,
+    query: { cursor?: string; limit?: number } = {},
+  ): Promise<LegacyIntakePage> {
+    const owner = account(principal),
+      input = uploadQueueQuerySchema.safeParse(query);
+    if (!input.success) throw new IntakeError("INVALID_INPUT", 422);
+    const limit = input.data.limit ?? 20;
+    const rows = await this.options.repository.legacyPage(
+      owner,
+      readAutomaticQueueCursor(input.data.cursor),
+      limit,
+    );
+    const records = rows.map((row) =>
+      this.ownedRecord(owner, row.intakeId, row.record),
+    );
+    return {
+      contractVersion: CONTRACT_VERSION,
+      items: records.slice(0, limit).map((record) => this.metadataItem(record)),
+      nextCursor:
+        records.length > limit
+          ? automaticQueueCursor(records[limit - 1])
+          : null,
+    };
   }
 
   async queue(

@@ -473,6 +473,8 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
+      metadata: (actor, id) => safe(() => intake.metadata(actor, id)),
       queue: (actor, query) => safe(() => intake.queue(actor, query)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),

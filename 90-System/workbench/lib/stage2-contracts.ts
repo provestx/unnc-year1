@@ -338,6 +338,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "authenticated",
     scope: "self",
   },
+  ...["legacy", "metadata"].map((name) => ({
+    method: "GET" as const,
+    path: "/api/local/v2/intake/" + name,
+    module: "B" as const,
+    capability: "authenticated" as const,
+    scope: "self" as const,
+  })),
   {
     method: "POST",
     path: "/api/local/v2/intake/draft",
@@ -582,6 +589,46 @@ export const intakeStates = [
   "reclaimed",
 ] as const;
 export type IntakeState = (typeof intakeStates)[number];
+// Read-only upload metadata. Never include draft bodies, receipts or storage refs.
+export const intakeMetadataSchema = z
+  .object({
+    intakeId: uuid,
+    filename: z.string().min(1).max(200),
+    state: z.enum(intakeStates),
+    revision: z.string().min(1).max(120),
+    attempt: z.number().int().min(0),
+    uploadedAt: z.string().datetime({ offset: true }),
+    updatedAt: z.string().datetime({ offset: true }),
+    retentionUntil: z.string().datetime({ offset: true }),
+    course: z
+      .object({ courseId: uuid, name: z.string().min(1).max(200) })
+      .strict()
+      .nullable(),
+    hasDraft: z.boolean(),
+    hasMaterial: z.boolean(),
+    modelState: modelJobSchema.shape.state.nullable(),
+    failureCode: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,79}$/)
+      .nullable(),
+  })
+  .strict();
+export type IntakeMetadata = z.infer<typeof intakeMetadataSchema>;
+export const legacyIntakePageSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    items: z.array(intakeMetadataSchema).max(50),
+    nextCursor: z.string().min(1).max(240).nullable(),
+  })
+  .strict();
+export type LegacyIntakePage = z.infer<typeof legacyIntakePageSchema>;
+export const intakeMetadataResponseSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    item: intakeMetadataSchema,
+  })
+  .strict();
+
 export const INTAKE_TRANSITIONS: Record<IntakeState, readonly IntakeState[]> = {
   staged: ["validating", "cancelled", "reclaim_pending"],
   validating: ["parsing", "failed", "cancelled"],
@@ -842,6 +889,14 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  legacy?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof uploadQueueQuerySchema>,
+  ): Promise<LegacyIntakePage>;
+  metadata?(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<IntakeMetadata>;
   regenerateQuestionsStatus?(
     principal: TrustedPrincipal,
     input: z.infer<typeof regenerateQuestionsSchema>,

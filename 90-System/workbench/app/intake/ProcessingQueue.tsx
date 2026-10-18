@@ -31,6 +31,7 @@ import type {
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
 import { IntakePanel } from "./IntakePanel";
+import { LegacyIntakeList } from "./LegacyIntakeList";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
@@ -440,6 +441,11 @@ export function ProcessingQueue({
           返回课程
         </Button>
       </div>
+      <LegacyIntakeList
+        client={client}
+        isBlocked={privacyBlocked}
+        privacyAttributes={privacyAttributes}
+      />
       <div className="processing-summary" aria-label="已读取的资料状态">
         {[
           ["待处理", items.filter(active).length],
@@ -484,7 +490,7 @@ export function ProcessingQueue({
         </Button>
       </div>
       <p className="processing-help">
-        统计仅包含当前已读取的资料。AI
+        进度统计仅包含自动处理队列当前已读取的资料。AI
         识别和整理可能存在错误，归档后仍请核对原件与整理内容。
       </p>
       {error && (

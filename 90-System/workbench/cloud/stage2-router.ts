@@ -508,6 +508,18 @@ async function dispatch(
     );
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
+    if (path.endsWith("/legacy"))
+      return json(
+        await requireAdapter(intake.legacy)(principal, query(url, queryQueue)),
+      );
+    if (path.endsWith("/metadata"))
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        item: await requireAdapter(intake.metadata)(
+          principal,
+          query(url, queryIntake).intakeId,
+        ),
+      });
     if (path.endsWith("/queue"))
       return json(
         await requireAdapter(intake.queue)(principal, query(url, queryQueue)),

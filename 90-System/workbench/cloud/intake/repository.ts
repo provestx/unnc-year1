@@ -175,6 +175,40 @@ export class IntakeRepository implements MaterialReadRepository {
       return record;
     });
   }
+  async legacyPage(
+    ownerId: string,
+    cursor: AutomaticQueueCursor | null,
+    limit: number,
+  ) {
+    if (
+      !uuid.safeParse(ownerId).success ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const rows = await this.db
+      .prepare(
+        `SELECT intake_id,payload FROM material_intakes WHERE owner_id=?
+      AND COALESCE(json_extract(payload,'$.autoProcess.version')=1,0)=0
+      AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
+        (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
+      ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
+      )
+      .bind(
+        ownerId,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.intakeId ?? null,
+        limit + 1,
+      )
+      .all<{ intake_id: string; payload: string }>();
+    return rows.results.map((row) => ({
+      intakeId: row.intake_id,
+      record: JSON.parse(row.payload) as IntakeRecord,
+    }));
+  }
   async automaticCandidates(
     now: Date,
     limit = 4,
