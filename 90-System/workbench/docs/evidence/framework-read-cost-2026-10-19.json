@@ -1,0 +1,444 @@
+{
+  "formal": {
+    "before": {
+      "selects": 539,
+      "sqlApiCalls": 472,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3951.0068100000008,
+      "processCpuMs": 2425.404
+    },
+    "after": {
+      "selects": 478,
+      "sqlApiCalls": 411,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3597.772376,
+      "processCpuMs": 2224.693
+    }
+  },
+  "guided": {
+    "before": {
+      "selects": 536,
+      "sqlApiCalls": 470,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 4066.736775000001,
+      "processCpuMs": 2386.459
+    },
+    "after": {
+      "selects": 475,
+      "sqlApiCalls": 409,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3719.3829609999993,
+      "processCpuMs": 2245.215
+    }
+  },
+  "samples": [
+    {
+      "pair": 1,
+      "variant": "before",
+      "mode": "formal",
+      "selects": 539,
+      "sqlApiCalls": 472,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3998.287316,
+      "processCpuMs": 2582.584,
+      "serverTiming": "total;dur=3988.735, auth;dur=1717.56, source;dur=84.621, db_read;dur=307.228, db_write;dur=162.834, model;dur=1772.21, model_auth;dur=1020.446, model_prepare;dur=661.892, model_budget;dur=209.944, provider_headers;dur=1.182, provider_body;dur=0.075, settlement;dur=0.08, capture;dur=15.389, ledger;dur=76.506, save;dur=315.304, readback;dur=216.678, quota;dur=123.597"
+    },
+    {
+      "pair": 1,
+      "variant": "before",
+      "mode": "guided",
+      "selects": 536,
+      "sqlApiCalls": 470,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3775.1603909999994,
+      "processCpuMs": 2107.779,
+      "serverTiming": "total;dur=3768.417, auth;dur=1581.207, source;dur=77.441, db_read;dur=275.507, db_write;dur=127.227, model;dur=1840.114, model_auth;dur=1104.503, model_prepare;dur=732.027, model_budget;dur=163.262, provider_headers;dur=0.764, provider_body;dur=0.047, settlement;dur=0.04, capture;dur=16.256, ledger;dur=77.139, save;dur=239.187, readback;dur=233.709, quota;dur=87.357"
+    },
+    {
+      "pair": 1,
+      "variant": "after",
+      "mode": "formal",
+      "selects": 478,
+      "sqlApiCalls": 411,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3597.772376,
+      "processCpuMs": 2224.693,
+      "serverTiming": "total;dur=3589.563, auth;dur=1414.048, source;dur=120.272, db_read;dur=291.176, db_write;dur=165.197, model;dur=1640.377, model_auth;dur=968.252, model_prepare;dur=592.944, model_budget;dur=153.08, provider_headers;dur=1.326, provider_body;dur=0.06, settlement;dur=0.065, capture;dur=16.779, ledger;dur=80.411, save;dur=305.176, readback;dur=216.472, quota;dur=94.324"
+    },
+    {
+      "pair": 1,
+      "variant": "after",
+      "mode": "guided",
+      "selects": 475,
+      "sqlApiCalls": 409,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3620.260784,
+      "processCpuMs": 2245.215,
+      "serverTiming": "total;dur=3613.797, auth;dur=1477.846, source;dur=85.706, db_read;dur=254.261, db_write;dur=134.062, model;dur=1718.372, model_auth;dur=1009.28, model_prepare;dur=624.082, model_budget;dur=178.209, provider_headers;dur=5.194, provider_body;dur=0.072, settlement;dur=0.076, capture;dur=15.255, ledger;dur=83.287, save;dur=260.829, readback;dur=251.562, quota;dur=84.326"
+    },
+    {
+      "pair": 2,
+      "variant": "before",
+      "mode": "formal",
+      "selects": 539,
+      "sqlApiCalls": 472,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3951.0068100000008,
+      "processCpuMs": 2425.404,
+      "serverTiming": "total;dur=3942.083, auth;dur=1694.313, source;dur=82.036, db_read;dur=281.008, db_write;dur=144.203, model;dur=1896.71, model_auth;dur=1110.616, model_prepare;dur=752.315, model_budget;dur=164.508, provider_headers;dur=1.195, provider_body;dur=0.07, settlement;dur=0.045, capture;dur=14.898, ledger;dur=77.589, save;dur=281.832, readback;dur=241.887, quota;dur=89.512"
+    },
+    {
+      "pair": 2,
+      "variant": "before",
+      "mode": "guided",
+      "selects": 536,
+      "sqlApiCalls": 470,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 4066.736775000001,
+      "processCpuMs": 2386.459,
+      "serverTiming": "total;dur=4058.249, auth;dur=1676.074, source;dur=81.168, db_read;dur=260.806, db_write;dur=142.668, model;dur=1987.927, model_auth;dur=1117.572, model_prepare;dur=796.064, model_budget;dur=240.422, provider_headers;dur=0.997, provider_body;dur=0.047, settlement;dur=0.169, capture;dur=12.419, ledger;dur=54.385, save;dur=264.904, readback;dur=240.521, quota;dur=137.498"
+    },
+    {
+      "pair": 2,
+      "variant": "after",
+      "mode": "formal",
+      "selects": 478,
+      "sqlApiCalls": 411,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3855.969954000001,
+      "processCpuMs": 2469.367,
+      "serverTiming": "total;dur=3848.243, auth;dur=1476.227, source;dur=86.575, db_read;dur=283.055, db_write;dur=154.568, model;dur=1976.705, model_auth;dur=1156.056, model_prepare;dur=786.483, model_budget;dur=183.114, provider_headers;dur=1.177, provider_body;dur=0.07, settlement;dur=0.053, capture;dur=14.694, ledger;dur=69.158, save;dur=289.376, readback;dur=207.823, quota;dur=71.007"
+    },
+    {
+      "pair": 2,
+      "variant": "after",
+      "mode": "guided",
+      "selects": 475,
+      "sqlApiCalls": 409,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3821.3008260000006,
+      "processCpuMs": 2221.697,
+      "serverTiming": "total;dur=3813.984, auth;dur=1394.268, source;dur=88.895, db_read;dur=254.408, db_write;dur=276.033, model;dur=1864.32, model_auth;dur=1047.746, model_prepare;dur=776.694, model_budget;dur=176.887, provider_headers;dur=0.808, provider_body;dur=0.056, settlement;dur=0.074, capture;dur=17.392, ledger;dur=80.961, save;dur=397.408, readback;dur=249.263, quota;dur=58.533"
+    },
+    {
+      "pair": 3,
+      "variant": "before",
+      "mode": "formal",
+      "selects": 539,
+      "sqlApiCalls": 472,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3863.750076000001,
+      "processCpuMs": 2407.862,
+      "serverTiming": "total;dur=3855.038, auth;dur=1645.94, source;dur=67.715, db_read;dur=268.18, db_write;dur=125.706, model;dur=1864.675, model_auth;dur=1097.717, model_prepare;dur=670.943, model_budget;dur=188.619, provider_headers;dur=1.058, provider_body;dur=0.061, settlement;dur=0.075, capture;dur=13.988, ledger;dur=81.808, save;dur=254.728, readback;dur=230.126, quota;dur=100.275"
+    },
+    {
+      "pair": 3,
+      "variant": "before",
+      "mode": "guided",
+      "selects": 536,
+      "sqlApiCalls": 470,
+      "profileReads": 61,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 4654.571124,
+      "processCpuMs": 2432.719,
+      "serverTiming": "total;dur=4647.949, auth;dur=1815.274, source;dur=74.742, db_read;dur=269.534, db_write;dur=145.982, model;dur=2491.015, model_auth;dur=1464.692, model_prepare;dur=943.56, model_budget;dur=172.156, provider_headers;dur=3.382, provider_body;dur=0.069, settlement;dur=0.053, capture;dur=23.414, ledger;dur=92.409, save;dur=271.141, readback;dur=269.765, quota;dur=99.543"
+    },
+    {
+      "pair": 3,
+      "variant": "after",
+      "mode": "formal",
+      "selects": 478,
+      "sqlApiCalls": 411,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3331.389757000001,
+      "processCpuMs": 2180.381,
+      "serverTiming": "total;dur=3309.299, auth;dur=1274.863, source;dur=77.862, db_read;dur=258.369, db_write;dur=182.009, model;dur=1568.289, model_auth;dur=882.027, model_prepare;dur=616.923, model_budget;dur=178.315, provider_headers;dur=1.25, provider_body;dur=0.087, settlement;dur=0.072, capture;dur=12.878, ledger;dur=68.689, save;dur=313.273, readback;dur=170.022, quota;dur=67.431"
+    },
+    {
+      "pair": 3,
+      "variant": "after",
+      "mode": "guided",
+      "selects": 475,
+      "sqlApiCalls": 409,
+      "profileReads": 0,
+      "sessionReads": 61,
+      "authorityReads": 72,
+      "r2Gets": 2,
+      "providerFixtureCalls": 1,
+      "wallMs": 3719.3829609999993,
+      "processCpuMs": 2332.867,
+      "serverTiming": "total;dur=3711.224, auth;dur=1466.261, source;dur=74.044, db_read;dur=279.492, db_write;dur=250.742, model;dur=1784.83, model_auth;dur=1072.65, model_prepare;dur=711.96, model_budget;dur=138.704, provider_headers;dur=0.867, provider_body;dur=0.051, settlement;dur=0.068, capture;dur=15.77, ledger;dur=94.748, save;dur=375.575, readback;dur=220.908, quota;dur=84.486"
+    }
+  ],
+  "boundary": "Three serial before/after pairs; isolated local Miniflare D1/R2, controlled provider responses, no real AI or production access. Wall and process CPU are local observations, not production latency promises.",
+  "baselineSha": "eb54dc43b3ef627af0e1ef2a69bb1f0aab4552a7",
+  "node": "v24.19.0",
+  "sourceSha256": {
+    "cloud/accounts.ts": "600839ee57f51925f396d01e23fa8d07bc4f45e74906ff2d0950b266f81c609d",
+    "cloud/access/identity.ts": "f054638c50429ea5390b317cb2a2132d391d3982cc7d663a880b3848e93bb94b",
+    "cloud/intake/daily-usage.ts": "499a098a8dc014d520a3733c6dfe2b315c82c923cc5ffac005269d3bbc7ce6d9",
+    "package-lock.json": "69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6"
+  },
+  "protocolSha256": {
+    "paired-before.mjs": "86c158861a5bf2d5652755ec8e1f4c3acee2f5fce02bd6cea7345c641cae2040",
+    "paired-after.mjs": "0cd1bbf08cb2162504d0c3b03e01cf26e340e75ff5989e40b72c0e3a16eb2ded",
+    "summarize-pairs.py": "625c7116f64ad372d90d3e4bfe498ed4c70296c3e955c8aa4582178379feb8c5"
+  },
+  "rawSha256": {
+    "paired-after-1.json": "a185882fe95ce20fa9d6e14b90ddb4b16107ff0c267b2ad27b59faa205af53dc",
+    "paired-after-2.json": "7c0a0b0eb25267d2a9ec5ae956f65aaf478e531d98eb58217d9205eb12fdebdd",
+    "paired-after-3.json": "b97b5c047b64882f47ce8e31280260d333979201880ea6fd9746978e9c5dd14b",
+    "paired-before-1.json": "d51d4513e57e3e364d140fb5de22f022682573c23a3a4b856cbae80e3c2f1e52",
+    "paired-before-2.json": "d2b2f87a46e9feeb213990874f2573aa028a5cddbbb3dc7c321f4fb68c740439",
+    "paired-before-3.json": "f0ef592a218e353f6cf4fec865ca79960299ff9ebcca8947b77c080c3fc8a6a5"
+  },
+  "validation": {
+    "focused": {
+      "passed": 4,
+      "failed": 0,
+      "baselineFailed": 4
+    },
+    "relatedRegression": {
+      "passed": 236,
+      "failed": 0
+    },
+    "configuredFlows": {
+      "passed": 6,
+      "failed": 0
+    },
+    "browser": {
+      "version": "1.1",
+      "passed": 9,
+      "total": 9,
+      "failed": false,
+      "checks": [
+        "375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏",
+        "BroadcastChannel unavailable: focus 的 auth/me 503 保留旧 Alice DOM，一次重试后停止；可信切号才销毁并登录 Bob",
+        "BroadcastChannel unavailable: visibilitychange 的 auth/me 503 保留旧 Alice DOM，一次重试后停止；可信切号才销毁并登录 Bob",
+        "BroadcastChannel unavailable: 网络失败仅静默重试一次，保留同一 PDF 输入、canvas 与焦点",
+        "可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
+        "合成 admin 显式 bfcache 503 复核遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+        "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
+        "跨标签退出立即清空旧账号，不等待 60 秒复核",
+        "维护 503 显示预计恢复时间并保留 PDF 草稿，恢复后沿用原输入"
+      ],
+      "cases": [
+        {
+          "viewport": "375px touch/mobile",
+          "firstResponse": "auth",
+          "actualWorkerAccount": "alice_demo",
+          "continuousLoadingScreen": true,
+          "continuousQuoteAndNode": true,
+          "loadingScreensBetweenResponses": 1,
+          "visibleOrAccessiblePrivateNodesBeforeBothComplete": 0
+        },
+        {
+          "viewport": "375px touch/mobile",
+          "firstResponse": "data",
+          "actualWorkerAccount": "alice_demo",
+          "continuousLoadingScreen": true,
+          "continuousQuoteAndNode": true,
+          "loadingScreensBetweenResponses": 1,
+          "visibleOrAccessiblePrivateNodesBeforeBothComplete": 0
+        },
+        {
+          "trigger": "focus",
+          "broadcastChannel": false,
+          "fault": "page.route injected HTTP 503",
+          "sharedCookieAccount": "bob_demo",
+          "authFailureStatus": 503,
+          "retainedPriorAccountDomWhileUnavailable": true,
+          "automaticRetryCount": 1,
+          "recoveredAccount": "bob_demo",
+          "previousAccountRestored": false
+        },
+        {
+          "trigger": "visibilitychange",
+          "broadcastChannel": false,
+          "fault": "page.route injected HTTP 503",
+          "sharedCookieAccount": "bob_demo",
+          "authFailureStatus": 503,
+          "retainedPriorAccountDomWhileUnavailable": true,
+          "automaticRetryCount": 1,
+          "recoveredAccount": "bob_demo",
+          "previousAccountRestored": false
+        },
+        {
+          "trigger": "focus",
+          "broadcastChannel": false,
+          "fault": "page.route injected network abort",
+          "privatePortalRemainedVisible": true,
+          "automaticRetryCount": 1,
+          "recoveredAccount": "alice_demo",
+          "priorConfirmedIdentityRetainedWithoutAcceptingNewIdentity": true,
+          "sameMountedInputAndCanvas": true,
+          "retainedUnsubmittedInput": "7",
+          "logoutWithoutCsrfReachedAccountWorkerStatus": 403
+        },
+        {
+          "role": "synthetic admin",
+          "originalTaskHttpPath": "/api/local/tasks/save",
+          "actualIsolatedWorkerWriteStatus": 200,
+          "actualIsolatedWorkerSaved": true,
+          "matchedTaskOperationReceipt": true,
+          "authFault": "page.route injected trusted HTTP 401",
+          "navigationFault": "login document held then Page.stopLoading before commit",
+          "requestedLateTaskFaultStatus": 503,
+          "beforeLateResponse": {
+            "sameOldDocument": true,
+            "privateTaskAndCourseNodes": 0,
+            "previousOwnerNodes": 0,
+            "identityGate": true,
+            "visiblePrivateNodes": 0,
+            "privateMarkerInDom": false,
+            "privateReentries": 0
+          },
+          "taskOutcome": {
+            "kind": "cancelled",
+            "reason": "net::ERR_ABORTED"
+          },
+          "afterLateResponse": {
+            "sameOldDocument": true,
+            "privateTaskAndCourseNodes": 0,
+            "previousOwnerNodes": 0,
+            "identityGate": true,
+            "visiblePrivateNodes": 0,
+            "privateMarkerInDom": false,
+            "privateReentries": 0
+          },
+          "loginNavigationCancelled": true,
+          "latePrivateReentries": 0,
+          "previousOwnerPrivateDataNodes": 0,
+          "identityGateRetainedUntilNewDocument": true,
+          "additionalUnsafeOrModelRequests": 0,
+          "realLoginDocumentRecovered": true
+        },
+        {
+          "role": "synthetic admin",
+          "faults": [
+            "page.route HTTP 503"
+          ],
+          "actualDebounceSaveReachedGuard": true,
+          "unsafeRequestsWhileUnconfirmed": 0,
+          "fetchInitAndRequestOverloadsBlocked": true,
+          "modelPostBlockedBeforeNetwork": true,
+          "sameMountedEditor": true,
+          "originalOwnerBindingRetained": true,
+          "unsubmittedAnswerRetained": true,
+          "focusAndSelectionRestored": true,
+          "runningCloudSyncVerifiedByActualD1": true,
+          "recoveryControlsRetainFocusAcrossSyncTicks": true,
+          "resumedWritesReplayed": false
+        },
+        {
+          "trigger": "focus",
+          "fault": "controlled actual HTTP auth/me held for 20000ms",
+          "privatePortalVisibleDuringSilentPending": true,
+          "portalConcealedAfterTimeout": false,
+          "freshRetryConfirmedChangedIdentityAndCleared": true,
+          "sameAccountRetainedInputAndCanvas": true,
+          "retainedUnsubmittedInput": "7",
+          "timeoutElapsedMs": 14998,
+          "timeoutAborted": true,
+          "recoveredAccount": "bob_demo",
+          "previousAccountRestored": false
+        },
+        {
+          "broadcastLogout": true,
+          "immediatePrivateClear": true,
+          "focusChecksNeeded": 0
+        },
+        {
+          "maintenance503": true,
+          "expectedRestoreAt": "今晚 22:00",
+          "identityPreserved": true,
+          "draftAndCanvasRetained": true,
+          "resumedWithoutReload": true
+        }
+      ],
+      "pageErrors": [],
+      "isolated": true,
+      "runtime": "built Worker + workerd + actual isolated local D1 + headless Chromium",
+      "limitations": [
+        "Cases inject auth/me 503, network failures or 401; late-task also injects a task response 503 and holds login document navigation.",
+        "Authentication, logout, cookie switching and recovery use the actual local Worker HTTP endpoints.",
+        "Focus/visibility events are dispatched in headless Chromium; no native Safari or OS foreground changes."
+      ]
+    },
+    "localBuild": {
+      "passed": true,
+      "CLOUDFLARE_DEPLOY": "1",
+      "STUDY_ROOT": "empty synthetic directory"
+    },
+    "typescript": true,
+    "targetedPrettier": true,
+    "targetedESLint": true
+  },
+  "validationLogSha256": {
+    "before.tap": "fced6a03394bf2276a148d9021837a7495f70ab67954d5585b856bba5fc729e2",
+    "after-focused-final.tap": "32b857dce9951fbf7ad40f1f50474ecfbac6ad5e03d43186f00c779efc8a2d74",
+    "regression.tap": "e0830bd5af1164209f2f2b22c716773d94a1ccdb29eec24f19eaa7442ce4e696",
+    "build.log": "41f68eac4936c170727b3eaac8eec0a312a7eb9e821d031d9b4540f2d540c0d1",
+    "session-browser.log": "4239f8527f76b1b925d4b392c79f204b17dceb1ac7e5aa80ae3ef20c9a707ed0",
+    "session-browser/session-revalidation-results.json": "61098ef63b5e049fe4fccbfa5cd24a9b572194e970771def08090cb7d5b37379"
+  }
+}

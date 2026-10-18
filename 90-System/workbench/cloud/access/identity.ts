@@ -141,7 +141,11 @@ export function createIdentityPort(
         env,
         request,
         options.legacyRole ?? (async () => null),
-        { touchSession, signal },
+        // resolve() immediately reads authoritative grants and the display
+        // profile together. The intermediate identity needs only the stable
+        // session/account fields; do not read the same profile separately.
+        // Every revalidation still resolves the current session and authority.
+        { touchSession, signal, readDisplayName: false },
       );
     } catch {
       throw new AccessError("UNAVAILABLE", 503, true);
