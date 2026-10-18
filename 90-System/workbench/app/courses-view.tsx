@@ -96,8 +96,10 @@ export function CoursesView({
   onChanged,
   onProtectionChange,
   onConfirmLeave,
+  onMaterialSlot,
 }: {
   data: Data;
+  onMaterialSlot?: (element: HTMLDivElement | null) => void;
   privateCourses?: readonly CourseIdentity[];
   onCourseCreated?: () => void;
   principal?: TrustedPrincipal | null;
@@ -411,11 +413,21 @@ export function CoursesView({
               }
             >
               <div className="course-card-head">
-                <span>{accountPreview ? c.code || "我的课程" : c.id}</span>
+                <span>
+                  {accountPreview || nativeAccount
+                    ? c.code &&
+                      c.code.trim().toLowerCase() !==
+                        c.name.trim().toLowerCase()
+                      ? c.code
+                      : "我的课程"
+                    : c.id}
+                </span>
                 <BookOpen size={20} />
               </div>
               <h2>{c.name}</h2>
-              <p>{c.code === "未知" ? "课程已登记" : c.code}</p>
+              {!accountPreview && !nativeAccount && (
+                <p>{c.code === "未知" ? "课程已登记" : c.code}</p>
+              )}
               <div className="course-counts">
                 {accountPreview || catalogOnly(c.id) ? (
                   <span>打开课程</span>
@@ -475,9 +487,12 @@ export function CoursesView({
         <section className="files-panel">
           <div className="section-heading">
             <div>
-              <div className="eyebrow">
-                {accountPreview ? selected.code || "我的课程" : selected.id}
-              </div>
+              {selected.code?.trim().toLowerCase() !==
+                selected.name.trim().toLowerCase() && (
+                <div className="eyebrow">
+                  {accountPreview ? selected.code || "我的课程" : selected.id}
+                </div>
+              )}
               <h2>{selected.name}</h2>
             </div>
             <div className="course-history-actions">
@@ -705,12 +720,7 @@ export function CoursesView({
             </div>
           )}
           {location.ctab === "materials" && nativeMaterials && (
-            <div className="empty-state">
-              <FolderOpen />
-              <h3>查看本人的已上传课件</h3>
-              <p>下方默认显示当前课程的已上传课件，也可切换至全部课程。</p>
-              <a href="#owned-material-library">前往本人资料列表 →</a>
-            </div>
+            <div ref={onMaterialSlot} className="course-materials-slot" />
           )}
           {location.ctab === "materials" && !nativeMaterials && (
             <>

@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+import { setup as learningServiceFixture } from "./stage3-learning-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage8-domain-"));
@@ -29,6 +30,7 @@ await build({
       'export {learningSourceFingerprint} from "./cloud/learning/source.ts";',
       'export {strictGradeValidator} from "./lib/learning/validation.ts";',
       'export {LearningError} from "./lib/learning/domain.ts";',
+      'export {PrivateLearningService} from "./cloud/learning/service.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -626,6 +628,137 @@ test("pair-authenticated prepared context supplies exact original learning job h
   assert.ok(calls >= 4);
   assert.equal(f.bodies[0].answers[0].text, f.learning.answers[0].text);
 });
+test("valid long answers exceeding the domain envelope persist failed/not_sent and permit an explicit new attempt", async (t) => {
+  const f = await fixture(t);
+  const local = await learningServiceFixture(t);
+  const hash = async (text) =>
+    Buffer.from(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    ).toString("hex");
+  const text = "来源".repeat(250);
+  const excerptHash = await hash(text);
+  const questions = Array.from({ length: 8 }, (_, i) => ({
+    questionId: `LONG-Q${i + 1}`,
+    prompt: "问题".repeat(1000),
+    sources: Array.from({ length: 4 }, () => ({
+      page: 1,
+      excerptHash,
+      unit: "page",
+    })),
+    sourceText: Array.from({ length: 4 }, () => ({
+      page: 1,
+      excerptHash,
+      unit: "page",
+      text,
+    })),
+  }));
+  const materialVersionId = "33333333-3333-4333-8333-333333333333";
+  const set = {
+    materialVersionId,
+    setId: id(),
+    revision: "long-valid-v1",
+    provenance: "existing_verified",
+    questions,
+  };
+  local.source(set);
+  const model = f.bridge().learningModel;
+  // Service and bridge come from the same bundle, retaining the real typed
+  // not_sent outcome; identity/repository are the actual local fixture ports.
+  const service = new api.PrivateLearningService({
+    ...local.dependencies,
+    model,
+  });
+  let saved = await service.open(local.alice, {
+    operationId: id(),
+    source: {
+      materialVersionId,
+      setId: set.setId,
+      setRevision: set.revision,
+      questionIds: questions.map((q) => q.questionId),
+    },
+  });
+  for (const question of questions)
+    saved = await service.saveAnswer(local.alice, {
+      operationId: id(),
+      sessionId: saved.sessionId,
+      expectedRevision: saved.revision,
+      questionId: question.questionId,
+      answer: "答案".repeat(4000),
+    });
+  const request = {
+    operationId: id(),
+    sessionId: saved.sessionId,
+    expectedRevision: saved.revision,
+  };
+  await service.requestGrade(local.alice, request);
+  await assert.rejects(
+    service.executeGrade(local.alice, saved.sessionId, request.operationId),
+    (error) => {
+      assert.equal(error.code, "INVALID_INPUT");
+      assert.equal(error.outcome, "not_sent");
+      return true;
+    },
+  );
+  const current = await service.readSession(local.alice, saved.sessionId);
+  assert.equal(current.job.state, "failed");
+  assert.equal(current.job.delivery, "not_sent");
+  assert.equal(current.answers.length, 8);
+  assert.ok(
+    current.answers.every((answer) => answer.text === "答案".repeat(4000)),
+  );
+  assert.equal(f.sends(), 0);
+  assert.equal(f.authorizations(), 0);
+  assert.equal(
+    await f.pool(),
+    null,
+    "preparation never creates a budget reservation",
+  );
+  assert.equal(
+    (
+      await f.db
+        .prepare("SELECT COUNT(*) n FROM private_learning_model_calls")
+        .first()
+    ).n,
+    0,
+  );
+  const next = await service.requestGrade(local.alice, {
+    operationId: id(),
+    sessionId: saved.sessionId,
+    expectedRevision: current.revision,
+  });
+  assert.notEqual(next.revision, current.revision);
+  assert.equal(
+    (await service.readSession(local.alice, saved.sessionId)).job.state,
+    "queued",
+  );
+  assert.equal(f.sends(), 0);
+});
+
+test("a transport error after executor entry never becomes a proven preparation not_sent", async (t) => {
+  const f = await fixture(t);
+  let calls = 0;
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async () => {
+        calls++;
+        throw new Error("SYNTHETIC_TRANSPORT_UNCERTAIN");
+      },
+    },
+  });
+  await assert.rejects(
+    pair.learningModel.grade(f.learning, undefined, async () => {}),
+    (error) => {
+      assert.notEqual(error.outcome, "not_sent");
+      return true;
+    },
+  );
+  assert.equal(calls, 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.ok(pool.reservations[0].reservedCostMicros > 0);
+});
+
 test("same operation changes to course aliases, document metadata or answer savedAt conflict; unsafe and overlength inputs never return", async (t) => {
   const f = await fixture(t);
   await f.bridge().draftProvider.classify(f.intake);
@@ -673,7 +806,7 @@ test("strict invalid output stays private while reported usage settles without d
       const output = domain === "draft" ? draft(f.intake) : grade(f.learning);
       if (domain === "draft")
         output.tasks[0].evidence[0].excerpt = "invented source text";
-      else output.items[0].feedback = "<script>unsafe</script>";
+      else output.items[0].feedback = "Synthetic \u0000 concealed text";
       return envelope(output);
     };
     const pair = f.bridge({

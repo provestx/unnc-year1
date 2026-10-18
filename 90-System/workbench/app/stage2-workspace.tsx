@@ -302,6 +302,7 @@ function WorkspaceSession({
     [reportProtection, learningProtectionId],
   );
   useEffect(() => {
+    if (presentation === "processing") return;
     const controller = new AbortController();
     const locks = readLocks.current;
     let alive = true;
@@ -441,7 +442,16 @@ function WorkspaceSession({
     setOriginalError(null);
     setOriginalBusy(false);
   };
+  const observedLifecycle = useRef(new Map<string, string>());
   const reconcileLifecycle = (view: MaterialLifecycleView) => {
+    const signature = `${view.state}:${view.revision}`;
+    const previous = observedLifecycle.current.get(view.materialVersionId);
+    observedLifecycle.current.set(view.materialVersionId, signature);
+    if (
+      previous === signature ||
+      (previous === undefined && view.state === "active")
+    )
+      return;
     setLibraryRevision((value) => value + 1);
     if (view.materialVersionId !== previewVersion) return;
     if (view.state === "withdrawn") {
@@ -756,7 +766,25 @@ function WorkspaceSession({
           aria-label="本人已上传课件"
           hidden={presentation === "practice"}
         >
-          <h3>已上传的课件</h3>
+          <div className="material-library-heading">
+            <div>
+              <h3>课程资料</h3>
+              <p>
+                {libraryLoaded
+                  ? `${visibleLibrary.length} 份已归档资料`
+                  : libraryError
+                    ? "资料数量尚未确认"
+                    : "正在读取课程资料…"}
+              </p>
+            </div>
+            {presentation === "courses" &&
+              onUploadOpenChange &&
+              canUseIntake(principal, "own:uploads:write") && (
+                <Button type="button" onClick={() => onUploadOpenChange(true)}>
+                  上传资料
+                </Button>
+              )}
+          </div>
           {presentation === "courses" && (
             <label className="material-library-scope">
               资料课程范围
@@ -795,11 +823,16 @@ function WorkspaceSession({
           {libraryError && libraryLoaded && (
             <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
           )}
-          <ul>
+          <ul className="material-library-list">
             {visibleLibrary.map((item) => (
               <li key={item.materialVersionId}>
-                <button type="button" onClick={() => selectMaterial(item)}>
-                  {item.filename}
+                <button
+                  type="button"
+                  aria-label={item.filename}
+                  onClick={() => selectMaterial(item)}
+                >
+                  <span>{item.filename}</span>
+                  <span className="material-library-open">查看资料 →</span>
                 </button>
               </li>
             ))}
@@ -851,10 +884,7 @@ function WorkspaceSession({
                 isOwned={true}
               />
             )}
-            <p>
-              已保存 {receipt.taskIds.length}{" "}
-              项本人待办。净副本和初始题仍需可靠来源验证。
-            </p>
+            <p>已保存 {receipt.taskIds.length} 项本人待办。</p>
             <ul>
               {tasks.map((task) => (
                 <li key={task.id}>{task.title}</li>

@@ -219,6 +219,11 @@ export class LearningClientError extends Error {
     this.name = "LearningClientError";
   }
 }
+export class ConfirmedUnsentGrade extends LearningClientError {
+  constructor(readonly session: LearningSession) {
+    super("GRADE_NOT_SENT");
+  }
+}
 // Only request() creates this after validating an actual HTTP error envelope.
 // A fetch/network exception carrying the same public error fields is unknown.
 class LearningResponseError extends LearningClientError {}
@@ -549,6 +554,7 @@ export class LearningMutationQueue {
     payload: Payload;
     receipt?: Receipt;
     conflict?: boolean;
+    gradeInputRejected?: boolean;
   } | null = null;
   private inFlight = false;
   constructor(private readonly client: Client) {}
@@ -586,7 +592,23 @@ export class LearningMutationQueue {
       throw new LearningClientError("CONFLICT_REQUIRES_REFRESH");
     this.inFlight = true;
     const pending = this.pending;
+    const readRejectedGrade = async (): Promise<never> => {
+      if (pending.route !== "grade" || !("sessionId" in pending.payload))
+        throw invalid();
+      const current = await this.client.session(pending.payload.sessionId);
+      if (
+        current.job?.operationId === pending.payload.operationId &&
+        current.job.state === "failed" &&
+        current.job.delivery === "not_sent"
+      ) {
+        this.pending = null;
+        throw new ConfirmedUnsentGrade(current);
+      }
+      throw new LearningClientError("PENDING_OPERATION");
+    };
     try {
+      // A lost proof read retries only GET, never repeats the rejected POST.
+      if (pending.gradeInputRejected) await readRejectedGrade();
       let receipt = pending.receipt;
       let confirmedSession: LearningSession | undefined;
       if (!receipt) {
@@ -598,6 +620,24 @@ export class LearningMutationQueue {
           receipt = confirmed.receipt;
           confirmedSession = confirmed.session;
         } catch (error) {
+          // An HTTP input rejection alone is not delivery evidence. Only a
+          // current, owner-validated GET for this exact grade operation may
+          // release the pending request after the server proves not_sent.
+          if (
+            pending.route === "grade" &&
+            "sessionId" in pending.payload &&
+            error instanceof LearningResponseError &&
+            error.code === "INVALID_INPUT" &&
+            error.retryable === false
+          ) {
+            pending.gradeInputRejected = true;
+            try {
+              await readRejectedGrade();
+            } catch (proofFailure) {
+              if (proofFailure instanceof ConfirmedUnsentGrade)
+                throw proofFailure;
+            }
+          }
           // Only a definite answer revision rejection authorizes GET-only
           // recovery. Unknown delivery retains the exact operation and body.
           if (

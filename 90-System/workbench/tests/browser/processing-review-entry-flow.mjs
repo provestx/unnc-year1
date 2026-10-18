@@ -136,7 +136,8 @@ await build({
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
 });
-const server = http.createServer((request, response) => {
+let statusGate = null;
+const server = http.createServer(async (request, response) => {
   const url = new URL(request.url, "http://synthetic.invalid");
   if (url.pathname === "/harness.js" || url.pathname === "/harness.css") {
     response.writeHead(200, {
@@ -168,9 +169,10 @@ const server = http.createServer((request, response) => {
           nextCursor: null,
         }),
       );
-    else if (url.pathname === "/api/local/v2/intake/status")
+    else if (url.pathname === "/api/local/v2/intake/status") {
+      if (statusGate) await statusGate;
       response.end(JSON.stringify(status(url.searchParams.get("intakeId"))));
-    else {
+    } else {
       response.statusCode = 404;
       response.end("{}");
     }
@@ -222,6 +224,7 @@ for (const width of [1280, 390, 320]) {
       viewport: { width, height: 727 },
       reducedMotion: width === 390 ? "reduce" : "no-preference",
     });
+    let releaseStatus = () => {};
     try {
       const page = await context.newPage();
       page.on("pageerror", (error) => errors.push(error.message));
@@ -244,7 +247,25 @@ for (const width of [1280, 390, 320]) {
         0,
         "no duplicate inline review",
       );
+      statusGate = new Promise((resolve) => {
+        releaseStatus = resolve;
+      });
       let dialog = await open(page, first);
+      const initialBox = await dialog.boundingBox();
+      await dialog.getByText("正在读取资料记录…", { exact: true }).waitFor();
+      assert.equal(await dialog.getByLabel("课程", { exact: true }).count(), 0);
+      await page.screenshot({
+        path: path.join(evidence, `review-loading-${width}.png`),
+      });
+      releaseStatus();
+      statusGate = null;
+      await dialog.getByLabel("待办标题", { exact: true }).waitFor();
+      const loadedBox = await dialog.boundingBox();
+      assert.ok(
+        Math.abs(loadedBox.height - initialBox.height) < 1 &&
+          Math.abs(loadedBox.y - initialBox.y) < 1,
+        "async content must not resize/recenter the dialog",
+      );
       await page.screenshot({
         path: path.join(evidence, `review-${width}.png`),
       });
@@ -255,12 +276,12 @@ for (const width of [1280, 390, 320]) {
         window.__draftInput = element;
       });
       assert.equal(
-        await dialog.evaluate(
-          (element) => element.scrollHeight > element.clientHeight,
-        ),
+        await dialog
+          .locator(".processing-review-body")
+          .evaluate((element) => element.scrollHeight > element.clientHeight),
         true,
       );
-      await dialog.evaluate((element) => {
+      await dialog.locator(".processing-review-body").evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });
       const close = dialog.getByRole("button", {
@@ -399,6 +420,8 @@ for (const width of [1280, 390, 320]) {
         identityReset: true,
       });
     } finally {
+      releaseStatus();
+      statusGate = null;
       await context.close();
     }
   });

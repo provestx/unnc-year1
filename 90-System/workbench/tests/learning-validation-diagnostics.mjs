@@ -245,12 +245,10 @@ for (const [field, schemaPath] of [
   ["nextPrompt", "items.[].nextPrompt"],
   ["keyPoints", "items.[].keyPoints.[]"],
 ])
-  test(`forbidden text remains rejected without logging the match: ${field}`, async () => {
+  test(`hidden controls remain rejected without logging the match: ${field}`, async () => {
     const v = output();
     v.items[0][field] =
-      field === "keyPoints"
-        ? ["<script>PRIVATE</script>"]
-        : "<script>PRIVATE</script>";
+      field === "keyPoints" ? ["PRIVATE\u0000CONTROL"] : "PRIVATE\u0000CONTROL";
     await rejected(v, request(), diag("forbidden_text", schemaPath));
   });
 

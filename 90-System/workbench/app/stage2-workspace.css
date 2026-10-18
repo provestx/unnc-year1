@@ -94,3 +94,91 @@
   border-radius: 8px;
   font: inherit;
 }
+
+.workspace .stage2-workspace #owned-material-library {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.material-library-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.material-library-heading h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.material-library-heading p {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.workspace
+  .learning-page
+  #owned-material-library
+  .material-library-heading
+  button {
+  width: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.material-library-list {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 12px 0 0;
+  list-style: none;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  > li {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  padding: 14px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.material-library-list button > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.material-library-open {
+  flex-shrink: 0;
+  color: var(--primary);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .material-library-list button {
+    align-items: flex-start;
+  }
+  .material-library-open {
+    max-width: 5em;
+  }
+}

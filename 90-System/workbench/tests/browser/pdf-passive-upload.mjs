@@ -1,0 +1,147 @@
+// Actual browser PDF.js preparation with synthetic bytes. No upload/model route.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
+import {
+  passivePdf,
+  passivePdfCases,
+  passwordPdf,
+  emptyPasswordPdf,
+} from "../fixtures/pdf-passive-samples.mjs";
+
+const app = path.resolve(import.meta.dirname, "../..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const temp = fs.mkdtempSync(
+  path.join(os.tmpdir(), "unnc-passive-pdf-browser-"),
+);
+await build({
+  absWorkingDir: app,
+  stdin: {
+    loader: "ts",
+    resolveDir: app,
+    contents: `
+import {preparePdfUpload} from './lib/intake/pdf-upload.ts';
+import {uploadErrorMessage} from './lib/intake/upload-error.ts';
+window.runPdf = async (bytes, name) => {
+ try { const images = await preparePdfUpload(new File([new Uint8Array(bytes)], name));
+   return {code:'OK', images:images.length, bytes:images.reduce((n,f)=>n+f.size,0)};
+ } catch(error) {return {code:error.code,message:uploadErrorMessage(error)};}
+};
+window.runOversized = () => window.runPdf(new Uint8Array(20*1024*1024+1), 'oversized.pdf');
+`,
+  },
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const server = http.createServer((request, response) => {
+  if (request.url === "/harness.js") {
+    response.setHeader("Content-Type", "text/javascript");
+    response.end(fs.readFileSync(path.join(temp, "harness.js")));
+  } else {
+    response.setHeader("Content-Type", "text/html; charset=utf-8");
+    response.end(
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;margin:24px;color:#173d35;background:#f5f8f6}main{max-width:880px;margin:auto;background:white;padding:24px;border:1px solid #cdded7;border-radius:16px}li{padding:10px 0;border-bottom:1px solid #dce5e0;overflow-wrap:anywhere}h1{font-size:24px}p{line-height:1.6}</style><main><h1>PDF 本地兼容性验证</h1><p>全部为合成文件；只读取文字或生成静态截图。</p><ul id="results"></ul><p id="summary"></p></main><script type="module" src="/harness.js"></script>',
+    );
+  }
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE ?? chromium.executablePath(),
+  args: ["--no-sandbox"],
+});
+after(async () => {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test("browser accepts passive PDF features, ignores actions and shows an accurate password error", async () => {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+  });
+  try {
+    const page = await context.newPage();
+    const external = [],
+      errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) => {
+      if (new URL(route.request().url()).origin === origin)
+        return route.continue();
+      external.push(route.request().url());
+      return route.abort();
+    });
+    await page.goto(origin);
+    await page.waitForFunction(() => typeof window.runPdf === "function");
+    await page.evaluate(() => {
+      window.__pdfExecuted = false;
+    });
+    const cases = [
+      ...passivePdfCases,
+      ["scanned-action.pdf", { blank: true, script: true }],
+      ["scanned-form.pdf", { blank: true, form: true }],
+    ];
+    for (const [name, options] of cases) {
+      const result = await page.evaluate(
+        async ({ bytes, name }) => window.runPdf(bytes, name),
+        { bytes: [...passivePdf(options)], name },
+      );
+      assert.equal(result.code, "OK", JSON.stringify({ name, result }));
+      assert.equal(result.images, options.blank ? 1 : 0);
+      if (options.blank)
+        assert.ok(result.bytes > 0 && result.bytes <= 8 * 1024 * 1024);
+      await page.evaluate((name) => {
+        const li = document.createElement("li");
+        li.textContent = name + "：通过";
+        document.querySelector("#results").append(li);
+      }, name);
+    }
+    const locked = await page.evaluate(
+      (bytes) => window.runPdf(bytes, "locked.pdf"),
+      [...passwordPdf],
+    );
+    assert.equal(locked.code, "PDF_PASSWORD_REQUIRED");
+    assert.match(locked.message, /需要密码.*尚未上传/);
+    const openEncrypted = await page.evaluate(
+      (bytes) => window.runPdf(bytes, "empty-password.pdf"),
+      [...emptyPasswordPdf],
+    );
+    assert.equal(openEncrypted.code, "OK");
+    assert.equal(openEncrypted.images, 1);
+    assert.equal(
+      (await page.evaluate(() => window.runOversized())).code,
+      "INVALID_INPUT",
+    );
+    assert.equal(await page.evaluate(() => window.__pdfExecuted), false);
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
+    await page.evaluate((message) => {
+      document.querySelector("#summary").textContent =
+        message + " 脚本执行：0；外部请求：0；超限输入已拒绝。";
+    }, locked.message);
+    const evidence =
+      process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/pdf-passive-browser-evidence";
+    fs.mkdirSync(evidence, { recursive: true });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({
+        path: path.join(evidence, `passive-pdf-${width}.png`),
+        fullPage: true,
+      });
+    }
+  } finally {
+    await context.close();
+  }
+});

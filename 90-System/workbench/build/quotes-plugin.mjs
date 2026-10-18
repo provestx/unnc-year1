@@ -1,6 +1,10 @@
 import { reloadVirtualModuleOn } from "./reload-virtual-module.mjs";
 import fs from "node:fs";
-import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Public UI copy belongs to the checked-out application, independently of the
+// empty/private study root used by cloud builds.
+const quotesFile = fileURLToPath(new URL("../../../金句.md", import.meta.url));
 
 export function parseQuotes(text) {
   if (typeof text !== "string") return [];
@@ -31,10 +35,7 @@ export default function quotesPlugin() {
     },
     load(id) {
       if (id === resolvedVirtualId) {
-        const file = path.resolve(
-          process.env.STUDY_ROOT || path.join(process.cwd(), "../.."),
-          "金句.md",
-        );
+        const file = quotesFile;
         try {
           this.addWatchFile(file);
         } catch {}
@@ -51,15 +52,7 @@ export default function quotesPlugin() {
       }
     },
     handleHotUpdate({ file, server }) {
-      return reloadVirtualModuleOn(
-        file,
-        server,
-        path.resolve(
-          process.env.STUDY_ROOT || path.join(process.cwd(), "../.."),
-          "金句.md",
-        ),
-        resolvedVirtualId,
-      );
+      return reloadVirtualModuleOn(file, server, quotesFile, resolvedVirtualId);
     },
   };
 }

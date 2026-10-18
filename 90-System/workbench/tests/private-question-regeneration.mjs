@@ -108,7 +108,9 @@ for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: OFF then ON reuses the version, selects completed private questions and preserves recoverable history`, async (t) => {
     const f = await fixture(t, runtime);
     const off = await f.confirm(await f.upload(ALICE));
-    assert.notEqual((await f.initial(off)).status, 200);
+    const emptyBefore = await f.initial(off);
+    assert.equal(emptyBefore.status, 200);
+    assert.equal(await emptyBefore.json(), null);
     f.control.questions = true;
     const on = await f.confirm(await f.upload(ALICE));
     assert.equal(on.materialVersionId, off.materialVersionId);
@@ -286,7 +288,22 @@ for (const runtime of ["SQLite", "D1"]) {
     const receipts = (
       await f.DB.prepare("SELECT * FROM material_upload_receipts").all()
     ).results;
-    assert.notEqual((await f.initial(receipt)).status, 200);
+    const emptyRead = await f.initial(receipt);
+    assert.equal(emptyRead.status, 200);
+    assert.equal(await emptyRead.json(), null);
+    const sendsBeforeMissing = f.control.sends;
+    const cannotOpen = await f.post(ALICE, "/learning/open", {
+      contractVersion: "unnc-stage2-v1",
+      operationId: op(),
+      source: {
+        materialVersionId: receipt.materialVersionId,
+        setId: op(),
+        setRevision: "no-ready-set",
+        questionIds: ["missing"],
+      },
+    });
+    assert.equal(cannotOpen.status, 403);
+    assert.equal(f.control.sends, sendsBeforeMissing);
     assert.equal((await f.regenerate(receipt, op(), BOB)).status, 403);
     assert.notEqual((await f.initial(receipt, BOB)).status, 200);
     const original = f.objects.get(frozen.original.privateStorageKey);
@@ -481,7 +498,9 @@ for (const runtime of ["SQLite", "D1"]) {
     const rejected = await f.regenerate(empty);
     assert.equal(rejected.status, 200, await rejected.clone().text());
     assert.equal((await rejected.json()).failure.code, "UNSAFE_OUTPUT");
-    assert.notEqual((await f.initial(empty)).status, 200);
+    const noQuestions = await f.initial(empty);
+    assert.equal(noQuestions.status, 200);
+    assert.equal(await noQuestions.json(), null);
     f.control.questions = true;
     f.control.hook = async () => {
       const now = new Date().toISOString();

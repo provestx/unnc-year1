@@ -645,45 +645,15 @@ const unsafeChanges = [
     },
   ],
   [
-    "script content",
+    "hidden control",
     (g) => {
-      g.items[0].feedback = "<script>synthetic()</script>";
-    },
-  ],
-  [
-    "iframe content",
-    (g) => {
-      g.items[0].nextPrompt = "<iframe src='synthetic'></iframe>";
-    },
-  ],
-  [
-    "javascript URL",
-    (g) => {
-      g.items[0].feedback = "javascript:synthetic()";
-    },
-  ],
-  [
-    "event HTML",
-    (g) => {
-      g.items[0].feedback = "<img src=x onerror=synthetic()>";
-    },
-  ],
-  [
-    "SVG event",
-    (g) => {
-      g.items[0].nextPrompt = "<svg/onload=synthetic()>";
+      g.items[0].feedback = "Synthetic \u0000 concealed text";
     },
   ],
   [
     "bidi override",
     (g) => {
       g.items[0].feedback = "Synthetic \u202e concealed text";
-    },
-  ],
-  [
-    "data URL",
-    (g) => {
-      g.items[0].nextPrompt = "data:text/html,synthetic";
     },
   ],
 ];

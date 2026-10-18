@@ -1,5 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-18：资料页签改为实际列表后遗漏旧占位文案断言
+
+- PR131 [run39141489768/job117716677051](https://github.com/provestx/unnc-year1/actions/runs/39141489768/job/117716677051) 候选与实际 checkout 均为 `1423b9dd78709ecf15ac456c1d7025e832306801`，base 为 `eb54dc43b3ef627af0e1ef2a69bb1f0aab4552a7`。安装、格式、TypeScript通过，相关28个Node文件381项中380通过、1失败；完整Node与浏览器回归未运行，未发布。
+- 已确认失败：`native-course-snapshot-display` 仍要求已移除的“下方默认显示当前课程的已上传课件”和跳转锚点。新界面将真实本人资料列表挂入页签，根组件浏览器测试已覆盖列表归属、课程过滤、保留DOM及手机布局；这条SSR断言遗漏更新，不能误归因为网络或来源授权失败。
+- 修复：SSR检查资料容器存在且旧占位/跳转入口不存在，保留“不宣称空资料/弱项为零”、本人/旧资料可读及数据不被改写的断言。提交前最小检查为本文件2项及已覆盖真实挂载的原生课程导航浏览器测试。需等待新SHA的关联CI结果，不借用旧380项或本地浏览器通过声称完整回归。
+
 ## 2026-10-18：连续推进 main 与来源核验末次回读竞态
 
 - [run39101521645/job117598598026](https://github.com/provestx/unnc-year1/actions/runs/39101521645/job/117598598026) 的事件与实际 checkout 均为 PR120 合并提交 `37a45ebfa908efb735e91ee94dbbfa18c353cf87`；候选 head `9c3e4e7fde8838697592edb9e9f61b5bfc5826d4` 的最终关联CI已472/472通过。此main run只有promotion_provenance执行，失败原文为 `Release branch changed during provenance verification`；Node/browser/full regression均跳过，不能记为产品测试失败，也未触发发布。

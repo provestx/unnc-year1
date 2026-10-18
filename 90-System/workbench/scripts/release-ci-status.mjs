@@ -87,6 +87,8 @@ const timeoutUiSources = [
   [128, "codex/fix-legacy-intake-visibility-20261018"],
   [129, "codex/fix-legacy-intake-recovery-20261018"],
   [130, "codex/fix-intake-review-closeout-20261018"],
+  [131, "codex/fix-course-material-details-20261018"],
+  [136, "codex/recover-materials-learning-local-20261019"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,
