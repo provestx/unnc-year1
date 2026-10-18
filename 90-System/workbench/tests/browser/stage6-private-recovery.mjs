@@ -511,7 +511,9 @@ test(
       .getByRole("status")
       .getByText("本人的练习记录已保存并核对。")
       .waitFor();
-    const historyButton = view.panel.getByRole("button", { name: /^练习 1 ·/ });
+    const historyButton = view.panel.getByRole("button", {
+      name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+    });
     await historyButton.waitFor();
     // All newer component reads must settle before releasing the old snapshot.
     await view.page.waitForFunction(

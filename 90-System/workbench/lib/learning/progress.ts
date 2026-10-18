@@ -1,0 +1,121 @@
+import type { LearningSession } from "./domain";
+
+export type LearningProgress = {
+  phase:
+    | "submitting"
+    | "queued"
+    | "running"
+    | "saving"
+    | "complete"
+    | "uncertain"
+    | "not_sent"
+    | "rejected"
+    | "cancelled";
+  title: string;
+  detail: string;
+};
+
+// These labels describe only a previously validated persisted session. An
+// in-flight POST alone never proves that a job was queued or a model was sent.
+export function learningProgress(
+  session:
+    | (Pick<LearningSession, "job"> & Partial<Pick<LearningSession, "answers">>)
+    | null
+    | undefined,
+  {
+    requestPending = false,
+    operationId,
+  }: { requestPending?: boolean; operationId?: string | null } = {},
+): LearningProgress | null {
+  const job = session?.job;
+  if (operationId && job?.operationId !== operationId)
+    return requestPending
+      ? {
+          phase: "submitting",
+          title: "正在确认批改请求",
+          detail: "正在等待服务端确认，请保留本页；本次批改的阶段尚未确认。",
+        }
+      : {
+          phase: "uncertain",
+          title: "批改请求结果待确认",
+          detail:
+            "尚未读到本次请求的确认状态。请查看上次批改状态，不会自动创建新一轮。",
+        };
+  if (
+    requestPending &&
+    !operationId &&
+    (!job || ["complete", "failed", "cancelled"].includes(job.state))
+  )
+    return {
+      phase: "submitting",
+      title: "正在确认批改请求",
+      detail: "正在等待服务端确认，请保留本页；本次批改的阶段尚未确认。",
+    };
+  if (!job) return null;
+  if (job.state === "complete" && session?.answers) {
+    const latest = new Map<string, LearningSession["answers"][number]>();
+    for (const answer of session.answers) latest.set(answer.questionId, answer);
+    if (
+      [...latest.values()].some((answer) => answer.text.trim() && !answer.grade)
+    )
+      return null;
+  }
+  if (
+    job.state === "unknown" ||
+    (job.state === "queued" && job.delivery === "possibly_sent") ||
+    (job.state === "validated" &&
+      (job.delivery !== "returned" || !job.validatedGrade))
+  )
+    return {
+      phase: "uncertain",
+      title: "批改结果待确认",
+      detail: "请查看上次批改状态。发送结果尚未确认时，不会自动重新发送。",
+    };
+  if (job.state === "queued")
+    return {
+      phase: "queued",
+      title: "等待开始批改",
+      detail: "批改请求已记录，尚未收到 AI 结果。",
+    };
+  if (job.state === "running")
+    return {
+      phase: "running",
+      title: "正在等待 AI 结果",
+      detail: "服务端已记录本次处理。请等待结果，或回到本轮记录核对状态。",
+    };
+  if (job.state === "validated")
+    return {
+      phase: "saving",
+      title: "正在保存批改反馈",
+      detail: "AI 结果已保留，反馈保存尚待确认。",
+    };
+  if (job.state === "complete")
+    return {
+      phase: "complete",
+      title: "本轮反馈已保存",
+      detail: "服务端已确认保存本轮反馈。",
+    };
+  if (job.state === "cancelled")
+    return {
+      phase: "cancelled",
+      title: "本轮批改已取消",
+      detail: "已确认保存的作答仍可回看。",
+    };
+  if (job.delivery === "not_sent")
+    return {
+      phase: "not_sent",
+      title: "本次批改未发送",
+      detail: "作答已保留，请核对状态和提示后再决定是否批改。",
+    };
+  if (job.delivery === "possibly_sent" || !job.delivery)
+    return {
+      phase: "uncertain",
+      title: "批改结果待确认",
+      detail: "当前还不能确认发送结果。请查看上次批改状态，不会自动重新发送。",
+    };
+  return {
+    phase: "rejected",
+    title: "本次批改没有可用反馈",
+    detail: "结果未通过检查，请核对本轮状态和提示。",
+  };
+}

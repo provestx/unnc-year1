@@ -1,3 +1,4 @@
+import { timeLearning } from "./timing";
 import { z } from "zod";
 import {
   uuid,
@@ -18,6 +19,7 @@ import {
   type VerifiedSource,
   type FollowupCandidate,
   type GuidedContext,
+  type LearningHistorySummary,
 } from "../../lib/learning/domain";
 import { strictGradeValidator } from "../../lib/learning/validation";
 import { schedule, chinaDate } from "../grader";
@@ -51,10 +53,8 @@ export class PrivateLearningService {
   private async actor(principal: TrustedPrincipal, signal?: AbortSignal) {
     if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
     const ownerId = account(principal);
-    const fresh = await this.deps.identity.revalidate(
-      principal,
-      undefined,
-      signal,
+    const fresh = await timeLearning("auth", () =>
+      this.deps.identity.revalidate(principal, undefined, signal),
     );
     if (signal?.aborted) throw new LearningError("UNAVAILABLE", 503);
     if (
@@ -70,11 +70,8 @@ export class PrivateLearningService {
     signal?: AbortSignal,
   ) {
     await this.actor(principal, signal);
-    const source = await resolveLearningSource(
-      this.deps.materials,
-      principal,
-      selection,
-      signal,
+    const source = await timeLearning("source", () =>
+      resolveLearningSource(this.deps.materials, principal, selection, signal),
     );
     await this.actor(principal, signal);
     return source;
@@ -137,16 +134,18 @@ export class PrivateLearningService {
     // Revalidation also follows a potentially asynchronous guard plan; SQL
     // assertions close the remaining gap within the actual write transaction.
     await this.actor(principal);
-    const result = await this.deps.repository.commit({
-      ownerId,
-      route,
-      operationId,
-      requestHash: hash,
-      expectedRevision: old?.revision ?? null,
-      session: next,
-      mastery,
-      checks,
-    });
+    const result = await timeLearning("save", () =>
+      this.deps.repository.commit({
+        ownerId,
+        route,
+        operationId,
+        requestHash: hash,
+        expectedRevision: old?.revision ?? null,
+        session: next,
+        mastery,
+        checks,
+      }),
+    );
     await this.actor(principal);
     return result;
   }
@@ -442,11 +441,114 @@ export class PrivateLearningService {
         : {}),
     };
   }
-  async readHistory(principal: TrustedPrincipal, limit = 50) {
+  async readHistory(
+    principal: TrustedPrincipal,
+    limit = 50,
+    summaries = false,
+  ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     const ownerId = await this.actor(principal);
-    const history = await this.deps.repository.history(ownerId, limit);
+    const repository = this.deps.repository;
+    if (!summaries || !repository.historySummaries) {
+      const history = await repository.history(ownerId, limit);
+      await this.actor(principal);
+      return history;
+    }
+    const rows = await repository.historySummaries(ownerId, limit);
+    const resolver = this.deps.materials.learningSourceMetadata;
+    const versions = [
+      ...new Set(rows.map((row) => row.source.selection.materialVersionId)),
+    ];
+    const metadata = new Map<string, LearningSourceSnapshot | null>();
+    // Bound the metadata fan-out; each distinct version is read once in this
+    // request. There are no per-session detail reads or original-object reads.
+    let cursor = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(6, versions.length) }, async () => {
+        while (cursor < versions.length) {
+          const id = versions[cursor++];
+          try {
+            metadata.set(
+              id,
+              resolver
+                ? await resolver.call(this.deps.materials, principal, id)
+                : null,
+            );
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "SOURCE_UNAVAILABLE"
+            )
+              throw error;
+            metadata.set(id, null);
+          }
+        }
+      }),
+    );
+    const history = await Promise.all(
+      rows.map(async (row) => {
+        const snapshot =
+          metadata.get(row.source.selection.materialVersionId) ?? null;
+        const summary: LearningHistorySummary = {
+          materialVersionId: row.source.selection.materialVersionId,
+          materialTitle: null,
+          answeredQuestions: row.answeredQuestions,
+          totalQuestions: row.totalQuestions,
+          hasFeedback: row.hasFeedback,
+          sourceAvailable: false,
+          readOnly: true,
+        };
+        try {
+          const current = await resolveLearningSource(
+            {
+              ...this.deps.materials,
+              learningSourceSnapshot: async () => snapshot,
+            },
+            principal,
+            row.source.selection,
+          );
+          const historical = await learningSourceFingerprint(
+            row.source.selection,
+            row.source.questions,
+            row.source.qualificationRevision ?? null,
+          );
+          if (
+            historical !== row.source.fingerprint ||
+            (await learningSourceFingerprint(
+              current.selection,
+              current.questions,
+            )) !==
+              (await learningSourceFingerprint(
+                row.source.selection,
+                row.source.questions,
+              ))
+          )
+            throw new LearningError("SOURCE_UNAVAILABLE", 403);
+          summary.sourceAvailable = true;
+          summary.readOnly = current.fingerprint !== row.source.fingerprint;
+          // Display-only metadata is deliberately excluded from VerifiedSource
+          // and every fingerprint/hash input, including historical sessions.
+          if (snapshot?.title !== undefined) {
+            const title = z
+              .string()
+              .trim()
+              .min(1)
+              .max(200)
+              .safeParse(snapshot.title);
+            if (!title.success) throw new LearningError("UNAVAILABLE", 503);
+            summary.materialTitle = title.data;
+          }
+        } catch (error) {
+          if (
+            !(error instanceof LearningError) ||
+            error.code !== "SOURCE_UNAVAILABLE"
+          )
+            throw error;
+        }
+        return { ...row.entry, summary };
+      }),
+    );
     await this.actor(principal);
     return history;
   }
@@ -684,10 +786,12 @@ export class PrivateLearningService {
           throw new LearningError("REVISION_CONFLICT", 409);
       };
       await authorizeExecution();
-      const output = await (this.deps.model ?? disabledLearningModel).grade(
-        request,
-        controller.signal,
-        authorizeExecution,
+      const output = await timeLearning("model", () =>
+        (this.deps.model ?? disabledLearningModel).grade(
+          request,
+          controller.signal,
+          authorizeExecution,
+        ),
       );
       const grade = await strictGradeValidator.validate(output, request);
       await this.actor(principal);

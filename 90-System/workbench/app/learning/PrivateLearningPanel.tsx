@@ -5,9 +5,15 @@ import {
   type InitialQuestionSet,
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
-import type { LearningSession, Mastery } from "../../lib/learning/domain";
+import {
+  usableGuidedPrompt,
+  type LearningSession,
+  type Mastery,
+} from "../../lib/learning/domain";
+import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { allQuestionsAnswered } from "../../lib/learning/completion";
 import { MasteryAnswerPage } from "./MasteryAnswerPage";
+import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import type { InitialQuestionReader } from "../../lib/materials/initial-question-read";
@@ -36,6 +42,7 @@ type Props = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
+  onFollowup?: (basis: FollowupBasis) => void;
   onSessionOpen?: (sessionId: string) => void;
   onSessionClose?: () => void;
   onProtectionChange?: (value: boolean, content?: string) => void;
@@ -80,6 +87,7 @@ function BoundPrivateLearningPanel({
   practiceSessionId,
   practiceRequestId = 0,
   onContinue,
+  onFollowup,
   onSessionOpen,
   onSessionClose,
   onProtectionChange,
@@ -105,6 +113,9 @@ function BoundPrivateLearningPanel({
   const [selected, setSelected] = useState<string[]>([]);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [focused, setFocused] = useState(false);
+  const [historyFeedbackSessionId, setHistoryFeedbackSessionId] = useState<
+    string | null
+  >(null);
   const [focusDraft, setFocusDraft] = useState("");
   const onFocusDraftChange = useCallback(
     (content: string) => setFocusDraft(content),
@@ -116,6 +127,7 @@ function BoundPrivateLearningPanel({
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
+  const [gradeOperationId, setGradeOperationId] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [error, setError] = useState("");
   const [historyError, setHistoryError] = useState("");
@@ -325,12 +337,17 @@ function BoundPrivateLearningPanel({
     setError("");
     setNotice("");
     try {
-      const result =
+      const work =
         route && input
-          ? await scope.queue.perform(route, input)
-          : await scope.queue.retry();
+          ? scope.queue.perform(route, input)
+          : scope.queue.retry();
+      if (route === "grade" || (!route && operationRoute === "grade"))
+        setGradeOperationId(scope.queue.pendingOperationId);
+      else if (route) setGradeOperationId(null);
+      const result = await work;
       if (scope.controller.signal.aborted) return;
       setPending(false);
+      setGradeOperationId(null);
       setConflict(false);
       showSession(result.session, scope, preserveOperationDraft.current);
       if (scope.controller.signal.aborted) return;
@@ -348,8 +365,29 @@ function BoundPrivateLearningPanel({
           updatedAt,
           mode: savedMode,
         } = result.session;
-        setHistory((previous) =>
-          [
+        setHistory((previous) => {
+          const prior = previous.find((entry) => entry.sessionId === sessionId);
+          const latest = new Map(
+            result.session.answers.map((item) => [item.questionId, item]),
+          );
+          // Keep verified display metadata during autosave; update progress
+          // from this confirmed session without another history request.
+          const summary =
+            prior?.summary?.materialVersionId ===
+            result.session.source.selection.materialVersionId
+              ? {
+                  ...prior.summary,
+                  answeredQuestions: result.session.source.questions.filter(
+                    (item) => latest.get(item.questionId)?.text.trim(),
+                  ).length,
+                  totalQuestions: result.session.source.questions.length,
+                  hasFeedback: result.session.source.questions.every((item) =>
+                    Boolean(latest.get(item.questionId)?.grade),
+                  ),
+                  readOnly: Boolean(result.session.readOnly),
+                }
+              : undefined;
+          return [
             {
               sessionId,
               revision,
@@ -357,10 +395,11 @@ function BoundPrivateLearningPanel({
               createdAt,
               updatedAt,
               ...(savedMode ? { mode: savedMode } : {}),
+              ...(summary ? { summary } : {}),
             },
             ...previous.filter((entry) => entry.sessionId !== sessionId),
-          ].slice(0, 100),
-        );
+          ].slice(0, 100);
+        });
       } else {
         void refreshHistory(
           scope,
@@ -426,7 +465,7 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
-  const restoreHistory = async (sessionId: string) => {
+  const restoreHistory = async (sessionId: string, viewFeedback = false) => {
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending || !allowReplacement()) return;
     inProgress.current = true;
@@ -442,6 +481,7 @@ function BoundPrivateLearningPanel({
         return;
       }
       showSession(value, scope);
+      setHistoryFeedbackSessionId(viewFeedback ? value.sessionId : null);
       if (presentation === "practice") {
         setFocused(true);
         onSessionOpen?.(value.sessionId);
@@ -540,11 +580,14 @@ function BoundPrivateLearningPanel({
       <MasteryAnswerPage
         key={session.sessionId}
         session={session}
+        initialShowFeedback={historyFeedbackSessionId === session.sessionId}
         locked={locked}
         pending={pending}
         conflict={conflict}
         gradeable={Boolean(gradeable)}
         grading={Boolean(grading)}
+        gradeRequestPending={writing && operationRoute === "grade"}
+        gradeOperationId={gradeOperationId}
         aiEnabled={mode !== "disabled"}
         withdrawn={Boolean(
           withdrawnMaterialVersionId &&
@@ -552,6 +595,7 @@ function BoundPrivateLearningPanel({
             withdrawnMaterialVersionId,
         )}
         onDraftChange={onFocusDraftChange}
+        onFollowup={onFollowup}
         onSave={(id, text) =>
           mutate("answer", {
             sessionId: session.sessionId,
@@ -643,6 +687,14 @@ function BoundPrivateLearningPanel({
       {historyError && <p role="alert">{historyError}</p>}
       {masteryError && <p role="alert">{masteryError}</p>}
       {notice && <p role="status">{notice}</p>}
+      <LearningProgressStatus
+        session={session}
+        requestPending={writing && operationRoute === "grade"}
+        operationId={gradeOperationId}
+        unconfirmedInput={Boolean(
+          answer || (pending && operationRoute === "answer"),
+        )}
+      />
       {busy && (
         <p role="status">
           {writing
@@ -759,11 +811,39 @@ function BoundPrivateLearningPanel({
           <ul>
             {visibleHistory.map((entry, index) => (
               <li key={entry.sessionId}>
+                <p>
+                  <strong>
+                    {entry.summary?.materialTitle ?? "资料名称未提供"}
+                  </strong>
+                  {" · "}
+                  {entry.summary
+                    ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`
+                    : "作答进度暂不可用"}
+                </p>
+                {entry.summary && !entry.summary.sourceAvailable && (
+                  <p>原资料暂不可用，请核对资料状态后刷新。</p>
+                )}
+                {entry.summary?.sourceAvailable && entry.summary.readOnly && (
+                  <p>资料资格已变化，此练习只读。</p>
+                )}
                 <button
                   type="button"
-                  disabled={locked}
-                  onClick={() => void restoreHistory(entry.sessionId)}
+                  disabled={locked || entry.summary?.sourceAvailable === false}
+                  onClick={() =>
+                    void restoreHistory(
+                      entry.sessionId,
+                      entry.summary?.hasFeedback,
+                    )
+                  }
                 >
+                  {entry.summary?.hasFeedback
+                    ? "查看反馈"
+                    : entry.state === "active" &&
+                        !entry.summary?.readOnly &&
+                        entry.mode !== "drill"
+                      ? "继续作答"
+                      : "查看记录"}
+                  {" · "}
                   {entry.mode === "drill" ? "追问" : "练习"} {index + 1} ·{" "}
                   {new Date(entry.updatedAt).toLocaleString("zh-CN", {
                     timeZone: "Asia/Shanghai",
@@ -855,6 +935,28 @@ function BoundPrivateLearningPanel({
                           }
                           。{saved.grade.feedback}
                         </p>
+                        {onFollowup &&
+                          session.mode !== "drill" &&
+                          saved.grade.verdict !== "correct" &&
+                          usableGuidedPrompt(
+                            saved.grade.nextPrompt,
+                            session.source.questions.find(
+                              (item) => item.questionId === saved.questionId,
+                            )?.prompt ?? "",
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={locked || Boolean(session.readOnly)}
+                              onClick={() =>
+                                onFollowup({
+                                  sessionId: session.sessionId,
+                                  answerId: saved.answerId,
+                                })
+                              }
+                            >
+                              针对这题精细追问
+                            </button>
+                          )}
                         {saved.grade.keyPoints && (
                           <ul>
                             {saved.grade.keyPoints.map((point, n) => (

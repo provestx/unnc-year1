@@ -313,6 +313,7 @@ function fixture(factory = privateFactory, drill = false) {
     "InitialState",
     "RefreshLoading",
     "OperationRoute",
+    "GradeOperationId",
   ]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context["set" + name] = (value) => {
@@ -404,6 +405,42 @@ test("practice answer readback hides mastery and its background history cannot d
   assert.equal(f.context.answer, "fresh practice draft");
   assert.equal(f.context.error, "");
   assert.match(f.context.historyError, /已保存并核对/);
+});
+
+test("confirmed autosave retains trusted material summary and updates counts without a history request", async () => {
+  const f = fixture();
+  f.context.presentation = "practice";
+  f.context.history = [
+    {
+      sessionId: ids.session,
+      summary: {
+        materialVersionId: ids.material,
+        materialTitle: "Verified synthetic material",
+        answeredQuestions: 0,
+        totalQuestions: 1,
+        hasFeedback: true,
+        sourceAvailable: true,
+        readOnly: false,
+      },
+    },
+  ];
+  const pending = f.operations.mutate("answer", { ...f.input(), draft: true });
+  await releaseReadback(f);
+  await pending;
+  assert.deepEqual(
+    f.calls.map((item) => item.kind),
+    ["POST answer", "session"],
+  );
+  assert.deepEqual(f.context.history[0].summary, {
+    materialVersionId: ids.material,
+    materialTitle: "Verified synthetic material",
+    answeredQuestions: 1,
+    totalQuestions: 1,
+    hasFeedback: false,
+    sourceAvailable: true,
+    readOnly: false,
+  });
+  assert.equal(f.context.history[0].revision, f.context.session.revision);
 });
 
 test("late old mastery/history cannot replace newer mutation state or errors", async () => {

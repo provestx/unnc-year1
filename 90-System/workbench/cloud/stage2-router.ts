@@ -1,3 +1,4 @@
+import { timeLearning, withLearningTiming } from "./learning/timing";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
@@ -340,13 +341,17 @@ async function dispatch(
       json({
         contractVersion: CONTRACT_VERSION,
         ...value,
-        remaining: await learning.remaining(principal),
+        remaining: await timeLearning("quota", () =>
+          learning.remaining(principal),
+        ),
       });
     if (path.endsWith("/session"))
       return learningJson({
-        session: await learning.readSession(
-          principal,
-          query(url, z.object({ sessionId: uuid }).strict()).sessionId,
+        session: await timeLearning("readback", () =>
+          learning.readSession(
+            principal,
+            query(url, z.object({ sessionId: uuid }).strict()).sessionId,
+          ),
         ),
       });
     if (path.endsWith("/history")) {
@@ -357,7 +362,11 @@ async function dispatch(
           .strict(),
       );
       return learningJson({
-        history: await learning.readHistory(principal, input.limit),
+        history: await learning.readHistory(
+          principal,
+          input.limit,
+          request.headers.get("X-Learning-History") === "summary",
+        ),
       });
     }
     if (path.endsWith("/followups")) {
@@ -411,7 +420,9 @@ async function dispatch(
       return learningJson({ receipt });
     // Keep the normal identity/source-validated readback in this request, so a
     // trusted mutation response can confirm saving without a second full GET.
-    const session = await learning.readSession(principal, receipt.sessionId);
+    const session = await timeLearning("readback", () =>
+      learning.readSession(principal, receipt.sessionId),
+    );
     const bound = path.endsWith("/grade")
       ? session.job?.operationId === receipt.operationId
       : session.revision === receipt.revision;
@@ -649,49 +660,57 @@ export async function stage2Request(
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/local/v2/")) return null;
   const requestId = crypto.randomUUID();
-  try {
-    const route = STAGE2_ROUTES.find(
-      (item) => item.path === url.pathname && item.method === request.method,
-    );
-    if (!route) throw new Stage2BoundaryError("NOT_FOUND");
-    if (request.method === "POST" && url.search)
-      throw new Stage2BoundaryError("INVALID_INPUT");
-    const principal = await adapters.identity.resolve(request);
-    if (!principal) throw new Stage2BoundaryError("AUTH_REQUIRED");
-    if (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal))
-      throw new Stage2BoundaryError("FORBIDDEN");
-    if (
-      isLegacyOwnerPrincipal(principal) &&
-      route.path !== "/api/local/v2/me" &&
-      !["platform", "audited-business"].includes(route.scope)
-    )
-      throw new Stage2BoundaryError("FORBIDDEN");
-    if (
-      principal.kind === "account" &&
-      (!uuid.safeParse(principal.accountId).success ||
-        principal.dataOwner !== principal.accountId)
-    )
-      throw new Stage2BoundaryError("UNAVAILABLE");
-    if (
-      route.capability !== "authenticated" &&
-      !principal.capabilities.includes(route.capability)
-    )
-      throw new Stage2BoundaryError("FORBIDDEN");
-    if (route.scope === "platform" && principal.role !== "platform_owner")
-      throw new Stage2BoundaryError("FORBIDDEN");
-    await adapters.identity.authorize(principal, route);
-    adapterAvailable(route, adapters);
-    if (request.method === "POST") {
-      requireAdapter(adapters.mutationGuard);
-      if (request.headers.get("Origin") !== url.origin)
+  return withLearningTiming(url.pathname, requestId, async () => {
+    try {
+      const route = STAGE2_ROUTES.find(
+        (item) => item.path === url.pathname && item.method === request.method,
+      );
+      if (!route) throw new Stage2BoundaryError("NOT_FOUND");
+      if (request.method === "POST" && url.search)
+        throw new Stage2BoundaryError("INVALID_INPUT");
+      const principal = await timeLearning("auth", () =>
+        adapters.identity.resolve(request),
+      );
+      if (!principal) throw new Stage2BoundaryError("AUTH_REQUIRED");
+      if (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal))
         throw new Stage2BoundaryError("FORBIDDEN");
-      await adapters.mutationGuard(request, principal);
-      contentLength(request, requestLimit(request));
+      if (
+        isLegacyOwnerPrincipal(principal) &&
+        route.path !== "/api/local/v2/me" &&
+        !["platform", "audited-business"].includes(route.scope)
+      )
+        throw new Stage2BoundaryError("FORBIDDEN");
+      if (
+        principal.kind === "account" &&
+        (!uuid.safeParse(principal.accountId).success ||
+          principal.dataOwner !== principal.accountId)
+      )
+        throw new Stage2BoundaryError("UNAVAILABLE");
+      if (
+        route.capability !== "authenticated" &&
+        !principal.capabilities.includes(route.capability)
+      )
+        throw new Stage2BoundaryError("FORBIDDEN");
+      if (route.scope === "platform" && principal.role !== "platform_owner")
+        throw new Stage2BoundaryError("FORBIDDEN");
+      await timeLearning("auth", () =>
+        adapters.identity.authorize(principal, route),
+      );
+      adapterAvailable(route, adapters);
+      if (request.method === "POST") {
+        requireAdapter(adapters.mutationGuard);
+        if (request.headers.get("Origin") !== url.origin)
+          throw new Stage2BoundaryError("FORBIDDEN");
+        await timeLearning("auth", () =>
+          adapters.mutationGuard(request, principal),
+        );
+        contentLength(request, requestLimit(request));
+      }
+      return privateResponse(
+        await dispatch(request, url, principal, adapters, requestId),
+      );
+    } catch (error) {
+      return errorResponse(error, requestId);
     }
-    return privateResponse(
-      await dispatch(request, url, principal, adapters, requestId),
-    );
-  } catch (error) {
-    return errorResponse(error, requestId);
-  }
+  });
 }

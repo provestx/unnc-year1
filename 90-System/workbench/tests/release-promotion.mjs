@@ -216,6 +216,16 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
     [69, "codex/1.1-low-output-room", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [70, "codex/1.1-course-dialog-release", "RELEASE_UNVALIDATED_TIMEOUT_UI"],
     [
+      117,
+      "codex/audit-ux-roundtrips-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
+      118,
+      "codex/learning-continuity-observability-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       86,
       "codex/1.1-processing-integrated-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -400,6 +410,45 @@ test("performance, reported-failure, review-dialog, frontend-unblock and diagnos
       if (options.fixed === fixed && Object.keys(options).length === 1)
         assert.equal((await operation).validationScope, "unvalidated");
       else await assert.rejects(operation);
+    }
+  }
+});
+test("PR117 and PR118 cannot exchange sources or bypass merged-main identity", async () => {
+  const fixedSources = [
+    { number: 117, branch: "codex/audit-ux-roundtrips-20261018" },
+    { number: 118, branch: "codex/learning-continuity-observability-20261018" },
+  ];
+  for (const [index, fixed] of fixedSources.entries()) {
+    const other = fixedSources[1 - index];
+    for (const options of [
+      { fixed: { ...fixed, branch: other.branch } },
+      { fixed: { ...fixed, number: other.number } },
+      { fixed, pr: { merge_commit_sha: source } },
+      {
+        fixed,
+        pr: { base: { ref: "other", repo: { full_name: repository } } },
+      },
+      {
+        fixed,
+        pr: { base: { ref: "main", repo: { full_name: "other/fork" } } },
+      },
+      {
+        fixed,
+        pr: {
+          head: {
+            ref: fixed.branch,
+            sha: "9".repeat(40),
+            repo: { full_name: repository },
+          },
+        },
+      },
+    ]) {
+      await assert.rejects(
+        verifiedReleaseSource(
+          { sha: main, repository, request: fixture(options) },
+          { RELEASE_UNVALIDATED_TIMEOUT_UI: "true" },
+        ),
+      );
     }
   }
 });

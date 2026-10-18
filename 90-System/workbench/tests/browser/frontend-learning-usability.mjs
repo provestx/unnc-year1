@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { ALICE } from "../fixtures/stage3-runtime-fixture.mjs";
 
 const evidence = process.env.FRONTEND_EVIDENCE_DIR;
 const label = process.env.FRONTEND_RUN_LABEL || "after";
@@ -82,18 +82,20 @@ async function open(t) {
         ),
       }),
   );
-  await page.goto(preview.origin);
-  await page.locator("input[type=file]").setInputFiles({
-    name: "synthetic.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from(textPdf()),
+  // Learning behavior uses verified material prepared before React mounts;
+  // upload/review UI and its foreground/background lifecycle have own suites.
+  const fixture = preview.fixture;
+  const status = await fixture.upload(ALICE);
+  const response = await fixture.call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: fixture.confirmation(status),
   });
-  await page.getByRole("button", { name: "上传并读取", exact: true }).click();
+  assert.equal(response.status, 200);
+  await fixture.flush();
+  await page.goto(preview.origin + "/demo/as?actor=alice");
   await page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
-    .waitFor();
-  await page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("region", { name: "本人已上传课件", exact: true })
+    .getByRole("button", { name: "synthetic.pdf", exact: true })
     .click();
   const panel = page.getByRole("region", { name: "我的私人练习", exact: true });
   await panel
@@ -122,7 +124,11 @@ test(
       if (new URL(request.url()).pathname === "/api/local/v2/learning/session")
         reads.push(request.url());
     });
-    await panel.getByRole("button", { name: /^练习 1 ·/ }).click();
+    await panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .click();
     if (dialogs === 0)
       await page.waitForFunction(
         () =>
@@ -141,7 +147,11 @@ test(
     assert.equal(dialogs, 1);
     assert.equal(await answer.inputValue(), "SYNTHETIC_UNSAVED_KEEP_ME");
     assert.equal(reads.length, 0);
-    await panel.getByRole("button", { name: /^练习 1 ·/ }).click();
+    await panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .click();
     assert.equal(dialogs, 1, "the same cancelled draft must not prompt again");
     assert.equal(await answer.inputValue(), "SYNTHETIC_UNSAVED_KEEP_ME");
     assert.equal(reads.length, 0);
@@ -167,7 +177,11 @@ test(
       dialogs++;
       void dialog.accept();
     });
-    await panel.getByRole("button", { name: /^练习 1 ·/ }).click();
+    await panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .click();
     await page.waitForFunction(
       () =>
         document.querySelector(".private-learning-panel textarea")?.value ===
@@ -226,7 +240,11 @@ test(
       .getByRole("region", { name: "本人已上传课件", exact: true })
       .getByRole("button", { name: "synthetic.pdf", exact: true })
       .click();
-    await panel.getByRole("button", { name: /^练习 1 ·/ }).click();
+    await panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .click();
     await panel
       .getByRole("heading", { name: "最近保存的本人作答", exact: true })
       .locator("..")
@@ -280,7 +298,11 @@ test(
       .click();
     await panel.getByRole("alert").waitFor({ state: "hidden" });
     assert.equal(
-      await panel.getByRole("button", { name: /^练习 1 ·/ }).count(),
+      await panel
+        .getByRole("button", {
+          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+        })
+        .count(),
       1,
     );
   },

@@ -74,6 +74,8 @@ const timeoutUiSources = [
   [114, "codex/1.1-grade-source-copy"],
   [115, "perf/1.1-force-original-button"],
   [116, "codex/mastery-complete-before-grading"],
+  [117, "codex/audit-ux-roundtrips-20261018"],
+  [118, "codex/learning-continuity-observability-20261018"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

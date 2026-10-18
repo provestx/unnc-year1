@@ -1,0 +1,572 @@
+// Actual React + authenticated-client boundary with synthetic loopback HTTP.
+// No production data, provider, grants or model calls.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+const app = path.resolve(import.meta.dirname, "../..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "specific-followup-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const owner = randomUUID(),
+  material = randomUUID(),
+  setId = randomUUID(),
+  parentId = randomUUID(),
+  drillId = randomUUID();
+const answers = [randomUUID(), randomUUID()];
+const basis = { sessionId: parentId, answerId: answers[1] };
+const sources = [{ page: 1, excerptHash: "a".repeat(64) }];
+const questions = [1, 2].map((n) => ({
+  questionId: "Q" + n,
+  prompt: `ORIGINAL_QUESTION_${n}`,
+  sources,
+}));
+const selection = {
+  materialVersionId: material,
+  setId,
+  setRevision: "one",
+  questionIds: ["Q1", "Q2"],
+};
+const date = "2026-10-18T10:00:00.000Z";
+const principal = {
+  kind: "account",
+  accountId: owner,
+  dataOwner: owner,
+  username: "Synthetic",
+  role: "user",
+  grantRevision: "one",
+  capabilities: [
+    "own:learning:read",
+    "own:learning:write",
+    "own:learning:grade",
+  ],
+};
+const parent = {
+  ownerId: owner,
+  sessionId: parentId,
+  revision: randomUUID(),
+  mode: "mastery",
+  source: { selection, questions, fingerprint: "b".repeat(64) },
+  answers: answers.map((answerId, index) => ({
+    answerId,
+    questionId: "Q" + (index + 1),
+    text: `ORIGINAL_ANSWER_${index + 1}`,
+    savedAt: date,
+    grade: {
+      answerId,
+      questionId: "Q" + (index + 1),
+      verdict: index ? "incorrect" : "correct",
+      errorKind: index ? "core" : "none",
+      feedback: `ORIGINAL_FEEDBACK_${index + 1}`,
+      nextPrompt: `Which condition for question ${index + 1} was missing?`,
+      sources,
+    },
+  })),
+  job: null,
+  state: "active",
+  createdAt: date,
+  updatedAt: date,
+  archivedAt: null,
+  retentionUntil: null,
+};
+const candidate = {
+  source: { ...selection, questionIds: ["Q1"] },
+  basis: { sessionId: parentId, answerId: answers[0] },
+  questionId: "Q1",
+  prompt: "Which unrelated condition was missing?",
+  feedback: "UNRELATED_LIST_FEEDBACK",
+};
+const fresh = (target = basis) => ({
+  ownerId: owner,
+  sessionId: drillId,
+  revision: randomUUID(),
+  mode: "drill",
+  source: {
+    selection: { ...selection, questionIds: ["Q2"] },
+    questions: [questions[1]],
+    fingerprint: "c".repeat(64),
+  },
+  guided: {
+    basis: target,
+    questionId: "Q2",
+    prompt: parent.answers[1].grade.nextPrompt,
+    state: "answering",
+  },
+  answers: [],
+  job: null,
+  state: "active",
+  createdAt: date,
+  updatedAt: date,
+  archivedAt: null,
+  retentionUntil: null,
+});
+fs.writeFileSync(
+  path.join(temp, "harness.tsx"),
+  `
+import { useState } from 'react'; import { createRoot } from 'react-dom/client';
+import { MasteryAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
+import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
+const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
+function App(){
+  const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
+  const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'mastery':'drill');
+  const update=(next)=>{history.replaceState(null,'',locationHref(next));setRoute(next);};
+  const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
+  window.__target=target;
+  return <>
+    <div hidden={view!=='mastery'}><MasteryAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target}/></div>
+    {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target}/>}
+    <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
+      followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
+      onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
+      onSessionClose={()=>update({...route,psid:'',pbsid:'',pbaid:'',pbinvalid:false})} onProtectionChange={(value)=>window.__protected=value}/>
+  </>;
+}createRoot(document.getElementById('root')).render(<App/>);
+`,
+);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  alias: { "@": app },
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const states = new Map(),
+  requests = [];
+const canonical = (value) =>
+  JSON.stringify(value, function (_key, item) {
+    return item && !Array.isArray(item) && typeof item === "object"
+      ? Object.fromEntries(
+          Object.entries(item).sort(([a], [b]) => a.localeCompare(b, "en")),
+        )
+      : item;
+  });
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, "http://local");
+  const scenario = request.headers["x-test-scenario"] ?? "default";
+  const json = (value, code = 200) => {
+    response.writeHead(code, {
+      "Content-Type": "application/json",
+      "Cache-Control": "private, no-store",
+    });
+    response.end(
+      JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }),
+    );
+  };
+  const failure = (code = "UNAVAILABLE", status = 503) =>
+    json(
+      { error: { code, retryable: status === 503, requestId: randomUUID() } },
+      status,
+    );
+  if (["/harness.js", "/harness.css"].includes(url.pathname)) {
+    response.writeHead(200, {
+      "Content-Type": url.pathname.endsWith("js")
+        ? "application/javascript"
+        : "text/css",
+    });
+    return response.end(
+      fs.readFileSync(path.join(temp, url.pathname.slice(1))),
+    );
+  }
+  if (!url.pathname.startsWith("/api/")) {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    return response.end(
+      '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>body{margin:0;padding:12px}[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
+    );
+  }
+  let state = states.get(scenario);
+  if (!state) {
+    state = { session: null, posts: [], sessionReads: 0 };
+    states.set(scenario, state);
+  }
+  requests.push({
+    scenario,
+    method: request.method,
+    path: url.pathname,
+    id: url.searchParams.get("sessionId"),
+  });
+  if (url.pathname.endsWith("/history"))
+    return json({
+      history: [
+        {
+          sessionId: parentId,
+          revision: parent.revision,
+          state: "active",
+          mode: "mastery",
+          createdAt: date,
+          updatedAt: date,
+          summary: {
+            materialVersionId: material,
+            materialTitle: "Synthetic source",
+            answeredQuestions: 2,
+            totalQuestions: 2,
+            hasFeedback: true,
+            sourceAvailable: true,
+            readOnly: false,
+          },
+        },
+      ],
+    });
+  if (url.pathname.endsWith("/followups"))
+    return json({
+      candidates: [
+        scenario === "ordinary"
+          ? {
+              source: { ...selection, questionIds: ["Q2"] },
+              basis,
+              questionId: "Q2",
+              prompt: parent.answers[1].grade.nextPrompt,
+              feedback: parent.answers[1].grade.feedback,
+            }
+          : candidate,
+      ],
+    });
+  if (url.pathname.endsWith("/session")) {
+    const id = url.searchParams.get("sessionId");
+    if (id === parentId) {
+      if (scenario === "foreign") return failure("FORBIDDEN", 403);
+      return json({
+        session:
+          scenario === "readonly" ? { ...parent, readOnly: true } : parent,
+      });
+    }
+    if (id !== drillId || !state.session) return failure("NOT_FOUND", 404);
+    state.sessionReads++;
+    if (scenario === "readback-lost" && state.sessionReads === 1)
+      return failure();
+    return json({ session: state.session });
+  }
+  if (request.method !== "POST") return failure();
+  const bytes = [];
+  for await (const chunk of request) bytes.push(chunk);
+  const body = JSON.parse(Buffer.concat(bytes).toString());
+  delete body.contractVersion;
+  const route = url.pathname.split("/").at(-1);
+  state.posts.push({ route, body });
+  if (route === "open") {
+    if (scenario === "stale") return failure("SOURCE_UNAVAILABLE", 403);
+    // The intentional list candidate is a different question. Direct selection
+    // must use the authenticated parent snapshot and exact immutable answer.
+    assert.deepEqual(body.basis, basis);
+    assert.deepEqual(body.source, { ...selection, questionIds: ["Q2"] });
+    if (!state.session) state.session = fresh(body.basis);
+    if (scenario === "open-lost" && state.posts.length === 1) return failure();
+  } else if (route === "answer") {
+    state.session.answers.push({
+      answerId: randomUUID(),
+      questionId: "Q2",
+      text: body.answer,
+      savedAt: date,
+      grade: null,
+    });
+    state.session.revision = randomUUID();
+  } else if (route === "grade") {
+    state.session.job = {
+      operationId: body.operationId,
+      attemptId: randomUUID(),
+      requestHash: "d".repeat(64),
+      answerIds: state.session.answers.map((answer) => answer.answerId),
+      state: "unknown",
+      delivery: "possibly_sent",
+    };
+    state.session.revision = randomUUID();
+    return failure("GRADE_UNCERTAIN", 409);
+  } else return failure();
+  const receipt = {
+    status: "saved",
+    operationId: body.operationId,
+    requestHash: createHash("sha256").update(canonical(body)).digest("hex"),
+    sessionId: drillId,
+    revision: state.session.revision,
+  };
+  return json({
+    receipt,
+    ...(scenario === "readback-lost" && route === "open"
+      ? {}
+      : { session: state.session }),
+  });
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE ?? "/usr/bin/chromium",
+  headless: true,
+  args: ["--no-sandbox", "--disable-dev-shm-usage"],
+});
+after(async () => {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+const direct = (answerId = basis.answerId) =>
+  `/practice/drill?pbsid=${parentId}&pbaid=${answerId}`;
+async function open(scenario, pathname = direct()) {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 800 },
+    extraHTTPHeaders: { "x-test-scenario": scenario },
+  });
+  const external = [],
+    errors = [];
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin !== origin) {
+      external.push(route.request().url());
+      return route.abort();
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(origin + pathname);
+  return { context, page, external, errors };
+}
+const start = (page) =>
+  page.getByRole("button", { name: "开始这题追问", exact: true });
+const posts = (scenario, route) =>
+  states
+    .get(scenario)
+    ?.posts.filter((post) => !route || post.route === route) ?? [];
+const contextPanel = (page) =>
+  page.getByRole("region", { name: "追问来源与原反馈", exact: true });
+async function assertContext(page) {
+  const panel = contextPanel(page);
+  await panel.getByText("ORIGINAL_QUESTION_2", { exact: true }).waitFor();
+  assert.equal(
+    await panel.getByText("ORIGINAL_ANSWER_2", { exact: true }).isVisible(),
+    true,
+  );
+  assert.equal(
+    await panel.getByText("ORIGINAL_FEEDBACK_2", { exact: true }).isVisible(),
+    true,
+  );
+  assert.equal(
+    await panel.getByText("ORIGINAL_QUESTION_1", { exact: true }).count(),
+    0,
+  );
+}
+for (const entry of ["feedback", "history"])
+  test(`${entry} individual feedback selects the exact answer, opens explicitly, and resumes by drill psid`, async () => {
+    const scenario = "entry-" + entry,
+      f = await open(scenario, "/" + entry),
+      { page } = f;
+    try {
+      if (entry === "history")
+        await page.getByRole("button", { name: /^查看反馈 ·/ }).click();
+      await page
+        .getByRole("button", { name: "针对这题精细追问", exact: true })
+        .click();
+      await assertContext(page);
+      assert.equal(posts(scenario).length, 0);
+      assert.ok(!page.url().includes("ORIGINAL_"));
+      await start(page).click();
+      await page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("psid"), drillId);
+      assert.equal(new URL(page.url()).pathname, "/practice/drill");
+      assert.equal(posts(scenario, "open").length, 1);
+      await page.reload();
+      await page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .waitFor();
+      await assertContext(page);
+      assert.equal(posts(scenario, "open").length, 1);
+      assert.equal(posts(scenario, "grade").length, 0);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      assert.deepEqual(f.errors, []);
+      assert.deepEqual(f.external, []);
+    } finally {
+      await f.context.close();
+    }
+  });
+test("valid deep link and refresh only GET context; missing/readonly/foreign references never fall back to list candidate", async () => {
+  for (const scenario of ["deep", "missing", "readonly", "foreign"]) {
+    const f = await open(
+      scenario,
+      scenario === "missing" ? direct(randomUUID()) : direct(),
+    );
+    try {
+      if (scenario === "deep") {
+        await assertContext(f.page);
+        await f.page.reload();
+        await assertContext(f.page);
+        assert.equal(await start(f.page).isEnabled(), true);
+      } else if (scenario === "readonly") {
+        await assertContext(f.page);
+        await f.page
+          .getByText("这条反馈当前没有可用的可靠小问题。", { exact: false })
+          .waitFor();
+      } else
+        await f.page
+          .getByText(
+            scenario === "missing"
+              ? "指定原作答或反馈当前不可用"
+              : "原作答读取失败",
+            { exact: false },
+          )
+          .waitFor();
+      if (scenario !== "deep") assert.equal(await start(f.page).count(), 0);
+      assert.equal(
+        await f.page
+          .getByRole("button", { name: "开始一个小问题", exact: true })
+          .count(),
+        0,
+      );
+      assert.equal(posts(scenario).length, 0);
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.context.close();
+    }
+  }
+});
+test("partial/invalid deep links retain only a safe marker and cannot select another question", async () => {
+  for (const [scenario, pathname] of [
+    ["partial", `/practice/drill?pbsid=${parentId}`],
+    ["invalid", `/practice/drill?pbsid=${parentId}&pbaid=BAD_PRIVATE_VALUE`],
+    ["marker", "/practice/drill?pbinvalid=true"],
+  ]) {
+    const f = await open(scenario, pathname);
+    try {
+      await f.page.getByText("追问链接无效", { exact: false }).waitFor();
+      assert.equal(new URL(f.page.url()).searchParams.get("pbinvalid"), "true");
+      assert.ok(!f.page.url().includes("BAD_PRIVATE_VALUE"));
+      await f.page.reload();
+      await f.page.getByText("追问链接无效", { exact: false }).waitFor();
+      assert.equal(
+        await f.page
+          .getByRole("button", { name: "开始一个小问题", exact: true })
+          .count(),
+        0,
+      );
+      assert.equal(await start(f.page).count(), 0);
+      assert.equal(posts(scenario).length, 0);
+    } finally {
+      await f.context.close();
+    }
+  }
+});
+test("server rejects stale specific feedback without opening an unrelated candidate", async () => {
+  const f = await open("stale");
+  try {
+    await assertContext(f.page);
+    await start(f.page).click();
+    await f.page
+      .getByText("这道题的追问当前不可用", { exact: false })
+      .waitFor();
+    await assertContext(f.page);
+    assert.equal(posts("stale", "open").length, 1);
+    assert.equal(
+      await f.page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .count(),
+      0,
+    );
+  } finally {
+    await f.context.close();
+  }
+});
+for (const scenario of ["open-lost", "readback-lost"])
+  test(`${scenario} retains exact operation recovery and writes psid only after confirmed session`, async () => {
+    const f = await open(scenario);
+    try {
+      await assertContext(f.page);
+      await start(f.page).click();
+      await f.page
+        .getByRole("button", { name: "确认上次操作结果", exact: true })
+        .waitFor();
+      assert.equal(new URL(f.page.url()).searchParams.has("psid"), false);
+      await f.page
+        .getByRole("button", { name: "确认上次操作结果", exact: true })
+        .click();
+      await f.page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .waitFor();
+      assert.equal(new URL(f.page.url()).searchParams.get("psid"), drillId);
+      const sent = posts(scenario, "open");
+      assert.equal(sent.length, scenario === "open-lost" ? 2 : 1);
+      if (sent.length === 2) assert.deepEqual(sent[0].body, sent[1].body);
+      assert.equal(posts(scenario, "grade").length, 0);
+    } finally {
+      await f.context.close();
+    }
+  });
+test("active dirty/pending/UNKNOWN followup preserves its answer when another feedback is selected", async () => {
+  const f = await open("protected");
+  const { page } = f;
+  try {
+    await assertContext(page);
+    await start(page).click();
+    await page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("PRIVATE_CURRENT_DRAFT");
+    await page.evaluate((target) => window.__target(target), {
+      sessionId: parentId,
+      answerId: answers[0],
+    });
+    await page.getByText("当前还有另一道追问", { exact: false }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("textbox", { name: "我的作答", exact: true })
+        .inputValue(),
+      "PRIVATE_CURRENT_DRAFT",
+    );
+    assert.equal(posts("protected", "open").length, 1);
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .click();
+    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    assert.equal(posts("protected", "grade").length, 1);
+    assert.equal(posts("protected", "open").length, 1);
+    assert.equal(await start(page).count(), 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("ordinary next-question opening also records drill psid and resumes without a second open", async () => {
+  const f = await open("ordinary", "/practice/drill");
+  try {
+    await f.page
+      .getByRole("button", { name: "开始一个小问题", exact: true })
+      .click();
+    await f.page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    assert.equal(new URL(f.page.url()).searchParams.get("psid"), drillId);
+    await f.page.reload();
+    await f.page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await assertContext(f.page);
+    assert.equal(posts("ordinary", "open").length, 1);
+    assert.equal(posts("ordinary", "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});

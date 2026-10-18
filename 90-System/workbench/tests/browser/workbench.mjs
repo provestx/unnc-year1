@@ -1077,7 +1077,9 @@ try {
       await p.reload();
       await p
         .getByRole("region", { name: "我的私人练习", exact: true })
-        .getByRole("button", { name: /^练习 1 ·/ })
+        .getByRole("button", {
+          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+        })
         .click();
       await p
         .getByText(

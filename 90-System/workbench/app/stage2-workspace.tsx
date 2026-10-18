@@ -17,6 +17,7 @@ import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import { AdminTargetView } from "./admin/target-view";
 import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
+import type { FollowupBasis } from "../lib/learning/followup-context";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { NativeFollowupPanel } from "./learning/NativeFollowupPanel";
@@ -77,7 +78,10 @@ type WorkspaceProps = {
   practiceSessionId?: string;
   practiceRequestId?: number;
   practiceMaterialVersionId?: string;
-  onPracticeSessionOpen?: (sessionId: string) => void;
+  onPracticeSessionOpen?: (sessionId: string, mode?: RecallMode) => void;
+  followupBasis?: FollowupBasis;
+  invalidFollowupTarget?: boolean;
+  onFollowup?: (basis: FollowupBasis) => void;
   onPracticeSessionClose?: () => void;
   onPractice?: (
     sessionId?: string,
@@ -144,6 +148,9 @@ function WorkspaceSession({
   practiceRequestId = 0,
   practiceMaterialVersionId,
   onPracticeSessionOpen,
+  followupBasis,
+  invalidFollowupTarget,
+  onFollowup,
   onPracticeSessionClose,
   onPractice,
   materialLifecycleEnabled = false,
@@ -901,6 +908,7 @@ function WorkspaceSession({
               }
               practiceRequestId={practiceRequestId}
               onSessionOpen={onPracticeSessionOpen}
+              onFollowup={onFollowup}
               onSessionClose={onPracticeSessionClose}
               initialRevision={questionRevision}
               initialQuestionReader={initialQuestionReader}
@@ -920,6 +928,16 @@ function WorkspaceSession({
                 practiceMode === "drill" ? practiceSessionId : undefined
               }
               practiceRequestId={practiceRequestId}
+              invalidFollowupTarget={
+                practiceMode === "drill" && invalidFollowupTarget
+              }
+              followupBasis={
+                practiceMode === "drill" && !practiceSessionId
+                  ? followupBasis
+                  : undefined
+              }
+              onSessionOpen={(id) => onPracticeSessionOpen?.(id, "drill")}
+              onSessionClose={onPracticeSessionClose}
               onProtectionChange={protectFollowup}
             />
           </div>

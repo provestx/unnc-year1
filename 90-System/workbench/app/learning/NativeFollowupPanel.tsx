@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
   FollowupCandidate,
@@ -17,7 +23,14 @@ import {
   type LearningRoute,
   type PracticeRemaining,
 } from "../../lib/learning/client";
+import {
+  followupContext,
+  sameFollowupBasis,
+  type FollowupBasis,
+  type FollowupContext,
+} from "../../lib/learning/followup-context";
 import "./native-followup.css";
+import { LearningProgressStatus } from "./LearningProgressStatus";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -25,6 +38,10 @@ type Props = {
   mode: "disabled" | "synthetic" | "approved_live";
   practiceSessionId?: string;
   practiceRequestId?: number;
+  followupBasis?: FollowupBasis;
+  invalidFollowupTarget?: boolean;
+  onSessionOpen?: (sessionId: string) => void;
+  onSessionClose?: () => void;
   active?: boolean;
   onProtectionChange?: (value: boolean, content?: string) => void;
 };
@@ -64,9 +81,17 @@ function BoundFollowupPanel({
   mode,
   practiceSessionId,
   practiceRequestId = 0,
+  followupBasis,
+  invalidFollowupTarget = false,
+  onSessionOpen,
+  onSessionClose,
   active = true,
   onProtectionChange,
 }: Props & { accountId: string }) {
+  const navigation = useRef({ active, practiceRequestId, onSessionOpen });
+  useLayoutEffect(() => {
+    navigation.current = { active, practiceRequestId, onSessionOpen };
+  }, [active, practiceRequestId, onSessionOpen]);
   const scopeRef = useRef<Scope | null>(null),
     working = useRef(false);
   const pendingRoute = useRef<LearningRoute | null>(null);
@@ -79,6 +104,13 @@ function BoundFollowupPanel({
   const [candidates, setCandidates] = useState<FollowupCandidate[]>([]);
   const [history, setHistory] = useState<LearningHistory>([]);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const [contextRetry, setContextRetry] = useState(0);
+  const [parentContext, setParentContext] = useState<{
+    key: string;
+    state: "loading" | "ready" | "unavailable" | "failed";
+    value?: FollowupContext;
+  } | null>(null);
+  const [gradeOperationId, setGradeOperationId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [remaining, setRemaining] = useState<PracticeRemaining | null>(null);
   const temporaryQuota = useTemporaryLearningQuota(
@@ -165,6 +197,62 @@ function BoundFollowupPanel({
   useEffect(() => {
     if (scopeRef.current) scopeRef.current.mode = mode;
   }, [mode]);
+  const currentInProgress = Boolean(
+    session?.state === "active" && session.guided?.state !== "passed",
+  );
+  const targetDiffers = Boolean(
+    followupBasis &&
+    session?.guided &&
+    !sameFollowupBasis(followupBasis, session.guided.basis),
+  );
+  // An active answer keeps its own context when a different feedback is selected.
+  // The requested basis remains pending until the user finishes that answer.
+  const contextBasis =
+    currentInProgress && session?.guided
+      ? session.guided.basis
+      : (followupBasis ?? session?.guided?.basis);
+  const contextSessionId = contextBasis?.sessionId;
+  const contextAnswerId = contextBasis?.answerId;
+  const contextKey =
+    contextSessionId && contextAnswerId
+      ? `${contextSessionId}:${contextAnswerId}`
+      : "";
+  const context = parentContext?.key === contextKey ? parentContext : null;
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!active || !scope || !contextSessionId || !contextAnswerId) return;
+    let visible = true;
+    const key = `${contextSessionId}:${contextAnswerId}`;
+    void Promise.resolve().then(async () => {
+      if (!visible || !live(scope)) return;
+      setParentContext({ key, state: "loading" });
+      try {
+        const parent = await scope.client.session(contextSessionId);
+        if (!visible || !live(scope)) return;
+        const value = followupContext(parent, {
+          sessionId: contextSessionId,
+          answerId: contextAnswerId,
+        });
+        setParentContext(
+          value
+            ? { key, state: "ready", value }
+            : { key, state: "unavailable" },
+        );
+      } catch {
+        if (visible && live(scope)) setParentContext({ key, state: "failed" });
+      }
+    });
+    return () => {
+      visible = false;
+    };
+  }, [active, contextSessionId, contextAnswerId, contextRetry, live]);
+  const rememberSession = (value: LearningSession) => {
+    requested.current = `${navigation.current.practiceRequestId}:${value.sessionId}`;
+    // A completed background read/open may update retained memory, but must not
+    // navigate back after the user has hidden this panel or changed modes.
+    if (navigation.current.active)
+      navigation.current.onSessionOpen?.(value.sessionId);
+  };
   const accept = (value: LearningSession, scope: Scope, clearDraft = false) => {
     if (value.mode !== "drill" || !value.guided)
       throw new LearningClientError("INVALID_RESPONSE");
@@ -195,14 +283,18 @@ function BoundFollowupPanel({
         setError(
           gradeUncertain.current
             ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
-            : scope.queue.hasConflict
-              ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-              : scope.queue.hasPending
-                ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
-                : failure instanceof LearningClientError &&
-                    failure.code === "USAGE_LIMIT"
-                  ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                  : "此次读取或操作未完成，当前作答已保留，请重试。",
+            : failure instanceof LearningClientError &&
+                failure.code === "SOURCE_UNAVAILABLE" &&
+                pendingRoute.current === "open"
+              ? "这道题的追问当前不可用，可能已掌握、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
+              : scope.queue.hasConflict
+                ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
+                : scope.queue.hasPending
+                  ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                  : failure instanceof LearningClientError &&
+                      failure.code === "USAGE_LIMIT"
+                    ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                    : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;
@@ -221,7 +313,19 @@ function BoundFollowupPanel({
     pendingRoute.current = route;
     setOperationRoute(route);
     if (route === "grade") gradeUncertain.current = false;
-    const result = await scope.queue.perform(route, input);
+    const work = scope.queue.perform(route, input);
+    setGradeOperationId(
+      route === "grade" ? scope.queue.pendingOperationId : null,
+    );
+    const result = await work;
+    if (live(scope)) setGradeOperationId(null);
+    if (
+      route === "open" &&
+      "basis" in input &&
+      input.basis &&
+      !sameFollowupBasis(result.session.guided?.basis, input.basis)
+    )
+      throw new LearningClientError("INVALID_RESPONSE");
     accept(result.session, scope);
     return result.session;
   };
@@ -256,11 +360,9 @@ function BoundFollowupPanel({
       return;
     await run(async (scope) => {
       try {
-        accept(
-          await scope.client.session(id),
-          scope,
-          id !== session?.sessionId,
-        );
+        const value = await scope.client.session(id);
+        accept(value, scope, id !== session?.sessionId);
+        if (live(scope) && id !== practiceSessionId) rememberSession(value);
       } catch (failure) {
         leave.current.shown.clear();
         throw failure;
@@ -368,7 +470,13 @@ function BoundFollowupPanel({
         }
       }
       const result = await scope.queue.retry();
-      accept(result.session, scope, pendingRoute.current === "answer");
+      accept(
+        result.session,
+        scope,
+        pendingRoute.current === "answer" || pendingRoute.current === "open",
+      );
+      if (live(scope) && pendingRoute.current === "open")
+        rememberSession(result.session);
       if (live(scope))
         setNotice("原操作已保存并核对；如需检查作答，请明确点击提交并检查。");
       void refresh(scope);
@@ -379,9 +487,10 @@ function BoundFollowupPanel({
       candidate.basis.sessionId !== session.guided.basis.sessionId ||
       candidate.basis.answerId !== session.guided.basis.answerId,
   );
-  const openNext = () => {
+  const openCandidate = (candidate: FollowupCandidate | undefined | null) => {
     if (
-      !next ||
+      !candidate ||
+      invalidFollowupTarget ||
       pending ||
       working.current ||
       (session &&
@@ -392,13 +501,17 @@ function BoundFollowupPanel({
       return;
     void run(async (scope) => {
       const opened = await commit(scope, "open", {
-        source: next.source,
+        source: candidate.source,
         mode: "drill",
-        basis: next.basis,
+        basis: candidate.basis,
       });
       accept(opened, scope, true);
+      if (live(scope)) rememberSession(opened);
       void refresh(scope);
     });
+  };
+  const openNext = () => {
+    if (!followupBasis && !invalidFollowupTarget) openCandidate(next);
   };
   const finish = () => {
     if (!session || session.readOnly || session.state !== "active" || pending)
@@ -431,6 +544,7 @@ function BoundFollowupPanel({
       if (live(scope)) {
         setSession(null);
         setDraft("");
+        onSessionClose?.();
       }
       void refresh(scope);
     });
@@ -483,7 +597,82 @@ function BoundFollowupPanel({
         </button>
       )}
       {refreshLoading && <p role="status">正在读取追问与最近记录…</p>}
-      {!session && (
+      {invalidFollowupTarget && (
+        <p role="alert">
+          追问链接无效，请从具体反馈重新进入。未创建或改开其他题。
+        </p>
+      )}
+      {contextKey && !invalidFollowupTarget && (
+        <section aria-label="追问来源与原反馈" className="followup-context">
+          <h4>
+            {followupBasis && !currentInProgress
+              ? "指定错题的上下文"
+              : "这次追问来自哪道题"}
+          </h4>
+          {(!context || context.state === "loading") && (
+            <p role="status">正在只读核对原题、原答和反馈…</p>
+          )}
+          {context?.state === "failed" && (
+            <p role="alert">
+              原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。
+            </p>
+          )}
+          {context?.state === "unavailable" && (
+            <p role="status">
+              指定原作答或反馈当前不可用，未创建或改开其他题。
+            </p>
+          )}
+          {context?.value && (
+            <>
+              <h5>掌握检测原题</h5>
+              <p>{context.value.question}</p>
+              <h5>掌握检测原答</h5>
+              <p style={{ whiteSpace: "pre-wrap" }}>{context.value.answer}</p>
+              <h5>原批改反馈</h5>
+              <p>{context.value.feedback}</p>
+              <h5>
+                {context.value.candidate
+                  ? "对应小问题"
+                  : "原反馈中的追问（仅供回看）"}
+              </h5>
+              <p>{context.value.prompt}</p>
+              {!context.value.candidate && (
+                <p>
+                  这条反馈当前没有可用的可靠小问题。原题、原答和反馈仍可查看。
+                </p>
+              )}
+            </>
+          )}
+          {followupBasis && targetDiffers && currentInProgress && (
+            <p role="status">
+              当前还有另一道追问，请先保存并提前结束，再开始指定错题的追问。
+            </p>
+          )}
+          {followupBasis &&
+            sameFollowupBasis(context?.value?.basis, followupBasis) &&
+            context?.value?.candidate &&
+            canChoose && (
+              <button
+                type="button"
+                disabled={
+                  locked ||
+                  Boolean(session && (grading(session) || uncertain(session)))
+                }
+                onClick={() => openCandidate(context.value?.candidate)}
+              >
+                开始这题追问
+              </button>
+            )}
+          <button
+            type="button"
+            disabled={locked || context?.state === "loading"}
+            onClick={() => setContextRetry((value) => value + 1)}
+          >
+            重新读取原题与反馈
+          </button>
+        </section>
+      )}
+      {!session && !followupBasis && !invalidFollowupTarget && (
         <div>
           <h4>可继续的追问</h4>
           <p>
@@ -548,13 +737,14 @@ function BoundFollowupPanel({
           {session.state === "archived" && (
             <p role="status">此追问已结束，可在保留期内恢复。</p>
           )}
-          {session.job && (grading(session) || uncertain(session)) && (
-            <p role="status">
-              {uncertain(session)
-                ? "检查发送状态尚不确定，暂不能新建检查。请刷新已有结果核对。"
-                : "检查尚未完成，请刷新已有结果；不会自动重发。"}
-            </p>
-          )}
+          <LearningProgressStatus
+            session={session}
+            requestPending={busy && operationRoute === "grade"}
+            operationId={gradeOperationId}
+            unconfirmedInput={Boolean(
+              draft || (pending && operationRoute === "answer"),
+            )}
+          />
           <p role="status">
             {draft.trim()
               ? pending && operationRoute === "answer"
@@ -583,7 +773,7 @@ function BoundFollowupPanel({
               id={`followup-feedback-${session.sessionId}-${answer.answerId}`}
             >
               <h4>
-                {index === 0 ? "原答" : `补答 ${index}`} ·{" "}
+                {index === 0 ? "追问作答" : `补答 ${index}`} ·{" "}
                 {stamp(answer.savedAt)}
               </h4>
               <p>{answer.text}</p>
@@ -710,7 +900,7 @@ function BoundFollowupPanel({
           {session.guided.state === "passed" && (
             <div role="status">
               <p>这一小问已通过，可以继续下一项。</p>
-              {next ? (
+              {next && !followupBasis && !invalidFollowupTarget ? (
                 <button
                   type="button"
                   disabled={

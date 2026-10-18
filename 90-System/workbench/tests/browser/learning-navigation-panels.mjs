@@ -515,7 +515,7 @@ try {
       .waitFor();
   }
   const history = await open("/history");
-  await history.getByRole("button", { name: /^追问 1 ·/ }).click();
+  await history.getByRole("button", { name: /^查看记录 · 追问 1 ·/ }).click();
   await history
     .getByRole("heading", { name: "原答与补答记录", exact: true })
     .waitFor();

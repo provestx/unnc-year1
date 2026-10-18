@@ -113,6 +113,26 @@ const historyEntry = z
     createdAt: timestamp,
     updatedAt: timestamp,
     mode: z.enum(["mastery", "drill"]).optional(),
+    summary: z
+      .object({
+        materialVersionId: uuid,
+        materialTitle: z.string().trim().min(1).max(200).nullable(),
+        answeredQuestions: z.number().int().min(0).max(20),
+        totalQuestions: z.number().int().min(1).max(20),
+        hasFeedback: z.boolean(),
+        sourceAvailable: z.boolean(),
+        readOnly: z.boolean(),
+      })
+      .strict()
+      .refine(
+        (summary) =>
+          summary.answeredQuestions <= summary.totalQuestions &&
+          (!summary.hasFeedback ||
+            summary.answeredQuestions === summary.totalQuestions) &&
+          (summary.sourceAvailable ||
+            (summary.materialTitle === null && summary.readOnly)),
+      )
+      .optional(),
   })
   .strict();
 const masterySchema = z
@@ -326,6 +346,9 @@ export function createLearningClient(options: {
       credentials: "same-origin",
       cache: "no-store",
       signal: options.signal,
+      ...(path === "learning/history"
+        ? { headers: { "X-Learning-History": "summary" } }
+        : {}),
       ...(body === undefined
         ? {}
         : {
@@ -531,6 +554,9 @@ export class LearningMutationQueue {
   constructor(private readonly client: Client) {}
   get hasPending() {
     return this.pending !== null;
+  }
+  get pendingOperationId(): string | null {
+    return this.pending?.payload.operationId ?? null;
   }
   get hasConflict() {
     return this.pending?.conflict === true;

@@ -72,3 +72,12 @@
 .followup-answer {
   scroll-margin-top: 20px;
 }
+
+.followup-context {
+  margin-block: 16px;
+  padding: 14px;
+  border: 1px solid #d9e3da;
+  border-radius: 10px;
+  background: #fffef9;
+  min-width: 0;
+}

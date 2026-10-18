@@ -41,6 +41,7 @@ const { outputFiles } = await build({
       import { D1DraftAttemptLedger } from "./cloud/intake/ledger.ts";
       import { createReviewedLearningModelLedger } from "./cloud/learning/model-ledger.ts";
       import { createProductionDeepSeekTransport } from "./cloud/production-deepseek.ts";
+      import { withLearningTiming } from "./cloud/learning/timing.ts";
 
       export default { async fetch(request, env) {
         const phase = new URL(request.url).pathname.slice(1);
@@ -178,9 +179,17 @@ const { outputFiles } = await build({
             return transport(body, signal, beforeSend);
           },
         });
-        const execute = () => executor.execute(prepared, quote, permit).then(
-          () => ({ success: true }), (error) => ({ code: error.code ?? null }),
-        );
+        const observations = [];
+        const execute = async () => {
+          let outcome;
+          await withLearningTiming("/api/local/v2/learning/grade", crypto.randomUUID(), async () => {
+            outcome = await executor.execute(prepared, quote, permit).then(
+              () => ({ success: true }), (error) => ({ code: error.code ?? null }),
+            );
+            return Response.json(outcome, {status: outcome.success ? 200 : 503});
+          }, {log: entry => observations.push(entry)});
+          return outcome;
+        };
         let watchdog;
         const running = execute();
         const result = await Promise.race([
@@ -201,7 +210,7 @@ const { outputFiles } = await build({
         const call = await env.DB.prepare("SELECT state,payload FROM " + (learning ? "private_learning_model_calls" : "material_model_calls") + " WHERE attempt_id=?")
           .bind(raw.attemptId).first();
         return Response.json({ phase, result, replay, entered, lateFinished,
-          sends, refunds, outageObserved, faultedCalls, logs, slowBeforeSendMs,
+          sends, refunds, outageObserved, faultedCalls, logs, slowBeforeSendMs, observations,
           execution: { state: persisted.state, billing: persisted.result?.billing ?? null,
             failurePhase: persisted.failurePhase ?? null },
           reservation: { state: pool.reservations[0].state,
@@ -215,6 +224,7 @@ const { outputFiles } = await build({
   bundle: true,
   write: false,
   platform: "browser",
+  external: ["node:*"],
   format: "esm",
 });
 
@@ -295,6 +305,24 @@ for (const phase of [
         ).json();
         assert.equal(result.refunds, 0);
         assert.equal(result.reservation.reservedCostMicros, 1000000);
+        assert.equal(result.observations.length, 2);
+        for (const [index, observation] of result.observations.entries()) {
+          assert.equal(observation.step, "learning_timing");
+          assert.equal(observation.route, "grade");
+          assert.equal(
+            observation.status,
+            (index ? result.replay : result.result).success ? 200 : 503,
+          );
+          assert.ok(
+            Object.values(observation.timingsMs).every(
+              (ms) => Number.isFinite(ms) && ms >= 0,
+            ),
+          );
+        }
+        assert.equal(result.observations[1].counts.provider_headers, undefined);
+        assert.ok(
+          !JSON.stringify(result.observations).includes("SYNTHETIC_ONLY"),
+        );
         for (const entry of result.logs) {
           assert.ok(
             Object.keys(entry).every((key) =>

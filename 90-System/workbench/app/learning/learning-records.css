@@ -2,7 +2,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.learning-records .learning-history ul {
+.private-learning-panel .learning-history ul {
   display: grid;
   gap: 8px;
   padding: 0;
@@ -41,4 +41,15 @@
   .learning-records .learning-answer-history article {
     padding: 16px;
   }
+}
+
+.private-learning-panel .learning-history li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.private-learning-panel .learning-history button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
 }

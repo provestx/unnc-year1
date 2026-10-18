@@ -4,6 +4,9 @@ export const locationDefaults = {
   view: "today",
   mode: "mastery",
   psid: "",
+  pbsid: "",
+  pbaid: "",
+  pbinvalid: false,
   course: "",
   week: "all",
   file: "",
@@ -78,6 +81,21 @@ export function readLocation(search, pathname = "") {
     )
   )
     state.psid = p.get("psid");
+  // A rejected reference keeps only an invalid marker, never its raw value.
+  // This prevents a broken deep link from turning into another question.
+  if (state.mode === "drill") {
+    const invalid = p.get("pbinvalid") === "true" || p.get("pbinvalid") === "1";
+    const requested = p.has("pbsid") || p.has("pbaid");
+    const valid = ["pbsid", "pbaid"].every((key) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        p.get(key) || "",
+      ),
+    );
+    if (!invalid && requested && valid) {
+      state.pbsid = p.get("pbsid");
+      state.pbaid = p.get("pbaid");
+    } else if (invalid || requested) state.pbinvalid = true;
+  }
   for (const key of ["course", "pcourse", "hcourse", "tcourse"]) {
     const value = p.get(key);
     if (
@@ -190,7 +208,7 @@ const pageLocationKeys = {
   tasks: ["troute", ...taskLocationKeys],
   courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
   processing: [],
-  practice: ["mode", "pcourse", "psid"],
+  practice: ["mode", "pcourse", "psid", "pbsid", "pbaid", "pbinvalid"],
   history: [
     "hroute",
     "hcourse",

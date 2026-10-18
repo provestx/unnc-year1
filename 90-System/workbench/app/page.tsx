@@ -603,13 +603,41 @@ export default function Workbench() {
     mode: RecallMode = "mastery",
     materialVersionId?: string,
   ) {
-    if (!navigate({ view: "practice", mode, psid: sessionId || "" })) return;
+    if (
+      !navigate({
+        view: "practice",
+        mode,
+        psid: sessionId || "",
+        pbsid: "",
+        pbaid: "",
+        pbinvalid: false,
+      })
+    )
+      return;
     setNativeLearningTarget((previous) => ({
       scope: stage2ScopeKey,
       sequence: (previous?.sequence ?? 0) + 1,
       mode,
       sessionId,
       materialVersionId,
+    }));
+  }
+  function openNativeFollowup(basis: { sessionId: string; answerId: string }) {
+    if (
+      !navigate({
+        view: "practice",
+        mode: "drill",
+        psid: "",
+        pbsid: basis.sessionId,
+        pbaid: basis.answerId,
+        pbinvalid: false,
+      })
+    )
+      return;
+    setNativeLearningTarget((previous) => ({
+      scope: stage2ScopeKey,
+      sequence: (previous?.sequence ?? 0) + 1,
+      mode: "drill",
     }));
   }
   function openHistory(course = "", status = "") {
@@ -2208,16 +2236,41 @@ export default function Workbench() {
                             : undefined
                         }
                         practiceSessionId={location.psid || undefined}
-                        onPracticeSessionOpen={(sessionId) => {
+                        invalidFollowupTarget={location.pbinvalid}
+                        followupBasis={
+                          location.pbsid && location.pbaid
+                            ? {
+                                sessionId: location.pbsid,
+                                answerId: location.pbaid,
+                              }
+                            : undefined
+                        }
+                        onFollowup={openNativeFollowup}
+                        onPracticeSessionOpen={(
+                          sessionId,
+                          mode = "mastery",
+                        ) => {
                           if (view !== "practice") return;
-                          navigate({
-                            view: "practice",
-                            mode: "mastery",
-                            psid: sessionId,
-                          });
+                          navigate(
+                            {
+                              view: "practice",
+                              mode,
+                              psid: sessionId,
+                              pbsid: "",
+                              pbaid: "",
+                              pbinvalid: false,
+                            },
+                            true,
+                            false,
+                          );
                         }}
                         onPracticeSessionClose={() => {
-                          navigate({ psid: "" });
+                          navigate({
+                            psid: "",
+                            pbsid: "",
+                            pbaid: "",
+                            pbinvalid: false,
+                          });
                           setNativeLearningTarget(null);
                         }}
                         practiceMaterialVersionId={
@@ -2245,6 +2298,7 @@ export default function Workbench() {
                       mode={stage2.mode}
                       presentation="history"
                       onContinue={openNativePractice}
+                      onFollowup={openNativeFollowup}
                       onProtectionChange={onHistoryProtection}
                     />
                   )}

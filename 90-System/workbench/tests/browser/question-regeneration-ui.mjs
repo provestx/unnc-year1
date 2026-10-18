@@ -293,7 +293,9 @@ test("lost response reuses the exact operation and refreshes questions without l
     count === 1 ? "lost" : status(body.operationId),
   );
   const { page, requests } = view;
-  await page.getByRole("button", { name: /^练习 1 ·/ }).click();
+  await page
+    .getByRole("button", { name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/ })
+    .click();
   const answer = page.locator("textarea");
   await answer.fill("Keep this unsaved synthetic answer");
   const handle = await answer.elementHandle();

@@ -30,6 +30,7 @@ import { assertDraftLedgerDatabase } from "./intake/ledger";
 import { DEEPSEEK_IMAGE_STOP_KEY } from "./intake/deepseek";
 import { DailyUsageError } from "./intake/daily-usage";
 import { LearningError } from "../lib/learning/domain";
+import { timeLearning } from "./learning/timing";
 import { assertLearningModelLedgerDatabase } from "./learning/model-ledger";
 import {
   checkModelExecutionProof,
@@ -471,17 +472,18 @@ function executor(
       const checkActive = (signal?: AbortSignal) => {
         if (signal?.aborted) return uncertain();
       };
-      const checkIdentity = async (signal = control?.signal) => {
-        checkActive(signal);
-        await revalidatePreparedModelAuthority(request, signal);
-        checkActive(signal);
-        const actorHash = await modelActorHash(state.actor);
-        checkActive(signal);
-        if (actorHash !== state.actorHash)
-          throw new IntakeError("FORBIDDEN", 403);
-        await options.revalidate(request, state.actor, signal);
-        checkActive(signal);
-      };
+      const checkIdentity = async (signal = control?.signal) =>
+        timeLearning("model_auth", async () => {
+          checkActive(signal);
+          await revalidatePreparedModelAuthority(request, signal);
+          checkActive(signal);
+          const actorHash = await modelActorHash(state.actor);
+          checkActive(signal);
+          if (actorHash !== state.actorHash)
+            throw new IntakeError("FORBIDDEN", 403);
+          await options.revalidate(request, state.actor, signal);
+          checkActive(signal);
+        });
       if (learningPreflightSignal) {
         try {
           await beforeDeadline(
@@ -514,7 +516,10 @@ function executor(
         work: () => Promise<T>,
       ) => {
         try {
-          return await work();
+          return await timeLearning(
+            phase === "capture_persist" ? "capture" : "ledger",
+            work,
+          );
         } catch (error) {
           logExecutionFailure(phase, error);
           throw error instanceof IntakeError
@@ -639,20 +644,25 @@ function executor(
       };
       const approval =
         state.resource.kind === "intake"
-          ? await options.guard.approveRequest({
-              ...base,
-              intakeId: state.resource.id,
-            })
-          : await options.guard.approveResourceRequest({
-              ...base,
-              resource: { kind: "learning_session", id: state.resource.id },
-              ownerId:
-                state.actor.kind === "account" ? state.actor.accountId : "",
-              payloadHash:
-                state.domainBinding?.requestHash ?? request.requestHash,
-              sourceFingerprint:
-                state.domainBinding?.sourceFingerprint ?? request.sourceSha256,
-            });
+          ? await timeLearning("model_budget", () =>
+              options.guard.approveRequest({
+                ...base,
+                intakeId: state.resource.id,
+              }),
+            )
+          : await timeLearning("model_budget", () =>
+              options.guard.approveResourceRequest({
+                ...base,
+                resource: { kind: "learning_session", id: state.resource.id },
+                ownerId:
+                  state.actor.kind === "account" ? state.actor.accountId : "",
+                payloadHash:
+                  state.domainBinding?.requestHash ?? request.requestHash,
+                sourceFingerprint:
+                  state.domainBinding?.sourceFingerprint ??
+                  request.sourceSha256,
+              }),
+            );
       if (
         !approval ||
         approval.currency !== "CNY" ||
@@ -688,31 +698,32 @@ function executor(
         return uncertain();
       raw = reserved;
       record = { ...record, start, state: "reserved" };
-      const prepareDispatch = async () => {
-        // Await write acknowledgments even after cancellation. Once money is
-        // reserved, the catch path must retain an auditable unknown outcome.
-        await ledger.begin(start);
-        if (learningPreflightSignal)
-          await beforeDeadline(
-            () => checkIdentity(learningPreflightSignal),
-            learningPreflightSignal,
-          );
-        else await checkIdentity();
-        checkModelExecutionProof(request, quote, permit, realm, now());
-        const intentRecord: RecordState = {
-          ...record!,
-          state: "dispatch_intent",
-        };
-        const intent = JSON.stringify(intentRecord);
-        if (!(await options.store.compareAndSwap(key, raw, intent)))
-          return uncertain();
-        raw = intent;
-        record = intentRecord;
-        checkActive(learningPreflightSignal);
-        // Consume before the final budget CAS. Ambiguous CAS cannot reuse permit.
-        checkModelExecutionProof(request, quote, permit, realm, now(), true);
-        if (!ledger.beforeSend) return disabled();
-      };
+      const prepareDispatch = async () =>
+        timeLearning("model_prepare", async () => {
+          // Await write acknowledgments even after cancellation. Once money is
+          // reserved, the catch path must retain an auditable unknown outcome.
+          await ledger.begin(start);
+          if (learningPreflightSignal)
+            await beforeDeadline(
+              () => checkIdentity(learningPreflightSignal),
+              learningPreflightSignal,
+            );
+          else await checkIdentity();
+          checkModelExecutionProof(request, quote, permit, realm, now());
+          const intentRecord: RecordState = {
+            ...record!,
+            state: "dispatch_intent",
+          };
+          const intent = JSON.stringify(intentRecord);
+          if (!(await options.store.compareAndSwap(key, raw, intent)))
+            return uncertain();
+          raw = intent;
+          record = intentRecord;
+          checkActive(learningPreflightSignal);
+          // Consume before the final budget CAS. Ambiguous CAS cannot reuse permit.
+          checkModelExecutionProof(request, quote, permit, realm, now(), true);
+          if (!ledger.beforeSend) return disabled();
+        });
       // Intake retains its original preparation and deadline boundaries.
       if (!separateLearningPreflight) await prepareDispatch();
       let receipt: ModelExecutionReceipt | undefined,
@@ -738,7 +749,9 @@ function executor(
       };
       try {
         if (separateLearningPreflight) await prepareDispatch();
-        await preflight(() => ledger.beforeSend!(start, preflightSignal));
+        await timeLearning("model_prepare", () =>
+          preflight(() => ledger.beforeSend!(start, preflightSignal)),
+        );
         // Identity/source checks and the dispatch acknowledgment can cross a
         // Beijing day or month while the provider has still received nothing.
         preflightPhase = "identity_revalidation";
@@ -783,11 +796,15 @@ function executor(
             options.guard.markTransportStarted(start);
             transportStarted = true;
           });
-        const response = separateLearningPreflight
-          ? await beforeDeadline(dispatch, signal)
-          : await dispatch();
+        const response = await timeLearning("provider_headers", () =>
+          separateLearningPreflight
+            ? beforeDeadline(dispatch, signal)
+            : dispatch(),
+        );
         preflightPhase = "response_read";
-        const bytes = await rawResponse(response, signal);
+        const bytes = await timeLearning("provider_body", () =>
+          rawResponse(response, signal),
+        );
         preflightPhase = "response_validation";
         validationStage = "outer_json";
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -828,13 +845,15 @@ function executor(
             ? candidateId
             : null;
         validationStage = "settlement";
-        const settled = await options.verifySettlement({
-          requestHash: request.requestHash,
-          captureHash: responseSha256,
-          usage,
-          providerRequestId,
-          upperCostMicros: quote.costMicros,
-        });
+        const settled = await timeLearning("settlement", () =>
+          options.verifySettlement!({
+            requestHash: request.requestHash,
+            captureHash: responseSha256,
+            usage: usage!,
+            providerRequestId,
+            upperCostMicros: quote.costMicros,
+          }),
+        );
         if (
           !settled ||
           settled.currency !== "CNY" ||

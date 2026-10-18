@@ -111,3 +111,43 @@
   scroll-margin-top: 20px;
   padding-top: 20px;
 }
+
+.mastery-question-nav {
+  margin-bottom: 28px;
+  padding: 16px;
+  border: 1px solid #cbd8ce;
+  border-radius: 12px;
+}
+.mastery-question-nav h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.mastery-question-nav p {
+  margin: 8px 0 12px;
+  font-size: 13px;
+}
+.mastery-question-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mastery-question-links button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  padding: 8px 4px;
+  color: inherit;
+  background: var(--surface, #fff);
+}
+.mastery-question-number {
+  scroll-margin-top: 20px;
+  font-weight: 500;
+}
+.mastery-question-number:focus-visible,
+.mastery-question-nav button:focus-visible {
+  outline: 2px solid #315a45;
+  outline-offset: 3px;
+}
