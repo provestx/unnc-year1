@@ -30,6 +30,7 @@ import type {
   UploadQueueItem,
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import { IntakePanel } from "./IntakePanel";
 import { LegacyIntakeList } from "./LegacyIntakeList";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
@@ -123,10 +124,13 @@ export function ProcessingQueue({
       }),
     [csrfToken, principal],
   );
-  const [page, setPage] = useState<UploadQueuePage | null>(null);
+  const [page, setPage] = useRetainedState<UploadQueuePage | null>(
+    "queue:page",
+    null,
+  );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewState, setReviewState] = useState<string | null>(null);
@@ -156,7 +160,10 @@ export function ProcessingQueue({
     mounted = useRef(true),
     reading = useRef<number | null>(null),
     revision = useRef(0);
-  const queueWindow = useRef({ pages: 1, oldestId: null as string | null });
+  const queueWindow = useRef({
+    pages: Math.max(1, Math.ceil((page?.items.length ?? 0) / 20)),
+    oldestId: page?.items.at(-1)?.intakeId ?? null,
+  });
   const protectedSlots = useRef(
     new Map<string, { id: string; content: string }>(),
   );
@@ -241,14 +248,14 @@ export function ProcessingQueue({
       } catch {
         if (mounted.current && request === revision.current)
           setError(
-            "暂时无法读取队列，以下保留上次确认的状态。刷新只读取进度，不会重新识别或扣额。",
+            "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
           );
       } finally {
         if (reading.current === request) reading.current = null;
         if (mounted.current && request === revision.current) setBusy(false);
       }
     },
-    [client],
+    [client, setPage],
   );
   useEffect(() => {
     mounted.current = true;
@@ -553,7 +560,11 @@ export function ProcessingQueue({
       )}
       {!page ? (
         <p role="status" className="processing-empty">
-          {busy ? "正在读取你的处理队列…" : "暂未读取到队列。请刷新进度重试。"}
+          {busy
+            ? "正在读取你的处理队列…"
+            : error
+              ? "队列读取失败，暂时无法判断是否有资料。"
+              : "暂未读取到队列。请刷新进度重试。"}
         </p>
       ) : !visible.length ? (
         <div className="processing-empty">

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRetainedState } from "../hooks/use-retained-state";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
@@ -160,18 +161,30 @@ function WorkspaceSession({
   onCourseCreated,
 }: WorkspaceProps) {
   const courseScope = JSON.stringify(principal);
-  const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
+  const [courses, setCourses] = useRetainedState<readonly CourseIdentity[]>(
+    "courses:catalog",
+    [],
+  );
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
-  const [library, setLibrary] = useState<OwnedMaterial[]>([]);
-  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [library, setLibrary] = useRetainedState<OwnedMaterial[]>(
+    "materials:library",
+    [],
+  );
+  const [libraryLoaded, setLibraryLoaded] = useRetainedState(
+    "materials:loaded",
+    false,
+  );
   const libraryCourseScope = currentCourseId ?? "";
-  const [libraryFilter, setLibraryFilter] = useState({
-    course: libraryCourseScope,
-    all: false,
-  });
+  const [libraryFilter, setLibraryFilter] = useRetainedState(
+    `ui:materials:filter:${libraryCourseScope}`,
+    {
+      course: libraryCourseScope,
+      all: false,
+    },
+  );
   if (libraryFilter.course !== libraryCourseScope)
     setLibraryFilter({ course: libraryCourseScope, all: false });
   const selectedCourseId = resolveMaterialCourseId(currentCourseId, courses);
@@ -353,7 +366,13 @@ function WorkspaceSession({
       controller.abort();
       locks.library = false;
     };
-  }, [libraryRevision, libraryRetry, presentation]);
+  }, [
+    libraryRevision,
+    libraryRetry,
+    presentation,
+    setLibrary,
+    setLibraryLoaded,
+  ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
   const previewCourseId =
@@ -559,7 +578,7 @@ function WorkspaceSession({
       controller.abort();
       locks.courses = false;
     };
-  }, [courseScope, coursesRetry, courseRevision, onCoursesChanged]);
+  }, [courseScope, coursesRetry, courseRevision, onCoursesChanged, setCourses]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
     setSelectedMaterial(null);

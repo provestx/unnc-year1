@@ -29,6 +29,7 @@ import {
   type LearningRoute,
   type PracticeRemaining,
 } from "../../lib/learning/client";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import "./learning-records.css";
 
 type Props = {
@@ -102,7 +103,7 @@ function BoundPrivateLearningPanel({
   const requestedSession = useRef<string | null>(null);
   const previousSessionTarget = useRef(practiceSessionId);
   const leavePrompts = useRef(new LeavePromptCoordinator());
-  const [history, setHistory] = useState<LearningHistory>([]);
+  const [history, setHistory] = useRetainedState<LearningHistory>("learning:history", []);
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
@@ -200,7 +201,7 @@ function BoundPrivateLearningPanel({
       controller.abort();
       if (scopeRef.current === scope) scopeRef.current = null;
     };
-  }, [accountId, csrfToken, materialVersionId]);
+  }, [accountId, csrfToken, materialVersionId, setHistory]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (

@@ -1,4 +1,5 @@
 "use client";
+import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import {
   BookOpen,
@@ -80,9 +81,11 @@ const coursePath = (course: string) =>
 const courseLabel = (course: string) =>
   course === "UNCLASSIFIED" ? "未标注" : course;
 function useResource<T>(url: string, enabled: boolean) {
-  const [value, setValue] = useState<{ url: string; data?: T; error?: string }>(
-      { url: "" },
-    ),
+  const [value, setValue] = useRetainedState<{
+      url: string;
+      data?: T;
+      error?: string;
+    }>(`history:${url}`, { url: "" }),
     [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -90,7 +93,12 @@ function useResource<T>(url: string, enabled: boolean) {
     let current = true;
     const timeout = setTimeout(() => {
       controller.abort();
-      if (current) setValue({ url, error: "读取记录超时，请重试。" });
+      if (current)
+        setValue((previous) => ({
+          ...previous,
+          url,
+          error: "读取记录超时，请重试。",
+        }));
     }, 15000);
     void (async () => {
       try {
@@ -108,10 +116,11 @@ function useResource<T>(url: string, enabled: boolean) {
         if (current && !controller.signal.aborted) setValue({ url, data: d });
       } catch (e) {
         if (current && !controller.signal.aborted)
-          setValue({
+          setValue((previous) => ({
+            ...previous,
             url,
             error: e instanceof Error ? e.message : "暂时无法读取记录",
-          });
+          }));
       } finally {
         clearTimeout(timeout);
       }
@@ -121,13 +130,12 @@ function useResource<T>(url: string, enabled: boolean) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [url, enabled, retry]);
+  }, [url, enabled, retry, setValue]);
   return {
     data: enabled && value.url === url ? value.data : undefined,
     error: enabled && value.url === url ? value.error : undefined,
     loading: enabled && (value.url !== url || (!value.data && !value.error)),
     retry: () => {
-      setValue({ url: "" });
       setRetry((n) => n + 1);
     },
   };

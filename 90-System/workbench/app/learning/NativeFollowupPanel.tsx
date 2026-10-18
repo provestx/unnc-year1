@@ -30,6 +30,7 @@ import {
   type FollowupBasis,
   type FollowupContext,
 } from "../../lib/learning/followup-context";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import "./native-followup.css";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 
@@ -103,7 +104,10 @@ function BoundFollowupPanel({
   const requested = useRef("");
   const leave = useRef(new LeavePromptCoordinator());
   const [candidates, setCandidates] = useState<FollowupCandidate[]>([]);
-  const [history, setHistory] = useState<LearningHistory>([]);
+  const [history, setHistory] = useRetainedState<LearningHistory>(
+    "learning:followup-history",
+    [],
+  );
   const [session, setSession] = useState<LearningSession | null>(null);
   const [contextRetry, setContextRetry] = useState(0);
   const [parentContext, setParentContext] = useState<{
@@ -160,7 +164,7 @@ function BoundFollowupPanel({
       ]);
       if (current()) setRefreshLoading(false);
     },
-    [live],
+    [live, setHistory],
   );
   useEffect(() => {
     const controller = new AbortController();

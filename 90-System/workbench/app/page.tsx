@@ -263,14 +263,36 @@ export default function Workbench() {
         if (!revokesSession)
           return Promise.reject(new Error("正在确认当前账号，请确认后重试。"));
       }
-      return previousFetch.call(window, input, init).then((response) => {
-        if (
-          response.status === 503 &&
-          response.headers.get("X-Workbench-Maintenance") === "1"
-        )
-          window.dispatchEvent(new Event("workbench-maintenance"));
-        return response;
-      });
+      const url = new URL(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url,
+        window.location.origin,
+      );
+      const changesPrivateData =
+        url.origin === window.location.origin &&
+        url.pathname.startsWith("/api/local/") &&
+        !["GET", "HEAD", "OPTIONS"].includes(method);
+      // Fence reads when a write starts and again when its result arrives,
+      // including UNKNOWN/network failures. This never retries the write.
+      if (changesPrivateData)
+        window.dispatchEvent(new Event("workbench-private-write"));
+      return previousFetch
+        .call(window, input, init)
+        .finally(() => {
+          if (changesPrivateData)
+            window.dispatchEvent(new Event("workbench-private-write"));
+        })
+        .then((response) => {
+          if (
+            response.status === 503 &&
+            response.headers.get("X-Workbench-Maintenance") === "1"
+          )
+            window.dispatchEvent(new Event("workbench-maintenance"));
+          return response;
+        });
     };
     window.fetch = guardedFetch;
     const interactionEvents = [
@@ -1625,7 +1647,10 @@ export default function Workbench() {
               </div>
             )}
             {!data ? null : (
-              <WorkbenchPageTransition location={location}>
+              <WorkbenchPageTransition
+                location={location}
+                cacheScope={uploadScopeKey}
+              >
                 <div
                   className="page-heading"
                   hidden={view === "tasks" && !!location.troute}
