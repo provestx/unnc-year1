@@ -209,13 +209,11 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
       .decode(textPdf())
       .replace("/Root 1 0 R >>", "/Root 1 0 R /OpenAction 7 0 R >>"),
   );
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "active.pdf",
-      mimeType: "application/pdf",
-      buffer: Buffer.from(active),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "active.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from(active),
+  });
   const beforeUnsafe = trace.length;
   await page.getByRole("button", { name: "上传并加入队列" }).click();
   await page.getByRole("alert").filter({ hasText: "UNSAFE_OUTPUT" }).waitFor();

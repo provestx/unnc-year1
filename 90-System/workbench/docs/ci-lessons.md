@@ -1,5 +1,11 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-18：PR124 浏览器测试调用链残留格式问题
+
+- [关联检查 run39100789933/job117596454565](https://github.com/provestx/unnc-year1/actions/runs/39100789933/job/117596454565) 的候选与实际 checkout 均为 `b90467dbe0797c9db04986c16210f5ba01299235`；安装成功，Formatting 明确失败于 `tests/browser/course-image-upload.mjs`，后续类型与 Node 步骤未运行，不能记为测试失败或通过。[独立格式 run39100789964/job117596454628](https://github.com/provestx/unnc-year1/actions/runs/39100789964/job/117596454628) 的候选相同，实际 checkout 为 PR merge `1e81433abcefef79ff6f7b0537675db733da3a4d`，同一文件失败。
+- 本地用锁定的 Prettier `--check` 复现。确认是新增 `locator(...).setInputFiles(...)` 调用链的残留排版，`--write` 后差异仅该调用链收拢，随后该文件 `--check` 通过；没有产品逻辑、环境权限、解析或费用失败证据。先前执行过局部 `--write`，没有在最后提交前完成全范围 `--check`，不能以写入命令成功代替校验。
+- 修复只包含格式及本条记录；下次提交前的最小检查是最后一次编辑后运行仓库 `npm run format:check`，再推送新 HEAD 核对真实 CI。原 run 不重跑、不将旧 HEAD 的本地37项与手机通过算作新 HEAD 云端验证；测试或构建退出码直接保留，不用 `tee` 覆盖失败。
+
 
 ## 2026-10-18：PR117 定向 selector 经全局 handler 扇出超过既有预算
 
