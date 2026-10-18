@@ -16,6 +16,7 @@ const { chromium } = require("playwright");
 test("mobile legacy/failed draft review and UNKNOWN result recovery never resend a model and preserve paid uncertainty", async (t) => {
   const temp = fs.mkdtempSync("/tmp/legacy-recovery-browser-");
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  let recognitionGate = null;
   let f,
     boot,
     loseConfirm = true,
@@ -89,7 +90,25 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  f = await recoveryFixture(t, { origin });
+  f = await recoveryFixture(t, {
+    origin,
+    beforeClassify: async () => {
+      if (recognitionGate) {
+        recognitionGate.started();
+        await recognitionGate.wait;
+      }
+    },
+  });
+  const automaticRecord = await f.read(f.automaticDraft.intakeId);
+  const originalWarnings = [
+    "截图底部截断，请核对原始内容。",
+    "材料未写明课程名称。",
+  ];
+  automaticRecord.draft.value.warnings = originalWarnings;
+  automaticRecord.draft.value.classification.confidence = "low";
+  automaticRecord.status.draft = structuredClone(automaticRecord.draft);
+  automaticRecord.autoProcess.state = "needs_review";
+  await f.save(automaticRecord);
   const { contractVersion, ...principal } = await (
     await f.call(ALICE, "/me")
   ).json();
@@ -160,6 +179,11 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .selectOption(f.course.courseId);
   await dialog.getByRole("button", { name: "确认保存资料与所选待办" }).click();
   await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
+  await page.waitForFunction(() => window.protected === true);
+  await dialog.getByRole("button", { name: "关闭核对" }).click();
+  await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
   await draftRow
     .locator(".legacy-intake-heading > span")
@@ -171,7 +195,10 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const automatic = page
     .locator(".processing-item")
     .filter({ hasText: "automatic-archive-failed.pdf" });
-  await automatic.getByRole("button", { name: "查看并核对结果" }).click();
+  await automatic
+    .getByText("识别完成，请核对后归档。", { exact: false })
+    .waitFor();
+  await automatic.getByRole("button", { name: "核对资料与待办" }).click();
   dialog = page.getByRole("dialog");
   await dialog
     .getByRole("button", { name: "确认保存资料与所选待办" })
@@ -179,6 +206,16 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal(
     await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
     0,
+  );
+  await dialog
+    .getByText("识别完成，请核对后归档。", { exact: false })
+    .waitFor();
+  for (const warning of originalWarnings)
+    await dialog.getByText(warning, { exact: true }).waitFor();
+  assert.equal(
+    (await f.read(f.automaticDraft.intakeId)).draft.value.classification
+      .confidence,
+    "low",
   );
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })
@@ -206,27 +243,147 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     true,
   );
   await dialog.getByRole("button", { name: "核对上次识别结果" }).click();
-  await dialog.getByRole("button", { name: "结束等待，保留原件" }).click();
-  await dialog.getByRole("button", { name: "核对上次取消结果" }).waitFor();
-  await dialog.getByRole("button", { name: "核对上次取消结果" }).click();
-  await dialog.getByText(/此记录已结束等待，原件仍保留/).waitFor();
-  const cancelled = calls.filter((call) => call.url.endsWith("/cancel"));
-  assert.equal(cancelled.length, 2);
-  assert.deepEqual(cancelled[0].input, cancelled[1].input);
   assert.equal(
     await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
     0,
   );
   assert.equal(
-    await dialog.getByRole("button", { name: "重新验证并恢复" }).count(),
+    await dialog.getByRole("button", { name: "取消处理", exact: true }).count(),
     0,
   );
+  const unknownBefore = await f.read(f.unknownStatus.intakeId);
+  const beforeCloseCalls = calls.length;
   await page.waitForFunction(() => window.protected === false);
+  await dialog.getByRole("button", { name: "暂不处理，关闭面板" }).click();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.deepEqual(await f.read(f.unknownStatus.intakeId), unknownBefore);
+  assert.equal(
+    calls.slice(beforeCloseCalls).some((call) => call.method !== "GET"),
+    false,
+  );
+  await unknownRow.getByRole("button", { name: "核对上次识别结果" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "核对上次识别结果" }).waitFor();
   await dialog.getByRole("button", { name: "关闭核对" }).click();
-  await unknownRow
-    .locator(".legacy-intake-heading > span")
-    .filter({ hasText: "已取消" })
+
+  // Only a synthetic fixture starts this single in-flight recognition. The UI
+  // sees an expired-running read projection, closes it, then the same request
+  // finishes through the actual validator/CAS with its original operation.
+  const late = await f.stage("legacy-late-result.pdf");
+  let release, started;
+  const began = new Promise((resolve) => {
+    started = resolve;
+  });
+  recognitionGate = {
+    started,
+    wait: new Promise((resolve) => {
+      release = resolve;
+    }),
+  };
+  const running = f.call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: late.contractVersion,
+      operationId: late.modelJob.operationId,
+      intakeId: late.intakeId,
+      expectedRevision: late.revision,
+    },
+  });
+  await began;
+  const live = await f.read(late.intakeId);
+  live.workDeadline = new Date(Date.now() - 1000).toISOString();
+  await f.save(live);
+  assert.equal((await f.status(late.intakeId)).modelJob.state, "unknown");
+  await page.reload();
+  await history.getByRole("button", { name: "查看历史上传记录" }).click();
+  const lateRow = history
+    .locator("li")
+    .filter({ hasText: "legacy-late-result.pdf" });
+  await lateRow.getByRole("button", { name: "核对上次识别结果" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "暂不处理，关闭面板" }).waitFor();
+  const lateBeforeClose = await f.read(late.intakeId);
+  await dialog.getByRole("button", { name: "暂不处理，关闭面板" }).click();
+  assert.deepEqual(await f.read(late.intakeId), lateBeforeClose);
+  assert.equal(
+    calls.some((call) => call.url.endsWith("/cancel")),
+    false,
+  );
+  release();
+  assert.equal((await running).status, 200);
+  recognitionGate = null;
+  const completed = await f.read(late.intakeId);
+  assert.equal(completed.status.modelJob.state, "complete");
+  assert.equal(
+    completed.status.modelJob.operationId,
+    late.modelJob.operationId,
+  );
+  assert.ok(completed.draft);
+  await lateRow.getByRole("button", { name: "核对上次识别结果" }).click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "核对上次识别结果" }).click();
+  await dialog
+    .getByText("识别完成，请核对后归档。", { exact: false })
     .waitFor();
+  await dialog.getByRole("button", { name: "关闭核对" }).click();
+
+  // A stale queued row must read UNKNOWN and stop before any new cancel POST.
+  const stale = await f.stage("automatic-stale-unknown.pdf", true);
+  await page.reload();
+  const staleRow = page
+    .locator(".processing-item")
+    .filter({ hasText: "automatic-stale-unknown.pdf" });
+  await staleRow
+    .getByRole("button", { name: "取消处理", exact: true })
+    .waitFor();
+  const staleRecord = await f.read(stale.intakeId);
+  staleRecord.status.modelJob.state = "unknown";
+  await f.save(staleRecord);
+  await staleRow.getByRole("button", { name: "取消处理", exact: true }).click();
+  await page
+    .getByText("识别结果尚未确认，已保留等待结果的机会。", { exact: false })
+    .waitFor();
+  await staleRow.getByText("结果待确认", { exact: true }).waitFor();
+  assert.equal(
+    await staleRow
+      .getByRole("button", { name: "取消处理", exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(
+    calls.some((call) => call.url.endsWith("/cancel")),
+    false,
+  );
+  assert.deepEqual(await f.read(stale.intakeId), staleRecord);
+
+  // Ordinary queued cancellation still works, including a lost response and
+  // status reconciliation; UNKNOWN has never submitted a cancel request.
+  const cancellable = await f.stage("automatic-cancellable.pdf", true);
+  await page.reload();
+  const cancelRow = page
+    .locator(".processing-item")
+    .filter({ hasText: "automatic-cancellable.pdf" });
+  await cancelRow
+    .getByRole("button", { name: "取消处理", exact: true })
+    .click();
+  await cancelRow.getByRole("button", { name: "核对取消操作" }).waitFor();
+  await page.waitForFunction(() => window.protected === true);
+  await page
+    .getByText(
+      "取消结果尚未确认。请核对本次取消操作；不会重新识别，也不会新建其他取消请求。",
+      { exact: true },
+    )
+    .waitFor();
+  const beforeCancelReconcile = calls.length;
+  await cancelRow.getByRole("button", { name: "核对取消操作" }).click();
+  await cancelRow.getByText("已取消处理", { exact: true }).waitFor();
+  const cancelled = calls.filter((call) => call.url.endsWith("/cancel"));
+  assert.equal(cancelled.length, 1);
+  assert.equal(cancelled[0].input.intakeId, cancellable.intakeId);
+  assert.equal(
+    calls.slice(beforeCancelReconcile).every((call) => call.method === "GET"),
+    true,
+  );
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     assert.equal(
@@ -236,8 +393,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
       true,
     );
   }
-  assert.equal(f.counters.models, counts.models);
-  assert.equal(f.counters.parsers, counts.parsers);
+  assert.equal(f.counters.models, counts.models + 1);
+  assert.equal(f.counters.parsers, counts.parsers + 3);
   assert.deepEqual(await f.fees(), fees);
   for (const [key, bytes] of originals)
     assert.deepEqual(f.objects.get(key), bytes);

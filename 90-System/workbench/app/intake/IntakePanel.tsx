@@ -45,6 +45,7 @@ export type IntakePanelProps = {
   recoveryOnly?: boolean;
   preserveExistingDraft?: boolean;
   onStatusChanged?: () => void;
+  onDismiss?: () => void;
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
   onQueued?: (intakeId: string) => void;
@@ -154,6 +155,7 @@ function OwnedIntakePanel({
   recoveryOnly = false,
   preserveExistingDraft = false,
   onStatusChanged,
+  onDismiss,
   onCourseCreated,
   queueUploads = false,
   onQueued,
@@ -258,6 +260,11 @@ function OwnedIntakePanel({
   const status = session.current;
   const draft = session.editedDraft;
   const pending = session.pendingConfirmation;
+  const recognitionNeedsReview = Boolean(
+    status?.state === "awaiting_confirmation" &&
+    status.modelJob?.state === "complete" &&
+    status.draft,
+  );
   const protectedContents = Boolean(
     file ||
     (courseChoiceTouched && selectedCourseId) ||
@@ -266,9 +273,7 @@ function OwnedIntakePanel({
     pending ||
     pendingUpload ||
     pendingOperation ||
-    session.retainedEdits ||
-    (status?.modelJob?.state === "unknown" &&
-      !(recoveryOnly && status.state === "cancelled")),
+    session.retainedEdits,
   );
   // Exact editor/selection/operation changes are tracked inside this private
   // component. The host receives only a page-memory instance/version token.
@@ -459,7 +464,8 @@ function OwnedIntakePanel({
         !status ||
         !canUpload ||
         (recoveryOnly && action !== "cancel") ||
-        (status.modelJob?.state === "unknown" && action !== "cancel") ||
+        (status.modelJob?.state === "unknown" &&
+          !(action === "cancel" && pendingOperation?.action === "cancel")) ||
         pending ||
         (pendingOperation && pendingOperation.action !== action)
       )
@@ -895,12 +901,27 @@ function OwnedIntakePanel({
                 </>
               )}
             </p>
+            {recognitionNeedsReview && (
+              <p className="intake-notice" role="status">
+                识别完成，请核对后归档。草稿已保留，请查看下方原始警告、分类和待办。
+              </p>
+            )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"
                   ? "此记录已结束等待，原件仍保留。上次识别和费用仍待确认，不会重新识别或自动退额。"
                   : "处理异常，结果待确认。资料仍保留，请读取最新状态核对；为避免重复识别，不会自动重发，也不会自动退额。"}
               </p>
+            )}
+            {status.modelJob?.state === "unknown" && onDismiss && (
+              <div className="intake-notice">
+                <p>
+                  关闭面板只收起此窗口，不会取消识别或放弃晚到结果；不会重新识别或退额。结果仍可能无法找回，请稍后核对。
+                </p>
+                <button type="button" onClick={onDismiss}>
+                  暂不处理，关闭面板
+                </button>
+              </div>
             )}
             {pollFailure && (
               <p className="intake-error" role="alert">
@@ -913,13 +934,17 @@ function OwnedIntakePanel({
                 <span className="intake-error-code">{pollFailure.code}</span>
               </p>
             )}
-            {status.failure && status.modelJob?.state !== "unknown" && (
-              <p>
-                {errors[status.failure.code] ??
-                  "文件处理未完成，可以读取最新状态或重新处理。"}{" "}
-                <span className="intake-error-code">{status.failure.code}</span>
-              </p>
-            )}
+            {status.failure &&
+              status.modelJob?.state !== "unknown" &&
+              !recognitionNeedsReview && (
+                <p>
+                  {errors[status.failure.code] ??
+                    "文件处理未完成，可以读取最新状态或重新处理。"}{" "}
+                  <span className="intake-error-code">
+                    {status.failure.code}
+                  </span>
+                </p>
+              )}
             <button
               type="button"
               disabled={actionBusy}
@@ -1293,6 +1318,7 @@ function OwnedIntakePanel({
                   </button>
                 )}
               {!pendingOperation &&
+                status.modelJob?.state !== "unknown" &&
                 (!recoveryOnly ||
                   (!preserveExistingDraft &&
                     !status.draft &&

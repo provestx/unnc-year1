@@ -373,6 +373,10 @@ export function ProcessingQueue({
       if (!mounted.current) return;
       if (current.state === "committed") {
         setNotice("此资料已归档。请从资料管理中删除，取消不会移除已归档资料。");
+      } else if (current.modelJob?.state === "unknown" && !attempt.input) {
+        setNotice(
+          "识别结果尚未确认，已保留等待结果的机会。请核对上次识别结果；不会取消、重发或退额。",
+        );
       } else if (current.state !== "cancelled") {
         attempt = {
           intakeId,
@@ -614,7 +618,7 @@ export function ProcessingQueue({
                                   ? item.errorCode === "RECLAIMED"
                                     ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
                                     : "本次处理未完成，资料仍保留。不会自动重试识别。"
-                                  : "资料暂未归档，请核对分类、整理结果和待办；待办仅在你确认后保存。"}
+                                  : "识别完成，请核对后归档。草稿已保留，请打开核对面板查看原始警告、分类和待办。"}
                 </p>
                 {item.errorCode && (
                   <small className="processing-code">
@@ -682,13 +686,13 @@ export function ProcessingQueue({
                       </Button>
                     )}
                   {!item.materialVersionId &&
-                    [
+                    ([
                       "queued",
                       "processing",
                       "paused",
-                      "unknown",
                       "needs_review",
-                    ].includes(item.state) && (
+                    ].includes(item.state) ||
+                      cancelAttempt?.intakeId === item.intakeId) && (
                       <Button
                         variant="outline"
                         disabled={
@@ -767,6 +771,7 @@ export function ProcessingQueue({
             client={client}
             recoveryOnly={reviewRecovery.only}
             preserveExistingDraft={reviewRecovery.preserveDraft}
+            onDismiss={closeReview}
             onStatusChanged={() => {
               reconcileReview.current?.();
               void refresh();
