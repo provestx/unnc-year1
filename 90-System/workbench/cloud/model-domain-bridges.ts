@@ -509,89 +509,119 @@ function bridge(
       signal?: AbortSignal,
       authorizeExecution?: (signal?: AbortSignal) => Promise<void>,
     ): Promise<ValidatedGrade> {
-      dataRecord(raw, [
-        "actor",
-        "sessionId",
-        "operationId",
-        "attemptId",
-        "requestHash",
-        "source",
-        "answers",
-        "guided",
-      ]);
-      account(raw.actor, "own:learning:grade");
-      if (!authorizeExecution || signal?.aborted)
-        throw new LearningError("UNAVAILABLE", 503);
-      const { actor, ...wire } = raw;
-      const parsed = parse(learningSchema, wire);
-      const input: LearningModelRequest = { ...parsed, actor };
-      await assertLearningSourceText(
-        input.source.questions,
-        realm === "reviewed",
-      );
-      if (
-        (await learningModelHash(input)) !== input.requestHash ||
-        (await learningSourceFingerprint(
-          input.source.selection,
+      // Only failures before entering the executor are proven unsent. Once
+      // send() is entered, retain its typed outcomes and conservative UNKNOWN.
+      let executionEntered = false;
+      try {
+        dataRecord(raw, [
+          "actor",
+          "sessionId",
+          "operationId",
+          "attemptId",
+          "requestHash",
+          "source",
+          "answers",
+          "guided",
+        ]);
+        account(raw.actor, "own:learning:grade");
+        if (!authorizeExecution || signal?.aborted)
+          throw new LearningError("UNAVAILABLE", 503);
+        const { actor, ...wire } = raw;
+        const parsed = parse(learningSchema, wire);
+        const input: LearningModelRequest = { ...parsed, actor };
+        await assertLearningSourceText(
           input.source.questions,
-          input.source.qualificationRevision ?? null,
-        )) !== input.source.fingerprint ||
-        new Set(input.answers.map((a) => a.answerId)).size !==
-          input.answers.length ||
-        input.answers.some(
-          (a) =>
-            !input.source.questions.some((q) => q.questionId === a.questionId),
+          realm === "reviewed",
+        );
+        if (
+          (await learningModelHash(input)) !== input.requestHash ||
+          (await learningSourceFingerprint(
+            input.source.selection,
+            input.source.questions,
+            input.source.qualificationRevision ?? null,
+          )) !== input.source.fingerprint ||
+          new Set(input.answers.map((a) => a.answerId)).size !==
+            input.answers.length ||
+          input.answers.some(
+            (a) =>
+              !input.source.questions.some(
+                (q) => q.questionId === a.questionId,
+              ),
+          )
         )
-      )
-        throw new LearningError("INVALID_INPUT", 400);
-      const actorHash = await requestHash(actor);
-      const text = bounded({
-        domain: "unnc-learning-model-v1",
-        actorHash,
-        ...parsed,
-      });
-      const prepared = await prepareModelRequest(
-        options.authority,
-        {
-          actor,
-          purpose: "private_learning_grade",
-          domainBinding: {
-            requestHash: input.requestHash,
-            sourceFingerprint: input.source.fingerprint,
+          throw new LearningError("INVALID_INPUT", 400);
+        const actorHash = await requestHash(actor);
+        const text = bounded({
+          domain: "unnc-learning-model-v1",
+          actorHash,
+          ...parsed,
+        });
+        const prepared = await prepareModelRequest(
+          options.authority,
+          {
+            actor,
+            purpose: "private_learning_grade",
+            domainBinding: {
+              requestHash: input.requestHash,
+              sourceFingerprint: input.source.fingerprint,
+            },
+            operationId: input.operationId,
+            attemptId: input.attemptId,
+            resource: { kind: "learning_session", id: input.sessionId },
+            templateId: options.templates.learning,
+            maxOutputTokens: options.outputTokens.learning,
+            source: {
+              kind: "text",
+              text,
+              originalSha256: input.source.fingerprint,
+            },
           },
-          operationId: input.operationId,
-          attemptId: input.attemptId,
-          resource: { kind: "learning_session", id: input.sessionId },
-          templateId: options.templates.learning,
-          maxOutputTokens: options.outputTokens.learning,
-          source: {
-            kind: "text",
-            text,
-            originalSha256: input.source.fingerprint,
-          },
-        },
-        now(),
-      );
-      contexts.set(prepared, {
-        kind: "learning",
-        input,
-        authorize: authorizeExecution,
-        signal,
-        actorHash,
-      });
-      const receipt = await send(prepared, signal).catch((error) => {
-        if (error instanceof ModelNotSentError)
-          throw new LearningModelFailure("not_sent");
-        const reported = consumeReportedModelFailure(error, executor, prepared);
-        if (reported)
-          throw new LearningModelFailure(
-            "reported",
-            reported.code,
-            reported.status,
+          now(),
+        );
+        contexts.set(prepared, {
+          kind: "learning",
+          input,
+          authorize: authorizeExecution,
+          signal,
+          actorHash,
+        });
+        executionEntered = true;
+        const receipt = await send(prepared, signal).catch((error) => {
+          if (error instanceof ModelNotSentError)
+            throw new LearningModelFailure("not_sent");
+          const reported = consumeReportedModelFailure(
+            error,
+            executor,
+            prepared,
           );
-        throw error;
-      });
-      return strictGradeValidator.validate(receipt.output, input);
+          if (reported)
+            throw new LearningModelFailure(
+              "reported",
+              reported.code,
+              reported.status,
+            );
+          throw error;
+        });
+        return strictGradeValidator.validate(receipt.output, input);
+      } catch (error) {
+        if (executionEntered) throw error;
+        if (error instanceof LearningError)
+          throw new LearningModelFailure("not_sent", error.code, error.status);
+        if (error instanceof IntakeError) {
+          const code =
+            (
+              [
+                "INVALID_INPUT",
+                "FORBIDDEN",
+                "MODEL_DISABLED",
+                "UNAVAILABLE",
+                "SOURCE_UNAVAILABLE",
+              ] as const
+            ).find((code) => code === error.code) ?? "UNAVAILABLE";
+          throw new LearningModelFailure("not_sent", code, error.status);
+        }
+        throw new LearningModelFailure("not_sent");
+      }
     },
   });
   const pair = Object.freeze({ draftProvider, learningModel, executor });

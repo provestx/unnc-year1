@@ -884,10 +884,7 @@ function WorkspaceSession({
                 isOwned={true}
               />
             )}
-            <p>
-              已保存 {receipt.taskIds.length}{" "}
-              项本人待办。净副本和初始题仍需可靠来源验证。
-            </p>
+            <p>已保存 {receipt.taskIds.length} 项本人待办。</p>
             <ul>
               {tasks.map((task) => (
                 <li key={task.id}>{task.title}</li>

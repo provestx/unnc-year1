@@ -117,6 +117,97 @@ const client = (fetch, controller = new AbortController()) =>
 const rejects = (promise, code = "INVALID_RESPONSE") =>
   assert.rejects(promise, (error) => error.code === code);
 
+for (const result of [
+  "confirmed",
+  "other_operation",
+  "possibly_sent",
+  "wrong_owner",
+  "lost_read",
+])
+  test(`grade input rejection only unlocks a GET-confirmed unsent matching operation: ${result}`, async () => {
+    let submitted,
+      posts = 0,
+      gets = 0;
+    const queue = new LearningMutationQueue(
+      client(async (url, init) => {
+        if (init?.method === "POST") {
+          posts++;
+          submitted = JSON.parse(init.body);
+          return json(
+            {
+              contractVersion: version,
+              error: {
+                code: "INVALID_INPUT",
+                retryable: false,
+                requestId: ids.operation,
+              },
+            },
+            400,
+          );
+        }
+        gets++;
+        if (result === "lost_read" && gets === 1)
+          throw Error("Synthetic read lost");
+        return json(
+          envelope(
+            session({
+              ownerId: result === "wrong_owner" ? ids.other : ids.owner,
+              revision: ids.newer,
+              answers: [
+                {
+                  answerId: ids.answer,
+                  questionId: "SYN-Q1",
+                  text: "SYNTHETIC_SAVED_ANSWER",
+                  savedAt: time,
+                  grade: null,
+                },
+              ],
+              job: {
+                operationId:
+                  result === "other_operation"
+                    ? ids.operation
+                    : submitted.operationId,
+                attemptId: ids.answer,
+                requestHash: "c".repeat(64),
+                state: result === "possibly_sent" ? "unknown" : "failed",
+                delivery:
+                  result === "possibly_sent" ? "possibly_sent" : "not_sent",
+                answerIds: [ids.answer],
+              },
+            }),
+          ),
+        );
+      }),
+    );
+    await assert.rejects(
+      queue.perform("grade", {
+        sessionId: ids.session,
+        expectedRevision: ids.revision,
+      }),
+      (error) => {
+        assert.equal(
+          error.code,
+          result === "confirmed" ? "GRADE_NOT_SENT" : "INVALID_INPUT",
+        );
+        if (result === "confirmed")
+          assert.equal(error.session.answers[0].text, "SYNTHETIC_SAVED_ANSWER");
+        return true;
+      },
+    );
+    assert.equal(posts, 1);
+    assert.equal(gets, 1);
+    assert.equal(queue.hasPending, result !== "confirmed");
+    if (result === "lost_read") {
+      await assert.rejects(
+        queue.retry(),
+        (error) => error.code === "GRADE_NOT_SENT",
+      );
+      assert.equal(posts, 1, "proof retry never repeats the rejected grade");
+      assert.equal(gets, 2);
+      assert.equal(queue.hasPending, false);
+    }
+  });
+
 test("live mode metadata cannot bypass authenticated account ownership or learning capabilities", async () => {
   const principal = {
     contractVersion: version,

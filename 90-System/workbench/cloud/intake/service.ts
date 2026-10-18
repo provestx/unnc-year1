@@ -158,6 +158,7 @@ type Options = {
   dispatcher?: ParseDispatcher;
   autoDraft?: boolean;
   requestDrivenIntake?: boolean;
+  pauseMaterialEnrichment?: boolean;
   now?: () => Date;
   parseTimeoutMs?: number;
   maxAttempts?: number;
@@ -1729,36 +1730,49 @@ export class IntakeService implements IntakePort {
     const versionId =
       existing?.version.materialVersionId ||
       (await this.versionId(courseId, previous.original.serverSha256));
-    const stored: StoredVersion = existing || {
-      version: {
-        materialId: versionId,
-        materialVersionId: versionId,
-        courseId,
-        serverSha256: previous.original.serverSha256,
-        canonicalSha256: null,
-        byteLength: previous.byteLength,
-        mediaType: previous.status.document?.mediaType ?? "application/pdf",
-        sourceUnit: previous.status.document?.sourceUnit ?? "page",
-        pageCount: previous.pages.length,
-        revision: crypto.randomUUID(),
-      },
-      title: selection.classification.title,
-      manifest: {
-        materialVersionId: versionId,
-        revision: "",
-        sanitizerVersion: "blocked-unverified-v1",
-        state: "failed",
-        pages: previous.pages.map((p) => ({
-          page: p.page,
-          state: "blocked",
-          cleanRef: null,
-          reason: "NO_VERIFIED_CLEAN_SOURCE",
-        })),
-      },
-      initial: null,
-    };
+    const stored: StoredVersion = existing
+      ? {
+          ...existing,
+          // Keep the immutable persisted version key, but do not copy shared-bank
+          // questions into this upload. The private upload's own draft is separate.
+          initial: this.options.pauseMaterialEnrichment
+            ? null
+            : existing.initial,
+        }
+      : {
+          version: {
+            materialId: versionId,
+            materialVersionId: versionId,
+            courseId,
+            serverSha256: previous.original.serverSha256,
+            canonicalSha256: null,
+            byteLength: previous.byteLength,
+            mediaType: previous.status.document?.mediaType ?? "application/pdf",
+            sourceUnit: previous.status.document?.sourceUnit ?? "page",
+            pageCount: previous.pages.length,
+            revision: crypto.randomUUID(),
+          },
+          title: selection.classification.title,
+          manifest: {
+            materialVersionId: versionId,
+            revision: "",
+            sanitizerVersion: "blocked-unverified-v1",
+            state: "failed",
+            pages: previous.pages.map((p) => ({
+              page: p.page,
+              state: "blocked",
+              cleanRef: null,
+              reason: "NO_VERIFIED_CLEAN_SOURCE",
+            })),
+          },
+          initial: null,
+        };
     if (!existing) stored.manifest.revision = stored.version.revision;
-    if (!existing && this.options.prepareClean) {
+    if (
+      !this.options.pauseMaterialEnrichment &&
+      !existing &&
+      this.options.prepareClean
+    ) {
       const rawResult = await this.withTimeout(
         this.options.prepareClean(clone(stored.version), clone(previous)),
       );
@@ -1809,12 +1823,18 @@ export class IntakeService implements IntakePort {
     }
     // Look up exact-version, explicitly mapped candidates before considering any
     // generation. No model or legacy-folder import is triggered for missing sets.
-    const candidates = this.options.initialCandidates
-      ? await this.withTimeout(
-          this.options.initialCandidates(clone(stored.version)),
-        )
-      : await this.options.repository.initialCandidates(versionId);
-    if (!existing && this.options.initialEvidence)
+    const candidates = this.options.pauseMaterialEnrichment
+      ? []
+      : this.options.initialCandidates
+        ? await this.withTimeout(
+            this.options.initialCandidates(clone(stored.version)),
+          )
+        : await this.options.repository.initialCandidates(versionId);
+    if (
+      !this.options.pauseMaterialEnrichment &&
+      !existing &&
+      this.options.initialEvidence
+    )
       stored.initial = await selectVerifiedInitialQuestions(
         candidates,
         stored.version,

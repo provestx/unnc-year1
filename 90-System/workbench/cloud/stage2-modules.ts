@@ -100,6 +100,7 @@ export function createStage2Modules(
     materialLifecycle?: boolean | { now?: () => Date };
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
+    pauseMaterialEnrichment?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
     materialAdapters?: Pick<
       ConstructorParameters<typeof IntakeService>[0],
@@ -203,6 +204,7 @@ export function createStage2Modules(
     dispatcher,
     autoDraft: provider.mode !== "disabled",
     requestDrivenIntake: options.requestDrivenIntake,
+    pauseMaterialEnrichment: options.pauseMaterialEnrichment,
     parseTimeoutMs: options.parseTimeoutMs,
     prepareClean: options.materialAdapters?.prepareClean,
     initialCandidates: options.materialAdapters?.initialCandidates,
