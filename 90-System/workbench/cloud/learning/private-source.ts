@@ -646,6 +646,7 @@ export function createD1PrivateLearningSource(
             ownedMaterialSchema.parse({
               materialVersionId: row.versionId,
               filename: intake.filename,
+              courseId: version.courseId,
               committedAt: row.committedAt,
               contributor:
                 row.contributorId === null

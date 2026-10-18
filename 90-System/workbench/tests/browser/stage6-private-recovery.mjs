@@ -7,7 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
+import { ALICE } from "../fixtures/stage3-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const executablePath = process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium";
@@ -96,6 +96,18 @@ async function open(t) {
     await context.close();
     await preview.close();
   });
+  // Prepare verified material before mounting React. Selecting it below must
+  // create only one live learning scope, including the delayed-history test.
+  const fixture = preview.fixture;
+  const status = await fixture.upload(ALICE);
+  const input = fixture.confirmation(status);
+  input.tasks[0].title = "SYNTHETIC_RECOVERY_TASK";
+  const response = await fixture.call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input,
+  });
+  assert.equal(response.status, 200);
+  await fixture.flush();
   const initialHistory = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/local/v2/learning/history",
@@ -141,23 +153,12 @@ async function api(view, pathname, body) {
     { pathname, body, version },
   );
 }
-async function upload(view) {
-  await view.page.locator("input[type=file]").setInputFiles({
-    name: "synthetic.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from(textPdf()),
-  });
+async function selectMaterial(view) {
+  // Upload UI has separate coverage. Choose the material seeded through the
+  // real authenticated intake API, retaining normal preview/source checks.
   await view.page
-    .getByRole("button", { name: "上传并读取", exact: true })
-    .click();
-  await view.page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
-    .waitFor({ timeout: 40000 });
-  await view.page
-    .getByLabel("待办标题", { exact: true })
-    .fill("SYNTHETIC_RECOVERY_TASK");
-  await view.page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("region", { name: "本人已上传课件", exact: true })
+    .getByRole("button", { name: "synthetic.pdf", exact: true })
     .click();
   await view.panel
     .getByRole("button", { name: "开始个人练习", exact: true })
@@ -228,7 +229,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const view = await open(t);
-    await upload(view);
+    await selectMaterial(view);
     const original = await begin(view);
     const competitor = await api(view, "/api/local/v2/learning/answer", {
       sessionId: original.sessionId,
@@ -319,7 +320,7 @@ test(
   { timeout: 120000 },
   async (t) => {
     const view = await open(t);
-    await upload(view);
+    await selectMaterial(view);
     const original = await begin(view);
     const archived = await api(view, "/api/local/v2/learning/archive", {
       sessionId: original.sessionId,
@@ -351,7 +352,9 @@ test(
     await view.panel
       .getByRole("button", { name: "恢复练习", exact: true })
       .click();
-    await view.panel.getByText("逐题作答并保存。", { exact: true }).waitFor();
+    await view.panel
+      .getByText("掌握检测 · 逐题作答并保存。", { exact: true })
+      .waitFor();
     await view.panel
       .getByRole("status")
       .getByText("本人的练习记录已保存并核对。")
@@ -378,11 +381,11 @@ test(
 );
 
 test(
-  "D1 UI: receipt then failed readback replays exact operation once; failed history keeps saved result",
+  "D1 UI: receipt then failed legacy readback retries only GET; failed history keeps saved result",
   { timeout: 120000 },
   async (t) => {
     const view = await open(t);
-    await upload(view);
+    await selectMaterial(view);
     const original = await begin(view);
     const bodies = [];
     const receipts = [];
@@ -392,8 +395,15 @@ test(
         bodies.push(route.request().postData());
         const response = await route.fetch();
         assert.equal(response.status(), 200);
-        receipts.push((await response.json()).receipt);
-        await route.fulfill({ response });
+        const payload = await response.json();
+        assert.ok(
+          payload.session,
+          "upgraded server provides the verified snapshot",
+        );
+        receipts.push(payload.receipt);
+        // Force the supported old-server fallback, then lose its first GET.
+        delete payload.session;
+        await route.fulfill({ response, json: payload });
       },
     );
     let reads = 0;
@@ -418,7 +428,7 @@ test(
     await draft(view).fill(text);
     await save(view).click();
     const retry = view.panel.getByRole("button", {
-      name: "继续核对原操作",
+      name: "确认上次保存结果",
       exact: true,
     });
     await retry.waitFor();
@@ -442,9 +452,13 @@ test(
       .getByRole("status")
       .getByText("本人的练习记录已保存并核对。")
       .waitFor();
-    assert.equal(bodies.length, 2);
-    assert.equal(bodies[0], bodies[1]);
-    assert.equal(receipts[1].operationId, receipts[0].operationId);
+    assert.equal(
+      bodies.length,
+      1,
+      "a confirmed receipt never repeats its POST",
+    );
+    assert.equal(receipts.length, 1);
+    assert.equal(reads, 2, "only the failed readback is retried");
     assert.equal(await retry.count(), 0);
     assert.equal(await draft(view).inputValue(), "");
     assert.equal(await operationCount(view, receipts[0].operationId), 1);
@@ -486,7 +500,7 @@ test(
       },
     );
     t.after(() => release());
-    await upload(view);
+    await selectMaterial(view);
     await bounded(snapshotReady, "held initial history snapshot");
     await begin(view);
     const text = "SYNTHETIC_NEWER_HISTORY_ANSWER";

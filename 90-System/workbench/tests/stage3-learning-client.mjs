@@ -454,7 +454,7 @@ test("another owner during readback retains the confirmed operation without rend
   await rejects(queue.perform("open", { source: selection }));
   assert.equal(queue.hasPending, true);
   await rejects(queue.retry());
-  assert.deepEqual(bodies[1], bodies[0]);
+  assert.equal(bodies.length, 1);
 });
 test("initial questions bind exact version and mastery binds owner/order", async () => {
   const set = {
@@ -583,4 +583,175 @@ test("session stream keeps its finite bound while HTTP errors keep the smaller b
     );
     assert.equal(cancelled, true);
   }
+});
+
+test("trusted embedded save confirms the exact answer without another session GET", async () => {
+  const urls = [];
+  const queue = new LearningMutationQueue(
+    client(async (url, init) => {
+      urls.push(url);
+      const body = JSON.parse(init.body);
+      return json({
+        contractVersion: version,
+        receipt: receipt(body),
+        session: session({
+          answers: [
+            {
+              answerId: ids.answer,
+              questionId: body.questionId,
+              text: body.answer,
+              savedAt: time,
+              grade: null,
+            },
+          ],
+        }),
+      });
+    }),
+  );
+  const result = await queue.perform("answer", {
+    sessionId: ids.session,
+    expectedRevision: ids.newer,
+    questionId: "SYN-Q1",
+    answer: "CONFIRMED_DRAFT",
+    draft: true,
+  });
+  assert.equal(result.session.answers[0].text, "CONFIRMED_DRAFT");
+  assert.deepEqual(urls, ["/api/local/v2/learning/answer"]);
+  assert.equal(queue.hasPending, false);
+});
+
+test("embedded grade accepts the current matching job including UNKNOWN without a second POST or GET", async () => {
+  for (const state of ["complete", "unknown"]) {
+    const bodies = [];
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        bodies.push(body);
+        return json({
+          contractVersion: version,
+          receipt: receipt(body),
+          session: session({
+            revision: ids.newer,
+            answers: [
+              {
+                answerId: ids.answer,
+                questionId: "SYN-Q1",
+                text: "SAVED",
+                savedAt: time,
+                grade: null,
+              },
+            ],
+            job: {
+              operationId: body.operationId,
+              attemptId: ids.operation,
+              requestHash: "a".repeat(64),
+              state,
+              answerIds: [ids.answer],
+              delivery: state === "unknown" ? "possibly_sent" : "returned",
+            },
+          }),
+        });
+      }),
+    );
+    const result = await queue.perform("grade", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    });
+    assert.equal(result.session.job.state, state);
+    assert.equal(bodies.length, 1);
+    assert.equal(queue.hasPending, false);
+  }
+});
+
+test("embedded response rejects another owner, session, source, revision, stale answer and unbound grade job", async () => {
+  const answer = {
+    answerId: ids.answer,
+    questionId: "SYN-Q1",
+    text: "SAVED",
+    savedAt: time,
+    grade: null,
+  };
+  for (const [route, overrides] of [
+    ["answer", { ownerId: ids.other }],
+    ["answer", { sessionId: ids.other }],
+    ["answer", { revision: ids.newer }],
+    ["answer", { answers: [{ ...answer, text: "STALE" }] }],
+    [
+      "open",
+      {
+        source: {
+          ...session().source,
+          selection: { ...selection, setRevision: "wrong-source" },
+        },
+      },
+    ],
+    [
+      "grade",
+      {
+        revision: ids.newer,
+        job: {
+          operationId: ids.other,
+          attemptId: ids.operation,
+          requestHash: "a".repeat(64),
+          state: "unknown",
+          answerIds: [ids.answer],
+        },
+      },
+    ],
+  ]) {
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        const body = JSON.parse(init.body);
+        return json({
+          contractVersion: version,
+          receipt: receipt(body),
+          session: session({ answers: [answer], ...overrides }),
+        });
+      }),
+    );
+    await rejects(
+      queue.perform(
+        route,
+        route === "open"
+          ? { source: selection }
+          : {
+              sessionId: ids.session,
+              expectedRevision: ids.revision,
+              ...(route === "answer"
+                ? { questionId: "SYN-Q1", answer: "SAVED" }
+                : {}),
+            },
+      ),
+    );
+    assert.equal(queue.hasPending, true);
+  }
+});
+
+test("confirmed legacy receipt followed by lost readback retries only GET", async () => {
+  let posts = 0,
+    gets = 0;
+  const queue = new LearningMutationQueue(
+    client(async (url, init) => {
+      if (url.includes("/session?")) {
+        if (++gets === 1) throw new Error("SYNTHETIC_LOST_GET");
+        return json(envelope(session()));
+      }
+      posts++;
+      return json({
+        contractVersion: version,
+        receipt: receipt(JSON.parse(init.body)),
+      });
+    }),
+  );
+  await assert.rejects(
+    queue.perform("archive", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+  );
+  assert.equal(queue.hasPending, true);
+  await queue.retry();
+  assert.equal(posts, 1);
+  assert.equal(gets, 2);
+  assert.equal(queue.hasPending, false);
 });

@@ -30,6 +30,7 @@ import {
 } from "../../lib/intake/client";
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
+import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
 import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 
 export type IntakePanelProps = {
@@ -1102,53 +1103,20 @@ function OwnedIntakePanel({
                         ))}
                       </select>
                     </label>
-                    <label>
-                      截止性质
-                      <select
-                        value={task.deadline.basis}
-                        onChange={(event) =>
-                          edit((next) => {
-                            const basis = event.target
-                              .value as TaskDraft["deadline"]["basis"];
-                            next.tasks[index].deadline.basis = basis;
-                            if (
-                              basis === "none" ||
-                              basis === "needs_confirmation"
-                            )
-                              next.tasks[index].deadline.value = null;
-                          })
-                        }
-                      >
-                        {status.draft?.value.tasks[index]?.deadline.basis ===
-                          "source" && (
-                          <option value="source">材料中的截止</option>
-                        )}
-                        <option value="proposed">我的计划</option>
-                        <option value="none">无截止</option>
-                        <option value="needs_confirmation">尚待确认</option>
-                      </select>
-                    </label>
-                    <label className="intake-wide">
-                      截止时间（含时区，例如 2026-10-20T18:00:00+08:00）
-                      <input
-                        type="text"
-                        value={task.deadline.value ?? ""}
-                        maxLength={40}
-                        disabled={
-                          task.deadline.basis === "none" ||
-                          task.deadline.basis === "needs_confirmation"
-                        }
-                        placeholder="YYYY-MM-DDTHH:mm:ss+08:00"
-                        onChange={(event) =>
-                          edit((next) => {
-                            next.tasks[index].deadline = {
-                              basis: "proposed",
-                              value: event.target.value || null,
-                            };
-                          })
-                        }
-                      />
-                    </label>
+                    <TaskDeadlineEditor
+                      key={`${status.attempt}:${status.draft?.revision ?? status.revision}:${task.draftTaskId}`}
+                      deadline={task.deadline}
+                      original={
+                        status.draft?.value.tasks.find(
+                          (item) => item.draftTaskId === task.draftTaskId,
+                        )?.deadline
+                      }
+                      onChange={(deadline) =>
+                        edit((next) => {
+                          next.tasks[index].deadline = deadline;
+                        })
+                      }
+                    />
                     <label className="intake-wide">
                       说明
                       <textarea
@@ -1171,7 +1139,7 @@ function OwnedIntakePanel({
 
           {pending && (
             <p className="intake-notice">
-              本次确认尚无匹配回执。编辑已暂时锁定，重试会提交相同的操作和内容。
+              本次保存结果尚未确认。编辑已暂时锁定；确认上次结果会复用相同操作编号和内容，不创建新的保存。
               {status.state === "committed" &&
                 "服务端显示已入库，仍需核对本次回执。"}
             </p>
@@ -1180,7 +1148,7 @@ function OwnedIntakePanel({
             <p className="intake-notice">
               {foregroundChain.current?.pending
                 ? "本次处理结果尚未确认，正在读取进度；不会自动重发或退额。请保留本页。"
-                : "本次处理尚无有效回执。请重试同一次操作，核对完成后再上传其他资料。"}
+                : "本次处理尚无有效回执。核对上次结果会复用原操作编号，不创建新的操作；核对完成后再上传其他资料。"}
             </p>
           )}
           {session.hasConflict && (
@@ -1228,10 +1196,10 @@ function OwnedIntakePanel({
                     : busy
                       ? "正在处理…"
                       : pendingOperation.action === "cancel"
-                        ? "重试同一次取消"
+                        ? "核对上次取消结果"
                         : pendingOperation.action === "resume"
-                          ? "重试同一次恢复"
-                          : "重试同一次整理"}
+                          ? "核对上次恢复结果"
+                          : "核对上次整理结果"}
                 </button>
               )}
               {!pendingOperation &&
@@ -1254,7 +1222,7 @@ function OwnedIntakePanel({
                     {busy
                       ? "正在处理…"
                       : pending
-                        ? "重试同一次确认"
+                        ? "确认上次保存结果"
                         : "确认保存资料与所选待办"}
                   </button>
                 )}

@@ -444,6 +444,42 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
+  async masteryBatch(
+    ownerId: string,
+    keys: readonly string[],
+  ): Promise<(Mastery | null)[]> {
+    owner(ownerId);
+    if (
+      keys.length > 20 ||
+      new Set(keys).size !== keys.length ||
+      keys.some((key) => !z.string().min(1).max(400).safeParse(key).success)
+    )
+      throw new LearningError("INVALID_INPUT");
+    if (!keys.length) return [];
+    try {
+      const result = await this.db
+        .prepare(
+          `SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key IN (${keys.map(() => "?").join(",")})`,
+        )
+        .bind(ownerId, ...keys)
+        .all<MasteryRow>();
+      if (!result.success) throw unavailable();
+      const values = new Map<string, Mastery>();
+      for (const row of result.results) {
+        const value = this.decodeMastery(row);
+        if (
+          value.ownerId !== ownerId ||
+          !keys.includes(value.key) ||
+          values.has(value.key)
+        )
+          throw unavailable();
+        values.set(value.key, value);
+      }
+      return keys.map((key) => values.get(key) ?? null);
+    } catch {
+      throw unavailable();
+    }
+  }
   private async storedOperation(
     ownerId: string,
     route: string,
@@ -508,8 +544,12 @@ export class D1LearningRepository implements LearningRepository {
       )
         throw unavailable();
     }
-    for (const value of evidence.mastery) {
-      const currentMastery = await this.mastery(row.owner_id, value.key);
+    const currentMasteries = await this.masteryBatch(
+      row.owner_id,
+      evidence.mastery.map((value) => value.key),
+    );
+    for (const [index, value] of evidence.mastery.entries()) {
+      const currentMastery = currentMasteries[index];
       if (!currentMastery) throw unavailable();
       if (currentMastery.revision === value.revision) {
         if (json(currentMastery) !== json(value)) throw unavailable();
@@ -783,8 +823,12 @@ export class D1LearningRepository implements LearningRepository {
         !(current === null && plan.expectedRevision === null)
       )
         throw new LearningError("REVISION_CONFLICT", 409);
-      for (const m of plan.mastery) {
-        const current = await this.mastery(plan.ownerId, m.value.key);
+      const currentMasteries = await this.masteryBatch(
+        plan.ownerId,
+        plan.mastery.map((m) => m.value.key),
+      );
+      for (const [index, m] of plan.mastery.entries()) {
+        const current = currentMasteries[index];
         if ((current?.revision ?? null) !== m.expectedRevision)
           throw new LearningError("REVISION_CONFLICT", 409);
       }

@@ -341,9 +341,14 @@ function BoundMaterialLifecyclePanel({
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {pending && (
-        <button type="button" disabled={busy} onClick={() => void change()}>
-          继续核对原材料操作
-        </button>
+        <div>
+          <p>
+            上次撤回或恢复结果尚未确认。继续核对会复用相同操作编号，不会创建新的材料操作。
+          </p>
+          <button type="button" disabled={busy} onClick={() => void change()}>
+            继续核对原材料操作
+          </button>
+        </div>
       )}
       {rejected.map((operation, index) => (
         <div key={operation.materialVersionId} aria-label="待核对材料冲突">

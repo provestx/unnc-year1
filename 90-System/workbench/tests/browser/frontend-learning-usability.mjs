@@ -261,7 +261,7 @@ test(
     assert.equal(saves, 1);
     assert.equal(
       await panel
-        .getByRole("button", { name: "继续核对原操作", exact: true })
+        .getByRole("button", { name: "确认上次保存结果", exact: true })
         .count(),
       0,
     );
@@ -315,17 +315,17 @@ test(
       .getByRole("button", { name: "模拟批改已保存作答", exact: true })
       .click();
     await panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
       .waitFor();
     assert.equal(
       await answer.inputValue(),
       "SYNTHETIC_DRAFT_DURING_GRADE_RETRY",
     );
     await panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
       .click();
     await panel
-      .getByRole("button", { name: "继续核对原操作", exact: true })
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
       .waitFor({ state: "hidden" });
     await panel
       .getByRole("button", { name: "保存本题作答", exact: true })

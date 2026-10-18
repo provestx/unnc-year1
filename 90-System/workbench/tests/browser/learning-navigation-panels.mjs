@@ -137,6 +137,7 @@ await build({
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
 });
+let recoveredReads = false;
 const states = new Map(),
   conflicted = new Set(),
   heldReads = new Map(),
@@ -184,6 +185,21 @@ const server = http.createServer(async (request, response) => {
     );
   }
   requests.push({ scenario, method: request.method, path: url.pathname });
+  if (
+    scenario === "read-failure" &&
+    !recoveredReads &&
+    (url.pathname.endsWith("/followups") || url.pathname.endsWith("/history"))
+  )
+    return json(
+      {
+        error: {
+          code: "READ_FAILED",
+          retryable: true,
+          requestId: randomUUID(),
+        },
+      },
+      503,
+    );
   if (scenario === "mastery-busy")
     await heldReads.get(url.pathname.split("/").at(-1))?.promise;
   if (url.pathname.endsWith("/initial-questions")) {
@@ -378,11 +394,20 @@ try {
   assert.equal(await start.isDisabled(), true);
   const releaseHistory = hold("history");
   releaseOpen();
-  await mastery.getByLabel("当前个人练习", { exact: true }).waitFor();
-  assert.equal(await saving.isVisible(), true);
-  assert.equal(await start.isDisabled(), true);
+  await mastery
+    .getByRole("region", { name: "掌握检测作答页", exact: true })
+    .waitFor();
+  assert.equal(await saving.isVisible(), false);
+  assert.equal(
+    await mastery
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .isEnabled(),
+    true,
+  );
   releaseHistory();
-  await saving.waitFor({ state: "hidden" });
+  await mastery
+    .getByRole("button", { name: "返回练习列表", exact: true })
+    .click();
   assert.equal(await start.isEnabled(), true);
   assert.equal(
     requests.filter(
@@ -436,6 +461,24 @@ try {
       await page.evaluate(() => document.activeElement.tagName === "BUTTON"),
     );
   }
+  const failedRead = await open("/followup", 390, "read-failure");
+  await failedRead
+    .getByText("可用追问读取失败，暂时无法判断是否有可用追问。请重试读取。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(await failedRead.getByText(/暂时没有可用追问/).count(), 0);
+  await failedRead
+    .getByText("正在读取追问与最近记录…", { exact: true })
+    .waitFor({ state: "hidden" });
+  recoveredReads = true;
+  await failedRead
+    .getByRole("button", { name: "刷新追问与最近记录", exact: true })
+    .click();
+  await failedRead
+    .getByRole("button", { name: "开始一个小问题", exact: true })
+    .waitFor();
+  await layout(failedRead);
   const page = await open("/followup");
   await page
     .getByRole("button", { name: "开始一个小问题", exact: true })
@@ -497,7 +540,7 @@ try {
     .getByRole("button", { name: "提交并检查", exact: true })
     .click();
   await unknown
-    .getByRole("button", { name: "核对原操作", exact: true })
+    .getByRole("button", { name: "查看上次批改状态", exact: true })
     .waitFor();
   const before = requests.filter(
     (r) =>
@@ -506,7 +549,7 @@ try {
       r.path.endsWith("/grade"),
   ).length;
   await unknown
-    .getByRole("button", { name: "核对原操作", exact: true })
+    .getByRole("button", { name: "查看上次批改状态", exact: true })
     .click();
   await unknown.getByText(/发送状态尚不确定或检查不可用时/).waitFor();
   assert.equal(

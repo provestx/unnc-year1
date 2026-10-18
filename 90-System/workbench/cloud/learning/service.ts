@@ -456,14 +456,19 @@ export class PrivateLearningService {
     await this.actor(principal);
     return remaining;
   }
+  private async masteries(ownerId: string, keys: readonly string[]) {
+    const repository = this.deps.repository;
+    return repository.masteryBatch
+      ? repository.masteryBatch(ownerId, keys)
+      : Promise.all(keys.map((key) => repository.mastery(ownerId, key)));
+  }
   async readMastery(principal: TrustedPrincipal, input: unknown) {
     const selection = parse(selectionSchema, input),
       ownerId = await this.actor(principal);
     const source = await this.source(principal, selection);
-    const mastery = await Promise.all(
-      selection.questionIds.map((id) =>
-        this.deps.repository.mastery(ownerId, keyFor(source, id)),
-      ),
+    const mastery = await this.masteries(
+      ownerId,
+      selection.questionIds.map((id) => keyFor(source, id)),
     );
     await this.actor(principal);
     return mastery.map((m) => (m ? structuredClone(m) : null));
@@ -816,7 +821,13 @@ export class PrivateLearningService {
     );
     const next = this.next(old),
       mastery = [];
-    for (const item of grade.items) {
+    const previous = next.guided
+      ? []
+      : await this.masteries(
+          next.ownerId,
+          grade.items.map((item) => keyFor(next.source, item.questionId)),
+        );
+    for (const [index, item] of grade.items.entries()) {
       const answer = next.answers.find((a) => a.answerId === item.answerId)!;
       answer.grade = item;
       if (next.guided) {
@@ -825,7 +836,7 @@ export class PrivateLearningService {
         continue;
       }
       const key = keyFor(next.source, item.questionId);
-      const prev = await this.deps.repository.mastery(next.ownerId, key);
+      const prev = previous[index];
       // schedule is the existing pure policy function; gradeItem is never called.
       const scheduled = schedule(
         prev ? ({ streak: prev.streak } as Question) : undefined,

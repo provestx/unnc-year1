@@ -922,11 +922,11 @@ test("validated grade survives real mastery CAS conflict and applies once withou
     second = await queued(f);
   const entered = deferred(),
     release = deferred(),
-    original = f.repository.mastery.bind(f.repository);
+    original = f.repository.masteryBatch.bind(f.repository);
   let hold = true;
-  f.repository.mastery = async (...args) => {
+  f.repository.masteryBatch = async (...args) => {
     const value = await original(...args);
-    if (hold) {
+    if (hold && args[1].length) {
       hold = false;
       entered.resolve();
       await release.promise;
@@ -955,7 +955,7 @@ test("validated grade survives real mastery CAS conflict and applies once withou
   );
   release.resolve();
   assert.equal((await outcome).error.code, "REVISION_CONFLICT");
-  f.repository.mastery = original;
+  f.repository.masteryBatch = original;
   const persisted = await f
     .reopenRepository()
     .session(aliceId, first.receipt.sessionId);
@@ -1228,4 +1228,104 @@ test("autosave replaces ungraded drafts, persists clearing, and retains graded o
   session = await f.service.readSession(f.alice, receipt.sessionId);
   assert.deepEqual(session.answers.slice(0, 2), originals);
   assert.equal(session.answers.length, 3);
+});
+
+test("completing a multi-question grade batches scheduling and receipt readback without point mastery reads", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId: "SYN-Q2",
+    answer: "SYNTHETIC_SECOND_ANSWER",
+  });
+  const request = mutation(saved);
+  await f.service.requestGrade(f.alice, request);
+  const batch = f.repository.masteryBatch.bind(f.repository);
+  const sizes = [];
+  f.repository.masteryBatch = async (ownerId, keys) => {
+    if (keys.length) sizes.push(keys.length);
+    return batch(ownerId, keys);
+  };
+  f.repository.mastery = async () => {
+    throw new Error("POINT_MASTERY_READ_NOT_EXPECTED");
+  };
+  const result = await f.service.executeGrade(
+    f.alice,
+    saved.sessionId,
+    request.operationId,
+  );
+  assert.equal(result.state, "complete");
+  assert.deepEqual(sizes, [2, 2]);
+  const mastery = await f.service.readMastery(f.alice, selection);
+  assert.deepEqual(
+    mastery.map((value) => value.mastery),
+    ["掌握", "掌握"],
+  );
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.settlements.length, 1);
+});
+
+test("actual authenticated HTTP mutations return verified save and completed grade snapshots for one-operation replay", async (t) => {
+  const f = await setup(t);
+  const opened = await f.service.open(f.alice, {
+    operationId: op(),
+    source: { ...selection, questionIds: ["SYN-Q1"] },
+  });
+  const headers = {
+    Cookie: "__Host-workbench=v2." + "1".repeat(64),
+    Origin: "https://synthetic.invalid",
+    "Content-Type": "application/json",
+    "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+    "X-Learning-Readback": "session",
+  };
+  const adapters = {
+    identity: {
+      ...f.identity,
+      resolve: async (request) => {
+        assert.equal(request.headers.get("Cookie"), headers.Cookie);
+        return f.principal(aliceId, request);
+      },
+    },
+    learning: f.service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  };
+  const call = (route, input) =>
+    code.stage2Request(
+      new Request("https://synthetic.invalid/api/local/v2/learning/" + route, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ contractVersion: "unnc-stage2-v1", ...input }),
+      }),
+      adapters,
+    );
+  const saveInput = {
+    ...mutation(opened),
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_CONFIRMED",
+    draft: true,
+  };
+  const savedResponse = await call("answer", saveInput);
+  assert.equal(savedResponse.status, 200);
+  const saved = await savedResponse.json();
+  assert.equal(saved.session.ownerId, aliceId);
+  assert.equal(saved.session.revision, saved.receipt.revision);
+  assert.equal(saved.session.answers[0].text, saveInput.answer);
+  const gradeInput = mutation(saved.receipt);
+  const gradeResponse = await call("grade", gradeInput);
+  assert.equal(gradeResponse.status, 200);
+  const graded = await gradeResponse.json();
+  assert.equal(graded.session.job.state, "complete");
+  assert.equal(graded.session.job.operationId, graded.receipt.operationId);
+  assert.notEqual(graded.session.revision, graded.receipt.revision);
+  assert.equal(graded.session.answers[0].grade.verdict, "correct");
+  const replayResponse = await call("grade", gradeInput);
+  assert.equal(replayResponse.status, 200);
+  assert.deepEqual(await replayResponse.json(), graded);
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.settlements.length, 1);
+  assert.equal(
+    (await f.repository.session(aliceId, opened.sessionId)).answers.length,
+    1,
+  );
 });

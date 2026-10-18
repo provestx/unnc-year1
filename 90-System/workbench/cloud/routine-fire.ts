@@ -1,8 +1,35 @@
 import { DurableObject } from "cloudflare:workers";
+import type { CloudEnv } from "./handler";
+import { AUTOMATIC_UPLOAD_WAKEUP } from "./intake/automatic-wakeup";
+import { ensureConfiguredProductionRuntime } from "./production-assembly";
+import { reconcileScheduledStage2 } from "./stage2-runtime";
 // 网站在香港机房（HKG）运行，Anthropic 接口拒绝该地区的请求（403 Request not allowed）。
-// 唤起请求改由固定放在美国西部的 Durable Object 转发；它只转发到 api.anthropic.com 的定时任务唤起地址，不存任何数据。
-export class RoutineFire extends DurableObject {
+// 定时任务唤起仍由美国西部的专用实例转发。上传唤醒使用不同实例的持久 alarm。
+export class RoutineFire extends DurableObject<CloudEnv> {
+  private isUploadScheduler() {
+    return Boolean(
+      this.env.ROUTINE_FIRE &&
+      this.ctx.id.equals(
+        this.env.ROUTINE_FIRE.idFromName(AUTOMATIC_UPLOAD_WAKEUP),
+      ),
+    );
+  }
+  async scheduleAutomaticUploads(): Promise<void> {
+    if (!this.isUploadScheduler()) throw new Error("Upload wakeup unavailable");
+    // Coalesce notifications without postponing an already persisted alarm.
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + 1);
+  }
+  async alarm(): Promise<void> {
+    if (!this.isUploadScheduler()) return;
+    await ensureConfiguredProductionRuntime(this.env);
+    // Same maintenance, account/course/source checks, global D1 runner lease,
+    // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
+    await reconcileScheduledStage2(this.env, "* * * * *");
+  }
   async fetch(request: Request) {
+    if (this.isUploadScheduler())
+      return new Response("not found", { status: 404 });
     const url = new URL(request.url);
     if (!/^\/v1\/claude_code\/routines\/[\w-]+\/fire$/.test(url.pathname))
       return new Response("not found", { status: 404 });

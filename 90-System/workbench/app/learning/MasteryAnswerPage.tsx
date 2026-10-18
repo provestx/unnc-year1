@@ -8,6 +8,7 @@ type Props = {
   session: LearningSession;
   locked: boolean;
   pending: boolean;
+  conflict: boolean;
   gradeable: boolean;
   grading: boolean;
   aiEnabled: boolean;
@@ -37,8 +38,11 @@ export function MasteryAnswerPage(props: Props) {
     ),
   );
   const [saveFailed, setSaveFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingQuestion, setSavingQuestion] = useState("");
+  const [lastSaveQuestion, setLastSaveQuestion] = useState("");
+  const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
+  const [showFeedback, setShowFeedback] = useState(false);
   const sending = useRef(false);
   const propsRef = useRef(props);
   useEffect(() => {
@@ -78,13 +82,14 @@ export function MasteryAnswerPage(props: Props) {
     if (!question || sending.current || saveFailed) return;
     const timer = window.setTimeout(async () => {
       sending.current = true;
-      setSaving(true);
+      setSavingQuestion(question.questionId);
+      setLastSaveQuestion(question.questionId);
       const result = await propsRef.current.onSave(
         question.questionId,
         drafts[question.questionId] || " ",
       );
       sending.current = false;
-      setSaving(false);
+      setSavingQuestion("");
       if (!result) setSaveFailed(true);
       else setRetry((value) => value + 1);
     }, 800);
@@ -102,6 +107,27 @@ export function MasteryAnswerPage(props: Props) {
     session.job?.state === "unknown" ||
     session.job?.delivery === "possibly_sent";
   const hasGrades = session.answers.some((answer) => answer.grade);
+  const saveStatus =
+    props.conflict && dirty.length
+      ? "保存失败，练习状态已变化，当前输入仍保留"
+      : props.pending && dirty.length
+        ? "保存结果待确认，请确认上次保存结果"
+        : saving
+          ? "正在保存并确认作答…"
+          : saveFailed && dirty.length
+            ? "保存失败，当前输入仍保留"
+            : dirty.length
+              ? "有作答待保存"
+              : saved.size === 0
+                ? "尚未作答"
+                : "作答已自动保存并确认";
+  const feedbackId = `feedback-${session.sessionId}`;
+  useEffect(() => {
+    if (!showFeedback) return;
+    const element = document.getElementById(feedbackId);
+    element?.focus();
+    element?.scrollIntoView({ block: "start" });
+  }, [showFeedback, feedbackId]);
   return (
     <section className="mastery-answer-page" aria-label="掌握检测作答页">
       <header>
@@ -115,7 +141,7 @@ export function MasteryAnswerPage(props: Props) {
         <h2 tabIndex={-1}>掌握检测</h2>
         <p role="status">
           已完成 {completed} / {session.source.questions.length} 题 ·{" "}
-          {dirty.length ? "正在等待保存" : "作答已自动保存"}
+          {saveStatus}
         </p>
         <p>
           可以分批完成，稍后从练习列表继续。全部答完并保存后即可开始 AI 批改。
@@ -127,7 +153,7 @@ export function MasteryAnswerPage(props: Props) {
           资料已移入回收站。作答草稿仍保留，恢复资料后可继续。
         </p>
       )}
-      {saveFailed && dirty.length > 0 && !locked && (
+      {saveFailed && dirty.length > 0 && !locked && !props.pending && (
         <button
           type="button"
           onClick={() => {
@@ -143,6 +169,22 @@ export function MasteryAnswerPage(props: Props) {
           <label htmlFor={`mastery-${question.questionId}`}>
             <span className="mastery-question-number">第 {index + 1} 题</span>
             <span className="mastery-question-text">{question.prompt}</span>
+            <span className="mastery-question-save-state">
+              {editorText(drafts[question.questionId]) !==
+              editorText(saved.get(question.questionId)?.text)
+                ? props.conflict && lastSaveQuestion === question.questionId
+                  ? "保存失败，输入已保留"
+                  : props.pending && lastSaveQuestion === question.questionId
+                    ? "保存结果待确认"
+                    : savingQuestion === question.questionId
+                      ? "保存中"
+                      : saveFailed && lastSaveQuestion === question.questionId
+                        ? "保存失败，输入已保留"
+                        : "待保存"
+                : saved.has(question.questionId)
+                  ? "已确认保存"
+                  : "尚未作答"}
+            </span>
           </label>
           <textarea
             id={`mastery-${question.questionId}`}
@@ -162,6 +204,7 @@ export function MasteryAnswerPage(props: Props) {
             onChange={(event) => {
               const text = event.target.value;
               setSaveFailed(false);
+              setShowFeedback(false);
               setDrafts((previous) => ({
                 ...previous,
                 [question.questionId]: text,
@@ -175,11 +218,17 @@ export function MasteryAnswerPage(props: Props) {
           {completed < session.source.questions.length
             ? `还剩 ${session.source.questions.length - completed} 题，全部答完后可批改。`
             : dirty.length
-              ? "正在保存作答，保存确认后可批改。"
+              ? props.conflict
+                ? "作答保存失败，请先核对最新练习记录。"
+                : props.pending
+                  ? "保存结果尚未确认，确认后才可批改。"
+                  : saveFailed
+                    ? "作答保存失败，请先恢复保存。"
+                    : "正在保存作答，保存确认后可批改。"
               : grading
                 ? "AI 正在批改，可稍后回来查看结果。"
                 : hasGrades && !props.gradeable
-                  ? "本轮批改已完成，可前往练习记录查看反馈。"
+                  ? "本轮批改已完成，可以查看本轮反馈。"
                   : "全部题目已完成。"}
         </p>
         <button
@@ -197,10 +246,54 @@ export function MasteryAnswerPage(props: Props) {
             disabled={locked || Boolean(draftContent)}
             onClick={props.onRefresh}
           >
-            刷新批改状态
+            查看上次批改状态
           </button>
         )}
+        {hasGrades && !grading && !props.gradeable && (
+          <a href={`#${feedbackId}`} onClick={() => setShowFeedback(true)}>
+            查看本轮反馈
+          </a>
+        )}
       </footer>
+      {showFeedback && hasGrades && (
+        <section
+          id={feedbackId}
+          aria-label="本轮批改反馈"
+          tabIndex={-1}
+          className="mastery-feedback"
+        >
+          <h3>本轮批改反馈</h3>
+          {session.source.questions.map((question, index) => {
+            const answer = saved.get(question.questionId);
+            return answer?.grade ? (
+              <article key={question.questionId}>
+                <h4>第 {index + 1} 题</h4>
+                <p>{question.prompt}</p>
+                <p style={{ whiteSpace: "pre-wrap" }}>{answer.text}</p>
+                <p>
+                  <strong>
+                    {
+                      {
+                        correct: "正确",
+                        partial: "部分正确",
+                        incorrect: "需要修正",
+                      }[answer.grade.verdict]
+                    }
+                  </strong>
+                  。{answer.grade.feedback}
+                </p>
+                {answer.grade.keyPoints?.length ? (
+                  <ul>
+                    {answer.grade.keyPoints.map((point, pointIndex) => (
+                      <li key={pointIndex}>{point}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </article>
+            ) : null;
+          })}
+        </section>
+      )}
     </section>
   );
 }

@@ -60,3 +60,15 @@
 .native-followup [role="alert"] {
   color: #8a3028;
 }
+
+.native-followup .followup-feedback-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+}
+.followup-answer {
+  scroll-margin-top: 20px;
+}

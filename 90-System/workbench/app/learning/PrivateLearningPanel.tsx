@@ -86,11 +86,21 @@ function BoundPrivateLearningPanel({
 }: Props & { accountId: string }) {
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
+  const [operationRoute, setOperationRoute] = useState<LearningRoute | null>(
+    null,
+  );
   const preserveOperationDraft = useRef(false);
   const requestedSession = useRef<string | null>(null);
   const previousSessionTarget = useRef(practiceSessionId);
   const leavePrompts = useRef(new LeavePromptCoordinator());
   const [history, setHistory] = useState<LearningHistory>([]);
+  const [historyState, setHistoryState] = useState<
+    "loading" | "ready" | "failed" | "idle"
+  >("loading");
+  const [initialState, setInitialState] = useState<
+    "loading" | "ready" | "failed"
+  >("loading");
+  const [initialRetry, setInitialRetry] = useState(0);
   const [initial, setInitial] = useState<InitialQuestionSet | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [session, setSession] = useState<LearningSession | null>(null);
@@ -160,12 +170,18 @@ function BoundPrivateLearningPanel({
     void scope.client
       .history()
       .then((value) => {
-        if (!signal.aborted && historyRead === scope.historyRead)
+        if (!signal.aborted && historyRead === scope.historyRead) {
           setHistory(value);
+          setHistoryState("ready");
+        }
       })
       .catch(() => {
-        if (!signal.aborted && historyRead === scope.historyRead)
-          setHistoryError("练习记录读取未完成，请重试。");
+        if (!signal.aborted && historyRead === scope.historyRead) {
+          setHistoryError(
+            "练习记录读取失败，已保存的练习仍会保留。请重试读取。",
+          );
+          setHistoryState("failed");
+        }
       });
     return () => {
       controller.abort();
@@ -186,6 +202,8 @@ function BoundPrivateLearningPanel({
       readController.signal,
     ]);
     let current = true;
+    setInitialState("loading");
+    setInitial(null);
     void (
       initialQuestionReader
         ? initialQuestionReader(materialVersionId, signal)
@@ -194,6 +212,7 @@ function BoundPrivateLearningPanel({
       .then((value) => {
         if (current && !signal.aborted) {
           setInitial(value);
+          setInitialState("ready");
           if (value)
             setError((previous) =>
               previous === "当前课件的验证初始题尚不可用。" ? "" : previous,
@@ -204,8 +223,9 @@ function BoundPrivateLearningPanel({
         }
       })
       .catch(() => {
-        if (current && !signal.aborted)
-          setError("当前课件的验证初始题尚不可用。");
+        if (current && !signal.aborted) {
+          setInitialState("failed");
+        }
       });
     return () => {
       current = false;
@@ -217,12 +237,14 @@ function BoundPrivateLearningPanel({
     materialVersionId,
     initialRevision,
     initialQuestionReader,
+    initialRetry,
   ]);
   const refreshHistory = async (
     scope: LearningScope,
     failureMessage = "练习记录读取未完成，请重试。",
   ) => {
     const historyRead = ++scope.historyRead;
+    setHistoryState("loading");
     const current = () =>
       !scope.controller.signal.aborted &&
       scopeRef.current === scope &&
@@ -231,15 +253,20 @@ function BoundPrivateLearningPanel({
       const value = await scope.client.history();
       if (current()) {
         setHistory(value);
+        setHistoryState("ready");
         setHistoryError("");
       }
     } catch {
-      if (current()) setHistoryError(failureMessage);
+      if (current()) {
+        setHistoryState("failed");
+        setHistoryError(failureMessage);
+      }
     }
   };
   const invalidateReads = (scope: LearningScope) => {
     scope.historyRead++;
     scope.masteryRead++;
+    setHistoryState("idle");
     setHistoryError("");
     setMasteryError("");
   };
@@ -287,6 +314,7 @@ function BoundPrivateLearningPanel({
     if (!scope || inProgress.current) return;
     if ((route === "open" || route === "archive") && !allowReplacement())
       return;
+    if (route) setOperationRoute(route);
     if (route)
       preserveOperationDraft.current =
         route === "grade" || route === "cancel" || route === "restore";
@@ -351,7 +379,7 @@ function BoundPrivateLearningPanel({
             : scope.queue.hasConflict
               ? "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
               : scope.queue.hasPending
-                ? "此次操作尚未核对完成。请继续核对原操作，完成前暂不能改写答案。"
+                ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
                 : "操作未完成，请重试。",
         );
       }
@@ -474,6 +502,12 @@ function BoundPrivateLearningPanel({
     session?.job &&
     ["queued", "running", "validated"].includes(session.job.state);
   const locked = busy || pending;
+  const reconcileLabel =
+    operationRoute === "grade"
+      ? "查看上次批改状态"
+      : operationRoute === "answer"
+        ? "确认上次保存结果"
+        : "确认上次操作结果";
   const gradeable =
     session?.state === "active" &&
     principal.kind === "account" &&
@@ -508,6 +542,7 @@ function BoundPrivateLearningPanel({
         session={session}
         locked={locked}
         pending={pending}
+        conflict={conflict}
         gradeable={Boolean(gradeable)}
         grading={Boolean(grading)}
         aiEnabled={mode !== "disabled"}
@@ -549,7 +584,7 @@ function BoundPrivateLearningPanel({
                 disabled={busy}
                 onClick={() => void mutate()}
               >
-                继续核对原操作
+                {reconcileLabel}
               </button>
             )}
             {conflict && (
@@ -617,7 +652,7 @@ function BoundPrivateLearningPanel({
       )}
       {pending && !conflict && (
         <button type="button" disabled={busy} onClick={() => void mutate()}>
-          继续核对原操作
+          {reconcileLabel}
         </button>
       )}
       {conflict && (
@@ -682,9 +717,25 @@ function BoundPrivateLearningPanel({
           </button>
         </fieldset>
       )}
-      {!historyOnly && !initial && materialVersionId && (
-        <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
-      )}
+      {!historyOnly &&
+        !initial &&
+        materialVersionId &&
+        (initialState === "loading" ? (
+          <p role="status">正在读取此课件的回忆题…</p>
+        ) : initialState === "failed" ? (
+          <div role="alert">
+            <p>回忆题读取失败，暂时无法判断是否有可用题目。</p>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => setInitialRetry((value) => value + 1)}
+            >
+              重试读取回忆题
+            </button>
+          </div>
+        ) : (
+          <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
+        ))}
       <div aria-label="本人练习历史" className="learning-history">
         <h4>
           {presentation === "practice" ? "最近保存的练习" : "已保存的练习"}
@@ -696,8 +747,14 @@ function BoundPrivateLearningPanel({
         >
           刷新练习列表
         </button>
+        {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
+        {historyState === "idle" && visibleHistory.length === 0 && (
+          <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
+        )}
         {visibleHistory.length === 0 ? (
-          <p>暂无练习记录。</p>
+          historyState === "ready" ? (
+            <p>暂无练习记录。</p>
+          ) : null
         ) : (
           <ul>
             {visibleHistory.map((entry, index) => (

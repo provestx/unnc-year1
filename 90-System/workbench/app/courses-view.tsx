@@ -708,7 +708,7 @@ export function CoursesView({
             <div className="empty-state">
               <FolderOpen />
               <h3>查看本人的已上传课件</h3>
-              <p>下方资料列表包含本人全部课程的已上传课件。</p>
+              <p>下方默认显示当前课程的已上传课件，也可切换至全部课程。</p>
               <a href="#owned-material-library">前往本人资料列表 →</a>
             </div>
           )}

@@ -276,6 +276,10 @@ export interface LearningRepository {
     >[]
   >;
   mastery(ownerId: string, key: string): Promise<Mastery | null>;
+  masteryBatch?(
+    ownerId: string,
+    keys: readonly string[],
+  ): Promise<(Mastery | null)[]>;
   operation(
     ownerId: string,
     route: string,

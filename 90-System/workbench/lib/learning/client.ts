@@ -154,7 +154,11 @@ const envelope = {
   remaining: practiceRemainingSchema.nullable().optional(),
 };
 const receiptEnvelope = z
-  .object({ ...envelope, receipt: receiptSchema })
+  .object({
+    ...envelope,
+    receipt: receiptSchema,
+    session: sessionSchema.optional(),
+  })
   .strict();
 const errorEnvelope = z
   .object({
@@ -312,6 +316,7 @@ export function createLearningClient(options: {
     path: string,
     body?: unknown,
     responseLimit = LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+    includeSession = false,
   ): Promise<unknown> => {
     if (options.signal.aborted) throw new LearningClientError("ABORTED");
     // Material initial-question reads do not carry quota and must not suppress
@@ -328,6 +333,7 @@ export function createLearningClient(options: {
             headers: {
               "Content-Type": "application/json",
               "X-Workbench-CSRF": options.csrfToken,
+              ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
             },
             body: JSON.stringify({
               contractVersion: CONTRACT_VERSION,
@@ -356,6 +362,60 @@ export function createLearningClient(options: {
         : invalid();
     }
     return value;
+  };
+  const mutateWithSession = async (
+    route: LearningRoute,
+    payload: Payload,
+  ): Promise<{ receipt: Receipt; session?: LearningSession }> => {
+    const schema =
+      route === "open"
+        ? openSchema
+        : route === "answer"
+          ? saveSchema
+          : mutationSchema;
+    const input = schema.parse(payload);
+    const hash = await requestHash(input);
+    const parsed = receiptEnvelope.safeParse(
+      await request(
+        "learning/" + route,
+        input,
+        LEARNING_SESSION_RESPONSE_MAX_BYTES,
+        true,
+      ),
+    );
+    if (
+      !parsed.success ||
+      parsed.data.receipt.operationId !== input.operationId ||
+      parsed.data.receipt.requestHash !== hash ||
+      ("sessionId" in input &&
+        parsed.data.receipt.sessionId !== input.sessionId)
+    )
+      throw invalid();
+    const { receipt, session: embedded } = parsed.data;
+    if (!embedded) return { receipt };
+    const session = validatedLearningSession(
+      { contractVersion: CONTRACT_VERSION, session: embedded },
+      options.accountId,
+      receipt.sessionId,
+    );
+    // A grade receipt acknowledges acceptance; its job may already have advanced
+    // through settlement/completion. Every other embedded snapshot must be the
+    // exact committed revision. Later concurrent revisions use GET recovery.
+    if (
+      (route === "grade"
+        ? session.job?.operationId !== receipt.operationId
+        : session.revision !== receipt.revision) ||
+      ("source" in input &&
+        canonical(session.source.selection) !== canonical(input.source)) ||
+      (route === "answer" &&
+        "questionId" in input &&
+        "answer" in input &&
+        session.answers.findLast(
+          (answer) => answer.questionId === input.questionId,
+        )?.text !== input.answer)
+    )
+      throw invalid();
+    return { receipt, session };
   };
   return {
     async initial(
@@ -450,27 +510,9 @@ export function createLearningClient(options: {
       return parsed.data.mastery;
     },
     async mutate(route: LearningRoute, payload: Payload): Promise<Receipt> {
-      const schema =
-        route === "open"
-          ? openSchema
-          : route === "answer"
-            ? saveSchema
-            : mutationSchema;
-      const input = schema.parse(payload);
-      const hash = await requestHash(input);
-      const parsed = receiptEnvelope.safeParse(
-        await request("learning/" + route, input),
-      );
-      if (
-        !parsed.success ||
-        parsed.data.receipt.operationId !== input.operationId ||
-        parsed.data.receipt.requestHash !== hash ||
-        ("sessionId" in input &&
-          parsed.data.receipt.sessionId !== input.sessionId)
-      )
-        throw invalid();
-      return parsed.data.receipt;
+      return (await mutateWithSession(route, payload)).receipt;
     },
+    mutateWithSession,
   };
 }
 type Client = ReturnType<typeof createLearningClient>;
@@ -519,29 +561,35 @@ export class LearningMutationQueue {
     this.inFlight = true;
     const pending = this.pending;
     try {
-      let receipt: Receipt;
-      try {
-        receipt = await this.client.mutate(
-          pending.route,
-          structuredClone(pending.payload),
-        );
-      } catch (error) {
-        // Only the answer POST's strictly validated, definite revision rejection
-        // proves no write. A receipt already seen, GET error, unknown delivery or
-        // other route/code cannot authorize abandoning the original operation.
-        if (
-          pending.route === "answer" &&
-          !pending.receipt &&
-          error instanceof LearningResponseError &&
-          error.code === "REVISION_CONFLICT" &&
-          error.status === 409 &&
-          error.retryable === false
-        )
-          pending.conflict = true;
-        throw error;
+      let receipt = pending.receipt;
+      let confirmedSession: LearningSession | undefined;
+      if (!receipt) {
+        try {
+          const confirmed = await this.client.mutateWithSession(
+            pending.route,
+            structuredClone(pending.payload),
+          );
+          receipt = confirmed.receipt;
+          confirmedSession = confirmed.session;
+        } catch (error) {
+          // Only a definite answer revision rejection authorizes GET-only
+          // recovery. Unknown delivery retains the exact operation and body.
+          if (
+            pending.route === "answer" &&
+            error instanceof LearningResponseError &&
+            error.code === "REVISION_CONFLICT" &&
+            error.status === 409 &&
+            error.retryable === false
+          )
+            pending.conflict = true;
+          throw error;
+        }
+        pending.receipt = receipt;
       }
-      pending.receipt = receipt;
-      const session = await this.client.session(receipt.sessionId);
+      // Once the receipt is confirmed, retry only its readback. Never repeat a
+      // POST just because a subsequent GET response was lost or invalid.
+      const session =
+        confirmedSession ?? (await this.client.session(receipt.sessionId));
       if (
         "source" in pending.payload &&
         canonical(session.source.selection) !==
