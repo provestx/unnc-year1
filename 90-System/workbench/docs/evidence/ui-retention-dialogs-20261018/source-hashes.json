@@ -1,0 +1,30 @@
+{
+  "baseline": "964b289db78ff7705cff53c7a43e73b04cd508e8",
+  "implementationSha": "a6b0fa7711c71af714be057a622487faf2127760",
+  "pullRequest": 137,
+  "branch": "codex/ui-retention-dialogs-20261018",
+  "validationScope": "local-targeted; synthetic browser/SQLite/D1 only; no production writes or AI",
+  "runtimeSha256": {
+    "app/account/AccountToday.tsx": "c18f6c7584ddc3e70c8cb2b7b7156b961f080076f46f345c8e109676d094cd62",
+    "app/account/status-view.tsx": "0b0680a1af14a18998b42c826facb593e70f8bbed1057bf52fae333d9948f894",
+    "app/history-view.tsx": "86dc4c17675914a9e5ad87366b0d81cecf3e7cfdcdd0edaffc9f3fc7f5294b15",
+    "app/intake/ProcessingQueue.tsx": "512195081d114d00f206ae7a3e195cb0b192f47756e01578f28d270aaede73c8",
+    "app/learning/NativeFollowupPanel.tsx": "d8349469348e18beed31066958f6b664fbfbeeca8e5e696cac32219f39ef38c8",
+    "app/learning/PrivateLearningPanel.tsx": "2575b12e1eff8dfa818efae7e408eeff8fc57bd2c992d201438007c55fc4290e",
+    "app/learning/SavedPracticeDialog.tsx": "c709aa38b9420bd1b8466672e37d6ed57a92fe1c85a773052697a6291af805d4",
+    "app/learning/learning-records.css": "cfd8afc14c43a6f95d18332a525ee74892d1bf0b8e62e3d9f3423570cde12ce6",
+    "app/page.tsx": "49e437dbd04c3872c8de5b4ea17c53068f8df1215b40b61e3e87cb8f3449331a",
+    "app/stage2-workspace.tsx": "240e501ffe1dfc4488ddb941f4fb38ffebc1ebe00d3e9bb9f4fd66c95509a39d",
+    "app/today-workspace.css": "06bb7ea6d904cdfbe96c0cef000c33a57ea5f1069cc54a8847c05eef4f5479ab",
+    "components/workbench-page-transition.tsx": "82728fba6c7c60dd962d73b5ae40a749bdc5fb92e08a092a2131d2dd8de3d04e",
+    "hooks/use-retained-state.tsx": "ef0bb32b087a00eb641f7d008e4ff320567e60854f6acdeb452ddd0f234313f4",
+    "hooks/use-workbench-location.ts": "38172662e3f41d386d776f6bb66292413147d11d2bd4f798035235dc60e4e3ed"
+  },
+  "lockSha256": "69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6",
+  "sessionRevalidation": {
+    "passed": 9,
+    "total": 9,
+    "source": "session-revalidation-results.json",
+    "initialAttempt": "Existing dist returned /auth/login 404 before tests; rebuilt current Cloudflare configuration, then passed all nine cases."
+  }
+}
