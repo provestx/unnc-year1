@@ -42,10 +42,16 @@ export function LegacyIntakeList({
   client,
   isBlocked,
   privacyAttributes,
+  onReview,
 }: {
   client: IntakeClient;
   isBlocked: () => boolean;
   privacyAttributes: readonly string[];
+  onReview?: (
+    item: IntakeMetadata,
+    entry: HTMLButtonElement,
+    reconcile: () => void,
+  ) => void;
 }) {
   const [page, setPage] = useState<LegacyIntakePage | null>(null);
   const [busy, setBusy] = useState(false),
@@ -150,7 +156,19 @@ export function LegacyIntakeList({
     setDetailError("");
     try {
       const item = await client.metadata(id);
-      if (current(token)) setDetail(item);
+      if (current(token)) {
+        setDetail(item);
+        setPage((previous) =>
+          previous
+            ? {
+                ...previous,
+                items: previous.items.map((value) =>
+                  value.intakeId === id ? item : value,
+                ),
+              }
+            : previous,
+        );
+      }
     } catch {
       if (current(token))
         setDetailError("这条记录的状态读取失败。请重试；已读取的状态仍保留。");
@@ -199,6 +217,30 @@ export function LegacyIntakeList({
               >
                 {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
               </Button>
+              {onReview &&
+                ((item.hasDraft &&
+                  !item.hasMaterial &&
+                  item.state === "awaiting_confirmation") ||
+                  ["unknown", "running"].includes(item.modelState ?? "")) && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    aria-haspopup="dialog"
+                    onClick={(event) =>
+                      onReview(
+                        item,
+                        event.currentTarget,
+                        () => void inspect(item.intakeId),
+                      )
+                    }
+                  >
+                    {["unknown", "running", "queued"].includes(
+                      item.modelState ?? "",
+                    )
+                      ? "核对上次识别结果"
+                      : "继续核对并归档"}
+                  </Button>
+                )}
               {selected === item.intakeId && (
                 <section
                   className="legacy-intake-detail"

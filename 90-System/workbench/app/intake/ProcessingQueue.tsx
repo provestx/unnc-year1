@@ -129,6 +129,11 @@ export function ProcessingQueue({
   const [filter, setFilter] = useState("all");
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewRecovery, setReviewRecovery] = useState({
+    only: false,
+    preserveDraft: false,
+  });
+  const reconcileReview = useRef<(() => void) | null>(null);
   const [reviewEntryRequest, setReviewEntryRequest] = useState(0);
   const reviewRegionId = useId();
   const reviewTitleId = useId();
@@ -414,6 +419,27 @@ export function ProcessingQueue({
     }
   };
   const closeReview = () => setReviewOpen(false);
+  const openReview = (
+    id: string,
+    entry: HTMLButtonElement,
+    recovery = false,
+    preserveDraft = false,
+    reconcile: (() => void) | null = null,
+  ) => {
+    if (
+      review &&
+      review !== id &&
+      reviewProtected.current &&
+      !window.confirm("当前核对内容尚未保存。是否切换资料？")
+    )
+      return;
+    reviewEntry.current = entry;
+    reconcileReview.current = reconcile;
+    setReviewRecovery({ only: recovery, preserveDraft });
+    setReview(id);
+    setReviewOpen(true);
+    setReviewEntryRequest((value) => value + 1);
+  };
   const items = page?.items ?? [];
   const visible = items.filter(
     (item) =>
@@ -445,6 +471,9 @@ export function ProcessingQueue({
         client={client}
         isBlocked={privacyBlocked}
         privacyAttributes={privacyAttributes}
+        onReview={(item, entry, reconcile) =>
+          openReview(item.intakeId, entry, true, item.hasDraft, reconcile)
+        }
       />
       <div className="processing-summary" aria-label="已读取的资料状态">
         {[
@@ -593,32 +622,31 @@ export function ProcessingQueue({
                   </small>
                 )}
                 <div className="processing-item-actions">
-                  {item.state === "needs_review" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      aria-haspopup="dialog"
-                      aria-expanded={reviewOpen && review === item.intakeId}
-                      aria-controls={
-                        review === item.intakeId ? reviewRegionId : undefined
-                      }
-                      onClick={(event) => {
-                        if (
-                          !review ||
-                          review === item.intakeId ||
-                          !reviewProtected.current ||
-                          window.confirm("当前核对内容尚未保存。是否切换资料？")
-                        ) {
-                          reviewEntry.current = event.currentTarget;
-                          setReview(item.intakeId);
-                          setReviewOpen(true);
-                          setReviewEntryRequest((value) => value + 1);
+                  {["needs_review", "failed", "unknown", "paused"].includes(
+                    item.state,
+                  ) &&
+                    item.errorCode !== "RECLAIMED" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        aria-haspopup="dialog"
+                        aria-expanded={reviewOpen && review === item.intakeId}
+                        aria-controls={
+                          review === item.intakeId ? reviewRegionId : undefined
                         }
-                      }}
-                    >
-                      核对资料与待办
-                    </Button>
-                  )}
+                        onClick={(event) =>
+                          openReview(
+                            item.intakeId,
+                            event.currentTarget,
+                            item.state !== "needs_review",
+                          )
+                        }
+                      >
+                        {item.state === "needs_review"
+                          ? "核对资料与待办"
+                          : "查看并核对结果"}
+                      </Button>
+                    )}
                   {item.state === "archived" && (
                     <Button
                       onClick={() =>
@@ -716,7 +744,9 @@ export function ProcessingQueue({
                 核对待归档资料
               </h2>
               <p id={reviewDescriptionId}>
-                关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。
+                {reviewRecovery.only
+                  ? "核对已保存的草稿或上次识别状态。关闭窗口后，未确认的编辑仍会保留；资料与待办仅在你确认后保存。"
+                  : "关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。"}
               </p>
             </div>
             <Button
@@ -735,11 +765,18 @@ export function ProcessingQueue({
             exactCourses={courses}
             intakeId={review}
             client={client}
+            recoveryOnly={reviewRecovery.only}
+            preserveExistingDraft={reviewRecovery.preserveDraft}
+            onStatusChanged={() => {
+              reconcileReview.current?.();
+              void refresh();
+            }}
             onProtectionChange={protectReview}
             onCommitted={() => {
               protectReview(false);
               setReviewOpen(false);
               setReview(null);
+              reconcileReview.current?.();
               onArchived();
               void refresh();
             }}

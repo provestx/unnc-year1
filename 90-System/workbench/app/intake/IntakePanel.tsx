@@ -42,6 +42,9 @@ export type IntakePanelProps = {
   client?: IntakeClient;
   onIntakeIdChange?: (intakeId: string) => void;
   onCommitted?: (receipt: ConfirmationReceipt) => void;
+  recoveryOnly?: boolean;
+  preserveExistingDraft?: boolean;
+  onStatusChanged?: () => void;
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
   onQueued?: (intakeId: string) => void;
@@ -148,6 +151,9 @@ function OwnedIntakePanel({
   client: providedClient,
   onIntakeIdChange,
   onCommitted,
+  recoveryOnly = false,
+  preserveExistingDraft = false,
+  onStatusChanged,
   onCourseCreated,
   queueUploads = false,
   onQueued,
@@ -261,7 +267,8 @@ function OwnedIntakePanel({
     pendingUpload ||
     pendingOperation ||
     session.retainedEdits ||
-    status?.modelJob?.state === "unknown",
+    (status?.modelJob?.state === "unknown" &&
+      !(recoveryOnly && status.state === "cancelled")),
   );
   // Exact editor/selection/operation changes are tracked inside this private
   // component. The host receives only a page-memory instance/version token.
@@ -451,6 +458,7 @@ function OwnedIntakePanel({
       if (
         !status ||
         !canUpload ||
+        (recoveryOnly && action !== "cancel") ||
         (status.modelJob?.state === "unknown" && action !== "cancel") ||
         pending ||
         (pendingOperation && pendingOperation.action !== action)
@@ -485,6 +493,7 @@ function OwnedIntakePanel({
         if (!alive.current) return;
         session.applyStatus(next);
         setPendingOperation(null);
+        onStatusChanged?.();
         if (action === "resume" && accountId)
           foregroundChain.current = new ForegroundIntakeChain(
             next,
@@ -598,11 +607,15 @@ function OwnedIntakePanel({
     <section className="intake-panel" aria-labelledby="intake-title">
       <header className="intake-header">
         <div>
-          <h2 id="intake-title">上传资料</h2>
+          <h2 id="intake-title">
+            {recoveryOnly ? "核对已有资料" : "上传资料"}
+          </h2>
           <p>
-            {queueUploads
-              ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
-              : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
+            {recoveryOnly
+              ? "读取上次状态 → 核对已有草稿 → 确认归档。"
+              : queueUploads
+                ? "选择资料与课程 → 加入处理队列 → 自动整理归档。"
+                : "选择资料 → 选择或新建课程 → 识别核对 → 保存。"}
           </p>
         </div>
         {status && (
@@ -731,75 +744,82 @@ function OwnedIntakePanel({
         </form>
       )}
 
-      {canUpload && !session.receipt && status?.state !== "committed" && (
-        <fieldset
-          className="intake-course-step"
-          disabled={
-            busy ||
-            Boolean(pendingUpload) ||
-            Boolean(pending) ||
-            Boolean(pendingOperation)
-          }
-        >
-          <legend>2 · 选择或新建课程</legend>
-          <label>
-            课程
-            <select
-              aria-label="课程"
-              value={
-                newCourse
-                  ? "__new__"
-                  : (activeCourseId ?? draft?.classification.courseId ?? "")
-              }
-              onChange={(event) => {
-                setCourseChoiceTouched(true);
-                setNewCourse(event.target.value === "__new__");
-                setSelectedCourseId(
-                  event.target.value === "__new__" ? "" : event.target.value,
-                );
-              }}
-            >
-              <option value="">请选择课程</option>
-              <option value="__new__">＋ 新建课程</option>
-              {exactCourses.map((course) => (
-                <option key={course.courseId} value={course.courseId}>
-                  {course.code ? course.code + " · " : ""}
-                  {course.name} · {course.academicYear} {terms[course.term]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(newCourse || !exactCourses.length) && (
-            <CourseCreator
-              key={status?.intakeId ?? "new"}
-              csrfToken={csrfToken}
-              disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
-              suggestion={
-                draft
-                  ? {
-                      ...draft.classification.courseSuggestion,
-                      academicYear: draft.classification.academicYear,
-                      term: draft.classification.term,
-                    }
-                  : undefined
-              }
-              onDraftChange={trackCourseDraft}
-              onCreated={(course) => {
-                setCourseChoiceTouched(true);
-                setCreatedCourses((next) => [...next, course]);
-                setSelectedCourseId(course.courseId);
-                setNewCourse(false);
-                onCourseCreated?.(course);
-              }}
-            />
-          )}
-          <p className="intake-help">
-            {queueUploads && !status
-              ? "资料会归档到这里选择的课程，只保存在你的账号中。"
-              : "课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。"}
-          </p>
-        </fieldset>
-      )}
+      {canUpload &&
+        !session.receipt &&
+        status?.state !== "committed" &&
+        (!recoveryOnly ||
+          (status?.draft &&
+            !["queued", "running", "unknown"].includes(
+              status.modelJob?.state ?? "",
+            ))) && (
+          <fieldset
+            className="intake-course-step"
+            disabled={
+              busy ||
+              Boolean(pendingUpload) ||
+              Boolean(pending) ||
+              Boolean(pendingOperation)
+            }
+          >
+            <legend>2 · 选择或新建课程</legend>
+            <label>
+              课程
+              <select
+                aria-label="课程"
+                value={
+                  newCourse
+                    ? "__new__"
+                    : (activeCourseId ?? draft?.classification.courseId ?? "")
+                }
+                onChange={(event) => {
+                  setCourseChoiceTouched(true);
+                  setNewCourse(event.target.value === "__new__");
+                  setSelectedCourseId(
+                    event.target.value === "__new__" ? "" : event.target.value,
+                  );
+                }}
+              >
+                <option value="">请选择课程</option>
+                <option value="__new__">＋ 新建课程</option>
+                {exactCourses.map((course) => (
+                  <option key={course.courseId} value={course.courseId}>
+                    {course.code ? course.code + " · " : ""}
+                    {course.name} · {course.academicYear} {terms[course.term]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(newCourse || !exactCourses.length) && (
+              <CourseCreator
+                key={status?.intakeId ?? "new"}
+                csrfToken={csrfToken}
+                disabled={busy || Boolean(pending) || Boolean(pendingOperation)}
+                suggestion={
+                  draft
+                    ? {
+                        ...draft.classification.courseSuggestion,
+                        academicYear: draft.classification.academicYear,
+                        term: draft.classification.term,
+                      }
+                    : undefined
+                }
+                onDraftChange={trackCourseDraft}
+                onCreated={(course) => {
+                  setCourseChoiceTouched(true);
+                  setCreatedCourses((next) => [...next, course]);
+                  setSelectedCourseId(course.courseId);
+                  setNewCourse(false);
+                  onCourseCreated?.(course);
+                }}
+              />
+            )}
+            <p className="intake-help">
+              {queueUploads && !status
+                ? "资料会归档到这里选择的课程，只保存在你的账号中。"
+                : "课程只保存在你的账号中。整理期间也可调整课程；不会重新触发识别。"}
+            </p>
+          </fieldset>
+        )}
       {!status && !intakeId && canUpload && queueUploads && (
         <label className="intake-generation-option">
           <input
@@ -877,14 +897,18 @@ function OwnedIntakePanel({
             </p>
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
-                处理异常，结果待确认。资料仍保留，请读取最新状态核对；为避免重复识别，不会自动重发，也不会自动退额。
+                {recoveryOnly && status.state === "cancelled"
+                  ? "此记录已结束等待，原件仍保留。上次识别和费用仍待确认，不会重新识别或自动退额。"
+                  : "处理异常，结果待确认。资料仍保留，请读取最新状态核对；为避免重复识别，不会自动重发，也不会自动退额。"}
               </p>
             )}
             {pollFailure && (
               <p className="intake-error" role="alert">
                 暂时无法读取处理进度，以上是最后确认的状态。
                 {pollFailure.stopped
-                  ? "自动读取已暂停，请点击“读取最新状态”；不会重新识别。"
+                  ? recoveryOnly
+                    ? "自动读取已暂停，请点击“核对上次识别结果”；不会重新识别。"
+                    : "自动读取已暂停，请点击“读取最新状态”；不会重新识别。"
                   : "正在稍后重新读取；不会重新识别。"}{" "}
                 <span className="intake-error-code">{pollFailure.code}</span>
               </p>
@@ -901,11 +925,13 @@ function OwnedIntakePanel({
               disabled={actionBusy}
               onClick={() => void refresh()}
             >
-              读取最新状态
+              {recoveryOnly ? "核对上次识别结果" : "读取最新状态"}
             </button>
             {intakeId && !foregroundChain.current && (
               <p className="intake-notice">
-                已恢复上次上传的只读状态；刷新页面不会自动重新识别，也不会自动退额。
+                {recoveryOnly
+                  ? "已读取上次保存的状态。有草稿时可核对后确认归档；结果未确认时只核对，不重新发起识别。"
+                  : "已恢复上次上传的只读状态；刷新页面不会自动重新识别，也不会自动退额。"}
               </p>
             )}
           </div>
@@ -1247,7 +1273,8 @@ function OwnedIntakePanel({
                         : "确认保存资料与所选待办"}
                   </button>
                 )}
-              {!pendingOperation &&
+              {!recoveryOnly &&
+                !pendingOperation &&
                 status.state === "awaiting_confirmation" &&
                 !status.draft && (
                   <button
@@ -1266,6 +1293,12 @@ function OwnedIntakePanel({
                   </button>
                 )}
               {!pendingOperation &&
+                (!recoveryOnly ||
+                  (!preserveExistingDraft &&
+                    !status.draft &&
+                    !draft &&
+                    !session.retainedEdits &&
+                    !status.receipt?.materialVersionId)) &&
                 [
                   "staged",
                   "validating",
@@ -1276,12 +1309,22 @@ function OwnedIntakePanel({
                   <button
                     type="button"
                     disabled={busy || !canUpload || Boolean(pending)}
-                    onClick={() => void performOperation("cancel")}
+                    onClick={() => {
+                      if (
+                        recoveryOnly &&
+                        !window.confirm(
+                          "结束等待后，原件仍保留；上次识别的费用仍待确认，不会重新识别或退额。若结果稍后到达，将不再自动归档。确认结束等待？",
+                        )
+                      )
+                        return;
+                      void performOperation("cancel");
+                    }}
                   >
-                    取消处理
+                    {recoveryOnly ? "结束等待，保留原件" : "取消处理"}
                   </button>
                 )}
-              {!pendingOperation &&
+              {!recoveryOnly &&
+                !pendingOperation &&
                 ["failed", "cancelled"].includes(status.state) && (
                   <button
                     type="button"

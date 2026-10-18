@@ -1,18 +1,18 @@
-// Synthetic metadata and disposable D1/R2 only; no parser or AI execution.
+// Disposable D1/R2; processing is disabled unless a fixture opts into synthetic seeding.
 import assert from "node:assert/strict";
 import { stage2Api } from "./stage2-api.mjs";
 import { runtimeFixture, ALICE, BOB } from "./stage2-runtime-fixture.mjs";
-import { screenshotPng } from "./stage2-dataset.mjs";
+import { screenshotPng, syntheticProvider } from "./stage2-dataset.mjs";
 import { draft } from "../stage2-intake-storage-helper.mjs";
 import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 
 export async function legacyFixture(
   t,
-  { origin = "http://127.0.0.1", count = 23 } = {},
+  { origin = "http://127.0.0.1", count = 23, processing = false } = {},
 ) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {createIntakeClient} from "./lib/intake/client.ts";',
+      'export {createIntakeClient,IntakeSession} from "./lib/intake/client.ts";',
   });
   const counters = { models: 0, parsers: 0, storage: 0 };
   const f = await runtimeFixture(t, {
@@ -23,14 +23,34 @@ export async function legacyFixture(
     provider: {
       provider: "deepseek",
       mode: "synthetic",
-      async classify() {
+      async classify(input) {
         counters.models++;
+        if (processing) {
+          const value = await syntheticProvider.classify(input);
+          const course = input.courses.find((value) => value.code === "CCRT");
+          return {
+            ...value,
+            classification: {
+              ...value.classification,
+              ...(course
+                ? {
+                    courseId: course.courseId,
+                    academicYear: course.academicYear,
+                    term: course.term,
+                  }
+                : {}),
+            },
+            tasks: [],
+            warnings: [],
+          };
+        }
         throw Error("AI forbidden");
       },
     },
     parser: {
-      async parse() {
+      async parse(...args) {
         counters.parsers++;
+        if (processing) return api.createIntakeDocumentParser().parse(...args);
         throw Error("Parser forbidden");
       },
     },
