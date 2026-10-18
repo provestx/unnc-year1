@@ -660,7 +660,10 @@ function OwnedIntakePanel({
               } catch (failure) {
                 if (
                   failure instanceof IntakeClientError &&
-                  failure.code === "INVALID_INPUT"
+                  (failure.code === "INVALID_INPUT" ||
+                    (!pendingUpload &&
+                      failure.code === "FORBIDDEN" &&
+                      failure.status === 403))
                 )
                   setPendingUpload(null);
                 throw failure;
@@ -707,11 +710,15 @@ function OwnedIntakePanel({
             支持 PDF、PPTX、DOCX、PNG/JPEG；识别内容会发送给
             DeepSeek，管理员可按审计规则查看正文。
           </p>
+          <p className="intake-help">
+            PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。扫描 PDF
+            原件与识别截图合计最多 20 MiB。
+          </p>
           <details className="intake-help">
             <summary>了解文件限制与隐私</summary>
             <p>
               PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。扫描 PDF
-              只识别前 8 页。
+              只识别前 8 页，截图合计最多 8 MiB，原件与截图合计最多 20 MiB。
               {queueUploads
                 ? "AI 整理归档后仍请核对文字、分类和截止时间。"
                 : "请核对识别文字、课程与截止时间后再保存。"}
@@ -834,7 +841,9 @@ function OwnedIntakePanel({
 
       {error && (
         <p className="intake-error" role="alert">
-          {(!status && !intakeId ? uploadErrorMessage(error) : null) ??
+          {(!status && !intakeId
+            ? uploadErrorMessage(error, Boolean(pendingUpload))
+            : null) ??
             errors[error.code] ??
             "处理未完成，请稍后重试。"}{" "}
           <span className="intake-error-code">{error.code}</span>

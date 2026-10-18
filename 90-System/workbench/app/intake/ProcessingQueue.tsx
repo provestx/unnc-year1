@@ -146,6 +146,7 @@ export function ProcessingQueue({
     mounted = useRef(true),
     reading = useRef<number | null>(null),
     revision = useRef(0);
+  const queueWindow = useRef({ pages: 1, oldestId: null as string | null });
   const protectedSlots = useRef(
     new Map<string, { id: string; content: string }>(),
   );
@@ -170,21 +171,59 @@ export function ProcessingQueue({
       reading.current = request;
       setBusy(true);
       try {
-        const next = await client.queue(cursor);
+        let next = await client.queue(cursor);
         if (!mounted.current || request !== revision.current) return;
+        let pages = 1;
+        const seenCursors = new Set<string>();
+        // A poll must cover the already visible older rows. New uploads can
+        // shift page boundaries, so continue to the previous oldest item.
+        const oldest = cursor ? null : queueWindow.current.oldestId;
+        while (
+          oldest &&
+          next.nextCursor &&
+          !next.items.some((item) => item.intakeId === oldest)
+        ) {
+          // Bounded reads: on excessive churn or a cyclic cursor preserve the
+          // entire confirmed window and keep its active polling/error state.
+          if (
+            pages >= queueWindow.current.pages + 4 ||
+            seenCursors.has(next.nextCursor)
+          )
+            throw new Error("Queue window changed during refresh");
+          seenCursors.add(next.nextCursor);
+          const older = await client.queue(next.nextCursor);
+          if (!mounted.current || request !== revision.current) return;
+          next = {
+            ...older,
+            items: Array.from(
+              new Map(
+                [...next.items, ...older.items].map((item) => [
+                  item.intakeId,
+                  item,
+                ]),
+              ).values(),
+            ),
+          };
+          pages++;
+        }
+        queueWindow.current = {
+          pages: cursor ? queueWindow.current.pages + 1 : pages,
+          oldestId:
+            next.items.at(-1)?.intakeId ??
+            (cursor ? queueWindow.current.oldestId : null),
+        };
         setPage((previous) =>
           cursor && previous
             ? {
                 ...next,
-                items: [
-                  ...previous.items.filter(
-                    (item) =>
-                      !next.items.some(
-                        (fresh) => fresh.intakeId === item.intakeId,
-                      ),
-                  ),
-                  ...next.items,
-                ],
+                items: Array.from(
+                  new Map(
+                    [...previous.items, ...next.items].map((item) => [
+                      item.intakeId,
+                      item,
+                    ]),
+                  ).values(),
+                ),
               }
             : next,
         );
@@ -497,7 +536,11 @@ export function ProcessingQueue({
               <div className="processing-item-body">
                 <div className="processing-item-heading">
                   <h3>{item.filename}</h3>
-                  <span className="processing-state">{labels[item.state]}</span>
+                  <span className="processing-state">
+                    {item.state === "failed" && item.errorCode === "RECLAIMED"
+                      ? "暂存已结束"
+                      : labels[item.state]}
+                  </span>
                 </div>
                 <p className="processing-course">{item.courseName}</p>
                 <div className="processing-meta">
@@ -533,7 +576,9 @@ export function ProcessingQueue({
                               : item.state === "paused"
                                 ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
                                 : item.state === "failed"
-                                  ? "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                  ? item.errorCode === "RECLAIMED"
+                                    ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                    : "本次处理未完成，资料仍保留。不会自动重试识别。"
                                   : "资料暂未归档，请核对分类、整理结果和待办；待办仅在你确认后保存。"}
                 </p>
                 {item.errorCode && (

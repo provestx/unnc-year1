@@ -145,7 +145,8 @@ export type UploadInputIssue =
   | "course"
   | "scan_images"
   | "pdf_read"
-  | "pdf_preparation";
+  | "pdf_preparation"
+  | "combined_size";
 export class IntakeClientError extends Error {
   constructor(
     readonly code: IntakeClientCode,
@@ -371,6 +372,11 @@ export function createIntakeClient(
         images.reduce((sum, image) => sum + image.size, 0) > 8 * 1024 * 1024
       )
         throw invalidInput("scan_images");
+      if (
+        file.size + images.reduce((sum, image) => sum + image.size, 0) >
+        20 * 1024 * 1024
+      )
+        throw invalidInput("combined_size");
       const form = new FormData();
       form.set("contractVersion", CONTRACT_VERSION);
       form.set("operationId", operationId);

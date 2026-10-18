@@ -54,7 +54,7 @@ const compiled = await transform(statements.join("\n"), {
   }),
   factory = new Function(
     "context",
-    `with(context){${compiled.code};return {refresh,hasRunningItems};}`,
+    `with(context){${compiled.code};return {refresh,hasRunningItems,invalidateReads};}`,
   );
 const tick = async () => {
   for (let n = 0; n < 10; n++) await Promise.resolve();
@@ -73,6 +73,7 @@ function fixture(states = []) {
     mounted: { current: true },
     reading: { current: null },
     revision: { current: 0 },
+    queueWindow: { current: { pages: 1, oldestId: null } },
     useCallback: (fn) => fn,
     useEffect: (fn) => effects.push(fn),
     onProtectionChange: () => {},
@@ -211,4 +212,95 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(f.context.error, /刷新只读取进度，不会重新识别或扣额/);
   assert.match(source, /待办仅在你确认后保存/);
   assert.match(source, /核对资料与待办/);
+});
+
+test("refresh reads the loaded window and retains the older active item and polling", async () => {
+  const f = fixture();
+  const first = Array.from({ length: 20 }, (_, n) => ({
+    intakeId: String(n),
+    state: "archived",
+  }));
+  let read = f.operations.refresh();
+  f.requests.at(-1).resolve({ items: first, nextCursor: "older" });
+  await read;
+  read = f.operations.refresh("older");
+  f.requests.at(-1).resolve({
+    items: [{ intakeId: "20", state: "queued" }],
+    nextCursor: null,
+  });
+  await read;
+  assert.equal(f.context.page.items.length, 21);
+  read = f.operations.refresh();
+  f.requests.at(-1).resolve({ items: first, nextCursor: "older" });
+  await tick();
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.at(-1).cursor, "older");
+  f.requests.at(-1).resolve({
+    items: [first[19], { intakeId: "20", state: "processing" }],
+    nextCursor: null,
+  });
+  await read;
+  assert.equal(f.context.page.items.length, 21);
+  assert.equal(f.context.page.items.at(-1).state, "processing");
+  assert.equal(factory(f.context).hasRunningItems, true);
+  assert.equal(f.context.page.nextCursor, null);
+});
+
+test("failed older-page refresh preserves the whole confirmed window and never stops active polling", async () => {
+  const f = fixture(["archived", "queued"]);
+  f.context.queueWindow.current = { pages: 2, oldestId: "1" };
+  const saved = f.context.page;
+  const read = f.operations.refresh();
+  f.requests[0].resolve({
+    items: [{ intakeId: "0", state: "archived" }],
+    nextCursor: "older",
+  });
+  await tick();
+  assert.equal(f.requests.length, 2);
+  f.requests[1].reject(Error("synthetic second page failure"));
+  await read;
+  assert.equal(f.context.page, saved);
+  assert.equal(factory(f.context).hasRunningItems, true);
+  assert.match(f.context.error, /保留上次确认/);
+});
+
+test("new head rows can shift the oldest visible item to a third page without dropping it", async () => {
+  const f = fixture(["queued"]);
+  f.context.queueWindow.current = { pages: 2, oldestId: "0" };
+  const read = f.operations.refresh();
+  f.requests[0].resolve({
+    items: [{ intakeId: "new", state: "archived" }],
+    nextCursor: "middle",
+  });
+  await tick();
+  f.requests[1].resolve({
+    items: [{ intakeId: "middle", state: "archived" }],
+    nextCursor: "tail",
+  });
+  await tick();
+  f.requests[2].resolve({
+    items: [{ intakeId: "0", state: "archived" }],
+    nextCursor: "more",
+  });
+  await read;
+  assert.equal(f.context.page.items.length, 3);
+  assert.equal(f.context.page.nextCursor, "more");
+  assert.equal(factory(f.context).hasRunningItems, false);
+  assert.equal(f.context.queueWindow.current.pages, 3);
+});
+
+test("cyclic cursors and invalidated tail reads cannot replace the previous window", async () => {
+  for (const cancelled of [false, true]) {
+    const f = fixture(["queued"]),
+      saved = f.context.page;
+    f.context.queueWindow.current = { pages: 2, oldestId: "0" };
+    const read = f.operations.refresh();
+    f.requests[0].resolve({ items: [], nextCursor: "same" });
+    await tick();
+    if (cancelled) f.operations.invalidateReads();
+    f.requests[1].resolve({ items: [], nextCursor: "same" });
+    await read;
+    assert.equal(f.context.page, saved);
+    assert.equal(f.requests.length, 2);
+  }
 });
