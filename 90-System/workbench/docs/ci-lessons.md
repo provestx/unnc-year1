@@ -11,6 +11,11 @@
 
 - 本地证据日志 SHA256：pr117-feature-job117572231909.log `c749241b3d93aefb8749ed3cd2a0e483ac33df74e3969793cee113eee76e1ab9`；pr117-related-fixed-worktree.log `4fc5d1d75663f7cfffafd88fd766ef9d9740b5dadbb300fe8b253f9adcc91b68`；pr117-final-targeted.log `d1349afbb6b221c56c7d0eeb10b2064e4131e0947e324b5d84821abca3fa496e`；pr117-runtime-case.log `3486faa836c2f6de0a9d84e227b1b23cc2ed16cc0f25b9f1fae1c9777cbcf204`。
 
+- 后续真实 [run39093160005/job117573988286](https://github.com/provestx/unnc-year1/actions/runs/39093160005/job/117573988286) 的候选head与actual checkout均为 `d9243a56252066b9e9af428bf9069c8b6a2f6213`；完整定向结果652 tests、651pass/1fail、cancel/skip0、233134ms，最终related runner `spawnError=null`，不是超时。日志中的合成 `ETIMEDOUT`/`SIGTERM` 是runner故障传播测试的预期输出，不能当本次实际终态。原始日志SHA256 `8e41508cae5df141829ee7664c2a3076363b52f610404da093aa51b62589cd35`。
+- 唯一真实失败在 `runtime-configuration-1-1.mjs:329` 的端到端case，调用行448/569收到422 `INVALID_INPUT`。来源确有5题，旧fixture只保存第1题后请求整套批改；PR116的全题作答门槛正确拒绝，非模型、身份或费用结算故障。独立原样复现1fail，同一422。继续局部验证发现该case后半Bob及100题边界helper也沿用相同旧假设；仅修fixture：Alice/Bob按最新保存回执revision顺序答完全部5题，再以同一批改operation重放；保留部分作答422、零批改发送及零practice预占反例，断言全部答案/来源/5题费用计数。单题100th/101st与金额上限子场景明确选择并答完单题，历史题数按已批5题计算为94，保持原100题与金额拒绝含义，不改产品门禁或预算。最终独立失败case完整1/1通过（67639ms），包含Alice/Bob各5题、单题100th/101st、金额上限及跨账号拒绝全链；相关 `stage3-learning-service.mjs` 47/47通过，均cancel/skip0，scoped lint/format/diff检查通过。均为本地D1/R2或SQLite加受控模拟HTTP，未调用真实模型。不重跑本地完整44套、不提高限制。
+
+- 本次定向日志SHA256：pr117-runtime-grade-before.log `331381c47526ea0930f5077acf1d7d4f5d950106c3824a84c7e3534e14fc05f3`；pr117-runtime-grade-after-final.log `fb7db291a9a11c65d5d5cf6a1186164361dfd1d585b34a5fd44b54a9217adddc`；pr117-runtime-grade-related.log `f42cc2c2b24767ef80d1e7c2510a0456fff44193925729e98a76d918d121dfb1`。下一提交前最小检查为该真实端到端case与47项服务守卫/幂等/费用测试；新head仍须核对其自身CI，不把原652项的651pass移作新head全部通过。
+
 ## 2026-10-16：PDF 修复后真实草稿冒烟409，按用户要求暂停后续验证
 
 - H `dbf53d4b8cd852f086889a48415ab2de75d913ec` 的 Linux 定向 [38925598981](https://github.com/provestx/unnc-year1/actions/runs/38925598981) 成功：docs5/5、runtime215/215、13Node148/148、实际构建PDF1/1、focus8/8，零skip，三个child0/null/null；类型/lint/格式/build通过。fullRegression=false，不冒称完整回归。PR50合并为 M `add4c12fc069202208db0da91b01481b274c3c84`，同tree `8c1912d03b139ba9386c7b30c9148c6396a62cfc`，仅上传38926483027三job成功、没有切流。
