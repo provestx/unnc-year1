@@ -52,7 +52,20 @@ await build({
     },
   ],
 });
+const cssDirectory = path.join(app, "dist/client/_next/static/css");
+const compiledCss = fs.existsSync(cssDirectory)
+  ? fs
+      .readdirSync(cssDirectory)
+      .filter((name) => name.endsWith(".css"))
+      .map((name) => fs.readFileSync(path.join(cssDirectory, name), "utf8"))
+      .join("\n")
+  : "[hidden]{display:none!important}";
 const server = http.createServer((request, response) => {
+  if (request.url === "/harness.css") {
+    response.setHeader("Content-Type", "text/css");
+    response.end(compiledCss);
+    return;
+  }
   response.setHeader(
     "Content-Type",
     request.url === "/harness.js"
@@ -62,7 +75,7 @@ const server = http.createServer((request, response) => {
   response.end(
     request.url === "/harness.js"
       ? fs.readFileSync(path.join(temp, "harness.js"))
-      : '<!doctype html><meta charset="utf-8"><style>[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
+      : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
   );
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -78,13 +91,13 @@ after(async () => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
-async function open(t, role) {
+async function open(t, role, display = {}) {
   const context = await browser.newContext(),
     page = await context.newPage();
   page.setDefaultTimeout(8000);
   const requests = [],
     errors = [],
-    catalog = [],
+    catalog = display.catalog ?? [],
     tasks = [];
   let queueState = "queued",
     impactCount = 2,
@@ -196,8 +209,14 @@ async function open(t, role) {
       catalog.push(course);
       return json({ contractVersion: version, course });
     }
-    if (url.pathname === "/api/local/v2/materials/mine")
-      return json({ contractVersion: version, materials: [] });
+    if (url.pathname === "/api/local/v2/materials/mine") {
+      if (display.delay)
+        await new Promise((resolve) => setTimeout(resolve, display.delay));
+      return json({
+        contractVersion: version,
+        materials: display.materials ?? [],
+      });
+    }
     if (url.pathname === "/api/local/v2/materials/trash")
       return json({
         contractVersion: version,
@@ -485,6 +504,10 @@ for (const role of ["user", "platform_owner"]) {
       requests.some((item) => item.path === "/api/local/tasks/save"),
       false,
     );
+    await page
+      .locator(".course-tabs")
+      .getByRole("button", { name: "资料", exact: true })
+      .click();
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
     const upload = page.getByRole("dialog", { name: "上传资料", exact: true });
     await upload.waitFor();
@@ -639,6 +662,14 @@ for (const role of ["user", "platform_owner"]) {
           .click();
       }
     }
+    assert.equal(
+      await page.getByRole("button", { name: "取消处理", exact: true }).count(),
+      0,
+      "an UNKNOWN recognition must preserve the opportunity to receive its result",
+    );
+    setQueueState("queued");
+    await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+    await page.getByText("排队中", { exact: true }).waitFor();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "取消处理", exact: true }).click();
     await page
@@ -722,3 +753,106 @@ for (const role of ["user", "platform_owner"]) {
     );
   });
 }
+
+test("course materials live in the tab and moving tabs preserves the mounted workspace", async (t) => {
+  const material = {
+    materialVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    filename: "Synthetic lecture with a longer original filename.pdf",
+    courseId,
+    committedAt: date,
+    contributor: null,
+  };
+  const f = await open(t, "user", {
+    delay: 1200,
+    catalog: [
+      {
+        courseId,
+        name: "CCRT",
+        code: "CCRT",
+        academicYear: "2026-2027",
+        term: "semester_1",
+        aliases: [],
+      },
+    ],
+    materials: [
+      material,
+      {
+        ...material,
+        materialVersionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        filename: "Synthetic notes.pdf",
+      },
+    ],
+  });
+  const { page, requests } = f;
+  await page.locator(".course-card").filter({ hasText: "CCRT" }).click();
+  assert.equal(
+    await page
+      .locator(".course-card")
+      .getByText("CCRT", { exact: true })
+      .count(),
+    1,
+  );
+  const panel = page.locator(".files-panel");
+  const library = panel.getByRole("region", {
+    name: "本人已上传课件",
+    exact: true,
+  });
+  await library
+    .getByRole("button", { name: material.filename, exact: true })
+    .waitFor();
+  assert.equal(await panel.locator(".eyebrow").count(), 0);
+  assert.equal(
+    await panel.getByText("前往本人资料列表 →", { exact: true }).count(),
+    0,
+  );
+  assert.equal(await library.locator(".material-library-list > li").count(), 2);
+  await library
+    .getByRole("button", { name: material.filename, exact: true })
+    .evaluate((element) => {
+      window.__originalMaterialEntry = element;
+    });
+  const before = requests.filter((request) =>
+    request.path.endsWith("/materials/mine"),
+  ).length;
+  await panel
+    .locator(".course-tabs")
+    .getByRole("button", { name: "任务", exact: true })
+    .click();
+  await panel
+    .locator(".course-tabs")
+    .getByRole("button", { name: "资料", exact: true })
+    .click();
+  assert.equal(
+    await library
+      .getByRole("button", { name: material.filename, exact: true })
+      .evaluate((element) => element === window.__originalMaterialEntry),
+    true,
+  );
+  assert.equal(
+    requests.filter((request) => request.path.endsWith("/materials/mine"))
+      .length,
+    before,
+  );
+  const evidence =
+    process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/course-ui-native-layout";
+  fs.mkdirSync(evidence, { recursive: true });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: path.join(evidence, `course-materials-${width}.png`),
+      fullPage: true,
+    });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    assert.equal(
+      await library
+        .getByRole("button", { name: "上传资料", exact: true })
+        .isVisible(),
+      true,
+    );
+  }
+});

@@ -1,4 +1,5 @@
 "use client";
+import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import {
   useCallback,
   useEffect,
@@ -22,7 +23,6 @@ import {
 } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
-  Upload,
   ListOrdered,
   CalendarDays,
   Brain,
@@ -477,6 +477,8 @@ export default function Workbench() {
     accountSession?.csrfToken,
     stage2?.mode,
   ]);
+  const [courseMaterialSlot, setCourseMaterialSlot] =
+    useState<HTMLDivElement | null>(null);
   const updateMaterialChange = useCallback(
     (change: { materialVersionId: string; action: "withdraw" | "restore" }) =>
       setMaterialChange((previous) => ({
@@ -2066,7 +2068,11 @@ export default function Workbench() {
                     aria-label="课程与资料目录"
                     tabIndex={-1}
                   >
-                    <ol className="course-workflow" aria-label="资料学习流程">
+                    <ol
+                      hidden={Boolean(location.course)}
+                      className="course-workflow"
+                      aria-label="资料学习流程"
+                    >
                       <li>
                         <span>01</span>
                         <div>
@@ -2105,22 +2111,6 @@ export default function Workbench() {
                         </p>
                       </div>
                       <div className="course-upload-actions">
-                        {canUseIntake(
-                          stage2?.principal ?? null,
-                          "own:uploads:write",
-                        ) && (
-                          <Button
-                            type="button"
-                            className="h-11"
-                            aria-haspopup="dialog"
-                            aria-expanded={uploadOpen}
-                            aria-controls={uploadDialogId}
-                            onClick={() => onUploadOpenChange(true)}
-                          >
-                            <Upload size={17} aria-hidden="true" />
-                            上传资料
-                          </Button>
-                        )}
                         <Button
                           variant="outline"
                           onClick={() => navigate({ view: "processing" })}
@@ -2130,6 +2120,7 @@ export default function Workbench() {
                       </div>
                     </div>
                     <CoursesView
+                      onMaterialSlot={setCourseMaterialSlot}
                       data={data}
                       principal={stage2?.principal ?? null}
                       csrfToken={accountSession?.csrfToken}
@@ -2201,7 +2192,13 @@ export default function Workbench() {
                   (view === "practice" && isAccountPreview && learningOpen)) &&
                   stage2 &&
                   accountSession?.csrfToken && (
-                    <div hidden={view === "processing"}>
+                    <CourseWorkspaceSurface
+                      target={view === "courses" ? courseMaterialSlot : null}
+                      hidden={
+                        view === "processing" ||
+                        (view === "courses" && location.ctab !== "materials")
+                      }
+                    >
                       <Stage2Workspace
                         key={stage2ScopeKey}
                         presentation={
@@ -2286,7 +2283,7 @@ export default function Workbench() {
                         onChanged={() => void refreshTasks()}
                         onProtectionChange={onIntakeProtection}
                       />
-                    </div>
+                    </CourseWorkspaceSurface>
                   )}
                 {view === "history" &&
                   isAccountPreview &&

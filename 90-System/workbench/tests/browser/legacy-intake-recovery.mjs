@@ -17,6 +17,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const temp = fs.mkdtempSync("/tmp/legacy-recovery-browser-");
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   let recognitionGate = null;
+  let delayArchivedRead = false,
+    failArchivedRead = false;
   let f,
     boot,
     loseConfirm = true,
@@ -25,6 +27,20 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     errors = [];
   const server = http.createServer(async (req, res) => {
     try {
+      if (req.url === "/base.css") {
+        const directory = app + "/dist/client/_next/static/css";
+        res.setHeader("Content-Type", "text/css");
+        res.end(
+          fs.existsSync(directory)
+            ? fs
+                .readdirSync(directory)
+                .filter((name) => name.endsWith(".css"))
+                .map((name) => fs.readFileSync(directory + "/" + name, "utf8"))
+                .join("\n")
+            : "",
+        );
+        return;
+      }
       if (req.url === "/harness.js" || req.url === "/harness.css") {
         res.setHeader(
           "Content-Type",
@@ -43,7 +59,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
           input: body.length ? JSON.parse(body.toString()) : null,
         });
         assert.ok(
-          req.method === "GET" || /\/intake\/(confirm|cancel)$/.test(req.url),
+          req.method === "GET" ||
+            /\/intake\/(confirm|cancel)$/.test(req.url) ||
+            req.url.endsWith("/materials/eligibility"),
         );
         const response = await f.api.cloudRequest(
           new Request(f.origin + req.url, {
@@ -64,6 +82,28 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
           res.end("{");
           return;
         }
+        if (
+          delayArchivedRead &&
+          req.url.includes("/intake/status") &&
+          req.url.includes(f.automaticDraft.intakeId)
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          if (failArchivedRead) {
+            failArchivedRead = false;
+            res.writeHead(503, { "Content-Type": "application/json" });
+            res.end(
+              JSON.stringify({
+                contractVersion: "unnc-stage2-v1",
+                error: {
+                  code: "UNAVAILABLE",
+                  retryable: true,
+                  requestId: crypto.randomUUID(),
+                },
+              }),
+            );
+            return;
+          }
+        }
         res.writeHead(response.status, Object.fromEntries(response.headers));
         res.end(Buffer.from(await response.arrayBuffer()));
         return;
@@ -79,7 +119,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
       );
       res.setHeader("Content-Type", "text/html");
       res.end(
-        `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><div id="root"></div><script>window.boot=${JSON.stringify(boot)}</script><script src="/harness.js"></script>`,
+        `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/base.css"><link rel="stylesheet" href="/harness.css"><div id="root"></div><script>window.boot=${JSON.stringify(boot)}</script><script src="/harness.js"></script>`,
       );
     } catch (error) {
       errors.push(error);
@@ -222,6 +262,81 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .selectOption(f.course.courseId);
   await dialog.getByRole("button", { name: "确认保存资料与所选待办" }).click();
   await automatic.getByRole("button", { name: "查看归档资料" }).waitFor();
+  const beforeView = calls.length;
+  delayArchivedRead = true;
+  failArchivedRead = true;
+  await automatic.getByRole("button", { name: "查看归档资料" }).click();
+  const archivedDialog = page.getByRole("dialog", {
+    name: "已归档资料",
+    exact: true,
+  });
+  await archivedDialog
+    .getByText("正在读取资料记录…", { exact: true })
+    .waitFor();
+  const loadingBox = await archivedDialog.boundingBox();
+  assert.equal(
+    await archivedDialog
+      .getByRole("combobox", { name: "课程", exact: true })
+      .count(),
+    0,
+  );
+  const evidence =
+    process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/course-ui-archived-details";
+  fs.mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: evidence + "/archived-loading-390.png" });
+  await archivedDialog
+    .getByText("资料记录读取失败，尚不能判断归档状态。", { exact: true })
+    .waitFor();
+  await page.screenshot({ path: evidence + "/archived-failed-390.png" });
+  assert.equal(
+    await archivedDialog
+      .getByRole("combobox", { name: "课程", exact: true })
+      .count(),
+    0,
+  );
+  await archivedDialog
+    .getByRole("button", { name: "重新读取资料记录", exact: true })
+    .click();
+  await archivedDialog
+    .getByText("资料已归档，当前为只读详情。", { exact: true })
+    .waitFor();
+  const loadedBox = await archivedDialog.boundingBox();
+  assert.ok(
+    Math.abs(loadingBox.height - loadedBox.height) < 1 &&
+      Math.abs(loadingBox.y - loadedBox.y) < 1,
+  );
+  assert.equal(
+    await archivedDialog
+      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .count(),
+    0,
+  );
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.screenshot({ path: evidence + `/archived-loaded-${width}.png` });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    const footer = await archivedDialog.locator("footer").boundingBox();
+    assert.ok(footer.y >= 0 && footer.y + footer.height <= 844);
+  }
+  delayArchivedRead = false;
+  await archivedDialog
+    .getByRole("button", { name: "关闭详情", exact: true })
+    .click();
+  assert.equal(
+    calls
+      .slice(beforeView)
+      .every(
+        (call) =>
+          call.method === "GET" || call.url.endsWith("/materials/eligibility"),
+      ),
+    true,
+  );
+
   const unknownRow = history
     .locator("li")
     .filter({ hasText: "legacy-unknown.pdf" });

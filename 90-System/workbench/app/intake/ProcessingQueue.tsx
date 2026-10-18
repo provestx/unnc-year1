@@ -129,6 +129,10 @@ export function ProcessingQueue({
   const [filter, setFilter] = useState("all");
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewState, setReviewState] = useState<string | null>(null);
+  const [reviewActions, setReviewActions] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [reviewRecovery, setReviewRecovery] = useState({
     only: false,
     preserveDraft: false,
@@ -429,6 +433,7 @@ export function ProcessingQueue({
     recovery = false,
     preserveDraft = false,
     reconcile: (() => void) | null = null,
+    expectedState: string | null = null,
   ) => {
     if (
       review &&
@@ -437,6 +442,7 @@ export function ProcessingQueue({
       !window.confirm("当前核对内容尚未保存。是否切换资料？")
     )
       return;
+    setReviewState(expectedState);
     reviewEntry.current = entry;
     reconcileReview.current = reconcile;
     setReviewRecovery({ only: recovery, preserveDraft });
@@ -652,18 +658,32 @@ export function ProcessingQueue({
                       </Button>
                     )}
                   {item.state === "archived" && (
-                    <Button
-                      onClick={() =>
-                        item.generateExercises
-                          ? onPractice(item.materialVersionId ?? undefined)
-                          : onCourses(
-                              item.courseId,
-                              item.materialVersionId ?? undefined,
-                            )
-                      }
-                    >
-                      {item.generateExercises ? "去回忆练习" : "查看归档资料"}
-                    </Button>
+                    <>
+                      <Button
+                        onClick={(event) =>
+                          openReview(
+                            item.intakeId,
+                            event.currentTarget,
+                            true,
+                            true,
+                            null,
+                            "committed",
+                          )
+                        }
+                      >
+                        查看归档资料
+                      </Button>
+                      {item.generateExercises && (
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            onPractice(item.materialVersionId ?? undefined)
+                          }
+                        >
+                          去回忆练习
+                        </Button>
+                      )}
+                    </>
                   )}
                   {item.materialVersionId &&
                     ["archived", "deleted"].includes(item.state) && (
@@ -745,12 +765,14 @@ export function ProcessingQueue({
           <header className="practice-upload-card-heading processing-review-dialog-heading">
             <div>
               <h2 id={reviewTitleId} ref={reviewHeading} tabIndex={-1}>
-                核对待归档资料
+                {reviewState === "committed" ? "已归档资料" : "核对待归档资料"}
               </h2>
               <p id={reviewDescriptionId}>
-                {reviewRecovery.only
-                  ? "核对已保存的草稿或上次识别状态。关闭窗口后，未确认的编辑仍会保留；资料与待办仅在你确认后保存。"
-                  : "关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。"}
+                {reviewState === "committed"
+                  ? "查看已保存资料及原件；不会重新上传、识别或修改归档。"
+                  : reviewRecovery.only
+                    ? "核对已保存的草稿或上次识别状态。关闭窗口后，未确认的编辑仍会保留；资料与待办仅在你确认后保存。"
+                    : "关闭窗口后，未确认的编辑仍会保留。资料与待办仅在你确认后保存。"}
               </p>
             </div>
             <Button
@@ -762,30 +784,40 @@ export function ProcessingQueue({
               <X size={20} aria-hidden="true" />
             </Button>
           </header>
-          <IntakePanel
-            key={review}
-            principal={principal}
-            csrfToken={csrfToken}
-            exactCourses={courses}
-            intakeId={review}
-            client={client}
-            recoveryOnly={reviewRecovery.only}
-            preserveExistingDraft={reviewRecovery.preserveDraft}
-            onDismiss={closeReview}
-            onStatusChanged={() => {
-              reconcileReview.current?.();
-              void refresh();
-            }}
-            onProtectionChange={protectReview}
-            onCommitted={() => {
-              protectReview(false);
-              setReviewOpen(false);
-              setReview(null);
-              reconcileReview.current?.();
-              onArchived();
-              void refresh();
-            }}
-          />
+          <div className="processing-review-body">
+            <IntakePanel
+              key={review}
+              onRecordState={setReviewState}
+              actionsContainer={reviewActions}
+              principal={principal}
+              csrfToken={csrfToken}
+              exactCourses={courses}
+              intakeId={review}
+              client={client}
+              recoveryOnly={reviewRecovery.only}
+              preserveExistingDraft={reviewRecovery.preserveDraft}
+              onDismiss={closeReview}
+              onStatusChanged={() => {
+                reconcileReview.current?.();
+                void refresh();
+              }}
+              onProtectionChange={protectReview}
+              onCommitted={() => {
+                protectReview(false);
+                setReviewOpen(false);
+                setReview(null);
+                reconcileReview.current?.();
+                onArchived();
+                void refresh();
+              }}
+            />
+          </div>
+          <footer className="processing-review-footer">
+            <div ref={setReviewActions} />
+            <Button variant="outline" onClick={closeReview}>
+              {reviewState === "committed" ? "关闭详情" : "关闭窗口"}
+            </Button>
+          </footer>
         </dialog>
       )}
       {managed?.materialVersionId && (

@@ -552,10 +552,11 @@ export function createStage2Modules(
           );
           if (options.materialLifecycle) {
             await ports.identity.revalidate(actor);
-            if (
-              !snapshot?.eligibility.eligible ||
-              snapshot.eligibility.initialQuestions !== "ready"
-            )
+            // Upload qualification and question availability are distinct.
+            // An eligible upload can legitimately have no usable question set;
+            // the existing read contract returns null in that case. Opening a
+            // practice still requires a verified ready set in learning/source.
+            if (!snapshot?.eligibility.eligible)
               throw new IntakeError("UPLOAD_REQUIRED", 403);
           }
           return snapshot?.initialQuestions ?? null;

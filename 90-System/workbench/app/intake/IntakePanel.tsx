@@ -1,4 +1,6 @@
 "use client";
+import { createPortal } from "react-dom";
+import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
 
 import {
   useCallback,
@@ -46,6 +48,8 @@ export type IntakePanelProps = {
   preserveExistingDraft?: boolean;
   onStatusChanged?: () => void;
   onDismiss?: () => void;
+  onRecordState?: (state: IntakeStatus["state"]) => void;
+  actionsContainer?: HTMLElement | null;
   onCourseCreated?: (course: CourseIdentity) => void;
   queueUploads?: boolean;
   onQueued?: (intakeId: string) => void;
@@ -156,6 +160,8 @@ function OwnedIntakePanel({
   preserveExistingDraft = false,
   onStatusChanged,
   onDismiss,
+  onRecordState,
+  actionsContainer,
   onCourseCreated,
   queueUploads = false,
   onQueued,
@@ -256,6 +262,8 @@ function OwnedIntakePanel({
   const refreshing = useRef(false);
   const alive = useRef(true);
   const [refreshedConflict, setRefreshedConflict] = useState(false);
+  const [storedReadBusy, setStoredReadBusy] = useState(Boolean(intakeId));
+  const [storedReadRetry, setStoredReadRetry] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
   const draft = session.editedDraft;
@@ -351,16 +359,26 @@ function OwnedIntakePanel({
     let active = true;
     void session.load(intakeId).then(
       () => {
-        if (active) render((value) => value + 1);
+        if (active) {
+          setStoredReadBusy(false);
+          render((value) => value + 1);
+        }
       },
       (failure: unknown) => {
-        if (active) setError(safeError(failure));
+        if (active) {
+          setStoredReadBusy(false);
+          setError(safeError(failure));
+        }
       },
     );
     return () => {
       active = false;
     };
-  }, [intakeId, accountId, session]);
+  }, [intakeId, accountId, session, storedReadRetry]);
+  const recordState = status?.state;
+  useEffect(() => {
+    if (recordState) onRecordState?.(recordState);
+  }, [recordState, onRecordState]);
   useEffect(() => {
     if (
       !status ||
@@ -609,6 +627,183 @@ function OwnedIntakePanel({
       if (alive.current) onCommitted?.(receipt);
     });
 
+  const actionContent = status ? (
+    <div className="intake-actions">
+      {pendingOperation && (
+        <button
+          type="button"
+          disabled={
+            (foregroundChain.current?.pending ? actionBusy : busy) ||
+            !canUpload ||
+            (status.modelJob?.state === "unknown" &&
+              pendingOperation.action !== "cancel" &&
+              !foregroundChain.current?.pending)
+          }
+          onClick={() =>
+            foregroundChain.current?.pending
+              ? void refresh()
+              : void performOperation(pendingOperation.action)
+          }
+        >
+          {foregroundChain.current?.pending
+            ? "读取本次处理结果"
+            : busy
+              ? "正在处理…"
+              : pendingOperation.action === "cancel"
+                ? "核对上次取消结果"
+                : pendingOperation.action === "resume"
+                  ? "核对上次恢复结果"
+                  : "核对上次整理结果"}
+        </button>
+      )}
+      {!pendingOperation &&
+        (status.state === "awaiting_confirmation" || pending) && (
+          <button
+            type="button"
+            className="intake-primary"
+            disabled={
+              busy ||
+              !canConfirm ||
+              session.hasConflict ||
+              (status.modelJob?.state === "unknown" && !pending) ||
+              (!pending &&
+                (!editable || !draft?.classification.courseId || newCourse))
+            }
+            onClick={() => void confirm()}
+          >
+            {busy
+              ? "正在处理…"
+              : pending
+                ? "确认上次保存结果"
+                : "确认保存资料与所选待办"}
+          </button>
+        )}
+      {!recoveryOnly &&
+        !pendingOperation &&
+        status.state === "awaiting_confirmation" &&
+        !status.draft && (
+          <button
+            type="button"
+            disabled={
+              busy ||
+              !canUpload ||
+              Boolean(pending) ||
+              ["queued", "running", "unknown"].includes(
+                status.modelJob?.state ?? "",
+              )
+            }
+            onClick={() => void performOperation("draft")}
+          >
+            尝试自动整理
+          </button>
+        )}
+      {!pendingOperation &&
+        status.modelJob?.state !== "unknown" &&
+        (!recoveryOnly ||
+          (!preserveExistingDraft &&
+            !status.draft &&
+            !draft &&
+            !session.retainedEdits &&
+            !status.receipt?.materialVersionId)) &&
+        [
+          "staged",
+          "validating",
+          "parsing",
+          "awaiting_confirmation",
+          "failed",
+        ].includes(status.state) && (
+          <button
+            type="button"
+            disabled={busy || !canUpload || Boolean(pending)}
+            onClick={() => {
+              if (
+                recoveryOnly &&
+                !window.confirm(
+                  "结束等待后，原件仍保留；上次识别的费用仍待确认，不会重新识别或退额。若结果稍后到达，将不再自动归档。确认结束等待？",
+                )
+              )
+                return;
+              void performOperation("cancel");
+            }}
+          >
+            {recoveryOnly ? "结束等待，保留原件" : "取消处理"}
+          </button>
+        )}
+      {!recoveryOnly &&
+        !pendingOperation &&
+        ["failed", "cancelled"].includes(status.state) && (
+          <button
+            type="button"
+            disabled={
+              busy ||
+              !canUpload ||
+              Boolean(pending) ||
+              status.modelJob?.state === "unknown"
+            }
+            onClick={() => void performOperation("resume")}
+          >
+            重新验证并恢复
+          </button>
+        )}
+    </div>
+  ) : null;
+  if (intakeId && !status)
+    return (
+      <section
+        className="intake-panel intake-stored-loading"
+        aria-busy={storedReadBusy}
+      >
+        {storedReadBusy ? (
+          <>
+            <p role="status">正在读取资料记录…</p>
+            <div className="intake-loading-skeleton" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          </>
+        ) : (
+          <div role="alert">
+            <p>资料记录读取失败，尚不能判断归档状态。</p>
+            <p>
+              {error?.message} {error?.code}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setStoredReadBusy(true);
+                setStoredReadRetry((value) => value + 1);
+              }}
+            >
+              重新读取资料记录
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  if (
+    intakeId &&
+    status?.state === "committed" &&
+    !pending &&
+    !pendingOperation
+  )
+    return (
+      <>
+        <ArchivedIntakeDetails
+          key={status.intakeId}
+          status={status}
+          courses={exactCourses}
+          csrfToken={csrfToken ?? ""}
+        />
+        {session.retainedEdits && (
+          <details>
+            <summary>保留的未确认编辑副本（只读）</summary>
+            <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
+          </details>
+        )}
+      </>
+    );
   return (
     <section className="intake-panel" aria-labelledby="intake-title">
       <header className="intake-header">
@@ -1245,128 +1440,10 @@ function OwnedIntakePanel({
             </div>
           )}
 
-          {!session.receipt && (
-            <div className="intake-actions">
-              {pendingOperation && (
-                <button
-                  type="button"
-                  disabled={
-                    (foregroundChain.current?.pending ? actionBusy : busy) ||
-                    !canUpload ||
-                    (status.modelJob?.state === "unknown" &&
-                      pendingOperation.action !== "cancel" &&
-                      !foregroundChain.current?.pending)
-                  }
-                  onClick={() =>
-                    foregroundChain.current?.pending
-                      ? void refresh()
-                      : void performOperation(pendingOperation.action)
-                  }
-                >
-                  {foregroundChain.current?.pending
-                    ? "读取本次处理结果"
-                    : busy
-                      ? "正在处理…"
-                      : pendingOperation.action === "cancel"
-                        ? "核对上次取消结果"
-                        : pendingOperation.action === "resume"
-                          ? "核对上次恢复结果"
-                          : "核对上次整理结果"}
-                </button>
-              )}
-              {!pendingOperation &&
-                (status.state === "awaiting_confirmation" || pending) && (
-                  <button
-                    type="button"
-                    className="intake-primary"
-                    disabled={
-                      busy ||
-                      !canConfirm ||
-                      session.hasConflict ||
-                      (status.modelJob?.state === "unknown" && !pending) ||
-                      (!pending &&
-                        (!editable ||
-                          !draft?.classification.courseId ||
-                          newCourse))
-                    }
-                    onClick={() => void confirm()}
-                  >
-                    {busy
-                      ? "正在处理…"
-                      : pending
-                        ? "确认上次保存结果"
-                        : "确认保存资料与所选待办"}
-                  </button>
-                )}
-              {!recoveryOnly &&
-                !pendingOperation &&
-                status.state === "awaiting_confirmation" &&
-                !status.draft && (
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      !canUpload ||
-                      Boolean(pending) ||
-                      ["queued", "running", "unknown"].includes(
-                        status.modelJob?.state ?? "",
-                      )
-                    }
-                    onClick={() => void performOperation("draft")}
-                  >
-                    尝试自动整理
-                  </button>
-                )}
-              {!pendingOperation &&
-                status.modelJob?.state !== "unknown" &&
-                (!recoveryOnly ||
-                  (!preserveExistingDraft &&
-                    !status.draft &&
-                    !draft &&
-                    !session.retainedEdits &&
-                    !status.receipt?.materialVersionId)) &&
-                [
-                  "staged",
-                  "validating",
-                  "parsing",
-                  "awaiting_confirmation",
-                  "failed",
-                ].includes(status.state) && (
-                  <button
-                    type="button"
-                    disabled={busy || !canUpload || Boolean(pending)}
-                    onClick={() => {
-                      if (
-                        recoveryOnly &&
-                        !window.confirm(
-                          "结束等待后，原件仍保留；上次识别的费用仍待确认，不会重新识别或退额。若结果稍后到达，将不再自动归档。确认结束等待？",
-                        )
-                      )
-                        return;
-                      void performOperation("cancel");
-                    }}
-                  >
-                    {recoveryOnly ? "结束等待，保留原件" : "取消处理"}
-                  </button>
-                )}
-              {!recoveryOnly &&
-                !pendingOperation &&
-                ["failed", "cancelled"].includes(status.state) && (
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      !canUpload ||
-                      Boolean(pending) ||
-                      status.modelJob?.state === "unknown"
-                    }
-                    onClick={() => void performOperation("resume")}
-                  >
-                    重新验证并恢复
-                  </button>
-                )}
-            </div>
-          )}
+          {!session.receipt &&
+            (actionsContainer
+              ? createPortal(actionContent, actionsContainer)
+              : actionContent)}
 
           {session.receipt && (
             <div className="intake-success" role="status">
