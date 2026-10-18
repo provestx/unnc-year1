@@ -411,7 +411,19 @@ for (const firstKind of ["resume", "upload"]) {
     const winner = firstKind === "resume" ? 0 : 1,
       loser = 1 - winner;
     assert.equal(results[winner].status, "fulfilled");
-    quotaLoser(results[loser]);
+    if (loser === 0) quotaLoser(results[loser]);
+    else {
+      // PR126 preserves uncertainty after a failed write; a later capacity
+      // observation cannot be reclassified as a definite payload rejection.
+      assert.equal(results[loser].status, "rejected");
+      assert.equal(results[loser].reason.code, "UNAVAILABLE");
+      assert.equal(results[loser].reason.status, 503);
+      assert.equal(results[loser].reason.retryable, true);
+      assert.deepEqual(results[loser].reason.diagnostic, {
+        reason: "ACTIVE_INTAKES",
+        stage: "after_write_failure",
+      });
+    }
     assert.equal(storage.objects.size, objectCount + (winner === 1 ? 1 : 0));
     assert.equal(dispatches, beforeDispatches + 1);
     if (loser === 0) {

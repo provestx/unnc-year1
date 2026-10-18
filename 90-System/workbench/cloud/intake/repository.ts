@@ -67,20 +67,45 @@ const activeStates = [
   "parsing",
   "awaiting_confirmation",
 ];
-// Capacity only: expired, draftless model work stays intact and uncertain.
-// Missing/noncanonical dates or either retained draft keep occupying a slot.
-// The one parameter is a server timestamp, shared by reads and batch guards.
+// Capacity only: never reclaim bytes, mutate work or authorize model replay.
+// Expired staged originals have no runnable work; a live/malformed lease,
+// model job, work deadline or retained draft keeps the slot. Existing expired
+// running nondraft handling stays unchanged. One server clock binds each use.
 const activeCapacitySql = `state IN ('staged','validating','parsing','awaiting_confirmation')
   AND COALESCE(
-    state='awaiting_confirmation'
-    AND json_extract(payload,'$.status.state')=state
-    AND json_extract(payload,'$.status.modelJob.state')='running'
+    json_extract(payload,'$.status.state')=state
     AND COALESCE(json_type(payload,'$.draft'),'null')='null'
     AND COALESCE(json_type(payload,'$.status.draft'),'null')='null'
-    AND json_type(payload,'$.workDeadline')='text'
-    AND length(json_extract(payload,'$.workDeadline'))=24
-    AND strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(payload,'$.workDeadline'),'+0 seconds')=json_extract(payload,'$.workDeadline')
-    AND json_extract(payload,'$.workDeadline')<=?,
+    AND (
+      (state='awaiting_confirmation'
+        AND json_extract(payload,'$.status.modelJob.state')='running'
+        AND json_type(payload,'$.workDeadline')='text'
+        AND length(json_extract(payload,'$.workDeadline'))=24
+        AND strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(payload,'$.workDeadline'),'+0 seconds')=json_extract(payload,'$.workDeadline'))
+      OR
+      (state='staged'
+        AND COALESCE(json_type(payload,'$.status.modelJob'),'null')='null'
+        AND json_type(payload,'$.workDeadline')='null'
+        AND json_type(payload,'$.status.retentionUntil')='text'
+        AND retention_until=json_extract(payload,'$.status.retentionUntil')
+        AND length(retention_until)=24
+        AND strftime('%Y-%m-%dT%H:%M:%fZ',retention_until,'+0 seconds')=retention_until
+        AND (json_type(payload,'$.autoProcess') IS NULL
+          OR (json_extract(payload,'$.autoProcess.version')=1
+            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing','paused','failed','cancelled')
+            AND (json_type(payload,'$.autoProcess.lease')='null'
+              OR (json_type(payload,'$.autoProcess.lease')='object'
+                AND json_type(payload,'$.autoProcess.lease.token')='text'
+                AND json_extract(payload,'$.autoProcess.lease.token') GLOB '????????-????-????-????-????????????'
+                AND length(replace(json_extract(payload,'$.autoProcess.lease.token'),'-',''))=32
+                AND replace(json_extract(payload,'$.autoProcess.lease.token'),'-','') NOT GLOB '*[^0-9a-fA-F]*'
+                AND json_type(payload,'$.autoProcess.lease.until')='text'
+                AND length(json_extract(payload,'$.autoProcess.lease.until'))=24
+                AND strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(payload,'$.autoProcess.lease.until'),'+0 seconds')=json_extract(payload,'$.autoProcess.lease.until'))))))
+    )
+    AND CASE WHEN state='staged'
+      THEN max(retention_until,COALESCE(json_extract(payload,'$.autoProcess.lease.until'),retention_until))
+      ELSE json_extract(payload,'$.workDeadline') END<=?,
     0)=0`;
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
@@ -207,16 +232,26 @@ export class IntakeRepository implements MaterialReadRepository {
         previous.status.revision,
         json(previous),
       );
-    const result = checks.length
-      ? (
-          await this.db.batch([
-            ...checks.map((check) =>
-              this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
-            ),
-            update,
-          ])
-        ).at(-1)!
-      : await update.run();
+    const capacity = activeStates.includes(next.status.state)
+      ? this.statement(
+          checkpoint(
+            `changes()=0 OR (SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5`,
+            [next.ownerId, next.touchedAt],
+          ),
+        )
+      : null;
+    const result =
+      checks.length || capacity
+        ? (
+            await this.db.batch([
+              ...checks.map((check) =>
+                this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
+              ),
+              update,
+              ...(capacity ? [capacity] : []),
+            ])
+          )[checks.length]
+        : await update.run();
     if (!result.success || !Number.isInteger(result.meta.changes))
       throw new IntakeError("UNAVAILABLE", 503);
     return result.meta.changes === 1;
