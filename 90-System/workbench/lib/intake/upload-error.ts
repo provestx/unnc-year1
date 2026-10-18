@@ -25,6 +25,8 @@ export function uploadErrorMessage(
       ? "当前权限不允许确认上次上传。结果仍未确认，请保留本页，恢复权限后重试同一次上传。"
       : "本次上传未获授权，文件与选项已解锁。请核对课程；若权限已变化，请重新登录。";
   if (error.uploadIssue) return messages[error.uploadIssue];
+  if (error.code === "PDF_PASSWORD_REQUIRED")
+    return "PDF 需要密码才能读取，文件尚未上传。请先在本机解锁，再选择解锁后的文件。";
   if (error.uploadResource) {
     const label =
       error.uploadResource.reason === "ACTIVE_INTAKES"

@@ -32,7 +32,12 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
             canvas.width * canvas.height > 40_000_000
           )
             throw new Error();
-          const task = page.render({ canvas, viewport, background: "#fff" });
+          const task = page.render({
+            canvas,
+            viewport,
+            background: "#fff",
+            annotationMode: 0,
+          });
           const cancel = () => task.cancel();
           signal.addEventListener("abort", cancel, { once: true });
           try {

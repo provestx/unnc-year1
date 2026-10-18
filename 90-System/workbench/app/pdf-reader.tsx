@@ -101,7 +101,13 @@ export function PdfReader({
         const pdf = await import("pdfjs-dist");
         if (!active) return;
         pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        task = pdf.getDocument({ url });
+        const passiveOptions = {
+          url,
+          isEvalSupported: false,
+          enableXfa: false,
+          useWorkerFetch: false,
+        };
+        task = pdf.getDocument(passiveOptions);
         const document = await task.promise;
         if (active) setDoc(document);
       } catch (e) {
@@ -152,6 +158,7 @@ export function PdfReader({
         task = p.render({
           canvas: el,
           viewport,
+          annotationMode: 0,
           transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
         });
         await task.promise;
