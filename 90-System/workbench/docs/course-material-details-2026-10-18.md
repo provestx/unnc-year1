@@ -24,4 +24,6 @@
 
 ## 后续独立批次
 
+合成数据截图：[390px课程资料](../tests/evidence/course-material-details/synthetic-course-390.png)、[320px已归档只读详情](../tests/evidence/course-material-details/synthetic-archived-320.png)。截图是本地定向验证，不含用户资料，也不是生产验收。
+
 跨路由缓存、返回时滚动位置恢复和单条练习归档尚未纳入本批，不宣称已完成。两份用户PDF原件下载被环境代理拒绝，未取得字节，本批不修改PDF安全规则，也不声称复现上传错误。
