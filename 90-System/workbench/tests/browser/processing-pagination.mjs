@@ -178,6 +178,35 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.evaluate(() => window.queueScope("account-A"));
   await page.getByRole("alert").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 0);
+  // An older read completing after a write cannot restore stale rows. A new
+  // confirmed read in the same mount can warm the cache again.
+  failAll = false;
+  hold = true;
+  const beforeSlowRead = reads.length;
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".processing-toolbar button")
+      ?.textContent?.includes("正在读取"),
+  );
+  while (reads.length === beforeSlowRead)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("workbench-private-write")),
+  );
+  hold = false;
+  release();
+  await page.getByRole("button", { name: "刷新进度", exact: true }).waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 0);
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".processing-item").length === 20,
+  );
+  await page.evaluate(() => window.queueVisible(false));
+  failAll = true;
+  await page.evaluate(() => window.queueVisible(true));
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 20);
   assert.deepEqual(errors, []);
   assert.equal(
     await page.evaluate(

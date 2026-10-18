@@ -103,7 +103,8 @@ function BoundPrivateLearningPanel({
   const requestedSession = useRef<string | null>(null);
   const previousSessionTarget = useRef(practiceSessionId);
   const leavePrompts = useRef(new LeavePromptCoordinator());
-  const [history, setHistory] = useRetainedState<LearningHistory>("learning:history", []);
+  const [history, setHistory, beginHistoryRead] =
+    useRetainedState<LearningHistory>("learning:history", []);
   const [historyState, setHistoryState] = useState<
     "loading" | "ready" | "failed" | "idle"
   >("loading");
@@ -180,12 +181,13 @@ function BoundPrivateLearningPanel({
       masteryRead: 0,
     };
     scopeRef.current = scope;
+    const confirmHistory = beginHistoryRead();
     const historyRead = ++scope.historyRead;
     void scope.client
       .history()
       .then((value) => {
         if (!signal.aborted && historyRead === scope.historyRead) {
-          setHistory(value);
+          confirmHistory(value);
           setHistoryState("ready");
         }
       })
@@ -201,7 +203,7 @@ function BoundPrivateLearningPanel({
       controller.abort();
       if (scopeRef.current === scope) scopeRef.current = null;
     };
-  }, [accountId, csrfToken, materialVersionId, setHistory]);
+  }, [accountId, csrfToken, materialVersionId, beginHistoryRead]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (
@@ -257,6 +259,7 @@ function BoundPrivateLearningPanel({
     scope: LearningScope,
     failureMessage = "练习记录读取未完成，请重试。",
   ) => {
+    const confirmHistory = beginHistoryRead();
     const historyRead = ++scope.historyRead;
     setHistoryState("loading");
     const current = () =>
@@ -266,7 +269,7 @@ function BoundPrivateLearningPanel({
     try {
       const value = await scope.client.history();
       if (current()) {
-        setHistory(value);
+        confirmHistory(value);
         setHistoryState("ready");
         setHistoryError("");
       }

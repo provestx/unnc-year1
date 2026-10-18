@@ -54,9 +54,8 @@ export function ViewReadCacheProvider({
 export function useRetainedState<T>(
   key: string,
   initial: T | (() => T),
-): [T, Dispatch<SetStateAction<T>>] {
+): [T, Dispatch<SetStateAction<T>>, () => Dispatch<SetStateAction<T>>] {
   const cache = useContext(Context);
-  const [revision] = useState(cache?.revision);
   const create = () =>
     cache?.entries.has(key)
       ? (cache.entries.get(key) as T)
@@ -65,10 +64,11 @@ export function useRetainedState<T>(
         : initial;
   const [state, setState] = useState(() => ({ key, value: create() }));
   if (state.key !== key) setState({ key, value: create() });
-  const set = useCallback<Dispatch<SetStateAction<T>>>(
-    (update) => {
+  const commit = useCallback(
+    (update: SetStateAction<T>, revision: number | undefined) => {
       setState((previous) => {
-        if (previous.key !== key) return previous;
+        if (previous.key !== key || (cache && cache.revision !== revision))
+          return previous;
         const value =
           typeof update === "function"
             ? (update as (value: T) => T)(previous.value)
@@ -83,7 +83,17 @@ export function useRetainedState<T>(
         return { key, value };
       });
     },
-    [cache, key, revision],
+    [cache, key],
   );
-  return [state.key === key ? state.value : create(), set];
+  const set = useCallback<Dispatch<SetStateAction<T>>>(
+    (update) => commit(update, cache?.revision),
+    [cache, commit],
+  );
+  // Call once when starting a read, then confirm its result with that setter.
+  // Confirmed mutations and UI edits use the ordinary current-revision setter.
+  const beginRead = useCallback(() => {
+    const revision = cache?.revision;
+    return (update: SetStateAction<T>) => commit(update, revision);
+  }, [cache, commit]);
+  return [state.key === key ? state.value : create(), set, beginRead];
 }

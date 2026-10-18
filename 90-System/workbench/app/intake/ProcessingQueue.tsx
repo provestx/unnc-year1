@@ -124,7 +124,7 @@ export function ProcessingQueue({
       }),
     [csrfToken, principal],
   );
-  const [page, setPage] = useRetainedState<UploadQueuePage | null>(
+  const [page, , beginPageRead] = useRetainedState<UploadQueuePage | null>(
     "queue:page",
     null,
   );
@@ -184,6 +184,7 @@ export function ProcessingQueue({
   const refresh = useCallback(
     async (cursor?: string) => {
       if (reading.current !== null) return;
+      const confirmPage = beginPageRead();
       const request = ++revision.current;
       reading.current = request;
       setBusy(true);
@@ -229,7 +230,7 @@ export function ProcessingQueue({
             next.items.at(-1)?.intakeId ??
             (cursor ? queueWindow.current.oldestId : null),
         };
-        setPage((previous) =>
+        confirmPage((previous) =>
           cursor && previous
             ? {
                 ...next,
@@ -255,7 +256,7 @@ export function ProcessingQueue({
         if (mounted.current && request === revision.current) setBusy(false);
       }
     },
-    [client, setPage],
+    [client, beginPageRead],
   );
   useEffect(() => {
     mounted.current = true;

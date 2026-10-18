@@ -81,7 +81,7 @@ const coursePath = (course: string) =>
 const courseLabel = (course: string) =>
   course === "UNCLASSIFIED" ? "未标注" : course;
 function useResource<T>(url: string, enabled: boolean) {
-  const [value, setValue] = useRetainedState<{
+  const [value, , beginValueRead] = useRetainedState<{
       url: string;
       data?: T;
       error?: string;
@@ -89,6 +89,7 @@ function useResource<T>(url: string, enabled: boolean) {
     [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!enabled) return;
+    const setValue = beginValueRead();
     const controller = new AbortController();
     let current = true;
     const timeout = setTimeout(() => {
@@ -130,7 +131,7 @@ function useResource<T>(url: string, enabled: boolean) {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [url, enabled, retry, setValue]);
+  }, [url, enabled, retry, beginValueRead]);
   return {
     data: enabled && value.url === url ? value.data : undefined,
     error: enabled && value.url === url ? value.error : undefined,

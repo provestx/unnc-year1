@@ -25,7 +25,7 @@ export function AccountStatusView({
   onHistory: () => void;
   refreshRevision?: number;
 }) {
-  const [result, setResult] = useRetainedState<{
+  const [result, , beginResultRead] = useRetainedState<{
     history: LearningHistory;
     remaining: PracticeRemaining | null;
     readAt: string;
@@ -45,6 +45,7 @@ export function AccountStatusView({
   const reading = enabled && !!csrfToken && settledRead !== readKey;
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) return;
+    const confirmResult = beginResultRead();
     const controller = new AbortController();
     let remaining: PracticeRemaining | null = null;
     const client = createLearningClient({
@@ -64,7 +65,11 @@ export function AccountStatusView({
       .history()
       .then((history) => {
         if (!controller.signal.aborted) {
-          setResult({ history, remaining, readAt: new Date().toISOString() });
+          confirmResult({
+            history,
+            remaining,
+            readAt: new Date().toISOString(),
+          });
           setError("");
         }
       })
@@ -82,7 +87,15 @@ export function AccountStatusView({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [enabled, owner, csrfToken, retry, refreshRevision, readKey, setResult]);
+  }, [
+    enabled,
+    owner,
+    csrfToken,
+    retry,
+    refreshRevision,
+    readKey,
+    beginResultRead,
+  ]);
   const remaining = result?.remaining;
   const platform = !remaining
     ? "暂未取得额度，请稍后刷新"

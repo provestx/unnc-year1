@@ -104,7 +104,7 @@ function BoundFollowupPanel({
   const requested = useRef("");
   const leave = useRef(new LeavePromptCoordinator());
   const [candidates, setCandidates] = useState<FollowupCandidate[]>([]);
-  const [history, setHistory] = useRetainedState<LearningHistory>(
+  const [history, , beginHistoryRead] = useRetainedState<LearningHistory>(
     "learning:followup-history",
     [],
   );
@@ -143,6 +143,7 @@ function BoundFollowupPanel({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const refresh = useCallback(
     async (scope: Scope) => {
+      const confirmHistory = beginHistoryRead();
       const read = ++scope.read;
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
@@ -159,12 +160,12 @@ function BoundFollowupPanel({
           setLoaded(true);
         }, failed),
         scope.client.history().then((value) => {
-          if (current()) setHistory(value);
+          if (current()) confirmHistory(value);
         }, failed),
       ]);
       if (current()) setRefreshLoading(false);
     },
-    [live, setHistory],
+    [live, beginHistoryRead],
   );
   useEffect(() => {
     const controller = new AbortController();
