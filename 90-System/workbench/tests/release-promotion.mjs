@@ -231,6 +231,31 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      120,
+      "codex/fix-upload-recovery-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
+      121,
+      "codex/fix-course-name-intake-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
+      122,
+      "codex/fix-processing-pagination-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
+      123,
+      "codex/fix-expired-upload-status-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
+      124,
+      "codex/fix-pdf-literal-preflight-20261018",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       86,
       "codex/1.1-processing-integrated-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -418,11 +443,16 @@ test("performance, reported-failure, review-dialog, frontend-unblock and diagnos
     }
   }
 });
-test("PR117, PR118 and PR119 cannot exchange sources or bypass merged-main identity", async () => {
+test("fixed audit and upload repair PRs cannot exchange sources or bypass merged-main identity", async () => {
   const fixedSources = [
     { number: 117, branch: "codex/audit-ux-roundtrips-20261018" },
     { number: 118, branch: "codex/learning-continuity-observability-20261018" },
     { number: 119, branch: "codex/fix-course-image-upload-20261018" },
+    { number: 120, branch: "codex/fix-upload-recovery-20261018" },
+    { number: 121, branch: "codex/fix-course-name-intake-20261018" },
+    { number: 122, branch: "codex/fix-processing-pagination-20261018" },
+    { number: 123, branch: "codex/fix-expired-upload-status-20261018" },
+    { number: 124, branch: "codex/fix-pdf-literal-preflight-20261018" },
   ];
   for (const fixed of fixedSources) {
     for (const options of [
