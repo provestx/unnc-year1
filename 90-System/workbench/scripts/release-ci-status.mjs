@@ -82,6 +82,7 @@ const timeoutUiSources = [
   [122, "codex/fix-processing-pagination-20261018"],
   [123, "codex/fix-expired-upload-status-20261018"],
   [124, "codex/fix-pdf-literal-preflight-20261018"],
+  [126, "codex/fix-upload-resource-errors-20261018"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

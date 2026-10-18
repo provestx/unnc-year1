@@ -139,11 +139,14 @@ test("valid PNG/PDF MIME metadata cannot block an ordinary owned course upload; 
       file: new File([screenshotPng()], "sixth.png"),
     }),
     (error) => {
-      assert.equal(error.code, "INVALID_INPUT");
-      assert.equal(error.status, 413);
+      assert.equal(error.code, "USAGE_LIMIT");
+      assert.equal(error.status, 429);
       assert.ok(error.requestId);
-      assert.match(api.uploadErrorMessage(error), /暂存最多 5 份/);
-      assert.match(api.uploadErrorMessage(error), /4,000 万像素/);
+      assert.deepEqual(error.uploadResource, {
+        reason: "ACTIVE_INTAKES",
+        stage: "preflight",
+      });
+      assert.match(api.uploadErrorMessage(error), /待处理资料数量.*核对计量/);
       assert.doesNotMatch(api.uploadErrorMessage(error), /截止|分类|AI 额度/);
       return true;
     },

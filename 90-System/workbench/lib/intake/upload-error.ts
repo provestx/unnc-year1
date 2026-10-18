@@ -25,11 +25,24 @@ export function uploadErrorMessage(
       ? "当前权限不允许确认上次上传。结果仍未确认，请保留本页，恢复权限后重试同一次上传。"
       : "本次上传未获授权，文件与选项已解锁。请核对课程；若权限已变化，请重新登录。";
   if (error.uploadIssue) return messages[error.uploadIssue];
+  if (error.uploadResource) {
+    const label =
+      error.uploadResource.reason === "ACTIVE_INTAKES"
+        ? "待处理资料数量"
+        : "每日上传量";
+    return error.uploadResource.stage === "preflight"
+      ? resultUnconfirmed
+        ? `当前${label}校验拒绝了请求，上次上传结果仍未确认。请保留本页和错误编号，确认同一次上传结果。`
+        : `系统的${label}校验拒绝了本次上传。请保留错误编号以便核对计量。`
+      : `本次上传结果尚未确认。写入失败后观察到${label}限制状态，请保留本页和错误编号，确认同一次上传结果。`;
+  }
+  if (error.code === "USAGE_LIMIT")
+    return "上传受到资源策略限制。请保留错误编号以便核对，当前未确认具体原因。";
   if (error.code === "UNSAFE_OUTPUT")
     return "文件安全校验未通过，尚未上传。请保留错误编号以便排查。";
   if (error.code !== "INVALID_INPUT") return null;
   if (error.status === 413)
-    return "上传未通过大小、像素或暂存容量限制。图片最多 8 MiB 且不超过 4,000 万像素；其他支持的文件最多 20 MiB，PDF 原件与截图合计最多 20 MiB；同时暂存最多 5 份，每日上传最多 100 MiB。";
+    return "上传请求被大小、像素或请求计量校验拒绝，具体原因尚未确认。请保留错误编号以便排查。";
   if (error.status === 415)
     return "上传请求的格式未被接受。请保留错误编号以便排查。";
   if (error.status !== null)

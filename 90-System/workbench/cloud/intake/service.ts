@@ -37,6 +37,7 @@ import {
 } from "../../lib/intake/primitives";
 import {
   IntakeError,
+  UploadResourceError,
   ModelNotSentError,
   logIntakeFailure,
 } from "../../lib/intake/errors";
@@ -481,8 +482,16 @@ export class IntakeService implements IntakePort {
       stamp.slice(0, 10),
       stamp,
     );
-    if (usage.active >= 5 || usage.bytes + uploadByteLength > 100 * 1024 * 1024)
-      throw new IntakeError("INVALID_INPUT", 413);
+    if (usage.active >= 5)
+      throw new UploadResourceError({
+        reason: "ACTIVE_INTAKES",
+        stage: "preflight",
+      });
+    if (usage.bytes + uploadByteLength > 100 * 1024 * 1024)
+      throw new UploadResourceError({
+        reason: "DAILY_UPLOAD_BYTES",
+        stage: "preflight",
+      });
     const id = crypto.randomUUID(),
       originalId = crypto.randomUUID();
     const status: IntakeStatus = {
@@ -607,11 +616,16 @@ export class IntakeService implements IntakePort {
         currentStamp.slice(0, 10),
         currentStamp,
       );
-      if (
-        currentUsage.active >= 5 ||
-        currentUsage.bytes + uploadByteLength > 100 * 1024 * 1024
-      )
-        throw new IntakeError("INVALID_INPUT", 413);
+      if (currentUsage.active >= 5)
+        throw new UploadResourceError({
+          reason: "ACTIVE_INTAKES",
+          stage: "after_write_failure",
+        });
+      if (currentUsage.bytes + uploadByteLength > 100 * 1024 * 1024)
+        throw new UploadResourceError({
+          reason: "DAILY_UPLOAD_BYTES",
+          stage: "after_write_failure",
+        });
       throw new IntakeError("UNAVAILABLE", 503, true);
     }
     await this.dispatch(record);

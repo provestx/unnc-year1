@@ -2,7 +2,7 @@ import { timeLearning, withLearningTiming } from "./learning/timing";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { LearningError } from "../lib/learning/domain";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
@@ -175,6 +175,7 @@ function errorResponse(error: unknown, requestId: string) {
           : {}),
       },
       {
+        headers: uploadResourceErrorHeaders(error, requestId),
         status: known
           ? error instanceof LearningError && error.code === "INVALID_INPUT"
             ? 422

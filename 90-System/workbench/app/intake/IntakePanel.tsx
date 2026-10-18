@@ -662,8 +662,11 @@ function OwnedIntakePanel({
                   failure instanceof IntakeClientError &&
                   (failure.code === "INVALID_INPUT" ||
                     (!pendingUpload &&
-                      failure.code === "FORBIDDEN" &&
-                      failure.status === 403))
+                      ((failure.code === "FORBIDDEN" &&
+                        failure.status === 403) ||
+                        (failure.code === "USAGE_LIMIT" &&
+                          failure.status === 429 &&
+                          failure.uploadResource?.stage === "preflight"))))
                 )
                   setPendingUpload(null);
                 throw failure;

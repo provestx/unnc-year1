@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  parseUploadResourceDiagnostic,
+  type UploadResourceDiagnostic,
+} from "./upload-resource-error";
+import {
   CONTRACT_VERSION,
   contributorSchema,
   aiDraftSchema,
@@ -154,6 +158,7 @@ export class IntakeClientError extends Error {
     readonly status: number | null = null,
     readonly uploadIssue?: UploadInputIssue,
     readonly requestId?: string,
+    readonly uploadResource?: UploadResourceDiagnostic,
   ) {
     super(code);
     this.name = "IntakeClientError";
@@ -322,12 +327,30 @@ export function createIntakeClient(
     if (!accepted.includes(response.status)) {
       const parsed = errorSchema.safeParse(value);
       if (!parsed.success) throw invalid();
+      const resource =
+        path === "upload"
+          ? parseUploadResourceDiagnostic(
+              response.headers.get("X-Workbench-Upload-Reason"),
+              response.headers.get("X-Workbench-Upload-Stage"),
+            )
+          : null;
+      const trustedResource =
+        resource &&
+        ((resource.stage === "preflight" &&
+          response.status === 429 &&
+          parsed.data.error.code === "USAGE_LIMIT") ||
+          (resource.stage === "after_write_failure" &&
+            response.status === 503 &&
+            parsed.data.error.code === "UNAVAILABLE"))
+          ? resource
+          : undefined;
       throw new IntakeClientError(
         parsed.data.error.code,
         parsed.data.error.retryable,
         response.status,
         undefined,
         parsed.data.error.requestId,
+        trustedResource,
       );
     }
     return value;

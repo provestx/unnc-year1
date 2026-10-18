@@ -17,7 +17,7 @@ import { ownedMaterialSchema } from "../lib/materials/display";
 import { D1DraftAttemptLedger } from "./intake/ledger";
 import { createDeepSeekDraftProvider } from "./intake/deepseek";
 import { draftValidator } from "../lib/intake/validation";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, UploadResourceError } from "../lib/intake/errors";
 import { readAccountAuthority } from "./access/grants";
 import { AccessError } from "./access/grants";
 import {
@@ -357,6 +357,9 @@ export function createStage2Modules(
       assertLearningSourceSignal(signal);
       return result;
     } catch (error) {
+      // Preserve only this typed, fixed-tag upload diagnostic; the router
+      // still serializes the strict generic body and allowlists its headers.
+      if (error instanceof UploadResourceError) throw error;
       if (error instanceof IntakeError || error instanceof AccessError)
         throw new Stage2BoundaryError(error.code, error.status);
       throw error;
