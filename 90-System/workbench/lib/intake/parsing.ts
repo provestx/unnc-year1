@@ -176,6 +176,7 @@ function pdfStructuralText(source: string): string {
         ? /^stream(?:\r\n|\n|\r)/.exec(source.slice(i, i + 8))
         : null;
     if (stream) {
+      if (parts.length > 200_000) return source;
       if (closedLength === null) return source;
       const data = i + stream[0].length,
         end = data + closedLength;
@@ -210,6 +211,7 @@ function pdfStructuralText(source: string): string {
       i++;
     } else {
       if (source[i] === "<" && source[i + 1] === "<") {
+        if (lengths.length >= 64) return source;
         lengths.push(null);
         i++;
       } else if (source[i] === ">" && source[i + 1] === ">") {
