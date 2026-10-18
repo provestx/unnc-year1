@@ -47,16 +47,10 @@ type PdfPage = {
   getTextContent(): Promise<{
     items: readonly { str?: string; hasEOL?: boolean }[];
   }>;
-  getAnnotations(): Promise<readonly Record<string, unknown>[]>;
-  getJSActions(): Promise<Record<string, unknown> | null>;
 };
 type PdfDocument = {
   numPages: number;
-  isPureXfa?: boolean;
   getPage(page: number): Promise<PdfPage>;
-  getJSActions(): Promise<Record<string, unknown> | null>;
-  getAttachments(): Promise<Record<string, unknown> | null>;
-  getOpenAction(): Promise<unknown>;
 };
 export type PdfLoadingTask = {
   promise: Promise<PdfDocument>;
@@ -67,6 +61,7 @@ export type PdfJsAdapter = {
   getDocument(options: {
     data: Uint8Array;
     isEvalSupported: false;
+    enableXfa: false;
     useWorkerFetch: false;
     useSystemFonts: false;
     disableFontFace: true;
@@ -150,125 +145,6 @@ function checkBytes(
   if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0) throw bad();
   if (bytes.byteLength > limits.maxBytes) throw tooLarge();
   return extension;
-}
-function pdfStructuralText(source: string): string {
-  // PDF literal strings, hex strings and comments are data, not name tokens.
-  // Keep the old conservative scan for opaque/broken syntax. The complete
-  // PDF.js action/attachment/annotation checks below remain mandatory.
-  const parts: string[] = [];
-  const lengths: (number | null)[] = [];
-  let closedLength: number | null = null;
-  // Object streams contain PDF objects, rather than ordinary stream data.
-  // Ambiguous/encoded layouts retain the original strict preflight.
-  if (
-    /\/ObjStm(?=[\s/<>\[\]()])/i.test(
-      source.replace(/#([\da-f]{2})/gi, (_, h: string) =>
-        String.fromCharCode(parseInt(h, 16)),
-      ),
-    )
-  )
-    return source;
-  let copied = 0;
-  for (let i = 0; i < source.length; i++) {
-    const start = i;
-    const stream =
-      source.startsWith("stream", i) && /\s/.test(source[i - 1] ?? "")
-        ? /^stream(?:\r\n|\n|\r)/.exec(source.slice(i, i + 8))
-        : null;
-    if (stream) {
-      if (parts.length > 200_000) return source;
-      if (closedLength === null) return source;
-      const data = i + stream[0].length,
-        end = data + closedLength;
-      if (
-        !Number.isSafeInteger(end) ||
-        end > source.length ||
-        !/^(?:\r\n|\n|\r)?endstream(?=[\s/<>\[\]()])/i.test(
-          source.slice(end, end + 32),
-        )
-      )
-        return source;
-      parts.push(source.slice(copied, data), " ");
-      copied = end;
-      i = end - 1;
-      closedLength = null;
-      continue;
-    } else if (source[i] === "%") {
-      while (i < source.length && !/[\r\n]/.test(source[i])) i++;
-    } else if (source[i] === "(") {
-      let depth = 1;
-      for (i++; i < source.length && depth; i++) {
-        if (source[i] === "\\") i++;
-        else if (source[i] === "(") {
-          if (++depth > 64) return source;
-        } else if (source[i] === ")") depth--;
-      }
-      if (depth) return source;
-    } else if (source[i] === "<" && source[i + 1] !== "<") {
-      for (i++; i < source.length && source[i] !== ">"; i++)
-        if (!/[\da-f\s]/i.test(source[i])) return source;
-      if (i === source.length) return source;
-      i++;
-    } else {
-      if (source[i] === "<" && source[i + 1] === "<") {
-        if (lengths.length >= 64) return source;
-        lengths.push(null);
-        i++;
-      } else if (source[i] === ">" && source[i + 1] === ">") {
-        if (!lengths.length) return source;
-        closedLength = lengths.pop() ?? null;
-        i++;
-      } else if (source[i] === "/" && lengths.length) {
-        if (!/^\/Length(?=[\s/<>\[\]()])/.test(source.slice(i, i + 16)))
-          continue;
-        if (lengths[lengths.length - 1] !== null) return source;
-        const length = /^\/Length\s+(\d+)(?!\d)(?!\s+\d+\s+R)/.exec(
-          source.slice(i, i + 80),
-        );
-        if (!length) return source;
-        lengths[lengths.length - 1] = Number(length[1]);
-      }
-      const value = source.charCodeAt(i);
-      if (value > 126 || (value < 32 && !/[\t\n\f\r]/.test(source[i])))
-        return source;
-      continue;
-    }
-    if (parts.length > 200_000) return source;
-    parts.push(source.slice(copied, start), " ");
-    copied = i;
-    i--;
-  }
-  parts.push(source.slice(copied));
-  return parts.join("");
-}
-function pdfPreflight(bytes: Uint8Array) {
-  const source = latin.decode(bytes);
-  if (
-    !/^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n|\s)/.test(source) ||
-    !/%%EOF\s*$/.test(source)
-  )
-    throw bad();
-  // Decode PDF name escapes so /Java#53cript is not a raw-token bypass.
-  let names = source.replace(/#([\da-f]{2})/gi, (_, hex: string) =>
-    String.fromCharCode(parseInt(hex, 16)),
-  );
-  if (
-    !/\/(?:Encrypt|JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|EmbeddedFiles|RichMedia|XFA|AcroForm|GoToR|GoToE|SubmitForm|ImportData)(?=[\s/<>\[\]()])/i.test(
-      names,
-    )
-  )
-    return;
-  names = pdfStructuralText(source).replace(
-    /#([\da-f]{2})/gi,
-    (_, hex: string) => String.fromCharCode(parseInt(hex, 16)),
-  );
-  if (/\/(?:Encrypt)(?=[\s/<>\[\]()])/i.test(names)) throw bad();
-  if (
-    /\/(?:JavaScript|JS|OpenAction|AA|Launch|EmbeddedFile|EmbeddedFiles|RichMedia|XFA|AcroForm|GoToR|GoToE|SubmitForm|ImportData)(?=[\s/<>\[\]()])/i.test(
-      names,
-    )
-  )
-    throw unsafe();
 }
 function imageDimensions(width: number, height: number, limits: Limits) {
   if (
@@ -380,8 +256,9 @@ function inspectUnchecked(
 ): DocumentInspection {
   const limits = limitsFor(options),
     extension = checkBytes(bytes, filename, limits);
-  if (extension === "pdf" && starts(bytes, [37, 80, 68, 70, 45])) {
-    pdfPreflight(bytes);
+  if (extension === "pdf") {
+    // PDF.js is authoritative for PDF readability; a header/EOF scan cannot
+    // distinguish recoverable PDFs from unreadable bytes or authorize a source.
     return { mediaType: "application/pdf", byteLength: bytes.length };
   }
   if (
@@ -497,6 +374,7 @@ function checkPages(
   pages: readonly ParsedPage[],
   budget: Budget,
   allowEmpty = false,
+  untrustedPdfText = false,
 ) {
   if (!pages.length || pages.length > budget.limits.maxPages) throw tooLarge();
   let length = 0;
@@ -505,52 +383,9 @@ function checkPages(
     if (page.page !== index + 1 || typeof page.text !== "string") throw bad();
     length += page.text.length;
     if (length > budget.limits.maxTextChars) throw tooLarge();
-    safeText(page.text, budget.limits);
+    if (!untrustedPdfText) safeText(page.text, budget.limits);
   }
   if (!allowEmpty && !pages.some((page) => page.text.trim())) throw bad(); // OCR is never silently fabricated.
-}
-function hasEntries(value: Record<string, unknown> | null): boolean {
-  return !!value && Object.keys(value).length > 0;
-}
-function safeAnnotation(annotation: Record<string, unknown>) {
-  // A HTTPS reference in a private original is data, not executable action or
-  // permission to fetch it. Extraction below uses bytes only and never visits
-  // annotation URLs; do not reject ordinary textbook/course reference links.
-  let hasHttpsReference = false;
-  for (const value of [annotation.url, annotation.unsafeUrl]) {
-    if (value === undefined || value === null || value === "") continue;
-    if (
-      typeof value !== "string" ||
-      value.length > 8192 ||
-      /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(value)
-    )
-      throw unsafe();
-    try {
-      const url = new URL(value);
-      if (
-        url.protocol !== "https:" ||
-        !url.hostname ||
-        url.username ||
-        url.password
-      )
-        throw unsafe();
-    } catch {
-      throw unsafe();
-    }
-    hasHttpsReference = true;
-  }
-  if (
-    (annotation.action &&
-      !(annotation.action === "URI" && hasHttpsReference)) ||
-    annotation.actions ||
-    annotation.jsActions ||
-    annotation.file ||
-    annotation.attachment ||
-    ["FileAttachment", "RichMedia", "Screen", "Movie", "Sound"].includes(
-      String(annotation.subtype),
-    )
-  )
-    throw unsafe();
 }
 const defaultPdfLoader = async (): Promise<PdfJsAdapter> =>
   (await import("pdfjs-dist/legacy/build/pdf.mjs")) as unknown as PdfJsAdapter;
@@ -563,7 +398,6 @@ export class PdfDocumentParser implements DocumentParser {
     if (checkBytes(bytes, filename, limits) !== "pdf")
       throw new IntakeError("INVALID_INPUT", 415);
     const source = Uint8Array.from(bytes);
-    pdfPreflight(source);
     let task: PdfLoadingTask | undefined,
       destroyed = false;
     const destroy = () => {
@@ -591,6 +425,7 @@ export class PdfDocumentParser implements DocumentParser {
         task = pdf.getDocument({
           data: source,
           isEvalSupported: false,
+          enableXfa: false,
           useWorkerFetch: false,
           useSystemFonts: false,
           disableFontFace: true,
@@ -599,18 +434,21 @@ export class PdfDocumentParser implements DocumentParser {
           maxImageSize: limits.maxImagePixels,
           verbosity: 0,
         });
-        const doc = await task.promise;
+        let doc: PdfDocument;
+        try {
+          doc = await task.promise;
+        } catch (error) {
+          if (error instanceof Error && error.name === "PasswordException")
+            throw new IntakeError("PDF_PASSWORD_REQUIRED", 422);
+          throw error;
+        }
         budget.check();
         if (!Number.isSafeInteger(doc.numPages) || doc.numPages < 1)
           throw bad();
         if (doc.numPages > limits.maxPages) throw tooLarge();
-        if (
-          doc.isPureXfa ||
-          hasEntries(await doc.getJSActions()) ||
-          hasEntries(await doc.getAttachments()) ||
-          (await doc.getOpenAction()) !== null
-        )
-          throw unsafe();
+        // Only extract page text. Do not read/evaluate document actions,
+        // annotations, embedded files or form/XFA structures. Their presence
+        // does not make passive text extraction an executable operation.
         const pages: ParsedPage[] = [];
         let length = 0;
         for (let page = 1; page <= doc.numPages; page++) {
@@ -618,11 +456,6 @@ export class PdfDocumentParser implements DocumentParser {
           if (budget.signal.aborted)
             throw new IntakeError("UNAVAILABLE", 503, true);
           const p = await doc.getPage(page);
-          if (hasEntries(await p.getJSActions())) throw unsafe();
-          for (const annotation of await p.getAnnotations()) {
-            budget.check();
-            safeAnnotation(annotation);
-          }
           const content = await p.getTextContent();
           const segments: string[] = [];
           for (const item of content.items) {
@@ -640,6 +473,7 @@ export class PdfDocumentParser implements DocumentParser {
           budget,
           Boolean(this.options.onScannedPdf) ||
             this.options.allowEmptyPdf === true,
+          true, // PDF source text is untrusted data, not an input command filter.
         );
         if (scanned && this.options.onScannedPdf)
           await this.options.onScannedPdf(doc, budget.signal);

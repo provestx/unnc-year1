@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { passwordPdf } from "./fixtures/pdf-passive-samples.mjs";
 import {
   fixtureSchema,
   sqliteD1,
@@ -31,13 +32,23 @@ for (const [entry, name] of [
   ["lib/intake/validation.ts", "validation"],
 ])
   await build({
-    entryPoints: [path.join(app, entry)],
+    ...(name === "service"
+      ? {
+          stdin: {
+            contents:
+              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts";',
+            resolveDir: app,
+            loader: "ts",
+          },
+        }
+      : { entryPoints: [path.join(app, entry)] }),
     outfile: path.join(temp, name + ".mjs"),
     bundle: true,
     platform: "node",
     format: "esm",
+    external: ["pdfjs-dist/legacy/build/pdf.mjs"],
   });
-const { IntakeService } = await import(
+const { IntakeService, createPdfDocumentParser } = await import(
   pathToFileURL(path.join(temp, "service.mjs"))
 );
 const { IntakeRepository } = await import(
@@ -269,7 +280,7 @@ test("upload stream enforces real bytes and caps, spoofed extension/type and cli
   });
   assert.equal(s.receipt, null);
   for (const input of [
-    { filename: "image.pdf", bytes: new TextEncoder().encode("PNG") },
+    { filename: "image.png", bytes: pdfBytes },
     { filename: "../sample.pdf", bytes: pdfBytes },
     { filename: "sample.pdf", bytes: pdfBytes, serverSha256: "0".repeat(64) },
     { filename: "sample.pdf", bytes: new Uint8Array(20 * 1024 * 1024 + 1) },
@@ -281,6 +292,40 @@ test("upload stream enforces real bytes and caps, spoofed extension/type and cli
       }),
       { code: "INVALID_INPUT" },
     );
+});
+test("unreadable and password-locked PDF bytes never acquire a source receipt or invoke a model", async () => {
+  const pdfjs = await import(
+    pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs"))
+  );
+  service = create({
+    parser: createPdfDocumentParser({ loadPdfJs: async () => pdfjs }),
+  });
+  for (const [bytes, expected] of [
+    [new TextEncoder().encode("PNG"), "INVALID_INPUT"],
+    [passwordPdf, "PDF_PASSWORD_REQUIRED"],
+  ]) {
+    const uploaded = await service.upload(principal(), {
+      operationId: crypto.randomUUID(),
+      filename: "untrusted.pdf",
+      bytes,
+    });
+    assert.equal(uploaded.receipt, null);
+    await service.process({
+      intakeId: uploaded.intakeId,
+      revision: uploaded.revision,
+      attempt: uploaded.attempt,
+    });
+    const failed = await service.status(principal(), uploaded.intakeId);
+    assert.equal(failed.failure.code, expected);
+    assert.equal(failed.receipt, null);
+    assert.equal(failed.draft, null);
+    await assert.rejects(service.draft(principal(), operation(failed)));
+  }
+  assert.equal(calls, 0);
+  assert.equal(
+    d1.db.prepare("SELECT count(*) n FROM material_versions").get().n,
+    0,
+  );
 });
 test("same upload operation replays stable status and changed bytes conflict, with no duplicate original", async () => {
   const input = {

@@ -617,7 +617,9 @@ export function ProcessingQueue({
                                 : item.state === "failed"
                                   ? item.errorCode === "RECLAIMED"
                                     ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                    : "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                    : item.errorCode === "PDF_PASSWORD_REQUIRED"
+                                      ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                      : "本次处理未完成，资料仍保留。不会自动重试识别。"
                                   : "识别完成，请核对后归档。草稿已保留，请打开核对面板查看原始警告、分类和待办。"}
                 </p>
                 {item.errorCode && (

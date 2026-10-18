@@ -100,6 +100,8 @@ const errors: Record<string, string> = {
   FORBIDDEN: "当前账号没有这项操作权限。",
   NOT_FOUND: "无法读取此上传。",
   INVALID_INPUT: "请核对文件格式、分类和所选任务的截止时间。",
+  PDF_PASSWORD_REQUIRED:
+    "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。",
   REVISION_CONFLICT: "上传状态已变化。你的编辑仍在，请读取最新状态后重新核对。",
   IDEMPOTENCY_CONFLICT:
     "本次操作与已有记录不一致。你的编辑仍在，请读取最新状态后重新核对。",
