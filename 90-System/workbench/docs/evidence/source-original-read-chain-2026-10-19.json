@@ -1,0 +1,128 @@
+{
+  "baseMain": "eb54dc43b3ef627af0e1ef2a69bb1f0aab4552a7",
+  "observedCandidate": "714ac9793a7b0a4a50d88fa92fcef9f4ed6b9f0e",
+  "implementationStatus": "proposal and fixture evidence only; no runtime changes",
+  "realAiCalls": 0,
+  "productionReads": 0,
+  "latencyBoundary": "Stack collection enabled; no latency comparison or production timing conclusion",
+  "grades": [
+    {
+      "mode": "formal",
+      "selects": 478,
+      "sqlApiCalls": 411,
+      "sourceSnapshots": 15,
+      "sourceLifecycleReads": 15,
+      "sourceAssertions": 13,
+      "sourceReadsByCaller": {
+        "service-commit": 4,
+        "execution-original": 2,
+        "production-authorize": 7,
+        "readback": 2
+      },
+      "originalGets": [
+        {
+          "cause": "execution-original"
+        },
+        {
+          "cause": "readback"
+        }
+      ],
+      "duplicateProbes": [
+        {
+          "probeBatch": 5,
+          "atomicBatch": 6,
+          "probeStatements": 6,
+          "atomicStatements": 8,
+          "sameBoundValues": true,
+          "samePredicatesWrappedToThrow": true
+        },
+        {
+          "probeBatch": 8,
+          "atomicBatch": 9,
+          "probeStatements": 6,
+          "atomicStatements": 8,
+          "sameBoundValues": true,
+          "samePredicatesWrappedToThrow": true
+        }
+      ]
+    },
+    {
+      "mode": "guided",
+      "selects": 475,
+      "sqlApiCalls": 409,
+      "sourceSnapshots": 15,
+      "sourceLifecycleReads": 15,
+      "sourceAssertions": 13,
+      "sourceReadsByCaller": {
+        "service-commit": 4,
+        "execution-original": 2,
+        "production-authorize": 7,
+        "readback": 2
+      },
+      "originalGets": [
+        {
+          "cause": "execution-original"
+        },
+        {
+          "cause": "readback"
+        }
+      ],
+      "duplicateProbes": [
+        {
+          "probeBatch": 5,
+          "atomicBatch": 6,
+          "probeStatements": 6,
+          "atomicStatements": 8,
+          "sameBoundValues": true,
+          "samePredicatesWrappedToThrow": true
+        },
+        {
+          "probeBatch": 8,
+          "atomicBatch": 9,
+          "probeStatements": 6,
+          "atomicStatements": 8,
+          "sameBoundValues": true,
+          "samePredicatesWrappedToThrow": true
+        }
+      ]
+    }
+  ],
+  "joinedObservationProof": {
+    "testsPassed": 2,
+    "runtimes": [
+      "SQLite",
+      "D1"
+    ],
+    "observationsPerRuntime": [
+      "absent",
+      "active",
+      "withdrawn",
+      "restored active"
+    ],
+    "sameOriginalRowAndDigest": true,
+    "naiveRowExtensionChangesSourceDigest": true,
+    "scope": "SQL observation equivalence only; not implementation or race acceptance",
+    "harnessCorrection": "Initial empty lifecycle payload was rejected by schema; proof corrected to valid synthetic lifecycle rows."
+  },
+  "sourceSha256": {
+    "cloud/learning/private-source.ts": "ef3a43d146e9e99f474127c3a794d72370e7298e4f62b30c89ba38b7829b0fb1",
+    "cloud/learning/commit-guard.ts": "a584a9d014c1480e68085eef2c640a3efb68eed3f865b159291e6924cb258bd5",
+    "cloud/production-model-ports.ts": "1fadecb16d42b865258697f1ab1ddd24924ea659ea8797334b211916d1b305ef",
+    "cloud/learning/model-ledger.ts": "5bbce49438fba84ca68a433961a70fa2660993991f4768f45bcda118acb46a92",
+    "cloud/learning/service.ts": "193d396db83411140300a779dea958de5e9ba49947c6d2639324235ec2cfde2e",
+    "package-lock.json": "69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6"
+  },
+  "evidenceSha256": {
+    "source-stack-repro.mjs": "c5c1522871ffcc2ff85a8f9bb9c485dde653327516716235777e2145c188dd65",
+    "source-binding-repro.mjs": "acb79e16880c998e95f17b4f99e9227a7612e20a01e5a458fb85f86a562a3491",
+    "stack-api-fixture.mjs": "dbb7883414541df2eb6d39d311132f106bbab260e28505c6f703cfa9761834cd",
+    "source-stacks.json": "7fbb7edf82f03bbfa251c1fef8f0aec3d23a0ce967e3af0063834340a2cf338e",
+    "source-binding-stacks.json": "45ac8ec3332dda8edb3acfd6b2d16a5106cf8b70c4276ad4cc10d91a2abf9184",
+    "source-stack.tap": "96c785bf5e32c3c33b24edf77cbf69a59901b89b3e3650e9adfdd9fc1fd702bb",
+    "source-binding-stack.tap": "d992678669ce757bd4d7e5389dfa4d4a0c21065a1a2a1f81741cb65b9c6191de",
+    "joined-source-observation-proof.mjs": "982b55a968cadb0b7bece7db4ad578af7730c1c77dd218bd957b037583e30249",
+    "joined-source-observation.tap": "f3f7eb2dbb9c51b4b6ea06920df9f8ec1471bfafec8a226e9b875a72652121c7",
+    "source-chain-summary.json": "5f524cdbc9faee820f4988b2d270d4779344e5baee0871b5ce6b6515fd7a4b18",
+    "duplicate-ledger-probes.json": "c5b0538ee3d8c27c9f63aa0a8becc0c1121480e4088b05bfae1602ca96ec4b37"
+  }
+}
