@@ -49,6 +49,14 @@ const operation = (status) => ({
 });
 const capacityError = (error) =>
   error.code === "INVALID_INPUT" && error.status === 413;
+const uploadCapacityError = (error) =>
+  error.diagnostic?.reason === "ACTIVE_INTAKES" &&
+  ((error.code === "USAGE_LIMIT" &&
+    error.status === 429 &&
+    error.diagnostic.stage === "preflight") ||
+    (error.code === "UNAVAILABLE" &&
+      error.status === 503 &&
+      error.diagnostic.stage === "after_write_failure"));
 const conflict = (error) =>
   error.code === "REVISION_CONFLICT" && error.status === 409;
 function running(record, deadline = expired) {
@@ -286,7 +294,7 @@ for (const kind of ["live", "root-draft", "status-draft"])
     });
     const before = await oldEvidence(f, records);
     assert.equal((await f.usage()).active, 5);
-    await assert.rejects(f.upload(), capacityError);
+    await assert.rejects(f.upload(), uploadCapacityError);
     assert.deepEqual(await oldEvidence(f, records), before);
   });
 
@@ -374,7 +382,7 @@ test("native D1 concurrent uploads admit exactly five new active rows beside exp
     5,
   );
   for (const result of results.filter((result) => result.status === "rejected"))
-    assert.ok(capacityError(result.reason));
+    assert.ok(uploadCapacityError(result.reason));
   assert.equal((await f.usage()).active, 5);
   assert.equal(
     (await f.db.prepare("SELECT count(*) AS n FROM material_intakes").first())
@@ -429,6 +437,13 @@ test("expired jobs still consume the unchanged 100 MiB daily byte allowance", as
   });
   const before = await oldEvidence(f, records);
   assert.deepEqual(await f.usage(), { active: 0, bytes: 100 * 1024 * 1024 });
-  await assert.rejects(f.upload(), capacityError);
+  await assert.rejects(
+    f.upload(),
+    (error) =>
+      error.code === "USAGE_LIMIT" &&
+      error.status === 429 &&
+      error.diagnostic?.reason === "DAILY_UPLOAD_BYTES" &&
+      error.diagnostic.stage === "preflight",
+  );
   assert.deepEqual(await oldEvidence(f, records), before);
 });

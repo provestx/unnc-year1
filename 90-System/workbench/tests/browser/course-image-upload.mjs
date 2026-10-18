@@ -165,6 +165,81 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     await page.getByRole("dialog").evaluate((node) => node.matches(":modal")),
     true,
   );
+  const policyReplies = [
+    { status: 429, code: "USAGE_LIMIT", stage: "preflight" },
+    { status: 503, code: "UNAVAILABLE", stage: "after_write_failure" },
+    { status: 429, code: "USAGE_LIMIT", stage: "preflight" },
+  ];
+  const policyOperations = [];
+  await page.route("**/api/local/v2/intake/upload", async (route) => {
+    const reply = policyReplies.shift();
+    if (!reply) return route.continue();
+    const request = route.request();
+    const fields = await new Response(request.postDataBuffer(), {
+      headers: request.headers(),
+    }).formData();
+    policyOperations.push(fields.get("operationId"));
+    await route.fulfill({
+      status: reply.status,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Workbench-Upload-Reason": "ACTIVE_INTAKES",
+        "X-Workbench-Upload-Stage": reply.stage,
+      },
+      body: JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        error: {
+          code: reply.code,
+          retryable: reply.status === 503,
+          requestId: crypto.randomUUID(),
+        },
+      }),
+    });
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "synthetic.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(screenshotPng()),
+  });
+  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("alert").filter({ hasText: "HTTP 429" }).waitFor();
+  assert.equal(await page.locator("input[type=file]").isDisabled(), false);
+  assert.match(
+    await page.getByRole("alert").textContent(),
+    /待处理资料数量.*核对计量/,
+  );
+  assert.doesNotMatch(
+    await page.getByRole("alert").textContent(),
+    /AI 额度|像素|清理/,
+  );
+  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("alert").filter({ hasText: "HTTP 503" }).waitFor();
+  assert.equal(await page.locator("input[type=file]").isDisabled(), true);
+  assert.match(
+    await page.getByRole("alert").textContent(),
+    /结果尚未确认.*写入失败后观察到/,
+  );
+  await page.getByRole("button", { name: "重试同一次上传" }).click();
+  await page.getByRole("alert").filter({ hasText: "HTTP 429" }).waitFor();
+  assert.equal(await page.locator("input[type=file]").isDisabled(), true);
+  assert.equal(
+    await page
+      .getByRole("combobox", { name: "课程", exact: true })
+      .isDisabled(),
+    true,
+  );
+  assert.equal(
+    await page.getByRole("checkbox", { name: "同时生成练习题" }).isDisabled(),
+    true,
+  );
+  assert.match(
+    await page.getByRole("alert").textContent(),
+    /上次上传结果仍未确认/,
+  );
+  assert.notEqual(policyOperations[0], policyOperations[1]);
+  assert.equal(policyOperations[1], policyOperations[2]);
+  assert.equal(trace.length, 0);
+  await page.reload();
   denyNext = true;
   await page.locator("input[type=file]").setInputFiles({
     name: "IMG_5521.png",

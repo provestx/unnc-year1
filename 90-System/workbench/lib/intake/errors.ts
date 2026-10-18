@@ -4,6 +4,10 @@ import {
   type ContractError,
   type ErrorCode,
 } from "../stage2-contracts";
+import {
+  parseUploadResourceDiagnostic,
+  type UploadResourceDiagnostic,
+} from "./upload-resource-error";
 
 export class IntakeError extends Error {
   constructor(
@@ -14,6 +18,44 @@ export class IntakeError extends Error {
     super(code);
     this.name = "IntakeError";
   }
+}
+export class UploadResourceError extends IntakeError {
+  constructor(public readonly diagnostic: UploadResourceDiagnostic) {
+    // A later resource observation cannot establish why a write failed or
+    // turn an uncertain result into a definite rejection safe for a new ID.
+    const definite = diagnostic.stage === "preflight";
+    super(
+      definite ? "USAGE_LIMIT" : "UNAVAILABLE",
+      definite ? 429 : 503,
+      !definite,
+    );
+  }
+}
+export function uploadResourceErrorHeaders(
+  error: unknown,
+  requestId: string,
+): Record<string, string> {
+  if (
+    !(error instanceof UploadResourceError) ||
+    !uuid.safeParse(requestId).success
+  )
+    return {};
+  const safe = parseUploadResourceDiagnostic(
+    error.diagnostic?.reason,
+    error.diagnostic?.stage,
+  );
+  if (!safe) return {};
+  try {
+    console.warn(
+      JSON.stringify({ step: "intake_upload_resource", requestId, ...safe }),
+    );
+  } catch {
+    /* Diagnostics must not replace the original result. */
+  }
+  return {
+    "X-Workbench-Upload-Reason": safe.reason,
+    "X-Workbench-Upload-Stage": safe.stage,
+  };
 }
 export class ProviderHttpError extends IntakeError {
   constructor(status: number) {
@@ -69,6 +111,7 @@ export function errorResponse(error: unknown, requestId: string): Response {
   return Response.json(body, {
     status: safe.status,
     headers: {
+      ...uploadResourceErrorHeaders(error, requestId),
       "Cache-Control": "private, no-store",
       Vary: "Cookie",
       "X-Content-Type-Options": "nosniff",
