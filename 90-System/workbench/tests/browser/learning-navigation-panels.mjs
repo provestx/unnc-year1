@@ -7,6 +7,7 @@ import path from "node:path";
 import http from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
+import quotesPlugin from "../../build/quotes-plugin.mjs";
 
 const app = path.resolve(import.meta.dirname, "../.."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-navigation-panels-")),
@@ -136,6 +137,24 @@ await build({
   alias: { "@": app },
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [
+    {
+      name: "quotes",
+      setup(build) {
+        build.onResolve({ filter: /^virtual:study-quotes$/ }, () => ({
+          path: "quotes",
+          namespace: "quotes",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "quotes" }, () => ({
+          contents: quotesPlugin().load.call(
+            { addWatchFile() {} },
+            "\0virtual:study-quotes",
+          ),
+          loader: "js",
+        }));
+      },
+    },
+  ],
 });
 let recoveredReads = false;
 const states = new Map(),
@@ -431,6 +450,17 @@ try {
   await reading.waitFor({ state: "hidden" });
   for (const width of [320, 390, 1280]) {
     const page = await open("/today", width);
+    await page.getByRole("blockquote", { name: "今日金句" }).waitFor();
+    const publicQuotes = JSON.parse(
+      quotesPlugin()
+        .load.call({ addWatchFile() {} }, "\0virtual:study-quotes")
+        .slice("export default ".length)
+        .trim()
+        .slice(0, -1),
+    );
+    assert.ok(
+      publicQuotes.includes(await page.locator(".today-quote").innerText()),
+    );
     assert.deepEqual(
       await page.locator(".today-task-copy strong").allTextContents(),
       ["older", "morning", "afternoon", "all-day"],
