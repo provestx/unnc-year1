@@ -8,7 +8,12 @@ import { stage3SchemaPlan } from "../../scripts/stage3-schema-plan.mjs";
 
 export async function legacyFixture(
   t,
-  { origin = "http://127.0.0.1", count = 23, processing = false } = {},
+  {
+    origin = "http://127.0.0.1",
+    count = 23,
+    processing = false,
+    beforeClassify,
+  } = {},
 ) {
   const api = await stage2Api(t, {
     additionalExports:
@@ -26,6 +31,7 @@ export async function legacyFixture(
       async classify(input) {
         counters.models++;
         if (processing) {
+          await beforeClassify?.(input);
           const value = await syntheticProvider.classify(input);
           const course = input.courses.find((value) => value.code === "CCRT");
           return {
