@@ -1,5 +1,16 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+
+## 2026-10-18：PR117 定向 selector 经全局 handler 扇出超过既有预算
+
+- 真实 [run39092572838/job117572231909](https://github.com/provestx/unnc-year1/actions/runs/39092572838/job/117572231909) 的候选 head 与 actual checkout 均为 `466c2c4e94f8231da14eb1e1e9b88fb6f96a0fa0`，base `f7e2cb71a836cb686bb7686dd5525153cbf9545c`。依赖安装、格式和 TypeScript 成功；related Node 步骤在选择阶段报 `Related suite budget exceeds 100; use integration validation`，exit1，未启动测试 child。日志明确 bash `-e -o pipefail`，没有被 `tee` 掩盖；不能把此 run 说成学术服务测试失败或 Node 通过。独立格式 [run39092572840](https://github.com/provestx/unnc-year1/actions/runs/39092572840) 成功，actual checkout 是 PR merge `d7c50dd24610eea515e7fecfca05762bb64c78f6`，不冒称直接验证 head。
+- 确认根因：新增 durable scheduler 变更 `cloud/routine-fire.ts` 未进入既有 bounded domain seam；字面依赖图经全局 handler 和共用集成 fixture 为它选中93个间接消费者，合并本批其余变更后共108套。仅在内存诊断副本取消 throw 以统计选择结果，原100套上限未改、未据此执行或放行。专用 worktree `/workspace/unnc-pr117-ci` 绑定第一批分支，未切换或改写第二批工作树。
+- 最小修复：为该单一文件显式选择 `automatic-upload-wakeup`、`automatic-upload-runner`、`runtime-configuration-1-1`，保留既有100套上限、白名单、actual-checkout验证、child失败传播及未提供suite的显式报告。新增真实合成 Git 历史测试，101个全局间接消费者不能挤占定向预算，但三套直接 alarm/runner/runtime覆盖必须保留；原候选在修复后选44套，不改工作流、配置权限或生产。
+- 本地修复工作树（checkout仍为原head、含本条补丁）重算选44套并按既有serial runner运行；300059ms触发原300000ms上限，真实结果351 tests、334pass/1fail/16cancelled、0skip，`spawnError=ETIMEDOUT`、`signal=null`、exit1，不能说44套通过。唯一先于超时的断言失败是 `native-course-snapshot-display.mjs:87` 仍要求本人全部课程文案；产品已按批准默认当前课程，只改该测试要求当前课程及明确全部课程入口，不回退产品。后续 runtime-configuration 与尚未运行文件的 `Promise resolution is still pending` 是取消结果；单独复跑配置构造 case 正常1/1、cancel0，未复现独立unref失败，未改产品deadline/timer。未提高100套预算、300000ms超时或并发。
+- 最终最小检查：原CI关键环境（含独立 `STUDY_ROOT`、`REGRESSION_EVIDENCE_DIR`）下完整 `related-regression`、`regression-selectors` 与真实 SSR `native-course-snapshot-display` 共23/23、零cancel/skip；包括scheduler的101间接消费者保留3套，以及未映射101消费者仍拒绝100上限两项反向证明。独立真实D1配置构造case1/1、零cancel/skip；scoped lint/format及diff检查通过。依赖复用本机已安装目录，lock SHA256 `69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6` 与第一批相同，不冒称本地再次clean install。下一提交前至少运行上述23项和真实base/head选择；新head的云CI必须另核对，不rerun原run、不借本地局部通过宣称CI绿色。
+
+- 本地证据日志 SHA256：pr117-feature-job117572231909.log `c749241b3d93aefb8749ed3cd2a0e483ac33df74e3969793cee113eee76e1ab9`；pr117-related-fixed-worktree.log `4fc5d1d75663f7cfffafd88fd766ef9d9740b5dadbb300fe8b253f9adcc91b68`；pr117-final-targeted.log `d1349afbb6b221c56c7d0eeb10b2064e4131e0947e324b5d84821abca3fa496e`；pr117-runtime-case.log `3486faa836c2f6de0a9d84e227b1b23cc2ed16cc0f25b9f1fae1c9777cbcf204`。
+
 ## 2026-10-16：PDF 修复后真实草稿冒烟409，按用户要求暂停后续验证
 
 - H `dbf53d4b8cd852f086889a48415ab2de75d913ec` 的 Linux 定向 [38925598981](https://github.com/provestx/unnc-year1/actions/runs/38925598981) 成功：docs5/5、runtime215/215、13Node148/148、实际构建PDF1/1、focus8/8，零skip，三个child0/null/null；类型/lint/格式/build通过。fullRegression=false，不冒称完整回归。PR50合并为 M `add4c12fc069202208db0da91b01481b274c3c84`，同tree `8c1912d03b139ba9386c7b30c9148c6396a62cfc`，仅上传38926483027三job成功、没有切流。

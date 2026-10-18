@@ -8,6 +8,17 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  // The durable scheduler imports the production handler graph. Its direct
+  // alarm, runner and runtime checks cover this seam without selecting every
+  // server fixture that happens to assemble the global handler.
+  [
+    /^cloud\/routine-fire\.ts$/,
+    [
+      "automatic-upload-wakeup",
+      "automatic-upload-runner",
+      "runtime-configuration-1-1",
+    ],
+  ],
   // The shared handler imports navigation helpers. Keep this seam bounded to
   // their direct Node consumers instead of selecting almost every server suite.
   [
