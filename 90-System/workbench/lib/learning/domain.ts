@@ -46,7 +46,9 @@ export function usableGuidedPrompt(prompt: string, original: string): boolean {
     clean(prompt) !== clean(original) &&
     (prompt.match(/[?？]/gu)?.length ?? 0) === 1 &&
     /[?？]\s*$/u.test(prompt) &&
-    !/[\r\n]|(?:^|\s)(?:\d+[.)、]|[①②③④⑤])|(?:答案|要点|提示|例如|比如|参考答案)|\b(?:hint|answer|key points|e\.g\.)\s*[:：]/iu.test(
+    // Labels introduce answers/hints or lists; mentioning "your answer" inside
+    // a question does not. Newlines can format a formula, and 1.5 is no list.
+    !/(?:^|[\r\n])\s*(?:\d+[.)、](?=\s)|[①②③④⑤]|(?:参考答案|答案|要点|提示|hint|answer|key points)\s*[:：])/iu.test(
       prompt,
     )
   );

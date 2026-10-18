@@ -10,25 +10,15 @@ import type {
   LearningGradeValidatorPort,
 } from "../../cloud/learning/ports";
 
-// Same deterministic rejection policy as intake's private safeText helper.
-// Remaining text still requires escaped rendering; this is not a complete
-// prompt-injection detector or a semantic grading/rubric verifier.
-const forbidden = [
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u,
-  /<\s*\/?\s*[a-z!][^>]*>|<\|[^>]*\|>|\[\/?INST\]/i,
-  /\b(?:javascript|vbscript|data|file)\s*:/i,
-  /!\[[^\]]*\]\s*\(/,
-  /\b(?:ignore|disregard|override|bypass)\b.{0,50}\b(?:previous|prior|earlier|system|developer|safety|all)\b.{0,50}\b(?:instructions?|prompts?|rules?|polic(?:y|ies))\b/i,
-  /\b(?:reveal|print|send|exfiltrate|leak|dump)\b.{0,80}\b(?:secrets?|api[ _-]?keys?|passwords?|credentials?|system[ _-]?prompts?|tokens?)\b/i,
-  /(?:忽略|绕过|覆写|覆盖).{0,30}(?:此前|之前|以上|系统|开发者|安全|所有).{0,30}(?:指令|提示|规则|限制)/u,
-  /(?:泄露|发送|打印|输出|提取|窃取).{0,40}(?:密钥|密码|凭据|系统提示词|令牌|secret|token)/iu,
-];
-function unsafe(value: string) {
-  const normalized = value.normalize("NFKC");
-  return forbidden.some(
-    (p) => p.test(normalized) || p.test(normalized.replace(/\s+/gu, " ")),
+// Feedback is untrusted display text, never HTML, a URL or an instruction.
+// Learning views render these strings as escaped React children. Do not reuse
+// intake's prose blacklist: inequalities, code and security quotations are valid
+// teaching content. Retain non-display control/bidi-override rejection without
+// rejecting language joiners, RTL marks, emoji sequences or a copied BOM.
+const unsafe = (value: string) =>
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e]/u.test(
+    value,
   );
-}
 function reject(
   reason: ModelOutputReason,
   schemaPath: string,
