@@ -97,6 +97,17 @@ export function automaticQueueItem(
     state = "cancelled";
     stage = null;
     errorCode = "CANCELLED";
+  } else if (
+    ["reclaim_pending", "reclaimed"].includes(record.status.state) ||
+    (["queued", "processing"].includes(intent.state) &&
+      !["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&
+      Date.parse(record.status.retentionUntil) <= now.getTime())
+  ) {
+    // Read-only projection: these records cannot be claimed by the existing
+    // runner. Never revive them or alter a retained uncertain model attempt.
+    state = "failed";
+    stage = null;
+    errorCode = "RECLAIMED";
   } else if (intent.revokedAt) {
     state = "paused";
     errorCode = "CANCELLED";

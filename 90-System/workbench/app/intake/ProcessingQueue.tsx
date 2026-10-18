@@ -497,7 +497,11 @@ export function ProcessingQueue({
               <div className="processing-item-body">
                 <div className="processing-item-heading">
                   <h3>{item.filename}</h3>
-                  <span className="processing-state">{labels[item.state]}</span>
+                  <span className="processing-state">
+                    {item.state === "failed" && item.errorCode === "RECLAIMED"
+                      ? "暂存已结束"
+                      : labels[item.state]}
+                  </span>
                 </div>
                 <p className="processing-course">{item.courseName}</p>
                 <div className="processing-meta">
@@ -533,7 +537,9 @@ export function ProcessingQueue({
                               : item.state === "paused"
                                 ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
                                 : item.state === "failed"
-                                  ? "本次处理未完成，资料仍保留。不会自动重试识别。"
+                                  ? item.errorCode === "RECLAIMED"
+                                    ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                    : "本次处理未完成，资料仍保留。不会自动重试识别。"
                                   : "资料暂未归档，请核对分类、整理结果和待办；待办仅在你确认后保存。"}
                 </p>
                 {item.errorCode && (
