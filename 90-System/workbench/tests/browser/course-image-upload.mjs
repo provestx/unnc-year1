@@ -22,7 +22,8 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   let f,
     boot,
-    loseResponse = false;
+    loseResponse = false,
+    denyNext = false;
   const trace = [],
     failures = [];
   const server = http.createServer(async (req, res) => {
@@ -39,10 +40,15 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
         const chunks = [];
         for await (const c of req) chunks.push(c);
         const body = Buffer.concat(chunks);
+        const headers = { ...req.headers };
+        if (denyNext) {
+          denyNext = false;
+          headers.origin = "https://synthetic-denied.invalid";
+        }
         const response = await f.api.cloudRequest(
           new Request(f.origin + req.url, {
             method: req.method,
-            headers: req.headers,
+            headers,
             ...(req.method === "POST" ? { body } : {}),
           }),
           f.env,
@@ -159,6 +165,29 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     await page.getByRole("dialog").evaluate((node) => node.matches(":modal")),
     true,
   );
+  denyNext = true;
+  await page.locator("input[type=file]").setInputFiles({
+    name: "IMG_5521.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(screenshotPng()),
+  });
+  await page.getByRole("button", { name: "上传并加入队列" }).click();
+  await page.getByRole("alert").filter({ hasText: "HTTP 403" }).waitFor();
+  assert.equal(await page.locator("input[type=file]").isDisabled(), false);
+  assert.equal(
+    await page
+      .getByRole("combobox", { name: "课程", exact: true })
+      .isDisabled(),
+    false,
+  );
+  assert.equal(
+    await page.getByRole("checkbox", { name: "同时生成练习题" }).isDisabled(),
+    false,
+  );
+  assert.equal(
+    (await f.DB.prepare("SELECT COUNT(*) n FROM material_intakes").first()).n,
+    0,
+  );
   await page.locator("input[type=file]").setInputFiles({
     name: "IMG_5521.png",
     mimeType: "image/png",
@@ -197,6 +226,11 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
         .waitFor();
       assert.equal(await page.locator("input[type=file]").isDisabled(), true);
       const first = trace.at(-1).operationId;
+      denyNext = true;
+      await page.getByRole("button", { name: "重试同一次上传" }).click();
+      await page.getByRole("alert").filter({ hasText: "HTTP 403" }).waitFor();
+      assert.equal(await page.locator("input[type=file]").isDisabled(), true);
+      assert.equal(trace.at(-1).operationId, first);
       await page.getByRole("button", { name: "重试同一次上传" }).click();
       await page.waitForFunction(() => Boolean(document.body.dataset.queued));
       assert.equal(trace.at(-1).operationId, first);
@@ -211,7 +245,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
   });
   await page.getByRole("button", { name: "上传并加入队列" }).click();
   await page.waitForFunction(() => Boolean(document.body.dataset.queued));
-  assert.equal(trace.length, 7);
+  assert.equal(trace.length, 9);
   assert.equal(trace.filter((row) => row.status === 200).length, 6);
   assert.equal(
     (await f.DB.prepare("SELECT COUNT(*) n FROM material_intakes").first()).n,
@@ -238,7 +272,7 @@ test(`${engine}: mobile real React upload modal, MIME variants, rejection and lo
     JSON.stringify({
       engine,
       uploads: 5,
-      requests: 7,
+      requests: 9,
       lostResponseReplayedSameOperation: true,
       width: 390,
       paidCalls: 0,
