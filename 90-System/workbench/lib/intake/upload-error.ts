@@ -8,6 +8,9 @@ const messages: Record<UploadInputIssue, string> = {
   image_size: "图片超过 8 MiB 的上传大小限制，尚未上传。",
   course: "请选择当前账号中的课程后上传。",
   scan_images: "扫描 PDF 的截图必须为 PNG，最多 8 页且合计不超过 8 MiB。",
+  pdf_read: "当前 PDF 读取校验未通过，文件尚未上传。",
+  pdf_preparation:
+    "当前设备暂未完成 PDF 读取或截图准备，文件尚未上传；可以重试。",
   combined_size: "PDF 原件与识别截图合计超过 20 MiB，尚未上传。",
 };
 
@@ -21,8 +24,10 @@ export function uploadErrorMessage(
     return resultUnconfirmed
       ? "当前权限不允许确认上次上传。结果仍未确认，请保留本页，恢复权限后重试同一次上传。"
       : "本次上传未获授权，文件与选项已解锁。请核对课程；若权限已变化，请重新登录。";
-  if (error.code !== "INVALID_INPUT") return null;
   if (error.uploadIssue) return messages[error.uploadIssue];
+  if (error.code === "UNSAFE_OUTPUT")
+    return "文件安全校验未通过，尚未上传。请保留错误编号以便排查。";
+  if (error.code !== "INVALID_INPUT") return null;
   if (error.status === 413)
     return "上传未通过大小、像素或暂存容量限制。图片最多 8 MiB 且不超过 4,000 万像素；其他支持的文件最多 20 MiB，PDF 原件与截图合计最多 20 MiB；同时暂存最多 5 份，每日上传最多 100 MiB。";
   if (error.status === 415)

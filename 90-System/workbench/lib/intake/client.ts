@@ -144,6 +144,8 @@ export type UploadInputIssue =
   | "image_size"
   | "course"
   | "scan_images"
+  | "pdf_read"
+  | "pdf_preparation"
   | "combined_size";
 export class IntakeClientError extends Error {
   constructor(

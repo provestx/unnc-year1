@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
+import { IntakeError } from "./errors";
 
 export async function preparePdfUpload(file: File): Promise<File[]> {
   if (!/\.pdf$/i.test(file.name)) return [];
@@ -56,7 +57,18 @@ export async function preparePdfUpload(file: File): Promise<File[]> {
       },
     }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
     return images;
-  } catch {
-    throw new IntakeClientError("INVALID_INPUT");
+  } catch (error) {
+    if (error instanceof IntakeError)
+      throw new IntakeClientError(
+        error.code,
+        error.retryable,
+        null,
+        error.code === "UNAVAILABLE"
+          ? "pdf_preparation"
+          : error.code === "INVALID_INPUT"
+            ? "pdf_read"
+            : undefined,
+      );
+    throw new IntakeClientError("UNAVAILABLE", true, null, "pdf_preparation");
   }
 }

@@ -1,5 +1,17 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-18：连续推进 main 与来源核验末次回读竞态
+
+- [run39101521645/job117598598026](https://github.com/provestx/unnc-year1/actions/runs/39101521645/job/117598598026) 的事件与实际 checkout 均为 PR120 合并提交 `37a45ebfa908efb735e91ee94dbbfa18c353cf87`；候选 head `9c3e4e7fde8838697592edb9e9f61b5bfc5826d4` 的最终关联CI已472/472通过。此main run只有promotion_provenance执行，失败原文为 `Release branch changed during provenance verification`；Node/browser/full regression均跳过，不能记为产品测试失败，也未触发发布。
+- 确认根因：来源核验正在运行时，main又合并PR121推进为 `17074f519c8d27896cd8c73b7ec30e2fce818705`；PR120来源分支保持在原head，脚本末次main/source回读拒绝旧SHA，门禁正常工作。当前PR121 main的来源核验 [run39101532233](https://github.com/provestx/unnc-year1/actions/runs/39101532233) 已成功，不重跑已过时的PR120 main run。
+- 后续合并顺序改为：每个候选精确head检查通过→合并→核对main/tree并等待该main的来源核验成功→再推进下一PR。保留末次main/source回读、既有超时和所有来源门禁；不通过放宽检查消除竞态。最终发布只交回最新、已核验main，旧main不作为待发布结论。
+
+## 2026-10-18：PR124 浏览器测试调用链残留格式问题
+
+- [关联检查 run39100789933/job117596454565](https://github.com/provestx/unnc-year1/actions/runs/39100789933/job/117596454565) 的候选与实际 checkout 均为 `b90467dbe0797c9db04986c16210f5ba01299235`；安装成功，Formatting 明确失败于 `tests/browser/course-image-upload.mjs`，后续类型与 Node 步骤未运行，不能记为测试失败或通过。[独立格式 run39100789964/job117596454628](https://github.com/provestx/unnc-year1/actions/runs/39100789964/job/117596454628) 的候选相同，实际 checkout 为 PR merge `1e81433abcefef79ff6f7b0537675db733da3a4d`，同一文件失败。
+- 本地用锁定的 Prettier `--check` 复现。确认是新增 `locator(...).setInputFiles(...)` 调用链的残留排版，`--write` 后差异仅该调用链收拢，随后该文件 `--check` 通过；没有产品逻辑、环境权限、解析或费用失败证据。先前执行过局部 `--write`，没有在最后提交前完成全范围 `--check`，不能以写入命令成功代替校验。
+- 修复只包含格式及本条记录；下次提交前的最小检查是最后一次编辑后运行仓库 `npm run format:check`，再推送新 HEAD 核对真实 CI。原 run 不重跑、不将旧 HEAD 的本地37项与手机通过算作新 HEAD 云端验证；测试或构建退出码直接保留，不用 `tee` 覆盖失败。
+
 
 ## 2026-10-18：PR117 定向 selector 经全局 handler 扇出超过既有预算
 
