@@ -41,6 +41,7 @@ export const browserRegressionNames = Object.freeze([
   "frontend-focus-usability",
   "production-smoke-pdf",
   "pdf-passive-upload",
+  "saved-practice-dialog-layout",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

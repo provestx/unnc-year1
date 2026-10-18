@@ -844,6 +844,7 @@ function BoundPrivateLearningPanel({
             session?.sessionId === historyCard.sessionId ? session : null
           }
           busy={busy}
+          writing={writing}
           pending={pending}
           error={error}
           recovery={
