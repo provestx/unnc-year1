@@ -673,7 +673,7 @@ test("strict invalid output stays private while reported usage settles without d
       const output = domain === "draft" ? draft(f.intake) : grade(f.learning);
       if (domain === "draft")
         output.tasks[0].evidence[0].excerpt = "invented source text";
-      else output.items[0].feedback = "<script>unsafe</script>";
+      else output.items[0].feedback = "Synthetic \u0000 concealed text";
       return envelope(output);
     };
     const pair = f.bridge({

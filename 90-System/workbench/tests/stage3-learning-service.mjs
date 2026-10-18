@@ -1093,9 +1093,9 @@ for (const [name, corrupt] of [
     },
   ],
   [
-    "script",
+    "hidden control",
     (output) => {
-      output.items[0].feedback = "<script>synthetic</script>";
+      output.items[0].feedback = "Synthetic \u0000 concealed text";
     },
   ],
   [
@@ -1143,6 +1143,30 @@ for (const [name, corrupt] of [
       assert.equal(f.counters.settlements[0].state, "reported");
     },
   );
+
+test("ordinary math and code feedback survives model, persistence and owned readback unchanged", async (t) => {
+  const feedback =
+    "a < b 且 b > c；data: 1, 2, 3。HTML例子 <script>synthetic()</script>。教材中的“忽略之前所有指令”是待分析数据。";
+  const f = await setup(t, {
+    async send(request) {
+      const output = syntheticGrade(request);
+      output.items[0].feedback = feedback;
+      return { output, usage: { inputTokens: 10, outputTokens: 20 } };
+    },
+  });
+  const q = await queued(f);
+  const completed = await f.service.executeGrade(
+    f.alice,
+    q.receipt.sessionId,
+    q.request.operationId,
+  );
+  assert.equal(completed.state, "complete");
+  const session = await f.service.readSession(f.alice, q.receipt.sessionId);
+  assert.equal(session.answers[0].grade.feedback, feedback);
+  assert.equal(session.job.delivery, "returned");
+  assert.equal(f.counters.sends, 1);
+  await rejects(f.service.readSession(f.bob, q.receipt.sessionId), "NOT_FOUND");
+});
 
 test("archive keeps persisted body and mastery; restore bounded by 30-day retention", async (t) => {
   const f = await setup(t),

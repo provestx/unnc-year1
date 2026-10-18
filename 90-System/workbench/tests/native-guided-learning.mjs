@@ -286,6 +286,25 @@ test("unusable historical nextPrompt values stay recorded without candidates or 
   }
 });
 
+for (const nextPrompt of [
+  "你的答案中哪个假设尚未成立？",
+  "对于下式：\nx² ≥ 0，为什么它对实数成立？",
+  "单价为 1.5 时，为什么不能忽略边际变化？",
+])
+  test(`normal teaching wording stays eligible through stored feedback and guided open: ${nextPrompt}`, async (t) => {
+    const f = await fixture(t, { nextPrompt });
+    const { session, candidate } = await formalBasis(f);
+    assert.equal(session.answers[0].grade.nextPrompt, nextPrompt);
+    assert.equal(candidate.prompt, nextPrompt);
+    const guided = await openGuided(f, candidate);
+    assert.equal(guided.session.guided.prompt, nextPrompt);
+    assert.equal(
+      f.counters.sends,
+      1,
+      "candidate discovery/open never calls the model",
+    );
+  });
+
 test("another account, forged answer, mismatched question and caller prompt cannot supply guided basis", async (t) => {
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);
