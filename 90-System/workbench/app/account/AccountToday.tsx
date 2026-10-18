@@ -1,6 +1,7 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+import quotes from "virtual:study-quotes";
 import {
   ArrowRight,
   BookOpen,
@@ -37,6 +38,14 @@ export function AccountToday({
   drillAvailable = false,
 }: AccountTodayProps) {
   const id = useId();
+  const [quote, setQuote] = useState("");
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (quotes.length)
+        setQuote(quotes[Math.floor(Math.random() * quotes.length)]);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const readAt = taskDuePresentation(data.readAt);
   const pending = data.tasks
     .filter((task) => !task.completed && !task.archived)
@@ -62,6 +71,11 @@ export function AccountToday({
 
   return (
     <section className="today-workspace" aria-label="今日学习">
+      {quote && (
+        <blockquote className="today-quote" aria-label="今日金句">
+          {quote}
+        </blockquote>
+      )}
       <section
         className="today-tasks today-surface"
         aria-labelledby={`${id}-tasks`}

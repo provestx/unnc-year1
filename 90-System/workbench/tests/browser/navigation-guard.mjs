@@ -642,6 +642,30 @@ try {
       assert.deepEqual(dialogs, []);
     },
   );
+  await scenario(
+    "侧栏往返恢复各页滚动位置和筛选，Back 也恢复",
+    async ({ page, settle }) => {
+      await page.evaluate(() => window.nav.navigate({ view: "processing" }));
+      await settle();
+      await page.evaluate(() => {
+        scrollTo(0, 610);
+        window.nav.navigate({ view: "courses", course: "ECON" });
+      });
+      await settle();
+      await page.evaluate(() => {
+        scrollTo(0, 350);
+        window.nav.navigate({ view: "processing" });
+      });
+      await settle();
+      await page.waitForFunction(() => Math.abs(scrollY - 610) < 2);
+      await page.evaluate(() => window.nav.navigate({ view: "courses" }));
+      await settle();
+      await page.waitForFunction(() => Math.abs(scrollY - 350) < 2);
+      await page.goBack();
+      await settle();
+      await page.waitForFunction(() => Math.abs(scrollY - 610) < 2);
+    },
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(outbound, []);
   console.log(

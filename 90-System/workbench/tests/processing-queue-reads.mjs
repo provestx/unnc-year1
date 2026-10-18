@@ -111,6 +111,7 @@ function fixture(states = []) {
       context[key] = typeof value === "function" ? value(context[key]) : value;
     };
   }
+  context.beginPageRead = () => context.setPage;
   const operations = factory(context);
   return { context, operations, effects, requests, intervals, listeners };
 }
@@ -261,7 +262,7 @@ test("failed older-page refresh preserves the whole confirmed window and never s
   await read;
   assert.equal(f.context.page, saved);
   assert.equal(factory(f.context).hasRunningItems, true);
-  assert.match(f.context.error, /保留上次确认/);
+  assert.match(f.context.error, /已读取的状态仍保留/);
 });
 
 test("new head rows can shift the oldest visible item to a third page without dropping it", async () => {

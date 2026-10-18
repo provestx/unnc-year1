@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { ViewReadCacheProvider } from "@/hooks/use-retained-state";
 import type {
   LocationPresentation,
   NavigationTransition,
@@ -95,7 +96,9 @@ export function useWorkbenchPageTransition(): LocationPresentation {
 export function WorkbenchPageTransition({
   location,
   children,
+  cacheScope = "unavailable",
 }: {
+  cacheScope?: string;
   location: WorkbenchLocation;
   children: ReactNode;
 }) {
@@ -113,7 +116,9 @@ export function WorkbenchPageTransition({
       }
       data-page={pageKey(location)}
     >
-      {children}
+      <ViewReadCacheProvider scope={cacheScope}>
+        {children}
+      </ViewReadCacheProvider>
     </div>
   );
 }

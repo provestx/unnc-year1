@@ -31,6 +31,7 @@ await build({
 const {
   LearningMutationQueue,
   LearningClientError,
+  ConfirmedUnsentGrade,
   createLearningClient,
   practiceRemainingSchema,
   uuid,
@@ -287,6 +288,7 @@ function fixture(factory = privateFactory, drill = false) {
     loaded: false,
     allowReplacement: () => true,
     LearningClientError,
+    ConfirmedUnsentGrade,
     useCallback: (fn) => fn,
   };
   context.live = (value) =>
@@ -320,6 +322,7 @@ function fixture(factory = privateFactory, drill = false) {
       context[key] = typeof value === "function" ? value(context[key]) : value;
     };
   }
+  context.beginHistoryRead = () => context.setHistory;
   const operations = factory(context);
   return {
     calls,

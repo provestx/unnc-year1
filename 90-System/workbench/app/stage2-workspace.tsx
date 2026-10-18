@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useRetainedState } from "../hooks/use-retained-state";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
@@ -160,18 +161,29 @@ function WorkspaceSession({
   onCourseCreated,
 }: WorkspaceProps) {
   const courseScope = JSON.stringify(principal);
-  const [courses, setCourses] = useState<readonly CourseIdentity[]>([]);
+  const [courses, setCourses, beginCoursesRead] = useRetainedState<
+    readonly CourseIdentity[]
+  >("courses:catalog", []);
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
-  const [library, setLibrary] = useState<OwnedMaterial[]>([]);
-  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [library, , beginLibraryRead] = useRetainedState<OwnedMaterial[]>(
+    "materials:library",
+    [],
+  );
+  const [libraryLoaded, , beginLoadedRead] = useRetainedState(
+    "materials:loaded",
+    false,
+  );
   const libraryCourseScope = currentCourseId ?? "";
-  const [libraryFilter, setLibraryFilter] = useState({
-    course: libraryCourseScope,
-    all: false,
-  });
+  const [libraryFilter, setLibraryFilter] = useRetainedState(
+    `ui:materials:filter:${libraryCourseScope}`,
+    {
+      course: libraryCourseScope,
+      all: false,
+    },
+  );
   if (libraryFilter.course !== libraryCourseScope)
     setLibraryFilter({ course: libraryCourseScope, all: false });
   const selectedCourseId = resolveMaterialCourseId(currentCourseId, courses);
@@ -303,6 +315,8 @@ function WorkspaceSession({
   );
   useEffect(() => {
     if (presentation === "processing") return;
+    const confirmLibrary = beginLibraryRead();
+    const confirmLoaded = beginLoadedRead();
     const controller = new AbortController();
     const locks = readLocks.current;
     let alive = true;
@@ -326,8 +340,8 @@ function WorkspaceSession({
           .strict()
           .parse(await response.json());
         if (alive) {
-          setLibrary(data.materials);
-          setLibraryLoaded(true);
+          confirmLibrary(data.materials);
+          confirmLoaded(true);
           setSelectedMaterial((current) =>
             current
               ? (data.materials.find(
@@ -353,7 +367,13 @@ function WorkspaceSession({
       controller.abort();
       locks.library = false;
     };
-  }, [libraryRevision, libraryRetry, presentation]);
+  }, [
+    libraryRevision,
+    libraryRetry,
+    presentation,
+    beginLibraryRead,
+    beginLoadedRead,
+  ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
   const previewCourseId =
@@ -518,6 +538,7 @@ function WorkspaceSession({
     };
   }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
   useEffect(() => {
+    const confirmCourses = beginCoursesRead();
     let alive = true;
     const controller = new AbortController();
     const locks = readLocks.current;
@@ -540,7 +561,7 @@ function WorkspaceSession({
           .strict()
           .parse(await response.json());
         if (alive) {
-          setCourses(parsed.courses);
+          confirmCourses(parsed.courses);
           onCoursesChanged?.(parsed.courses);
           setCoursesError("");
         }
@@ -559,7 +580,13 @@ function WorkspaceSession({
       controller.abort();
       locks.courses = false;
     };
-  }, [courseScope, coursesRetry, courseRevision, onCoursesChanged]);
+  }, [
+    courseScope,
+    coursesRetry,
+    courseRevision,
+    onCoursesChanged,
+    beginCoursesRead,
+  ]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
     setSelectedMaterial(null);

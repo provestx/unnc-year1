@@ -3,6 +3,15 @@
   gap: 22px;
   min-width: 0;
 }
+.today-workspace .today-quote {
+  margin: 0;
+  padding: 8px 4px 8px 16px;
+  border-left: 3px solid #93ad9c;
+  color: #527467;
+  font-size: clamp(14px, 1.4vw, 17px);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
 .today-workspace .today-surface {
   min-width: 0;
   padding: 24px;

@@ -1,5 +1,11 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   locationDefaults,
   locationSearch,
@@ -28,6 +34,7 @@ export function useWorkbenchLocation(
   presentLocation?: LocationPresentation,
 ) {
   const [location, setLocation] = useState<WorkbenchLocation>(locationDefaults);
+  const positions = useRef(new Map<string, number>());
   const current = useRef(locationDefaults),
     index = useRef(0),
     restoring = useRef<number | null>(null),
@@ -63,6 +70,8 @@ export function useWorkbenchLocation(
     // Hydrate the browser URL after SSR; this is an external browser state source.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLocation(initial);
+    const previousScrollRestoration = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
     index.current = Number(window.history.state?.workbenchIndex) || 0;
     window.history.replaceState(
       {
@@ -128,6 +137,7 @@ export function useWorkbenchLocation(
         } else restoreCurrent(event.state);
         return;
       }
+      positions.current.set(locationHref(current.current), window.scrollY);
       index.current = nextIndex;
       commitLocation(next);
     }
@@ -140,6 +150,7 @@ export function useWorkbenchLocation(
     window.addEventListener("popstate", pop);
     window.addEventListener("beforeunload", unload);
     return () => {
+      window.history.scrollRestoration = previousScrollRestoration;
       window.removeEventListener("popstate", pop);
       window.removeEventListener("beforeunload", unload);
       window.cancelAnimationFrame(restoreFrame.current);
@@ -147,6 +158,36 @@ export function useWorkbenchLocation(
       restoring.current = null;
     };
   }, []);
+  useLayoutEffect(() => {
+    const top = window.history.state?.workbenchScrollY;
+    if (typeof top !== "number" || !Number.isFinite(top)) return;
+    // Cached content usually restores in one frame; allow a delayed read to
+    // restore its height too, until the user starts interacting.
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      clearTimeout(timeout);
+    };
+    const restore = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        window.scrollTo({ top, behavior: "instant" });
+        if (Math.abs(window.scrollY - top) < 2) stop();
+      });
+    };
+    const observer = new ResizeObserver(restore);
+    const timeout = setTimeout(stop, 5000);
+    observer.observe(document.body);
+    for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
+      window.addEventListener(name, stop, { once: true, passive: true });
+    restore();
+    return () => {
+      stop();
+      for (const name of ["wheel", "touchstart", "pointerdown", "keydown"])
+        window.removeEventListener(name, stop);
+    };
+  }, [location]);
   const navigate = useCallback(
     (patch: Partial<WorkbenchLocation>, replace = false, check = true) => {
       if (restoring.current !== null) return false;
@@ -170,6 +211,9 @@ export function useWorkbenchLocation(
         return false;
       const previous = current.current,
         scrollY = window.scrollY;
+      positions.current.set(locationHref(previous), scrollY);
+      if (positions.current.size > 100)
+        positions.current.delete(positions.current.keys().next().value!);
       const historySource: HistorySource | undefined =
         next.view === "history" && next.hroute
           ? previous.view === "history" && !previous.hroute
@@ -216,7 +260,9 @@ export function useWorkbenchLocation(
           workbenchHistorySource: historySource,
           workbenchTaskSource: taskSource,
           workbenchTaskFocusId: undefined,
-          workbenchScrollY: routeChanged ? 0 : scrollY,
+          workbenchScrollY: routeChanged
+            ? (positions.current.get(locationHref(next)) ?? 0)
+            : scrollY,
         },
         "",
         locationHref(next),

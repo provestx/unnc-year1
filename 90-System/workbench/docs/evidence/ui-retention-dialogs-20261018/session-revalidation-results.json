@@ -1,0 +1,159 @@
+{
+  "version": "1.1",
+  "passed": 9,
+  "total": 9,
+  "failed": false,
+  "checks": [
+    "375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏",
+    "BroadcastChannel unavailable: focus 的 auth/me 503 保留旧 Alice DOM，一次重试后停止；可信切号才销毁并登录 Bob",
+    "BroadcastChannel unavailable: visibilitychange 的 auth/me 503 保留旧 Alice DOM，一次重试后停止；可信切号才销毁并登录 Bob",
+    "BroadcastChannel unavailable: 网络失败仅静默重试一次，保留同一 PDF 输入、canvas 与焦点",
+    "可信会话失效后挂起登录导航：旧 admin 任务 POST 迟到 503 不能回填已清空私有数据或解除遮盖",
+    "合成 admin 显式 bfcache 503 复核遮盖未存作答：900ms 防抖和模型 POST 无网络，同账号重试保留草稿、焦点与选区",
+    "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
+    "跨标签退出立即清空旧账号，不等待 60 秒复核",
+    "维护 503 显示预计恢复时间并保留 PDF 草稿，恢复后沿用原输入"
+  ],
+  "cases": [
+    {
+      "viewport": "375px touch/mobile",
+      "firstResponse": "auth",
+      "actualWorkerAccount": "alice_demo",
+      "continuousLoadingScreen": true,
+      "continuousQuoteAndNode": true,
+      "loadingScreensBetweenResponses": 1,
+      "visibleOrAccessiblePrivateNodesBeforeBothComplete": 0
+    },
+    {
+      "viewport": "375px touch/mobile",
+      "firstResponse": "data",
+      "actualWorkerAccount": "alice_demo",
+      "continuousLoadingScreen": true,
+      "continuousQuoteAndNode": true,
+      "loadingScreensBetweenResponses": 1,
+      "visibleOrAccessiblePrivateNodesBeforeBothComplete": 0
+    },
+    {
+      "trigger": "focus",
+      "broadcastChannel": false,
+      "fault": "page.route injected HTTP 503",
+      "sharedCookieAccount": "bob_demo",
+      "authFailureStatus": 503,
+      "retainedPriorAccountDomWhileUnavailable": true,
+      "automaticRetryCount": 1,
+      "recoveredAccount": "bob_demo",
+      "previousAccountRestored": false
+    },
+    {
+      "trigger": "visibilitychange",
+      "broadcastChannel": false,
+      "fault": "page.route injected HTTP 503",
+      "sharedCookieAccount": "bob_demo",
+      "authFailureStatus": 503,
+      "retainedPriorAccountDomWhileUnavailable": true,
+      "automaticRetryCount": 1,
+      "recoveredAccount": "bob_demo",
+      "previousAccountRestored": false
+    },
+    {
+      "trigger": "focus",
+      "broadcastChannel": false,
+      "fault": "page.route injected network abort",
+      "privatePortalRemainedVisible": true,
+      "automaticRetryCount": 1,
+      "recoveredAccount": "alice_demo",
+      "priorConfirmedIdentityRetainedWithoutAcceptingNewIdentity": true,
+      "sameMountedInputAndCanvas": true,
+      "retainedUnsubmittedInput": "7",
+      "logoutWithoutCsrfReachedAccountWorkerStatus": 403
+    },
+    {
+      "role": "synthetic admin",
+      "originalTaskHttpPath": "/api/local/tasks/save",
+      "actualIsolatedWorkerWriteStatus": 200,
+      "actualIsolatedWorkerSaved": true,
+      "matchedTaskOperationReceipt": true,
+      "authFault": "page.route injected trusted HTTP 401",
+      "navigationFault": "login document held then Page.stopLoading before commit",
+      "requestedLateTaskFaultStatus": 503,
+      "beforeLateResponse": {
+        "sameOldDocument": true,
+        "privateTaskAndCourseNodes": 0,
+        "previousOwnerNodes": 0,
+        "identityGate": true,
+        "visiblePrivateNodes": 0,
+        "privateMarkerInDom": false,
+        "privateReentries": 0
+      },
+      "taskOutcome": {
+        "kind": "cancelled",
+        "reason": "net::ERR_ABORTED"
+      },
+      "afterLateResponse": {
+        "sameOldDocument": true,
+        "privateTaskAndCourseNodes": 0,
+        "previousOwnerNodes": 0,
+        "identityGate": true,
+        "visiblePrivateNodes": 0,
+        "privateMarkerInDom": false,
+        "privateReentries": 0
+      },
+      "loginNavigationCancelled": true,
+      "latePrivateReentries": 0,
+      "previousOwnerPrivateDataNodes": 0,
+      "identityGateRetainedUntilNewDocument": true,
+      "additionalUnsafeOrModelRequests": 0,
+      "realLoginDocumentRecovered": true
+    },
+    {
+      "role": "synthetic admin",
+      "faults": [
+        "page.route HTTP 503"
+      ],
+      "actualDebounceSaveReachedGuard": true,
+      "unsafeRequestsWhileUnconfirmed": 0,
+      "fetchInitAndRequestOverloadsBlocked": true,
+      "modelPostBlockedBeforeNetwork": true,
+      "sameMountedEditor": true,
+      "originalOwnerBindingRetained": true,
+      "unsubmittedAnswerRetained": true,
+      "focusAndSelectionRestored": true,
+      "runningCloudSyncVerifiedByActualD1": true,
+      "recoveryControlsRetainFocusAcrossSyncTicks": true,
+      "resumedWritesReplayed": false
+    },
+    {
+      "trigger": "focus",
+      "fault": "controlled actual HTTP auth/me held for 20000ms",
+      "privatePortalVisibleDuringSilentPending": true,
+      "portalConcealedAfterTimeout": false,
+      "freshRetryConfirmedChangedIdentityAndCleared": true,
+      "sameAccountRetainedInputAndCanvas": true,
+      "retainedUnsubmittedInput": "7",
+      "timeoutElapsedMs": 14997,
+      "timeoutAborted": true,
+      "recoveredAccount": "bob_demo",
+      "previousAccountRestored": false
+    },
+    {
+      "broadcastLogout": true,
+      "immediatePrivateClear": true,
+      "focusChecksNeeded": 0
+    },
+    {
+      "maintenance503": true,
+      "expectedRestoreAt": "今晚 22:00",
+      "identityPreserved": true,
+      "draftAndCanvasRetained": true,
+      "resumedWithoutReload": true
+    }
+  ],
+  "pageErrors": [],
+  "isolated": true,
+  "runtime": "built Worker + workerd + actual isolated local D1 + headless Chromium",
+  "limitations": [
+    "Cases inject auth/me 503, network failures or 401; late-task also injects a task response 503 and holds login document navigation.",
+    "Authentication, logout, cookie switching and recovery use the actual local Worker HTTP endpoints.",
+    "Focus/visibility events are dispatched in headless Chromium; no native Safari or OS foreground changes."
+  ]
+}

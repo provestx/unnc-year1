@@ -31,15 +31,22 @@ test("loaded older active item survives polling, failed tail reads and final com
     reviewRequired: false,
   });
   let tailState = "queued",
-    failTail = false;
+    failTail = false,
+    failAll = false,
+    hold = false,
+    release = () => {};
   const reads = [];
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (url.pathname === "/api/local/v2/intake/queue") {
       assert.equal(req.method, "GET");
       reads.push(url.searchParams.get("cursor"));
+      if (hold)
+        await new Promise((resolve) => {
+          release = resolve;
+        });
       res.setHeader("Content-Type", "application/json");
-      if (url.searchParams.has("cursor") && failTail) {
+      if (failAll || (url.searchParams.has("cursor") && failTail)) {
         res.statusCode = 503;
         res.end(
           JSON.stringify({
@@ -90,7 +97,7 @@ test("loaded older active item survives polling, failed tail reads and final com
   };
   await build({
     stdin: {
-      contents: `import {createRoot} from 'react-dom/client';import {ProcessingQueue} from '${app}/app/intake/ProcessingQueue.tsx';const noop=()=>{};createRoot(document.getElementById('root')).render(<ProcessingQueue principal={${JSON.stringify(principal)}} csrfToken="synthetic" courses={[]} onCourses={noop} onPractice={noop} onArchived={noop} onProtectionChange={noop} onBeforeWithdraw={async()=>false} onMaterialChange={noop}/>);`,
+      contents: `import {useState} from 'react';import {ViewReadCacheProvider} from '${app}/hooks/use-retained-state.tsx';import {createRoot} from 'react-dom/client';import {ProcessingQueue} from '${app}/app/intake/ProcessingQueue.tsx';const noop=()=>{};function App(){const[visible,setVisible]=useState(true),[scope,setScope]=useState('account-A');window.queueVisible=setVisible;window.queueScope=setScope;return <ViewReadCacheProvider scope={scope}>{visible&&<ProcessingQueue principal={${JSON.stringify(principal)}} csrfToken="synthetic" courses={[]} onCourses={noop} onPractice={noop} onArchived={noop} onProtectionChange={noop} onBeforeWithdraw={async()=>false} onMaterialChange={noop}/>}</ViewReadCacheProvider>}createRoot(document.getElementById('root')).render(<App/>);`,
       loader: "tsx",
       resolveDir: app,
     },
@@ -135,6 +142,71 @@ test("loaded older active item survives polling, failed tail reads and final com
   const completedReads = reads.length;
   await page.clock.fastForward(10000);
   assert.equal(reads.length, completedReads);
+  await page.getByLabel("查看状态").selectOption("archived");
+  await page.evaluate(() => window.queueVisible(false));
+  hold = true;
+  await page.evaluate(() => window.queueVisible(true));
+  await page.waitForFunction(
+    () => document.querySelectorAll(".processing-item").length === 21,
+  );
+  assert.equal(await page.getByLabel("查看状态").inputValue(), "archived");
+  assert.doesNotMatch(
+    await page.locator(".processing-summary").innerText(),
+    /—/,
+  );
+  failAll = true;
+  hold = false;
+  release();
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 21);
+  // A write invalidates read models but retains the chosen view filter.
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("workbench-private-write")),
+  );
+  await page.evaluate(() => window.queueVisible(false));
+  await page.evaluate(() => window.queueVisible(true));
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 0);
+  assert.equal(await page.getByLabel("查看状态").inputValue(), "archived");
+  assert.match(await page.locator(".processing-empty").innerText(), /读取失败/);
+  // Neither the account's data nor its view choices cross identity boundaries.
+  await page.evaluate(() => window.queueScope("account-B"));
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.getByLabel("查看状态").inputValue(), "all");
+  assert.equal(await page.locator(".processing-item").count(), 0);
+  // Return to A after logout/remount also starts empty.
+  await page.evaluate(() => window.queueScope("account-A"));
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 0);
+  // An older read completing after a write cannot restore stale rows. A new
+  // confirmed read in the same mount can warm the cache again.
+  failAll = false;
+  hold = true;
+  const beforeSlowRead = reads.length;
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".processing-toolbar button")
+      ?.textContent?.includes("正在读取"),
+  );
+  while (reads.length === beforeSlowRead)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("workbench-private-write")),
+  );
+  hold = false;
+  release();
+  await page.getByRole("button", { name: "刷新进度", exact: true }).waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 0);
+  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelectorAll(".processing-item").length === 20,
+  );
+  await page.evaluate(() => window.queueVisible(false));
+  failAll = true;
+  await page.evaluate(() => window.queueVisible(true));
+  await page.getByRole("alert").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 20);
   assert.deepEqual(errors, []);
   assert.equal(
     await page.evaluate(

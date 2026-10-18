@@ -30,6 +30,7 @@ import {
   type FollowupBasis,
   type FollowupContext,
 } from "../../lib/learning/followup-context";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import "./native-followup.css";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 
@@ -103,7 +104,10 @@ function BoundFollowupPanel({
   const requested = useRef("");
   const leave = useRef(new LeavePromptCoordinator());
   const [candidates, setCandidates] = useState<FollowupCandidate[]>([]);
-  const [history, setHistory] = useState<LearningHistory>([]);
+  const [history, , beginHistoryRead] = useRetainedState<LearningHistory>(
+    "learning:followup-history",
+    [],
+  );
   const [session, setSession] = useState<LearningSession | null>(null);
   const [contextRetry, setContextRetry] = useState(0);
   const [parentContext, setParentContext] = useState<{
@@ -139,6 +143,7 @@ function BoundFollowupPanel({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const refresh = useCallback(
     async (scope: Scope) => {
+      const confirmHistory = beginHistoryRead();
       const read = ++scope.read;
       const current = () => live(scope) && read === scope.read;
       if (!current()) return;
@@ -155,12 +160,12 @@ function BoundFollowupPanel({
           setLoaded(true);
         }, failed),
         scope.client.history().then((value) => {
-          if (current()) setHistory(value);
+          if (current()) confirmHistory(value);
         }, failed),
       ]);
       if (current()) setRefreshLoading(false);
     },
-    [live],
+    [live, beginHistoryRead],
   );
   useEffect(() => {
     const controller = new AbortController();

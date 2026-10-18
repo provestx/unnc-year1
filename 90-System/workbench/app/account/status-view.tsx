@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
 import type { Stage2Access } from "@/hooks/use-stage2-access";
 import {
@@ -24,11 +25,11 @@ export function AccountStatusView({
   onHistory: () => void;
   refreshRevision?: number;
 }) {
-  const [result, setResult] = useState<{
+  const [result, , beginResultRead] = useRetainedState<{
     history: LearningHistory;
     remaining: PracticeRemaining | null;
     readAt: string;
-  } | null>(null);
+  } | null>("status:result", null);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [settledRead, setSettledRead] = useState("");
@@ -44,6 +45,7 @@ export function AccountStatusView({
   const reading = enabled && !!csrfToken && settledRead !== readKey;
   useEffect(() => {
     if (!enabled || !owner || !csrfToken) return;
+    const confirmResult = beginResultRead();
     const controller = new AbortController();
     let remaining: PracticeRemaining | null = null;
     const client = createLearningClient({
@@ -63,7 +65,11 @@ export function AccountStatusView({
       .history()
       .then((history) => {
         if (!controller.signal.aborted) {
-          setResult({ history, remaining, readAt: new Date().toISOString() });
+          confirmResult({
+            history,
+            remaining,
+            readAt: new Date().toISOString(),
+          });
           setError("");
         }
       })
@@ -81,7 +87,15 @@ export function AccountStatusView({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [enabled, owner, csrfToken, retry, refreshRevision, readKey]);
+  }, [
+    enabled,
+    owner,
+    csrfToken,
+    retry,
+    refreshRevision,
+    readKey,
+    beginResultRead,
+  ]);
   const remaining = result?.remaining;
   const platform = !remaining
     ? "暂未取得额度，请稍后刷新"

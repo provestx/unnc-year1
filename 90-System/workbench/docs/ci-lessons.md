@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-18：PR137 缓存读取入口遗漏函数抽取夹具绑定
+
+- [run39157259815/job117762930352](https://github.com/provestx/unnc-year1/actions/runs/39157259815/job/117762930352) 候选与实际 checkout 均为 `a6b0fa7711c71af714be057a622487faf2127760`，base `964b289db78ff7705cff53c7a43e73b04cd508e8`。安装、格式、TypeScript通过；关联8个Node文件54项中38通过、16失败。完整Node、浏览器、promotion均跳过，未发布。
+- 确认失败：`processing-queue-reads` 的函数抽取context缺 `beginPageRead`，`learning-background-refresh` 缺 `beginHistoryRead`；后者另缺实际客户端已导出的 `ConfirmedUnsentGrade`，使原本的失败恢复用例报 ReferenceError。实际React浏览器走真实hook已通过，不能以浏览器通过代替漏跑的Node夹具，也不能把这些ReferenceError归因成网络或模型失败。
+- 端口补齐后，本地还发现队列失败提示已改为“已读取的状态仍保留”，旧测试仍匹配“保留上次确认”；同步提示断言，实际保留整个旧page对象及继续轮询断言不变。修复补齐夹具端口及真实客户端类绑定，保留旧回调/草稿/轮询/迟到响应断言；缓存代际、写入失效、账号隔离及写后重新缓存继续由实际React/Chromium队列用例验证。下次提交前最小检查：本两文件，再跑本PR真实关联选择，并执行最后编辑后的format:check和TypeScript。修复候选的新CI另按其SHA确认，不复用本run的38项称作新候选通过。
+
+
 ## 2026-10-18：资料页签改为实际列表后遗漏旧占位文案断言
 
 - PR131 [run39141489768/job117716677051](https://github.com/provestx/unnc-year1/actions/runs/39141489768/job/117716677051) 候选与实际 checkout 均为 `1423b9dd78709ecf15ac456c1d7025e832306801`，base 为 `eb54dc43b3ef627af0e1ef2a69bb1f0aab4552a7`。安装、格式、TypeScript通过，相关28个Node文件381项中380通过、1失败；完整Node与浏览器回归未运行，未发布。
