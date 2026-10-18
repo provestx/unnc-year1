@@ -93,6 +93,46 @@ async function setup(t, runtime) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: expired or reclaimed queue work is terminal without changing records, fees or claim authority`, async (t) => {
+    const f = await setup(t, runtime);
+    const original = await f.optIn();
+    const now = new Date();
+    for (const state of ["staged", "reclaim_pending", "reclaimed"]) {
+      const record = structuredClone(original);
+      record.status.state = state;
+      if (state === "staged")
+        record.status.retentionUntil = new Date(
+          now.getTime() - 1,
+        ).toISOString();
+      await f.run(
+        "UPDATE material_intakes SET state=?,retention_until=?,payload=? WHERE intake_id=?",
+        state,
+        record.status.retentionUntil,
+        JSON.stringify(record),
+        record.status.intakeId,
+      );
+      const response = await f.call(ALICE, "/intake/queue?limit=20");
+      assert.equal(response.status, 200);
+      const item = (await response.json()).items[0];
+      assert.equal(item.state, "failed");
+      assert.equal(item.errorCode, "RECLAIMED");
+      assert.equal(item.stage, null);
+      assert.equal(f.api.automaticClaim(record, now), null);
+      assert.equal((await f.repository.automaticCandidates(now)).length, 0);
+      assert.deepEqual(await f.repository.load(record.status.intakeId), record);
+      assert.equal(f.jobs.length, 0);
+    }
+    const unknown = structuredClone(original);
+    unknown.status.retentionUntil = new Date(now.getTime() - 1).toISOString();
+    unknown.status.modelJob = {
+      operationId: crypto.randomUUID(),
+      state: "unknown",
+      revision: unknown.status.revision,
+      attempt: 1,
+    };
+    assert.equal(f.api.automaticQueueItem(unknown, now).state, "unknown");
+    assert.equal(f.api.automaticClaim(unknown, now), null);
+  });
   test(`${runtime}: automatic metadata is self scoped, paginated and never dispatches`, async (t) => {
     const f = await setup(t, runtime),
       { api, repository } = f;
