@@ -1,0 +1,291 @@
+{
+  "scope": "Second batch local targeted validation, not full regression or deployment; overlapping groups are not additive.",
+  "branch": "codex/learning-continuity-observability-20261018",
+  "implementationBase": "466c2c4e94f8231da14eb1e1e9b88fb6f96a0fa0",
+  "stackedBase": "d9243a56252066b9e9af428bf9069c8b6a2f6213",
+  "runtime": {
+    "node": "v24.19.0",
+    "playwright": "1.64.0",
+    "chromium": "151.0.7922.173"
+  },
+  "finalWorkingTreeSha256": {
+    "app/learning/LearningProgressStatus.tsx": "f4279e8566da34d51414ac7e987424473735f35df47a5475b6700b9486d084f0",
+    "app/learning/MasteryAnswerPage.tsx": "116ac5c24ad3361bf07f321ccddb374e09d700f3d72ec73f5b03cb8fc119b8a4",
+    "app/learning/NativeFollowupPanel.tsx": "b7e87353d8adc605c3fa75a4efd70a5a182d6ba26318a1eff8db9043297cd39c",
+    "app/learning/PrivateLearningPanel.tsx": "e703df0ae29ccb110488a9426f698e277c169e41a8b5a0388d21315f04e9ed33",
+    "app/learning/learning-records.css": "0873597b2670e88fae6e948c4bb14fb5b2708892b016ba79e8681cf2ae20e8f3",
+    "app/learning/mastery-answer-page.css": "3e2bb34f359f1e995f9336050932ffe74a545feaa1a4411de6656e9aa3bf08c3",
+    "app/learning/native-followup.css": "e34b5f10df6ccfc582d30a0a637535b00de777b8ce552f017341aac154bae585",
+    "app/page.tsx": "1c5d3a9ad8db9bc2ecf1ec8c4749c2d21b6f17699d1f29a6aca9a4979fdf58df",
+    "app/stage2-workspace.tsx": "644b39bf663dc0369222d01d3a746f98d7c8de5cc2be6c318dec85fb4937c3d9",
+    "cloud/learning/private-source.ts": "ef3a43d146e9e99f474127c3a794d72370e7298e4f62b30c89ba38b7829b0fb1",
+    "cloud/learning/repository.ts": "f4cd4020e1c89e6d33aaa2cf57e482034d4aa69530866f1a627dbc79a8d7e849",
+    "cloud/learning/service.ts": "193d396db83411140300a779dea958de5e9ba49947c6d2639324235ec2cfde2e",
+    "cloud/learning/timing.ts": "5e5a6e591784bb8bf47ab89d4a064148096675cf18d81756395c0adbbce72833",
+    "cloud/model-execution.ts": "f59283928b15e807fbb02e65434a4581aa83c86b34212379aba5297625167f04",
+    "cloud/stage2-router.ts": "f4a121a10ebe3c874a498a203e567a3700406b0f58b174193c797864cd094f15",
+    "lib/learning/client.ts": "fc84dda276fc1a60569c7e0902f8a7793f0b20080ab0402b0a84dc580e39efb7",
+    "lib/learning/domain.ts": "14a899ff8031d1fd7b41c930f8e609a2e326fcb85832e2f164993448c38901e8",
+    "lib/learning/followup-context.ts": "17bf4ac80167c2189cc50681ffa225993e077070682b19fa5f77d3b771f3c4d0",
+    "lib/learning/progress.ts": "fa1334f0006bb1252c4f0df7e8bf2036eed8fc95944542407ac702cffc18a875",
+    "lib/stage2-contracts.ts": "5640259a6987e37f3689885a0f74082b3bc1823fc7ffc4aca590004d25ca58ba",
+    "lib/workbench-state.mjs": "a9bcbb0cd827353b4ae3ff2431372fe97fa0f72bf472f27d70a585a5944683ea",
+    "package-lock.json": "69127438131cea2c2888e420469fc51504e4a7ce46db8960ee4f73d62b4057e6",
+    "package.json": "31830c15e31203e233310d19ac9199b717285d00b22bff13dd5abc44b8cddd40",
+    "tests/browser/frontend-learning-usability.mjs": "30288e0140bd43dc33155610f56686dd02942bc5e4ea9a84176518b9867635fe",
+    "tests/browser/learning-history-summary.mjs": "a1c187aad7a210ded8ebf89118fe789153e0e39fd6907c3de893cfb9c6a9d23d",
+    "tests/browser/learning-navigation-panels.mjs": "7c025732bf600d446fca397952da8be5f7bf844583eca5b93e67cb68619e0575",
+    "tests/browser/learning-progress.mjs": "20782ba9442d2254d21d53a6837542c02444777e6c3f9bc7f79d09f8fccb7f14",
+    "tests/browser/learning-specific-followup.mjs": "e09e9d6c92ed6e581335962c2939d8f8d8a4c88b74236f1438e5211e87202bca",
+    "tests/browser/mastery-question-navigation.mjs": "5d3ccd4d705611a40a627b75d47900f28a30769daeda27b55fcdbdefd03210fd",
+    "tests/browser/practice-prompt-once.mjs": "070dcdabc06fd8b032e37d3be4c350ae31026014f00366245a44a427241ee0a2",
+    "tests/browser/practice-refresh.mjs": "b59b5c4627f7f4101abfc3899631676841667804618d4a47a3edf929849d9d4c",
+    "tests/browser/question-regeneration-ui.mjs": "4691892573091a7886a017e8c148c6566083b782b23eeb9650fb1e4f0574e60f",
+    "tests/browser/stage3-learning.mjs": "77f97569359c11e4a0e997f9b3dc430c1b2df60b064f54a6743779e7ba1a5c58",
+    "tests/browser/stage6-private-recovery.mjs": "6a244de81501be95ac8d7637e0472dc8dc7f0d5adc0c707675b402ee98051f48",
+    "tests/browser/workbench.mjs": "d9e1df99d1173e267a5c0fec5ebe057cc046380a4fc35acb543d2d199edbc5c4",
+    "tests/learning-background-refresh.mjs": "1fbfb6be03b949bc1ef228e79fe7dba9819fe1baaeaffe6f6b6cae068798c1ee",
+    "tests/learning-followup-context.mjs": "f5b787d0b401ec11049d54766f01e463c24c73c2faafbbff701d9c51e674276b",
+    "tests/learning-history-summaries.mjs": "b11444fe03d427de121d7ab4c9291f2c9dedae588ce3a2f5fc874383088fda1f",
+    "tests/learning-list-performance.mjs": "687c449d04737fe1113dbb5d7864f87053f3454ca9bb65747cbaf3f11d48add4",
+    "tests/learning-progress.mjs": "c0fc809e4943edb39cd5c363c7384c052a4320e2eaac203ea373b29507eaf33b",
+    "tests/learning-server-timing.mjs": "49dceb41600b3c114266bfdfef8bd75681a0e98491fa81d6df6fcddf8284fa9a",
+    "tests/model-execution-learning-deadline.mjs": "6b63cffa9b1ce910c000729679d6ad78e4c0b90d2f54892ca6fed0cd3dbcc6c3",
+    "tests/model-execution-native-failures.mjs": "b6d144f86380e909a95d9466d93c5639a82366c4428da122a34612feb2c79581",
+    "tests/stage3-learning-client.mjs": "0e447f5d58a16bfd980b056339b4e2327fb2e518ecb50fc4deaa5998b01b05a7"
+  },
+  "checks": [
+    {
+      "log": "continuity-integration-tests.log",
+      "tests": 99,
+      "exitCode": 0,
+      "boundary": "Before final autosave summary preservation; affected operations revalidated in 18-test final group, types/build/browser rerun."
+    },
+    {
+      "log": "learning-server-timing-final-tests.log",
+      "tests": 106,
+      "exitCode": 0,
+      "boundary": "Final unchanged backend; fake model, local SQLite/workerd/D1; no paid AI."
+    },
+    {
+      "log": "continuity-history-final-stable.log",
+      "tests": 28,
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-history-counts.log",
+      "tests": 1,
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-autosave-summary-final.log",
+      "tests": 18,
+      "exitCode": 0
+    },
+    {
+      "log": "learning-followup-unit.log",
+      "tests": 15,
+      "exitCode": 0
+    },
+    {
+      "log": "learning-specific-followup-browser-final.log",
+      "tests": 9,
+      "exitCode": 0,
+      "boundary": "Before final unrelated autosave summary fix; child index records prior source snapshot."
+    },
+    {
+      "log": "continuity-frontend-usability-seeded.log",
+      "tests": 4,
+      "exitCode": 0,
+      "boundary": "Real local D1 React; material seeded before mount through authenticated intake/confirm."
+    },
+    {
+      "log": "continuity-stage3-browser-verified.log",
+      "tests": 4,
+      "pass": 3,
+      "fail": 1,
+      "exitCode": 1,
+      "boundary": "Archive old exact string timed out; no whole-file pass claim."
+    },
+    {
+      "log": "continuity-stage3-archive-final.log",
+      "tests": 1,
+      "exitCode": 0,
+      "boundary": "After exact archived and restored mode-prefix selectors corrected; rest of same file passed prior run."
+    },
+    {
+      "log": "continuity-history-integrated-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-navigation-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-progress-browser.log",
+      "exitCode": 0
+    },
+    {
+      "log": "learning-followup-navigation-regression-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-mastery-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-types-verified.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-format-last.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-lint-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-last-edit-lint.log",
+      "exitCode": 0
+    },
+    {
+      "log": "continuity-build-verified.log",
+      "exitCode": 0
+    }
+  ],
+  "notes": [
+    "Full lint: 0 errors, 31 pre-existing warnings. Final edits separately linted.",
+    "Source hashes identify final inputs; each check boundary above and evidence document distinguish pre-final edits and final supplemental checks.",
+    "Original first 6/8 specific-followup failure log was overwritten by intermediate rerun; only conversation summary and final separate 9/9 raw log remain. No claim that original raw file was retained.",
+    "Old local failed title/review/privacy/mode selector runs retained; not CI failures.",
+    "No full repository regression, live model, production smoke, deployment or production timings."
+  ],
+  "logs": {
+    "continuity-integration-tests.log": {
+      "sha256": "f71064e5f514c3c9841ab22a2a6309df65ca3bb880b5391b4d5f4a702195d4d4",
+      "bytes": 12834
+    },
+    "learning-server-timing-final-tests.log": {
+      "sha256": "ac63a8f7ef5847a54c68bf61752851f4252be899ec80c54d7c7bc37442437cd5",
+      "bytes": 13336
+    },
+    "learning-server-timing-typecheck.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "learning-server-timing-lint.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "learning-server-timing-format.log": {
+      "sha256": "17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20",
+      "bytes": 66
+    },
+    "continuity-history-final-stable.log": {
+      "sha256": "244673da86708b18a158f11ce17606306f5700eae0963d23452fd61d36ff346a",
+      "bytes": 2913
+    },
+    "continuity-history-counts.log": {
+      "sha256": "7738c20b4d7ee70fa9e7002e9b6bda599f6efd09eff35b94e9ff700f37b9483b",
+      "bytes": 437
+    },
+    "continuity-history-integrated-final.log": {
+      "sha256": "62eb86ee74d2ef8684b7e334783b67cbf274baae3676dc373cca301e69be2557",
+      "bytes": 167
+    },
+    "continuity-navigation-final.log": {
+      "sha256": "3215da0de23779f1ecc9b0b17f3502d4a0b8d81987f16756655ca8a9a34c010c",
+      "bytes": 323
+    },
+    "continuity-progress-browser.log": {
+      "sha256": "1456aa8d35fa2776ece01c426b2411ee2d3dd88ecbacdf599339a6c63f2db5b1",
+      "bytes": 236
+    },
+    "continuity-autosave-summary-final.log": {
+      "sha256": "6e3245b63a6f781d327877793690d01d4f226bfbfb5ff2e1956f1b2c85e5c444",
+      "bytes": 1836
+    },
+    "learning-specific-followup-browser-final.log": {
+      "sha256": "0a67f2777b00314fabeec88faa7388e8a2836b47349b8623f39796168d135f75",
+      "bytes": 1136
+    },
+    "learning-followup-unit.log": {
+      "sha256": "2fbfe4273e21d150e6c87e976cf5df5fea23e5e6ecd639e472e6effbd1269f40",
+      "bytes": 1553
+    },
+    "learning-followup-navigation-regression-final.log": {
+      "sha256": "70080285c25a3eea251cdc6e25dbe7cafdb05286fb8c966a63c0b6f3c43e62c7",
+      "bytes": 280
+    },
+    "learning-followup-navigation-regression.log": {
+      "sha256": "8eacb6a7c3a821182f432356f1a9e8755ecd3d0d7fb332eb139d20a6d13a64f0",
+      "bytes": 416
+    },
+    "continuity-frontend-usability.log": {
+      "sha256": "0c9c67c9b4ff44c09b4fd3cdd765cb8dd81d379eba0040d20e3d937dfa52c5d9",
+      "bytes": 17260
+    },
+    "continuity-frontend-usability-final.log": {
+      "sha256": "5f41814020a0c81341370edfe49a3bde43dc4dad40b10353e2ee555de3a5ddfc",
+      "bytes": 17437
+    },
+    "continuity-frontend-usability-seeded.log": {
+      "sha256": "53f34497e5fc189df3d516f2d29a24d60b2c5ad0aaad08c01923f7161cd4a9db",
+      "bytes": 30494
+    },
+    "continuity-stage3-browser-final.log": {
+      "sha256": "79a8364596155f0df93ee5c43069d863741a51c53095ca25a51dbe3517dad92e",
+      "bytes": 9687
+    },
+    "continuity-stage3-browser-verified.log": {
+      "sha256": "639f86ff65e4b3a3594f0286d8f78a1d9b7ab605cb1aa64e2c24d8d41a85874f",
+      "bytes": 29324
+    },
+    "continuity-stage3-archive-final.log": {
+      "sha256": "bb5d35eabf106f0e6aaf94d04e6914683dcef06f381fa60b7d8e80638c401e69",
+      "bytes": 13042
+    },
+    "continuity-mastery-final.log": {
+      "sha256": "6da7ae14d30adc1412b66a8b0158aae408316d02dedae465c8f4e3cb48f8a936",
+      "bytes": 286
+    },
+    "continuity-types-verified.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "continuity-format-final.log": {
+      "sha256": "8c0f80d4a151ad2fb01df9f20334cc4bced36e9841b0a4c638cbfba457a35aa7",
+      "bytes": 330
+    },
+    "continuity-format-last.log": {
+      "sha256": "1e87b9b86fcab5c06ac511ef8fbee785e97047268a28270f28b54d50553f8c59",
+      "bytes": 247
+    },
+    "continuity-lint-final.log": {
+      "sha256": "8f4f5da4019b035d01d61b825f6e47989a03ce7dd436f9cbbe103b90bd8f02a1",
+      "bytes": 5346
+    },
+    "continuity-last-edit-lint.log": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    "continuity-build-verified.log": {
+      "sha256": "d472359bb198fc6024794b0e64ba4090ef0495cfb94426368d7f2afc5c47beca",
+      "bytes": 3222
+    },
+    "learning-server-timing-report.md": {
+      "sha256": "fdb131fe08de5161c36fc7d7e7650f3a3f1c92577f1af6aa99e60e7c79911c40",
+      "bytes": 6557
+    },
+    "learning-followup-delivery.json": {
+      "sha256": "3d42fdc503136b75ced280b3dc48d8e014a09803288aaf5683e48131001c30c7",
+      "bytes": 4064
+    }
+  },
+  "archive": {
+    "file": "raw-logs.tar.gz",
+    "sha256": "e674cb67aab750d77c7fc462bbaac98d423240953a844a87abdf38e4f27ba766",
+    "bytes": 34947
+  }
+}

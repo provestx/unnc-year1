@@ -7,7 +7,6 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { startStage2Preview } from "../../scripts/stage2-preview.mjs";
-import { textPdf } from "../fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "../..");
 const executablePath = "/usr/bin/chromium";
@@ -107,13 +106,13 @@ async function open(t) {
   await panel.waitFor();
   await panel.getByText("暂无练习记录。", { exact: true }).waitFor();
   await panel
-    .getByText("内测阶段管理员可以查看你的作答，用于改进", { exact: true })
-    .waitFor();
-  await panel
     .getByText(
-      "作答、评分和掌握情况保存到本人网站账号，不同步到本地或 Notion。",
+      "上传内容会交给 DeepSeek 识别；内测期间管理员可以查看你的作答，用于改进",
       { exact: true },
     )
+    .waitFor();
+  await panel
+    .getByText("作答、评分和掌握情况保存到本人网站账号。", { exact: true })
     .waitFor();
   await panel
     .getByText("模拟评分预览：结果仅用于开发验证，没有调用真实 AI。", {
@@ -165,22 +164,29 @@ async function api(page, pathname, body) {
 }
 async function upload(view, taskTitle) {
   const { page } = view;
-  await page.locator("input[type=file]").setInputFiles({
-    name: "synthetic.pdf",
-    mimeType: "application/pdf",
-    buffer: Buffer.from(textPdf()),
+  // Authenticate the synthetic actor and prepare material through the real
+  // intake/confirm API. The separate intake suites cover the upload/review UI.
+  const fixture = view.preview.fixture;
+  const cookies = await view.context.cookies();
+  const token = cookies.find(
+    (cookie) => cookie.name === "workbench-local",
+  )?.value;
+  const actor = [...fixture.tokens].find(([, value]) => value === token)?.[0];
+  assert.ok(actor);
+  const status = await fixture.upload(actor);
+  const input = fixture.confirmation(status);
+  input.tasks[0].title = taskTitle;
+  const response = await fixture.call(actor, "/intake/confirm", {
+    method: "POST",
+    input,
   });
-  await page.getByRole("button", { name: "上传并读取", exact: true }).click();
+  assert.equal(response.status, 200);
+  await fixture.flush();
+  await page.reload();
   await page
-    .getByRole("heading", { name: "核对整理草稿", exact: true })
-    .waitFor({ timeout: 40000 });
-  await page.getByLabel("待办标题", { exact: true }).fill(taskTitle);
-  await page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("region", { name: "本人已上传课件", exact: true })
+    .getByRole("button", { name: "synthetic.pdf", exact: true })
     .click();
-  await page
-    .getByRole("heading", { name: "入库已确认", exact: true })
-    .waitFor();
   const original = page.locator(
     '.material-preview a[href^="/api/local/v2/materials/original?originalId="]',
   );
@@ -359,20 +365,30 @@ test(
     await view.panel
       .getByRole("button", { name: "开始个人练习", exact: true })
       .waitFor();
-    await view.panel.getByRole("button", { name: /^练习 1 ·/ }).waitFor();
-    await view.panel.getByRole("button", { name: /^练习 1 ·/ }).click();
+    await view.panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .waitFor();
+    await view.panel
+      .getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      })
+      .click();
     await savedAnswer(view.panel, "SYNTHETIC_SOURCE_ONLY").waitFor();
     await graded(view, sessionId);
     await view.panel
       .getByRole("button", { name: "归档练习", exact: true })
       .click();
     await view.panel
-      .getByText("此练习已归档，可在保留期内恢复。", { exact: true })
+      .getByText("掌握检测 · 此练习已归档，可在保留期内恢复。", { exact: true })
       .waitFor();
     await view.panel
       .getByRole("button", { name: "恢复练习", exact: true })
       .click();
-    await view.panel.getByText("逐题作答并保存。", { exact: true }).waitFor();
+    await view.panel
+      .getByText("掌握检测 · 逐题作答并保存。", { exact: true })
+      .waitFor();
     const persisted = await api(
       view.page,
       "/api/local/v2/learning/session?sessionId=" + sessionId,

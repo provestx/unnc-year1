@@ -443,3 +443,74 @@ test("material list course metadata requires explicit client opt-in; cached stri
   void _courseId;
   assert.deepEqual(item, previous.materials[0]);
 });
+
+test("SQLite: recovery summaries read one session list and one verified metadata chain, with no answer text or object reads", async (t) => {
+  const f = await setup(t, "SQLite", 1);
+  const service = f.modules.learning;
+  const snapshot = await code.readPrivateOriginalSnapshot(
+    f.DB,
+    ALICE,
+    f.selection.materialVersionId,
+    { materialLifecycle: true, preferQuestions: true },
+  );
+  const saved = [];
+  for (let index = 0; index < 3; index++) {
+    const opened = await service.open(f.actor, {
+      operationId: crypto.randomUUID(),
+      source: f.selection,
+    });
+    saved.push(
+      await service.saveAnswer(f.actor, {
+        ...mutation(opened),
+        questionId: f.selection.questionIds[0],
+        answer: "SYNTHETIC_RECOVERY_BODY",
+        draft: true,
+      }),
+    );
+  }
+  const { counts, reset } = trace(f);
+  const history = await service.readHistory(f.actor, 50, true);
+  assert.equal(history.length, 3);
+  assert.equal(counts.session, 1);
+  assert.equal(counts.snapshot, 1);
+  assert.equal(counts.lifecycle, 1);
+  assert.equal(counts.object, 0);
+  assert.ok(
+    history.every(
+      (entry) =>
+        entry.summary.materialTitle === snapshot.title &&
+        entry.summary.sourceAvailable &&
+        !entry.summary.readOnly &&
+        entry.summary.answeredQuestions === 1 &&
+        entry.summary.totalQuestions === 2,
+    ),
+  );
+  assert.equal(
+    JSON.stringify(history).includes("SYNTHETIC_RECOVERY_BODY"),
+    false,
+  );
+  t.diagnostic(
+    JSON.stringify({
+      scope: "recovery-history-summary",
+      entries: history.length,
+      distinctMaterials: 1,
+      ...counts,
+    }),
+  );
+  reset();
+  await service.readHistory(f.actor);
+  assert.equal(counts.session, 1);
+  assert.equal(counts.snapshot, 0);
+  assert.equal(counts.object, 0);
+  assert.deepEqual(await service.readHistory(f.other, 50, true), []);
+  await revoke(f);
+  const unavailable = await service.readHistory(f.actor, 50, true);
+  assert.ok(
+    unavailable.every(
+      (entry) =>
+        !entry.summary.sourceAvailable &&
+        entry.summary.materialTitle === null &&
+        entry.summary.readOnly,
+    ),
+  );
+});

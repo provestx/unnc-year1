@@ -266,7 +266,9 @@ try {
         .waitFor();
       await panel
         .getByLabel("本人练习历史")
-        .getByRole("button", { name: /^练习 1 ·/ })
+        .getByRole("button", {
+          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+        })
         .click();
       await panel
         .getByText("评分：正确。Synthetic fixture feedback", { exact: true })
@@ -282,7 +284,9 @@ try {
       });
       await restored
         .getByLabel("本人练习历史")
-        .getByRole("button", { name: /^练习 1 ·/ })
+        .getByRole("button", {
+          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+        })
         .click();
       await restored
         .getByText("Native saved and graded answer", { exact: true })

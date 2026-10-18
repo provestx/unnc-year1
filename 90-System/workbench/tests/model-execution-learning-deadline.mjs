@@ -23,7 +23,8 @@ await build({
     loader: "ts",
     contents: `export * from "./cloud/model-request-proof.ts";
       export {createSyntheticModelExecutor} from "./cloud/model-execution.ts";
-      export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";`,
+      export {FiniteBudgetGuard,APPROVED_PLATFORM_AI_LIMITS} from "./cloud/intake/budget.ts";
+      export * from "./cloud/learning/timing.ts";`,
   },
   outfile,
   bundle: true,
@@ -47,7 +48,18 @@ const aborted = (signal) =>
 
 async function fixture(
   t,
-  { revalidate, begin, beforeSend, read, reserve, preflightMs = 1000 } = {},
+  {
+    revalidate,
+    begin,
+    beforeSend,
+    read,
+    reserve,
+    transport,
+    settlement,
+    finish,
+    timeoutMs = 150,
+    preflightMs = 1000,
+  } = {},
 ) {
   const logs = [];
   t.mock.method(console, "error", (line) => logs.push(JSON.parse(line)));
@@ -157,7 +169,7 @@ async function fixture(
     store,
     guard,
     now,
-    timeoutMs: 150,
+    timeoutMs,
     learningPreflightTimeoutMs: preflightMs,
     learningLedger: {
       async begin() {
@@ -169,15 +181,17 @@ async function fixture(
       },
       async finish(result) {
         finished = result;
+        await finish?.();
       },
     },
     async revalidate(_request, _actor, signal) {
       await revalidate?.(++identities, signal);
     },
     validateOutput: async (value) => value,
-    verifySettlement: async () => null,
-    async transport() {
+    verifySettlement: settlement ?? (async () => null),
+    async transport(...args) {
       sends++;
+      if (transport) return transport(...args);
       throw Error("Synthetic transport must never run");
     },
   });
@@ -342,3 +356,98 @@ for (const boundary of ["ledger", "budget-read"])
     assert.equal(f.reservation.reservedCostMicros, 1000000);
     assert.equal(f.sends, 0);
   });
+
+test("executor timings separate provider headers/body/settlement/ledger without changing settled replay", async (t) => {
+  let clock = 0;
+  const observations = [];
+  const f = await fixture(t, {
+    timeoutMs: 5000,
+    revalidate: async () => {
+      clock += 2;
+    },
+    reserve: async () => {
+      clock += 1;
+    },
+    begin: async () => {
+      clock += 3;
+    },
+    beforeSend: async () => {
+      clock += 5;
+    },
+    finish: async () => {
+      clock += 17;
+    },
+    settlement: async () => {
+      clock += 13;
+      return {
+        currency: "CNY",
+        chargedCostMicros: 2016,
+        settlementRef: "synthetic-settlement",
+      };
+    },
+    transport: async (_body, _signal, beforeSend) => {
+      beforeSend();
+      clock += 11;
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: '{"text":"PRIVATE_PROVIDER_OUTPUT_MARKER"}',
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+          },
+        }),
+      );
+      return new Response(
+        new ReadableStream({
+          async pull(controller) {
+            await new Promise(setImmediate);
+            clock += 7;
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      );
+    },
+  });
+  const run = () =>
+    api.withLearningTiming(
+      "/api/local/v2/learning/grade",
+      crypto.randomUUID(),
+      async () => {
+        await f.execute();
+        return new Response("confirmed");
+      },
+      { now: () => clock, log: (entry) => observations.push(entry) },
+    );
+  assert.equal(await (await run()).text(), "confirmed");
+  assert.equal(f.finished.billing, "reported");
+  assert.equal(f.reservation.state, "consumed");
+  for (const [metric, expected] of Object.entries({
+    provider_headers: 11,
+    provider_body: 7,
+    settlement: 13,
+    ledger: 17,
+  }))
+    assert.equal(observations[0].timingsMs[metric], expected, metric);
+  assert.ok(observations[0].counts.model_auth >= 1);
+  assert.ok(observations[0].counts.model_prepare >= 1);
+  assert.ok(observations[0].counts.capture >= 1);
+  assert.equal(observations[0].counts.model_budget, 1);
+  assert.equal(await (await run()).text(), "confirmed");
+  assert.equal(f.sends, 1);
+  assert.equal(observations[1].counts.provider_headers, undefined);
+  assert.equal(observations[1].counts.settlement, undefined);
+  assert.ok(
+    !JSON.stringify(observations).includes("PRIVATE_PROVIDER_OUTPUT_MARKER"),
+  );
+});

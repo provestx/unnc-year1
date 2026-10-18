@@ -678,7 +678,10 @@ export function createD1PrivateLearningSource(
         versionId,
         { ...options, preferQuestions: true, signal },
       );
-      return describe(snapshot, signal);
+      const metadata = await describe(snapshot, signal);
+      return metadata && snapshot
+        ? { ...metadata, title: snapshot.title }
+        : null;
     },
     async learningSourceSnapshot(
       principal: TrustedPrincipal,

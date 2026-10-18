@@ -818,9 +818,9 @@ try {
         .getByText("Native mobile saved answer", { exact: true })
         .waitFor();
       await panel.getByLabel("我的新作答").fill("Native mobile unsaved answer");
-      const current = panel
-        .getByLabel("本人练习历史")
-        .getByRole("button", { name: /^练习 1 ·/ });
+      const current = panel.getByLabel("本人练习历史").getByRole("button", {
+        name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+      });
       await current.click();
       assert.equal(events.length, 1);
       assert.equal(
@@ -845,7 +845,9 @@ try {
       panel = await native.openLearning(page, source, { start: false });
       await panel
         .getByLabel("本人练习历史")
-        .getByRole("button", { name: /^练习 1 ·/ })
+        .getByRole("button", {
+          name: /^(?:继续作答|查看反馈|查看记录) · 练习 1 ·/,
+        })
         .click();
       await panel
         .getByText("Native mobile saved answer", { exact: true })

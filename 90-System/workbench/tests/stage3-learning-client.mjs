@@ -257,7 +257,9 @@ test("lost mutation reply retains exact operation/body and prevents a changed an
     questionId: "SYN-Q1",
     answer: "SYNTHETIC_ORIGINAL",
   };
+  assert.equal(queue.pendingOperationId, null);
   await assert.rejects(queue.perform("answer", input));
+  assert.equal(queue.pendingOperationId, bodies[0].operationId);
   input.answer = "CHANGED_AFTER_LOSS";
   assert.equal(queue.hasPending, true);
   assert.throws(
@@ -268,6 +270,7 @@ test("lost mutation reply retains exact operation/body and prevents a changed an
   assert.deepEqual(bodies[1], bodies[0]);
   assert.equal(bodies[1].answer, "SYNTHETIC_ORIGINAL");
   assert.equal(queue.hasPending, false);
+  assert.equal(queue.pendingOperationId, null);
 });
 test("remaining quota accepts null across session/history/mastery and clears the display; malformed counters stay rejected", async (t) => {
   const remaining = {
@@ -754,4 +757,52 @@ test("confirmed legacy receipt followed by lost readback retries only GET", asyn
   assert.equal(posts, 1);
   assert.equal(gets, 2);
   assert.equal(queue.hasPending, false);
+});
+
+test("history opts into safe summaries, accepts legacy lists, and rejects extra bodies or inconsistent counts", async () => {
+  const entry = {
+    sessionId: ids.session,
+    revision: ids.revision,
+    state: "active",
+    createdAt: time,
+    updatedAt: time,
+  };
+  const summary = {
+    materialVersionId: ids.material,
+    materialTitle: "Persisted title",
+    answeredQuestions: 1,
+    totalQuestions: 2,
+    hasFeedback: false,
+    sourceAvailable: true,
+    readOnly: false,
+  };
+  let requested;
+  const api = client(async (_url, init) => {
+    requested = init;
+    return json({ contractVersion: version, history: [{ ...entry, summary }] });
+  });
+  assert.deepEqual(await api.history(), [{ ...entry, summary }]);
+  assert.equal(requested.headers["X-Learning-History"], "summary");
+  assert.deepEqual(
+    await client(async () =>
+      json({ contractVersion: version, history: [entry] }),
+    ).history(),
+    [entry],
+  );
+  for (const bad of [
+    { answeredQuestions: 3 },
+    { totalQuestions: 0 },
+    { hasFeedback: true },
+    { answers: ["private body"] },
+    { sourceAvailable: false },
+    { materialVersionId: "foreign-version" },
+  ])
+    await rejects(
+      client(async () =>
+        json({
+          contractVersion: version,
+          history: [{ ...entry, summary: { ...summary, ...bad } }],
+        }),
+      ).history(),
+    );
 });

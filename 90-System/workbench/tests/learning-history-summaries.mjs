@@ -1,0 +1,244 @@
+// Offline real SQLite service/repository checks; metadata and model are synthetic.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  code,
+  setup,
+  aliceId,
+  initialSet,
+  selection,
+  answered,
+  mutation,
+  op,
+} from "./stage3-learning-fixture.mjs";
+
+function withMetadata(f, resolve) {
+  return new code.PrivateLearningService({
+    ...f.dependencies,
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata:
+        resolve ??
+        (async (principal, versionId) => ({
+          title: "Persisted lecture title",
+          eligibility: await f.dependencies.materials.eligibility(
+            principal,
+            versionId,
+          ),
+          initialQuestions: await f.dependencies.materials.initialQuestions(
+            principal,
+            versionId,
+          ),
+          qualificationRevision: null,
+        })),
+    },
+  });
+}
+
+test("history summaries use one session list and one distinct-version metadata read, without bodies or detail reads", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(first),
+    questionId: "SYN-Q2",
+    answer: "  ",
+    draft: true,
+  });
+  const second = await answered(f);
+  const grade = mutation(second);
+  await f.service.requestGrade(f.alice, grade);
+  await f.service.executeGrade(f.alice, second.sessionId, grade.operationId);
+  let lists = 0,
+    metadataReads = 0;
+  const summaries = f.repository.historySummaries.bind(f.repository);
+  f.repository.historySummaries = async (...args) => {
+    lists++;
+    return summaries(...args);
+  };
+  f.repository.session = async () => {
+    throw Error("PER_SESSION_DETAIL_READ_FORBIDDEN");
+  };
+  const service = withMetadata(f, async (principal, versionId) => {
+    metadataReads++;
+    assert.equal(principal.accountId, aliceId);
+    return {
+      title: "Persisted lecture title",
+      eligibility: await f.dependencies.materials.eligibility(
+        principal,
+        versionId,
+      ),
+      initialQuestions: await f.dependencies.materials.initialQuestions(
+        principal,
+        versionId,
+      ),
+      qualificationRevision: null,
+    };
+  });
+  const history = await service.readHistory(f.alice, 50, true);
+  assert.equal(lists, 1);
+  assert.equal(metadataReads, 1);
+  const draft = history.find(
+    (entry) => entry.sessionId === first.sessionId,
+  ).summary;
+  assert.deepEqual(draft, {
+    materialVersionId: selection.materialVersionId,
+    materialTitle: "Persisted lecture title",
+    answeredQuestions: 1,
+    totalQuestions: 2,
+    hasFeedback: false,
+    sourceAvailable: true,
+    readOnly: false,
+  });
+  assert.equal(
+    history.find((entry) => entry.sessionId === second.sessionId).summary
+      .hasFeedback,
+    true,
+  );
+  for (const secret of [
+    "SYNTHETIC_ANSWER_ONLY",
+    "answers",
+    "sourceText",
+    "Explain the synthetic concept.",
+    "feedback",
+  ])
+    assert.equal(JSON.stringify(history).includes(secret), false, secret);
+  assert.deepEqual(await service.readHistory(f.bob, 50, true), []);
+  assert.equal(metadataReads, 1);
+});
+
+test("old history callers pay no metadata cost; missing title is explicit; source revocation and changed content cannot return a name", async (t) => {
+  const f = await setup(t);
+  await answered(f);
+  let reads = 0;
+  const service = withMetadata(f, async (principal, versionId) => {
+    reads++;
+    return {
+      eligibility: await f.dependencies.materials.eligibility(
+        principal,
+        versionId,
+      ),
+      initialQuestions: await f.dependencies.materials.initialQuestions(
+        principal,
+        versionId,
+      ),
+      qualificationRevision: null,
+    };
+  });
+  assert.equal((await service.readHistory(f.alice))[0].summary, undefined);
+  assert.equal(reads, 0);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.materialTitle,
+    null,
+  );
+  await f.eligible(false);
+  const unavailable = (await service.readHistory(f.alice, 50, true))[0].summary;
+  assert.equal(unavailable.sourceAvailable, false);
+  assert.equal(unavailable.readOnly, true);
+  assert.equal(unavailable.materialTitle, null);
+  await f.eligible(true);
+  const changed = structuredClone(initialSet);
+  changed.questions[0].prompt = "Changed persisted prompt";
+  await f.source(changed);
+  assert.equal(
+    (await withMetadata(f).readHistory(f.alice, 50, true))[0].summary
+      .sourceAvailable,
+    false,
+  );
+});
+
+test("display-only title never changes an existing verified source fingerprint", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const before = await f.service.readSession(f.alice, saved.sessionId);
+  const service = withMetadata(f);
+  assert.equal(
+    (await service.readHistory(f.alice, 50, true))[0].summary.sourceAvailable,
+    true,
+  );
+  const after = await service.readSession(f.alice, saved.sessionId);
+  assert.deepEqual(after.source, before.source);
+});
+
+test("history metadata fan-out is capped at six, deduplicated, and identity is checked after every result", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const stored = await f.repository.session(aliceId, saved.sessionId);
+  const versions = Array.from({ length: 14 }, () => op());
+  const rows = [];
+  for (const id of versions) {
+    const source = await code.resolveLearningSource(
+      {
+        eligibility: async () => ({
+          materialVersionId: id,
+          eligible: true,
+          initialQuestions: "ready",
+        }),
+        initialQuestions: async () => ({
+          ...initialSet,
+          materialVersionId: id,
+        }),
+      },
+      f.alice,
+      { ...stored.source.selection, materialVersionId: id },
+    );
+    rows.push({
+      entry: {
+        sessionId: op(),
+        revision: op(),
+        state: "active",
+        createdAt: stored.createdAt,
+        updatedAt: stored.updatedAt,
+      },
+      source,
+      answeredQuestions: 0,
+      totalQuestions: 1,
+      hasFeedback: false,
+    });
+  }
+  let active = 0,
+    peak = 0,
+    reads = 0;
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: {
+      ...f.repository,
+      historySummaries: async () => [
+        ...rows,
+        { ...rows[0], entry: { ...rows[0].entry, sessionId: op() } },
+      ],
+    },
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata: async (_principal, id) => {
+        reads++;
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise(setImmediate);
+        active--;
+        return {
+          title: "Verified saved title",
+          eligibility: {
+            materialVersionId: id,
+            eligible: true,
+            initialQuestions: "ready",
+          },
+          initialQuestions: { ...initialSet, materialVersionId: id },
+          qualificationRevision: null,
+        };
+      },
+    },
+  });
+  const history = await service.readHistory(f.alice, 50, true);
+  assert.equal(history.length, 15);
+  assert.equal(reads, 14);
+  assert.equal(peak, 6);
+  assert.ok(history.every((entry) => entry.summary.sourceAvailable));
+  const revoked = withMetadata(f, async () => {
+    await f.revoke();
+    return null;
+  });
+  await assert.rejects(
+    revoked.readHistory(f.alice, 50, true),
+    (error) => error.code === "AUTH_REQUIRED",
+  );
+});

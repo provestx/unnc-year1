@@ -264,6 +264,28 @@ export type CommitPlan = {
   mastery: readonly { expectedRevision: string | null; value: Mastery }[];
   checks: readonly SqlCheck[];
 };
+export type LearningHistoryEntry = Pick<
+  LearningSession,
+  "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
+>;
+export type LearningHistorySummary = {
+  materialVersionId: string;
+  materialTitle: string | null;
+  answeredQuestions: number;
+  totalQuestions: number;
+  hasFeedback: boolean;
+  sourceAvailable: boolean;
+  readOnly: boolean;
+};
+// Internal projection: source evidence stays on the server; no answer body is
+// needed by the service to enrich the public recovery list.
+export type LearningHistorySnapshot = {
+  entry: LearningHistoryEntry;
+  source: VerifiedSource;
+  answeredQuestions: number;
+  totalQuestions: number;
+  hasFeedback: boolean;
+};
 export interface LearningRepository {
   session(ownerId: string, sessionId: string): Promise<LearningSession | null>;
   history(
@@ -275,6 +297,10 @@ export interface LearningRepository {
       "sessionId" | "revision" | "state" | "createdAt" | "updatedAt" | "mode"
     >[]
   >;
+  historySummaries?(
+    ownerId: string,
+    limit: number,
+  ): Promise<readonly LearningHistorySnapshot[]>;
   mastery(ownerId: string, key: string): Promise<Mastery | null>;
   masteryBatch?(
     ownerId: string,

@@ -883,6 +883,8 @@ export interface IntakePort {
   ): Promise<IntakeStatus>;
 }
 export type LearningSourceSnapshot = {
+  // Display metadata only; never part of verified source fingerprints.
+  title?: string;
   eligibility: Eligibility;
   initialQuestions: InitialQuestionSet | null;
   qualificationRevision: string | null;

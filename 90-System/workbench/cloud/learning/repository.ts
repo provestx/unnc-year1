@@ -1,3 +1,4 @@
+import { timeLearning } from "./timing";
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import {
@@ -8,6 +9,7 @@ import {
   learningQuestionSchema,
   type CommitPlan,
   type LearningRepository,
+  type LearningHistorySnapshot,
   type LearningSession,
   type Mastery,
   type Receipt,
@@ -226,9 +228,10 @@ export class D1LearningRepository implements LearningRepository {
   constructor(readonly db: D1Database) {}
   async followupCandidates(ownerId: string) {
     owner(ownerId);
-    const rows = await this.db
-      .prepare(
-        `SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
+    const rows = await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
       m.mastery_key,m.revision AS mastery_revision,m.payload AS mastery_payload,
       json_extract(m.payload,'$.answerId') AS answerId
       FROM private_learning_mastery m JOIN private_learning_sessions s ON s.owner_id=m.owner_id AND s.session_id=m.session_id
@@ -239,16 +242,17 @@ export class D1LearningRepository implements LearningRepository {
         AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
         AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
       ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
-      )
-      .bind(ownerId)
-      .all<
-        SessionRow & {
-          mastery_key: string;
-          mastery_revision: string;
-          mastery_payload: string;
-          answerId: string;
-        }
-      >();
+        )
+        .bind(ownerId)
+        .all<
+          SessionRow & {
+            mastery_key: string;
+            mastery_revision: string;
+            mastery_payload: string;
+            answerId: string;
+          }
+        >(),
+    );
     if (!rows.success) throw unavailable();
     return rows.results.map((row) => {
       if (row.owner_id !== ownerId || !uuid.safeParse(row.answerId).success)
@@ -273,9 +277,10 @@ export class D1LearningRepository implements LearningRepository {
   }
   async followupBases(ownerId: string) {
     owner(ownerId);
-    const result = await this.db
-      .prepare(
-        `SELECT s.session_id AS sessionId,
+    const result = await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT s.session_id AS sessionId,
       json_extract(m.payload,'$.answerId') AS answerId
       FROM private_learning_mastery m JOIN private_learning_sessions s
       ON s.owner_id=m.owner_id AND s.session_id=m.session_id
@@ -286,9 +291,10 @@ export class D1LearningRepository implements LearningRepository {
         AND json_extract(done.payload,'$.guided.basis.sessionId')=s.session_id
         AND json_extract(done.payload,'$.guided.basis.answerId')=json_extract(m.payload,'$.answerId'))
       ORDER BY s.updated_at DESC,s.session_id,m.mastery_key LIMIT 20`,
-      )
-      .bind(ownerId)
-      .all<{ sessionId: string; answerId: string }>();
+        )
+        .bind(ownerId)
+        .all<{ sessionId: string; answerId: string }>(),
+    );
     if (
       !result.success ||
       result.results.some(
@@ -307,21 +313,25 @@ export class D1LearningRepository implements LearningRepository {
     owner(ownerId);
     uuid.parse(basis.sessionId);
     uuid.parse(basis.answerId);
-    return !!(await this.db
-      .prepare(
-        `SELECT 1 found FROM private_learning_sessions
+    return !!(await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT 1 found FROM private_learning_sessions
       WHERE owner_id=? AND json_extract(payload,'$.mode')='drill'
       AND json_extract(payload,'$.guided.basis.sessionId')=?
       AND json_extract(payload,'$.guided.basis.answerId')=?
       AND json_extract(payload,'$.guided.state')='passed' LIMIT 1`,
-      )
-      .bind(ownerId, basis.sessionId, basis.answerId)
-      .first());
+        )
+        .bind(ownerId, basis.sessionId, basis.answerId)
+        .first(),
+    ));
   }
 
   private async batch(statements: readonly SqlCheck[]) {
-    const results = await this.db.batch(
-      statements.map((s) => this.db.prepare(s.sql).bind(...s.bindings)),
+    const results = await timeLearning("db_write", () =>
+      this.db.batch(
+        statements.map((s) => this.db.prepare(s.sql).bind(...s.bindings)),
+      ),
     );
     if (results.some((r) => !r.success)) throw unavailable();
   }
@@ -381,12 +391,14 @@ export class D1LearningRepository implements LearningRepository {
     if (!uuid.safeParse(sessionId).success)
       throw new LearningError("INVALID_INPUT");
     try {
-      const row = await this.db
-        .prepare(
-          "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
-        )
-        .bind(ownerId, sessionId)
-        .first<SessionRow>();
+      const row = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+          )
+          .bind(ownerId, sessionId)
+          .first<SessionRow>(),
+      );
       return row ? this.decodeSession(row) : null;
     } catch {
       throw unavailable();
@@ -405,12 +417,14 @@ export class D1LearningRepository implements LearningRepository {
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new LearningError("INVALID_INPUT");
     try {
-      const result = await this.db
-        .prepare(
-          "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? ORDER BY updated_at DESC,session_id LIMIT ?",
-        )
-        .bind(ownerId, limit)
-        .all<SessionRow>();
+      const result = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? ORDER BY updated_at DESC,session_id LIMIT ?",
+          )
+          .bind(ownerId, limit)
+          .all<SessionRow>(),
+      );
       if (!result.success) throw unavailable();
       return result.results.map((row) => {
         const { sessionId, revision, state, createdAt, updatedAt, mode } =
@@ -428,17 +442,66 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
   }
+  async historySummaries(
+    ownerId: string,
+    limit: number,
+  ): Promise<readonly LearningHistorySnapshot[]> {
+    owner(ownerId);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      throw new LearningError("INVALID_INPUT");
+    try {
+      const result = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions WHERE owner_id=? ORDER BY updated_at DESC,session_id LIMIT ?",
+          )
+          .bind(ownerId, limit)
+          .all<SessionRow>(),
+      );
+      if (!result.success) throw unavailable();
+      return result.results.map((row) => {
+        const session = this.decodeSession(row);
+        const { sessionId, revision, state, createdAt, updatedAt, mode } =
+          session;
+        const latest = new Map(
+          session.answers.map((answer) => [answer.questionId, answer]),
+        );
+        return {
+          entry: {
+            sessionId,
+            revision,
+            state,
+            createdAt,
+            updatedAt,
+            ...(mode ? { mode } : {}),
+          },
+          source: session.source,
+          answeredQuestions: session.source.questions.filter((question) =>
+            latest.get(question.questionId)?.text.trim(),
+          ).length,
+          totalQuestions: session.source.questions.length,
+          hasFeedback: session.source.questions.every((question) =>
+            Boolean(latest.get(question.questionId)?.grade),
+          ),
+        };
+      });
+    } catch {
+      throw unavailable();
+    }
+  }
   async mastery(ownerId: string, key: string): Promise<Mastery | null> {
     owner(ownerId);
     if (!z.string().min(1).max(400).safeParse(key).success)
       throw new LearningError("INVALID_INPUT");
     try {
-      const row = await this.db
-        .prepare(
-          "SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key=?",
-        )
-        .bind(ownerId, key)
-        .first<MasteryRow>();
+      const row = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key=?",
+          )
+          .bind(ownerId, key)
+          .first<MasteryRow>(),
+      );
       return row ? this.decodeMastery(row) : null;
     } catch {
       throw unavailable();
@@ -457,12 +520,14 @@ export class D1LearningRepository implements LearningRepository {
       throw new LearningError("INVALID_INPUT");
     if (!keys.length) return [];
     try {
-      const result = await this.db
-        .prepare(
-          `SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key IN (${keys.map(() => "?").join(",")})`,
-        )
-        .bind(ownerId, ...keys)
-        .all<MasteryRow>();
+      const result = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            `SELECT owner_id,mastery_key,revision,session_id,payload FROM private_learning_mastery WHERE owner_id=? AND mastery_key IN (${keys.map(() => "?").join(",")})`,
+          )
+          .bind(ownerId, ...keys)
+          .all<MasteryRow>(),
+      );
       if (!result.success) throw unavailable();
       const values = new Map<string, Mastery>();
       for (const row of result.results) {
@@ -486,12 +551,14 @@ export class D1LearningRepository implements LearningRepository {
     operationId: string,
   ): Promise<StoredOperation | null> {
     try {
-      const row = await this.db
-        .prepare(
-          "SELECT owner_id,route,operation_id,request_hash,session_id,revision,receipt,evidence FROM private_learning_operations WHERE owner_id=? AND route=? AND operation_id=?",
-        )
-        .bind(ownerId, route, operationId)
-        .first<OperationRow>();
+      const row = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT owner_id,route,operation_id,request_hash,session_id,revision,receipt,evidence FROM private_learning_operations WHERE owner_id=? AND route=? AND operation_id=?",
+          )
+          .bind(ownerId, route, operationId)
+          .first<OperationRow>(),
+      );
       if (!row) return null;
       const receipt = parsed(receiptSchema, row.receipt),
         evidence = parsed(evidenceSchema, row.evidence);
@@ -532,12 +599,14 @@ export class D1LearningRepository implements LearningRepository {
       if (exact) throw unavailable();
       // A later revision must itself have immutable same-transaction evidence.
       // An arbitrary replacement row is not proof the old write was saved.
-      const proof = await this.db
-        .prepare(
-          "SELECT evidence FROM private_learning_operations WHERE owner_id=? AND session_id=? AND revision=?",
-        )
-        .bind(row.owner_id, current.sessionId, current.revision)
-        .first<{ evidence: string }>();
+      const proof = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            "SELECT evidence FROM private_learning_operations WHERE owner_id=? AND session_id=? AND revision=?",
+          )
+          .bind(row.owner_id, current.sessionId, current.revision)
+          .first<{ evidence: string }>(),
+      );
       if (
         !proof ||
         json(parsed(evidenceSchema, proof.evidence).session) !== json(current)
@@ -555,17 +624,19 @@ export class D1LearningRepository implements LearningRepository {
         if (json(currentMastery) !== json(value)) throw unavailable();
       } else {
         if (exact) throw unavailable();
-        const proof = await this.db
-          .prepare(
-            "SELECT o.evidence FROM private_learning_operations o,json_each(o.evidence,'$.mastery') m WHERE o.owner_id=? AND o.session_id=? AND json_extract(m.value,'$.key')=? AND json_extract(m.value,'$.revision')=? LIMIT 1",
-          )
-          .bind(
-            row.owner_id,
-            currentMastery.sessionId,
-            currentMastery.key,
-            currentMastery.revision,
-          )
-          .first<{ evidence: string }>();
+        const proof = await timeLearning("db_read", () =>
+          this.db
+            .prepare(
+              "SELECT o.evidence FROM private_learning_operations o,json_each(o.evidence,'$.mastery') m WHERE o.owner_id=? AND o.session_id=? AND json_extract(m.value,'$.key')=? AND json_extract(m.value,'$.revision')=? LIMIT 1",
+            )
+            .bind(
+              row.owner_id,
+              currentMastery.sessionId,
+              currentMastery.key,
+              currentMastery.revision,
+            )
+            .first<{ evidence: string }>(),
+        );
         const manifest = proof && parsed(evidenceSchema, proof.evidence);
         const snapshot = manifest?.mastery.find(
           (m) =>
