@@ -22,6 +22,11 @@
 
 - PR118 修复同步后的 [run39093840046/job117576208802](https://github.com/provestx/unnc-year1/actions/runs/39093840046/job/117576208802) 自然成功，候选与actual checkout均为 `be43a27c7a2d5e6dbc711eddc88eaab750b7d826`，base e2de703；42套定向564/564、fail/cancel/skip0，138272.45ms，exit0/signal=null/spawnError=null、fullNode=false，raw SHA256 `25f6db311d1d9b2ff0b4bae18a71b939afda58b5c19c6560688f014bb07c8067`。格式run39093840064成功，实际checkout为merge `98a6256b1a36f3973cca3a24b960044f48c25146`。完整回归/浏览器/provenance job仍按feature条件skipped。最后仅补记本节与证据文档，不改变此已验证产品代码；文档提交的后续检查另按其真实head报告，不借旧pass代替。
 
+## 2026-10-18：堆叠合并中间 main 尚未包含最终固定来源登记
+
+- 用户已批准合并发布PR117/118及两项精确来源登记；登记与正反测试位于PR118。先正常合并PR117为main `2d3425a8598b883da9340d20f0fd824f89a79510`，已核实其tree等于受测e2de703。真实 [run39096692524/job117584537595](https://github.com/provestx/unnc-year1/actions/runs/39096692524/job/117584537595) 的候选与actual checkout均为该中间main；唯一执行job是promotion_provenance，报 `Main must be the merge of the final integration pull request`，exit1，Node/浏览器/feature均skipped，不是学术功能断言失败或完整回归执行。raw SHA256 `11da0e378d0bb38c026eaf5acbf1efb6ef59684f17f820939d64d73becb41904`。
+- 已确认原因：中间main没有PR118中的117/118精确登记，因此固定来源识别不匹配，默认integration门禁拒绝。该状态不用于发布，不改校验绕过。后续按堆叠顺序将PR118转到main，保持HEAD与内容树校验，并在最终main含登记后核对其自己的promotion结果；当前尚不宣称最终main已通过或已发布。下次此类链条先明确最终来源登记在哪个PR，并将中间main的来源失败单独记录，禁止据此重跑功能测试或放宽分支、HEAD、PR合并来源与同树检查。
+
 ## 2026-10-16：PDF 修复后真实草稿冒烟409，按用户要求暂停后续验证
 
 - H `dbf53d4b8cd852f086889a48415ab2de75d913ec` 的 Linux 定向 [38925598981](https://github.com/provestx/unnc-year1/actions/runs/38925598981) 成功：docs5/5、runtime215/215、13Node148/148、实际构建PDF1/1、focus8/8，零skip，三个child0/null/null；类型/lint/格式/build通过。fullRegression=false，不冒称完整回归。PR50合并为 M `add4c12fc069202208db0da91b01481b274c3c84`，同tree `8c1912d03b139ba9386c7b30c9148c6396a62cfc`，仅上传38926483027三job成功、没有切流。
