@@ -30,6 +30,10 @@ import {
   type PracticeRemaining,
 } from "../../lib/learning/client";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  SavedPracticeDialog,
+  privatePracticeBlocked,
+} from "./SavedPracticeDialog";
 import "./learning-records.css";
 
 type Props = {
@@ -103,6 +107,34 @@ function BoundPrivateLearningPanel({
   const requestedSession = useRef<string | null>(null);
   const previousSessionTarget = useRef(practiceSessionId);
   const leavePrompts = useRef(new LeavePromptCoordinator());
+  const [historyCard, setHistoryCard] = useState<
+    LearningHistory[number] | null
+  >(null);
+  const cardEntry = useRef<HTMLButtonElement | null>(null);
+  const [showDeleted, setShowDeleted] = useRetainedState(
+    "ui:learning:deleted",
+    false,
+  );
+  useEffect(() => {
+    const conceal = () => {
+      if (privatePracticeBlocked() || document.visibilityState !== "visible")
+        setHistoryCard(null);
+    };
+    const observer = new MutationObserver(conceal);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: [
+        "data-workbench-revalidating",
+        "data-workbench-session-hidden",
+        "data-workbench-maintenance",
+      ],
+    });
+    document.addEventListener("visibilitychange", conceal);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", conceal);
+    };
+  }, []);
   const [history, setHistory, beginHistoryRead] =
     useRetainedState<LearningHistory>("learning:history", []);
   const [historyState, setHistoryState] = useState<
@@ -476,7 +508,11 @@ function BoundPrivateLearningPanel({
       if (!scope.controller.signal.aborted) setBusy(false);
     }
   };
-  const restoreHistory = async (sessionId: string, viewFeedback = false) => {
+  const restoreHistory = async (
+    sessionId: string,
+    viewFeedback = false,
+    fromCard = false,
+  ) => {
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending || !allowReplacement()) return;
     inProgress.current = true;
@@ -487,13 +523,13 @@ function BoundPrivateLearningPanel({
     try {
       const value = await scope.client.session(sessionId);
       if (scope.controller.signal.aborted) return;
-      if (presentation !== "history" && value.mode === "drill") {
+      if (!fromCard && presentation !== "history" && value.mode === "drill") {
         setError("这份记录属于精细追问，请从精细追问入口继续。");
         return;
       }
       showSession(value, scope);
       setHistoryFeedbackSessionId(viewFeedback ? value.sessionId : null);
-      if (presentation === "practice") {
+      if (presentation === "practice" && !fromCard) {
         setFocused(true);
         onSessionOpen?.(value.sessionId);
       }
@@ -580,7 +616,7 @@ function BoundPrivateLearningPanel({
       ? history
           .filter((entry) => entry.state === "active" && entry.mode !== "drill")
           .slice(0, 3)
-      : history;
+      : history.filter((entry) => showDeleted || entry.state !== "archived");
   if (
     presentation === "practice" &&
     focused &&
@@ -799,6 +835,83 @@ function BoundPrivateLearningPanel({
         ) : (
           <p>此课件还没有可用的回忆题，可在资料详情中点击“重新生成回忆题”。</p>
         ))}
+      {historyCard && (
+        <SavedPracticeDialog
+          key={historyCard.sessionId}
+          entry={historyCard}
+          entryButton={cardEntry}
+          session={
+            session?.sessionId === historyCard.sessionId ? session : null
+          }
+          busy={busy}
+          pending={pending}
+          error={error}
+          recovery={
+            <>
+              {pending && !conflict && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void mutate().then((value) => {
+                      if (value?.state === "archived") setHistoryCard(null);
+                    })
+                  }
+                >
+                  {reconcileLabel}
+                </button>
+              )}
+              {conflict && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void recoverConflict()}
+                >
+                  刷新当前练习并保留作答
+                </button>
+              )}
+            </>
+          }
+          onClose={() => setHistoryCard(null)}
+          onRetry={() => void restoreHistory(historyCard.sessionId, true, true)}
+          onFollowup={
+            onFollowup
+              ? (basis) => {
+                  setHistoryCard(null);
+                  onFollowup(basis);
+                }
+              : undefined
+          }
+          onContinue={() => {
+            if (
+              !session ||
+              session.sessionId !== historyCard.sessionId ||
+              session.state !== "active" ||
+              session.readOnly
+            )
+              return;
+            setHistoryCard(null);
+            if (onContinue)
+              onContinue(session.sessionId, session.mode || "mastery");
+            else {
+              setFocused(true);
+              onSessionOpen?.(session.sessionId);
+            }
+          }}
+          onDelete={() => {
+            if (mutationInput)
+              void mutate("archive", mutationInput).then((value) => {
+                if (value?.state === "archived") setHistoryCard(null);
+              });
+          }}
+          onRestore={() => {
+            if (mutationInput)
+              void mutate("restore", mutationInput).then((value) => {
+                if (value?.state === "active") setHistoryCard(null);
+              });
+          }}
+        />
+      )}
       <div aria-label="本人练习历史" className="learning-history">
         <h4>
           {presentation === "practice" ? "最近保存的练习" : "已保存的练习"}
@@ -810,6 +923,16 @@ function BoundPrivateLearningPanel({
         >
           刷新练习列表
         </button>
+        {presentation !== "practice" && (
+          <label>
+            <input
+              type="checkbox"
+              checked={showDeleted}
+              onChange={(event) => setShowDeleted(event.target.checked)}
+            />{" "}
+            显示已删除练习
+          </label>
+        )}
         {historyState === "loading" && <p role="status">正在读取练习列表…</p>}
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
@@ -840,12 +963,11 @@ function BoundPrivateLearningPanel({
                 <button
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
-                  onClick={() =>
-                    void restoreHistory(
-                      entry.sessionId,
-                      entry.summary?.hasFeedback,
-                    )
-                  }
+                  onClick={(event) => {
+                    cardEntry.current = event.currentTarget;
+                    setHistoryCard(entry);
+                    void restoreHistory(entry.sessionId, true, true);
+                  }}
                 >
                   {entry.summary?.hasFeedback
                     ? "查看反馈"
@@ -867,7 +989,7 @@ function BoundPrivateLearningPanel({
           </ul>
         )}
       </div>
-      {session && (
+      {session && !historyCard && presentation === "inline" && (
         <div
           hidden={Boolean(
             withdrawnMaterialVersionId &&

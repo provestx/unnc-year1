@@ -53,3 +53,81 @@
   white-space: normal;
   text-align: left;
 }
+
+[data-slot="dialog-overlay"]:has(~ .saved-practice-dialog),
+[data-slot="alert-dialog-overlay"]:has(~ .saved-practice-delete) {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #12221ccc;
+}
+.saved-practice-dialog,
+.saved-practice-delete {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 51;
+  transform: translate(-50%, -50%);
+  width: min(760px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid #dce5dd;
+  border-radius: 16px;
+  background: var(--card, white);
+  color: #243e31;
+  box-shadow: 0 16px 64px #12221c40;
+  overflow-wrap: anywhere;
+}
+.saved-practice-dialog h2,
+.saved-practice-delete h2 {
+  margin: 0;
+  padding-right: 36px;
+  font-size: 21px;
+  line-height: 1.5;
+}
+.saved-practice-dialog p,
+.saved-practice-delete p {
+  line-height: 1.75;
+}
+.saved-practice-dialog button,
+.saved-practice-delete button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #c8d7cb;
+  border-radius: 8px;
+}
+.saved-practice-dialog [data-slot="dialog-close"] {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  padding: 10px;
+}
+.saved-practice-dialog .saved-practice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.saved-practice-dialog .learning-answer-history article {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid #dce5dd;
+  border-radius: 12px;
+}
+.saved-practice-answer {
+  white-space: pre-wrap;
+}
+[data-slot="alert-dialog-overlay"]:has(~ .saved-practice-delete) {
+  z-index: 52;
+}
+.saved-practice-delete {
+  z-index: 53;
+  width: min(480px, calc(100vw - 32px));
+}
+@media (max-width: 480px) {
+  .saved-practice-dialog,
+  .saved-practice-delete {
+    padding: 20px;
+  }
+}

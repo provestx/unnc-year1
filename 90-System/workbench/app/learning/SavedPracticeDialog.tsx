@@ -1,0 +1,247 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "../../components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogCancel,
+  AlertDialogAction,
+  AlertDialogFooter,
+} from "../../components/ui/alert-dialog";
+import type { LearningHistory } from "../../lib/learning/client";
+import {
+  usableGuidedPrompt,
+  type LearningSession,
+} from "../../lib/learning/domain";
+import type { FollowupBasis } from "../../lib/learning/followup-context";
+
+export const privatePracticeBlocked = () =>
+  typeof document !== "undefined" &&
+  [
+    "data-workbench-revalidating",
+    "data-workbench-session-hidden",
+    "data-workbench-maintenance",
+  ].some((name) => document.documentElement.hasAttribute(name));
+
+export function SavedPracticeDialog({
+  entry,
+  session,
+  busy,
+  pending,
+  error,
+  recovery,
+  onClose,
+  onContinue,
+  onDelete,
+  onRestore,
+  onRetry,
+  onFollowup,
+  entryButton,
+}: {
+  entry: LearningHistory[number];
+  session: LearningSession | null;
+  busy: boolean;
+  pending: boolean;
+  error: string;
+  recovery: React.ReactNode;
+  onClose: () => void;
+  onContinue: () => void;
+  onDelete: () => void;
+  onRestore: () => void;
+  onRetry: () => void;
+  onFollowup?: (basis: FollowupBasis) => void;
+  entryButton: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [feedback, setFeedback] = useState(true);
+  const locked = busy || pending;
+  const archived = (session?.state ?? entry.state) === "archived";
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !locked) onClose();
+      }}
+    >
+      <DialogContent
+        className="saved-practice-dialog"
+        closeButtonLabel="关闭练习卡片"
+        showCloseButton={!locked}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (
+            !privatePracticeBlocked() &&
+            document.visibilityState === "visible" &&
+            entryButton.current?.isConnected
+          )
+            entryButton.current.focus({ preventScroll: true });
+        }}
+      >
+        <DialogTitle>
+          {entry.summary?.materialTitle ?? "已保存的练习"}
+        </DialogTitle>
+        <DialogDescription>
+          {entry.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+          {archived ? "已删除，可在保留期内恢复" : "已保存"}
+        </DialogDescription>
+        {entry.summary && (
+          <p>
+            已答 {entry.summary.answeredQuestions}/
+            {entry.summary.totalQuestions} 题
+          </p>
+        )}
+        {busy && <p role="status">正在读取或核对练习，请稍候。</p>}
+        {error && <p role="alert">{error}</p>}
+        {recovery}
+        {!session && !busy && !pending && (
+          <button type="button" onClick={onRetry}>
+            重试读取练习
+          </button>
+        )}
+        {session && (
+          <>
+            {(session.job?.state === "unknown" ||
+              session.job?.delivery === "possibly_sent") && (
+              <p role="status">此前批改结果待确认，不会自动重发或退额。</p>
+            )}
+            {session.readOnly && (
+              <p role="status">材料资格已变化，此练习只读。</p>
+            )}
+            <div className="saved-practice-actions">
+              {!archived && (
+                <button
+                  type="button"
+                  disabled={locked || session.readOnly}
+                  onClick={onContinue}
+                >
+                  继续答题
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={locked}
+                onClick={() => setFeedback((value) => !value)}
+              >
+                {feedback ? "收起反馈" : "查看反馈"}
+              </button>
+              {archived ? (
+                <button
+                  type="button"
+                  disabled={locked || session.readOnly}
+                  onClick={onRestore}
+                >
+                  恢复练习
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  删除该练习
+                </button>
+              )}
+            </div>
+            {feedback && (
+              <section
+                className="learning-answer-history"
+                aria-label="练习反馈"
+              >
+                <h4>原答与补答记录</h4>
+                {!session.answers.length && <p>这轮尚未保存作答。</p>}
+                {session.answers.map((saved, index) => (
+                  <article key={saved.answerId}>
+                    <h4>
+                      第 {index + 1} 次保存 · 第{" "}
+                      {session.source.questions.findIndex(
+                        (q) => q.questionId === saved.questionId,
+                      ) + 1}{" "}
+                      题
+                    </h4>
+                    <p className="learning-question">
+                      {session.guided?.prompt ||
+                        session.source.questions.find(
+                          (q) => q.questionId === saved.questionId,
+                        )?.prompt}
+                    </p>
+                    <p className="saved-practice-answer">{saved.text}</p>
+                    {saved.grade ? (
+                      <>
+                        <p className="learning-grade">
+                          {
+                            {
+                              correct: "正确",
+                              partial: "部分正确",
+                              incorrect: "需要修正",
+                            }[saved.grade.verdict]
+                          }
+                          。{saved.grade.feedback}
+                        </p>
+                        {saved.grade.keyPoints && (
+                          <ul>
+                            {saved.grade.keyPoints.map((point, n) => (
+                              <li key={n}>{point}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {onFollowup &&
+                          session.mode !== "drill" &&
+                          saved.grade.verdict !== "correct" &&
+                          usableGuidedPrompt(
+                            saved.grade.nextPrompt,
+                            session.source.questions.find(
+                              (q) => q.questionId === saved.questionId,
+                            )?.prompt ?? "",
+                          ) && (
+                            <button
+                              type="button"
+                              disabled={
+                                locked || Boolean(session.readOnly) || archived
+                              }
+                              onClick={() =>
+                                onFollowup({
+                                  sessionId: session.sessionId,
+                                  answerId: saved.answerId,
+                                })
+                              }
+                            >
+                              针对这题精细追问
+                            </button>
+                          )}
+                      </>
+                    ) : (
+                      <p>尚未批改</p>
+                    )}
+                  </article>
+                ))}
+              </section>
+            )}
+          </>
+        )}
+        <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+          <AlertDialogContent className="saved-practice-delete">
+            <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
+            <AlertDialogDescription>
+              练习会移出常用列表，保留 30
+              天可恢复；原资料仍保留。已发送或结果待确认的批改不会自动重发或退额。
+            </AlertDialogDescription>
+            <AlertDialogFooter>
+              <AlertDialogCancel>保留练习</AlertDialogCancel>
+              <AlertDialogAction disabled={locked} onClick={onDelete}>
+                确认删除练习
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
+  );
+}
