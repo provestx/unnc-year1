@@ -44,7 +44,7 @@ export type ExtractedDocument = {
   cleanliness: "unverified";
 };
 type PdfPage = {
-  getTextContent(): Promise<{
+  streamTextContent(): ReadableStream<{
     items: readonly { str?: string; hasEOL?: boolean }[];
   }>;
 };
@@ -456,14 +456,47 @@ export class PdfDocumentParser implements DocumentParser {
           if (budget.signal.aborted)
             throw new IntakeError("UNAVAILABLE", 503, true);
           const p = await doc.getPage(page);
-          const content = await p.getTextContent();
           const segments: string[] = [];
-          for (const item of content.items) {
-            if (item.str === undefined) continue;
-            if (typeof item.str !== "string") throw bad();
-            length += item.str.length + 1;
-            if (length > limits.maxTextChars) throw tooLarge();
-            segments.push(item.str + (item.hasEOL ? "\n" : " "));
+          // PDF.js getTextContent uses ReadableStream async iteration, which
+          // is absent in some Safari versions. The standard reader works there
+          // and lets us retain cancellation and text limits between chunks.
+          const reader = p.streamTextContent().getReader();
+          let done = false,
+            cancelled = false;
+          const cancel = () => {
+            if (done || cancelled) return;
+            cancelled = true;
+            try {
+              void reader.cancel().catch(() => {});
+            } catch {
+              // Preserve the original bounded, sanitized parser failure.
+            }
+          };
+          budget.signal.addEventListener("abort", cancel, { once: true });
+          try {
+            for (;;) {
+              budget.check();
+              if (budget.signal.aborted)
+                throw new IntakeError("UNAVAILABLE", 503, true);
+              const chunk = await reader.read();
+              if (budget.signal.aborted)
+                throw new IntakeError("UNAVAILABLE", 503, true);
+              if (chunk.done) {
+                done = true;
+                break;
+              }
+              for (const item of chunk.value.items) {
+                if (item.str === undefined) continue;
+                if (typeof item.str !== "string") throw bad();
+                length += item.str.length + 1;
+                if (length > limits.maxTextChars) throw tooLarge();
+                segments.push(item.str + (item.hasEOL ? "\n" : " "));
+              }
+            }
+          } finally {
+            budget.signal.removeEventListener("abort", cancel);
+            if (!done) cancel();
+            reader.releaseLock();
           }
           pages.push({ page, text: segments.join("").trim() });
         }
