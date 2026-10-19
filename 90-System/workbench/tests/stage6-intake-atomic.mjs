@@ -249,9 +249,9 @@ test("same-operation concurrent resume returns the original resume receipt to bo
   assert.deepEqual(results[0].value, results[1].value);
 });
 
-test("resuming a cancelled intake cannot exceed the five-active-intake bound", async () => {
+test("resuming a cancelled intake cannot exceed the twenty-pending-intake bound", async () => {
   const cancelled = await service.cancel(principal(), operation(await ready()));
-  for (let i = 0; i < 5; i++) await upload();
+  for (let i = 0; i < 20; i++) await upload();
   const before = await repo.usage(aliceId, "2026-10-13");
   let result, error;
   try {
@@ -271,12 +271,12 @@ test("resuming a cancelled intake cannot exceed the five-active-intake bound", a
   );
   assert.ok(
     error,
-    "the resume that would create a sixth active intake must be rejected atomically",
+    "the resume that would create a twenty-first pending intake must be rejected atomically",
   );
   assert.equal(error.code, "INVALID_INPUT");
   assert.equal(error.status, 413);
   assert.equal(error.retryable, false);
-  assert.equal(after.active, 5);
+  assert.equal(after.active, 20);
   assert.deepEqual(
     await service.status(principal(), cancelled.intakeId),
     cancelled,
@@ -348,7 +348,7 @@ test("full capacity rejects a failed intake resume without changing its row or o
   failed.status.revision = crypto.randomUUID();
   failed.status.failure = { code: "INVALID_INPUT", retryable: false };
   assert.equal(await repo.change(record, failed), true);
-  await fill(5);
+  await fill(20);
   const op = operation(failed.status),
     beforeDispatches = dispatches;
   await assert.rejects(service.resume(principal(), op), {
@@ -358,7 +358,7 @@ test("full capacity rejects a failed intake resume without changing its row or o
   });
   assert.deepEqual(await repo.load(uploaded.intakeId), failed);
   assert.equal(await operationCount("/intake/resume", op.operationId), 0);
-  assert.equal(await active(), 5);
+  assert.equal(await active(), 20);
   assert.equal(dispatches, beforeDispatches);
 });
 
@@ -366,13 +366,13 @@ test("two distinct resumes compete atomically for the last active slot", async (
   const a = await cancelled(),
     b = await cancelled(),
     inputs = [operation(a), operation(b)];
-  await fill(4);
+  await fill(19);
   orderTwoMutations();
   const results = await Promise.allSettled(
     inputs.map((input) => service.resume(principal(), input)),
   );
   assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal(await active(), 5);
+  assert.equal(await active(), 20);
   for (const [i, result] of results.entries()) {
     if (result.status === "fulfilled") {
       assert.equal(result.value.state, "validating");
@@ -398,7 +398,7 @@ for (const firstKind of ["resume", "upload"]) {
   test(`resume and upload share the last slot when ${firstKind} commits first`, async () => {
     const old = await cancelled(),
       input = operation(old);
-    await fill(4);
+    await fill(19);
     const objectCount = storage.objects.size,
       beforeDispatches = dispatches;
     orderTwoMutations(firstKind);
@@ -407,7 +407,7 @@ for (const firstKind of ["resume", "upload"]) {
       upload(),
     ]);
     assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-    assert.equal(await active(), 5);
+    assert.equal(await active(), 20);
     const winner = firstKind === "resume" ? 0 : 1,
       loser = 1 - winner;
     assert.equal(results[winner].status, "fulfilled");
@@ -439,7 +439,7 @@ for (const firstKind of ["resume", "upload"]) {
 test("identical resumes take one last slot and replay before the full-capacity refusal", async () => {
   const old = await cancelled(),
     input = operation(old);
-  await fill(4);
+  await fill(19);
   synchronizeFirstTwoLoads(old.intakeId);
   const beforeDispatches = dispatches,
     results = await Promise.all([
@@ -447,7 +447,7 @@ test("identical resumes take one last slot and replay before the full-capacity r
       service.resume(principal(), input),
     ]);
   assert.deepEqual(results[0], results[1]);
-  assert.equal(await active(), 5);
+  assert.equal(await active(), 20);
   assert.equal(await operationCount("/intake/resume", input.operationId), 1);
   assert.equal(dispatches, beforeDispatches + 1);
   assert.deepEqual(await service.resume(principal(), input), results[0]);

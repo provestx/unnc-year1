@@ -306,6 +306,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      140,
+      "codex/separate-intake-queue-capacity-20261019",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       86,
       "codex/1.1-processing-integrated-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -513,6 +518,7 @@ test("fixed audit and upload repair PRs cannot exchange sources or bypass merged
     { number: 137, branch: "codex/ui-retention-dialogs-20261018" },
     { number: 138, branch: "codex/fix-practice-dialog-position-20261018" },
     { number: 139, branch: "codex/fix-pending-learning-archive-20261019" },
+    { number: 140, branch: "codex/separate-intake-queue-capacity-20261019" },
   ];
   for (const fixed of fixedSources) {
     for (const options of [
