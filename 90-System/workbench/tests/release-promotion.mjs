@@ -332,6 +332,11 @@ test("only fixed merged release PRs can use their own no-CI release mode", async
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
     ],
     [
+      147,
+      "codex/fix-real-pptx-compat-20261019",
+      "RELEASE_UNVALIDATED_TIMEOUT_UI",
+    ],
+    [
       86,
       "codex/1.1-processing-integrated-release",
       "RELEASE_UNVALIDATED_TIMEOUT_UI",
@@ -545,6 +550,7 @@ test("fixed audit and upload repair PRs cannot exchange sources or bypass merged
     { number: 144, branch: "codex/perf-office-parse-context-20261019" },
     { number: 145, branch: "codex/diagnose-png-unknown-20261019" },
     { number: 146, branch: "codex/fix-pending-queue-visibility-20261019" },
+    { number: 147, branch: "codex/fix-real-pptx-compat-20261019" },
   ];
   for (const fixed of fixedSources) {
     for (const options of [

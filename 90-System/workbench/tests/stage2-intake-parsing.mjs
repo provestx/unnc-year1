@@ -807,9 +807,9 @@ test("ZIP archive resource limits precede decompression and actual output exceed
     code("INVALID_INPUT", 413),
   );
 });
-test("Office rejects external relationships, entity expansion, malformed XML and field execution", async () => {
+test("Office rejects external resource relationships, entity expansion, malformed XML and field execution", async () => {
   const parts = officeParts("docx");
-  const extraRels = `<Relationships xmlns="${relNs}"><Relationship Id="external" Type="${officeRelNs}/hyperlink" Target="https://invalid.example/source" TargetMode="External"/></Relationships>`;
+  const extraRels = `<Relationships xmlns="${relNs}"><Relationship Id="external" Type="${officeRelNs}/image" Target="https://invalid.example/source" TargetMode="External"/></Relationships>`;
   await assert.rejects(
     p.parseDocument(
       officeFixture({ ...parts, "word/_rels/document.xml.rels": extraRels }),
