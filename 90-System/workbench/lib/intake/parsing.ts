@@ -268,7 +268,7 @@ function inspectUnchecked(
     // ZIP validation is deliberately completed before inspecting Office XML.
     const budget = inspectionBudget(limits);
     const parts = unzipOffice(bytes, budget);
-    validateOffice(parts, extension, budget);
+    validateOffice(officeContext(parts, budget, false), extension, budget);
     return {
       mediaType:
         extension === "pptx"
@@ -756,6 +756,7 @@ function parseXml(
   bytes: Uint8Array,
   budget?: Budget,
   allowMetadataPi = false,
+  onParsed?: (nodeCount: number) => void,
 ): XmlNode {
   const source = utf8.decode(bytes).replace(/^\uFEFF/, "");
   if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[/i.test(source)) throw unsafe();
@@ -863,6 +864,7 @@ function parseXml(
     }
   }
   if (stack.length || roots.length !== 1) throw bad();
+  onParsed?.(nodeCount);
   return roots[0];
 }
 function nodes(root: XmlNode, name: string, namespace?: string): XmlNode[] {
@@ -941,14 +943,71 @@ function relationships(
   }
   return result;
 }
-function validateOffice(
+// Private to one inspection/parse call. Limit retained trees independently of
+// accepted file limits; a cache miss always performs the original validation.
+function officeContext(
   parts: Map<string, Uint8Array>,
+  budget: Budget,
+  extracting: boolean,
+) {
+  const xml = new Map<string, XmlNode>();
+  const rels = new Map<string, Map<string, string>>();
+  let cachedBytes = 0,
+    cachedNodes = 0;
+  const readXml = (name: string): XmlNode => {
+    budget.check();
+    const hit = xml.get(name);
+    if (hit) return hit;
+    const bytes = parts.get(name);
+    if (!bytes) throw bad();
+    let nodeCount = 0;
+    const root = parseXml(
+      bytes,
+      budget,
+      name.startsWith("customXml/"),
+      (count) => {
+        nodeCount = count;
+      },
+    );
+    const reusable =
+      name === "[Content_Types].xml" ||
+      (extracting &&
+        /^(?:word\/document\.xml|ppt\/presentation\.xml|ppt\/_rels\/presentation\.xml\.rels|ppt\/slides\/slide[0-9]+\.xml)$/.test(
+          name,
+        ));
+    if (
+      reusable &&
+      cachedBytes + bytes.length <= 256 * 1024 &&
+      cachedNodes + nodeCount <= 4096
+    ) {
+      xml.set(name, root);
+      cachedBytes += bytes.length;
+      cachedNodes += nodeCount;
+    }
+    return root;
+  };
+  return {
+    parts,
+    readXml,
+    relationships(name: string, root?: XmlNode): Map<string, string> {
+      budget.check();
+      const hit = rels.get(name);
+      if (hit) return hit;
+      const result = relationships(root ?? readXml(name), name, parts);
+      if (xml.has(name)) rels.set(name, result);
+      return result;
+    },
+  };
+}
+type OfficeContext = ReturnType<typeof officeContext>;
+
+function validateOffice(
+  context: OfficeContext,
   extension: "pptx" | "docx",
   budget: Budget,
 ) {
-  const content = parts.get("[Content_Types].xml");
-  if (!content) throw bad();
-  const root = parseXml(content, budget);
+  const { parts } = context;
+  const root = context.readXml("[Content_Types].xml");
   if (
     root.name !== "Types" ||
     root.attributes.xmlns !==
@@ -970,16 +1029,16 @@ function validateOffice(
     !parts.has(expected.slice(1))
   )
     throw bad();
-  for (const [name, bytes] of parts) {
+  for (const name of parts.keys()) {
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
-    const xml = parseXml(bytes, budget, name.startsWith("customXml/"));
+    const xml = context.readXml(name);
     for (const node of nodes(xml, "Override").concat(nodes(xml, "Default")))
       if (
         /macro|vba|activex|oleObject/i.test(node.attributes.ContentType ?? "")
       )
         throw unsafe();
-    if (/\.rels$/i.test(name)) relationships(xml, name, parts);
+    if (/\.rels$/i.test(name)) context.relationships(name, xml);
     for (const node of nodes(xml, "*")) {
       if (
         [
@@ -1022,12 +1081,12 @@ function nodeText(root: XmlNode, name: string, namespace: string): string {
     .join("");
 }
 function officePages(
-  parts: Map<string, Uint8Array>,
+  context: OfficeContext,
   extension: "pptx" | "docx",
   budget: Budget,
 ): ParsedPage[] {
   if (extension === "docx") {
-    const root = parseXml(parts.get("word/document.xml")!, budget);
+    const root = context.readXml("word/document.xml");
     if (root.name !== "w:document" || root.namespaces.w !== wordNs) throw bad();
     return [
       {
@@ -1039,16 +1098,10 @@ function officePages(
       },
     ];
   }
-  const root = parseXml(parts.get("ppt/presentation.xml")!, budget);
+  const root = context.readXml("ppt/presentation.xml");
   if (root.name !== "p:presentation" || root.namespaces.p !== presentationNs)
     throw bad();
-  const relBytes = parts.get("ppt/_rels/presentation.xml.rels");
-  if (!relBytes) throw bad();
-  const rels = relationships(
-      parseXml(relBytes, budget),
-      "ppt/_rels/presentation.xml.rels",
-      parts,
-    ),
+  const rels = context.relationships("ppt/_rels/presentation.xml.rels"),
     slides = nodes(root, "p:sldId", presentationNs),
     seen = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
@@ -1063,7 +1116,7 @@ function officePages(
     )
       throw bad();
     seen.add(target);
-    const s = parseXml(parts.get(target)!, budget);
+    const s = context.readXml(target);
     if (s.name !== "p:sld" || s.namespaces.p !== presentationNs) throw bad();
     return {
       page: index + 1,
@@ -1102,9 +1155,9 @@ export async function parseDocument(
         (extension === "pptx" || extension === "docx") &&
         starts(bytes, [80, 75, 3, 4])
       ) {
-        const parts = unzipOffice(bytes, budget);
-        validateOffice(parts, extension, budget);
-        const pages = officePages(parts, extension, budget);
+        const context = officeContext(unzipOffice(bytes, budget), budget, true);
+        validateOffice(context, extension, budget);
+        const pages = officePages(context, extension, budget);
         checkPages(pages, budget);
         return {
           mediaType:
