@@ -346,6 +346,7 @@ export class IntakeRepository implements MaterialReadRepository {
     cursor: AutomaticQueueCursor | null,
     limit: number,
     now: string,
+    actionable = false,
   ) {
     if (
       !uuid.safeParse(ownerId).success ||
@@ -356,9 +357,18 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT", 422);
     const rows = await this.db
       .prepare(
-        `SELECT intake_id,${capacityColumnsSql} FROM material_intakes
+        `WITH intake_capacity AS (SELECT intake_id,state,retention_until,${capacityColumnsSql} FROM material_intakes
       CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?
-      AND COALESCE(json_extract(payload,'$.autoProcess.version')=1,0)=0
+      ) SELECT intake_id,payload,pending,executing FROM intake_capacity
+      WHERE COALESCE(json_extract(payload,'$.autoProcess.version')=1,0)=0
+      ${
+        actionable
+          ? `AND NOT pending AND state IN ('staged','validating','parsing','awaiting_confirmation','failed')
+      AND json_extract(payload,'$.status.receipt.materialVersionId') IS NULL
+      AND (retention_until>? OR json_type(payload,'$.draft')='object' OR json_type(payload,'$.status.draft')='object'
+        OR json_extract(payload,'$.status.modelJob.state') IN ('running','unknown'))`
+          : ""
+      }
       AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
         (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
       ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
@@ -366,6 +376,7 @@ export class IntakeRepository implements MaterialReadRepository {
       .bind(
         now,
         ownerId,
+        ...(actionable ? [now] : []),
         cursor?.uploadedAt ?? null,
         cursor?.uploadedAt ?? null,
         cursor?.uploadedAt ?? null,

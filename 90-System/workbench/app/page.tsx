@@ -61,6 +61,7 @@ import { AccountToday } from "./account/AccountToday";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
+import { GradingReportPage } from "./learning/GradingReportPage";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { SiteMaintenance } from "./account/site-maintenance";
 import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
@@ -81,6 +82,11 @@ import {
 import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
+import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
+import {
+  clearResultQueries,
+  revalidateResultQueries,
+} from "@/lib/device-result-cache";
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
@@ -287,6 +293,39 @@ export default function Workbench() {
         })
         .then((response) => {
           if (
+            changesPrivateData &&
+            response.ok &&
+            confirmedAccountSession.current?.account.id
+          ) {
+            const prefixes = url.pathname.includes("/tasks/")
+              ? ["tasks:", "courses:", "reports:"]
+              : url.pathname.includes("/intake/")
+                ? [
+                    "queue:",
+                    "materials:",
+                    "courses:",
+                    "tasks:",
+                    "reports:",
+                    "learning:reports:",
+                  ]
+                : url.pathname.includes("/materials/")
+                  ? [
+                      "materials:",
+                      "queue:",
+                      "courses:",
+                      "learning:",
+                      "followup:",
+                      "reports:",
+                    ]
+                  : url.pathname.includes("/learning/")
+                    ? ["learning:", "followup:", "reports:"]
+                    : [];
+            revalidateResultQueries(
+              confirmedAccountSession.current.account.id,
+              prefixes,
+            );
+          }
+          if (
             response.status === 503 &&
             response.headers.get("X-Workbench-Maintenance") === "1"
           )
@@ -353,7 +392,7 @@ export default function Workbench() {
     if (
       from.view !== to.view &&
       [from.view, to.view].every((view) =>
-        ["courses", "practice", "processing"].includes(view),
+        ["courses", "practice", "processing", "report"].includes(view),
       ) &&
       !protections.current.course &&
       !protections.current.processing
@@ -454,7 +493,7 @@ export default function Workbench() {
         !protections.current.processing &&
         from.view !== to.view &&
         [from.view, to.view].every((view) =>
-          ["courses", "practice", "processing"].includes(view),
+          ["courses", "practice", "processing", "report"].includes(view),
         );
       const retainsEditor =
         sharesStage2Editor ||
@@ -479,11 +518,23 @@ export default function Workbench() {
     [confirmLeave, isAccountPreview, learningOpen],
   );
   const presentLocation = useWorkbenchPageTransition();
-  const { location, navigate, backToHistory, backToTaskSource } =
-    useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const {
+    location,
+    navigate,
+    backToHistory,
+    backToTaskSource,
+    backFromReport,
+  } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const openGradingReport = (sessionId: string) =>
+    navigate({ view: "report", rroute: sessionId });
   const view = location.view,
     practiceMode = location.mode as RecallMode;
-  const isLearningView = ["courses", "practice", "processing"].includes(view);
+  const isLearningView = [
+    "courses",
+    "practice",
+    "processing",
+    "report",
+  ].includes(view);
   const setView = (view: string) => navigate({ view });
   const stage2ScopeKey = stage2
     ? JSON.stringify([
@@ -548,6 +599,7 @@ export default function Workbench() {
   const [openedSession, setOpenedSession] = useState<Session | null>(null),
     [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
+    clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
     sessionEnded.current = true;
@@ -737,6 +789,8 @@ export default function Workbench() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           setData(d);
+          if (sessionIdentity.current)
+            cacheTaskWorkspace(sessionIdentity.current, d);
           setError("");
           setTaskReadError("");
         }
@@ -758,7 +812,7 @@ export default function Workbench() {
   );
   const refreshTasks = useCallback(async () => {
     if (isAccountPreview) {
-      await refresh();
+      await refresh(false);
       return;
     }
     const sequence = ++readSequence.current,
@@ -1114,6 +1168,15 @@ export default function Workbench() {
               return;
           }
           sessionIdentity.current = session.account.id;
+          const cachedWorkspace = readTaskWorkspace(session.account.id);
+          if (cachedWorkspace)
+            setData(
+              (current) =>
+                current ?? {
+                  ...cachedWorkspace,
+                  userRole: session.account.role,
+                },
+            );
           confirmedSession.current = true;
           confirmedAccountSession.current = session;
           setStage2Confirmation(access);
@@ -1463,16 +1526,20 @@ export default function Workbench() {
               <SidebarTrigger aria-label="切换导航" />
               <span>第一学期</span>
               <span className="top-divider">/</span>
-              {view === "practice" || view === "history" ? (
+              {view === "practice" ||
+              view === "history" ||
+              view === "report" ? (
                 <>
                   <span>回忆练习</span>
                   <span className="top-divider">/</span>
                   <strong>
-                    {view === "history"
-                      ? "练习记录"
-                      : practiceMode === "drill"
-                        ? "精细追问"
-                        : "掌握检测"}
+                    {view === "report"
+                      ? "批改报告"
+                      : view === "history"
+                        ? "练习记录"
+                        : practiceMode === "drill"
+                          ? "精细追问"
+                          : "掌握检测"}
                   </strong>
                 </>
               ) : (
@@ -1650,10 +1717,13 @@ export default function Workbench() {
               <WorkbenchPageTransition
                 location={location}
                 cacheScope={uploadScopeKey}
+                cacheAccountId={accountSession?.account.id}
               >
                 <div
                   className="page-heading"
-                  hidden={view === "tasks" && !!location.troute}
+                  hidden={
+                    (view === "tasks" && !!location.troute) || view === "report"
+                  }
                 >
                   <div>
                     <div className="eyebrow">
@@ -2214,20 +2284,23 @@ export default function Workbench() {
                   )}
                 {(view === "courses" ||
                   view === "processing" ||
-                  (view === "practice" && isAccountPreview && learningOpen)) &&
+                  ((view === "practice" || view === "report") &&
+                    isAccountPreview &&
+                    learningOpen)) &&
                   stage2 &&
                   accountSession?.csrfToken && (
                     <CourseWorkspaceSurface
                       target={view === "courses" ? courseMaterialSlot : null}
                       hidden={
                         view === "processing" ||
+                        view === "report" ||
                         (view === "courses" && location.ctab !== "materials")
                       }
                     >
                       <Stage2Workspace
                         key={stage2ScopeKey}
                         presentation={
-                          view === "practice"
+                          view === "practice" || view === "report"
                             ? "practice"
                             : view === "processing"
                               ? "processing"
@@ -2268,6 +2341,8 @@ export default function Workbench() {
                             : undefined
                         }
                         onFollowup={openNativeFollowup}
+                        onViewReport={openGradingReport}
+                        reportOpen={view === "report"}
                         onPracticeSessionOpen={(
                           sessionId,
                           mode = "mastery",
@@ -2310,6 +2385,16 @@ export default function Workbench() {
                       />
                     </CourseWorkspaceSurface>
                   )}
+                {view === "report" && stage2 && accountSession?.csrfToken && (
+                  <GradingReportPage
+                    key={stage2ScopeKey + location.rroute}
+                    principal={stage2.principal}
+                    csrfToken={accountSession.csrfToken}
+                    sessionId={location.rroute}
+                    onBack={backFromReport}
+                    onFollowup={openNativeFollowup}
+                  />
+                )}
                 {view === "history" &&
                   isAccountPreview &&
                   stage2 &&
@@ -2320,6 +2405,7 @@ export default function Workbench() {
                       mode={stage2.mode}
                       presentation="history"
                       onContinue={openNativePractice}
+                      onViewReport={openGradingReport}
                       onFollowup={openNativeFollowup}
                       onProtectionChange={onHistoryProtection}
                     />

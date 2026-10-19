@@ -53,6 +53,12 @@ function session({
       unit: "document",
     })),
   }));
+  if (extreme)
+    for (const question of questions)
+      question.sourceText = question.sources.map((source) => ({
+        ...source,
+        text: "\u0000".repeat(4000),
+      }));
   const value = {
     ownerId,
     sessionId,
@@ -91,6 +97,12 @@ function session({
             verdict: "incorrect",
             errorKind: "core",
             feedback: "\u0000".repeat(2000),
+            report: {
+              missingPoints: Array.from({ length: 12 }, () =>
+                "\u0000".repeat(300),
+              ),
+              allPoints: Array.from({ length: 12 }, () => "\u0000".repeat(300)),
+            },
             nextPrompt: "\u0000".repeat(4000),
             sources: question.sources,
           }

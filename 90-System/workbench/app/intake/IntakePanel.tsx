@@ -35,6 +35,11 @@ import {
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
+import {
+  pendingAcceptance,
+  retainAcceptance,
+  clearAcceptance,
+} from "../../lib/intake/background-acceptance";
 import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
@@ -236,6 +241,13 @@ function OwnedIntakePanel({
   );
   const [, render] = useState(0);
   const [actionBusy, setBusy] = useState(false);
+  const [backgroundNotice, setBackgroundNotice] = useState("");
+  const [backgroundPhase, setBackgroundPhase] = useState<
+    "idle" | "submitting" | "accepted" | "failed" | "uncertain"
+  >("idle");
+  const backgroundAttempt = useRef<
+    Parameters<IntakeClient["enqueue"]>[0] | null
+  >(pendingAcceptance(accountId ?? "", intakeId));
   const [foregroundBusy, setForegroundBusy] = useState(false);
   const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
@@ -287,6 +299,7 @@ function OwnedIntakePanel({
     pending ||
     pendingUpload ||
     pendingOperation ||
+    backgroundAttempt.current ||
     session.retainedEdits,
   );
   // Exact editor/selection/operation changes are tracked inside this private
@@ -634,36 +647,111 @@ function OwnedIntakePanel({
     });
   const canContinueStored =
     !recoveryOnly &&
+    backgroundPhase !== "accepted" &&
     accountId &&
     status &&
     !status.draft &&
-    !status.failure &&
     !pendingOperation &&
     !pending &&
-    ((["staged", "validating"].includes(status.state) && !status.modelJob) ||
+    ((["staged", "validating", "failed", "cancelled"].includes(status.state) &&
+      !["running", "unknown", "complete"].includes(
+        status.modelJob?.state ?? "",
+      )) ||
       (status.state === "awaiting_confirmation" &&
         status.modelJob?.state === "queued"));
   const continueStored = () =>
     run(async () => {
       if (!canContinueStored || !canUpload || actionBusy) return;
-      // Explicit user intent only. Loading/reopening a stored record never
-      // creates this chain; sent/unknown work keeps the existing read-only fence.
+      if (!activeCourseId && !backgroundAttempt.current) return;
+      const input = backgroundAttempt.current ?? {
+        contractVersion: CONTRACT_VERSION,
+        operationId: crypto.randomUUID(),
+        intakeId: status.intakeId,
+        expectedRevision: status.revision,
+        autoProcess: { courseId: activeCourseId!, generateExercises },
+      };
+      backgroundAttempt.current = input;
+      retainAcceptance(accountId!, input);
+      setBackgroundNotice("正在提交云端，尚未确认受理…");
+      setBackgroundPhase("submitting");
       foregroundChain.current?.stop();
-      foregroundChain.current = new ForegroundIntakeChain(status, accountId);
+      foregroundChain.current = null;
+      let accepted: IntakeStatus;
+      try {
+        accepted = await client.enqueue(input);
+      } catch (failure) {
+        const uncertain =
+          failure instanceof IntakeClientError &&
+          ["NETWORK_ERROR", "INVALID_RESPONSE", "UNAVAILABLE"].includes(
+            failure.code,
+          );
+        setBackgroundPhase(uncertain ? "uncertain" : "failed");
+        setBackgroundNotice(
+          uncertain
+            ? "云端受理结果尚未确认，请核对上次操作；不会重新上传原件。"
+            : "云端未受理，请核对课程和最新状态后再试。",
+        );
+        if (!uncertain) {
+          backgroundAttempt.current = null;
+          clearAcceptance(accountId!, input.intakeId);
+        }
+        throw failure;
+      }
+      session.applyStatus(accepted);
+      backgroundAttempt.current = null;
+      clearAcceptance(accountId!, input.intakeId);
+      setBackgroundPhase("accepted");
+      setBackgroundNotice(
+        "云端已受理，将继续处理；可以关闭窗口，稍后在资料页查看进度。",
+      );
+      onStatusChanged?.();
       render((value) => value + 1);
     });
 
   const actionContent = status ? (
     <div className="intake-actions">
       {canContinueStored && (
-        <button
-          type="button"
-          className="intake-primary"
-          disabled={actionBusy || !canUpload}
-          onClick={() => void continueStored()}
-        >
-          继续读取并整理
-        </button>
+        <>
+          <label>
+            归档课程
+            <select
+              aria-label="后台处理课程"
+              disabled={actionBusy || Boolean(backgroundAttempt.current)}
+              value={
+                backgroundAttempt.current?.autoProcess.courseId ??
+                activeCourseId ??
+                ""
+              }
+              onChange={(event) => setSelectedCourseId(event.target.value)}
+            >
+              <option value="">请选择课程</option>
+              {exactCourses.map((course) => (
+                <option key={course.courseId} value={course.courseId}>
+                  {course.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="intake-hint">
+            按所选课程整理并归档；需要核对的内容会保留，等待你确认。
+          </p>
+          <button
+            type="button"
+            className="intake-primary"
+            disabled={
+              actionBusy ||
+              !canUpload ||
+              (!activeCourseId && !backgroundAttempt.current)
+            }
+            onClick={() => void continueStored()}
+          >
+            {actionBusy
+              ? "正在提交云端…"
+              : backgroundAttempt.current
+                ? "核对上次后台受理"
+                : "交给云端继续处理"}
+          </button>
+        </>
       )}
       {pendingOperation && (
         <button
@@ -708,13 +796,14 @@ function OwnedIntakePanel({
             onClick={() => void confirm()}
           >
             {busy
-              ? "正在处理…"
+              ? "正在保存，结果待确认…"
               : pending
                 ? "确认上次保存结果"
                 : "确认保存资料与所选待办"}
           </button>
         )}
       {!recoveryOnly &&
+        !canContinueStored &&
         !pendingOperation &&
         status.state === "awaiting_confirmation" &&
         !status.draft && (
@@ -766,6 +855,7 @@ function OwnedIntakePanel({
           </button>
         )}
       {!recoveryOnly &&
+        !canContinueStored &&
         !pendingOperation &&
         ["failed", "cancelled"].includes(status.state) && (
           <button
@@ -842,6 +932,11 @@ function OwnedIntakePanel({
     );
   return (
     <section className="intake-panel" aria-labelledby="intake-title">
+      {backgroundNotice && (
+        <p role="status" className="intake-notice">
+          {backgroundNotice}
+        </p>
+      )}
       <header className="intake-header">
         <div>
           <h2 id="intake-title">

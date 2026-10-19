@@ -1,0 +1,318 @@
+"use client";
+
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { Button } from "../../components/ui/button";
+import {
+  personalOriginalSchema,
+  type OwnedMaterial,
+} from "../../lib/materials/display";
+import type { TrustedPrincipal } from "../../lib/stage2-contracts";
+import type { FollowupBasis } from "../../lib/learning/followup-context";
+import type { RecallMode } from "../../lib/workbench-types";
+import { MaterialLifecyclePanel } from "./MaterialLifecyclePanel";
+import { PrivateLearningPanel } from "../learning/PrivateLearningPanel";
+
+export function MaterialActionsCard({
+  material,
+  courseName,
+  principal,
+  csrfToken,
+  learningEnabled,
+  lifecycleEnabled,
+  mode,
+  onClose,
+  onPractice,
+  onFollowup,
+  onChanged,
+  onMaterialChange,
+  onProtectionChange,
+  onBeforeWithdraw,
+}: {
+  material: OwnedMaterial;
+  courseName?: string;
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  learningEnabled: boolean;
+  lifecycleEnabled: boolean;
+  mode: "disabled" | "synthetic" | "approved_live";
+  onClose: () => void;
+  onPractice?: (
+    sessionId?: string,
+    mode?: RecallMode,
+    materialVersionId?: string,
+  ) => void;
+  onFollowup?: (basis: FollowupBasis) => void;
+  onChanged: () => void;
+  onMaterialChange: (change: {
+    materialVersionId: string;
+    action: "withdraw" | "restore";
+  }) => void;
+  onBeforeWithdraw: (id: string) => Promise<boolean>;
+  onProtectionChange: (
+    active: boolean,
+    contents: Array<{ id: string; content: string }>,
+  ) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const entry = useRef<HTMLElement | null>(null);
+  const [detail, setDetail] = useState<"delete" | "history" | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState("");
+  const protectedSlots = useRef(new Map<string, string>());
+  const protect = useCallback(
+    (active: boolean, contents: Array<{ id: string; content: string }>) => {
+      for (const item of contents) {
+        if (active) protectedSlots.current.set(item.id, item.content);
+        else protectedSlots.current.delete(item.id);
+      }
+      onProtectionChange(active, contents);
+    },
+    [onProtectionChange],
+  );
+  const close = () => {
+    if (opening) return;
+    if (
+      protectedSlots.current.size &&
+      !window.confirm("当前资料操作或练习尚未保存、核对，确认关闭？")
+    )
+      return;
+    onClose();
+  };
+  useLayoutEffect(() => {
+    entry.current = document.activeElement as HTMLElement | null;
+    const element = dialog.current;
+    element?.showModal();
+    heading.current?.focus({ preventScroll: true });
+    return () => {
+      element?.close();
+      if (entry.current?.isConnected)
+        entry.current.focus({ preventScroll: true });
+    };
+  }, []);
+  const canLeaveDetail = () =>
+    !protectedSlots.current.size ||
+    window.confirm("当前资料操作或练习尚未保存、核对，确认切换？");
+  const chooseDetail = (value: "delete" | "history") => {
+    if (detail !== value && canLeaveDetail()) setDetail(value);
+  };
+  const practice = (mode: RecallMode) => {
+    if (!canLeaveDetail()) return;
+    onPractice?.(undefined, mode, material.materialVersionId);
+    onClose();
+  };
+  // Old cached lists may lack the display-only original id. Only an explicit
+  // open needs a descriptor read; the original endpoint still enforces access.
+  const open = async () => {
+    if (opening) return;
+    const target = window.open("about:blank", "_blank");
+    if (target) target.opener = null;
+    setOpening(true);
+    setError("");
+    try {
+      const response = await fetch(
+        "/api/local/v2/materials/preview?materialVersionId=" +
+          encodeURIComponent(material.materialVersionId),
+        { credentials: "same-origin", cache: "no-store" },
+      );
+      if (!response.ok) throw Error();
+      const data = z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          materialVersionId: z.literal(material.materialVersionId),
+          personalOriginal: personalOriginalSchema.nullable(),
+        })
+        .strict()
+        .parse(await response.json());
+      if (!data.personalOriginal) throw Error();
+      const href =
+        "/api/local/v2/materials/original?originalId=" +
+        encodeURIComponent(data.personalOriginal.originalId);
+      if (target) target.location.href = href;
+      else {
+        const link = document.createElement("a");
+        link.href = href;
+        link.click();
+      }
+    } catch {
+      target?.close();
+      setError("原件暂时无法打开，请稍后重试。");
+    } finally {
+      setOpening(false);
+    }
+  };
+  const practiceReady = learningEnabled && !!onPractice && !!material.courseId;
+  const practiceReason = !material.courseId
+    ? "课程归属尚未确认"
+    : !learningEnabled || !onPractice
+      ? "当前练习入口不可用"
+      : "已选定此资料";
+  return (
+    <dialog
+      ref={dialog}
+      className="material-actions-card"
+      aria-labelledby="material-actions-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current) {
+          const bounds = dialog.current.getBoundingClientRect();
+          if (
+            event.clientX < bounds.left ||
+            event.clientX > bounds.right ||
+            event.clientY < bounds.top ||
+            event.clientY > bounds.bottom
+          )
+            close();
+        }
+      }}
+    >
+      <header>
+        <div>
+          <p>资料操作</p>
+          <h3 id="material-actions-title" ref={heading} tabIndex={-1}>
+            {material.filename}
+          </h3>
+        </div>
+        <Button
+          variant="ghost"
+          disabled={opening}
+          aria-label="关闭资料操作"
+          onClick={close}
+        >
+          关闭
+        </Button>
+      </header>
+      <p>{courseName ?? "课程归属尚未确认"}</p>
+      <p className="material-upload-time">
+        上传时间：
+        {material.uploadedAt ? (
+          <time dateTime={material.uploadedAt}>
+            {new Date(material.uploadedAt).toLocaleString("zh-CN", {
+              timeZone: "Asia/Shanghai",
+            })}
+            （北京时间）
+          </time>
+        ) : (
+          "暂未提供"
+        )}
+      </p>
+      <div className="material-fixed-actions" aria-label="此资料的操作">
+        <div>
+          {material.originalId ? (
+            <a
+              className="material-open-action"
+              href={
+                "/api/local/v2/materials/original?originalId=" +
+                encodeURIComponent(material.originalId)
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              打开资料
+            </a>
+          ) : (
+            <Button
+              variant="outline"
+              disabled={opening}
+              aria-busy={opening}
+              onClick={() => void open()}
+            >
+              打开资料
+            </Button>
+          )}
+          <small>{opening ? "正在打开原件…" : "查看本人上传的原件"}</small>
+        </div>
+        <div>
+          <Button
+            variant="outline"
+            disabled={!lifecycleEnabled}
+            onClick={() => chooseDetail("delete")}
+          >
+            删除资料
+          </Button>
+          <small>
+            {lifecycleEnabled ? "确认后移入回收站" : "当前不可删除"}
+          </small>
+        </div>
+        <div>
+          <Button
+            variant="outline"
+            disabled={!practiceReady}
+            onClick={() => practice("mastery")}
+          >
+            去练习
+          </Button>
+          <small>{practiceReason}</small>
+        </div>
+        <div>
+          <Button
+            variant="outline"
+            disabled={!practiceReady}
+            onClick={() => practice("drill")}
+          >
+            去精细追问
+          </Button>
+          <small>
+            {practiceReady ? "查看此资料可用的追问" : practiceReason}
+          </small>
+        </div>
+        <div>
+          <Button
+            variant="outline"
+            disabled={!learningEnabled}
+            onClick={() => chooseDetail("history")}
+          >
+            查看相关练习记录
+          </Button>
+          <small>
+            {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
+          </small>
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {detail === "delete" && (
+        <MaterialLifecyclePanel
+          principal={principal}
+          csrfToken={csrfToken}
+          materialVersionId={material.materialVersionId}
+          onProtectionChange={protect}
+          onReconciled={() => {}}
+          onBeforeWithdraw={onBeforeWithdraw}
+          onChange={(change) => {
+            onMaterialChange(change);
+            onChanged();
+            if (change.action === "withdraw") onClose();
+          }}
+        />
+      )}
+      {detail === "history" && (
+        <PrivateLearningPanel
+          principal={principal}
+          csrfToken={csrfToken}
+          mode={mode}
+          presentation="history"
+          historyMaterialVersionId={material.materialVersionId}
+          onContinue={(id, recallMode) => {
+            onPractice?.(id, recallMode, material.materialVersionId);
+            onClose();
+          }}
+          onFollowup={
+            onFollowup
+              ? (basis) => {
+                  onFollowup(basis);
+                  onClose();
+                }
+              : undefined
+          }
+          onProtectionChange={(active, content = "") =>
+            protect(active, [{ id: "material-history", content }])
+          }
+        />
+      )}
+    </dialog>
+  );
+}

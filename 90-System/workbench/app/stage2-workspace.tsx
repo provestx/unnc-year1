@@ -8,12 +8,18 @@ import {
   useState,
 } from "react";
 import { useRetainedState } from "../hooks/use-retained-state";
+import {
+  registerResultQuery,
+  refreshResultQuery,
+} from "../lib/device-result-cache";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
 import { IntakePanel } from "./intake/IntakePanel";
+import { MaterialActionsCard } from "./materials/MaterialActionsCard";
+import { ProcessingQueue } from "./intake/ProcessingQueue";
 import { MaterialPreview } from "./materials/material-preview";
 import { AdminBodyView } from "./admin/body-view";
 import { AdminTargetView } from "./admin/target-view";
@@ -84,6 +90,8 @@ type WorkspaceProps = {
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
   onPracticeSessionClose?: () => void;
+  onViewReport?: (sessionId: string) => void;
+  reportOpen?: boolean;
   onPractice?: (
     sessionId?: string,
     mode?: RecallMode,
@@ -153,6 +161,8 @@ function WorkspaceSession({
   invalidFollowupTarget,
   onFollowup,
   onPracticeSessionClose,
+  onViewReport,
+  reportOpen = false,
   onPractice,
   materialLifecycleEnabled = false,
   currentCourseId,
@@ -161,18 +171,21 @@ function WorkspaceSession({
   onCourseCreated,
 }: WorkspaceProps) {
   const courseScope = JSON.stringify(principal);
-  const [courses, setCourses, beginCoursesRead] = useRetainedState<
-    readonly CourseIdentity[]
-  >("courses:catalog", []);
+  const queryAccountId =
+    principal.kind === "account" ? principal.accountId : "";
+  const [courses, setCourses] = useRetainedState<readonly CourseIdentity[]>(
+    "courses:catalog",
+    [],
+  );
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
-  const [library, , beginLibraryRead] = useRetainedState<OwnedMaterial[]>(
+  const [library, setLibrary] = useRetainedState<OwnedMaterial[]>(
     "materials:library",
     [],
   );
-  const [libraryLoaded, , beginLoadedRead] = useRetainedState(
+  const [libraryLoaded, setLibraryLoaded] = useRetainedState(
     "materials:loaded",
     false,
   );
@@ -194,6 +207,38 @@ function WorkspaceSession({
     presentation === "courses" && !showAllCourses
       ? materialsForCourse(library, selectedCourseId)
       : library;
+  const [pagination, setPagination] = useRetainedState("ui:materials:page", {
+    scope: libraryCourseScope,
+    all: showAllCourses,
+    page: 1,
+  });
+  const pageCount = Math.max(1, Math.ceil(visibleLibrary.length / 10));
+  const materialPage =
+    pagination.scope === libraryCourseScope && pagination.all === showAllCourses
+      ? Math.min(pagination.page, pageCount)
+      : 1;
+  if (libraryLoaded && pagination.page > pageCount)
+    setPagination({
+      scope: libraryCourseScope,
+      all: showAllCourses,
+      page: pageCount,
+    });
+  const pagedLibrary = visibleLibrary.slice(
+    (materialPage - 1) * 10,
+    materialPage * 10,
+  );
+  const [actionMaterial, setActionMaterial] = useState<OwnedMaterial | null>(
+    null,
+  );
+  if (
+    pagination.scope !== libraryCourseScope ||
+    pagination.all !== showAllCourses
+  ) {
+    setPagination({ scope: libraryCourseScope, all: showAllCourses, page: 1 });
+    if (actionMaterial) setActionMaterial(null);
+  }
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [recycleOpen, setRecycleOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   const [withdrawnPreview, setWithdrawnPreview] = useState<string | null>(null);
@@ -284,7 +329,7 @@ function WorkspaceSession({
     [reportProtection, learningProtectionId],
   );
   const protectMaterials = useCallback(
-    (value: boolean, contents: Array<{ id: string; content: string }>) => {
+    (value: boolean, contents: Array<{ id: string; content: string }> = []) => {
       const incoming = new Set(contents.map((item) => item.id));
       const retained = protection.current.materials.contents.filter(
         (item) => !incoming.has(item.id),
@@ -315,9 +360,42 @@ function WorkspaceSession({
   );
   useEffect(() => {
     if (presentation === "processing") return;
-    const confirmLibrary = beginLibraryRead();
-    const confirmLoaded = beginLoadedRead();
-    const controller = new AbortController();
+    const accountId = queryAccountId;
+    const load = async () => {
+      const response = await fetch("/api/local/v2/materials/mine", {
+        signal: AbortSignal.timeout(30000),
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "X-Workbench-Material-Course": "1",
+          "X-Workbench-Material-Details": "1",
+        },
+      });
+      if (!response.ok) throw Error();
+      return z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          materials: ownedMaterialSchema.array().max(1000),
+        })
+        .strict()
+        .parse(await response.json()).materials;
+    };
+    const unsubscribe = registerResultQuery(
+      accountId,
+      "materials:library",
+      load,
+      (materials) => {
+        setLibrary(materials);
+        setLibraryLoaded(true);
+        setSelectedMaterial((current) =>
+          current
+            ? (materials.find(
+                (item) => item.materialVersionId === current.materialVersionId,
+              ) ?? null)
+            : null,
+        );
+      },
+    );
     const locks = readLocks.current;
     let alive = true;
     locks.library = true;
@@ -325,31 +403,8 @@ function WorkspaceSession({
       .then(async () => {
         if (!alive) return;
         setLibraryBusy(true);
-        const response = await fetch("/api/local/v2/materials/mine", {
-          credentials: "same-origin",
-          cache: "no-store",
-          headers: { "X-Workbench-Material-Course": "1" },
-          signal: controller.signal,
-        });
-        if (!response.ok) throw Error();
-        const data = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            materials: ownedMaterialSchema.array().max(50),
-          })
-          .strict()
-          .parse(await response.json());
+        await refreshResultQuery(accountId, "materials:library");
         if (alive) {
-          confirmLibrary(data.materials);
-          confirmLoaded(true);
-          setSelectedMaterial((current) =>
-            current
-              ? (data.materials.find(
-                  (item) =>
-                    item.materialVersionId === current.materialVersionId,
-                ) ?? current)
-              : null,
-          );
           setLibraryError("");
         }
       })
@@ -364,15 +419,16 @@ function WorkspaceSession({
       });
     return () => {
       alive = false;
-      controller.abort();
+      unsubscribe();
       locks.library = false;
     };
   }, [
     libraryRevision,
     libraryRetry,
     presentation,
-    beginLibraryRead,
-    beginLoadedRead,
+    queryAccountId,
+    setLibrary,
+    setLibraryLoaded,
   ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
@@ -418,10 +474,6 @@ function WorkspaceSession({
       observedMaterialChange.current === materialChange.sequence
     )
       return;
-    if (materialChange.materialVersionId !== previewVersion) {
-      observedMaterialChange.current = materialChange.sequence;
-      return;
-    }
     let current = true;
     void Promise.resolve().then(() => {
       if (
@@ -430,19 +482,27 @@ function WorkspaceSession({
       )
         return;
       observedMaterialChange.current = materialChange.sequence;
+      if (materialChange.action === "withdraw")
+        setLibrary((items) =>
+          items.filter(
+            (item) =>
+              item.materialVersionId !== materialChange.materialVersionId,
+          ),
+        );
+      setLibraryRevision((value) => value + 1);
+      if (materialChange.materialVersionId !== previewVersion) return;
       setWithdrawnPreview(
         materialChange.action === "withdraw"
           ? materialChange.materialVersionId
           : null,
       );
       setPersonalOriginal(null);
-      setLibraryRevision((value) => value + 1);
       setQuestionRevision((value) => value + 1);
     });
     return () => {
       current = false;
     };
-  }, [materialChange, previewVersion]);
+  }, [materialChange, previewVersion, setLibrary]);
   const clearPreview = () => {
     setSelectedMaterial(null);
     setReceipt(null);
@@ -538,31 +598,40 @@ function WorkspaceSession({
     };
   }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
   useEffect(() => {
-    const confirmCourses = beginCoursesRead();
+    const accountId = queryAccountId;
     let alive = true;
-    const controller = new AbortController();
+    const load = async () => {
+      const response = await fetch("/api/local/v2/courses", {
+        signal: AbortSignal.timeout(30000),
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw Error("课程目录读取未完成");
+      return z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          courses: z.array(course),
+        })
+        .strict()
+        .parse(await response.json()).courses;
+    };
+    const unsubscribe = registerResultQuery(
+      accountId,
+      "courses:catalog",
+      load,
+      (items) => {
+        setCourses(items);
+        onCoursesChanged?.(items);
+      },
+    );
     const locks = readLocks.current;
     locks.courses = true;
     void Promise.resolve()
       .then(async () => {
         if (!alive) return;
         setCoursesBusy(true);
-        const response = await fetch("/api/local/v2/courses", {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("课程目录读取未完成");
-        const parsed = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            courses: z.array(course),
-          })
-          .strict()
-          .parse(await response.json());
+        await refreshResultQuery(accountId, "courses:catalog");
         if (alive) {
-          confirmCourses(parsed.courses);
-          onCoursesChanged?.(parsed.courses);
           setCoursesError("");
         }
       })
@@ -577,7 +646,7 @@ function WorkspaceSession({
       });
     return () => {
       alive = false;
-      controller.abort();
+      unsubscribe();
       locks.courses = false;
     };
   }, [
@@ -585,7 +654,8 @@ function WorkspaceSession({
     coursesRetry,
     courseRevision,
     onCoursesChanged,
-    beginCoursesRead,
+    queryAccountId,
+    setCourses,
   ]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);
@@ -851,28 +921,213 @@ function WorkspaceSession({
             <p>以下是上次成功读取的资料；最新列表尚未确认。</p>
           )}
           <ul className="material-library-list">
-            {visibleLibrary.map((item) => (
+            {pagedLibrary.map((item) => (
               <li key={item.materialVersionId}>
                 <button
                   type="button"
                   aria-label={item.filename}
-                  onClick={() => selectMaterial(item)}
+                  aria-haspopup="dialog"
+                  onClick={() =>
+                    presentation === "courses"
+                      ? setActionMaterial(item)
+                      : selectMaterial(item)
+                  }
                 >
                   <span>{item.filename}</span>
-                  <span className="material-library-open">查看资料 →</span>
+                  <span className="material-library-open">资料操作 →</span>
                 </button>
               </li>
             ))}
           </ul>
+          <nav className="material-pagination" aria-label="资料分页">
+            <span>
+              每页 10 份 · 共 {visibleLibrary.length} 份 · 第 {materialPage} /{" "}
+              {pageCount} 页
+            </span>
+            <div>
+              <Button
+                variant="outline"
+                disabled={materialPage <= 1}
+                onClick={() =>
+                  setPagination({
+                    scope: libraryCourseScope,
+                    all: showAllCourses,
+                    page: materialPage - 1,
+                  })
+                }
+              >
+                上一页
+              </Button>
+              {[
+                { key: "desktop", radius: 2 },
+                { key: "mobile", radius: 0 },
+              ].map(({ key, radius }) => (
+                <span
+                  className={`material-pagination-pages material-pagination-${key}`}
+                  key={key}
+                >
+                  {Array.from({ length: pageCount }, (_, index) => index + 1)
+                    .filter(
+                      (page) =>
+                        pageCount <= 3 ||
+                        page === 1 ||
+                        page === pageCount ||
+                        Math.abs(page - materialPage) <= radius,
+                    )
+                    .map((page, index, pages) => (
+                      <span key={page}>
+                        {index > 0 && page - pages[index - 1] > 1 && (
+                          <span
+                            className="material-pagination-gap"
+                            aria-hidden="true"
+                          >
+                            …
+                          </span>
+                        )}
+                        <Button
+                          variant={
+                            page === materialPage ? "default" : "outline"
+                          }
+                          aria-label={`第 ${page} 页`}
+                          aria-current={
+                            page === materialPage ? "page" : undefined
+                          }
+                          onClick={() =>
+                            setPagination({
+                              scope: libraryCourseScope,
+                              all: showAllCourses,
+                              page,
+                            })
+                          }
+                        >
+                          {page}
+                        </Button>
+                      </span>
+                    ))}
+                </span>
+              ))}
+              <Button
+                variant="outline"
+                disabled={materialPage >= pageCount}
+                onClick={() =>
+                  setPagination({
+                    scope: libraryCourseScope,
+                    all: showAllCourses,
+                    page: materialPage + 1,
+                  })
+                }
+              >
+                下一页
+              </Button>
+            </div>
+          </nav>
+          {presentation === "courses" && (
+            <details
+              className="material-legacy-entry"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setLegacyOpen(true);
+              }}
+            >
+              <summary>待归档与较早上传的资料</summary>
+              <p>继续处理、核对已有草稿，或查看占用上传名额的资料。</p>
+              {legacyOpen && (
+                <ProcessingQueue
+                  legacyOnly
+                  principal={principal}
+                  csrfToken={csrfToken}
+                  courses={courses}
+                  onCourses={() => setLegacyOpen(false)}
+                  onPractice={(id) => onPractice?.(undefined, "mastery", id)}
+                  onArchived={() => {
+                    setLibraryRevision((value) => value + 1);
+                    onChanged();
+                  }}
+                  onBeforeWithdraw={async () => confirmLearningDiscard()}
+                  onMaterialChange={({ materialVersionId, action }) => {
+                    if (action === "withdraw")
+                      setLibrary((items) =>
+                        items.filter(
+                          (item) =>
+                            item.materialVersionId !== materialVersionId,
+                        ),
+                      );
+                    setLibraryRevision((value) => value + 1);
+                  }}
+                  onProtectionChange={protectMaterials}
+                />
+              )}
+            </details>
+          )}
+          {presentation === "courses" && materialLifecycleEnabled && (
+            <details
+              className="material-legacy-entry"
+              onToggle={(event) => {
+                if (event.currentTarget.open) setRecycleOpen(true);
+              }}
+            >
+              <summary>资料回收站</summary>
+              {recycleOpen && (
+                <MaterialLifecyclePanel
+                  principal={principal}
+                  csrfToken={csrfToken}
+                  onProtectionChange={protectMaterials}
+                  onReconciled={reconcileLifecycle}
+                  onBeforeWithdraw={async () => confirmLearningDiscard()}
+                  onChange={() => {
+                    setLibraryRevision((value) => value + 1);
+                    onChanged();
+                  }}
+                />
+              )}
+            </details>
+          )}
         </section>
       )}
+      {presentation === "courses" &&
+        actionMaterial &&
+        (showAllCourses || actionMaterial.courseId === selectedCourseId) && (
+          <MaterialActionsCard
+            key={actionMaterial.materialVersionId}
+            material={
+              library.find(
+                (item) =>
+                  item.materialVersionId === actionMaterial.materialVersionId,
+              ) ?? actionMaterial
+            }
+            courseName={
+              courses.find(
+                (course) => course.courseId === actionMaterial.courseId,
+              )?.name
+            }
+            principal={principal}
+            csrfToken={csrfToken}
+            learningEnabled={learningEnabled}
+            lifecycleEnabled={materialLifecycleEnabled}
+            mode={learningMode}
+            onClose={() => setActionMaterial(null)}
+            onPractice={onPractice}
+            onFollowup={onFollowup}
+            onChanged={onChanged}
+            onBeforeWithdraw={async () => confirmLearningDiscard()}
+            onProtectionChange={protectMaterials}
+            onMaterialChange={({ materialVersionId, action }) => {
+              if (action === "withdraw") {
+                setLibrary((items) =>
+                  items.filter(
+                    (item) => item.materialVersionId !== materialVersionId,
+                  ),
+                );
+                if (materialVersionId === previewVersion)
+                  markWithdrawn(materialVersionId);
+              }
+              setLibraryRevision((value) => value + 1);
+            }}
+          />
+        )}
       {/* Preserve pending work in memory while hiding another course's details. */}
       <div hidden={!previewInCourse}>
-        {selectedMaterial && (
-          <section
-            aria-label="当前本人课件"
-            hidden={presentation === "practice"}
-          >
+        {selectedMaterial && presentation === "inline" && (
+          <section aria-label="当前本人课件">
             <h3>{selectedMaterial.filename}</h3>
             {withdrawnPreview === selectedMaterial.materialVersionId ? (
               <p role="alert">
@@ -920,6 +1175,7 @@ function WorkspaceSession({
           </section>
         )}
         {learningEnabled &&
+          presentation !== "courses" &&
           (presentation !== "practice" || practiceMode === "mastery") &&
           previewVersion &&
           previewVersion !== withdrawnPreview &&
@@ -936,70 +1192,65 @@ function WorkspaceSession({
             />
           )}
         {learningEnabled &&
-          presentation === "courses" &&
-          previewVersion &&
-          onPractice && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onPractice(undefined, "mastery", previewVersion)}
+          (presentation !== "courses" || selectedMaterial !== null) && (
+            <div
+              hidden={
+                presentation !== "inline" &&
+                (presentation !== "practice" || practiceMode !== "mastery")
+              }
             >
-              去回忆练习
-            </Button>
+              <PrivateLearningPanel
+                principal={principal}
+                csrfToken={csrfToken}
+                materialVersionId={previewVersion}
+                mode={learningMode}
+                presentation={presentation === "inline" ? "inline" : "practice"}
+                practiceSessionId={
+                  practiceMode === "mastery" ? practiceSessionId : undefined
+                }
+                practiceRequestId={practiceRequestId}
+                onSessionOpen={onPracticeSessionOpen}
+                onFollowup={onFollowup}
+                onSessionClose={onPracticeSessionClose}
+                onViewReport={onViewReport}
+                suspended={reportOpen}
+                initialRevision={questionRevision}
+                initialQuestionReader={initialQuestionReader}
+                withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
+                onProtectionChange={protectLearning}
+              />
+            </div>
           )}
-        {learningEnabled && (
-          <div
-            hidden={
-              presentation !== "inline" &&
-              (presentation !== "practice" || practiceMode !== "mastery")
-            }
-          >
-            <PrivateLearningPanel
-              principal={principal}
-              csrfToken={csrfToken}
-              materialVersionId={previewVersion}
-              mode={learningMode}
-              presentation={presentation === "inline" ? "inline" : "practice"}
-              practiceSessionId={
-                practiceMode === "mastery" ? practiceSessionId : undefined
-              }
-              practiceRequestId={practiceRequestId}
-              onSessionOpen={onPracticeSessionOpen}
-              onFollowup={onFollowup}
-              onSessionClose={onPracticeSessionClose}
-              initialRevision={questionRevision}
-              initialQuestionReader={initialQuestionReader}
-              withdrawnMaterialVersionId={withdrawnPreview ?? undefined}
-              onProtectionChange={protectLearning}
-            />
-          </div>
-        )}
-        {learningEnabled && (
-          <div hidden={presentation !== "practice" || practiceMode !== "drill"}>
-            <NativeFollowupPanel
-              principal={principal}
-              csrfToken={csrfToken}
-              mode={learningMode}
-              active={presentation === "practice" && practiceMode === "drill"}
-              practiceSessionId={
-                practiceMode === "drill" ? practiceSessionId : undefined
-              }
-              practiceRequestId={practiceRequestId}
-              invalidFollowupTarget={
-                practiceMode === "drill" && invalidFollowupTarget
-              }
-              followupBasis={
-                practiceMode === "drill" && !practiceSessionId
-                  ? followupBasis
-                  : undefined
-              }
-              onSessionOpen={(id) => onPracticeSessionOpen?.(id, "drill")}
-              onSessionClose={onPracticeSessionClose}
-              onProtectionChange={protectFollowup}
-            />
-          </div>
-        )}
-        {materialLifecycleEnabled && (
+        {learningEnabled &&
+          (presentation !== "courses" || selectedMaterial !== null) && (
+            <div
+              hidden={presentation !== "practice" || practiceMode !== "drill"}
+            >
+              <NativeFollowupPanel
+                principal={principal}
+                csrfToken={csrfToken}
+                mode={learningMode}
+                active={presentation === "practice" && practiceMode === "drill"}
+                materialVersionId={practiceMaterialVersionId}
+                practiceSessionId={
+                  practiceMode === "drill" ? practiceSessionId : undefined
+                }
+                practiceRequestId={practiceRequestId}
+                invalidFollowupTarget={
+                  practiceMode === "drill" && invalidFollowupTarget
+                }
+                followupBasis={
+                  practiceMode === "drill" && !practiceSessionId
+                    ? followupBasis
+                    : undefined
+                }
+                onSessionOpen={(id) => onPracticeSessionOpen?.(id, "drill")}
+                onSessionClose={onPracticeSessionClose}
+                onProtectionChange={protectFollowup}
+              />
+            </div>
+          )}
+        {materialLifecycleEnabled && presentation !== "courses" && (
           <MaterialLifecyclePanel
             principal={principal}
             csrfToken={csrfToken}

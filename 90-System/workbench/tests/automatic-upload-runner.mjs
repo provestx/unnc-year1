@@ -9,6 +9,7 @@ import {
   textPdf,
   syntheticProvider,
 } from "./fixtures/stage2-dataset.mjs";
+import { draft } from "./stage2-intake-storage-helper.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 async function trustedDraft(input, { tasks = false } = {}) {
@@ -122,6 +123,117 @@ async function setup(t, runtime, { classify, parser, beforeArchive } = {}) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: existing manual uploads are durably accepted once and continue after the browser session closes`, async (t) => {
+    const f = await setup(t, runtime);
+    const staged = await f.stage(ALICE, textPdf(), "legacy-background.pdf");
+    const before = await f.repository.load(staged.intakeId);
+    before.autoProcess = null;
+    await f.persist(before);
+    const input = {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: staged.intakeId,
+      expectedRevision: staged.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: false },
+    };
+    const accepted = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input,
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    const receipt = await accepted.json();
+    assert.equal(receipt.state, "staged");
+    assert.equal(f.calls(), 0);
+    const queued = await f.repository.load(staged.intakeId);
+    assert.deepEqual(queued.original, before.original);
+    assert.equal(queued.autoProcess.authorizationRoute, "/intake/enqueue");
+    assert.equal(queued.autoProcess.state, "queued");
+    assert.equal(queued.autoProcess.uploadOperationId, input.operationId);
+    const replay = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input,
+    });
+    assert.deepEqual(await replay.json(), receipt);
+    await f.run("DELETE FROM auth_sessions WHERE user_id=?", ALICE);
+    await f.runAutomatic();
+    await f.runAutomatic();
+    const result = await f.repository.load(staged.intakeId);
+    assert.equal(result.status.state, "committed");
+    assert.equal(f.calls(), 1);
+    assert.deepEqual(result.original, before.original);
+  });
+
+  test(`${runtime}: background acceptance rejects UNKNOWN, retained drafts and foreign courses without replaying or changing evidence`, async (t) => {
+    const f = await setup(t, runtime);
+    const staged = await f.stage(ALICE, textPdf(), "guarded.pdf");
+    const record = await f.repository.load(staged.intakeId);
+    record.status.state = "awaiting_confirmation";
+    record.status.modelJob = {
+      operationId: crypto.randomUUID(),
+      state: "unknown",
+      revision: record.status.revision,
+      attempt: record.status.attempt,
+    };
+    await f.persist(record);
+    const input = {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: staged.intakeId,
+      expectedRevision: record.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: false },
+    };
+    const before = await f.repository.load(staged.intakeId);
+    assert.equal(
+      (await f.call(ALICE, "/intake/enqueue", { method: "POST", input }))
+        .status,
+      409,
+    );
+    assert.deepEqual(await f.repository.load(staged.intakeId), before);
+    const retained = await f.stage(ALICE, textPdf(), "retained-draft.pdf");
+    const drafted = await f.repository.load(retained.intakeId);
+    drafted.status.state = "awaiting_confirmation";
+    drafted.draft = { revision: drafted.status.revision, value: draft(false) };
+    drafted.status.draft = structuredClone(drafted.draft);
+    await f.persist(drafted);
+    assert.equal(
+      (
+        await f.call(ALICE, "/intake/enqueue", {
+          method: "POST",
+          input: {
+            ...input,
+            operationId: crypto.randomUUID(),
+            intakeId: retained.intakeId,
+            expectedRevision: retained.revision,
+          },
+        })
+      ).status,
+      409,
+    );
+    assert.deepEqual(await f.repository.load(retained.intakeId), drafted);
+    const other = await f.stage(ALICE, textPdf(), "course-check.pdf");
+    assert.ok(
+      (
+        await f.call(ALICE, "/intake/enqueue", {
+          method: "POST",
+          input: {
+            ...input,
+            operationId: crypto.randomUUID(),
+            intakeId: other.intakeId,
+            expectedRevision: other.revision,
+            autoProcess: {
+              courseId: crypto.randomUUID(),
+              generateExercises: false,
+            },
+          },
+        })
+      ).status >= 400,
+    );
+    assert.equal(
+      (await f.repository.load(other.intakeId)).autoProcess,
+      undefined,
+    );
+    assert.equal(f.calls(), 0);
+  });
   test(`${runtime}: after leaving the page, opted uploads archive once with optional questions and no formal tasks`, async (t) => {
     const f = await setup(t, runtime),
       off = await f.upload(false),

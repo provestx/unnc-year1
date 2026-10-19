@@ -22,7 +22,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   let f,
     boot,
     loseConfirm = true,
-    loseCancel = true;
+    loseCancel = true,
+    loseEnqueue = true;
   let continuingId = null,
     failContinuationConfirm = true;
   const calls = [],
@@ -63,7 +64,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
         assert.ok(
           req.method === "GET" ||
             /\/intake\/(confirm|cancel)$/.test(req.url) ||
-            (req.url.endsWith("/intake/draft") &&
+            (/\/intake\/(draft|enqueue)$/.test(req.url) &&
               JSON.parse(body.toString()).intakeId === continuingId) ||
             req.url.endsWith("/materials/eligibility"),
         );
@@ -97,10 +98,12 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
         if (
           response.ok &&
           ((loseConfirm && req.url.endsWith("/confirm")) ||
-            (loseCancel && req.url.endsWith("/cancel")))
+            (loseCancel && req.url.endsWith("/cancel")) ||
+            (loseEnqueue && req.url.endsWith("/enqueue")))
         ) {
           if (req.url.endsWith("/confirm")) loseConfirm = false;
-          else loseCancel = false;
+          else if (req.url.endsWith("/cancel")) loseCancel = false;
+          else loseEnqueue = false;
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end("{");
           return;
@@ -221,10 +224,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(origin);
   const history = page.getByRole("region", {
-    name: "历史上传记录",
+    name: "待核对资料",
     exact: true,
   });
-  await history.getByRole("button", { name: "查看历史上传记录" }).click();
   const draftRow = history
     .locator("li")
     .filter({ hasText: "legacy-ready.pdf" });
@@ -294,10 +296,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
-  await draftRow
-    .locator(".legacy-intake-heading > span")
-    .filter({ hasText: "已归档" })
-    .waitFor();
+  await draftRow.waitFor({ state: "hidden" });
   const confirmCalls = calls.filter((call) => call.url.endsWith("/confirm"));
   assert.equal(confirmCalls.length, 2);
   assert.deepEqual(confirmCalls[0].input, confirmCalls[1].input);
@@ -513,7 +512,6 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await f.save(live);
   assert.equal((await f.status(late.intakeId)).modelJob.state, "unknown");
   await page.reload();
-  await history.getByRole("button", { name: "查看历史上传记录" }).click();
   const lateRow = history
     .locator("li")
     .filter({ hasText: "legacy-late-result.pdf" });
@@ -646,7 +644,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await unfinished.getByText("执行名额：不占用", { exact: true }).waitFor();
   await unfinished.getByRole("button", { name: "继续处理已有资料" }).click();
   dialog = page.getByRole("dialog");
-  const continueButton = dialog.getByRole("button", { name: "继续读取并整理" });
+  const continueButton = dialog.getByRole("button", {
+    name: "交给云端继续处理",
+  });
   await continueButton.waitFor();
   assert.equal((await f.status(continuingId)).state, "staged");
   assert.equal(f.counters.models, beforeContinue.models);
@@ -656,11 +656,41 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
       .count(),
     0,
   );
-  await continueButton.click();
   await dialog
-    .getByText("识别完成，请核对后归档。", { exact: false })
+    .getByRole("combobox", { name: "后台处理课程" })
+    .selectOption(f.course.courseId);
+  await continueButton.click();
+  const reconcileAcceptance = dialog.getByRole("button", {
+    name: "核对上次后台受理",
+  });
+  await reconcileAcceptance.waitFor();
+  assert.equal(f.counters.models, beforeContinue.models);
+  await reconcileAcceptance.click();
+  const acceptanceCalls = calls.filter((call) => call.url.endsWith("/enqueue"));
+  assert.equal(acceptanceCalls.length, 2);
+  assert.deepEqual(acceptanceCalls[0].input, acceptanceCalls[1].input);
+  await dialog
+    .getByText("云端已受理，将继续处理；可以关闭窗口，稍后在资料页查看进度。", {
+      exact: true,
+    })
     .waitFor();
+  assert.equal(f.counters.models, beforeContinue.models);
+  await dialog.getByRole("button", { name: "关闭核对" }).click();
+  // Browser is closed while the durable worker processes the persisted intent.
+  await page.close();
+  await f.instance.automatic(false);
   assert.equal(f.counters.models, beforeContinue.models + 1);
+  const reopened = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  });
+  reopened.on("pageerror", (error) => pageErrors.push(error.message));
+  reopened.on("dialog", (dialog) => dialog.accept());
+  await reopened.goto(origin);
+  const queuedReview = reopened
+    .locator(".processing-item")
+    .filter({ hasText: "legacy-unfinished.pdf" });
+  await queuedReview.getByRole("button", { name: "核对资料与待办" }).click();
+  dialog = reopened.getByRole("dialog");
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
@@ -687,7 +717,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal((await f.status(continuingId)).state, "awaiting_confirmation");
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
   await dialog.waitFor({ state: "hidden" });
-  await unfinished.waitFor({ state: "hidden" });
+  await queuedReview.getByText("已归档", { exact: true }).waitFor();
   const retried = calls.filter(
     (call) =>
       call.url.endsWith("/confirm") && call.input.intakeId === continuingId,

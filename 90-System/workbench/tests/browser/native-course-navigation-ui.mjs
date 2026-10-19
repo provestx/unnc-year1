@@ -33,7 +33,7 @@ await build({
   format: "iife",
   jsx: "automatic",
   alias: { "@": app },
-  loader: { ".css": "empty" },
+  loader: { ".css": "css" },
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
@@ -63,18 +63,24 @@ const compiledCss = fs.existsSync(cssDirectory)
 const server = http.createServer((request, response) => {
   if (request.url === "/harness.css") {
     response.setHeader("Content-Type", "text/css");
-    response.end(compiledCss);
+    response.end(
+      compiledCss +
+        "\n" +
+        fs.readFileSync(path.join(temp, "harness.css"), "utf8"),
+    );
     return;
   }
   response.setHeader(
     "Content-Type",
     request.url === "/harness.js"
       ? "text/javascript"
-      : "text/html; charset=utf-8",
+      : request.url === "/harness.css"
+        ? "text/css"
+        : "text/html; charset=utf-8",
   );
   response.end(
-    request.url === "/harness.js"
-      ? fs.readFileSync(path.join(temp, "harness.js"))
+    ["/harness.js", "/harness.css"].includes(request.url)
+      ? fs.readFileSync(path.join(temp, request.url.slice(1)))
       : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
   );
 });
@@ -261,6 +267,12 @@ async function open(t, role, display = {}) {
     }
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
+    if (
+      ["/api/local/v2/intake/pending", "/api/local/v2/intake/review"].includes(
+        url.pathname,
+      )
+    )
+      return json({ contractVersion: version, items: [], nextCursor: null });
     if (url.pathname === "/api/local/v2/intake/queue")
       return json({
         contractVersion: version,
@@ -760,6 +772,8 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
     filename: "Synthetic lecture with a longer original filename.pdf",
     courseId,
     committedAt: date,
+    uploadedAt: date,
+    originalId: intake,
     contributor: null,
   };
   const f = await open(t, "user", {
@@ -854,5 +868,106 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
         .isVisible(),
       true,
     );
+    const beforeCard = requests.length;
+    await library
+      .getByRole("button", { name: material.filename, exact: true })
+      .click();
+    const card = page.getByRole("dialog", {
+      name: material.filename,
+      exact: true,
+    });
+    await card.waitFor();
+    assert.equal(
+      requests.length,
+      beforeCard,
+      "card opens directly from the loaded list",
+    );
+    assert.equal(
+      await card
+        .locator(".material-fixed-actions button,.material-fixed-actions a")
+        .count(),
+      5,
+    );
+    assert.ok(
+      (
+        await card
+          .getByRole("link", { name: "打开资料", exact: true })
+          .getAttribute("href")
+      ).includes("originalId=" + intake),
+    );
+    const bounds = await card.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 901);
+    await page.keyboard.press("Tab");
+    assert.ok(
+      await card.evaluate((element) =>
+        element.contains(document.activeElement),
+      ),
+    );
+    await page.screenshot({
+      path: path.join(evidence, `course-material-card-${width}.png`),
+      fullPage: true,
+    });
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "detached" });
+  }
+});
+
+test("course materials numeric pagination shows search-style pages without mobile overflow", async (t) => {
+  const f = await open(t, "user", {
+    catalog: [
+      {
+        courseId,
+        name: "CCRT",
+        code: "CCRT",
+        academicYear: "2026-2027",
+        term: "semester_1",
+        aliases: [],
+      },
+    ],
+    materials: Array.from({ length: 1000 }, (_, index) => ({
+      materialVersionId: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`,
+      filename: `Lecture ${index + 1}.pdf`,
+      courseId,
+      committedAt: date,
+      uploadedAt: date,
+      originalId: intake,
+      contributor: null,
+    })),
+  });
+  const { page } = f;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".course-card").filter({ hasText: "CCRT" }).click();
+  await page
+    .getByRole("button", { name: "Lecture 1.pdf", exact: true })
+    .waitFor();
+  const nav = page.getByRole("navigation", { name: "资料分页", exact: true });
+  await nav.getByRole("button", { name: "第 100 页", exact: true }).click();
+  await nav.getByRole("button", { name: "第 98 页", exact: true }).click();
+  const evidence =
+    process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/course-ui-native-layout";
+  fs.mkdirSync(evidence, { recursive: true });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const numeric = nav.getByRole("button", { name: /^第 / });
+    assert.equal(await numeric.count(), width === 1280 ? 6 : 3);
+    assert.equal(
+      await nav.locator('button[aria-current="page"]:visible').innerText(),
+      "98",
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    const positions = await nav
+      .getByRole("button")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().top),
+      );
+    assert.ok(Math.max(...positions) - Math.min(...positions) < 2);
+    await nav.screenshot({
+      path: path.join(evidence, `numeric-pagination-workbench-${width}.png`),
+    });
   }
 });

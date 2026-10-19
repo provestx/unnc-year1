@@ -13,7 +13,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 );
 const { chromium } = require("playwright");
 
-test("mobile history list and safe details support pagination, retry and privacy fencing using GET only", async (t) => {
+test("mobile pending/review lists remove historical browsing while retaining pagination, retry and privacy fencing with GET only", async (t) => {
   const temp = fs.mkdtempSync("/tmp/legacy-intake-browser-");
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   let f,
@@ -41,7 +41,7 @@ test("mobile history list and safe details support pagination, retry and privacy
         assert.equal(req.method, "GET");
         let response;
         if (
-          (failLegacy && req.url.includes("/intake/legacy")) ||
+          (failLegacy && req.url.includes("/intake/review")) ||
           (failDetail && req.url.includes("/intake/metadata"))
         ) {
           failLegacy = false;
@@ -100,7 +100,7 @@ test("mobile history list and safe details support pagination, retry and privacy
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  f = await legacyFixture(t, { origin });
+  f = await legacyFixture(t, { origin, count: 27 });
   async function boot(owner) {
     const { contractVersion, ...principal } = await (
       await f.call(owner, "/me")
@@ -134,6 +134,15 @@ test("mobile history list and safe details support pagination, retry and privacy
       "UPDATE material_intakes SET state=?,payload=? WHERE intake_id=?",
     )
       .bind(record.status.state, JSON.stringify(record), record.status.intakeId)
+      .run();
+  }
+  // Retained failed work remains actionable; terminal history is not browsed.
+  for (const source of f.records.slice(4)) {
+    source.status.state = "failed";
+    await f.DB.prepare(
+      "UPDATE material_intakes SET state=?,payload=? WHERE intake_id=?",
+    )
+      .bind("failed", JSON.stringify(source), source.status.intakeId)
       .run();
   }
   const before = await f.snapshot();
@@ -183,47 +192,43 @@ test("mobile history list and safe details support pagination, retry and privacy
   assert.ok(calls.some((call) => call.url.includes("/intake/pending")));
   assert.doesNotMatch(await pending.textContent(), /FOREIGN_FILENAME_SENTINEL/);
   const history = page.getByRole("region", {
-    name: "历史上传记录",
+    name: "待核对资料",
     exact: true,
   });
-  await history.getByRole("button", { name: "查看历史上传记录" }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "查看历史上传记录" }).count(),
+    0,
+  );
+  await history.locator("li").nth(19).waitFor();
+  assert.equal(await history.locator("li").count(), 20);
   assert.equal(
     calls.some((call) => call.url.includes("/legacy")),
     false,
   );
   failLegacy = true;
-  await history.getByRole("button", { name: "查看历史上传记录" }).click();
-  await history.getByRole("alert").waitFor();
-  assert.doesNotMatch(await history.textContent(), /没有历史上传记录/);
-  await history.getByRole("button", { name: "查看历史上传记录" }).click();
-  await history.locator("li").nth(19).waitFor();
-  assert.equal(await history.locator("li").count(), 20);
-  assert.equal(
-    await history.getByText("课程待核对", { exact: true }).count(),
-    20,
-  );
-  failLegacy = true;
-  await history.getByRole("button", { name: "读取更早的记录" }).click();
+  await history.getByRole("button", { name: "读取更多待处理资料" }).click();
   await history.getByRole("alert").waitFor();
   assert.equal(await history.locator("li").count(), 20);
   const failedCursor = calls
-    .filter((call) => call.url.includes("/legacy"))
+    .filter((call) => call.url.includes("/review"))
     .at(-1).url;
-  await history.getByRole("button", { name: "读取更早的记录" }).click();
+  await history.getByRole("button", { name: "读取更多待处理资料" }).click();
   await history.locator("li").nth(22).waitFor();
   assert.equal(await history.locator("li").count(), 23);
   assert.equal(
-    calls.filter((call) => call.url.includes("/legacy")).at(-1).url,
+    calls.filter((call) => call.url.includes("/review")).at(-1).url,
     failedCursor,
   );
-  const retained = history.locator("li").filter({ hasText: "old-00.png" });
-  assert.match(await retained.textContent(), /有已保存草稿/);
-  assert.match(await retained.textContent(), /已有草稿仍计入上传名额/);
+  assert.equal(
+    await history.getByText("old-01.png", { exact: true }).count(),
+    0,
+  );
+  const retained = history.locator("li").filter({ hasText: "old-04.png" });
   failDetail = true;
   await retained.getByRole("button", { name: "查看状态" }).click();
   await retained.getByRole("alert").waitFor();
   await retained.getByRole("button", { name: "刷新这条状态" }).click();
-  await retained.getByText("有，仍保留", { exact: true }).waitFor();
+  await retained.getByRole("button", { name: "刷新这条状态" }).waitFor();
   assert.doesNotMatch(
     await page.locator("body").textContent(),
     /PRIVATE_DRAFT_BODY_SENTINEL|serverSha256|privateStorageKey|receiptId/,
@@ -266,20 +271,20 @@ test("mobile history list and safe details support pagination, retry and privacy
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
       ),
   );
-  assert.equal(await history.locator("li").count(), 0);
-  await history.getByRole("button", { name: "查看历史上传记录" }).click();
   await history.locator("li").nth(19).waitFor();
   await page.goto(origin + "/bob");
-  const bobHistory = page.getByRole("region", {
-    name: "历史上传记录",
+  const bobPending = page.getByRole("region", {
+    name: "占用上传名额的资料",
     exact: true,
   });
-  await bobHistory.getByRole("button", { name: "查看历史上传记录" }).click();
-  await bobHistory
+  await bobPending
     .getByText("FOREIGN_FILENAME_SENTINEL.png", { exact: true })
     .waitFor();
-  assert.equal(await bobHistory.locator("li").count(), 1);
-  assert.doesNotMatch(await bobHistory.textContent(), /old-00/);
+  assert.equal(await bobPending.locator("li").count(), 1);
+  assert.doesNotMatch(
+    await page.locator("body").textContent(),
+    /old-00|old-04/,
+  );
   assert.ok(calls.every((call) => call.method === "GET"));
   assert.deepEqual(await f.snapshot(), before);
   assert.deepEqual(errors, []);

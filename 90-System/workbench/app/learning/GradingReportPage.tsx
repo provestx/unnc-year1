@@ -1,0 +1,372 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
+import {
+  canUsePrivateLearning,
+  createLearningClient,
+  LearningClientError,
+} from "../../lib/learning/client";
+import {
+  registerResultQuery,
+  refreshResultQuery,
+  removeResourceResults,
+} from "../../lib/device-result-cache";
+import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  GRADING_REPORT_CACHE_KEY,
+  gradingReport,
+  rememberGradingReport,
+  reportedAnswer,
+  cachedGradingReport,
+  type GradingReportCache,
+} from "../../lib/learning/report";
+import { usableGuidedPrompt, type Answer } from "../../lib/learning/domain";
+import type { FollowupBasis } from "../../lib/learning/followup-context";
+import "./grading-report.css";
+
+const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
+export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
+  const grade = answer?.grade;
+  return (
+    <>
+      <section>
+        <h4>本人的回答</h4>
+        <p>{answer?.text.trim() ? answer.text : "这道题没有已保存的回答。"}</p>
+      </section>
+      <section>
+        <h4>针对回答的点评</h4>
+        {grade ? (
+          <>
+            <strong
+              className={`report-verdict report-verdict-${grade.verdict}`}
+            >
+              {verdict[grade.verdict]}
+            </strong>
+            <p>{grade.feedback}</p>
+          </>
+        ) : (
+          <p className="report-unavailable">
+            尚无批改反馈，暂不能判断回答是否正确。
+          </p>
+        )}
+      </section>
+      <section>
+        <h4>遗漏要点</h4>
+        {grade?.report?.missingPoints ? (
+          grade.report.missingPoints.length ? (
+            <ul>
+              {grade.report.missingPoints.map((point, i) => (
+                <li key={i}>{point}</li>
+              ))}
+            </ul>
+          ) : (
+            <p>本次批改明确记录：未发现遗漏要点。</p>
+          )
+        ) : (
+          <p className="report-unavailable">
+            {grade
+              ? "这份反馈未提供独立的遗漏要点，请结合上方点评查看；不能据此认定没有遗漏。"
+              : "尚无批改反馈，无法确认遗漏要点。"}
+          </p>
+        )}
+      </section>
+      <section>
+        <h4>这道题的完整要点</h4>
+        {grade?.report?.allPoints?.length ? (
+          <ul>
+            {grade.report.allPoints.map((point, i) => (
+              <li key={i}>{point}</li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <p className="report-unavailable">
+              这份报告未保存完整要点，暂无法展示。
+            </p>
+            {grade?.keyPoints?.length ? (
+              <>
+                <p>以下为旧反馈保存的部分要点，完整性未确认：</p>
+                <ul>
+                  {grade.keyPoints.map((point, i) => (
+                    <li key={i}>{point}</li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+export function GradingReportPage({
+  principal,
+  csrfToken,
+  sessionId,
+  onBack,
+  onFollowup,
+}: {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+  sessionId: string;
+  onBack: () => void;
+  onFollowup?: (basis: FollowupBasis) => void;
+}) {
+  const [reports, setReports] = useRetainedState<GradingReportCache>(
+    GRADING_REPORT_CACHE_KEY,
+    {},
+  );
+  const accountId = principal.kind === "account" ? principal.accountId : "";
+  const eligible =
+    canUsePrivateLearning(principal) &&
+    Boolean(csrfToken) &&
+    uuid.safeParse(sessionId).success;
+  const cached = useMemo(
+    () =>
+      eligible ? cachedGradingReport(reports, accountId, sessionId) : null,
+    [eligible, reports, accountId, sessionId],
+  );
+  const [loaded, setLoaded] = useRetainedState<typeof cached>(
+    `learning:reports:session:${sessionId}`,
+    null,
+  );
+  const report =
+    eligible && loaded?.sessionId === sessionId && loaded.ownerId === accountId
+      ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
+      : cached;
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [sessionId]);
+  useEffect(() => {
+    if (!eligible) return;
+    const controller = new AbortController();
+    const key = `learning:reports:session:${sessionId}`;
+    const unsubscribe = registerResultQuery(
+      accountId,
+      key,
+      async () => {
+        try {
+          return gradingReport(
+            await createLearningClient({
+              accountId,
+              csrfToken,
+              signal: AbortSignal.timeout(30000),
+            }).session(sessionId),
+          );
+        } catch (failure) {
+          if (
+            failure instanceof LearningClientError &&
+            [
+              "AUTH_REQUIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "SOURCE_UNAVAILABLE",
+            ].includes(failure.code)
+          )
+            removeResourceResults(accountId, sessionId);
+          throw failure;
+        }
+      },
+      (value) => {
+        setLoaded(value);
+        if (value.questions.some((q) => q.answers.some((a) => a.grade)))
+          setReports((previous) => rememberGradingReport(previous, value));
+      },
+    );
+    void refreshResultQuery(accountId, key)
+      .then(() => {
+        if (controller.signal.aborted) return;
+        setState("ready");
+        setError("");
+      })
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        if (
+          failure instanceof LearningClientError &&
+          [
+            "AUTH_REQUIRED",
+            "FORBIDDEN",
+            "NOT_FOUND",
+            "SOURCE_UNAVAILABLE",
+          ].includes(failure.code)
+        ) {
+          setLoaded(null);
+          setReports((previous) =>
+            Object.fromEntries(
+              Object.entries(previous).filter(([id]) => id !== sessionId),
+            ),
+          );
+          setError("这份报告暂不可访问，请核对登录账号和练习状态。");
+        } else setError("报告读取失败，请重试。已缓存内容可能不是最新版本。");
+        setState("failed");
+      });
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, [eligible, accountId, csrfToken, sessionId, retry, setReports, setLoaded]);
+  const processing =
+    report?.jobState &&
+    ["queued", "running", "validated"].includes(report.jobState);
+  return (
+    <section
+      className="grading-report-page"
+      aria-label="批改报告"
+      aria-busy={state === "loading"}
+    >
+      <header>
+        <button type="button" onClick={onBack}>
+          返回
+        </button>
+        <h2 ref={heading} tabIndex={-1}>
+          批改报告
+        </h2>
+        <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
+      </header>
+      {!eligible ? (
+        <p role="alert">报告链接无效或当前账号无权读取。</p>
+      ) : (
+        <>
+          {state === "loading" && (
+            <p role="status">
+              {report
+                ? "已显示缓存报告，正在核对最新版本…"
+                : "正在读取已保存的报告…"}
+            </p>
+          )}
+          {state === "failed" && (
+            <div role="alert">
+              <p>{error}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setState("loading");
+                  setRetry((n) => n + 1);
+                }}
+              >
+                重试读取报告
+              </button>
+            </div>
+          )}
+          {report ? (
+            <>
+              <p className="report-meta">
+                共 {report.questions.length} 题 ·{" "}
+                {report.mode === "drill" ? "精细追问" : "掌握检测"} ·{" "}
+                {new Date(report.updatedAt).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
+                  hour12: false,
+                })}{" "}
+                北京时间{report.state === "archived" ? " · 已归档" : ""}
+              </p>
+              {processing && (
+                <p role="status">
+                  批改仍在处理中。可以稍后返回查看，当前不会重新提交批改。
+                </p>
+              )}
+              {report.jobState === "failed" && (
+                <p role="alert">
+                  本轮批改未完成，已保存的回答仍在。这里仅展示已有反馈。
+                </p>
+              )}
+              {(report.jobState === "unknown" ||
+                report.jobState === "cancelled") && (
+                <p role="status">
+                  本轮批改结果尚未确认或已停止，仅展示已有反馈。
+                </p>
+              )}
+              {!report.questions.length && (
+                <p role="status">这份记录中没有可展示的题目。</p>
+              )}
+              {report.questions.map((question, index) => {
+                const answer = reportedAnswer(question);
+                const earlier = question.answers.filter(
+                  (item) => item !== answer && item.grade,
+                );
+                const newer =
+                  answer &&
+                  question.answers.at(-1)?.answerId !== answer.answerId;
+                return (
+                  <article
+                    key={question.questionId}
+                    className="report-question"
+                  >
+                    <h3>第 {index + 1} 题</h3>
+                    <section>
+                      <h4>原题</h4>
+                      <p>{question.prompt}</p>
+                    </section>
+                    {newer && (
+                      <p className="report-unavailable">
+                        本题之后还有未批改的保存记录；以下回答与这份点评对应。
+                      </p>
+                    )}
+                    <GradingAnswerFeedback answer={answer} />
+                    {onFollowup &&
+                      report.mode !== "drill" &&
+                      report.state === "active" &&
+                      !report.readOnly &&
+                      !processing &&
+                      answer?.grade &&
+                      answer.grade.verdict !== "correct" &&
+                      usableGuidedPrompt(
+                        answer.grade.nextPrompt,
+                        question.prompt,
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onFollowup({
+                              sessionId: report.sessionId,
+                              answerId: answer.answerId,
+                            })
+                          }
+                        >
+                          针对这题精细追问
+                        </button>
+                      )}
+                    {earlier.length > 0 && (
+                      <details>
+                        <summary>
+                          查看本题更早的批改记录（{earlier.length}）
+                        </summary>
+                        {earlier.map((item, i) => (
+                          <div className="report-earlier" key={item.answerId}>
+                            <h4>第 {i + 1} 次批改记录</h4>
+                            <GradingAnswerFeedback answer={item} />
+                          </div>
+                        ))}
+                      </details>
+                    )}
+                  </article>
+                );
+              })}
+            </>
+          ) : state === "loading" ? (
+            <div className="report-skeleton" aria-hidden="true">
+              {[
+                "原题",
+                "本人的回答",
+                "针对回答的点评",
+                "遗漏要点",
+                "这道题的完整要点",
+              ].map((label) => (
+                <section key={label}>
+                  <h4>{label}</h4>
+                  <div />
+                </section>
+              ))}
+            </div>
+          ) : state === "ready" ? (
+            <p role="status">暂无可展示的报告内容。</p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}

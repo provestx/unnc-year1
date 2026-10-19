@@ -235,6 +235,12 @@ export function useWorkbenchLocation(
                 }
               : undefined
           : undefined;
+      const reportSource: HistorySource | undefined =
+        next.view === "report"
+          ? previous.view === "report"
+            ? window.history.state?.workbenchReportSource
+            : { location: previous, scrollY, index: index.current }
+          : undefined;
       window.history.replaceState(
         {
           ...window.history.state,
@@ -251,6 +257,7 @@ export function useWorkbenchLocation(
       const routeChanged =
         next.view !== previous.view ||
         next.hroute !== previous.hroute ||
+        next.rroute !== previous.rroute ||
         next.troute !== previous.troute;
       window.history[replace ? "replaceState" : "pushState"](
         {
@@ -259,6 +266,7 @@ export function useWorkbenchLocation(
           workbenchLocation: next,
           workbenchHistorySource: historySource,
           workbenchTaskSource: taskSource,
+          workbenchReportSource: reportSource,
           workbenchTaskFocusId: undefined,
           workbenchScrollY: routeChanged
             ? (positions.current.get(locationHref(next)) ?? 0)
@@ -313,5 +321,27 @@ export function useWorkbenchLocation(
     }
     return navigate({ ...locationDefaults, view: "tasks" });
   }, [navigate]);
-  return { location, navigate, backToHistory, backToTaskSource };
+  const backFromReport = useCallback(() => {
+    if (restoring.current !== null) return false;
+    const source = window.history.state?.workbenchReportSource as
+      HistorySource | undefined;
+    if (
+      source?.location?.view &&
+      source.location.view !== "report" &&
+      Number.isSafeInteger(source.index) &&
+      source.index >= 0 &&
+      source.index < index.current
+    ) {
+      window.history.go(source.index - index.current);
+      return true;
+    }
+    return navigate({ ...locationDefaults, view: "history" });
+  }, [navigate]);
+  return {
+    location,
+    navigate,
+    backToHistory,
+    backToTaskSource,
+    backFromReport,
+  };
 }

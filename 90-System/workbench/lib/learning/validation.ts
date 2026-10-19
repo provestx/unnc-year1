@@ -105,10 +105,16 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
         reject("forbidden_text", "items.[].nextPrompt");
       if (item.keyPoints?.some(unsafe))
         reject("forbidden_text", "items.[].keyPoints.[]");
+      if (
+        item.report?.missingPoints?.some(unsafe) ||
+        item.report?.allPoints?.some(unsafe)
+      )
+        reject("forbidden_text", "items.[].report");
       if (request.guided && !item.keyPoints?.length)
         reject("grade_guided_keypoints", "items.[].keyPoints");
       ids.add(item.answerId);
       if (!request.guided) delete item.keyPoints;
+      else delete item.report;
       // Seeing the key points after saying "I don't know" is guided practice,
       // never a passed check. The original response remains stored unchanged.
       if (

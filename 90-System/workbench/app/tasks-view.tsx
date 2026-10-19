@@ -19,6 +19,7 @@ import {
   taskDateFromEditor,
 } from "@/lib/task-due-time.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
+import { writeDeviceResult } from "@/lib/device-result-cache";
 import "./tasks.css";
 import type { WorkbenchLocation } from "@/hooks/use-workbench-location";
 import {
@@ -116,6 +117,7 @@ export function TasksView({
       accountPreview ||
       (!stage2Write && data.previewDisabled?.includes("tasks-write") === true),
     ready =
+      !data.readWarnings?.some((warning) => warning.area === "device-cache") &&
       data.storageMode === "cloud" &&
       data.taskSync?.authority === "website" &&
       data.taskSync.schemaReady,
@@ -123,6 +125,13 @@ export function TasksView({
   const mode = location.tview,
     filter = location.tcourse,
     q = location.tq;
+  const [pendingTask, setPendingTask] = useState<{
+    id: string;
+    completed: boolean;
+  } | null>(null);
+  const [confirmedTasks, setConfirmedTasks] = useState<
+    Record<string, { baseVersion: string | undefined; task: Task }>
+  >({});
   const [show, setShow] = useState(false),
     [editing, setEditing] = useState<Task | null>(null),
     [form, setForm] = useState<Form>(blank),
@@ -206,15 +215,20 @@ export function TasksView({
     );
   }, [show, protectedEditor, editorContent, onProtectionChange]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
-  const tasks = data.tasks.filter(
-    (t) =>
-      (!(course || filter) ||
-        (t.courses || []).includes(course || filter) ||
-        t.course === (course || filter)) &&
-      t.title.toLowerCase().includes(q.toLowerCase()) &&
-      (location.tshow === "all" ||
-        (location.tshow === "done") === !!t.completed),
-  );
+  const tasks = data.tasks
+    .map((task) => {
+      const saved = confirmedTasks[taskRouteId(task)];
+      return saved && task.version === saved.baseVersion ? saved.task : task;
+    })
+    .filter(
+      (t) =>
+        (!(course || filter) ||
+          (t.courses || []).includes(course || filter) ||
+          t.course === (course || filter)) &&
+        t.title.toLowerCase().includes(q.toLowerCase()) &&
+        (location.tshow === "all" ||
+          (location.tshow === "done") === !!t.completed),
+    );
   const dueViews = new Map(
     tasks.map((task) => [task, taskDuePresentation(task.due)]),
   );
@@ -377,6 +391,12 @@ export function TasksView({
         ...request,
         opId: editorAttempt.current!.opId,
       });
+      if (stage2Access)
+        writeDeviceResult(
+          stage2Access.accountId,
+          "tasks:result:" + taskRouteId(saved),
+          saved,
+        );
       setShow(false);
       setAttempted(false);
       setUncertain(false);
@@ -407,6 +427,7 @@ export function TasksView({
     setBusy(true);
     setError("");
     setSuccess("");
+    setPendingTask({ id: taskRouteId(t), completed: !t.completed });
     try {
       const request = {
         kind: "update" as const,
@@ -421,6 +442,16 @@ export function TasksView({
         ...request,
         opId: attempts.current.get(fingerprint)!,
       });
+      setConfirmedTasks((previous) => ({
+        ...previous,
+        [taskRouteId(saved)]: { baseVersion: t.version, task: saved },
+      }));
+      if (stage2Access)
+        writeDeviceResult(
+          stage2Access.accountId,
+          "tasks:result:" + taskRouteId(saved),
+          saved,
+        );
       setSuccess(
         `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
@@ -436,6 +467,7 @@ export function TasksView({
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setPendingTask(null);
     }
   }
   const canEdit = (t: Task) =>
@@ -471,7 +503,11 @@ export function TasksView({
           ) : (
             <strong>{t.title}</strong>
           )}
-          <span className="task-sync-status">{taskStatus(t)}</span>
+          <span className="task-sync-status" role="status">
+            {pendingTask?.id === taskRouteId(t)
+              ? "正在保存到网站，结果待确认…"
+              : taskStatus(t)}
+          </span>
         </div>
         <p>
           {t.due ? dueViews.get(t)?.display || t.due : "无截止"} ·{" "}
@@ -503,7 +539,13 @@ export function TasksView({
             disabled={!canEdit(t) || busy}
             onClick={() => complete(t)}
           >
-            {t.completed ? "重新打开" : "完成"}
+            {pendingTask?.id === taskRouteId(t)
+              ? pendingTask?.completed
+                ? "标记完成中…"
+                : "正在重新打开…"
+              : t.completed
+                ? "重新打开"
+                : "完成"}
           </Button>
           <Button
             variant="outline"

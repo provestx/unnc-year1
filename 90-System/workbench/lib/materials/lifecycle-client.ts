@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  removeResourceResults,
+  revalidateResultQueries,
+} from "../device-result-cache";
+import {
   CONTRACT_VERSION,
   uuid,
   type TrustedPrincipal,
@@ -205,6 +209,16 @@ export function createMaterialLifecycleClient(options: {
         receipt.material.revision === null
       )
         throw invalid();
+      if (route === "withdraw")
+        removeResourceResults(options.accountId, input.materialVersionId);
+      revalidateResultQueries(options.accountId, [
+        "materials:",
+        "queue:",
+        "courses:",
+        "followup:",
+        "reports:",
+        "learning:reports:",
+      ]);
       return receipt;
     },
   };

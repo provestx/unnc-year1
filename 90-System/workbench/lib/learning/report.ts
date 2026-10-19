@@ -1,0 +1,141 @@
+import type { Answer, LearningSession } from "./domain";
+import { gradeSchema } from "./domain";
+import { z } from "zod";
+import { uuid } from "../stage2-contracts";
+
+// Uses the identity-bound ViewReadCache. The shared device-cache implementation
+// can persist this one versioned read model; no source pages or credentials.
+export const GRADING_REPORT_CACHE_KEY = "learning:reports:v1";
+export type GradingReport = {
+  ownerId: string;
+  materialVersionId?: string;
+  sessionId: string;
+  revision: string;
+  updatedAt: string;
+  state: LearningSession["state"];
+  readOnly: boolean;
+  mode: "mastery" | "drill";
+  jobState: NonNullable<LearningSession["job"]>["state"] | null;
+  questions: { questionId: string; prompt: string; answers: Answer[] }[];
+};
+export type GradingReportCache = Record<string, GradingReport>;
+const reportSchema = z
+  .object({
+    ownerId: uuid,
+    materialVersionId: uuid.optional(),
+    sessionId: uuid,
+    revision: uuid,
+    updatedAt: z.string().datetime({ offset: true }),
+    state: z.enum(["active", "archived"]),
+    readOnly: z.boolean(),
+    mode: z.enum(["mastery", "drill"]),
+    jobState: z
+      .enum([
+        "queued",
+        "running",
+        "validated",
+        "complete",
+        "failed",
+        "unknown",
+        "cancelled",
+      ])
+      .nullable(),
+    questions: z
+      .array(
+        z
+          .object({
+            questionId: z.string().min(1).max(120),
+            prompt: z.string().min(1).max(4000),
+            answers: z
+              .array(
+                z
+                  .object({
+                    answerId: uuid,
+                    questionId: z.string().min(1).max(120),
+                    text: z.string().min(1).max(8000),
+                    savedAt: z.string().datetime({ offset: true }),
+                    grade: gradeSchema.shape.items.element.nullable(),
+                  })
+                  .strict(),
+              )
+              .max(100),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+// Hydrated device data is a display hint, never an authorization decision.
+// Validate its versioned shape and answer/grade binding before showing it.
+export function cachedGradingReport(
+  cache: unknown,
+  accountId: string,
+  sessionId: string,
+): GradingReport | null {
+  if (!cache || typeof cache !== "object" || !Object.hasOwn(cache, sessionId))
+    return null;
+  const parsed = reportSchema.safeParse(
+    (cache as Record<string, unknown>)[sessionId],
+  );
+  if (!parsed.success) return null;
+  const value = parsed.data;
+  if (
+    value.ownerId !== accountId ||
+    value.sessionId !== sessionId ||
+    new Set(value.questions.map((q) => q.questionId)).size !==
+      value.questions.length ||
+    value.questions.reduce((n, q) => n + q.answers.length, 0) > 100 ||
+    value.questions.some((q) =>
+      q.answers.some(
+        (a) =>
+          a.questionId !== q.questionId ||
+          (a.grade &&
+            (a.grade.answerId !== a.answerId ||
+              a.grade.questionId !== q.questionId)),
+      ),
+    )
+  )
+    return null;
+  return value;
+}
+export function gradingReport(session: LearningSession): GradingReport {
+  return {
+    ownerId: session.ownerId,
+    materialVersionId: session.source.selection.materialVersionId,
+    sessionId: session.sessionId,
+    revision: session.revision,
+    updatedAt: session.updatedAt,
+    state: session.state,
+    readOnly: Boolean(session.readOnly),
+    mode: session.mode || "mastery",
+    jobState: session.job?.state ?? null,
+    questions: session.source.questions.map((question) => ({
+      questionId: question.questionId,
+      // Guided sessions snapshot the actual question separately from its basis.
+      prompt: session.guided?.prompt || question.prompt,
+      answers: session.answers.filter(
+        (answer) => answer.questionId === question.questionId,
+      ),
+    })),
+  };
+}
+export function rememberGradingReport(
+  cache: GradingReportCache,
+  report: GradingReport,
+): GradingReportCache {
+  if (!cache || typeof cache !== "object" || Array.isArray(cache)) cache = {};
+  return Object.fromEntries(
+    [
+      [report.sessionId, report],
+      ...Object.entries(cache).filter(([id]) => id !== report.sessionId),
+    ].slice(0, 5),
+  );
+}
+// A later autosave must not replace the answer that received this feedback.
+export function reportedAnswer(question: GradingReport["questions"][number]) {
+  return (
+    question.answers.findLast((answer) => answer.grade) ??
+    question.answers.at(-1)
+  );
+}

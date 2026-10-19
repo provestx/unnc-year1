@@ -4,6 +4,7 @@ export const locationDefaults = {
   view: "today",
   mode: "mastery",
   psid: "",
+  rroute: "",
   pbsid: "",
   pbaid: "",
   pbinvalid: false,
@@ -46,6 +47,7 @@ const views = [
   "courses",
   "processing",
   "practice",
+  "report",
   "history",
   "sync",
 ];
@@ -55,6 +57,7 @@ const paths = {
   courses: "/courses",
   processing: "/processing",
   practice: "/practice",
+  report: "/practice/reports",
   history: "/history",
   sync: "/sync",
 };
@@ -75,6 +78,16 @@ export function readLocation(search, pathname = "") {
     state.view = "practice";
     state.mode = path.split("/").at(-1);
   } else if (p.get("mode") === "drill") state.mode = "drill";
+  const reportId =
+    /^\/practice\/reports\/([^/]+)$/.exec(path)?.[1] || p.get("rroute");
+  if (
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      reportId || "",
+    )
+  ) {
+    state.rroute = reportId;
+    if (path.startsWith("/practice/reports/")) state.view = "report";
+  }
   if (
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       p.get("psid") || "",
@@ -185,13 +198,15 @@ export function locationSearch(state) {
   return p.size ? "?" + p.toString() : "";
 }
 export function locationPath(state) {
-  return state.view === "practice"
-    ? "/practice/" + (state.mode === "drill" ? "drill" : "mastery")
-    : state.view === "tasks" && state.troute
-      ? "/tasks/" + state.troute
-      : state.view === "history" && state.hroute
-        ? "/history/course/" + state.hroute
-        : paths[state.view] || "/";
+  return state.view === "report" && state.rroute
+    ? "/practice/reports/" + state.rroute
+    : state.view === "practice"
+      ? "/practice/" + (state.mode === "drill" ? "drill" : "mastery")
+      : state.view === "tasks" && state.troute
+        ? "/tasks/" + state.troute
+        : state.view === "history" && state.hroute
+          ? "/history/course/" + state.hroute
+          : paths[state.view] || "/";
 }
 const taskLocationKeys = [
   "tcourse",
@@ -209,6 +224,7 @@ const pageLocationKeys = {
   courses: ["course", "week", "file", "page", "fpage", "ctab", "type", "q"],
   processing: [],
   practice: ["mode", "pcourse", "psid", "pbsid", "pbaid", "pbinvalid"],
+  report: ["rroute"],
   history: [
     "hroute",
     "hcourse",
@@ -245,6 +261,7 @@ export function locationHref(state) {
       key !== "mode" &&
       key !== "hroute" &&
       key !== "troute" &&
+      key !== "rroute" &&
       !(state.view === "history" && state.hroute && key === "hcourse") &&
       state[key] !== locationDefaults[key]
     )

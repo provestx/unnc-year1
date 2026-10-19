@@ -1,0 +1,460 @@
+// Real React, route hook and authenticated read client; synthetic loopback data.
+// No real accounts, production storage, external network or AI calls.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+const app = path.resolve(import.meta.dirname, "../.."),
+  temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-report-browser-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+    "esbuild",
+  ),
+  { chromium } = require("playwright");
+const owner = randomUUID(),
+  sessionId = randomUUID(),
+  material = randomUUID(),
+  setId = randomUUID(),
+  date = "2026-10-19T10:00:00.000Z";
+const sources = [{ page: 1, excerptHash: "a".repeat(64) }];
+const principal = {
+  kind: "account",
+  accountId: owner,
+  dataOwner: owner,
+  username: "Synthetic",
+  role: "user",
+  grantRevision: "test",
+  capabilities: [
+    "own:learning:read",
+    "own:learning:write",
+    "own:learning:grade",
+  ],
+};
+const questions = [1, 2, 3, 4].map((n) => ({
+  questionId: "Q" + n,
+  prompt: "ORIGINAL_QUESTION_" + n,
+  sources,
+}));
+const answers = [1, 2, 3].map((n) => {
+  const answerId = randomUUID();
+  return {
+    answerId,
+    questionId: "Q" + n,
+    text: "SUBMITTED_ANSWER_" + n + "\nPreserve this line.",
+    savedAt: date,
+    grade:
+      n === 3
+        ? null
+        : {
+            answerId,
+            questionId: "Q" + n,
+            verdict: n === 1 ? "partial" : "correct",
+            errorKind: n === 1 ? "minor" : "none",
+            feedback: "ANSWER_SPECIFIC_FEEDBACK_" + n,
+            nextPrompt: "Which condition was missing?",
+            sources,
+            ...(n === 1
+              ? {
+                  report: {
+                    missingPoints: ["MISSING_CONDITION"],
+                    allPoints: [
+                      "COMPLETE_POINT_ONE",
+                      "COMPLETE_POINT_TWO",
+                      '<img src=x onerror="window.reportXss=true">' +
+                        "long".repeat(45),
+                    ],
+                  },
+                }
+              : { keyPoints: ["LEGACY_PARTIAL_POINT"] }),
+          },
+  };
+});
+answers.push({
+  answerId: randomUUID(),
+  questionId: "Q1",
+  text: "NEWER_UNGRADED_DRAFT",
+  savedAt: date,
+  grade: null,
+});
+const session = {
+  ownerId: owner,
+  sessionId,
+  revision: randomUUID(),
+  source: {
+    selection: {
+      materialVersionId: material,
+      setId,
+      setRevision: "v1",
+      questionIds: questions.map((q) => q.questionId),
+    },
+    questions,
+    fingerprint: "b".repeat(64),
+  },
+  answers,
+  job: null,
+  state: "active",
+  createdAt: date,
+  updatedAt: date,
+  archivedAt: null,
+  retentionUntil: null,
+};
+fs.writeFileSync(
+  path.join(temp, "harness.tsx"),
+  `
+import {createRoot} from 'react-dom/client';
+import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
+import {MasteryAnswerPage} from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
+import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
+import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
+import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
+const principal=${JSON.stringify(principal)}, session=${JSON.stringify(session)};
+function App(){const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);const open=id=>navigate({view:'report',rroute:id});return <ViewReadCacheProvider scope='synthetic'>
+<div hidden={route.view==='report'}><button onClick={()=>navigate({view:'history'})}>显示历史</button><MasteryAnswerPage session={session} locked={false} pending={false} conflict={false} grading={false} gradeable={false} aiEnabled={false} messages={null} onSave={async()=>undefined} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onViewReport={()=>open(session.sessionId)}/></div>
+{route.view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='history' onViewReport={open}/>}
+{route.view==='report'&&<div hidden><PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='disabled' presentation='practice' practiceSessionId={session.sessionId} suspended/></div>}
+{route.view==='report'&&<GradingReportPage key={route.rroute} principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport}/>}</ViewReadCacheProvider>}
+createRoot(document.getElementById('root')).render(<App/>);
+`,
+);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  alias: { "@": app },
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const calls = [],
+  errors = [];
+let behavior = "success",
+  gate = null;
+const server = http.createServer(async (request, response) => {
+  const url = new URL(request.url, "http://local");
+  if (["/harness.js", "/harness.css"].includes(url.pathname)) {
+    response.setHeader(
+      "Content-Type",
+      url.pathname.endsWith("js") ? "text/javascript" : "text/css",
+    );
+    response.end(fs.readFileSync(path.join(temp, url.pathname.slice(1))));
+    return;
+  }
+  if (!url.pathname.startsWith("/api/")) {
+    response.end(
+      '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>body{margin:0;font-family:Arial,sans-serif;color:#20252a;background:#f7f8fa}*{box-sizing:border-box}[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
+    );
+    return;
+  }
+  calls.push({ method: request.method, path: url.pathname });
+  const json = (value, status = 200) => {
+    response.writeHead(status, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }),
+    );
+  };
+  if (request.method !== "GET")
+    return json(
+      {
+        error: {
+          code: "UNAVAILABLE",
+          retryable: false,
+          requestId: randomUUID(),
+        },
+      },
+      500,
+    );
+  if (url.pathname.endsWith("/history"))
+    return json({
+      history: [
+        {
+          sessionId,
+          revision: session.revision,
+          state: "active",
+          createdAt: date,
+          updatedAt: date,
+          summary: {
+            materialVersionId: material,
+            materialTitle: "Synthetic report source",
+            answeredQuestions: 4,
+            totalQuestions: 4,
+            hasFeedback: true,
+            sourceAvailable: true,
+            readOnly: false,
+          },
+        },
+      ],
+    });
+  if (url.pathname.endsWith("/session")) {
+    const current = behavior;
+    if (gate) await gate;
+    if (current === "failed" || current === "forbidden")
+      return json(
+        {
+          error: {
+            code: current === "forbidden" ? "FORBIDDEN" : "UNAVAILABLE",
+            retryable: true,
+            requestId: randomUUID(),
+          },
+        },
+        current === "forbidden" ? 403 : 503,
+      );
+    if (current === "foreign")
+      return json({
+        session: {
+          ...session,
+          ownerId: randomUUID(),
+          answers: answers.map((a) => ({ ...a, text: "FOREIGN_ANSWER" })),
+        },
+      });
+    const value = structuredClone(session);
+    if (current === "empty") value.answers = [];
+    if (["running", "job-failed", "unknown"].includes(current))
+      value.job = {
+        operationId: randomUUID(),
+        attemptId: randomUUID(),
+        requestHash: "c".repeat(64),
+        state: current === "job-failed" ? "failed" : current,
+        answerIds: [answers[0].answerId],
+      };
+    if (current === "explicit-empty")
+      value.answers[1].grade.report = {
+        missingPoints: [],
+        allPoints: ["COMPLETE_LEGACY_UPGRADE"],
+      };
+    return json({ session: value });
+  }
+  json(
+    {
+      error: { code: "UNAVAILABLE", retryable: false, requestId: randomUUID() },
+    },
+    500,
+  );
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`,
+  reportPath = `/practice/reports/${sessionId}`;
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+const reads = () => calls.filter((c) => c.path.endsWith("/session")).length;
+try {
+  for (const width of [320, 390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(10000);
+    page.setDefaultNavigationTimeout(10000);
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(origin + "/practice/mastery");
+    await page
+      .getByRole("link", { name: "查看批改报告", exact: true })
+      .waitFor();
+    let release;
+    gate = new Promise((resolve) => (release = resolve));
+    const before = reads();
+    await page.getByRole("link", { name: "查看批改报告", exact: true }).click();
+    await page.waitForURL(origin + reportPath);
+    await page.getByText("正在读取已保存的报告…", { exact: true }).waitFor();
+    assert.equal(await page.locator(".report-skeleton section").count(), 5);
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".grading-report-page h2") ===
+        document.activeElement,
+    );
+    release();
+    gate = null;
+    await page
+      .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
+      .waitFor();
+    assert.equal(reads(), before + 1);
+    const first = page.locator(".report-question").first();
+    for (const heading of [
+      "原题",
+      "本人的回答",
+      "针对回答的点评",
+      "遗漏要点",
+      "这道题的完整要点",
+    ])
+      assert.equal(
+        await first
+          .getByRole("heading", { name: heading, exact: true })
+          .count(),
+        1,
+      );
+    assert.equal(await page.locator(".report-question").count(), 4);
+    await first.getByText("SUBMITTED_ANSWER_1", { exact: false }).waitFor();
+    assert.equal(
+      await first.getByText("NEWER_UNGRADED_DRAFT", { exact: true }).count(),
+      0,
+    );
+    await first.getByText("MISSING_CONDITION", { exact: true }).waitFor();
+    await first.getByText("COMPLETE_POINT_TWO", { exact: true }).waitFor();
+    const legacy = page.locator(".report-question").nth(1);
+    await legacy
+      .getByText("以下为旧反馈保存的部分要点，完整性未确认：", { exact: true })
+      .waitFor();
+    assert.equal(
+      await legacy
+        .getByText("本次批改明确记录：未发现遗漏要点。", { exact: true })
+        .count(),
+      0,
+    );
+    await page
+      .locator(".report-question")
+      .nth(2)
+      .getByText("尚无批改反馈，暂不能判断回答是否正确。", { exact: true })
+      .waitFor();
+    await page
+      .locator(".report-question")
+      .nth(3)
+      .getByText("这道题没有已保存的回答。", { exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .locator(
+          ".grading-report-page nav, .grading-report-page aside, .grading-report-page img",
+        )
+        .count(),
+      0,
+    );
+    assert.equal(await page.evaluate(() => Boolean(window.reportXss)), false);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: path.join(temp, `report-${width}.png`),
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "返回", exact: true }).click();
+    await page.waitForURL(origin + "/practice/mastery");
+    gate = new Promise((resolve) => (release = resolve));
+    await page.getByRole("link", { name: "查看批改报告", exact: true }).click();
+    await page
+      .getByText("已显示缓存报告，正在核对最新版本…", { exact: true })
+      .waitFor();
+    assert.equal(await page.locator(".report-skeleton").count(), 0);
+    await page
+      .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
+      .waitFor();
+    release();
+    gate = null;
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector(".grading-report-page")
+          .getAttribute("aria-busy") === "false",
+    );
+    await page.reload();
+    await page
+      .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, reportPath);
+    await page.getByRole("button", { name: "返回", exact: true }).click();
+    await page.waitForURL(origin + "/practice/mastery");
+    await page.getByRole("button", { name: "显示历史", exact: true }).click();
+    await page.waitForURL(origin + "/history");
+    const start = reads();
+    await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+    await page.waitForURL(origin + reportPath);
+    await page
+      .getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true })
+      .waitFor();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector(".grading-report-page")
+          .getAttribute("aria-busy") === "false",
+    );
+    assert.equal(
+      reads(),
+      start + 1,
+      "history report entry fetches once, after routing",
+    );
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    console.log(`PASS report viewport ${width}`);
+    await page.close();
+  }
+  const page = await browser.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  behavior = "failed";
+  await page.goto(origin + reportPath);
+  await page
+    .getByText("报告读取失败，请重试。已缓存内容可能不是最新版本。", {
+      exact: true,
+    })
+    .waitFor();
+  behavior = "success";
+  await page.getByRole("button", { name: "重试读取报告", exact: true }).click();
+  await page.getByText("ANSWER_SPECIFIC_FEEDBACK_1", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "返回", exact: true }).click();
+  await page.waitForURL(origin + "/history");
+  behavior = "forbidden";
+  await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+  await page
+    .getByText("这份报告暂不可访问，请核对登录账号和练习状态。", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page.getByText("SUBMITTED_ANSWER_1", { exact: false }).count(),
+    0,
+    "revoked access clears cached report body",
+  );
+  behavior = "foreign";
+  await page.reload();
+  await page
+    .getByRole("button", { name: "重试读取报告", exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByText("FOREIGN_ANSWER", { exact: true }).count(),
+    0,
+  );
+  behavior = "empty";
+  await page.reload();
+  await page
+    .getByText("这道题没有已保存的回答。", { exact: true })
+    .first()
+    .waitFor();
+  assert.equal(await page.getByText("正确", { exact: true }).count(), 0);
+  for (const [next, message] of [
+    ["running", "批改仍在处理中。可以稍后返回查看，当前不会重新提交批改。"],
+    ["job-failed", "本轮批改未完成，已保存的回答仍在。这里仅展示已有反馈。"],
+    ["unknown", "本轮批改结果尚未确认或已停止，仅展示已有反馈。"],
+    ["explicit-empty", "本次批改明确记录：未发现遗漏要点。"],
+  ]) {
+    behavior = next;
+    await page.reload();
+    await page.getByText(message, { exact: true }).waitFor();
+  }
+  assert.equal(
+    calls.some((c) => c.method !== "GET"),
+    false,
+  );
+  assert.deepEqual(errors, []);
+  console.log(
+    JSON.stringify({
+      status: "PASS",
+      widths: [320, 390, 1280],
+      reportReads: reads(),
+      mutations: 0,
+      screenshots: temp,
+      checks:
+        "five sections; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; no report navigation bar",
+    }),
+  );
+} finally {
+  await browser.close();
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  // Retain only screenshots for review; executable harness files are disposable.
+  for (const name of ["harness.tsx", "harness.js", "harness.css"])
+    fs.rmSync(path.join(temp, name), { force: true });
+}

@@ -8,6 +8,7 @@ export const APP_PAGES = Object.freeze([
   "/materials",
   "/practice/mastery",
   "/practice/drill",
+  "/practice/reports",
   "/history",
   "/sync",
 ]);
@@ -20,6 +21,9 @@ export const STATIC_FILES = Object.freeze([
 export function isAppPage(path) {
   return (
     APP_PAGES.includes(path) ||
+    /^\/practice\/reports\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      path,
+    ) ||
     /^\/history\/course\/[A-Z0-9]{1,16}$/.test(path) ||
     /^\/tasks\/[A-Za-z0-9_-]{1,120}$/.test(path)
   );

@@ -6,6 +6,7 @@ import {
   INTAKE_TRANSITIONS,
   confirmationSchema,
   intakeOperationSchema,
+  enqueueIntakeSchema,
   regenerateQuestionsSchema,
   uuid,
   sha256,
@@ -96,6 +97,7 @@ import {
   automaticUploadIntentSchema,
   automaticQueueItem,
   readAutomaticQueueCursor,
+  automaticIntent,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -385,6 +387,61 @@ export class IntakeService implements IntakePort {
       await this.dispatch(stored);
     return recovered;
   }
+  private async backgroundConsent(
+    principal: TrustedPrincipal,
+    autoProcess: z.infer<typeof uploadAutoProcessSchema>,
+  ) {
+    const owner = account(principal, "own:uploads:write");
+    const authority = autoProcess
+      ? await readAccountAuthority(this.options.repository.db, owner)
+      : null;
+    if (
+      autoProcess &&
+      (!authority ||
+        principal.kind !== "account" ||
+        authority.principal.grantRevision !== principal.grantRevision ||
+        !authority.principal.capabilities.includes("own:intake:confirm"))
+    )
+      throw new IntakeError("FORBIDDEN", 403);
+    const selectedCourse = autoProcess
+      ? await this.options.repository.confirmationCourse(
+          owner,
+          autoProcess.courseId,
+        )
+      : null;
+    const consentChecks: Statement[] =
+      authority && selectedCourse
+        ? [
+            ...(await maintenanceOpenChecks(this.options.repository.db)),
+            ...(await accountLifecycleChecks(
+              this.options.repository.db,
+              owner,
+            )),
+            ...((await this.options.confirmationIdentityChecks?.(principal)) ??
+              []),
+            {
+              sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users u WHERE u.id=? AND u.role='user'
+        AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')
+        ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?)
+        AND EXISTS(SELECT 1 FROM course_catalog WHERE course_id=? AND payload=?)
+        AND COALESCE((SELECT payload FROM workbench_snapshot WHERE id=?),'null')=? THEN 1 ELSE 0 END`,
+              bindings: [
+                owner,
+                authority.principal.grantRevision,
+                selectedCourse.course.courseId,
+                selectedCourse.payload,
+                "private-course:" + selectedCourse.course.courseId,
+                selectedCourse.scopePayload ?? "null",
+              ],
+            },
+          ]
+        : [];
+    return {
+      authority: authority!,
+      selectedCourse: selectedCourse!,
+      consentChecks,
+    };
+  }
   async upload(
     principal: TrustedPrincipal,
     raw: Parameters<IntakePort["upload"]>[1],
@@ -432,50 +489,9 @@ export class IntakeService implements IntakePort {
     );
     if (old?.state === "complete")
       return this.recoveredUpload(old, owner, serverHash, input.bytes.length);
-    const authority = input.autoProcess
-      ? await readAccountAuthority(this.options.repository.db, owner)
-      : null;
-    if (
-      input.autoProcess &&
-      (!authority ||
-        principal.kind !== "account" ||
-        authority.principal.grantRevision !== principal.grantRevision ||
-        !authority.principal.capabilities.includes("own:intake:confirm"))
-    )
-      throw new IntakeError("FORBIDDEN", 403);
-    const selectedCourse = input.autoProcess
-      ? await this.options.repository.confirmationCourse(
-          owner,
-          input.autoProcess.courseId,
-        )
-      : null;
-    const consentChecks: Statement[] =
-      authority && selectedCourse
-        ? [
-            ...(await maintenanceOpenChecks(this.options.repository.db)),
-            ...(await accountLifecycleChecks(
-              this.options.repository.db,
-              owner,
-            )),
-            ...((await this.options.confirmationIdentityChecks?.(principal)) ??
-              []),
-            {
-              sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM auth_users u WHERE u.id=? AND u.role='user'
-        AND ('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=u.id),'ungranted')
-        ||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=u.id),'-'))=?)
-        AND EXISTS(SELECT 1 FROM course_catalog WHERE course_id=? AND payload=?)
-        AND COALESCE((SELECT payload FROM workbench_snapshot WHERE id=?),'null')=? THEN 1 ELSE 0 END`,
-              bindings: [
-                owner,
-                authority.principal.grantRevision,
-                selectedCourse.course.courseId,
-                selectedCourse.payload,
-                "private-course:" + selectedCourse.course.courseId,
-                selectedCourse.scopePayload ?? "null",
-              ],
-            },
-          ]
-        : [];
+    const { authority, selectedCourse, consentChecks } = input.autoProcess
+      ? await this.backgroundConsent(principal, input.autoProcess)
+      : { authority: null, selectedCourse: null, consentChecks: [] };
     const inspected = inspectDocument(input.bytes, input.filename);
     if (
       ["image/png", "image/jpeg"].includes(inspected.mediaType) &&
@@ -790,6 +806,7 @@ export class IntakeService implements IntakePort {
   async legacy(
     principal: TrustedPrincipal,
     query: { cursor?: string; limit?: number } = {},
+    actionable = false,
   ): Promise<LegacyIntakePage> {
     const owner = account(principal),
       input = uploadQueueQuerySchema.safeParse(query);
@@ -800,6 +817,7 @@ export class IntakeService implements IntakePort {
       readAutomaticQueueCursor(input.data.cursor),
       limit,
       this.timestamp(),
+      actionable,
     );
     const records = rows.map((row) => ({
       record: this.ownedRecord(owner, row.intakeId, row.record),
@@ -817,6 +835,12 @@ export class IntakeService implements IntakePort {
     };
   }
 
+  async review(
+    principal: TrustedPrincipal,
+    query: { cursor?: string; limit?: number } = {},
+  ): Promise<LegacyIntakePage> {
+    return this.legacy(principal, query, true);
+  }
   async queue(
     principal: TrustedPrincipal,
     query: { cursor?: string; limit?: number } = {},
@@ -2043,6 +2067,94 @@ export class IntakeService implements IntakePort {
     input: Operation & { intakeId: string },
   ): Promise<IntakeStatus> {
     return this.control(principal, input, "cancelled", routes.cancel);
+  }
+  async enqueue(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof enqueueIntakeSchema>,
+  ): Promise<IntakeStatus> {
+    const input = enqueueIntakeSchema.parse(raw),
+      owner = account(principal, "own:uploads:write"),
+      route = "/intake/enqueue";
+    const hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+    );
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    if (previous.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, route, input, hash);
+    if (
+      (previous.autoProcess != null && automaticIntent(previous)) ||
+      previous.draft ||
+      previous.status.draft ||
+      previous.status.receipt?.materialVersionId ||
+      previous.workDeadline ||
+      ["running", "unknown", "complete"].includes(
+        previous.status.modelJob?.state ?? "",
+      ) ||
+      ![
+        "staged",
+        "validating",
+        "awaiting_confirmation",
+        "failed",
+        "cancelled",
+      ].includes(previous.status.state)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    this.unexpired(previous);
+    const { authority, selectedCourse, consentChecks } =
+      await this.backgroundConsent(principal, input.autoProcess);
+    const next = this.next(
+      previous,
+      ["failed", "cancelled"].includes(previous.status.state)
+        ? "validating"
+        : previous.status.state,
+    );
+    next.workDeadline = null;
+    next.status.failure = null;
+    if (["failed", "cancelled"].includes(previous.status.state)) {
+      next.status.attempt++;
+      delete next.status.modelJob;
+      next.pages = [];
+      next.parsedRevision = null;
+      next.status.receipt = null;
+    } else if (next.status.modelJob)
+      next.status.modelJob.revision = next.status.revision;
+    next.autoProcess = {
+      version: 1,
+      authorizationRevision: crypto.randomUUID(),
+      grantRevision: authority.principal.grantRevision,
+      ...input.autoProcess,
+      courseName: selectedCourse.course.name,
+      requestedAt: this.timestamp(),
+      uploadOperationId: input.operationId,
+      uploadRequestHash: hash,
+      authorizationRoute: "/intake/enqueue",
+      consentBaseRevision: input.expectedRevision,
+      sourceSha256: previous.original.serverSha256,
+      parseOperationId: crypto.randomUUID(),
+      archiveOperationId: crypto.randomUUID(),
+      revokedAt: null,
+      reviewRequired: true,
+      state: "queued",
+      stage: next.status.modelJob?.state === "queued" ? "recognize" : "parse",
+      errorCode: null,
+      lease: null,
+    };
+    if (
+      !(await this.options.repository.change(
+        previous,
+        next,
+        this.op(owner, route, input.operationId, hash, next.status),
+        consentChecks,
+      ))
+    )
+      return this.replayConflict(principal, owner, route, input, hash);
+    return clone(next.status);
   }
   async resume(
     principal: TrustedPrincipal,
