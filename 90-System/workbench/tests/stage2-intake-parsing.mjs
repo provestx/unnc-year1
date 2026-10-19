@@ -193,6 +193,25 @@ function officeFixture(parts = officeParts(), options = {}) {
     options,
   );
 }
+
+function scopedOfficeParts() {
+  const parts = officeParts();
+  parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+    'Target="ppt/presentation.xml"',
+    'Target="/ppt/presentation.xml"',
+  );
+  parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"]
+    .replace(` xmlns:r="${officeRelNs}"`, "")
+    .replace(/(<p:sldId\b[^>]*?)(\/?>)/g, `$1 xmlns:r="${officeRelNs}"$2`);
+  parts["ppt/_rels/presentation.xml.rels"] = parts[
+    "ppt/_rels/presentation.xml.rels"
+  ].replaceAll('Target="slides/', 'Target="/ppt/slides/');
+  for (const name of ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"])
+    parts[name] = parts[name]
+      .replace(` xmlns:a="${drawingNs}"`, "")
+      .replaceAll("<a:p>", `<a:p xmlns:a="${drawingNs}">`);
+  return parts;
+}
 function centralOffset(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   for (let i = bytes.length - 22; i >= 0; i--)
@@ -599,6 +618,115 @@ test("PPTX follows explicit presentation order and DOCX reports a document unit,
   assert.equal(docx.pages[0].text, "Read & prepare.\nTwo paragraphs.");
   assert.ok(docx.fidelity.includes("docx_not_paginated"));
 });
+test("PPTX internal relationships resolve package-root presentation, slide and document-property parts", async () => {
+  // Synthetic OPC structures, not the unavailable original artifact-tool bytes.
+  for (const rooted of ["presentation", "slides", "properties", "all"]) {
+    const parts = officeParts();
+    if (rooted === "presentation" || rooted === "all")
+      parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+        'Target="ppt/',
+        'Target="/ppt/',
+      );
+    if (rooted === "slides" || rooted === "all")
+      parts["ppt/_rels/presentation.xml.rels"] = parts[
+        "ppt/_rels/presentation.xml.rels"
+      ].replaceAll('Target="slides/', 'Target="/ppt/slides/');
+    if (rooted === "properties" || rooted === "all") {
+      parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+        "</Relationships>",
+        `<Relationship Id="core" Type="${relNs}/metadata/core-properties" Target="/docProps/core.xml" TargetMode="Internal"/><Relationship Id="app" Type="${officeRelNs}/extended-properties" Target="/docProps/app.xml"/></Relationships>`,
+      );
+      parts["docProps/core.xml"] =
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>';
+      parts["docProps/app.xml"] =
+        '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"/>';
+    }
+    const bytes = officeFixture(parts);
+    assert.equal(
+      p.inspectDocument(bytes, "rooted.pptx").mediaType,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      rooted,
+    );
+    const parsed = await p.parseDocument(bytes, "rooted.pptx");
+    assert.equal(parsed.unitKind, "slide");
+    assert.equal(parsed.cleanliness, "unverified");
+    assert.deepEqual(
+      parsed.pages.map((page) => page.text),
+      ["Second file; first displayed slide.", "First file."],
+      rooted,
+    );
+  }
+});
+test("Office rooted relationship support retains internal URI, traversal and active-content guards", async () => {
+  const parts = officeParts();
+  const relation = (target, attributes = "") => ({
+    ...parts,
+    "ppt/_rels/presentation.xml.rels": parts[
+      "ppt/_rels/presentation.xml.rels"
+    ].replace('Target="slides/slide1.xml"', `Target="${target}" ${attributes}`),
+  });
+  for (const target of [
+    "//invalid.example/ppt/slides/slide1.xml",
+    "///ppt/slides/slide1.xml",
+    "https://invalid.example/slide1.xml",
+    "file:/ppt/slides/slide1.xml",
+    "data:text/plain,slide",
+    "\\ppt\\slides\\slide1.xml",
+    "/ppt/slides/%2e%2e/slide1.xml",
+    "/ppt%2fslides/slide1.xml",
+    "/ppt/slides/%5cslide1.xml",
+    "/ppt/slides/%252e%252e/slide1.xml",
+    "/../ppt/slides/slide1.xml",
+    "/ppt/../../ppt/slides/slide1.xml",
+    "../../ppt/slides/slide1.xml",
+    "/ppt/slides/slide1.xml?query",
+    "/ppt/slides/slide1.xml#fragment",
+  ])
+    await assert.rejects(
+      p.parseDocument(officeFixture(relation(target)), "unsafe.pptx"),
+      code("UNSAFE_OUTPUT"),
+      target,
+    );
+  for (const mode of ["External", "external", "Unknown"])
+    await assert.rejects(
+      p.parseDocument(
+        officeFixture(
+          relation("/ppt/slides/slide1.xml", `TargetMode="${mode}"`),
+        ),
+        "unsafe.pptx",
+      ),
+      code("UNSAFE_OUTPUT"),
+    );
+  for (const type of [
+    "vbaProject",
+    "macro",
+    "oleObject",
+    "activeX",
+    "attachedTemplate",
+  ])
+    await assert.rejects(
+      p.parseDocument(
+        officeFixture({
+          ...parts,
+          "ppt/_rels/presentation.xml.rels": parts[
+            "ppt/_rels/presentation.xml.rels"
+          ].replace(
+            `Type="${officeRelNs}/slide" Target="slides/slide1.xml"`,
+            `Type="${officeRelNs}/${type}" Target="/ppt/slides/slide1.xml"`,
+          ),
+        }),
+        "unsafe.pptx",
+      ),
+      code("UNSAFE_OUTPUT"),
+    );
+  await assert.rejects(
+    p.parseDocument(
+      officeFixture(relation("/ppt/slides/missing.xml")),
+      "missing.pptx",
+    ),
+    code("INVALID_INPUT"),
+  );
+});
 test("Office package subtype and stored/deflated integrity are verified", async () => {
   await assert.rejects(
     p.parseDocument(officeFixture(), "wrong.docx"),
@@ -950,4 +1078,116 @@ test("screenshot adapter input/output is strict, gated and bounded, with timeout
     code("UNAVAILABLE"),
   );
   assert.equal(signal.aborted, true);
+});
+
+test("PPTX accepts local relationship and drawing namespace declarations inherited only inside their subtrees", async () => {
+  const parts = scopedOfficeParts();
+  const parsed = await p.parseDocument(
+    officeFixture(parts),
+    "local-scopes.pptx",
+  );
+  assert.deepEqual(
+    parsed.pages.map((page) => page.text),
+    ["Second file; first displayed slide.", "First file."],
+  );
+  // Unused ancestor bindings can be shadowed at the element that uses them.
+  parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replace(
+    "<p:presentation ",
+    '<p:presentation xmlns:r="urn:unused-ancestor" ',
+  );
+  for (const name of ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"])
+    parts[name] = parts[name].replace(
+      "<p:sld ",
+      '<p:sld xmlns:a="urn:unused-ancestor" ',
+    );
+  const overridden = await p.parseDocument(
+    officeFixture(parts),
+    "local-overrides.pptx",
+  );
+  assert.deepEqual(overridden.pages, parsed.pages);
+});
+
+test("Office namespace bindings cannot be forged, omitted or leaked across siblings", async () => {
+  for (const mutate of [
+    (parts) => {
+      parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replaceAll(
+        `xmlns:r="${officeRelNs}"`,
+        'xmlns:r="urn:forged"',
+      );
+    },
+    (parts) => {
+      parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replaceAll(
+        ` xmlns:r="${officeRelNs}"`,
+        "",
+      );
+    },
+    (parts) => {
+      parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"]
+        .replaceAll(` xmlns:r="${officeRelNs}"`, "")
+        .replace(
+          "<p:sldIdLst>",
+          `<p:notesMasterIdLst xmlns:r="${officeRelNs}"/><p:sldIdLst>`,
+        );
+    },
+    (parts) => {
+      parts["ppt/slides/slide1.xml"] = parts["ppt/slides/slide1.xml"].replace(
+        `xmlns:a="${drawingNs}"`,
+        'xmlns:a="urn:forged"',
+      );
+    },
+    (parts) => {
+      parts["ppt/slides/slide1.xml"] = parts["ppt/slides/slide1.xml"].replace(
+        ` xmlns:a="${drawingNs}"`,
+        "",
+      );
+    },
+    (parts) => {
+      parts["ppt/slides/slide1.xml"] = parts["ppt/slides/slide1.xml"].replace(
+        "</p:sld>",
+        "<a:p><a:r><a:t>Unbound sibling.</a:t></a:r></a:p></p:sld>",
+      );
+    },
+    (parts) => {
+      parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replace(
+        `xmlns:p="${presentationNs}"`,
+        'xmlns:p="urn:forged"',
+      );
+    },
+  ]) {
+    const parts = scopedOfficeParts();
+    mutate(parts);
+    await assert.rejects(
+      p.parseDocument(officeFixture(parts), "forged-scope.pptx"),
+      code("INVALID_INPUT"),
+    );
+  }
+});
+
+test("Office XML refuses reserved namespace rebinding and duplicate expanded attributes", async () => {
+  for (const declaration of [
+    'xmlns:xml="urn:forged"',
+    'xmlns:other="http://www.w3.org/XML/1998/namespace"',
+    'xmlns:xmlns="urn:forged"',
+    'xmlns:other="http://www.w3.org/2000/xmlns/"',
+    'xmlns:r=""',
+  ]) {
+    const parts = scopedOfficeParts();
+    parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replace(
+      "<p:sldIdLst>",
+      `<p:sldIdLst ${declaration}>`,
+    );
+    await assert.rejects(
+      p.parseDocument(officeFixture(parts), "reserved.pptx"),
+      code("INVALID_INPUT"),
+    );
+  }
+  const parts = scopedOfficeParts();
+  parts["ppt/presentation.xml"] = parts["ppt/presentation.xml"].replace(
+    'r:id="second"',
+    `r:id="second" alias:id="first" xmlns:alias="${officeRelNs}"`,
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts), "duplicate-expanded.pptx"),
+    code("INVALID_INPUT"),
+  );
 });

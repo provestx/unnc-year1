@@ -674,8 +674,50 @@ function unzipOffice(
 type XmlNode = {
   name: string;
   attributes: Record<string, string>;
+  namespaces: Readonly<Record<string, string>>;
   children: (XmlNode | string)[];
 };
+const xmlNamespace = "http://www.w3.org/XML/1998/namespace";
+const xmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+const xmlName = /^[A-Za-z_][\w.-]*(?::[A-Za-z_][\w.-]*)?$/;
+
+function xmlNamespaces(
+  attributes: Record<string, string>,
+  parent?: Readonly<Record<string, string>>,
+): Record<string, string> {
+  // Persistent scope chains avoid copying every ancestor binding per node.
+  // A declaration applies to its own element/subtree, never a sibling.
+  const scope: Record<string, string> = Object.create(parent ?? null);
+  if (!parent) scope.xml = xmlNamespace;
+  for (const [name, uri] of Object.entries(attributes)) {
+    if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
+    const prefix = name === "xmlns" ? "" : name.slice(6);
+    if (
+      (prefix && (!/^[A-Za-z_][\w.-]*$/.test(prefix) || !uri)) ||
+      prefix === "xmlns" ||
+      uri === xmlnsNamespace ||
+      (prefix === "xml" ? uri !== xmlNamespace : uri === xmlNamespace)
+    )
+      throw bad();
+    scope[prefix] = uri;
+  }
+  return scope;
+}
+function expandedXmlName(
+  name: string,
+  scope: Readonly<Record<string, string>>,
+  attribute = false,
+): string {
+  if (!xmlName.test(name)) throw bad();
+  const separator = name.indexOf(":");
+  const prefix = separator < 0 ? "" : name.slice(0, separator);
+  if (prefix === "xmlns" || (prefix && !scope[prefix])) throw bad();
+  return (
+    (prefix ? scope[prefix] : attribute ? "" : (scope[""] ?? "")) +
+    "\0" +
+    (separator < 0 ? name : name.slice(separator + 1))
+  );
+}
 function xmlEntities(text: string): string {
   return text.replace(
     /&([^;&\s]*);|&/g,
@@ -708,7 +750,8 @@ function xmlEntities(text: string): string {
   );
 }
 // A deliberately restricted OOXML reader: no DTD/entities, namespaces must use
-// conventional OOXML prefixes, balanced XML only; no browser DOM or evaluation.
+// conventional OOXML names with scoped namespace bindings, balanced XML only;
+// no browser DOM or evaluation.
 function parseXml(
   bytes: Uint8Array,
   budget?: Budget,
@@ -797,7 +840,21 @@ function parseXml(
       rest = rest.slice(attr[0].length);
     }
     if (++nodeCount > 65536) throw tooLarge();
-    const node: XmlNode = { name: match[1], attributes, children: [] };
+    const namespaces = xmlNamespaces(attributes, stack.at(-1)?.namespaces);
+    expandedXmlName(match[1], namespaces);
+    const expandedAttributes = new Set<string>();
+    for (const name of Object.keys(attributes)) {
+      if (name === "xmlns" || name.startsWith("xmlns:")) continue;
+      const expanded = expandedXmlName(name, namespaces, true);
+      if (expandedAttributes.has(expanded)) throw bad();
+      expandedAttributes.add(expanded);
+    }
+    const node: XmlNode = {
+      name: match[1],
+      attributes,
+      namespaces,
+      children: [],
+    };
     if (stack.length) stack.at(-1)!.children.push(node);
     else roots.push(node);
     if (!match[3]) {
@@ -808,10 +865,18 @@ function parseXml(
   if (stack.length || roots.length !== 1) throw bad();
   return roots[0];
 }
-function nodes(root: XmlNode, name: string): XmlNode[] {
+function nodes(root: XmlNode, name: string, namespace?: string): XmlNode[] {
   const result: XmlNode[] = [];
   const visit = (node: XmlNode) => {
-    if (name === "*" || node.name === name) result.push(node);
+    if (name === "*" || node.name === name) {
+      if (
+        namespace &&
+        node.namespaces[name.includes(":") ? name.split(":")[0] : ""] !==
+          namespace
+      )
+        throw bad();
+      result.push(node);
+    }
     for (const child of node.children)
       if (typeof child !== "string") visit(child);
   };
@@ -823,6 +888,8 @@ const presentationNs =
   "http://schemas.openxmlformats.org/presentationml/2006/main";
 const wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const relNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+const officeDocumentRelNs =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 function relationships(
   root: XmlNode,
   part: string,
@@ -838,6 +905,7 @@ function relationships(
     }
     if (
       rel.name !== "Relationship" ||
+      rel.namespaces[""] !== relNs ||
       rel.children.some((child) => typeof child !== "string" || child.trim())
     )
       throw bad();
@@ -850,11 +918,17 @@ function relationships(
     if (!id || !type || !target || result.has(id)) throw bad();
     if (
       (mode !== undefined && mode !== "Internal") ||
-      /^(?:[A-Za-z][\w+.-]*:|\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
+      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
       /vba|macro|oleObject|activeX|attachedTemplate/i.test(type)
     )
       throw unsafe();
-    const base = part === "_rels/.rels" ? [] : part.split("/").slice(0, -2);
+    // OPC permits a single leading slash for an internal package-root part.
+    // It resets the relationship source directory, never names a filesystem
+    // path; authority URLs, encoded paths and traversal above root stay denied.
+    const base =
+      target.startsWith("/") || part === "_rels/.rels"
+        ? []
+        : part.split("/").slice(0, -2);
     for (const segment of target.split("/")) {
       if (segment === "..") {
         if (!base.length) throw unsafe();
@@ -923,21 +997,24 @@ function validateOffice(
         ["a", drawingNs],
       ])
         if (
-          // Prefixes are local to each XML part. Unread customXml metadata
-          // may legitimately use p/w/a for another namespace; only extracted
-          // document/presentation/slide parts depend on these fixed prefixes.
+          // Validate the binding where a conventional OOXML name is used.
+          // An unused ancestor declaration may be overridden locally, while
+          // unread metadata can use the same prefix for another namespace.
           /^(?:word\/document\.xml|ppt\/presentation\.xml|ppt\/slides\/slide[0-9]+\.xml)$/.test(
             name,
           ) &&
-          Object.hasOwn(node.attributes, "xmlns:" + prefix) &&
-          node.attributes["xmlns:" + prefix] !== namespace
+          (node.name.startsWith(prefix + ":") ||
+            Object.keys(node.attributes).some((name) =>
+              name.startsWith(prefix + ":"),
+            )) &&
+          node.namespaces[prefix] !== namespace
         )
           throw bad();
     }
   }
 }
-function nodeText(root: XmlNode, name: string): string {
-  return nodes(root, name)
+function nodeText(root: XmlNode, name: string, namespace: string): string {
+  return nodes(root, name, namespace)
     .map((node) => {
       if (node.children.some((child) => typeof child !== "string")) throw bad();
       return node.children.join("");
@@ -951,25 +1028,19 @@ function officePages(
 ): ParsedPage[] {
   if (extension === "docx") {
     const root = parseXml(parts.get("word/document.xml")!, budget);
-    if (root.name !== "w:document" || root.attributes["xmlns:w"] !== wordNs)
-      throw bad();
+    if (root.name !== "w:document" || root.namespaces.w !== wordNs) throw bad();
     return [
       {
         page: 1,
-        text: nodes(root, "w:p")
-          .map((p) => nodeText(p, "w:t"))
+        text: nodes(root, "w:p", wordNs)
+          .map((p) => nodeText(p, "w:t", wordNs))
           .join("\n")
           .trim(),
       },
     ];
   }
   const root = parseXml(parts.get("ppt/presentation.xml")!, budget);
-  if (
-    root.name !== "p:presentation" ||
-    root.attributes["xmlns:p"] !== presentationNs ||
-    root.attributes["xmlns:r"] !==
-      "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-  )
+  if (root.name !== "p:presentation" || root.namespaces.p !== presentationNs)
     throw bad();
   const relBytes = parts.get("ppt/_rels/presentation.xml.rels");
   if (!relBytes) throw bad();
@@ -978,11 +1049,12 @@ function officePages(
       "ppt/_rels/presentation.xml.rels",
       parts,
     ),
-    slides = nodes(root, "p:sldId"),
+    slides = nodes(root, "p:sldId", presentationNs),
     seen = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
   return slides.map((slide, index) => {
     budget.check();
+    if (slide.namespaces.r !== officeDocumentRelNs) throw bad();
     const target = rels.get(slide.attributes["r:id"]);
     if (
       !target ||
@@ -992,16 +1064,11 @@ function officePages(
       throw bad();
     seen.add(target);
     const s = parseXml(parts.get(target)!, budget);
-    if (
-      s.name !== "p:sld" ||
-      s.attributes["xmlns:p"] !== presentationNs ||
-      s.attributes["xmlns:a"] !== drawingNs
-    )
-      throw bad();
+    if (s.name !== "p:sld" || s.namespaces.p !== presentationNs) throw bad();
     return {
       page: index + 1,
-      text: nodes(s, "a:p")
-        .map((p) => nodeText(p, "a:t"))
+      text: nodes(s, "a:p", drawingNs)
+        .map((p) => nodeText(p, "a:t", drawingNs))
         .join("\n")
         .trim(),
     };
