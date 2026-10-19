@@ -317,3 +317,34 @@ test("unmapped dependencies still traverse their consumers and retain the 100-su
     /Related suite budget exceeds 100/,
   );
 });
+
+test("app route allowlists keep direct route/account/static contracts without global fixture fan-out", (t) => {
+  const f = fixture(t);
+  const names = [
+    "grading-report",
+    "native-account-policy-1-1",
+    "upload-retained-code-version",
+    "remote-code-release-operator",
+  ];
+  f.write("lib/app-routes.mjs", "export const routes = [];\n");
+  f.write("cloud/accounts.ts", 'import "../lib/app-routes.mjs";\n');
+  for (const name of names)
+    f.write(`tests/${name}.mjs`, 'import "../lib/app-routes.mjs";\n');
+  for (let i = 0; i < 146; i++)
+    f.write(`tests/global-${i}.mjs`, 'import "../cloud/accounts.ts";\n');
+  const base = f.commit();
+  f.write(
+    "lib/app-routes.mjs",
+    "export const routes = ['/practice/reports'];\n",
+  );
+  const result = selectRelatedRegression({
+    cwd: f.cwd,
+    base,
+    head: f.commit(),
+  });
+  assert.deepEqual(
+    result.selectedFiles,
+    names.map((name) => `tests/${name}.mjs`).sort(),
+  );
+  assert.equal(result.fullNode, false);
+});

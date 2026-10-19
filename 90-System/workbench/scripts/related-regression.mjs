@@ -8,6 +8,18 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  // Route allowlists are imported by every account/server fixture. Exercise
+  // the route contract, native account guard and retained static consumers;
+  // global fixture assembly is not evidence of an affected feature domain.
+  [
+    /^lib\/app-routes\.mjs$/,
+    [
+      "grading-report",
+      "native-account-policy-1-1",
+      "upload-retained-code-version",
+      "remote-code-release-operator",
+    ],
+  ],
   // The durable scheduler imports the production handler graph. Its direct
   // alarm, runner and runtime checks cover this seam without selecting every
   // server fixture that happens to assemble the global handler.

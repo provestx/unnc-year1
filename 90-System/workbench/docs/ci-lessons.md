@@ -1,5 +1,13 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-19：PR149 报告路由的关联选择沿账号总装图膨胀
+
+- [run39276669911/job118142630534](https://github.com/provestx/unnc-year1/actions/runs/39276669911/job/118142630534)，候选与实际 checkout 均为 `ef17cd34ca2f518da24a2a65abf0ff9e16edb2d6`，base `b1fe724991e26e4b133b144542d5557f4daba7e5`。安装、格式、TypeScript 通过；关联选择器报 `Related suite budget exceeds 100; use integration validation`，尚未启动 Node 子进程，其他回归 job skipped。不是产品断言失败，也不能称 Node 通过。
+- 确认原因：`lib/app-routes.mjs` 经 `cloud/accounts.ts` 进入全局 handler 夹具引用链，单该文件匹配 146 个套件。整合候选的诊断选择总计 160 个；数量上限正常拒绝。采用已有导航/调度 seam 的相同机制，为路由 allowlist 明确选择直接路由、原生账号策略和两项静态资源发布消费者；保留未知依赖的传递遍历、100 套件拒绝及真实子进程结果。
+- 修复随统一 PR150 提交，增加 146 个全局夹具的选择器回归；报告路由与客户端、原生账号策略和静态资源边界仍执行，真实构建的 shell HTTP 另在云端定向验证。最终来源与通过数量以 PR150 最终 HEAD 的新 CI 回读为准，不沿用 PR149 的本地通过数。
+- 下次最小检查：路由共享清单变更先预览 base...head 选择及理由，执行选择器拒绝/退出码测试，再跑实际关联集合；生产构建路由另做已登录/匿名 GET/HEAD 与非法路径检查。
+
+
 ## 2026-10-19：PR140 队列与执行分离遗漏旧生命周期容量断言
 
 - [run39198438000/job117886461522](https://github.com/provestx/unnc-year1/actions/runs/39198438000/job/117886461522)，候选及实际 checkout 均为 `0bc319e21feb2e464c2684301e8f7a93dc22ae66`，base `c1f9a1967cc3b559f2d5acca05edd9218670f7cc`。安装、格式、TypeScript通过；相关 Node 206 项中 205 pass / 1 fail，child exit1，完整 Node、浏览器、promotion未运行。独立 formatting run39198438017通过；PR尚未合并或发布。

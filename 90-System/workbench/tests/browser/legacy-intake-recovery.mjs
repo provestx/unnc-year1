@@ -705,7 +705,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal((await f.status(continuingId)).state, "awaiting_confirmation");
   await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
   await dialog.waitFor({ state: "hidden" });
-  await queuedReview.getByText("已归档", { exact: false }).waitFor();
+  await queuedReview.getByText("已归档", { exact: true }).waitFor();
   const retried = calls.filter(
     (call) =>
       call.url.endsWith("/confirm") && call.input.intakeId === continuingId,
