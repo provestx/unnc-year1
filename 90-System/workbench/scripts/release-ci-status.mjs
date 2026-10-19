@@ -99,6 +99,7 @@ const timeoutUiSources = [
   [145, "codex/diagnose-png-unknown-20261019"],
   [146, "codex/fix-pending-queue-visibility-20261019"],
   [147, "codex/fix-real-pptx-compat-20261019"],
+  [148, "codex/fix-legacy-intake-completion-20261019"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,
