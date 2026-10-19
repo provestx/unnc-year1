@@ -96,6 +96,7 @@ const timeoutUiSources = [
   [141, "codex/intake-review-reasons-20261019"],
   [142, "codex/fix-opc-notices-20261019"],
   [144, "codex/perf-office-parse-context-20261019"],
+  [145, "codex/diagnose-png-unknown-20261019"],
   [146, "codex/fix-pending-queue-visibility-20261019"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,

@@ -31,6 +31,7 @@ await build({
       'export {strictGradeValidator} from "./lib/learning/validation.ts";',
       'export {LearningError} from "./lib/learning/domain.ts";',
       'export {PrivateLearningService} from "./cloud/learning/service.ts";',
+      'export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -732,6 +733,67 @@ test("valid long answers exceeding the domain envelope persist failed/not_sent a
     "queued",
   );
   assert.equal(f.sends(), 0);
+});
+
+test("intake preparation failures prove no executor entry without inventing UNKNOWN", async (t) => {
+  for (const kind of ["source-unavailable", "unexpected", "aborted"]) {
+    const f = await fixture(t);
+    const pair = f.bridge({
+      resolveIntake: async () => {
+        if (kind === "source-unavailable")
+          throw new api.IntakeError("UNAVAILABLE", 503, true);
+        if (kind === "unexpected") throw new Error("PRIVATE_SOURCE_ERROR");
+        return { ...f.resolved };
+      },
+    });
+    await assert.rejects(
+      pair.draftProvider.classify({
+        ...f.intake,
+        ...(kind === "aborted" ? { signal: AbortSignal.abort() } : {}),
+      }),
+      (error) => {
+        assert.ok(error instanceof api.ModelNotSentError, kind);
+        assert.equal(error.code, "UNAVAILABLE");
+        assert.equal(error.status, 503);
+        assert.ok(!error.message.includes("PRIVATE_SOURCE_ERROR"));
+        return true;
+      },
+    );
+    assert.equal(f.sends(), 0);
+    assert.equal(await f.pool(), null);
+    assert.equal(
+      (
+        await f.db
+          .prepare("SELECT count(*) n FROM material_model_calls")
+          .first()
+      ).n,
+      0,
+    );
+  }
+});
+
+test("intake transport failure after executor entry remains uncertain and never proves not_sent", async (t) => {
+  const f = await fixture(t);
+  let calls = 0;
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async () => {
+        calls++;
+        throw new Error("SYNTHETIC_TRANSPORT_UNCERTAIN");
+      },
+    },
+  });
+  await assert.rejects(pair.draftProvider.classify(f.intake), (error) => {
+    assert.ok(!(error instanceof api.ModelNotSentError));
+    assert.equal(error.code, "UNAVAILABLE");
+    return true;
+  });
+  assert.equal(calls, 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(pool.reservations[0].state, "unknown");
+  assert.ok(pool.reservations[0].reservedCostMicros > 0);
 });
 
 test("a transport error after executor entry never becomes a proven preparation not_sent", async (t) => {
