@@ -1,3 +1,4 @@
+import { intakeReviewReasons } from "../../lib/intake/review";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import {
@@ -90,6 +91,7 @@ import {
 } from "../access/automatic-intake-authority";
 import type { createTaskConfirmationPort } from "../access/task-confirmation";
 import {
+  AutomaticReviewRequired,
   automaticQueueCursor,
   automaticUploadIntentSchema,
   automaticQueueItem,
@@ -783,9 +785,21 @@ export class IntakeService implements IntakePort {
       readAutomaticQueueCursor(input.data.cursor),
       limit,
     );
-    const items = rows
-      .slice(0, limit)
-      .map((r) => automaticQueueItem(r, this.now()));
+    const pageRows = rows.slice(0, limit);
+    // One owned catalog read for review reasons; no writes, retries or model
+    // calls. Derive reasons from this exact draft, including legacy records.
+    const courses = pageRows.some(
+      (r) => r.autoProcess?.state === "needs_review",
+    )
+      ? await this.options.repository.courses(owner)
+      : [];
+    const items = pageRows.map((r) =>
+      automaticQueueItem(
+        r,
+        this.now(),
+        courses.find((course) => course.courseId === r.autoProcess?.courseId),
+      ),
+    );
     if (this.options.repository.options.materialLifecycle) {
       const versions = items.flatMap((item) =>
         item.materialVersionId ? [item.materialVersionId] : [],
@@ -1554,7 +1568,6 @@ export class IntakeService implements IntakePort {
       completion = record.draftCompletion;
     if (
       !record.draft ||
-      record.draft.value.tasks.length !== 0 ||
       job?.state !== "complete" ||
       !completion ||
       completion.operationId !== job.operationId ||
@@ -1588,21 +1601,10 @@ export class IntakeService implements IntakePort {
       record.ownerId,
       intent.courseId,
     );
-    const classification = record.draft.value.classification;
-    // The user selected the destination. Missing model course metadata can be
-    // filled from that choice; uncertain or contradictory content needs review.
-    if (
-      classification.confidence !== "high" ||
-      record.draft.value.warnings.length !== 0 ||
-      classification.evidence.length === 0 ||
-      (classification.courseId !== null &&
-        classification.courseId !== intent.courseId) ||
-      (classification.academicYear !== null &&
-        classification.academicYear !== course.course.academicYear) ||
-      (classification.term !== null &&
-        classification.term !== course.course.term)
-    )
-      throw new IntakeError("INVALID_INPUT", 422);
+    // Preserve the existing automatic gate; review is a successful recognition
+    // outcome, not a malformed upload or an instruction to repeat the model.
+    const reasons = intakeReviewReasons(record.draft.value, course.course);
+    if (reasons.length) throw new AutomaticReviewRequired(reasons);
     return this.confirmWith(
       context.principal,
       {

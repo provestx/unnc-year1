@@ -31,6 +31,7 @@ import type {
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { ReviewReasons } from "./ReviewReasons";
 import { IntakePanel } from "./IntakePanel";
 import { LegacyIntakeList } from "./LegacyIntakeList";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
@@ -596,7 +597,10 @@ export function ProcessingQueue({
                   <span className="processing-state">
                     {item.state === "failed" && item.errorCode === "RECLAIMED"
                       ? "暂存已结束"
-                      : labels[item.state]}
+                      : item.state === "needs_review" &&
+                          item.reviewReasons?.length
+                        ? "识别成功，需核对"
+                        : labels[item.state]}
                   </span>
                 </div>
                 <p className="processing-course">{item.courseName}</p>
@@ -638,8 +642,13 @@ export function ProcessingQueue({
                                     : item.errorCode === "PDF_PASSWORD_REQUIRED"
                                       ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
                                       : "本次处理未完成，资料仍保留。不会自动重试识别。"
-                                  : "识别完成，请核对后归档。草稿已保留，请打开核对面板查看原始警告、分类和待办。"}
+                                  : item.reviewReasons?.length
+                                    ? "识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。"
+                                    : "资料需要核对，请打开面板查看已保存的处理状态。不会自动重试识别。"}
                 </p>
+                {item.state === "needs_review" && (
+                  <ReviewReasons reasons={item.reviewReasons ?? []} />
+                )}
                 {item.errorCode && (
                   <small className="processing-code">
                     状态代码：{item.errorCode}
@@ -810,6 +819,9 @@ export function ProcessingQueue({
               client={client}
               recoveryOnly={reviewRecovery.only}
               preserveExistingDraft={reviewRecovery.preserveDraft}
+              reviewCourseId={
+                items.find((item) => item.intakeId === review)?.courseId
+              }
               onDismiss={closeReview}
               onStatusChanged={() => {
                 reconcileReview.current?.();

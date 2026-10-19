@@ -1,4 +1,6 @@
 "use client";
+import { ReviewReasons } from "./ReviewReasons";
+import { intakeReviewReasons } from "../../lib/intake/review";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
 
@@ -46,6 +48,7 @@ export type IntakePanelProps = {
   onCommitted?: (receipt: ConfirmationReceipt) => void;
   recoveryOnly?: boolean;
   preserveExistingDraft?: boolean;
+  reviewCourseId?: string;
   onStatusChanged?: () => void;
   onDismiss?: () => void;
   onRecordState?: (state: IntakeStatus["state"]) => void;
@@ -160,6 +163,7 @@ function OwnedIntakePanel({
   onCommitted,
   recoveryOnly = false,
   preserveExistingDraft = false,
+  reviewCourseId,
   onStatusChanged,
   onDismiss,
   onRecordState,
@@ -1099,9 +1103,25 @@ function OwnedIntakePanel({
               )}
             </p>
             {recognitionNeedsReview && (
-              <p className="intake-notice" role="status">
-                识别完成，请核对后归档。草稿已保留，请查看下方原始警告、分类和待办。
-              </p>
+              <div className="intake-notice" role="status">
+                <p>
+                  识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。
+                </p>
+                {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
+                  <p>
+                    已保留 {status.draft!.value.recallQuestions!.length}{" "}
+                    道练习题，确认归档时一并保存。
+                  </p>
+                )}
+                <ReviewReasons
+                  reasons={intakeReviewReasons(
+                    status!.draft!.value,
+                    exactCourses.find(
+                      (course) => course.courseId === reviewCourseId,
+                    ) ?? selectedCourse,
+                  )}
+                />
+              </div>
             )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">

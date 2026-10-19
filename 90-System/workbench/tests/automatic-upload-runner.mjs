@@ -205,6 +205,10 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(record.status.modelJob.state, "complete");
     assert.equal(record.autoProcess.state, "needs_review");
     assert.equal(record.autoProcess.errorCode, null);
+    assert.deepEqual(
+      f.api.automaticQueueItem(record, new Date(), COURSE).reviewReasons,
+      ["TASK_SELECTION"],
+    );
     assert.equal(record.autoProcess.lease, null);
     assert.equal(record.draft.value.tasks.length, 1);
     assert.equal(record.draft.value.recallQuestions.length, 1);
@@ -491,6 +495,7 @@ for (const runtime of ["SQLite", "D1"]) {
     "low",
     "medium",
     "warning",
+    "medium-notes",
     "course",
     "year",
     "term",
@@ -504,6 +509,12 @@ for (const runtime of ["SQLite", "D1"]) {
           if (variant === "low" || variant === "medium") c.confidence = variant;
           if (variant === "warning")
             value.warnings = ["Classification needs checking"];
+          if (variant === "medium-notes") {
+            c.confidence = "medium";
+            c.academicYear = null;
+            c.term = null;
+            value.warnings = ["原文没有待办或截止日期", "原文未明确学年、学期"];
+          }
           if (variant === "course") c.courseId = otherId;
           if (variant === "year") {
             c.courseId = null;
@@ -527,14 +538,42 @@ for (const runtime of ["SQLite", "D1"]) {
             code: "OTHER",
           }),
         );
-      const s = await f.upload();
+      const s = await f.upload(true);
       await f.runAutomatic();
       const record = await f.repository.load(s.intakeId);
       assert.equal(record.status.state, "awaiting_confirmation");
       assert.equal(record.status.modelJob.state, "complete");
       assert.equal(record.autoProcess.state, "needs_review");
-      assert.equal(record.autoProcess.errorCode, "INVALID_INPUT");
+      assert.equal(record.autoProcess.errorCode, null);
+      const expectedReasons = {
+        low: ["CONFIDENCE_LOW"],
+        medium: ["CONFIDENCE_MEDIUM"],
+        warning: ["MODEL_NOTES"],
+        "medium-notes": ["CONFIDENCE_MEDIUM", "MODEL_NOTES"],
+        course: ["COURSE_CONFLICT"],
+        year: ["YEAR_CONFLICT"],
+        term: ["TERM_CONFLICT"],
+      }[variant];
+      assert.deepEqual(
+        f.api.automaticQueueItem(record, new Date(), COURSE).reviewReasons,
+        expectedReasons,
+      );
       assert.ok(record.draft);
+      assert.equal(record.draft.value.recallQuestions.length, 1);
+      const queueResponse = await f.call(ALICE, "/intake/queue");
+      assert.equal(queueResponse.status, 200);
+      const queueItem = (await queueResponse.json()).items.find(
+        (item) => item.intakeId === s.intakeId,
+      );
+      assert.deepEqual(queueItem.reviewReasons, expectedReasons);
+      assert.equal(queueItem.errorCode, null);
+      // Legacy records are corrected only in the read projection.
+      const legacy = structuredClone(record);
+      legacy.autoProcess.errorCode = "INVALID_INPUT";
+      const projected = f.api.automaticQueueItem(legacy, new Date(), COURSE);
+      assert.deepEqual(projected.reviewReasons, expectedReasons);
+      assert.equal(projected.errorCode, null);
+      assert.equal(legacy.autoProcess.errorCode, "INVALID_INPUT");
       assert.equal(record.autoProcess.lease, null);
       assert.equal(f.calls(), 1);
       assert.equal(
@@ -553,10 +592,19 @@ for (const runtime of ["SQLite", "D1"]) {
         "SELECT count(*) n FROM material_intake_operations WHERE route='/intake/confirm'",
       ])
         assert.equal((await f.DB.prepare(sql).first()).n, 0);
-      if (variant === "low") {
+      if (variant === "low" || variant === "medium-notes") {
+        const input = { ...f.confirmation(record.status), tasks: [] };
+        if (variant === "medium-notes") {
+          input.classification = {
+            ...input.classification,
+            academicYear: COURSE.academicYear,
+            term: COURSE.term,
+          };
+        }
+        const beforeDraft = structuredClone(record.draft);
         const response = await f.call(ALICE, "/intake/confirm", {
           method: "POST",
-          input: { ...f.confirmation(record.status), tasks: [] },
+          input,
         });
         assert.equal(response.status, 200);
         assert.equal(f.calls(), 1);
@@ -564,6 +612,17 @@ for (const runtime of ["SQLite", "D1"]) {
           (await f.repository.load(s.intakeId)).status.state,
           "committed",
         );
+        assert.deepEqual(
+          (await f.repository.load(s.intakeId)).draft,
+          beforeDraft,
+        );
+        const replay = await f.call(ALICE, "/intake/confirm", {
+          method: "POST",
+          input,
+        });
+        assert.equal(replay.status, 200);
+        assert.deepEqual(await replay.json(), await response.json());
+        assert.equal(f.calls(), 1);
       }
     });
   }

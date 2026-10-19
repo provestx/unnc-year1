@@ -58,6 +58,17 @@ export const uploadQueueQuerySchema = z
     limit: z.number().int().min(1).max(50).optional(),
   })
   .strict();
+export const intakeReviewReasonSchema = z.enum([
+  "CONFIDENCE_MEDIUM",
+  "CONFIDENCE_LOW",
+  "MODEL_NOTES",
+  "SOURCE_EVIDENCE",
+  "COURSE_CONFLICT",
+  "YEAR_CONFLICT",
+  "TERM_CONFLICT",
+  "TASK_SELECTION",
+]);
+export type IntakeReviewReason = z.infer<typeof intakeReviewReasonSchema>;
 export const uploadQueueItemSchema = z
   .object({
     intakeId: uuid,
@@ -85,6 +96,7 @@ export const uploadQueueItemSchema = z
       .nullable(),
     materialVersionId: uuid.nullable(),
     reviewRequired: z.boolean(),
+    reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
   })
   .strict();
 export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;
