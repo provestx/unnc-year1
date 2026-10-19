@@ -7,6 +7,10 @@ import {
   createLearningClient,
   LearningClientError,
 } from "../../lib/learning/client";
+import {
+  registerResultQuery,
+  refreshResultQuery,
+} from "../../lib/device-result-cache";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   GRADING_REPORT_CACHE_KEY,
@@ -108,7 +112,7 @@ export function GradingReportPage({
   onBack: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
 }) {
-  const [reports, setReports, beginRead] = useRetainedState<GradingReportCache>(
+  const [reports, setReports] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
     {},
   );
@@ -122,10 +126,13 @@ export function GradingReportPage({
       eligible ? cachedGradingReport(reports, accountId, sessionId) : null,
     [eligible, reports, accountId, sessionId],
   );
-  const [loaded, setLoaded] = useState<typeof cached>(null);
+  const [loaded, setLoaded] = useRetainedState<typeof cached>(
+    `learning:reports:session:${sessionId}`,
+    null,
+  );
   const report =
     eligible && loaded?.sessionId === sessionId && loaded.ownerId === accountId
-      ? loaded
+      ? cachedGradingReport({ [sessionId]: loaded }, accountId, sessionId)
       : cached;
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [error, setError] = useState("");
@@ -137,20 +144,25 @@ export function GradingReportPage({
   useEffect(() => {
     if (!eligible) return;
     const controller = new AbortController();
-    const confirm = beginRead();
     const client = createLearningClient({
       accountId,
       csrfToken,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(30000),
     });
-    void client
-      .session(sessionId)
-      .then((session) => {
-        if (controller.signal.aborted) return;
-        const value = gradingReport(session);
+    const key = `learning:reports:session:${sessionId}`;
+    const unsubscribe = registerResultQuery(
+      accountId,
+      key,
+      async () => gradingReport(await client.session(sessionId)),
+      (value) => {
         setLoaded(value);
         if (value.questions.some((q) => q.answers.some((a) => a.grade)))
-          confirm((previous) => rememberGradingReport(previous, value));
+          setReports((previous) => rememberGradingReport(previous, value));
+      },
+    );
+    void refreshResultQuery(accountId, key)
+      .then(() => {
+        if (controller.signal.aborted) return;
         setState("ready");
         setError("");
       })
@@ -175,8 +187,11 @@ export function GradingReportPage({
         } else setError("报告读取失败，请重试。已缓存内容可能不是最新版本。");
         setState("failed");
       });
-    return () => controller.abort();
-  }, [eligible, accountId, csrfToken, sessionId, retry, beginRead, setReports]);
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
+  }, [eligible, accountId, csrfToken, sessionId, retry, setReports, setLoaded]);
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);

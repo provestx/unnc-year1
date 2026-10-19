@@ -9,6 +9,7 @@ import {
   textPdf,
   syntheticProvider,
 } from "./fixtures/stage2-dataset.mjs";
+import { draft } from "./stage2-intake-storage-helper.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 async function trustedDraft(input, { tasks = false } = {}) {
@@ -186,6 +187,27 @@ for (const runtime of ["SQLite", "D1"]) {
       409,
     );
     assert.deepEqual(await f.repository.load(staged.intakeId), before);
+    const retained = await f.stage(ALICE, textPdf(), "retained-draft.pdf");
+    const drafted = await f.repository.load(retained.intakeId);
+    drafted.status.state = "failed";
+    drafted.draft = { revision: drafted.status.revision, value: draft(false) };
+    drafted.status.draft = structuredClone(drafted.draft);
+    await f.persist(drafted);
+    assert.equal(
+      (
+        await f.call(ALICE, "/intake/enqueue", {
+          method: "POST",
+          input: {
+            ...input,
+            operationId: crypto.randomUUID(),
+            intakeId: retained.intakeId,
+            expectedRevision: retained.revision,
+          },
+        })
+      ).status,
+      409,
+    );
+    assert.deepEqual(await f.repository.load(retained.intakeId), drafted);
     const other = await f.stage(ALICE, textPdf(), "course-check.pdf");
     assert.ok(
       (

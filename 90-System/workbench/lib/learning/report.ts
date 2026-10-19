@@ -8,6 +8,7 @@ import { uuid } from "../stage2-contracts";
 export const GRADING_REPORT_CACHE_KEY = "learning:reports:v1";
 export type GradingReport = {
   ownerId: string;
+  materialVersionId?: string;
   sessionId: string;
   revision: string;
   updatedAt: string;
@@ -21,6 +22,7 @@ export type GradingReportCache = Record<string, GradingReport>;
 const reportSchema = z
   .object({
     ownerId: uuid,
+    materialVersionId: uuid.optional(),
     sessionId: uuid,
     revision: uuid,
     updatedAt: z.string().datetime({ offset: true }),
@@ -100,6 +102,7 @@ export function cachedGradingReport(
 export function gradingReport(session: LearningSession): GradingReport {
   return {
     ownerId: session.ownerId,
+    materialVersionId: session.source.selection.materialVersionId,
     sessionId: session.sessionId,
     revision: session.revision,
     updatedAt: session.updatedAt,

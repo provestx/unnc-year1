@@ -8,6 +8,10 @@ import {
   useState,
 } from "react";
 import { useRetainedState } from "../hooks/use-retained-state";
+import {
+  registerResultQuery,
+  refreshResultQuery,
+} from "../lib/device-result-cache";
 import { LeavePromptCoordinator } from "../lib/leave-prompt.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
@@ -167,17 +171,19 @@ function WorkspaceSession({
   onCourseCreated,
 }: WorkspaceProps) {
   const courseScope = JSON.stringify(principal);
-  const [courses, setCourses, beginCoursesRead] = useRetainedState<
-    readonly CourseIdentity[]
-  >("courses:catalog", []);
+  const [courses, setCourses] = useRetainedState<readonly CourseIdentity[]>(
+    "courses:catalog",
+    [],
+  );
   const [receipt, setReceipt] = useState<ConfirmationReceipt | null>(null);
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
-  const [library, setLibrary, beginLibraryRead] = useRetainedState<
-    OwnedMaterial[]
-  >("materials:library", []);
-  const [libraryLoaded, , beginLoadedRead] = useRetainedState(
+  const [library, setLibrary] = useRetainedState<OwnedMaterial[]>(
+    "materials:library",
+    [],
+  );
+  const [libraryLoaded, setLibraryLoaded] = useRetainedState(
     "materials:loaded",
     false,
   );
@@ -352,9 +358,41 @@ function WorkspaceSession({
   );
   useEffect(() => {
     if (presentation === "processing") return;
-    const confirmLibrary = beginLibraryRead();
-    const confirmLoaded = beginLoadedRead();
-    const controller = new AbortController();
+    const accountId = principal.kind === "account" ? principal.accountId : "";
+    const load = async () => {
+      const response = await fetch("/api/local/v2/materials/mine", {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "X-Workbench-Material-Course": "1",
+          "X-Workbench-Material-Details": "1",
+        },
+      });
+      if (!response.ok) throw Error();
+      return z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          materials: ownedMaterialSchema.array().max(1000),
+        })
+        .strict()
+        .parse(await response.json()).materials;
+    };
+    const unsubscribe = registerResultQuery(
+      accountId,
+      "materials:library",
+      load,
+      (materials) => {
+        setLibrary(materials);
+        setLibraryLoaded(true);
+        setSelectedMaterial((current) =>
+          current
+            ? (materials.find(
+                (item) => item.materialVersionId === current.materialVersionId,
+              ) ?? null)
+            : null,
+        );
+      },
+    );
     const locks = readLocks.current;
     let alive = true;
     locks.library = true;
@@ -362,34 +400,8 @@ function WorkspaceSession({
       .then(async () => {
         if (!alive) return;
         setLibraryBusy(true);
-        const response = await fetch("/api/local/v2/materials/mine", {
-          credentials: "same-origin",
-          cache: "no-store",
-          headers: {
-            "X-Workbench-Material-Course": "1",
-            "X-Workbench-Material-Details": "1",
-          },
-          signal: controller.signal,
-        });
-        if (!response.ok) throw Error();
-        const data = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            materials: ownedMaterialSchema.array().max(1000),
-          })
-          .strict()
-          .parse(await response.json());
+        await refreshResultQuery(accountId, "materials:library");
         if (alive) {
-          confirmLibrary(data.materials);
-          confirmLoaded(true);
-          setSelectedMaterial((current) =>
-            current
-              ? (data.materials.find(
-                  (item) =>
-                    item.materialVersionId === current.materialVersionId,
-                ) ?? current)
-              : null,
-          );
           setLibraryError("");
         }
       })
@@ -404,15 +416,16 @@ function WorkspaceSession({
       });
     return () => {
       alive = false;
-      controller.abort();
+      unsubscribe();
       locks.library = false;
     };
   }, [
     libraryRevision,
     libraryRetry,
     presentation,
-    beginLibraryRead,
-    beginLoadedRead,
+    principal,
+    setLibrary,
+    setLibraryLoaded,
   ]);
   const previewVersion =
     selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
@@ -582,31 +595,39 @@ function WorkspaceSession({
     };
   }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
   useEffect(() => {
-    const confirmCourses = beginCoursesRead();
+    const accountId = principal.kind === "account" ? principal.accountId : "";
     let alive = true;
-    const controller = new AbortController();
+    const load = async () => {
+      const response = await fetch("/api/local/v2/courses", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw Error("课程目录读取未完成");
+      return z
+        .object({
+          contractVersion: z.literal("unnc-stage2-v1"),
+          courses: z.array(course),
+        })
+        .strict()
+        .parse(await response.json()).courses;
+    };
+    const unsubscribe = registerResultQuery(
+      accountId,
+      "courses:catalog",
+      load,
+      (items) => {
+        setCourses(items);
+        onCoursesChanged?.(items);
+      },
+    );
     const locks = readLocks.current;
     locks.courses = true;
     void Promise.resolve()
       .then(async () => {
         if (!alive) return;
         setCoursesBusy(true);
-        const response = await fetch("/api/local/v2/courses", {
-          credentials: "same-origin",
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("课程目录读取未完成");
-        const parsed = z
-          .object({
-            contractVersion: z.literal("unnc-stage2-v1"),
-            courses: z.array(course),
-          })
-          .strict()
-          .parse(await response.json());
+        await refreshResultQuery(accountId, "courses:catalog");
         if (alive) {
-          confirmCourses(parsed.courses);
-          onCoursesChanged?.(parsed.courses);
           setCoursesError("");
         }
       })
@@ -621,7 +642,7 @@ function WorkspaceSession({
       });
     return () => {
       alive = false;
-      controller.abort();
+      unsubscribe();
       locks.courses = false;
     };
   }, [
@@ -629,7 +650,8 @@ function WorkspaceSession({
     coursesRetry,
     courseRevision,
     onCoursesChanged,
-    beginCoursesRead,
+    principal,
+    setCourses,
   ]);
   const committed = (saved: ConfirmationReceipt) => {
     setReceipt(saved);

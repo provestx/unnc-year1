@@ -141,7 +141,9 @@ export function useRetainedState<T>(
     cache?.entries.has(key)
       ? (cache.entries.get(key) as T)
       : cache?.accountId &&
-          /^(ui:|queue:|courses:|materials:|tasks:)/.test(key) &&
+          /^(ui:|queue:|courses:|materials:|tasks:|learning:reports:)/.test(
+            key,
+          ) &&
           readDeviceResult<T>(cache.accountId, key) !== null
         ? (readDeviceResult<T>(cache.accountId, key) as T)
         : typeof initial === "function"
@@ -164,7 +166,9 @@ export function useRetainedState<T>(
           cache.entries.set(key, value);
           if (
             cache.accountId &&
-            /^(ui:|queue:|courses:|materials:|tasks:)/.test(key)
+            /^(ui:|queue:|courses:|materials:|tasks:|learning:reports:)/.test(
+              key,
+            )
           )
             writeDeviceResult(cache.accountId, key, value);
           if (cache.entries.size > 100)

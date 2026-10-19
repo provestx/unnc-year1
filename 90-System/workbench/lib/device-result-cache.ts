@@ -31,12 +31,16 @@ function entries(): Array<{ name: string; entry: Entry; size: number }> {
         !Number.isFinite(entry.savedAt) ||
         entry.savedAt > Date.now() ||
         Date.now() - entry.savedAt >= TTL ||
-        raw.length > MAX_ITEM
+        new TextEncoder().encode(raw).byteLength > MAX_ITEM
       ) {
         target.removeItem(key);
         continue;
       }
-      result.push({ name: key, entry, size: raw.length });
+      result.push({
+        name: key,
+        entry,
+        size: new TextEncoder().encode(raw).byteLength,
+      });
     } catch {
       target.removeItem(key);
     }
@@ -63,7 +67,7 @@ export function writeDeviceResult(
     const raw = JSON.stringify({ accountId, key, savedAt: Date.now(), value });
     // Refuse credentials accidentally passed by a caller, including nested ones.
     if (
-      raw.length > MAX_ITEM ||
+      new TextEncoder().encode(raw).byteLength > MAX_ITEM ||
       /"(?:csrfToken|password|accessToken|refreshToken|authorization|cookie)"\s*:/i.test(
         raw,
       )

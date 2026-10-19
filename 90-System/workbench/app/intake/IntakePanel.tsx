@@ -35,6 +35,11 @@ import {
 import "./intake.css";
 import { CourseCreator } from "./CourseCreator";
 import { TaskDeadlineEditor } from "./TaskDeadlineEditor";
+import {
+  pendingAcceptance,
+  retainAcceptance,
+  clearAcceptance,
+} from "../../lib/intake/background-acceptance";
 import { preparePdfUpload } from "../../lib/intake/pdf-upload";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
@@ -242,7 +247,7 @@ function OwnedIntakePanel({
   >("idle");
   const backgroundAttempt = useRef<
     Parameters<IntakeClient["enqueue"]>[0] | null
-  >(null);
+  >(pendingAcceptance(accountId ?? "", intakeId));
   const [foregroundBusy, setForegroundBusy] = useState(false);
   const busy = actionBusy || foregroundBusy;
   const [error, setError] = useState<IntakeClientError | null>(null);
@@ -657,15 +662,16 @@ function OwnedIntakePanel({
   const continueStored = () =>
     run(async () => {
       if (!canContinueStored || !canUpload || actionBusy) return;
-      if (!activeCourseId) return;
+      if (!activeCourseId && !backgroundAttempt.current) return;
       const input = backgroundAttempt.current ?? {
         contractVersion: CONTRACT_VERSION,
         operationId: crypto.randomUUID(),
         intakeId: status.intakeId,
         expectedRevision: status.revision,
-        autoProcess: { courseId: activeCourseId, generateExercises },
+        autoProcess: { courseId: activeCourseId!, generateExercises },
       };
       backgroundAttempt.current = input;
+      retainAcceptance(accountId!, input);
       setBackgroundNotice("正在提交云端，尚未确认受理…");
       setBackgroundPhase("submitting");
       foregroundChain.current?.stop();
@@ -685,11 +691,15 @@ function OwnedIntakePanel({
             ? "云端受理结果尚未确认，请核对上次操作；不会重新上传原件。"
             : "云端未受理，请核对课程和最新状态后再试。",
         );
-        if (!uncertain) backgroundAttempt.current = null;
+        if (!uncertain) {
+          backgroundAttempt.current = null;
+          clearAcceptance(accountId!, input.intakeId);
+        }
         throw failure;
       }
       session.applyStatus(accepted);
       backgroundAttempt.current = null;
+      clearAcceptance(accountId!, input.intakeId);
       setBackgroundPhase("accepted");
       setBackgroundNotice(
         "云端已受理，将继续处理；可以关闭窗口，稍后在资料页查看进度。",
@@ -707,7 +717,11 @@ function OwnedIntakePanel({
             <select
               aria-label="后台处理课程"
               disabled={actionBusy || Boolean(backgroundAttempt.current)}
-              value={activeCourseId ?? ""}
+              value={
+                backgroundAttempt.current?.autoProcess.courseId ??
+                activeCourseId ??
+                ""
+              }
               onChange={(event) => setSelectedCourseId(event.target.value)}
             >
               <option value="">请选择课程</option>
@@ -718,10 +732,17 @@ function OwnedIntakePanel({
               ))}
             </select>
           </label>
+          <p className="intake-hint">
+            按所选课程整理并归档；需要核对的内容会保留，等待你确认。
+          </p>
           <button
             type="button"
             className="intake-primary"
-            disabled={actionBusy || !canUpload || !activeCourseId}
+            disabled={
+              actionBusy ||
+              !canUpload ||
+              (!activeCourseId && !backgroundAttempt.current)
+            }
             onClick={() => void continueStored()}
           >
             {actionBusy

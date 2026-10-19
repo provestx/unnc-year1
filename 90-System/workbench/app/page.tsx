@@ -300,7 +300,14 @@ export default function Workbench() {
             const prefixes = url.pathname.includes("/tasks/")
               ? ["tasks:", "courses:", "reports:"]
               : url.pathname.includes("/intake/")
-                ? ["queue:", "materials:", "courses:", "tasks:", "reports:"]
+                ? [
+                    "queue:",
+                    "materials:",
+                    "courses:",
+                    "tasks:",
+                    "reports:",
+                    "learning:reports:",
+                  ]
                 : url.pathname.includes("/materials/")
                   ? [
                       "materials:",

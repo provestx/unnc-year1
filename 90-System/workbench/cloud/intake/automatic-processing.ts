@@ -38,7 +38,12 @@ export const automaticUploadIntentSchema = z
       .strict()
       .nullable(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      Boolean(value.authorizationRoute) === Boolean(value.consentBaseRevision),
+    "Enqueue consent route and base revision must be paired",
+  );
 export class AutomaticReviewRequired extends Error {
   constructor(readonly reasons: IntakeReviewReason[]) {
     super("AUTOMATIC_REVIEW_REQUIRED");

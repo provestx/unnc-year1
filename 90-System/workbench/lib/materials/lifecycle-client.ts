@@ -217,6 +217,7 @@ export function createMaterialLifecycleClient(options: {
         "courses:",
         "followup:",
         "reports:",
+        "learning:reports:",
       ]);
       return receipt;
     },
