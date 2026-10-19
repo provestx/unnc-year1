@@ -906,3 +906,62 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
     await card.waitFor({ state: "detached" });
   }
 });
+
+test("course materials numeric pagination shows search-style pages without mobile overflow", async (t) => {
+  const f = await open(t, "user", {
+    catalog: [
+      {
+        courseId,
+        name: "CCRT",
+        code: "CCRT",
+        academicYear: "2026-2027",
+        term: "semester_1",
+        aliases: [],
+      },
+    ],
+    materials: Array.from({ length: 1000 }, (_, index) => ({
+      materialVersionId: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`,
+      filename: `Lecture ${index + 1}.pdf`,
+      courseId,
+      committedAt: date,
+      uploadedAt: date,
+      originalId: intake,
+      contributor: null,
+    })),
+  });
+  const { page } = f;
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator(".course-card").filter({ hasText: "CCRT" }).click();
+  await page
+    .getByRole("button", { name: "Lecture 1.pdf", exact: true })
+    .waitFor();
+  const nav = page.getByRole("navigation", { name: "资料分页", exact: true });
+  await nav.getByRole("button", { name: "第 100 页", exact: true }).click();
+  await nav.getByRole("button", { name: "第 98 页", exact: true }).click();
+  const evidence =
+    process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/course-ui-native-layout";
+  fs.mkdirSync(evidence, { recursive: true });
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const numeric = nav.getByRole("button", { name: /^第 / });
+    assert.equal(await numeric.count(), width === 1280 ? 6 : 3);
+    assert.equal(
+      await nav.locator('button[aria-current="page"]:visible').innerText(),
+      "98",
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    const positions = await nav
+      .getByRole("button")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().top),
+      );
+    assert.ok(Math.max(...positions) - Math.min(...positions) < 2);
+    await nav.screenshot({
+      path: path.join(evidence, `numeric-pagination-workbench-${width}.png`),
+    });
+  }
+});
