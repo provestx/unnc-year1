@@ -61,6 +61,16 @@ for (const [quotaCode, status] of [
     );
     assert.equal(f.counters.sends, 0);
     assert.equal(f.counters.reserves, 1);
+    if (quotaCode !== "ATTEMPT_REPLAY") {
+      const archived = await f.service.archive(f.alice, mutation(session));
+      const restored = await f.service.restore(f.alice, mutation(archived));
+      assert.equal(
+        (await f.service.readSession(f.alice, restored.sessionId)).state,
+        "active",
+      );
+      assert.equal(f.counters.sends, 0);
+      assert.equal(f.counters.reserves, 1);
+    }
     assert.deepEqual(await f.service.readMastery(f.alice, selection), [
       null,
       null,
@@ -773,7 +783,7 @@ test("cross-service cancel during reserve prevents send and settles not_sent", a
   assert.deepEqual(await other.readMastery(f.alice, selection), [null, null]);
 });
 
-for (const action of ["cancel", "edit", "archive", "revoke", "source", "grant"])
+for (const action of ["cancel", "edit", "revoke", "source", "grant"])
   test(
     "late synthetic model return after " +
       action +
@@ -811,8 +821,6 @@ for (const action of ["cancel", "edit", "archive", "revoke", "source", "grant"])
           questionId: "SYN-Q1",
           answer: "replacement synthetic answer",
         });
-      if (action === "archive")
-        await f.service.archive(f.alice, mutation(current));
       if (action === "revoke") await f.revoke();
       if (action === "source") f.eligible(false);
       if (action === "grant")
@@ -873,6 +881,18 @@ test("cancelled possibly-sent mixed question attempt cannot resend an unchanged 
     questionId: "SYN-Q1",
     answer: "changed first answer",
   });
+  const cancelled = await f.repository.session(aliceId, edited.sessionId);
+  assert.equal(cancelled.job.state, "cancelled");
+  assert.equal(cancelled.job.delivery, "possibly_sent");
+  await rejects(
+    f.service.archive(f.alice, mutation(edited)),
+    "ARCHIVE_BLOCKED",
+    409,
+  );
+  assert.deepEqual(
+    await f.repository.session(aliceId, edited.sessionId),
+    cancelled,
+  );
   await rejects(
     f.service.requestGrade(f.alice, mutation(edited)),
     "GRADE_UNCERTAIN",
@@ -897,6 +917,17 @@ test("ambiguous transport failure persists unknown and cannot automatically rese
   );
   const current = await f.service.readSession(f.alice, q.receipt.sessionId);
   assert.equal(current.job.state, "unknown");
+  const uncertainCounters = structuredClone(f.counters);
+  await rejects(
+    f.service.archive(f.alice, mutation(current)),
+    "ARCHIVE_BLOCKED",
+    409,
+  );
+  assert.deepEqual(
+    await f.repository.session(aliceId, current.sessionId),
+    current,
+  );
+  assert.deepEqual(f.counters, uncertainCounters);
   assert.equal(
     (
       await f.service.executeGrade(
@@ -962,6 +993,17 @@ test("validated grade survives real mastery CAS conflict and applies once withou
   assert.equal(persisted.job.state, "validated");
   assert.ok(persisted.job.validatedGrade);
   assert.equal(persisted.answers[0].grade, null);
+  const validatedCounters = structuredClone(f.counters);
+  await rejects(
+    f.service.archive(f.alice, mutation(persisted)),
+    "ARCHIVE_BLOCKED",
+    409,
+  );
+  assert.deepEqual(
+    await f.reopenRepository().session(aliceId, persisted.sessionId),
+    persisted,
+  );
+  assert.deepEqual(f.counters, validatedCounters);
   const other = new code.PrivateLearningService({
     ...f.dependencies,
     repository: f.reopenRepository(),
@@ -1065,6 +1107,13 @@ test("platform semantic validator cannot inject IDs after the strict adapter val
     null,
   ]);
   assert.equal(f.counters.validations, 1);
+  const failed = await f.service.readSession(f.alice, q.receipt.sessionId);
+  assert.equal(failed.job.state, "failed");
+  assert.equal(failed.job.delivery, "returned");
+  const counters = structuredClone(f.counters);
+  const archived = await f.service.archive(f.alice, mutation(failed));
+  await f.service.restore(f.alice, mutation(archived));
+  assert.deepEqual(f.counters, counters);
 });
 
 for (const [name, corrupt] of [
@@ -1352,4 +1401,158 @@ test("actual authenticated HTTP mutations return verified save and completed gra
     (await f.repository.session(aliceId, opened.sessionId)).answers.length,
     1,
   );
+});
+
+test("queued grading rejects authenticated archive without a write, cancellation or budget action", async (t) => {
+  const f = await setup(t),
+    q = await queued(f);
+  const before = await f.repository.session(aliceId, q.receipt.sessionId),
+    counters = structuredClone(f.counters);
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/learning/archive",
+    {
+      method: "POST",
+      headers: {
+        Cookie: "__Host-workbench=v2." + "1".repeat(64),
+        Origin: "https://synthetic.invalid",
+        "Content-Type": "application/json",
+        "X-Workbench-CSRF": await code.tokenHash("csrf:v2." + "1".repeat(64)),
+      },
+      body: JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        ...mutation(q.receipt),
+      }),
+    },
+  );
+  const response = await code.stage2Request(request, {
+    identity: f.identity,
+    learning: f.service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  });
+  assert.equal(response.status, 409);
+  const rejected = await response.json();
+  assert.equal(rejected.error.code, "ARCHIVE_BLOCKED");
+  assert.equal(rejected.error.retryable, false);
+  assert.deepEqual(
+    await f.reopenRepository().session(aliceId, q.receipt.sessionId),
+    before,
+  );
+  assert.deepEqual(f.counters, counters);
+  await rejects(
+    f.service.archive(f.bob, mutation(q.receipt)),
+    "NOT_FOUND",
+    404,
+  );
+});
+
+test("rejected archive lets running grade finish once; completed archive/restore and original receipt replay remain safe", async (t) => {
+  const entered = deferred(),
+    release = deferred();
+  const f = await setup(t, {
+    async send(request) {
+      entered.resolve();
+      await release.promise;
+      return {
+        output: syntheticGrade(request),
+        usage: { inputTokens: 1, outputTokens: 2 },
+      };
+    },
+  });
+  const q = await queued(f),
+    execution = f.service.executeGrade(
+      f.alice,
+      q.receipt.sessionId,
+      q.request.operationId,
+    );
+  await entered.promise;
+  const running = await f.service.readSession(f.alice, q.receipt.sessionId),
+    attempt = mutation(running),
+    counters = structuredClone(f.counters);
+  await rejects(f.service.archive(f.alice, attempt), "ARCHIVE_BLOCKED", 409);
+  assert.deepEqual(
+    await f.repository.session(aliceId, running.sessionId),
+    running,
+  );
+  assert.deepEqual(f.counters, counters);
+  release.resolve();
+  assert.equal((await execution).state, "complete");
+  const complete = await f.service.readSession(f.alice, running.sessionId);
+  assert.ok(complete.answers.every((a) => a.grade));
+  assert.equal((await f.service.readMastery(f.alice, selection))[0].streak, 1);
+  await rejects(f.service.archive(f.alice, attempt), "REVISION_CONFLICT", 409);
+  const archiveInput = mutation(complete),
+    archived = await f.service.archive(f.alice, archiveInput);
+  assert.deepEqual(await f.service.archive(f.alice, archiveInput), archived);
+  const restored = await f.service.restore(f.alice, mutation(archived));
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(restored),
+    questionId: "SYN-Q1",
+    answer: "new synthetic answer",
+  });
+  const next = await f.service.requestGrade(f.alice, mutation(saved));
+  const pending = await f.repository.session(aliceId, next.sessionId);
+  assert.equal(pending.job.state, "queued");
+  assert.deepEqual(await f.service.archive(f.alice, archiveInput), archived);
+  assert.deepEqual(
+    await f.repository.session(aliceId, next.sessionId),
+    pending,
+  );
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.reserves, 1);
+  assert.equal(f.counters.settlements.length, 1);
+});
+
+test("a concurrent grade claim cannot cross a previously read archive revision", async (t) => {
+  const f = await setup(t),
+    saved = await answered(f),
+    entered = deferred(),
+    release = deferred(),
+    commit = f.repository.commit.bind(f.repository);
+  f.repository.commit = async (plan) => {
+    if (plan.route === "archive") {
+      entered.resolve();
+      await release.promise;
+    }
+    return commit(plan);
+  };
+  const outcome = f.service.archive(f.alice, mutation(saved)).then(
+    (value) => ({ value }),
+    (error) => ({ error }),
+  );
+  await entered.promise;
+  const grade = await f.service.requestGrade(f.alice, mutation(saved));
+  release.resolve();
+  assert.equal((await outcome).error.code, "REVISION_CONFLICT");
+  const current = await f.repository.session(aliceId, grade.sessionId);
+  assert.equal(current.state, "active");
+  assert.equal(current.job.state, "queued");
+  assert.equal(f.counters.sends, 0);
+  assert.equal(f.counters.reserves, 0);
+});
+
+test("a completed grade with missing usage can archive despite an unresolved financial reservation", async (t) => {
+  const f = await setup(t, {
+      async send(request) {
+        return { output: syntheticGrade(request) };
+      },
+    }),
+    q = await queued(f);
+  assert.equal(
+    (
+      await f.service.executeGrade(
+        f.alice,
+        q.receipt.sessionId,
+        q.request.operationId,
+      )
+    ).state,
+    "complete",
+  );
+  const current = await f.service.readSession(f.alice, q.receipt.sessionId);
+  assert.equal(current.job.delivery, "returned");
+  assert.equal(f.counters.settlements[0].state, "unknown");
+  const counters = structuredClone(f.counters),
+    archived = await f.service.archive(f.alice, mutation(current));
+  await f.service.restore(f.alice, mutation(archived));
+  assert.deepEqual(f.counters, counters);
 });

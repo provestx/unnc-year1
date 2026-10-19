@@ -897,3 +897,88 @@ test("history opts into safe summaries, accepts legacy lists, and rejects extra 
       ).history(),
     );
 });
+
+for (const scenario of [
+  "server-rejection",
+  "network-lookalike",
+  "wrong-status",
+  "retryable",
+  "other-route",
+])
+  test(`archive refusal only unlocks a definite authenticated rejection: ${scenario}`, async () => {
+    const bodies = [];
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        bodies.push(JSON.parse(init.body));
+        if (scenario === "network-lookalike")
+          throw Object.assign(new Error("synthetic transport loss"), {
+            code: "ARCHIVE_BLOCKED",
+            status: 409,
+            retryable: false,
+          });
+        return json(
+          {
+            contractVersion: version,
+            error: {
+              code: "ARCHIVE_BLOCKED",
+              retryable: scenario === "retryable",
+              requestId: ids.operation,
+            },
+          },
+          scenario === "wrong-status" ? 503 : 409,
+        );
+      }),
+    );
+    await assert.rejects(
+      queue.perform(scenario === "other-route" ? "restore" : "archive", {
+        sessionId: ids.session,
+        expectedRevision: ids.revision,
+      }),
+    );
+    assert.equal(queue.hasPending, scenario !== "server-rejection");
+    if (queue.hasPending) {
+      await assert.rejects(queue.retry());
+      assert.deepEqual(bodies[1], bodies[0]);
+    } else await rejects(queue.retry(), "PENDING_OPERATION");
+  });
+
+test("archive revision races recover only by owned GET, retaining the rejected operation until readback", async () => {
+  let posts = 0,
+    gets = 0;
+  const queue = new LearningMutationQueue(
+    client(async (url) => {
+      if (url.includes("/session?")) {
+        if (++gets === 1) throw Error("synthetic lost readback");
+        return json(envelope(session({ revision: ids.newer })));
+      }
+      posts++;
+      return json(
+        {
+          contractVersion: version,
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: ids.operation,
+          },
+        },
+        409,
+      );
+    }),
+  );
+  await rejects(
+    queue.perform("archive", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+    "REVISION_CONFLICT",
+  );
+  assert.equal(queue.hasConflict, true);
+  assert.equal(queue.hasPending, true);
+  await rejects(queue.retry(), "CONFLICT_REQUIRES_REFRESH");
+  await assert.rejects(queue.recoverConflict());
+  assert.equal(queue.hasPending, true);
+  assert.equal((await queue.recoverConflict()).revision, ids.newer);
+  assert.equal(queue.hasPending, false);
+  assert.equal(posts, 1);
+  assert.equal(gets, 2);
+});

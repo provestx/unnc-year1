@@ -767,7 +767,8 @@ export type ErrorCode =
   | "RECLAIMED"
   | "UNAVAILABLE"
   | "SOURCE_UNAVAILABLE"
-  | "GRADE_UNCERTAIN";
+  | "GRADE_UNCERTAIN"
+  | "ARCHIVE_BLOCKED";
 export type ContractError = {
   contractVersion: typeof CONTRACT_VERSION;
   error: { code: ErrorCode; retryable: boolean; requestId: string };

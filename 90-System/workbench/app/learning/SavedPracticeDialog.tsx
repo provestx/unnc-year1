@@ -19,6 +19,8 @@ import {
 import type { LearningHistory } from "../../lib/learning/client";
 import {
   usableGuidedPrompt,
+  archiveBlockedByGrade,
+  learningArchiveBlockedMessage,
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
@@ -65,6 +67,9 @@ export function SavedPracticeDialog({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [feedback, setFeedback] = useState(true);
   const locked = busy || pending;
+  const archiveBlocked =
+    archiveBlockedByGrade(session?.job) ||
+    error === learningArchiveBlockedMessage;
   const archived = (session?.state ?? entry.state) === "archived";
   return (
     <Dialog
@@ -114,6 +119,14 @@ export function SavedPracticeDialog({
               session.job?.delivery === "possibly_sent") && (
               <p role="status">此前批改结果待确认，不会自动重发或退额。</p>
             )}
+            {!archived && archiveBlocked && (
+              <>
+                <p role="status">{learningArchiveBlockedMessage}</p>
+                <button type="button" disabled={locked} onClick={onRetry}>
+                  刷新当前练习
+                </button>
+              </>
+            )}
             {session.readOnly && (
               <p role="status">材料资格已变化，此练习只读。</p>
             )}
@@ -145,7 +158,7 @@ export function SavedPracticeDialog({
               ) : (
                 <button
                   type="button"
-                  disabled={locked}
+                  disabled={locked || archiveBlocked}
                   onClick={() => setConfirmDelete(true)}
                 >
                   删除该练习
@@ -237,7 +250,10 @@ export function SavedPracticeDialog({
             </AlertDialogDescription>
             <AlertDialogFooter>
               <AlertDialogCancel>保留练习</AlertDialogCancel>
-              <AlertDialogAction disabled={locked} onClick={onDelete}>
+              <AlertDialogAction
+                disabled={locked || archiveBlocked}
+                onClick={onDelete}
+              >
                 确认删除练习
               </AlertDialogAction>
             </AlertDialogFooter>

@@ -91,6 +91,7 @@ const timeoutUiSources = [
   [136, "codex/recover-materials-learning-local-20261019"],
   [137, "codex/ui-retention-dialogs-20261018"],
   [138, "codex/fix-practice-dialog-position-20261018"],
+  [139, "codex/fix-pending-learning-archive-20261019"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

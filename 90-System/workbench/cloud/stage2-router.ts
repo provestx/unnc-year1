@@ -91,6 +91,7 @@ const statusFor: Record<ErrorCode, number> = {
   UNAVAILABLE: 503,
   SOURCE_UNAVAILABLE: 403,
   GRADE_UNCERTAIN: 409,
+  ARCHIVE_BLOCKED: 409,
 };
 export class Stage2BoundaryError extends Error {
   constructor(

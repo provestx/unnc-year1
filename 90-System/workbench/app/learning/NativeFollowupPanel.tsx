@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
+import { learningArchiveBlockedMessage } from "../../lib/learning/domain";
 import type {
   FollowupCandidate,
   LearningSession,
@@ -291,22 +292,25 @@ function BoundFollowupPanel({
         gradeUncertain.current = true;
       if (live(scope))
         setError(
-          failure instanceof ConfirmedUnsentGrade
-            ? "本轮检查未发送，作答已保留。请调整作答后重试。"
-            : gradeUncertain.current
-              ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
-              : failure instanceof LearningClientError &&
-                  failure.code === "SOURCE_UNAVAILABLE" &&
-                  pendingRoute.current === "open"
-                ? "这道题的追问当前不可用，可能已掌握、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
-                : scope.queue.hasConflict
-                  ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                  : scope.queue.hasPending
-                    ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
-                    : failure instanceof LearningClientError &&
-                        failure.code === "USAGE_LIMIT"
-                      ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                      : "此次读取或操作未完成，当前作答已保留，请重试。",
+          failure instanceof LearningClientError &&
+            failure.code === "ARCHIVE_BLOCKED"
+            ? learningArchiveBlockedMessage
+            : failure instanceof ConfirmedUnsentGrade
+              ? "本轮检查未发送，作答已保留。请调整作答后重试。"
+              : gradeUncertain.current
+                ? "检查发送状态尚不确定，作答与原操作已保留。核对操作将只读取已有结果，不会重发检查。"
+                : failure instanceof LearningClientError &&
+                    failure.code === "SOURCE_UNAVAILABLE" &&
+                    pendingRoute.current === "open"
+                  ? "这道题的追问当前不可用，可能已掌握、已完成追问或来源已变化。原反馈与原操作仍保留，未改开其他题。"
+                  : scope.queue.hasConflict
+                    ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
+                    : scope.queue.hasPending
+                      ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                      : failure instanceof LearningClientError &&
+                          failure.code === "USAGE_LIMIT"
+                        ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                        : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;
