@@ -351,6 +351,60 @@ test("same upload operation replays stable status and changed bytes conflict, wi
     { code: "IDEMPOTENCY_CONFLICT" },
   );
 });
+test("capacity-blocking legacy uploads are all discoverable by the same pending projection without writes", async () => {
+  const uploaded = [];
+  for (let index = 0; index < 20; index++)
+    uploaded.push(
+      await service.upload(principal(), {
+        operationId: crypto.randomUUID(),
+        filename: `old-pending-${index}.pdf`,
+        bytes: pdfBytes,
+      }),
+    );
+  await service.upload(principal(bobId), {
+    operationId: crypto.randomUUID(),
+    filename: "FOREIGN.pdf",
+    bytes: pdfBytes,
+  });
+  assert.equal(
+    (await repo.usage(aliceId, "2026-10-12", clock.toISOString())).active,
+    20,
+  );
+  assert.equal((await service.queue(principal())).items.length, 0);
+  await assert.rejects(
+    service.upload(principal(), {
+      operationId: crypto.randomUUID(),
+      filename: "new.pdf",
+      bytes: pdfBytes,
+    }),
+    {
+      code: "USAGE_LIMIT",
+      diagnostic: { reason: "ACTIVE_INTAKES", stage: "preflight" },
+    },
+  );
+  const before = d1.db.prepare("SELECT total_changes() n").get().n;
+  const seen = [];
+  let cursor;
+  do {
+    const page = await service.pending(principal(), {
+      limit: 7,
+      ...(cursor ? { cursor } : {}),
+    });
+    seen.push(...page.items.map((item) => item.intakeId));
+    assert.ok(
+      page.items.every(
+        (item) => item.state === "staged" && item.course === null,
+      ),
+    );
+    cursor = page.nextCursor;
+  } while (cursor);
+  assert.deepEqual(seen.sort(), uploaded.map((item) => item.intakeId).sort());
+  assert.equal(new Set(seen).size, 20);
+  assert.equal((await service.pending(principal(bobId))).items.length, 1);
+  assert.equal(d1.db.prepare("SELECT total_changes() n").get().n, before);
+  assert.equal(calls, 0);
+});
+
 test("twenty pending uploads are race-safe, overflow leaves no original, and full-queue replay stays idempotent", async () => {
   const inputs = Array.from({ length: 21 }, () => ({
     operationId: crypto.randomUUID(),

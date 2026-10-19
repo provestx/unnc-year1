@@ -64,6 +64,13 @@ test("owned legacy pages include absent/null automatic intent, preserve tie pagi
     queue.items.map((item) => item.intakeId),
     [f.automaticId],
   );
+  const pending = await f.client.pending();
+  // A retained legacy draft without a parsed receipt is conservatively counted.
+  assert.deepEqual(
+    pending.items.map((item) => item.intakeId),
+    [f.automaticId, f.records[0].status.intakeId],
+  );
+  assert.deepEqual(Object.keys(pending.items[0]).sort(), safeKeys);
   assert.deepEqual(await f.snapshot(), before);
   assert.equal(f.counters.models, 0);
   assert.equal(f.counters.parsers, 0);
@@ -127,11 +134,19 @@ test("new GET routes preserve ownership, original linkage, bounded queries and s
   const bob = await (await f.call(BOB, "/intake/legacy?limit=1")).json();
   assert.equal(bob.items.length, 1);
   assert.equal(bob.items[0].intakeId, f.foreignId);
+  const bobPending = await (await f.call(BOB, "/intake/pending")).json();
+  assert.deepEqual(
+    bobPending.items.map((item) => item.intakeId),
+    [f.foreignId],
+  );
   for (const path of [
     "/intake/legacy?limit=51",
     "/intake/legacy?limit=0",
     "/intake/legacy?ownerId=" + BOB,
     "/intake/legacy?cursor=invalid",
+    "/intake/pending?limit=51",
+    "/intake/pending?cursor=invalid",
+    "/intake/pending?ownerId=" + BOB,
     "/intake/legacy?limit=1&limit=2",
     "/intake/metadata?intakeId=not-a-uuid",
     "/intake/metadata?intakeId=" + f.foreignId + "&ownerId=" + BOB,

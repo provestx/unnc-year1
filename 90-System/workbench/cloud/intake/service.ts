@@ -746,6 +746,32 @@ export class IntakeService implements IntakePort {
   ): Promise<IntakeMetadata> {
     return this.metadataItem(await this.own(principal, intakeId));
   }
+  async pending(
+    principal: TrustedPrincipal,
+    query: { cursor?: string; limit?: number } = {},
+  ): Promise<LegacyIntakePage> {
+    const owner = account(principal),
+      input = uploadQueueQuerySchema.safeParse(query);
+    if (!input.success) throw new IntakeError("INVALID_INPUT", 422);
+    const limit = input.data.limit ?? 20;
+    const rows = await this.options.repository.pendingPage(
+      owner,
+      readAutomaticQueueCursor(input.data.cursor),
+      limit,
+      this.timestamp(),
+    );
+    const records = rows.map((row) =>
+      this.ownedRecord(owner, row.intakeId, row.record),
+    );
+    return {
+      contractVersion: CONTRACT_VERSION,
+      items: records.slice(0, limit).map((record) => this.metadataItem(record)),
+      nextCursor:
+        records.length > limit
+          ? automaticQueueCursor(records[limit - 1])
+          : null,
+    };
+  }
   async legacy(
     principal: TrustedPrincipal,
     query: { cursor?: string; limit?: number } = {},

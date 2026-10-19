@@ -269,6 +269,46 @@ export class IntakeRepository implements MaterialReadRepository {
       return record;
     });
   }
+  // Use the admission counter's exact projection, including legacy/manual
+  // uploads. No course or automatic-intent filter may hide a counted record.
+  async pendingPage(
+    ownerId: string,
+    cursor: AutomaticQueueCursor | null,
+    limit: number,
+    now: string,
+  ) {
+    if (
+      !uuid.safeParse(ownerId).success ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 50
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    const rows = await this.db
+      .prepare(
+        `WITH intake_capacity AS (
+      SELECT intake_id,${capacityColumnsSql} FROM material_intakes
+      CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?
+    ) SELECT intake_id,payload FROM intake_capacity WHERE pending
+      AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
+        (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
+      ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
+      )
+      .bind(
+        now,
+        ownerId,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.uploadedAt ?? null,
+        cursor?.intakeId ?? null,
+        limit + 1,
+      )
+      .all<{ intake_id: string; payload: string }>();
+    return rows.results.map((row) => ({
+      intakeId: row.intake_id,
+      record: JSON.parse(row.payload) as IntakeRecord,
+    }));
+  }
   async legacyPage(
     ownerId: string,
     cursor: AutomaticQueueCursor | null,

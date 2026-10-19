@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { useRetainedState } from "../../hooks/use-retained-state";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
   IntakeMetadata,
@@ -43,17 +44,23 @@ export function LegacyIntakeList({
   isBlocked,
   privacyAttributes,
   onReview,
+  pending = false,
 }: {
   client: IntakeClient;
   isBlocked: () => boolean;
   privacyAttributes: readonly string[];
+  pending?: boolean;
   onReview?: (
     item: IntakeMetadata,
     entry: HTMLButtonElement,
     reconcile: () => void,
   ) => void;
 }) {
-  const [page, setPage] = useState<LegacyIntakePage | null>(null);
+  const [page, setPage, beginPageRead] =
+    useRetainedState<LegacyIntakePage | null>(
+      pending ? "queue:pending" : "queue:legacy",
+      null,
+    );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -61,6 +68,9 @@ export function LegacyIntakeList({
   const [detailError, setDetailError] = useState("");
   const generation = useRef(0),
     reading = useRef(false);
+  const loadLatestRef = useRef<((more?: boolean) => Promise<void>) | null>(
+    null,
+  );
   useEffect(() => {
     const stop = () => {
       generation.current++;
@@ -75,9 +85,10 @@ export function LegacyIntakeList({
       setDetailError("");
       setBusy(false);
     };
-    invalidate();
+    stop();
     const hide = () => {
       if (isBlocked() || document.visibilityState !== "visible") invalidate();
+      else if (pending) void loadLatestRef.current?.();
     };
     const observer = new MutationObserver(hide);
     observer.observe(document.documentElement, {
@@ -90,7 +101,7 @@ export function LegacyIntakeList({
       observer.disconnect();
       document.removeEventListener("visibilitychange", hide);
     };
-  }, [client, isBlocked, privacyAttributes]);
+  }, [client, isBlocked, privacyAttributes, setPage, pending]);
   const begin = () => {
     if (
       reading.current ||
@@ -116,12 +127,42 @@ export function LegacyIntakeList({
     const token = begin();
     if (token === null) return;
     setError("");
+    const confirmPage = beginPageRead();
     try {
-      const next = await client.legacy(
+      let next = await (pending ? client.pending : client.legacy)(
         more ? (page?.nextCursor ?? undefined) : undefined,
       );
       if (!current(token)) return;
-      setPage((previous) =>
+      const oldest = pending && !more ? page?.items.at(-1)?.intakeId : null;
+      const cursors = new Set<string>();
+      let pages = 1;
+      while (
+        oldest &&
+        next.nextCursor &&
+        !next.items.some((item) => item.intakeId === oldest)
+      ) {
+        if (
+          pages >= Math.ceil((page?.items.length ?? 0) / 20) + 4 ||
+          cursors.has(next.nextCursor)
+        )
+          throw new Error("Pending window changed during refresh");
+        cursors.add(next.nextCursor);
+        const older = await client.pending(next.nextCursor);
+        if (!current(token)) return;
+        next = {
+          ...older,
+          items: [
+            ...new Map(
+              [...next.items, ...older.items].map((item) => [
+                item.intakeId,
+                item,
+              ]),
+            ).values(),
+          ],
+        };
+        pages++;
+      }
+      confirmPage((previous) =>
         more && previous
           ? {
               ...next,
@@ -143,11 +184,36 @@ export function LegacyIntakeList({
       }
     } catch {
       if (current(token))
-        setError("历史上传记录读取失败，已读取的记录仍保留。请重试。");
+        setError(
+          pending
+            ? "占用上传名额的资料读取失败，已读取的记录仍保留。请重试。"
+            : "历史上传记录读取失败，已读取的记录仍保留。请重试。",
+        );
     } finally {
       finish(token);
     }
   };
+  useEffect(() => {
+    loadLatestRef.current = load;
+  });
+  useEffect(() => {
+    if (!pending) return;
+    let mounted = true;
+    const refresh = () => {
+      if (mounted) void loadLatestRef.current?.();
+    };
+    const afterWrite = () => {
+      void Promise.resolve().then(refresh);
+    };
+    void Promise.resolve().then(refresh);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("workbench-private-write", afterWrite);
+    return () => {
+      mounted = false;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("workbench-private-write", afterWrite);
+    };
+  }, [client, pending]);
   const inspect = async (id: string) => {
     const token = begin();
     if (token === null) return;
@@ -177,23 +243,45 @@ export function LegacyIntakeList({
     }
   };
   return (
-    <section className="legacy-intake-history" aria-label="历史上传记录">
+    <section
+      className="legacy-intake-history"
+      aria-label={pending ? "占用上传名额的资料" : "历史上传记录"}
+    >
       <div className="legacy-intake-heading">
-        <h3>历史上传记录</h3>
+        <h3>{pending ? "占用上传名额的资料" : "历史上传记录"}</h3>
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
-          {busy ? "正在读取…" : page ? "刷新历史记录" : "查看历史上传记录"}
+          {busy
+            ? "正在读取…"
+            : pending
+              ? "刷新占用名额资料"
+              : page
+                ? "刷新历史记录"
+                : "查看历史上传记录"}
         </Button>
       </div>
       <p className="processing-help">
-        查看较早上传的资料状态，已有草稿和归档成果会保留。
+        {pending
+          ? "这里列出实际占用上传名额的资料，包括较早的手动上传，不受课程和下方队列筛选影响。"
+          : "查看较早上传的资料状态，已有草稿和归档成果会保留。"}
       </p>
+      {pending && !page && busy && (
+        <p role="status">正在读取占用上传名额的资料…</p>
+      )}
+      {pending && page && (
+        <p>
+          已列出 {page.items.length} 份
+          {page.nextCursor ? "，还有更多待查看" : ""}。
+        </p>
+      )}
       {error && (
         <p role="alert" className="processing-error">
           {error}
         </p>
       )}
       {page && page.items.length === 0 && (
-        <p role="status">没有历史上传记录。</p>
+        <p role="status">
+          {pending ? "当前没有占用上传名额的资料。" : "没有历史上传记录。"}
+        </p>
       )}
       {page && page.items.length > 0 && (
         <ul className="legacy-intake-list">
