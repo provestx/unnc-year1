@@ -267,6 +267,12 @@ async function open(t, role, display = {}) {
     }
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
+    if (
+      ["/api/local/v2/intake/pending", "/api/local/v2/intake/review"].includes(
+        url.pathname,
+      )
+    )
+      return json({ contractVersion: version, items: [], nextCursor: null });
     if (url.pathname === "/api/local/v2/intake/queue")
       return json({
         contractVersion: version,

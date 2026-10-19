@@ -10,6 +10,7 @@ import {
 import {
   registerResultQuery,
   refreshResultQuery,
+  removeResourceResults,
 } from "../../lib/device-result-cache";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
@@ -144,16 +145,33 @@ export function GradingReportPage({
   useEffect(() => {
     if (!eligible) return;
     const controller = new AbortController();
-    const client = createLearningClient({
-      accountId,
-      csrfToken,
-      signal: AbortSignal.timeout(30000),
-    });
     const key = `learning:reports:session:${sessionId}`;
     const unsubscribe = registerResultQuery(
       accountId,
       key,
-      async () => gradingReport(await client.session(sessionId)),
+      async () => {
+        try {
+          return gradingReport(
+            await createLearningClient({
+              accountId,
+              csrfToken,
+              signal: AbortSignal.timeout(30000),
+            }).session(sessionId),
+          );
+        } catch (failure) {
+          if (
+            failure instanceof LearningClientError &&
+            [
+              "AUTH_REQUIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "SOURCE_UNAVAILABLE",
+            ].includes(failure.code)
+          )
+            removeResourceResults(accountId, sessionId);
+          throw failure;
+        }
+      },
       (value) => {
         setLoaded(value);
         if (value.questions.some((q) => q.answers.some((a) => a.grade)))

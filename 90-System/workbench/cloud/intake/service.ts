@@ -2088,7 +2088,7 @@ export class IntakeService implements IntakePort {
     if (previous.status.revision !== input.expectedRevision)
       return this.replayConflict(principal, owner, route, input, hash);
     if (
-      automaticIntent(previous) ||
+      (previous.autoProcess != null && automaticIntent(previous)) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||

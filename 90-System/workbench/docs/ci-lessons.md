@@ -5,6 +5,7 @@
 - [run39276669911/job118142630534](https://github.com/provestx/unnc-year1/actions/runs/39276669911/job/118142630534)，候选与实际 checkout 均为 `ef17cd34ca2f518da24a2a65abf0ff9e16edb2d6`，base `b1fe724991e26e4b133b144542d5557f4daba7e5`。安装、格式、TypeScript 通过；关联选择器报 `Related suite budget exceeds 100; use integration validation`，尚未启动 Node 子进程，其他回归 job skipped。不是产品断言失败，也不能称 Node 通过。
 - 确认原因：`lib/app-routes.mjs` 经 `cloud/accounts.ts` 进入全局 handler 夹具引用链，单该文件匹配 146 个套件。整合候选的诊断选择总计 160 个；数量上限正常拒绝。采用已有导航/调度 seam 的相同机制，为路由 allowlist 明确选择直接路由、原生账号策略和两项静态资源发布消费者；保留未知依赖的传递遍历、100 套件拒绝及真实子进程结果。
 - 修复随统一 PR150 提交，增加 146 个全局夹具的选择器回归；报告路由与客户端、原生账号策略和静态资源边界仍执行，真实构建的 shell HTTP 另在云端定向验证。最终来源与通过数量以 PR150 最终 HEAD 的新 CI 回读为准，不沿用 PR149 的本地通过数。
+- 整合本地关联选择实际执行 41 文件 530 项，519 pass / 11 fail：追问提取夹具缺 mutation/cache/draft 新端口（2项）、队列夹具缺 legacyOnly（8项）、生产模型 HTTP 夹具仍断言旧 2048 输出上限（1项）。分别补接口与实际 8192 合同，保留确认回执、UNKNOWN、不重发和预算绑定检查；受影响文件单独重测通过。此处是本地结果，不能冒称新 GitHub CI 通过。
 - 下次最小检查：路由共享清单变更先预览 base...head 选择及理由，执行选择器拒绝/退出码测试，再跑实际关联集合；生产构建路由另做已登录/匿名 GET/HEAD 与非法路径检查。
 
 

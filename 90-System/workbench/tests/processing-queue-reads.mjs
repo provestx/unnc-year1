@@ -65,6 +65,7 @@ function fixture(states = []) {
     intervals = new Map(),
     listeners = new Map();
   const context = {
+    legacyOnly: false,
     page: {
       items: states.map((state, index) => ({ state, intakeId: String(index) })),
     },
@@ -304,4 +305,14 @@ test("cyclic cursors and invalidated tail reads cannot replace the previous wind
     assert.equal(f.context.page, saved);
     assert.equal(f.requests.length, 2);
   }
+});
+
+test("legacy-only material recovery does not start hidden queue reads or polling", async () => {
+  const f = fixture(["queued"]);
+  f.context.legacyOnly = true;
+  for (const effect of f.effects) effect();
+  await tick();
+  await f.operations.refresh();
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.intervals.size, 0);
 });

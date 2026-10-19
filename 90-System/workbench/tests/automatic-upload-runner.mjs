@@ -127,6 +127,8 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await setup(t, runtime);
     const staged = await f.stage(ALICE, textPdf(), "legacy-background.pdf");
     const before = await f.repository.load(staged.intakeId);
+    before.autoProcess = null;
+    await f.persist(before);
     const input = {
       contractVersion: "unnc-stage2-v1",
       operationId: crypto.randomUUID(),

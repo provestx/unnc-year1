@@ -171,6 +171,8 @@ function WorkspaceSession({
   onCourseCreated,
 }: WorkspaceProps) {
   const courseScope = JSON.stringify(principal);
+  const queryAccountId =
+    principal.kind === "account" ? principal.accountId : "";
   const [courses, setCourses] = useRetainedState<readonly CourseIdentity[]>(
     "courses:catalog",
     [],
@@ -358,9 +360,10 @@ function WorkspaceSession({
   );
   useEffect(() => {
     if (presentation === "processing") return;
-    const accountId = principal.kind === "account" ? principal.accountId : "";
+    const accountId = queryAccountId;
     const load = async () => {
       const response = await fetch("/api/local/v2/materials/mine", {
+        signal: AbortSignal.timeout(30000),
         credentials: "same-origin",
         cache: "no-store",
         headers: {
@@ -423,7 +426,7 @@ function WorkspaceSession({
     libraryRevision,
     libraryRetry,
     presentation,
-    principal,
+    queryAccountId,
     setLibrary,
     setLibraryLoaded,
   ]);
@@ -595,10 +598,11 @@ function WorkspaceSession({
     };
   }, [previewVersion, withdrawnPreview, libraryRevision, originalRetry]);
   useEffect(() => {
-    const accountId = principal.kind === "account" ? principal.accountId : "";
+    const accountId = queryAccountId;
     let alive = true;
     const load = async () => {
       const response = await fetch("/api/local/v2/courses", {
+        signal: AbortSignal.timeout(30000),
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -650,7 +654,7 @@ function WorkspaceSession({
     coursesRetry,
     courseRevision,
     onCoursesChanged,
-    principal,
+    queryAccountId,
     setCourses,
   ]);
   const committed = (saved: ConfirmationReceipt) => {

@@ -74,6 +74,8 @@ test("device cache stays bounded and storage failures never block results", (t) 
   const storage = setup(t);
   for (let i = 0; i < 25; i++) cache.writeDeviceResult(A, "result:" + i, { i });
   assert.equal(Object.keys(storage).length, 20);
+  cache.writeDeviceResult(A, "unicode-huge", "中".repeat(23000));
+  assert.equal(cache.readDeviceResult(A, "unicode-huge"), null);
   cache.writeDeviceResult(A, "huge", "x".repeat(65000 * 2));
   assert.equal(cache.readDeviceResult(A, "huge"), null);
   Object.defineProperty(window, "localStorage", {
@@ -147,5 +149,27 @@ test("invalidated and logged-out reads cannot repopulate device cache; deletion 
   cache.removeResourceResults(A, "removed");
   assert.equal(cache.readDeviceResult(A, "materials:one"), null);
   assert.deepEqual(cache.readDeviceResult(A, "tasks:one"), { id: "kept" });
+  cache.registerResultQuery(
+    A,
+    "reports:removed",
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  const late = cache.refreshResultQuery(A, "reports:removed");
+  await Promise.resolve();
+  cache.removeResourceResults(A, "removed");
+  resolve({ id: "removed" });
+  await late;
+  assert.equal(cache.readDeviceResult(A, "reports:removed"), null);
+  // Keep the registered list reader available to refresh its remaining rows.
+  cache.registerResultQuery(A, "reports:removed", async () => ({
+    id: "remaining",
+  }));
+  await cache.refreshResultQuery(A, "reports:removed");
+  assert.deepEqual(cache.readDeviceResult(A, "reports:removed"), {
+    id: "remaining",
+  });
 });
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));

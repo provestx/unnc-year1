@@ -22,7 +22,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   let f,
     boot,
     loseConfirm = true,
-    loseCancel = true;
+    loseCancel = true,
+    loseEnqueue = true;
   let continuingId = null,
     failContinuationConfirm = true;
   const calls = [],
@@ -97,10 +98,12 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
         if (
           response.ok &&
           ((loseConfirm && req.url.endsWith("/confirm")) ||
-            (loseCancel && req.url.endsWith("/cancel")))
+            (loseCancel && req.url.endsWith("/cancel")) ||
+            (loseEnqueue && req.url.endsWith("/enqueue")))
         ) {
           if (req.url.endsWith("/confirm")) loseConfirm = false;
-          else loseCancel = false;
+          else if (req.url.endsWith("/cancel")) loseCancel = false;
+          else loseEnqueue = false;
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end("{");
           return;
@@ -657,6 +660,15 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .getByRole("combobox", { name: "后台处理课程" })
     .selectOption(f.course.courseId);
   await continueButton.click();
+  const reconcileAcceptance = dialog.getByRole("button", {
+    name: "核对上次后台受理",
+  });
+  await reconcileAcceptance.waitFor();
+  assert.equal(f.counters.models, beforeContinue.models);
+  await reconcileAcceptance.click();
+  const acceptanceCalls = calls.filter((call) => call.url.endsWith("/enqueue"));
+  assert.equal(acceptanceCalls.length, 2);
+  assert.deepEqual(acceptanceCalls[0].input, acceptanceCalls[1].input);
   await dialog
     .getByText("云端已受理，将继续处理；可以关闭窗口，稍后在资料页查看进度。", {
       exact: true,

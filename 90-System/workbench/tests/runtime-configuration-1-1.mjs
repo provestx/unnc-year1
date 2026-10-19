@@ -367,10 +367,7 @@ test("configured production wiring parses a private original, recognizes real qu
     assert.deepEqual(body.thinking, { type: "enabled" });
     assert.equal(body.reasoning_effort, "low");
     const input = JSON.parse(JSON.parse(body.messages[1].content).source);
-    assert.equal(
-      body.max_tokens,
-      input.domain === "unnc-intake-model-v1" ? 8192 : 2048,
-    );
+    assert.equal(body.max_tokens, 8192);
     sends.push(input);
     const output =
       input.domain === "unnc-intake-model-v1"
@@ -654,7 +651,7 @@ test("configured production wiring parses a private original, recognizes real qu
         purpose: "practice",
         questions: source.questionIds.length,
         state: "settled",
-        maxOutputTokens: 2048,
+        maxOutputTokens: 8192,
       },
       {
         purpose: "upload",

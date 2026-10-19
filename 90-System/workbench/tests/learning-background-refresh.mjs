@@ -19,7 +19,7 @@ const { build, transform } = createRequire(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";',
+      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -35,6 +35,8 @@ const {
   createLearningClient,
   practiceRemainingSchema,
   uuid,
+  writeDeviceResult,
+  removeDeviceResult,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
 async function operationFactory(file, component, names, old = false) {
   const source = fs.readFileSync(
@@ -128,6 +130,8 @@ const followupFactory = await operationFactory(
   [
     "uncertain",
     "grading",
+    "draftKey",
+    "retainDraft",
     "refresh",
     "accept",
     "run",
@@ -259,7 +263,21 @@ function fixture(factory = privateFactory, drill = false) {
     read: 0,
     mode: "approved_live",
   };
+  const draftStorage = new Map();
   const context = {
+    accountId: ids.owner,
+    mutationVersion: { current: 0 },
+    cachedReadRef: { current: false },
+    sessionRef: { current },
+    restorePosition: { current: null },
+    writeDeviceResult,
+    removeDeviceResult,
+    sessionStorage: {
+      getItem: (key) => draftStorage.get(key) ?? null,
+      setItem: (key, value) => draftStorage.set(key, value),
+      removeItem: (key) => draftStorage.delete(key),
+    },
+    window: { scrollY: 0 },
     scopeRef: { current: scope },
     inProgress: { current: false },
     working: { current: false },
@@ -316,6 +334,8 @@ function fixture(factory = privateFactory, drill = false) {
     "RefreshLoading",
     "OperationRoute",
     "GradeOperationId",
+    "CachedRead",
+    "LocalDraftSaved",
   ]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context["set" + name] = (value) => {
@@ -559,6 +579,13 @@ test("guided submit preserves answer/grade readbacks and unlocks before candidat
   await tick();
   assert.equal(f.context.busy, false);
   assert.equal(f.scope.queue.hasPending, false);
+  assert.equal(f.context.mutationVersion.current, 2);
+  assert.equal(f.context.cachedRead, false);
+  assert.equal(
+    f.context.sessionRef.current.revision,
+    f.context.session.revision,
+  );
+  assert.match(f.context.notice, /检查结果尚待核对/);
   assert.deepEqual(
     f.calls.map((item) => item.kind),
     ["POST answer", "session", "POST grade", "session", "followups", "history"],
