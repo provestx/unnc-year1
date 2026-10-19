@@ -36,7 +36,8 @@
   white-space: nowrap;
   font-size: 0.85rem;
 }
-.intake-panel button {
+.intake-panel button,
+.intake-actions button {
   border: 1px solid var(--border, #cad2dc);
   border-radius: 8px;
   background: var(--background, #f8fafc);
@@ -46,11 +47,13 @@
   font: inherit;
   font-size: 0.9rem;
 }
-.intake-panel button:disabled {
+.intake-panel button:disabled,
+.intake-actions button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.intake-panel .intake-primary {
+.intake-panel .intake-primary,
+.intake-actions .intake-primary {
   background: #164e47;
   color: #fff;
   border-color: #164e47;

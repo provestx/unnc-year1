@@ -48,7 +48,7 @@ export async function recoveryFixture(t, options = {}) {
       }),
     );
   await cancel(await status(f.automaticId));
-  async function stage(filename, automatic = false) {
+  async function stage(filename, automatic = false, parse = true) {
     const form = new FormData();
     for (const [key, value] of Object.entries({
       contractVersion: "unnc-stage2-v1",
@@ -67,6 +67,7 @@ export async function recoveryFixture(t, options = {}) {
     const s = await success(
       await f.call(ALICE, "/intake/upload", { method: "POST", form }),
     );
+    if (!parse) return s;
     return success(
       await f.call(ALICE, "/intake/draft", {
         method: "POST",

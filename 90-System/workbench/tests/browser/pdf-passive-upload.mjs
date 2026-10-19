@@ -72,6 +72,14 @@ test("browser accepts passive PDF features, ignores actions and shows an accurat
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
   });
+  // Safari compatibility regression: the standard reader exists while stream
+  // async iteration does not. Exercise actual PDF.js rather than a fake page.
+  await context.addInitScript(() => {
+    Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, {
+      value: undefined,
+      configurable: true,
+    });
+  });
   try {
     const page = await context.newPage();
     const external = [],

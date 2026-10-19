@@ -224,6 +224,96 @@ async function oldEvidence(f, records) {
   };
 }
 
+test("metadata and both lists report exact admission slots for queued, running, expired, UNKNOWN and review records without writes", async (t) => {
+  const f = await fixture(t);
+  const cases = [
+    ["queued", (r) => r, true, false],
+    [
+      "expired-staged",
+      (r) => {
+        r.status.retentionUntil = expired;
+        return r;
+      },
+      false,
+      false,
+    ],
+    ["running", (r) => running(r, live), true, true],
+    ["expired-running", (r) => running(r), false, false],
+    [
+      "unknown",
+      (r) => {
+        running(r);
+        r.status.modelJob.state = "unknown";
+        r.workDeadline = null;
+        return r;
+      },
+      false,
+      false,
+    ],
+    [
+      "review",
+      (r) => {
+        running(r);
+        r.status.modelJob.state = "complete";
+        r.workDeadline = null;
+        r.draft = { revision: r.status.revision, value: draft(false) };
+        r.status.draft = structuredClone(r.draft);
+        return r;
+      },
+      false,
+      false,
+    ],
+    [
+      "legacy-draft",
+      (r) => {
+        r.status.state = "awaiting_confirmation";
+        r.draft = { revision: r.status.revision, value: draft(false) };
+        r.status.draft = structuredClone(r.draft);
+        return r;
+      },
+      true,
+      false,
+    ],
+    [
+      "malformed-deadline",
+      (r) => running(r, "not-a-canonical-date"),
+      true,
+      true,
+    ],
+  ];
+  const records = [];
+  for (const [, modify] of cases) records.push(...(await f.seed(1, modify)));
+  const before = await oldEvidence(f, records);
+  const pending = await f.service.pending(who),
+    legacy = await f.service.legacy(who);
+  for (const [index, [name, , pendingSlot, executionSlot]] of cases.entries()) {
+    const id = records[index].status.intakeId;
+    const expected = { pending: pendingSlot, executing: executionSlot };
+    const metadata = await f.service.metadata(who, id);
+    assert.deepEqual(metadata.capacity, expected, name);
+    assert.deepEqual(
+      legacy.items.find((r) => r.intakeId === id).capacity,
+      expected,
+      name,
+    );
+    assert.equal(
+      pending.items.some((r) => r.intakeId === id),
+      pendingSlot,
+      name,
+    );
+    if (pendingSlot)
+      assert.deepEqual(
+        pending.items.find((r) => r.intakeId === id).capacity,
+        expected,
+        name,
+      );
+  }
+  const usage = await f.usage();
+  assert.equal(usage.active, cases.filter(([, , slot]) => slot).length);
+  assert.equal(usage.executing, cases.filter(([, , , slot]) => slot).length);
+  assert.deepEqual(await oldEvidence(f, records), before);
+});
+
 test("five expired running nondrafts release capacity without mutating old rows, fees or R2 originals", async (t) => {
   const f = await fixture(t);
   const old = await f.seed(5, (record) => running(record));

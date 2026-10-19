@@ -2,6 +2,13 @@
   display: grid;
   gap: 20px;
 }
+.legacy-intake-capacity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
 .processing-intro {
   display: flex;
   align-items: center;

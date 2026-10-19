@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  canContinueLegacyIntake,
+  legacyCapacityReason,
+} from "../../lib/intake/legacy-actions";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
   IntakeMetadata,
@@ -264,6 +268,9 @@ export function LegacyIntakeList({
           ? "这里列出实际占用上传名额的资料，包括较早的手动上传，不受课程和下方队列筛选影响。"
           : "查看较早上传的资料状态，已有草稿和归档成果会保留。"}
       </p>
+      <p className="processing-help">
+        上传名额与执行名额分别计算，以下标识来自服务器本次读取；归档、处理结束或暂存到期后，可刷新核对。
+      </p>
       {pending && !page && busy && (
         <p role="status">正在读取占用上传名额的资料…</p>
       )}
@@ -297,6 +304,16 @@ export function LegacyIntakeList({
               </p>
               {item.hasDraft && <p>有已保存草稿</p>}
               {item.hasMaterial && <p>有已归档成果</p>}
+              {item.modelState && <p>{modelStates[item.modelState]}</p>}
+              <div className="legacy-intake-capacity" aria-label="名额占用状态">
+                <span>
+                  上传名额：{item.capacity.pending ? "占用" : "不占用"}
+                </span>
+                <span>
+                  执行名额：{item.capacity.executing ? "占用" : "不占用"}
+                </span>
+              </div>
+              <p className="processing-help">{legacyCapacityReason(item)}</p>
               <Button
                 variant="outline"
                 disabled={busy}
@@ -306,27 +323,28 @@ export function LegacyIntakeList({
                 {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
               </Button>
               {onReview &&
-                ((item.hasDraft &&
-                  !item.hasMaterial &&
-                  item.state === "awaiting_confirmation") ||
+                (canContinueLegacyIntake(item) ||
+                  (item.hasDraft &&
+                    !item.hasMaterial &&
+                    item.state === "awaiting_confirmation") ||
                   ["unknown", "running"].includes(item.modelState ?? "")) && (
                   <Button
                     variant="outline"
                     disabled={busy}
                     aria-haspopup="dialog"
                     onClick={(event) =>
-                      onReview(
-                        item,
-                        event.currentTarget,
-                        () => void inspect(item.intakeId),
+                      onReview(item, event.currentTarget, () =>
+                        pending ? void load() : void inspect(item.intakeId),
                       )
                     }
                   >
-                    {["unknown", "running", "queued"].includes(
-                      item.modelState ?? "",
-                    )
-                      ? "核对上次识别结果"
-                      : "继续核对并归档"}
+                    {canContinueLegacyIntake(item)
+                      ? "继续处理已有资料"
+                      : ["unknown", "running", "queued"].includes(
+                            item.modelState ?? "",
+                          )
+                        ? "核对上次识别结果"
+                        : "继续核对并归档"}
                   </Button>
                 )}
               {selected === item.intakeId && (

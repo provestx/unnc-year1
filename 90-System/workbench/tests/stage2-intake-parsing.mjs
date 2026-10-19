@@ -103,6 +103,7 @@ function fakePdf({
   openAction = null,
   error,
   pending = false,
+  stream,
 } = {}) {
   const state = {
     loads: 0,
@@ -136,9 +137,17 @@ function fakePdf({
           state.metadataReads++;
           return annotations;
         },
-        async getTextContent() {
-          if (error) throw error;
-          return { items: [{ str: text }] };
+        streamTextContent() {
+          if (stream) return stream;
+          return new ReadableStream({
+            start(controller) {
+              if (error) controller.error(error);
+              else {
+                controller.enqueue({ items: [{ str: text }] });
+                controller.close();
+              }
+            },
+          });
         },
       };
     },
@@ -157,6 +166,101 @@ function fakePdf({
   };
   return { state, options: { loadPdfJs: async () => adapter } };
 }
+
+test("PDF text streams without Symbol.asyncIterator preserve chunk ordering and release the reader", async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue({ items: [{ str: "First", hasEOL: true }] });
+      controller.enqueue({ items: [{}, { str: "Second" }] });
+      controller.close();
+    },
+  });
+  Object.defineProperty(stream, Symbol.asyncIterator, { value: undefined });
+  assert.equal(stream[Symbol.asyncIterator], undefined);
+  const fake = fakePdf({ stream });
+  const result = await p
+    .createPdfDocumentParser(fake.options)
+    .parse(pdfFixture(), "synthetic.pdf");
+  assert.equal(result.pages[0].text, "First\nSecond");
+  assert.equal(stream.locked, false);
+  assert.equal(fake.state.destroys, 1);
+});
+
+test("PDF stream limits cancel and unlock even when cancellation rejects; read failures remain sanitized", async () => {
+  let cancels = 0;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue({ items: [{ str: "over the limit" }] });
+    },
+    cancel() {
+      cancels++;
+      throw Error("PRIVATE_CANCEL_DETAIL");
+    },
+  });
+  const fake = fakePdf({ stream });
+  await assert.rejects(
+    p
+      .createPdfDocumentParser({ ...fake.options, limits: { maxTextChars: 4 } })
+      .parse(pdfFixture(), "synthetic.pdf"),
+    code("INVALID_INPUT", 413),
+  );
+  assert.equal(cancels, 1);
+  assert.equal(stream.locked, false);
+  assert.equal(fake.state.destroys, 1);
+  const broken = new ReadableStream({
+    start(controller) {
+      controller.error(Error("PRIVATE_READ_DETAIL"));
+    },
+  });
+  await assert.rejects(
+    p
+      .createPdfDocumentParser(fakePdf({ stream: broken }).options)
+      .parse(pdfFixture(), "synthetic.pdf"),
+    (error) =>
+      code("INVALID_INPUT", 422)(error) &&
+      !error.message.includes("PRIVATE_READ_DETAIL"),
+  );
+  assert.equal(broken.locked, false);
+});
+
+test("PDF stream abort and timeout cancel pending reads and release the reader", async () => {
+  for (const abort of [true, false]) {
+    let cancels = 0,
+      ready;
+    const reading = new Promise((resolve) => {
+      ready = resolve;
+    });
+    const stream = new ReadableStream(
+      {
+        pull() {
+          ready();
+        },
+        cancel() {
+          cancels++;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    Object.defineProperty(stream, Symbol.asyncIterator, { value: undefined });
+    const fake = fakePdf({ stream }),
+      controller = new AbortController();
+    const result = p
+      .createPdfDocumentParser({
+        ...fake.options,
+        signal: controller.signal,
+        limits: { timeoutMs: abort ? 1000 : 40 },
+      })
+      .parse(pdfFixture(), "synthetic.pdf");
+    const rejected = assert.rejects(result, code("UNAVAILABLE", 503));
+    await reading;
+    if (abort) controller.abort();
+    await rejected;
+    await pause(0);
+    assert.equal(cancels, 1);
+    assert.equal(stream.locked, false);
+    assert.equal(fake.state.destroys, 1);
+  }
+});
 const contentNs =
   "http://schemas.openxmlformats.org/package/2006/content-types";
 const relNs = "http://schemas.openxmlformats.org/package/2006/relationships";

@@ -120,10 +120,20 @@ test("mobile history list and safe details support pagination, retry and privacy
     const record = structuredClone(source);
     record.status.state = "staged";
     record.status.failure = null;
+    if (record.filename === "old-02.png") {
+      record.status.state = "awaiting_confirmation";
+      record.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "running",
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      };
+      record.workDeadline = new Date(Date.now() + 600000).toISOString();
+    }
     await f.DB.prepare(
-      "UPDATE material_intakes SET state='staged',payload=? WHERE intake_id=?",
+      "UPDATE material_intakes SET state=?,payload=? WHERE intake_id=?",
     )
-      .bind(JSON.stringify(record), record.status.intakeId)
+      .bind(record.status.state, JSON.stringify(record), record.status.intakeId)
       .run();
   }
   const before = await f.snapshot();
@@ -163,6 +173,13 @@ test("mobile history list and safe details support pagination, retry and privacy
   await pending.getByText("old-03.png", { exact: true }).waitFor();
   await pending.getByText("automatic.png", { exact: true }).waitFor();
   assert.equal(await pending.locator("li").count(), 4);
+  const executing = pending.locator("li").filter({ hasText: "old-02.png" });
+  await executing.getByText("上传名额：占用", { exact: true }).waitFor();
+  await executing.getByText("执行名额：占用", { exact: true }).waitFor();
+  assert.match(await executing.textContent(), /服务器仍保留本次执行占位/);
+  const queued = pending.locator("li").filter({ hasText: "old-03.png" });
+  await queued.getByText("上传名额：占用", { exact: true }).waitFor();
+  await queued.getByText("执行名额：不占用", { exact: true }).waitFor();
   assert.ok(calls.some((call) => call.url.includes("/intake/pending")));
   assert.doesNotMatch(await pending.textContent(), /FOREIGN_FILENAME_SENTINEL/);
   const history = page.getByRole("region", {
@@ -201,6 +218,7 @@ test("mobile history list and safe details support pagination, retry and privacy
   );
   const retained = history.locator("li").filter({ hasText: "old-00.png" });
   assert.match(await retained.textContent(), /有已保存草稿/);
+  assert.match(await retained.textContent(), /已有草稿仍计入上传名额/);
   failDetail = true;
   await retained.getByRole("button", { name: "查看状态" }).click();
   await retained.getByRole("alert").waitFor();

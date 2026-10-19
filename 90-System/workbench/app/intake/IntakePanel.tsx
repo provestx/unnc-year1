@@ -632,9 +632,39 @@ function OwnedIntakePanel({
       const receipt = await session.confirm();
       if (alive.current) onCommitted?.(receipt);
     });
+  const canContinueStored =
+    !recoveryOnly &&
+    accountId &&
+    status &&
+    !status.draft &&
+    !status.failure &&
+    !pendingOperation &&
+    !pending &&
+    ((["staged", "validating"].includes(status.state) && !status.modelJob) ||
+      (status.state === "awaiting_confirmation" &&
+        status.modelJob?.state === "queued"));
+  const continueStored = () =>
+    run(async () => {
+      if (!canContinueStored || !canUpload || actionBusy) return;
+      // Explicit user intent only. Loading/reopening a stored record never
+      // creates this chain; sent/unknown work keeps the existing read-only fence.
+      foregroundChain.current?.stop();
+      foregroundChain.current = new ForegroundIntakeChain(status, accountId);
+      render((value) => value + 1);
+    });
 
   const actionContent = status ? (
     <div className="intake-actions">
+      {canContinueStored && (
+        <button
+          type="button"
+          className="intake-primary"
+          disabled={actionBusy || !canUpload}
+          onClick={() => void continueStored()}
+        >
+          继续读取并整理
+        </button>
+      )}
       {pendingOperation && (
         <button
           type="button"
