@@ -1,5 +1,13 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-19：PR150 关联集合达到单子进程五分钟限时
+
+- [run39280894948/job118154559764](https://github.com/provestx/unnc-year1/actions/runs/39280894948/job/118154559764)，候选及实际 checkout 均为 `33797f51daadca230d4c799f63143849c054ca84`，base `b1fe724991e26e4b133b144542d5557f4daba7e5`。安装、格式、TypeScript 通过；独立格式 run39280894976 成功。关联 41 文件的单子进程在 300059 ms 被运行器终止：508 pass / 0 assertion fail / 4 cancelled，结果 `spawnError: ETIMEDOUT`。未合并、未发布；被中止和未运行的尾部不能算通过。
+- 确认根因：`related-regression.mjs` 将整个已选集合放在一个 300000 ms 子进程里。日志仍在正常保存/回读，随后达到硬限时，正在进行的 `stage7-learning-capacity-http` 及三个尾部文件中断。本地同选择 531 项在 264679 ms 完成；旧本地通过不能替代这次 CI。GitHub 同期官方 Actions 降级和状态延迟不等于测试失败根因；300 秒中止由执行日志及返回值直接确认。
+- 修复：保持原 41 文件及选择理由、100 套件拒绝、无全量回归；按最多 20 文件的顺序批次执行，每个子进程仍最多 300000 ms，整轮共用 420000 ms 硬截止。记录每批文件与真实退出值；任一超时/失败或剩余未完成文件都返回失败，不丢弃尾部或放宽产品校验。工作流权限、runner 和十分钟 job 上限不变。
+- 最小验证：选择器真实多批子进程覆盖、失败停止且剩余不计通过、整体截止与子进程截止测试；新 HEAD 的实际关联选择和 GitHub CI 回读。后续结果按新 run 与 checkout 记录，不能将本次 508 项或取消项算作最终成功。
+
+
 ## 2026-10-19：PR149 报告路由的关联选择沿账号总装图膨胀
 
 - [run39276669911/job118142630534](https://github.com/provestx/unnc-year1/actions/runs/39276669911/job/118142630534)，候选与实际 checkout 均为 `ef17cd34ca2f518da24a2a65abf0ff9e16edb2d6`，base `b1fe724991e26e4b133b144542d5557f4daba7e5`。安装、格式、TypeScript 通过；关联选择器报 `Related suite budget exceeds 100; use integration validation`，尚未启动 Node 子进程，其他回归 job skipped。不是产品断言失败，也不能称 Node 通过。

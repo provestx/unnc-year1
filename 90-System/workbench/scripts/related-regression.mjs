@@ -203,6 +203,8 @@ export function selectRelatedRegression({ cwd = process.cwd(), base, head }) {
 export function runRelatedRegression({
   cwd = process.cwd(),
   env = process.env,
+  execute = spawnSync,
+  now = Date.now,
 } = {}) {
   const report = selectRelatedRegression({
     cwd,
@@ -211,26 +213,52 @@ export function runRelatedRegression({
   });
   console.log("RELATED_REGRESSION_SELECTION " + JSON.stringify(report));
   let status = 0;
+  report.commands = [];
+  report.completedFiles = [];
+  report.signal = null;
+  report.spawnError = null;
   if (report.selectedFiles.length) {
     const childEnv = { ...env };
     delete childEnv.NODE_TEST_CONTEXT;
-    const result = spawnSync(
-      process.execPath,
-      ["--test", "--test-concurrency=1", ...report.selectedFiles],
-      {
-        cwd,
-        env: childEnv,
-        stdio: "inherit",
-        timeout: 300000,
-      },
-    );
-    status =
-      result.error || result.signal || result.status === null
-        ? 1
-        : result.status;
-    report.signal = result.signal ?? null;
-    report.spawnError = result.error?.code ?? null;
+    // Native D1/HTTP boundary suites can legitimately span several minutes.
+    // Keep every selected file, bounded children and a bounded overall run;
+    // never describe an interrupted or unattempted tail as passing.
+    const deadline = now() + 420000;
+    for (let offset = 0; offset < report.selectedFiles.length; offset += 20) {
+      const remaining = deadline - now();
+      if (remaining <= 0) {
+        status = 1;
+        report.spawnError = "ETIMEDOUT";
+        break;
+      }
+      const files = report.selectedFiles.slice(offset, offset + 20);
+      const timeout = Math.min(300000, remaining);
+      const result = execute(
+        process.execPath,
+        ["--test", "--test-concurrency=1", ...files],
+        { cwd, env: childEnv, stdio: "inherit", timeout },
+      );
+      status =
+        result.error || result.signal || result.status === null
+          ? 1
+          : result.status;
+      report.signal = result.signal ?? null;
+      report.spawnError = result.error?.code ?? null;
+      report.commands.push({
+        files,
+        timeoutMs: timeout,
+        exitCode: status,
+        signal: report.signal,
+        spawnError: report.spawnError,
+      });
+      if (status !== 0) break;
+      report.completedFiles.push(...files);
+    }
   }
+  report.uncompletedFiles = report.selectedFiles.filter(
+    (file) => !report.completedFiles.includes(file),
+  );
+  if (report.uncompletedFiles.length) status = 1;
   report.exitCode = status;
   console.log("RELATED_REGRESSION_RESULT " + JSON.stringify(report));
   if (env.REGRESSION_EVIDENCE_DIR) {

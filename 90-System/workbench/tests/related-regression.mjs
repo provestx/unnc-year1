@@ -6,7 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { selectRelatedRegression } from "../scripts/related-regression.mjs";
+import {
+  selectRelatedRegression,
+  runRelatedRegression,
+} from "../scripts/related-regression.mjs";
 
 const runner = fileURLToPath(
   new URL("../scripts/related-regression.mjs", import.meta.url),
@@ -347,4 +350,98 @@ test("app route allowlists keep direct route/account/static contracts without gl
     names.map((name) => `tests/${name}.mjs`).sort(),
   );
   assert.equal(result.fullNode, false);
+});
+
+test("related suites run in bounded batches and confirm every selected file exactly once", (t) => {
+  const f = fixture(t);
+  for (let i = 0; i < 19; i++)
+    f.write(
+      `tests/batch-${String(i).padStart(2, "0")}.mjs`,
+      'import "../lib/concept.mjs";\n',
+    );
+  const base = f.commit();
+  f.write("lib/concept.mjs", "export const value=3;\n");
+  const head = f.commit();
+  const result = f.child(head, { RELATED_BASE_SHA: base });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const line = result.stdout
+    .split("\n")
+    .find((line) => line.startsWith("RELATED_REGRESSION_RESULT "));
+  const report = JSON.parse(line.slice(line.indexOf(" ") + 1));
+  assert.deepEqual(
+    report.commands.map((c) => c.files.length),
+    [20, 1],
+  );
+  assert.deepEqual(report.completedFiles, report.selectedFiles);
+  assert.deepEqual(report.uncompletedFiles, []);
+  assert.ok(
+    report.commands.every(
+      (c) => c.timeoutMs > 0 && c.timeoutMs <= 300000 && c.exitCode === 0,
+    ),
+  );
+});
+
+test("batch failure or overall deadline cannot confirm the remaining selected tail", (t) => {
+  const f = fixture(t);
+  for (let i = 0; i < 39; i++)
+    f.write(`tests/bounded-${i}.mjs`, 'import "../lib/concept.mjs";\n');
+  const base = f.commit();
+  f.write("lib/concept.mjs", "export const value=4;\n");
+  const head = f.commit();
+  const env = {
+    RELATED_BASE_SHA: base,
+    RELATED_HEAD_SHA: head,
+    NODE_TEST_CONTEXT: "child-v8",
+  };
+  const lines = [];
+  t.mock.method(console, "log", (line) => lines.push(line));
+  let clock = 0,
+    calls = 0;
+  assert.equal(
+    runRelatedRegression({
+      cwd: f.cwd,
+      env,
+      now: () => clock,
+      execute(_exe, args, options) {
+        calls++;
+        assert.equal(options.env.NODE_TEST_CONTEXT, undefined);
+        assert.equal(args.length, 22);
+        if (calls === 1) {
+          assert.equal(options.timeout, 300000);
+          clock = 400000;
+          return { status: 0 };
+        }
+        assert.equal(options.timeout, 20000);
+        return { status: null, error: { code: "ETIMEDOUT" } };
+      },
+    }),
+    1,
+  );
+  let report = JSON.parse(
+    lines.at(-1).slice("RELATED_REGRESSION_RESULT ".length),
+  );
+  assert.equal(calls, 2);
+  assert.equal(report.completedFiles.length, 20);
+  assert.equal(report.uncompletedFiles.length, 21);
+  assert.equal(report.spawnError, "ETIMEDOUT");
+  clock = 0;
+  calls = 0;
+  assert.equal(
+    runRelatedRegression({
+      cwd: f.cwd,
+      env,
+      now: () => clock,
+      execute() {
+        calls++;
+        clock = 420001;
+        return { status: 0 };
+      },
+    }),
+    1,
+  );
+  report = JSON.parse(lines.at(-1).slice("RELATED_REGRESSION_RESULT ".length));
+  assert.equal(calls, 1);
+  assert.equal(report.completedFiles.length, 20);
+  assert.equal(report.uncompletedFiles.length, 21);
+  assert.equal(report.spawnError, "ETIMEDOUT");
 });
