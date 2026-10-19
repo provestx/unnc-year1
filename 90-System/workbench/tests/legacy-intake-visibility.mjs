@@ -17,6 +17,7 @@ const safeKeys = [
   "hasMaterial",
   "modelState",
   "failureCode",
+  "capacity",
 ].sort();
 
 test("owned legacy pages include absent/null automatic intent, preserve tie pagination and never serialize draft/receipt bodies", async (t) => {

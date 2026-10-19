@@ -623,6 +623,9 @@ export const intakeMetadataSchema = z
       .string()
       .regex(/^[A-Z][A-Z0-9_]{0,79}$/)
       .nullable(),
+    capacity: z
+      .object({ pending: z.boolean(), executing: z.boolean() })
+      .strict(),
   })
   .strict();
 export type IntakeMetadata = z.infer<typeof intakeMetadataSchema>;

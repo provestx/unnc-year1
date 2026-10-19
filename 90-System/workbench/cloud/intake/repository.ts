@@ -233,6 +233,32 @@ export class IntakeRepository implements MaterialReadRepository {
       .first<{ payload: string }>();
     return row ? JSON.parse(row.payload) : null;
   }
+  // Read the persisted record and both admission predicates in one snapshot.
+  // UI state labels must never substitute for the actual capacity projection.
+  async metadataRecord(ownerId: string, intakeId: string, now: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT intake_id,${capacityColumnsSql} FROM material_intakes
+        CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=? AND intake_id=?`,
+      )
+      .bind(now, ownerId, intakeId)
+      .first<{
+        intake_id: string;
+        payload: string;
+        pending: number;
+        executing: number;
+      }>();
+    return row
+      ? {
+          intakeId: row.intake_id,
+          record: JSON.parse(row.payload) as IntakeRecord,
+          capacity: {
+            pending: row.pending === 1,
+            executing: row.executing === 1,
+          },
+        }
+      : null;
+  }
   async automaticPage(
     ownerId: string,
     cursor: AutomaticQueueCursor | null,
@@ -289,7 +315,7 @@ export class IntakeRepository implements MaterialReadRepository {
         `WITH intake_capacity AS (
       SELECT intake_id,${capacityColumnsSql} FROM material_intakes
       CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?
-    ) SELECT intake_id,payload FROM intake_capacity WHERE pending
+    ) SELECT intake_id,payload,pending,executing FROM intake_capacity WHERE pending
       AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
         (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
       ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
@@ -303,16 +329,23 @@ export class IntakeRepository implements MaterialReadRepository {
         cursor?.intakeId ?? null,
         limit + 1,
       )
-      .all<{ intake_id: string; payload: string }>();
+      .all<{
+        intake_id: string;
+        payload: string;
+        pending: number;
+        executing: number;
+      }>();
     return rows.results.map((row) => ({
       intakeId: row.intake_id,
       record: JSON.parse(row.payload) as IntakeRecord,
+      capacity: { pending: row.pending === 1, executing: row.executing === 1 },
     }));
   }
   async legacyPage(
     ownerId: string,
     cursor: AutomaticQueueCursor | null,
     limit: number,
+    now: string,
   ) {
     if (
       !uuid.safeParse(ownerId).success ||
@@ -323,13 +356,15 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT", 422);
     const rows = await this.db
       .prepare(
-        `SELECT intake_id,payload FROM material_intakes WHERE owner_id=?
+        `SELECT intake_id,${capacityColumnsSql} FROM material_intakes
+      CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?
       AND COALESCE(json_extract(payload,'$.autoProcess.version')=1,0)=0
       AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
         (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
       ORDER BY json_extract(payload,'$.uploadedAt') DESC,intake_id DESC LIMIT ?`,
       )
       .bind(
+        now,
         ownerId,
         cursor?.uploadedAt ?? null,
         cursor?.uploadedAt ?? null,
@@ -337,10 +372,16 @@ export class IntakeRepository implements MaterialReadRepository {
         cursor?.intakeId ?? null,
         limit + 1,
       )
-      .all<{ intake_id: string; payload: string }>();
+      .all<{
+        intake_id: string;
+        payload: string;
+        pending: number;
+        executing: number;
+      }>();
     return rows.results.map((row) => ({
       intakeId: row.intake_id,
       record: JSON.parse(row.payload) as IntakeRecord,
+      capacity: { pending: row.pending === 1, executing: row.executing === 1 },
     }));
   }
   async automaticCandidates(

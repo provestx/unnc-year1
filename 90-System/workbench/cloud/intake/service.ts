@@ -714,7 +714,10 @@ export class IntakeService implements IntakePort {
     return status;
   }
 
-  private metadataItem(record: IntakeRecord): IntakeMetadata {
+  private metadataItem(
+    record: IntakeRecord,
+    capacity: IntakeMetadata["capacity"],
+  ): IntakeMetadata {
     const status = this.statusSnapshot(record);
     const intent = automaticUploadIntentSchema.safeParse(record.autoProcess);
     // Only persisted, validated explicit intent supplies a course; never infer
@@ -738,13 +741,22 @@ export class IntakeService implements IntakePort {
       hasMaterial: !!record.status.receipt?.materialVersionId,
       modelState: status.modelJob?.state ?? null,
       failureCode: status.failure?.code ?? null,
+      capacity,
     });
   }
   async metadata(
     principal: TrustedPrincipal,
     intakeId: string,
   ): Promise<IntakeMetadata> {
-    return this.metadataItem(await this.own(principal, intakeId));
+    const owner = account(principal);
+    validId(intakeId);
+    const row = await this.options.repository.metadataRecord(
+      owner,
+      intakeId,
+      this.timestamp(),
+    );
+    const record = this.ownedRecord(owner, intakeId, row?.record ?? null);
+    return this.metadataItem(record, row!.capacity);
   }
   async pending(
     principal: TrustedPrincipal,
@@ -760,15 +772,18 @@ export class IntakeService implements IntakePort {
       limit,
       this.timestamp(),
     );
-    const records = rows.map((row) =>
-      this.ownedRecord(owner, row.intakeId, row.record),
-    );
+    const records = rows.map((row) => ({
+      record: this.ownedRecord(owner, row.intakeId, row.record),
+      capacity: row.capacity,
+    }));
     return {
       contractVersion: CONTRACT_VERSION,
-      items: records.slice(0, limit).map((record) => this.metadataItem(record)),
+      items: records
+        .slice(0, limit)
+        .map(({ record, capacity }) => this.metadataItem(record, capacity)),
       nextCursor:
         records.length > limit
-          ? automaticQueueCursor(records[limit - 1])
+          ? automaticQueueCursor(records[limit - 1].record)
           : null,
     };
   }
@@ -784,16 +799,20 @@ export class IntakeService implements IntakePort {
       owner,
       readAutomaticQueueCursor(input.data.cursor),
       limit,
+      this.timestamp(),
     );
-    const records = rows.map((row) =>
-      this.ownedRecord(owner, row.intakeId, row.record),
-    );
+    const records = rows.map((row) => ({
+      record: this.ownedRecord(owner, row.intakeId, row.record),
+      capacity: row.capacity,
+    }));
     return {
       contractVersion: CONTRACT_VERSION,
-      items: records.slice(0, limit).map((record) => this.metadataItem(record)),
+      items: records
+        .slice(0, limit)
+        .map(({ record, capacity }) => this.metadataItem(record, capacity)),
       nextCursor:
         records.length > limit
-          ? automaticQueueCursor(records[limit - 1])
+          ? automaticQueueCursor(records[limit - 1].record)
           : null,
     };
   }

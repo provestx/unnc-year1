@@ -228,6 +228,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const draftRow = history
     .locator("li")
     .filter({ hasText: "legacy-ready.pdf" });
+  await draftRow.getByText("上传名额：不占用", { exact: true }).waitFor();
+  await draftRow.getByText("执行名额：不占用", { exact: true }).waitFor();
+  assert.match(await draftRow.textContent(), /等待核对并确认归档/);
   await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
   let dialog = page.getByRole("dialog");
   await dialog
@@ -249,6 +252,29 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal(primaryStyle.color, "rgb(255, 255, 255)");
   assert.ok(primaryStyle.height >= 44);
   assert.equal(primaryStyle.inFooter, true);
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const lastField = dialog
+      .locator(
+        ".intake-draft input, .intake-draft select, .intake-draft textarea",
+      )
+      .last();
+    await lastField.scrollIntoViewIfNeeded();
+    assert.equal(
+      await lastField.evaluate((element) => {
+        const r = element.getBoundingClientRect();
+        return element.contains(
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+        );
+      }),
+      true,
+    );
+    const footer = await dialog.locator("footer").boundingBox();
+    assert.ok(footer.y >= 0 && footer.y + footer.height <= viewport.height);
+  }
   assert.equal(
     await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
     0,
@@ -616,6 +642,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const unfinished = occupied
     .locator("li")
     .filter({ hasText: "legacy-unfinished.pdf" });
+  await unfinished.getByText("上传名额：占用", { exact: true }).waitFor();
+  await unfinished.getByText("执行名额：不占用", { exact: true }).waitFor();
   await unfinished.getByRole("button", { name: "继续处理已有资料" }).click();
   dialog = page.getByRole("dialog");
   const continueButton = dialog.getByRole("button", { name: "继续读取并整理" });
