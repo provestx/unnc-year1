@@ -36,7 +36,7 @@ for (const [entry, name] of [
       ? {
           stdin: {
             contents:
-              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts";',
+              'export * from "./cloud/intake/service.ts"; export {createPdfDocumentParser} from "./lib/intake/parsing.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
             resolveDir: app,
             loader: "ts",
           },
@@ -48,9 +48,8 @@ for (const [entry, name] of [
     format: "esm",
     external: ["pdfjs-dist/legacy/build/pdf.mjs"],
   });
-const { IntakeService, createPdfDocumentParser } = await import(
-  pathToFileURL(path.join(temp, "service.mjs"))
-);
+const { IntakeService, createPdfDocumentParser, ModelNotSentError } =
+  await import(pathToFileURL(path.join(temp, "service.mjs")));
 const { IntakeRepository } = await import(
   pathToFileURL(path.join(temp, "repo.mjs"))
 );
@@ -760,6 +759,33 @@ test("status projects an expired running draft as uncertain without writes, mode
     code: "NOT_FOUND",
   });
 });
+test("live intake preparation not-sent stays retryable without marking UNKNOWN or starting an automatic retry", async () => {
+  provider.mode = "approved_live";
+  provider.classify = async () => {
+    calls++;
+    throw new ModelNotSentError();
+  };
+  const initial = await ready();
+  const input = operation(initial);
+  const failed = await service.draft(principal(), input);
+  assert.equal(failed.state, "awaiting_confirmation");
+  assert.equal(failed.modelJob.state, "failed");
+  assert.deepEqual(failed.failure, { code: "UNAVAILABLE", retryable: true });
+  assert.equal(failed.draft, null);
+  assert.deepEqual(failed.receipt, initial.receipt);
+  assert.equal((await repo.load(initial.intakeId)).workDeadline, null);
+  assert.deepEqual(await service.draft(principal(), input), failed);
+  assert.equal(calls, 1, "receipt replay cannot start a new attempt");
+  provider.classify = async () => {
+    calls++;
+    return draft();
+  };
+  const completed = await service.draft(principal(), operation(failed));
+  assert.equal(completed.modelJob.state, "complete");
+  assert.ok(completed.draft);
+  assert.equal(calls, 2, "only the explicit new operation retries");
+});
+
 test("expired model claim is explicitly recovered without retry or resurrection from a late result", async () => {
   let unblock;
   provider.classify = async () => {
