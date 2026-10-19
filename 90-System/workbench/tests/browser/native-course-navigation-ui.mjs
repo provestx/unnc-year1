@@ -33,7 +33,7 @@ await build({
   format: "iife",
   jsx: "automatic",
   alias: { "@": app },
-  loader: { ".css": "empty" },
+  loader: { ".css": "css" },
   nodePaths: [path.join(app, "node_modules")],
   define: { "process.env.NODE_ENV": '"production"' },
   plugins: [
@@ -63,18 +63,24 @@ const compiledCss = fs.existsSync(cssDirectory)
 const server = http.createServer((request, response) => {
   if (request.url === "/harness.css") {
     response.setHeader("Content-Type", "text/css");
-    response.end(compiledCss);
+    response.end(
+      compiledCss +
+        "\n" +
+        fs.readFileSync(path.join(temp, "harness.css"), "utf8"),
+    );
     return;
   }
   response.setHeader(
     "Content-Type",
     request.url === "/harness.js"
       ? "text/javascript"
-      : "text/html; charset=utf-8",
+      : request.url === "/harness.css"
+        ? "text/css"
+        : "text/html; charset=utf-8",
   );
   response.end(
-    request.url === "/harness.js"
-      ? fs.readFileSync(path.join(temp, "harness.js"))
+    ["/harness.js", "/harness.css"].includes(request.url)
+      ? fs.readFileSync(path.join(temp, request.url.slice(1)))
       : '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><style>[hidden]{display:none!important}</style><div id="root"></div><script src="/harness.js"></script>',
   );
 });
@@ -760,6 +766,8 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
     filename: "Synthetic lecture with a longer original filename.pdf",
     courseId,
     committedAt: date,
+    uploadedAt: date,
+    originalId: intake,
     contributor: null,
   };
   const f = await open(t, "user", {
@@ -854,5 +862,47 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
         .isVisible(),
       true,
     );
+    const beforeCard = requests.length;
+    await library
+      .getByRole("button", { name: material.filename, exact: true })
+      .click();
+    const card = page.getByRole("dialog", {
+      name: material.filename,
+      exact: true,
+    });
+    await card.waitFor();
+    assert.equal(
+      requests.length,
+      beforeCard,
+      "card opens directly from the loaded list",
+    );
+    assert.equal(
+      await card
+        .locator(".material-fixed-actions button,.material-fixed-actions a")
+        .count(),
+      5,
+    );
+    assert.ok(
+      (
+        await card
+          .getByRole("link", { name: "打开资料", exact: true })
+          .getAttribute("href")
+      ).includes("originalId=" + intake),
+    );
+    const bounds = await card.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 901);
+    await page.keyboard.press("Tab");
+    assert.ok(
+      await card.evaluate((element) =>
+        element.contains(document.activeElement),
+      ),
+    );
+    await page.screenshot({
+      path: path.join(evidence, `course-material-card-${width}.png`),
+      fullPage: true,
+    });
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "detached" });
   }
 });

@@ -291,6 +291,8 @@ for (const runtime of ["SQLite", "D1"]) {
           "courseId",
           "filename",
           "materialVersionId",
+          "originalId",
+          "uploadedAt",
         ]);
       assert.ok(items.every((item) => item.courseId === COURSE.courseId));
       const serialized = JSON.stringify(items);
@@ -442,6 +444,18 @@ test("material list course metadata requires explicit client opt-in; cached stri
   const { courseId: _courseId, ...item } = current.materials[0];
   void _courseId;
   assert.deepEqual(item, previous.materials[0]);
+  const details = await f.call(ALICE, "/materials/mine", {
+    headers: { "X-Workbench-Material-Details": "1" },
+  });
+  assert.equal(details.status, 200);
+  const detailed = (await details.json()).materials[0];
+  assert.equal(detailed.courseId, COURSE.courseId);
+  const descriptor = await f.modules.materialPreview(
+    f.actor,
+    detailed.materialVersionId,
+  );
+  assert.equal(detailed.originalId, descriptor.originalId);
+  assert.ok(detailed.uploadedAt);
 });
 
 test("SQLite: recovery summaries read one session list and one verified metadata chain, with no answer text or object reads", async (t) => {
@@ -511,6 +525,28 @@ test("SQLite: recovery summaries read one session list and one verified metadata
         !entry.summary.sourceAvailable &&
         entry.summary.materialTitle === null &&
         entry.summary.readOnly,
+    ),
+  );
+});
+
+test("upgraded list includes material 51 while cached clients retain their 50-item contract", async (t) => {
+  const f = await setup(t, "SQLite", 51);
+  const previous = await (await f.call(ALICE, "/materials/mine")).json();
+  assert.equal(previous.materials.length, 50);
+  const current = await (
+    await f.call(ALICE, "/materials/mine", {
+      headers: { "X-Workbench-Material-Details": "1" },
+    })
+  ).json();
+  assert.equal(current.materials.length, 51);
+  assert.equal(
+    new Set(current.materials.map((item) => item.materialVersionId)).size,
+    51,
+  );
+  assert.ok(
+    current.materials.every(
+      (item) =>
+        item.originalId && item.uploadedAt && item.courseId === COURSE.courseId,
     ),
   );
 });

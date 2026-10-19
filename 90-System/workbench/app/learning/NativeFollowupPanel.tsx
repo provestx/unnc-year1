@@ -51,6 +51,7 @@ type Props = {
   csrfToken: string;
   mode: "disabled" | "synthetic" | "approved_live";
   practiceSessionId?: string;
+  materialVersionId?: string;
   practiceRequestId?: number;
   followupBasis?: FollowupBasis;
   invalidFollowupTarget?: boolean;
@@ -82,7 +83,11 @@ export function NativeFollowupPanel(props: Props) {
     return null;
   return (
     <BoundFollowupPanel
-      key={JSON.stringify([props.principal, props.csrfToken])}
+      key={JSON.stringify([
+        props.principal,
+        props.csrfToken,
+        props.materialVersionId,
+      ])}
       {...props}
       accountId={props.principal.accountId}
     />
@@ -94,6 +99,7 @@ function BoundFollowupPanel({
   csrfToken,
   mode,
   practiceSessionId,
+  materialVersionId,
   practiceRequestId = 0,
   followupBasis,
   invalidFollowupTarget = false,
@@ -749,7 +755,12 @@ function BoundFollowupPanel({
         setNotice("原操作已保存并核对；如需检查作答，请明确点击提交并检查。");
       void refresh(scope);
     });
-  const next = candidates.find(
+  const materialCandidates = materialVersionId
+    ? candidates.filter(
+        (candidate) => candidate.source.materialVersionId === materialVersionId,
+      )
+    : candidates;
+  const next = materialCandidates.find(
     (candidate) =>
       !session?.guided ||
       candidate.basis.sessionId !== session.guided.basis.sessionId ||
@@ -819,7 +830,13 @@ function BoundFollowupPanel({
     });
   };
   const saved = history
-    .filter((entry) => entry.mode === "drill" && entry.state === "active")
+    .filter(
+      (entry) =>
+        entry.mode === "drill" &&
+        entry.state === "active" &&
+        (!materialVersionId ||
+          entry.summary?.materialVersionId === materialVersionId),
+    )
     .slice(0, 3);
   const gradeReady =
     !!session &&
@@ -1005,7 +1022,7 @@ function BoundFollowupPanel({
                 ? "可用追问读取失败，暂时无法判断是否有可用追问。请重试读取。"
                 : "正在读取可用追问…"
               : next
-                ? `有 ${candidates.length} 项来自本人已检查作答的追问。`
+                ? `有 ${materialCandidates.length} 项来自本人已检查作答的追问。`
                 : "暂时没有可用追问。先完成一次掌握检测并检查作答；只有可靠的小问题才会出现在这里。"}
           </p>
           {next && (

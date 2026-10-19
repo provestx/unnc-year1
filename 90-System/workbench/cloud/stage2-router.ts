@@ -615,7 +615,7 @@ async function dispatch(
     if (path.endsWith("/mine")) {
       query(url, z.object({}).strict());
       const library = await requireAdapter(adapters.materialLibrary)(principal);
-      const valid = ownedMaterialSchema.array().max(50).safeParse(library);
+      const valid = ownedMaterialSchema.array().max(1000).safeParse(library);
       if (!valid.success) throw new Stage2BoundaryError("UNAVAILABLE");
       // Older cached clients use a strict item schema. Only upgraded clients
       // opt into the extra display metadata; identity/eligibility is unchanged.
@@ -623,12 +623,25 @@ async function dispatch(
         request.headers.get("X-Workbench-Material-Course") === "1";
       return json({
         contractVersion: CONTRACT_VERSION,
-        materials: courseMetadata
-          ? valid.data
-          : valid.data.map(({ courseId: _courseId, ...material }) => {
-              void _courseId;
-              return material;
-            }),
+        materials:
+          request.headers.get("X-Workbench-Material-Details") === "1"
+            ? valid.data
+            : valid.data
+                .slice(0, 50)
+                .map(
+                  ({
+                    courseId,
+                    uploadedAt: _uploadedAt,
+                    originalId: _originalId,
+                    ...material
+                  }) => {
+                    void _uploadedAt;
+                    void _originalId;
+                    return courseMetadata
+                      ? { ...material, courseId }
+                      : material;
+                  },
+                ),
       });
     }
     if (path.endsWith("/preview")) {

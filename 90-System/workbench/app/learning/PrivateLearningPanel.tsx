@@ -42,6 +42,7 @@ type Props = {
   principal: TrustedPrincipal;
   csrfToken: string;
   materialVersionId?: string;
+  historyMaterialVersionId?: string;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
   withdrawnMaterialVersionId?: string;
@@ -87,6 +88,7 @@ function BoundPrivateLearningPanel({
   principal,
   csrfToken,
   materialVersionId,
+  historyMaterialVersionId,
   initialRevision = 0,
   initialQuestionReader,
   withdrawnMaterialVersionId,
@@ -242,6 +244,7 @@ function BoundPrivateLearningPanel({
     const scope = scopeRef.current;
     if (
       !scope ||
+      presentation === "history" ||
       !materialVersionId ||
       !uuid.safeParse(materialVersionId).success
     )
@@ -286,6 +289,7 @@ function BoundPrivateLearningPanel({
     csrfToken,
     materialVersionId,
     initialRevision,
+    presentation,
     initialQuestionReader,
     initialRetry,
   ]);
@@ -618,12 +622,20 @@ function BoundPrivateLearningPanel({
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent";
   const historyOnly = presentation === "history";
+  const scopedHistory = historyMaterialVersionId
+    ? history.filter(
+        (entry) =>
+          entry.summary?.materialVersionId === historyMaterialVersionId,
+      )
+    : history;
   const visibleHistory =
     presentation === "practice"
-      ? history
+      ? scopedHistory
           .filter((entry) => entry.state === "active" && entry.mode !== "drill")
           .slice(0, 3)
-      : history.filter((entry) => showDeleted || entry.state !== "archived");
+      : scopedHistory.filter(
+          (entry) => showDeleted || entry.state !== "archived",
+        );
   if (
     presentation === "practice" &&
     focused &&
@@ -709,7 +721,13 @@ function BoundPrivateLearningPanel({
       aria-label="我的私人练习"
       className={`private-learning-panel${historyOnly ? " learning-records" : ""}`}
     >
-      <h3>{historyOnly ? "全部练习记录" : "我的练习"}</h3>
+      <h3>
+        {historyOnly
+          ? historyMaterialVersionId
+            ? "相关练习记录"
+            : "全部练习记录"
+          : "我的练习"}
+      </h3>
       <p>
         {historyOnly
           ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
