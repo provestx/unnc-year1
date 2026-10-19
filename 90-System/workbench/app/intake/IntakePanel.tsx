@@ -3,7 +3,6 @@ import { ReviewReasons } from "./ReviewReasons";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
-import { intakeNoticeMessages } from "../../lib/intake/review-policy";
 
 import {
   useCallback,
@@ -754,7 +753,7 @@ function OwnedIntakePanel({
         )}
     </div>
   ) : null;
-  if (canUpload && intakeId && !status)
+  if (intakeId && !status)
     return (
       <section
         className="intake-panel intake-stored-loading"
@@ -1317,13 +1316,6 @@ function OwnedIntakePanel({
               )}
               {draft.classification.evidence.length > 0 && (
                 <Evidence evidence={draft.classification.evidence} />
-              )}
-              {!!draft.notices?.length && (
-                <ul className="intake-help" aria-label="资料说明">
-                  {draft.notices.map((notice) => (
-                    <li key={notice}>{intakeNoticeMessages[notice]}</li>
-                  ))}
-                </ul>
               )}
               {draft.warnings.length > 0 && (
                 <ul className="intake-warnings">

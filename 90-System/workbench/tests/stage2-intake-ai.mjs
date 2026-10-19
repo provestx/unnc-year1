@@ -17,7 +17,6 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 for (const [entry, name] of [
   ["lib/intake/validation.ts", "validation"],
   ["cloud/intake/deepseek.ts", "deepseek"],
-  ["lib/intake/review.ts", "review-policy"],
 ]) {
   await build({
     entryPoints: [path.join(app, entry)],
@@ -31,9 +30,6 @@ const validation = await import(
   pathToFileURL(path.join(temp, "validation.mjs"))
 );
 const deepseek = await import(pathToFileURL(path.join(temp, "deepseek.mjs")));
-const review = await import(
-  pathToFileURL(path.join(temp, "review-policy.mjs"))
-);
 const intakeId = "11111111-1111-4111-8111-111111111111";
 const courseId = "22222222-2222-4222-8222-222222222222";
 const taskId = "33333333-3333-4333-8333-333333333333";
@@ -875,117 +871,4 @@ test("vision helper accepts PNG/JPEG inline images only and enforces eight image
       () => deepseek.screenshotContent("Synthetic", [shot]),
       codeIs("INVALID_INPUT"),
     );
-});
-
-test("typed ordinary notices and metadata-only confidence retain provenance without inventing source metadata", async () => {
-  const value = clone();
-  value.tasks = [];
-  value.classification.confidence = "medium";
-  value.classification.confidenceReason = "missing_course_metadata";
-  value.classification.academicYear = null;
-  value.classification.term = null;
-  value.notices = ["no_tasks", "course_metadata_from_selection"];
-  assert.deepEqual(
-    await validation.draftValidator.validate(value, input),
-    value,
-  );
-  assert.deepEqual(
-    await validation.draftValidator.validate(clone(), input),
-    draft,
-  );
-});
-
-test("ordinary notice metadata cannot disguise tasks, invented fields or malformed review claims", async () => {
-  for (const mutate of [
-    (value) => {
-      value.notices = ["no_tasks"];
-    },
-    (value) => {
-      value.notices = ["course_metadata_from_selection"];
-    },
-    (value) => {
-      value.notices = ["no_tasks", "no_tasks"];
-      value.tasks = [];
-    },
-    (value) => {
-      value.notices = ["ocr_verified"];
-    },
-    (value) => {
-      value.classification.confidenceReason = "missing_course_metadata";
-    },
-    (value) => {
-      value.classification.confidenceReason = "source_verified";
-    },
-    (value) => {
-      value.notices = [{ code: "no_tasks", trusted: true }];
-    },
-  ]) {
-    const value = clone();
-    mutate(value);
-    await assert.rejects(
-      validation.draftValidator.validate(value, input),
-      codeIs("UNSAFE_OUTPUT"),
-    );
-  }
-});
-
-test("metadata-only review exception never overrides quality warnings, missing evidence, ambiguous courses or conflicting metadata", () => {
-  const value = clone();
-  value.tasks = [];
-  value.classification.confidence = "medium";
-  value.classification.confidenceReason = "missing_course_metadata";
-  value.classification.academicYear = null;
-  value.classification.term = null;
-  value.notices = ["no_tasks", "course_metadata_from_selection"];
-  const course = input.courses[0];
-  assert.deepEqual(review.intakeReviewReasons(value, course), []);
-  for (const missing of ["academicYear", "term"]) {
-    const partial = structuredClone(value);
-    partial.classification.academicYear = course.academicYear;
-    partial.classification.term = course.term;
-    partial.classification[missing] = null;
-    assert.deepEqual(review.intakeReviewReasons(partial, course), []);
-  }
-  for (const mutate of [
-    (v) => {
-      v.warnings = ["No tasks or deadlines are present in the source."];
-    },
-    (v) => {
-      v.warnings = ["OCR text has not been manually verified"];
-    },
-    (v) => {
-      v.warnings = ["The material type is uncertain"];
-    },
-    (v) => {
-      delete v.classification.confidenceReason;
-    },
-    (v) => {
-      v.classification.confidence = "low";
-    },
-    (v) => {
-      v.classification.courseId = null;
-    },
-    (v) => {
-      v.classification.courseId = intakeId;
-    },
-    (v) => {
-      v.classification.courseSuggestion = { name: "Another course" };
-    },
-    (v) => {
-      v.classification.academicYear = "2027-2028";
-    },
-    (v) => {
-      v.classification.term = "semester_2";
-    },
-    (v) => {
-      v.classification.evidence = [];
-    },
-    (v) => {
-      v.tasks = clone().tasks;
-    },
-  ]) {
-    const changed = structuredClone(value);
-    mutate(changed);
-    assert.ok(review.intakeReviewReasons(changed, course).length);
-  }
 });

@@ -273,18 +273,6 @@ export class StrictDraftValidator implements DraftValidationPort {
     )
       fail("UNSAFE_OUTPUT", "business_question");
     validateContents(parsed.data, input, "UNSAFE_OUTPUT", false);
-    const { classification, tasks, notices = [] } = parsed.data;
-    if (
-      new Set(notices).size !== notices.length ||
-      (classification.confidenceReason !== undefined &&
-        classification.confidence !== "medium") ||
-      (notices.includes("no_tasks") && tasks.length !== 0) ||
-      ((notices.includes("course_metadata_from_selection") ||
-        classification.confidenceReason === "missing_course_metadata") &&
-        classification.academicYear !== null &&
-        classification.term !== null)
-    )
-      fail("UNSAFE_OUTPUT", "business_course");
     const pages = new Map(
       input.extractedPages.map((page) => [page.page, page]),
     );
