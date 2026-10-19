@@ -47,6 +47,7 @@ export function SavedPracticeDialog({
   onRestore,
   onRetry,
   onFollowup,
+  onViewReport,
   entryButton,
 }: {
   entry: LearningHistory[number];
@@ -62,6 +63,7 @@ export function SavedPracticeDialog({
   onRestore: () => void;
   onRetry: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
+  onViewReport?: () => void;
   entryButton: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -131,6 +133,12 @@ export function SavedPracticeDialog({
               <p role="status">材料资格已变化，此练习只读。</p>
             )}
             <div className="saved-practice-actions">
+              {onViewReport &&
+                session.answers.some((answer) => answer.grade) && (
+                  <button type="button" onClick={onViewReport}>
+                    查看批改报告
+                  </button>
+                )}
               {!archived && (
                 <button
                   type="button"

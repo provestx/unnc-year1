@@ -61,6 +61,7 @@ import { AccountToday } from "./account/AccountToday";
 import { taskCourseLabel, taskPublicId } from "@/lib/task-course-label";
 import { AccountStatusView } from "./account/status-view";
 import { AccountManagement } from "./account/management-view";
+import { GradingReportPage } from "./learning/GradingReportPage";
 import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
 import { SiteMaintenance } from "./account/site-maintenance";
 import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
@@ -384,7 +385,7 @@ export default function Workbench() {
     if (
       from.view !== to.view &&
       [from.view, to.view].every((view) =>
-        ["courses", "practice", "processing"].includes(view),
+        ["courses", "practice", "processing", "report"].includes(view),
       ) &&
       !protections.current.course &&
       !protections.current.processing
@@ -485,7 +486,7 @@ export default function Workbench() {
         !protections.current.processing &&
         from.view !== to.view &&
         [from.view, to.view].every((view) =>
-          ["courses", "practice", "processing"].includes(view),
+          ["courses", "practice", "processing", "report"].includes(view),
         );
       const retainsEditor =
         sharesStage2Editor ||
@@ -510,11 +511,23 @@ export default function Workbench() {
     [confirmLeave, isAccountPreview, learningOpen],
   );
   const presentLocation = useWorkbenchPageTransition();
-  const { location, navigate, backToHistory, backToTaskSource } =
-    useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const {
+    location,
+    navigate,
+    backToHistory,
+    backToTaskSource,
+    backFromReport,
+  } = useWorkbenchLocation(protectedInput, confirmNavigation, presentLocation);
+  const openGradingReport = (sessionId: string) =>
+    navigate({ view: "report", rroute: sessionId });
   const view = location.view,
     practiceMode = location.mode as RecallMode;
-  const isLearningView = ["courses", "practice", "processing"].includes(view);
+  const isLearningView = [
+    "courses",
+    "practice",
+    "processing",
+    "report",
+  ].includes(view);
   const setView = (view: string) => navigate({ view });
   const stage2ScopeKey = stage2
     ? JSON.stringify([
@@ -1506,16 +1519,20 @@ export default function Workbench() {
               <SidebarTrigger aria-label="切换导航" />
               <span>第一学期</span>
               <span className="top-divider">/</span>
-              {view === "practice" || view === "history" ? (
+              {view === "practice" ||
+              view === "history" ||
+              view === "report" ? (
                 <>
                   <span>回忆练习</span>
                   <span className="top-divider">/</span>
                   <strong>
-                    {view === "history"
-                      ? "练习记录"
-                      : practiceMode === "drill"
-                        ? "精细追问"
-                        : "掌握检测"}
+                    {view === "report"
+                      ? "批改报告"
+                      : view === "history"
+                        ? "练习记录"
+                        : practiceMode === "drill"
+                          ? "精细追问"
+                          : "掌握检测"}
                   </strong>
                 </>
               ) : (
@@ -1697,7 +1714,9 @@ export default function Workbench() {
               >
                 <div
                   className="page-heading"
-                  hidden={view === "tasks" && !!location.troute}
+                  hidden={
+                    (view === "tasks" && !!location.troute) || view === "report"
+                  }
                 >
                   <div>
                     <div className="eyebrow">
@@ -2258,20 +2277,23 @@ export default function Workbench() {
                   )}
                 {(view === "courses" ||
                   view === "processing" ||
-                  (view === "practice" && isAccountPreview && learningOpen)) &&
+                  ((view === "practice" || view === "report") &&
+                    isAccountPreview &&
+                    learningOpen)) &&
                   stage2 &&
                   accountSession?.csrfToken && (
                     <CourseWorkspaceSurface
                       target={view === "courses" ? courseMaterialSlot : null}
                       hidden={
                         view === "processing" ||
+                        view === "report" ||
                         (view === "courses" && location.ctab !== "materials")
                       }
                     >
                       <Stage2Workspace
                         key={stage2ScopeKey}
                         presentation={
-                          view === "practice"
+                          view === "practice" || view === "report"
                             ? "practice"
                             : view === "processing"
                               ? "processing"
@@ -2312,6 +2334,8 @@ export default function Workbench() {
                             : undefined
                         }
                         onFollowup={openNativeFollowup}
+                        onViewReport={openGradingReport}
+                        reportOpen={view === "report"}
                         onPracticeSessionOpen={(
                           sessionId,
                           mode = "mastery",
@@ -2354,6 +2378,16 @@ export default function Workbench() {
                       />
                     </CourseWorkspaceSurface>
                   )}
+                {view === "report" && stage2 && accountSession?.csrfToken && (
+                  <GradingReportPage
+                    key={stage2ScopeKey + location.rroute}
+                    principal={stage2.principal}
+                    csrfToken={accountSession.csrfToken}
+                    sessionId={location.rroute}
+                    onBack={backFromReport}
+                    onFollowup={openNativeFollowup}
+                  />
+                )}
                 {view === "history" &&
                   isAccountPreview &&
                   stage2 &&
@@ -2364,6 +2398,7 @@ export default function Workbench() {
                       mode={stage2.mode}
                       presentation="history"
                       onContinue={openNativePractice}
+                      onViewReport={openGradingReport}
                       onFollowup={openNativeFollowup}
                       onProtectionChange={onHistoryProtection}
                     />

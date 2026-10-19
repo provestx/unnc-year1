@@ -1,9 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  usableGuidedPrompt,
-  type LearningSession,
-} from "../../lib/learning/domain";
+import type { LearningSession } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { latestAnswers } from "../../lib/learning/completion";
 import { LearningProgressStatus } from "./LearningProgressStatus";
@@ -21,6 +18,7 @@ type Props = {
   aiEnabled: boolean;
   withdrawn?: boolean;
   initialShowFeedback?: boolean;
+  onViewReport?: () => void;
   messages: ReactNode;
   onSave: (
     questionId: string,
@@ -38,11 +36,6 @@ const editorText = (text?: string) => (text?.trim() ? text : "");
 export function MasteryAnswerPage(props: Props) {
   const { session, locked, grading, onDraftChange } = props;
   const saved = latestAnswers(session);
-  const allLatestGraded =
-    session.source.questions.length > 0 &&
-    session.source.questions.every(
-      (question) => saved.get(question.questionId)?.grade,
-    );
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       session.source.questions.map((question) => [
@@ -56,9 +49,6 @@ export function MasteryAnswerPage(props: Props) {
   const [lastSaveQuestion, setLastSaveQuestion] = useState("");
   const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
-  const [showFeedback, setShowFeedback] = useState(
-    () => Boolean(props.initialShowFeedback) && allLatestGraded,
-  );
   const sending = useRef(false);
   const propsRef = useRef(props);
   useEffect(() => {
@@ -147,15 +137,6 @@ export function MasteryAnswerPage(props: Props) {
               : saved.size === 0
                 ? "尚未作答"
                 : "作答已自动保存并确认";
-  const feedbackAvailable =
-    allLatestGraded && !dirty.length && !grading && !props.pending;
-  const feedbackId = `feedback-${session.sessionId}`;
-  useEffect(() => {
-    if (!showFeedback) return;
-    const element = document.getElementById(feedbackId);
-    element?.focus();
-    element?.scrollIntoView({ block: "start" });
-  }, [showFeedback, feedbackId]);
   return (
     <section className="mastery-answer-page" aria-label="掌握检测作答页">
       <header>
@@ -269,7 +250,6 @@ export function MasteryAnswerPage(props: Props) {
             onChange={(event) => {
               const text = event.target.value;
               setSaveFailed(false);
-              setShowFeedback(false);
               setDrafts((previous) => ({
                 ...previous,
                 [question.questionId]: text,
@@ -293,7 +273,7 @@ export function MasteryAnswerPage(props: Props) {
               : grading
                 ? "当前批改尚未完成，请查看下方进度。"
                 : hasGrades && !props.gradeable
-                  ? "本轮批改已完成，可以查看本轮反馈。"
+                  ? "本轮批改已完成，可以查看批改报告。"
                   : "全部题目已完成。"}
         </p>
         <LearningProgressStatus
@@ -324,9 +304,24 @@ export function MasteryAnswerPage(props: Props) {
             查看上次批改状态
           </button>
         )}
-        {feedbackAvailable && !props.gradeable && (
-          <a href={`#${feedbackId}`} onClick={() => setShowFeedback(true)}>
-            查看本轮反馈
+        {hasGrades && (
+          <a
+            href={`/practice/reports/${session.sessionId}`}
+            onClick={(event) => {
+              if (
+                props.onViewReport &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey &&
+                event.button === 0
+              ) {
+                event.preventDefault();
+                props.onViewReport();
+              }
+            }}
+          >
+            查看批改报告
           </a>
         )}
         {!props.withdrawn && (
@@ -341,70 +336,6 @@ export function MasteryAnswerPage(props: Props) {
           </button>
         )}
       </footer>
-      {showFeedback && feedbackAvailable && (
-        <section
-          id={feedbackId}
-          aria-label="本轮批改反馈"
-          tabIndex={-1}
-          className="mastery-feedback"
-        >
-          <h3>本轮批改反馈</h3>
-          {session.source.questions.map((question, index) => {
-            const answer = saved.get(question.questionId);
-            return answer?.grade ? (
-              <article key={question.questionId}>
-                <h4>第 {index + 1} 题</h4>
-                <p>{question.prompt}</p>
-                <p style={{ whiteSpace: "pre-wrap" }}>{answer.text}</p>
-                <p>
-                  <strong>
-                    {
-                      {
-                        correct: "正确",
-                        partial: "部分正确",
-                        incorrect: "需要修正",
-                      }[answer.grade.verdict]
-                    }
-                  </strong>
-                  。{answer.grade.feedback}
-                </p>
-                {answer.grade.keyPoints?.length ? (
-                  <ul>
-                    {answer.grade.keyPoints.map((point, pointIndex) => (
-                      <li key={pointIndex}>{point}</li>
-                    ))}
-                  </ul>
-                ) : null}
-                {props.onFollowup &&
-                  answer.grade.verdict !== "correct" &&
-                  usableGuidedPrompt(
-                    answer.grade.nextPrompt,
-                    question.prompt,
-                  ) && (
-                    <button
-                      type="button"
-                      disabled={Boolean(
-                        locked ||
-                        dirty.length ||
-                        saving ||
-                        props.pending ||
-                        props.withdrawn,
-                      )}
-                      onClick={() =>
-                        props.onFollowup?.({
-                          sessionId: session.sessionId,
-                          answerId: answer.answerId,
-                        })
-                      }
-                    >
-                      针对这题精细追问
-                    </button>
-                  )}
-              </article>
-            ) : null;
-          })}
-        </section>
-      )}
     </section>
   );
 }

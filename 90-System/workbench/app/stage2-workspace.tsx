@@ -86,6 +86,8 @@ type WorkspaceProps = {
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
   onPracticeSessionClose?: () => void;
+  onViewReport?: (sessionId: string) => void;
+  reportOpen?: boolean;
   onPractice?: (
     sessionId?: string,
     mode?: RecallMode,
@@ -155,6 +157,8 @@ function WorkspaceSession({
   invalidFollowupTarget,
   onFollowup,
   onPracticeSessionClose,
+  onViewReport,
+  reportOpen = false,
   onPractice,
   materialLifecycleEnabled = false,
   currentCourseId,
@@ -1162,6 +1166,8 @@ function WorkspaceSession({
                 onSessionOpen={onPracticeSessionOpen}
                 onFollowup={onFollowup}
                 onSessionClose={onPracticeSessionClose}
+                onViewReport={onViewReport}
+                suspended={reportOpen}
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
                 withdrawnMaterialVersionId={withdrawnPreview ?? undefined}

@@ -36,6 +36,12 @@ import {
   SavedPracticeDialog,
   privatePracticeBlocked,
 } from "./SavedPracticeDialog";
+import {
+  GRADING_REPORT_CACHE_KEY,
+  gradingReport,
+  rememberGradingReport,
+  type GradingReportCache,
+} from "../../lib/learning/report";
 import "./learning-records.css";
 
 type Props = {
@@ -50,7 +56,9 @@ type Props = {
   presentation?: "inline" | "practice" | "history";
   practiceSessionId?: string;
   practiceRequestId?: number;
+  suspended?: boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
+  onViewReport?: (sessionId: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onSessionOpen?: (sessionId: string) => void;
   onSessionClose?: () => void;
@@ -96,14 +104,31 @@ function BoundPrivateLearningPanel({
   presentation = "inline",
   practiceSessionId,
   practiceRequestId = 0,
+  suspended = false,
   onContinue,
+  onViewReport,
   onFollowup,
   onSessionOpen,
   onSessionClose,
   onProtectionChange,
 }: Props & { accountId: string }) {
+  const [, setReportCache] = useRetainedState<GradingReportCache>(
+    GRADING_REPORT_CACHE_KEY,
+    {},
+  );
+  const viewReport = (sessionId: string, value?: LearningSession) => {
+    if (
+      value?.sessionId === sessionId &&
+      value.answers.some((answer) => answer.grade)
+    )
+      setReportCache((cache) =>
+        rememberGradingReport(cache, gradingReport(value)),
+      );
+    onViewReport?.(sessionId);
+  };
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
+  const statusRead = useRef<string | null>(null);
   const [operationRoute, setOperationRoute] = useState<LearningRoute | null>(
     null,
   );
@@ -202,7 +227,7 @@ function BoundPrivateLearningPanel({
     // A fresh scope for each effect setup also supports React StrictMode's
     // setup/cleanup/setup cycle; every old callback retains its aborted signal.
     const controller = new AbortController();
-    const { signal } = controller;
+    const signal = controller.signal;
     const client = createLearningClient({
       accountId,
       csrfToken,
@@ -217,6 +242,15 @@ function BoundPrivateLearningPanel({
       masteryRead: 0,
     };
     scopeRef.current = scope;
+    return () => {
+      controller.abort();
+      if (scopeRef.current === scope) scopeRef.current = null;
+    };
+  }, [accountId, csrfToken, materialVersionId]);
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!scope || suspended) return;
+    const { signal } = scope.controller;
     const confirmHistory = beginHistoryRead();
     const historyRead = ++scope.historyRead;
     void scope.client
@@ -235,11 +269,7 @@ function BoundPrivateLearningPanel({
           setHistoryState("failed");
         }
       });
-    return () => {
-      controller.abort();
-      if (scopeRef.current === scope) scopeRef.current = null;
-    };
-  }, [accountId, csrfToken, materialVersionId, beginHistoryRead]);
+  }, [accountId, csrfToken, materialVersionId, beginHistoryRead, suspended]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (
@@ -361,6 +391,89 @@ function BoundPrivateLearningPanel({
       },
     );
   };
+  // Completion makes the report entry visible without replacing the editor or
+  // submitting another grade. Reads are serialized, bounded and paused offscreen.
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (
+      !scope ||
+      !session?.job ||
+      suspended ||
+      busy ||
+      pending ||
+      !["queued", "running", "validated"].includes(session.job.state)
+    )
+      return;
+    let active = true,
+      failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const deadline = Date.now() + 120000;
+    const schedule = () => {
+      if (active) timer = setTimeout(read, 3000);
+    };
+    const read = async () => {
+      if (!active || scope.controller.signal.aborted) return;
+      if (Date.now() >= deadline) {
+        setNotice("批改仍未确认完成，可点击“查看上次批改状态”继续核对。");
+        return;
+      }
+      if (
+        document.visibilityState !== "visible" ||
+        inProgress.current ||
+        statusRead.current
+      ) {
+        schedule();
+        return;
+      }
+      statusRead.current = session.sessionId;
+      try {
+        const value = await scope.client.session(session.sessionId);
+        if (
+          !active ||
+          scope.controller.signal.aborted ||
+          scopeRef.current !== scope
+        )
+          return;
+        if (
+          value.job?.operationId !== session.job?.operationId ||
+          value.source.fingerprint !== session.source.fingerprint ||
+          value.answers.length !== session.answers.length ||
+          value.answers.some((answer, i) => {
+            const previous = session.answers[i];
+            return (
+              answer.answerId !== previous.answerId ||
+              answer.text !== previous.text ||
+              answer.questionId !== previous.questionId
+            );
+          })
+        ) {
+          setNotice("练习记录已变化，请手动刷新核对；当前输入仍保留。");
+          return;
+        }
+        if (value.revision !== session.revision) setSession(value);
+        failures = 0;
+        if (
+          !["queued", "running", "validated"].includes(value.job?.state ?? "")
+        ) {
+          if (value.job?.state === "complete")
+            setNotice("批改已完成，可以查看批改报告。");
+          return;
+        }
+        schedule();
+      } catch {
+        if (!active || scope.controller.signal.aborted) return;
+        if (++failures < 3) schedule();
+        else setNotice("批改状态暂未读取，请点击“查看上次批改状态”重试核对。");
+      } finally {
+        statusRead.current = null;
+      }
+    };
+    timer = setTimeout(read, 1500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [session, suspended, busy, pending]);
   const mutate = async (
     route?: LearningRoute,
     input?: LearningMutationInput,
@@ -524,6 +637,10 @@ function BoundPrivateLearningPanel({
     viewFeedback = false,
     fromCard = false,
   ) => {
+    if (statusRead.current === sessionId) {
+      setNotice("正在读取本轮批改状态，请稍候。");
+      return;
+    }
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending || !allowReplacement()) return;
     inProgress.current = true;
@@ -557,6 +674,7 @@ function BoundPrivateLearningPanel({
     }
   };
   useEffect(() => {
+    if (suspended) return;
     const previous = previousSessionTarget.current;
     previousSessionTarget.current = practiceSessionId;
     if (previous && !practiceSessionId)
@@ -647,6 +765,11 @@ function BoundPrivateLearningPanel({
         key={session.sessionId}
         session={session}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
+        onViewReport={
+          onViewReport
+            ? () => viewReport(session.sessionId, session)
+            : undefined
+        }
         locked={locked}
         pending={pending}
         conflict={conflict}
@@ -682,6 +805,7 @@ function BoundPrivateLearningPanel({
         messages={
           <>
             {error && <p role="alert">{error}</p>}
+            {notice && <p role="status">{notice}</p>}
             {session.readOnly && (
               <p role="status">材料资格已更新，此练习只读。</p>
             )}
@@ -899,6 +1023,14 @@ function BoundPrivateLearningPanel({
             </>
           }
           onClose={() => setHistoryCard(null)}
+          onViewReport={
+            onViewReport
+              ? () => {
+                  setHistoryCard(null);
+                  viewReport(historyCard.sessionId, session ?? undefined);
+                }
+              : undefined
+          }
           onRetry={() => void restoreHistory(historyCard.sessionId, true, true)}
           onFollowup={
             onFollowup
@@ -990,13 +1122,17 @@ function BoundPrivateLearningPanel({
                   type="button"
                   disabled={locked || entry.summary?.sourceAvailable === false}
                   onClick={(event) => {
+                    if (entry.summary?.hasFeedback && onViewReport) {
+                      viewReport(entry.sessionId, session ?? undefined);
+                      return;
+                    }
                     cardEntry.current = event.currentTarget;
                     setHistoryCard(entry);
                     void restoreHistory(entry.sessionId, true, true);
                   }}
                 >
                   {entry.summary?.hasFeedback
-                    ? "查看反馈"
+                    ? "查看批改报告"
                     : entry.state === "active" &&
                         !entry.summary?.readOnly &&
                         entry.mode !== "drill"
