@@ -138,9 +138,16 @@ const server = http.createServer(async (req, res) => {
       materials:
         scenario === "/empty"
           ? []
-          : ["/pages", "/delete", "/courses"].includes(scenario)
+          : ["/pages", "/delete", "/courses", "/pagination"].includes(scenario)
             ? Array.from(
-                { length: scenario === "/delete" && deleted ? 20 : 21 },
+                {
+                  length:
+                    scenario === "/pagination"
+                      ? 1000
+                      : scenario === "/delete" && deleted
+                        ? 20
+                        : 21,
+                },
                 (_, index) => ({
                   ...materials[0],
                   materialVersionId: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index + 1).padStart(12, "0")}`,
@@ -618,6 +625,83 @@ test("browser Back restores course, material page and scroll using the existing 
       top,
     );
     assert.ok(page.url().includes("course=" + A));
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("search-style numeric pagination highlights the current page and shortens its mobile window", async () => {
+  const f = await open("pagination");
+  const { page } = f;
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page
+      .getByRole("button", { name: "Lecture 1.pdf", exact: true })
+      .waitFor();
+    const nav = page.getByRole("navigation", { name: "资料分页", exact: true });
+    await nav.getByRole("button", { name: "第 100 页", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Lecture 991.pdf", exact: true })
+      .waitFor();
+    await nav.getByRole("button", { name: "第 98 页", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Lecture 971.pdf", exact: true })
+      .waitFor();
+    assert.equal(
+      await nav.locator('button[aria-current="page"]:visible').innerText(),
+      "98",
+    );
+    const desktopNumbers = await nav
+      .getByRole("button", { name: /^第 / })
+      .count();
+    assert.equal(desktopNumbers, 6);
+    await nav.screenshot({
+      path: path.join(evidence, "numeric-pagination-desktop-1280.png"),
+    });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await nav.getByRole("button", { name: /^第 / }).count(), 3);
+      assert.deepEqual(
+        await nav.getByRole("button", { name: /^第 / }).allTextContents(),
+        ["1", "98", "100"],
+      );
+      assert.equal(
+        await nav.locator(".material-pagination-gap:visible").count(),
+        2,
+      );
+      const current = nav.locator('button[aria-current="page"]:visible');
+      const colors = await current.evaluate((node) => ({
+        background: getComputedStyle(node).backgroundColor,
+        color: getComputedStyle(node).color,
+      }));
+      assert.notEqual(colors.background, colors.color);
+      const positions = await nav
+        .getByRole("button")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => node.getBoundingClientRect().top),
+        );
+      assert.ok(Math.max(...positions) - Math.min(...positions) < 2);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      if (width === 390)
+        await nav.screenshot({
+          path: path.join(evidence, "numeric-pagination-mobile-390.png"),
+        });
+    }
+    await nav.getByRole("button", { name: "第 1 页", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Lecture 1.pdf", exact: true })
+      .waitFor();
+    assert.equal(
+      await nav
+        .getByRole("button", { name: "上一页", exact: true })
+        .isDisabled(),
+      true,
+    );
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();

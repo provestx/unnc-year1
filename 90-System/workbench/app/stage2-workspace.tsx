@@ -928,34 +928,54 @@ function WorkspaceSession({
               >
                 上一页
               </Button>
-              {Array.from({ length: pageCount }, (_, index) => index + 1)
-                .filter(
-                  (page) =>
-                    page === 1 ||
-                    page === pageCount ||
-                    Math.abs(page - materialPage) <= 2,
-                )
-                .map((page, index, pages) => (
-                  <span key={page}>
-                    {index > 0 && page - pages[index - 1] > 1 && (
-                      <span className="material-pagination-gap">…</span>
-                    )}
-                    <Button
-                      variant={page === materialPage ? "default" : "outline"}
-                      aria-label={`第 ${page} 页`}
-                      aria-current={page === materialPage ? "page" : undefined}
-                      onClick={() =>
-                        setPagination({
-                          scope: libraryCourseScope,
-                          all: showAllCourses,
-                          page,
-                        })
-                      }
-                    >
-                      {page}
-                    </Button>
-                  </span>
-                ))}
+              {[
+                { key: "desktop", radius: 2 },
+                { key: "mobile", radius: 0 },
+              ].map(({ key, radius }) => (
+                <span
+                  className={`material-pagination-pages material-pagination-${key}`}
+                  key={key}
+                >
+                  {Array.from({ length: pageCount }, (_, index) => index + 1)
+                    .filter(
+                      (page) =>
+                        pageCount <= 3 ||
+                        page === 1 ||
+                        page === pageCount ||
+                        Math.abs(page - materialPage) <= radius,
+                    )
+                    .map((page, index, pages) => (
+                      <span key={page}>
+                        {index > 0 && page - pages[index - 1] > 1 && (
+                          <span
+                            className="material-pagination-gap"
+                            aria-hidden="true"
+                          >
+                            …
+                          </span>
+                        )}
+                        <Button
+                          variant={
+                            page === materialPage ? "default" : "outline"
+                          }
+                          aria-label={`第 ${page} 页`}
+                          aria-current={
+                            page === materialPage ? "page" : undefined
+                          }
+                          onClick={() =>
+                            setPagination({
+                              scope: libraryCourseScope,
+                              all: showAllCourses,
+                              page,
+                            })
+                          }
+                        >
+                          {page}
+                        </Button>
+                      </span>
+                    ))}
+                </span>
+              ))}
               <Button
                 variant="outline"
                 disabled={materialPage >= pageCount}

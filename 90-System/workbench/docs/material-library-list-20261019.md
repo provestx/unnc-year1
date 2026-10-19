@@ -40,3 +40,9 @@
 - 截图在 `tests/evidence/material-library-list/`，完整 Workbench 截图在其 `full-workbench/` 子目录。浏览器 API 为隔离 loopback 合成响应；这些不是生产账号登录或生产发布验收。
 
 参考图 `libfile_24b33df23dac8191b2a77927128597f3`：Library 可定位条目，但 materialize 返回的 `/workspace/scratch/...` 不在当前执行环境，签名下载返回 HTTP 403；未能看到图片内容，未声称按参考图还原。
+
+## 分页样式补充（2026-10-19）
+
+按用户“像搜索引擎底部”的澄清，列表底部保留上一页、数字页码、必要省略号和下一页；当前页有显式背景高亮及 `aria-current`，可点击数字跳页。桌面显示首尾和当前页前后两页；640px 以下的长列表缩为首尾及当前页，三页及以内仍全部展示。按钮保持单行，在 320px/390px 不横向溢出。
+
+新增 100 页合成列表浏览器用例，验证从第 1 页跳至第 100/98 页、当前页高亮、手机页码数缩短、省略号和返回首页边界。完整 Workbench CSS 另验证 1280/390/320 宽度，修复课程页旧全宽按钮样式对分页的影响。完整页面分页截图在 `tests/evidence/material-library-list/full-workbench/numeric-pagination-workbench-{1280,390,320}.png`；组件截图为 `tests/evidence/material-library-list/numeric-pagination-desktop-1280.png`、`numeric-pagination-mobile-390.png`。

@@ -206,6 +206,60 @@
 .material-pagination-gap {
   padding: 0 6px;
 }
+.material-pagination-pages,
+.material-pagination-pages > span {
+  display: contents;
+}
+.material-pagination-mobile {
+  display: none;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-pagination
+  button {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.material-pagination button[aria-current="page"],
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-pagination
+  button[aria-current="page"] {
+  background: var(--primary, #22756b);
+  color: var(--primary-foreground, #fff);
+  border-color: var(--primary, #22756b);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .material-pagination-desktop {
+    display: none;
+  }
+  .material-pagination-mobile {
+    display: contents;
+  }
+  .material-pagination > div {
+    flex-wrap: nowrap;
+    gap: 3px;
+    width: 100%;
+  }
+  .material-pagination button,
+  .workspace
+    .stage2-workspace
+    #owned-material-library
+    .material-pagination
+    button {
+    min-width: 32px;
+    padding: 4px 6px;
+    font-size: 12px;
+  }
+  .material-pagination-gap {
+    padding: 0;
+  }
+}
+
 .material-legacy-entry {
   margin-top: 24px;
   border-top: 1px solid var(--border, #d5dbe2);
