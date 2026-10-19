@@ -23,6 +23,8 @@ export const ownedMaterialSchema = z
     // Absent on older responses; unknown affiliation is never inferred.
     courseId: uuid.nullable().optional(),
     committedAt: z.string().datetime({ offset: true }),
+    uploadedAt: z.string().datetime({ offset: true }).optional(),
+    originalId: uuid.optional(),
     contributor: contributorSchema.nullable(),
   })
   .strict();

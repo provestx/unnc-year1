@@ -546,7 +546,7 @@ export function createD1PrivateLearningSource(
         o.payload originalPayload,o.original_id originalId,o.revision originalRevision,
         i.intake_id intakeId,i.revision intakeRevision,
         json_object('ownerId',json_extract(i.payload,'$.ownerId'),'original',json_extract(i.payload,'$.original'),
-          'filename',json_extract(i.payload,'$.filename'),'byteLength',json_extract(i.payload,'$.byteLength'),
+          'filename',json_extract(i.payload,'$.filename'),'uploadedAt',json_extract(i.payload,'$.uploadedAt'),'byteLength',json_extract(i.payload,'$.byteLength'),
           'revision',json_extract(i.payload,'$.status.revision'),'receipt',json_extract(i.payload,'$.status.receipt')) intakeMetadata,
         l.state lifecycleState,l.revision lifecycleRevision,
         m.account_id contributorId,m.display_name contributorName,a.state contributorState,a.revision contributorRevision
@@ -563,7 +563,7 @@ export function createD1PrivateLearningSource(
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
           AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
-        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 50`,
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 1000`,
           )
           .bind(ownerId)
           .all<Record<string, unknown>>();
@@ -584,6 +584,7 @@ export function createD1PrivateLearningSource(
               ownerId: uuid,
               original: originalRef,
               filename: z.string().min(1).max(200),
+              uploadedAt: instant.nullable().optional(),
               byteLength,
               revision,
               receipt: receiptSchema.omit({ revokedAt: true }),
@@ -648,6 +649,8 @@ export function createD1PrivateLearningSource(
               filename: intake.filename,
               courseId: version.courseId,
               committedAt: row.committedAt,
+              uploadedAt: intake.uploadedAt ?? undefined,
+              originalId: original.original.originalId,
               contributor:
                 row.contributorId === null
                   ? null

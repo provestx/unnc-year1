@@ -436,14 +436,14 @@ export function createStage2Modules(
         }
         const rows = await db
           .prepare(
-            `SELECT r.version_id,r.committed_at,json_extract(v.payload,'$.version.courseId') course_id,json_extract(i.payload,'$.filename') filename
+            `SELECT r.version_id,r.committed_at,json_extract(v.payload,'$.version.courseId') course_id,json_extract(i.payload,'$.filename') filename,r.original_id original_id,json_extract(i.payload,'$.uploadedAt') uploaded_at
         FROM material_upload_receipts r JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id
         JOIN material_versions v ON v.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM material_upload_receipts other WHERE other.owner_id=r.owner_id AND other.version_id=r.version_id
           AND other.committed_at IS NOT NULL AND other.revoked_at IS NULL
           AND (other.committed_at<r.committed_at OR (other.committed_at=r.committed_at AND other.receipt_id<r.receipt_id)))
-        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 50`,
+        ORDER BY r.committed_at DESC,r.receipt_id LIMIT 1000`,
           )
           .bind(fresh.accountId)
           .all<{
@@ -451,6 +451,8 @@ export function createStage2Modules(
             course_id: string;
             committed_at: string;
             filename: string;
+            original_id: string;
+            uploaded_at: string;
           }>();
         const items = [];
         for (const row of rows.results) {
@@ -464,6 +466,8 @@ export function createStage2Modules(
                 filename: row.filename,
                 courseId: row.course_id,
                 committedAt: row.committed_at,
+                uploadedAt: row.uploaded_at ?? undefined,
+                originalId: row.original_id,
                 contributor: await projectContributor(
                   db,
                   await repository.contributor(row.version_id),
