@@ -20,7 +20,7 @@ await build({
     contents: `
       export { strictGradeValidator } from "./lib/learning/validation.ts";
       export { usableGuidedPrompt } from "./lib/learning/domain.ts";
-      export { MasteryAnswerPage } from "./app/learning/MasteryAnswerPage.tsx";
+      export { GradingAnswerFeedback } from "./app/learning/GradingReportPage.tsx";
       export { createElement } from "react";
       export { renderToStaticMarkup } from "react-dom/server";
     `,
@@ -162,7 +162,8 @@ test("actual feedback view escapes untrusted HTML and keeps URL/instruction text
   };
   const noop = () => {};
   const html = api.renderToStaticMarkup(
-    api.createElement(api.MasteryAnswerPage, {
+    api.createElement(api.GradingAnswerFeedback, {
+      answer: session.answers[0],
       session,
       locked: false,
       pending: false,
@@ -179,7 +180,7 @@ test("actual feedback view escapes untrusted HTML and keeps URL/instruction text
       onDraftChange: noop,
     }),
   );
-  assert.ok(html.includes('aria-label="本轮批改反馈"'));
+  assert.ok(html.includes("针对回答的点评"));
   assert.ok(html.includes("&lt;script&gt;"));
   assert.ok(html.includes("&lt;img"));
   assert.ok(html.includes("javascript:synthetic()"));

@@ -111,6 +111,7 @@ fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
 import { useState } from 'react'; import { createRoot } from 'react-dom/client';
+import { GradingReportPage } from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import { MasteryAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/MasteryAnswerPage.tsx"))};
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
@@ -118,13 +119,15 @@ import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
 function App(){
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
-  const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'mastery':'drill');
+  const [view,setView]=useState(location.pathname==='/history'?'history':location.pathname==='/feedback'?'mastery':location.pathname.startsWith('/practice/reports/')?'report':'drill');
   const update=(next)=>{history.replaceState(null,'',locationHref(next));setRoute(next);};
   const target=(basis)=>{update({...route,view:'practice',mode:'drill',psid:'',pbsid:basis.sessionId,pbaid:basis.answerId,pbinvalid:false});setView('drill');};
+  const report=(id)=>{update({...route,view:'report',rroute:id});setView('report');};
   window.__target=target;
   return <>
-    <div hidden={view!=='mastery'}><MasteryAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target}/></div>
-    {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target}/>}
+    <div hidden={view!=='mastery'}><MasteryAnswerPage session={parent} initialShowFeedback locked={false} pending={false} conflict={false} gradeable={false} grading={false} aiEnabled messages={null} onSave={async()=>parent} onGrade={()=>{}} onRefresh={()=>{}} onBack={()=>{}} onDraftChange={()=>{}} onFollowup={target} onViewReport={()=>report(parent.sessionId)}/></div>
+    {view==='history'&&<PrivateLearningPanel principal={principal} csrfToken='synthetic' mode='synthetic' presentation='history' onFollowup={target} onViewReport={report}/>}
+    {view==='report'&&<GradingReportPage principal={principal} csrfToken='synthetic' sessionId={route.rroute} onBack={()=>setView('history')} onFollowup={target}/>}
     <NativeFollowupPanel principal={principal} csrfToken='synthetic' mode='synthetic' active={view==='drill'} practiceSessionId={route.psid||undefined}
       followupBasis={route.pbsid&&route.pbaid?{sessionId:route.pbsid,answerId:route.pbaid}:undefined} invalidFollowupTarget={route.pbinvalid}
       onSessionOpen={id=>{window.__opened=id;update({...route,view:'practice',mode:'drill',psid:id,pbsid:'',pbaid:'',pbinvalid:false});}}
@@ -367,7 +370,11 @@ for (const entry of ["feedback", "history"])
       { page } = f;
     try {
       if (entry === "history")
-        await page.getByRole("button", { name: /^查看反馈 ·/ }).click();
+        await page.getByRole("button", { name: /^查看批改报告 ·/ }).click();
+      else
+        await page
+          .getByRole("link", { name: "查看批改报告", exact: true })
+          .click();
       await page
         .getByRole("button", { name: "针对这题精细追问", exact: true })
         .click();

@@ -3,8 +3,13 @@
 // needs at most six UTF-8 JSON bytes (escaped control/lone-surrogate case).
 // This does not authorize model dispatch or prove platform memory/storage limits.
 export const LEARNING_DEFAULT_RESPONSE_MAX_BYTES = 1024 * 1024;
-export const LEARNING_SESSION_ENVELOPE_UPPER_BYTES = 10_175_033;
-export const LEARNING_SESSION_RESPONSE_MAX_BYTES = 10 * 1024 * 1024;
+// Up to 100 saved grades plus 20 repeated job grades. Each report adds at most
+// 24 * 300 * 6 escaped bytes plus bounded field/array syntax (<43,400 bytes).
+// Existing sourceText snapshots add up to 20 questions * 20 excerpts, each
+// <=4,000 code units plus bounded references/JSON syntax (<24,600 bytes).
+export const LEARNING_SESSION_ENVELOPE_UPPER_BYTES =
+  10_175_033 + 120 * 43_400 + 400 * 24_600;
+export const LEARNING_SESSION_RESPONSE_MAX_BYTES = 32 * 1024 * 1024;
 
 const invalid = () => new Error("INVALID_RESPONSE");
 

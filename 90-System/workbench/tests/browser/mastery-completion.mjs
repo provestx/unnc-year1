@@ -60,13 +60,15 @@ fs.writeFileSync(
   `
 
 import {createRoot} from 'react-dom/client';
+import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
+import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 function Harness(){
- const {location:route,navigate}=useWorkbenchLocation(()=>false);
- return <><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
+ const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);
+ return <ViewReadCacheProvider scope='synthetic'><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><div hidden={route.view==='report'}><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
  onSessionOpen={value=>navigate({view:'practice',mode:'mastery',psid:value})}
- onSessionClose={()=>navigate({psid:''})}/></>;
+ onViewReport={id=>navigate({view:'report',rroute:id})} onSessionClose={()=>navigate({psid:''})}/></div>{route.view==='report'&&<GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport}/>}</ViewReadCacheProvider>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`,
 );
@@ -158,6 +160,8 @@ const server = http.createServer(async (request, response) => {
       return response.end("synthetic readback failure");
     }
     if (completeGrade && session?.job?.state === "queued") {
+      session.revision = randomUUID();
+      session.updatedAt = new Date().toISOString();
       session.job.state = "complete";
       session.job.delivery = "returned";
       session.answers.forEach((answer) => {
@@ -423,14 +427,14 @@ try {
   await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
   assert.equal(gradeCalls, 1);
   completeGrade = true;
-  await page
-    .getByRole("button", { name: "查看上次批改状态", exact: true })
-    .click();
+  // GET-only background completion exposes the report without a manual refresh
+  // or automatic navigation away from the current editor.
   const feedback = page.getByRole("link", {
-    name: "查看本轮反馈",
+    name: "查看批改报告",
     exact: true,
   });
   await feedback.waitFor();
+  assert.equal(new URL(page.url()).pathname, "/practice/mastery");
   assert.equal(
     await page
       .getByRole("region", { name: "本轮批改反馈", exact: true })
@@ -438,21 +442,17 @@ try {
     0,
   );
   await feedback.click();
-  await page
-    .getByRole("region", { name: "本轮批改反馈", exact: true })
-    .waitFor();
+  await page.getByRole("region", { name: "批改报告", exact: true }).waitFor();
   await page
     .getByText("Feedback for Q1 in current session.", { exact: false })
     .waitFor();
-  assert.equal(new URL(page.url()).hash, `#feedback-${session.sessionId}`);
   assert.equal(
-    await page.evaluate(() => document.activeElement.id),
-    `feedback-${session.sessionId}`,
+    new URL(page.url()).pathname,
+    `/practice/reports/${session.sessionId}`,
   );
-  assert.ok(
-    await page
-      .getByRole("region", { name: "本轮批改反馈", exact: true })
-      .evaluate((element) => element.getBoundingClientRect().top < innerHeight),
+  assert.equal(
+    await page.evaluate(() => document.activeElement.textContent),
+    "批改报告",
   );
   assert.equal(gradeCalls, 1);
   await page.getByRole("button", { name: "切换精细追问", exact: true }).click();
@@ -460,7 +460,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.has("psid"), false);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; one complete grade; current-session feedback reveal; mobile layout; no real AI.",
+    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; one complete grade; independent report navigation; mobile layout; no real AI.",
   );
 } finally {
   await browser.close();

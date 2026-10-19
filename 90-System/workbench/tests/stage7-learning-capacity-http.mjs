@@ -28,7 +28,7 @@ const { createLearningClient, LearningMutationQueue } = await import(
   pathToFileURL(path.join(temp, "client.mjs"))
 );
 const contractVersion = "unnc-stage2-v1";
-const sessionResponseLimitBytes = 10 * 1024 * 1024;
+const sessionResponseLimitBytes = 32 * 1024 * 1024;
 
 async function json(response) {
   const body = await response.text();

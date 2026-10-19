@@ -1,0 +1,192 @@
+// Real SQLite/service/schema persistence with synthetic model output only.
+import { test, after } from "node:test";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { isAppPage } from "../lib/app-routes.mjs";
+import {
+  readLocation,
+  locationHref,
+  locationSearch,
+  restoreLocation,
+} from "../lib/workbench-state.mjs";
+import {
+  setup,
+  queued,
+  code,
+  syntheticGrade,
+  initialSet,
+  mutation,
+  op,
+} from "./stage3-learning-fixture.mjs";
+const require = createRequire(import.meta.url);
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-report-dto-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+await build({
+  entryPoints: [path.resolve(import.meta.dirname, "../lib/learning/report.ts")],
+  outfile: path.join(temp, "report.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  gradingReport,
+  reportedAnswer,
+  rememberGradingReport,
+  cachedGradingReport,
+} = await import(pathToFileURL(path.join(temp, "report.mjs")));
+const points = {
+  missingPoints: ["State the condition."],
+  allPoints: ["Define the concept.", "State the condition."],
+};
+test("report routes survive reload/history state and expose only the opaque ID", () => {
+  const id = op(),
+    path = `/practice/reports/${id}`;
+  const linked = readLocation(
+    "?answer=private&token=private&psid=" + op(),
+    path,
+  );
+  assert.equal(linked.view, "report");
+  assert.equal(linked.rroute, id);
+  assert.equal(locationHref(linked), path);
+  assert.equal(locationHref(readLocation(locationSearch(linked))), path);
+  assert.equal(
+    locationHref(
+      restoreLocation("", path, { view: "history", hq: "retained" }),
+    ),
+    path,
+  );
+  assert.equal(isAppPage(path), true);
+  for (const bad of ["../secret", "not-a-uuid", id + "/extra", "<script>"])
+    assert.equal(isAppPage("/practice/reports/" + bad), false);
+});
+test("the original grade saves full/omitted points with its real prompt and submitted answer; reading never sends again", async (t) => {
+  const f = await setup(t, {
+    send: async (request) => {
+      const output = syntheticGrade(request);
+      output.items[0].report = structuredClone(points);
+      output.items[0].verdict = "partial";
+      output.items[0].errorKind = "minor";
+      return { output, usage: { inputTokens: 10, outputTokens: 20 } };
+    },
+  });
+  const { receipt } = await queued(f);
+  await f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId);
+  let session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.deepEqual(session.answers[0].grade.report, points);
+  assert.equal(
+    session.source.questions[0].prompt,
+    initialSet.questions[0].prompt,
+  );
+  const firstAnswerId = session.answers[0].answerId;
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(session),
+    questionId: "SYN-Q1",
+    answer: "LATER_UNGRADED_DRAFT",
+    draft: true,
+  });
+  session = await f
+    .reopenRepository()
+    .session(f.alice.accountId, saved.sessionId);
+  const report = gradingReport(session),
+    selected = reportedAnswer(report.questions[0]);
+  assert.equal(selected.answerId, firstAnswerId);
+  assert.equal(selected.text, "SYNTHETIC_ANSWER_ONLY");
+  assert.deepEqual(selected.grade.report, points);
+  assert.equal(session.answers.at(-1).text, "LATER_UNGRADED_DRAFT");
+  assert.equal(report.ownerId, f.alice.accountId);
+  assert.equal(report.revision, session.revision);
+  for (let i = 0; i < 3; i++)
+    await f.service.readSession(f.alice, saved.sessionId);
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.reserves, 1);
+});
+test("legacy grades remain readable and missing feedback stays missing; cache retains only five versions of reports", async (t) => {
+  const f = await setup(t),
+    { receipt } = await queued(f);
+  await f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId);
+  const session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.equal(session.answers[0].grade.report, undefined);
+  const report = gradingReport(session);
+  assert.equal(reportedAnswer(report.questions[0]).grade.report, undefined);
+  assert.equal(reportedAnswer({ answers: [] }), undefined);
+  assert.equal(
+    reportedAnswer({ answers: [{ text: "ungraded", grade: null }] }).grade,
+    null,
+  );
+  assert.equal("source" in report, false);
+  const valid = { [report.sessionId]: report };
+  assert.deepEqual(
+    cachedGradingReport(valid, report.ownerId, report.sessionId),
+    report,
+  );
+  assert.equal(cachedGradingReport(valid, op(), report.sessionId), null);
+  assert.equal(
+    cachedGradingReport(
+      { [report.sessionId]: { ...report, revision: "invalid" } },
+      report.ownerId,
+      report.sessionId,
+    ),
+    null,
+  );
+  const changed = structuredClone(report);
+  changed.questions[0].answers[0].grade.answerId = op();
+  assert.equal(
+    cachedGradingReport(
+      { [report.sessionId]: changed },
+      report.ownerId,
+      report.sessionId,
+    ),
+    null,
+  );
+  assert.equal(
+    cachedGradingReport(null, report.ownerId, report.sessionId),
+    null,
+  );
+  let cache = {};
+  for (let i = 0; i < 8; i++)
+    cache = rememberGradingReport(cache, { ...report, sessionId: String(i) });
+  assert.equal(Object.keys(cache).length, 5);
+  cache = rememberGradingReport(cache, {
+    ...report,
+    sessionId: "7",
+    revision: "new",
+  });
+  assert.equal(cache["7"].revision, "new");
+});
+test("report text remains bound to the submitted answer and rejects invalid or unsafe fields", async () => {
+  const answerId = op(),
+    request = {
+      answers: [{ answerId, questionId: "Q1", text: "answer" }],
+      source: {
+        questions: [
+          { questionId: "Q1", sources: initialSet.questions[0].sources },
+        ],
+      },
+    };
+  const output = syntheticGrade(request);
+  for (const invalid of [
+    { missingPoints: ["\u0000"], allPoints: ["point"] },
+    { missingPoints: [], allPoints: [] },
+    { missingPoints: [], allPoints: ["point"], extra: true },
+  ]) {
+    const value = structuredClone(output);
+    value.items[0].report = invalid;
+    await assert.rejects(
+      code.strictGradeValidator.validate(value, request),
+      (e) => e.code === "UNSAFE_OUTPUT",
+    );
+  }
+  const value = structuredClone(output);
+  value.items[0].report = { missingPoints: null, allPoints: null };
+  assert.deepEqual(
+    (await code.strictGradeValidator.validate(value, request)).items[0].report,
+    value.items[0].report,
+  );
+});

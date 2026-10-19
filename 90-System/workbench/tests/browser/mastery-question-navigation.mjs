@@ -255,9 +255,7 @@ try {
     .click();
   await assertFocus(page, 2);
   const all = await open(390, "all-graded", true);
-  await all
-    .getByRole("region", { name: "本轮批改反馈", exact: true })
-    .waitFor();
+  await all.getByRole("link", { name: "查看批改报告", exact: true }).waitFor();
   assert.equal(
     await all
       .getByRole("button", { name: "跳到首道未完成题", exact: true })
@@ -283,13 +281,13 @@ try {
   );
   assert.equal(
     await partial
-      .getByRole("link", { name: "查看本轮反馈", exact: true })
+      .getByRole("link", { name: "查看批改报告", exact: true })
       .count(),
-    0,
+    1,
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS 20 questions stay mounted; accessible number/first-incomplete navigation focuses headings without opening editors; 320/390/1280px touch targets/layout; no navigation requests; filled versus saved, whitespace, reload/resume and AI gating; initial feedback requires all latest grades and hides on edits; synthetic only.",
+    "PASS 20 questions stay mounted; accessible number/first-incomplete navigation focuses headings without opening editors; 320/390/1280px touch targets/layout; no navigation requests; filled versus saved, whitespace, reload/resume and AI gating; saved report entry remains visible while edits preserve prior feedback; synthetic only.",
   );
 } finally {
   for (const page of pages) await page.close();

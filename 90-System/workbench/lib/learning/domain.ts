@@ -152,6 +152,22 @@ export const gradeSchema = z
               .min(1)
               .max(3)
               .optional(),
+            // Optional for stored v1 reports. null means evidence was insufficient;
+            // [] explicitly records that no omissions were found.
+            report: z
+              .object({
+                missingPoints: z
+                  .array(z.string().trim().min(1).max(300))
+                  .max(12)
+                  .nullable(),
+                allPoints: z
+                  .array(z.string().trim().min(1).max(300))
+                  .min(1)
+                  .max(12)
+                  .nullable(),
+              })
+              .strict()
+              .optional(),
             nextPrompt: z.string().min(1).max(4000),
             sources: z
               .array(
