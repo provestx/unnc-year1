@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { canContinueLegacyIntake } from "../../lib/intake/legacy-actions";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
   IntakeMetadata,
@@ -306,27 +307,28 @@ export function LegacyIntakeList({
                 {selected === item.intakeId ? "刷新这条状态" : "查看状态"}
               </Button>
               {onReview &&
-                ((item.hasDraft &&
-                  !item.hasMaterial &&
-                  item.state === "awaiting_confirmation") ||
+                (canContinueLegacyIntake(item) ||
+                  (item.hasDraft &&
+                    !item.hasMaterial &&
+                    item.state === "awaiting_confirmation") ||
                   ["unknown", "running"].includes(item.modelState ?? "")) && (
                   <Button
                     variant="outline"
                     disabled={busy}
                     aria-haspopup="dialog"
                     onClick={(event) =>
-                      onReview(
-                        item,
-                        event.currentTarget,
-                        () => void inspect(item.intakeId),
+                      onReview(item, event.currentTarget, () =>
+                        pending ? void load() : void inspect(item.intakeId),
                       )
                     }
                   >
-                    {["unknown", "running", "queued"].includes(
-                      item.modelState ?? "",
-                    )
-                      ? "核对上次识别结果"
-                      : "继续核对并归档"}
+                    {canContinueLegacyIntake(item)
+                      ? "继续处理已有资料"
+                      : ["unknown", "running", "queued"].includes(
+                            item.modelState ?? "",
+                          )
+                        ? "核对上次识别结果"
+                        : "继续核对并归档"}
                   </Button>
                 )}
               {selected === item.intakeId && (

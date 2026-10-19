@@ -23,6 +23,8 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     boot,
     loseConfirm = true,
     loseCancel = true;
+  let continuingId = null,
+    failContinuationConfirm = true;
   const calls = [],
     errors = [];
   const server = http.createServer(async (req, res) => {
@@ -61,8 +63,29 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
         assert.ok(
           req.method === "GET" ||
             /\/intake\/(confirm|cancel)$/.test(req.url) ||
+            (req.url.endsWith("/intake/draft") &&
+              JSON.parse(body.toString()).intakeId === continuingId) ||
             req.url.endsWith("/materials/eligibility"),
         );
+        if (
+          failContinuationConfirm &&
+          req.url.endsWith("/intake/confirm") &&
+          JSON.parse(body.toString()).intakeId === continuingId
+        ) {
+          failContinuationConfirm = false;
+          res.writeHead(503, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              contractVersion: "unnc-stage2-v1",
+              error: {
+                code: "UNAVAILABLE",
+                retryable: true,
+                requestId: crypto.randomUUID(),
+              },
+            }),
+          );
+          return;
+        }
         const response = await f.api.cloudRequest(
           new Request(f.origin + req.url, {
             method: req.method,
@@ -210,6 +233,22 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog
     .getByRole("button", { name: "确认保存资料与所选待办" })
     .waitFor();
+  const primaryStyle = await dialog
+    .getByRole("button", { name: "确认保存资料与所选待办" })
+    .evaluate((element) => {
+      const style = getComputedStyle(element),
+        rect = element.getBoundingClientRect();
+      return {
+        background: style.backgroundColor,
+        color: style.color,
+        height: rect.height,
+        inFooter: !!element.closest(".processing-review-footer"),
+      };
+    });
+  assert.equal(primaryStyle.background, "rgb(22, 78, 71)");
+  assert.equal(primaryStyle.color, "rgb(255, 255, 255)");
+  assert.ok(primaryStyle.height >= 44);
+  assert.equal(primaryStyle.inFooter, true);
   assert.equal(
     await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
     0,
@@ -555,6 +594,90 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     calls.some((call) => /\/intake\/(draft|resume|upload)$/.test(call.url)),
     false,
   );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(pageErrors, []);
+
+  // New explicit continuation is separate from all UNKNOWN/read-only checks
+  // above. No original user operation is cancelled or replayed by this test.
+  const staged = await f.stage("legacy-unfinished.pdf", false, false);
+  continuingId = staged.intakeId;
+  const beforeContinue = { ...f.counters };
+  const continuationUnknownBefore = await f.read(f.unknownStatus.intakeId);
+  assert.ok(
+    (await f.client.pending()).items.some(
+      (item) => item.intakeId === continuingId,
+    ),
+  );
+  await page.reload();
+  const occupied = page.getByRole("region", {
+    name: "占用上传名额的资料",
+    exact: true,
+  });
+  const unfinished = occupied
+    .locator("li")
+    .filter({ hasText: "legacy-unfinished.pdf" });
+  await unfinished.getByRole("button", { name: "继续处理已有资料" }).click();
+  dialog = page.getByRole("dialog");
+  const continueButton = dialog.getByRole("button", { name: "继续读取并整理" });
+  await continueButton.waitFor();
+  assert.equal((await f.status(continuingId)).state, "staged");
+  assert.equal(f.counters.models, beforeContinue.models);
+  assert.equal(
+    await dialog
+      .getByRole("button", { name: "确认保存资料与所选待办" })
+      .count(),
+    0,
+  );
+  await continueButton.click();
+  await dialog
+    .getByText("识别完成，请核对后归档。", { exact: false })
+    .waitFor();
+  assert.equal(f.counters.models, beforeContinue.models + 1);
+  await dialog
+    .getByRole("combobox", { name: "课程", exact: true })
+    .selectOption(f.course.courseId);
+  const saveButton = dialog.getByRole("button", {
+    name: "确认保存资料与所选待办",
+  });
+  await saveButton.scrollIntoViewIfNeeded();
+  await saveButton.evaluate((element) => {
+    const body = document.querySelector(".processing-review-body");
+    body.scrollTop = body.scrollHeight;
+  });
+  assert.equal(await saveButton.isEnabled(), true);
+  assert.equal(
+    await saveButton.evaluate((element) => {
+      const r = element.getBoundingClientRect();
+      return element.contains(
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+      );
+    }),
+    true,
+  );
+  await saveButton.click();
+  await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
+  assert.equal((await f.status(continuingId)).state, "awaiting_confirmation");
+  await dialog.getByRole("button", { name: "确认上次保存结果" }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await unfinished.waitFor({ state: "hidden" });
+  const retried = calls.filter(
+    (call) =>
+      call.url.endsWith("/confirm") && call.input.intakeId === continuingId,
+  );
+  assert.equal(retried.length, 2);
+  assert.deepEqual(retried[0].input, retried[1].input);
+  assert.equal((await f.status(continuingId)).state, "committed");
+  assert.ok(
+    !(await f.client.pending()).items.some(
+      (item) => item.intakeId === continuingId,
+    ),
+  );
+  assert.equal(f.counters.models, beforeContinue.models + 1);
+  assert.deepEqual(
+    await f.read(f.unknownStatus.intakeId),
+    continuationUnknownBefore,
+  );
+  assert.deepEqual(await f.fees(), fees);
   assert.deepEqual(errors, []);
   assert.deepEqual(pageErrors, []);
 });

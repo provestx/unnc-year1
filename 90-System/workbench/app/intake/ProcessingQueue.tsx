@@ -34,6 +34,7 @@ import { useRetainedState } from "../../hooks/use-retained-state";
 import { ReviewReasons } from "./ReviewReasons";
 import { IntakePanel } from "./IntakePanel";
 import { LegacyIntakeList } from "./LegacyIntakeList";
+import { canContinueLegacyIntake } from "../../lib/intake/legacy-actions";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
 import "../../components/practice-upload-card.css";
 import "./processing-queue.css";
@@ -492,7 +493,13 @@ export function ProcessingQueue({
         isBlocked={privacyBlocked}
         privacyAttributes={privacyAttributes}
         onReview={(item, entry, reconcile) =>
-          openReview(item.intakeId, entry, true, item.hasDraft, reconcile)
+          openReview(
+            item.intakeId,
+            entry,
+            !canContinueLegacyIntake(item),
+            item.hasDraft,
+            reconcile,
+          )
         }
       />
       <LegacyIntakeList
@@ -500,7 +507,13 @@ export function ProcessingQueue({
         isBlocked={privacyBlocked}
         privacyAttributes={privacyAttributes}
         onReview={(item, entry, reconcile) =>
-          openReview(item.intakeId, entry, true, item.hasDraft, reconcile)
+          openReview(
+            item.intakeId,
+            entry,
+            !canContinueLegacyIntake(item),
+            item.hasDraft,
+            reconcile,
+          )
         }
       />
       <div className="processing-summary" aria-label="已读取的资料状态">
