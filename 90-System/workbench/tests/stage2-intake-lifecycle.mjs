@@ -351,21 +351,74 @@ test("same upload operation replays stable status and changed bytes conflict, wi
     { code: "IDEMPOTENCY_CONFLICT" },
   );
 });
-test("owner active upload quota is race-safe and leaves no overflow object", async () => {
+test("twenty pending uploads are race-safe, overflow leaves no original, and full-queue replay stays idempotent", async () => {
+  const inputs = Array.from({ length: 21 }, () => ({
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+  }));
   const results = await Promise.allSettled(
-    Array.from({ length: 6 }, () =>
-      service.upload(principal(), {
-        operationId: crypto.randomUUID(),
-        filename: "synthetic.pdf",
-        bytes: pdfBytes,
-      }),
-    ),
+    inputs.map((input) => service.upload(principal(), input)),
   );
-  assert.equal(results.filter((x) => x.status === "fulfilled").length, 5);
-  assert.equal(storage.objects.size, 5);
   assert.equal(
-    d1.db.prepare("SELECT count(*) n FROM material_intakes").get().n,
-    5,
+    results.filter((result) => result.status === "fulfilled").length,
+    20,
+  );
+  const rejected = results.filter((result) => result.status === "rejected");
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.diagnostic?.reason, "ACTIVE_INTAKES");
+  assert.ok(
+    (rejected[0].reason.code === "USAGE_LIMIT" &&
+      rejected[0].reason.status === 429 &&
+      rejected[0].reason.diagnostic.stage === "preflight") ||
+      (rejected[0].reason.code === "UNAVAILABLE" &&
+        rejected[0].reason.status === 503 &&
+        rejected[0].reason.diagnostic.stage === "after_write_failure"),
+  );
+  assert.equal(storage.objects.size, 20);
+  for (const table of [
+    "material_intakes",
+    "material_originals",
+    "material_intake_operations",
+  ])
+    assert.equal(
+      d1.db.prepare(`SELECT count(*) n FROM ${table}`).get().n,
+      20,
+      table,
+    );
+  assert.deepEqual(
+    { ...(await repo.usage(aliceId, "2026-10-12", clock.toISOString())) },
+    {
+      active: 20,
+      executing: 0,
+      bytes: pdfBytes.length * 20,
+    },
+  );
+  // A definite full-queue refusal writes nothing; an accepted operation still
+  // replays its original receipt before the admission check, even at capacity.
+  await assert.rejects(
+    service.upload(principal(), {
+      ...inputs[0],
+      operationId: crypto.randomUUID(),
+    }),
+    {
+      code: "USAGE_LIMIT",
+      status: 429,
+      diagnostic: { reason: "ACTIVE_INTAKES", stage: "preflight" },
+    },
+  );
+  const acceptedIndex = results.findIndex(
+    (result) => result.status === "fulfilled",
+  );
+  assert.deepEqual(
+    await service.upload(principal(), inputs[acceptedIndex]),
+    results[acceptedIndex].value,
+  );
+  assert.equal(storage.objects.size, 20);
+  assert.equal(calls, 0);
+  assert.equal(
+    d1.db.prepare("SELECT count(*) n FROM material_intake_operations").get().n,
+    20,
   );
 });
 test("disabled/unsafe drafts never display or become tasks; validated manual zero-task confirm works", async () => {

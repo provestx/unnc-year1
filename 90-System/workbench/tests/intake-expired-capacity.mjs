@@ -936,3 +936,72 @@ test("legacy executions above the new bound may finish but cannot acquire anothe
   await assert.rejects(f.repo.change(next, renewed), executionBusy);
   assert.equal((await f.usage()).executing, 6);
 });
+
+test("retained UNKNOWN and human-review records allow twenty queued uploads, then reject overflow without mutating evidence", async (t) => {
+  const f = await fixture(t);
+  const retained = [];
+  for (const state of ["unknown", "complete"]) {
+    retained.push(
+      ...(await f.seed(5, (record) => {
+        running(record);
+        record.workDeadline = null;
+        record.status.modelJob.state = state;
+        record.draft = record.status.draft = {
+          revision: record.status.revision,
+          value: draft(true),
+        };
+        withAutomatic(record);
+        record.autoProcess.state =
+          state === "unknown" ? "unknown" : "needs_review";
+        return record;
+      })),
+    );
+  }
+  const before = await oldEvidence(f, retained);
+  assert.equal((await f.usage()).active, 0);
+  assert.equal((await f.usage()).executing, 0);
+  assert.deepEqual(await f.repo.automaticCandidates(new Date(now), 4), []);
+  await f.seed(19);
+  assert.equal((await f.upload()).state, "staged");
+  assert.equal((await f.usage()).active, 20);
+  assert.equal((await f.usage()).executing, 0);
+  await assert.rejects(f.upload(), uploadCapacityError);
+  assert.equal((await f.usage()).active, 20);
+  assert.deepEqual(await oldEvidence(f, retained), before);
+  assert.equal(
+    (await f.db.prepare("SELECT count(*) n FROM material_intakes").first()).n,
+    30,
+  );
+});
+
+test("a full twenty-record queue permits only the fifth execution claim and rolls back the sixth", async (t) => {
+  const f = await fixture(t);
+  const executing = await f.seed(4, (record) => running(record, live));
+  const queued = await f.seed(16);
+  const before = await oldEvidence(f, executing);
+  const candidates = queued.slice(0, 2);
+  const results = await Promise.allSettled(
+    candidates.map((record) => {
+      const next = running(structuredClone(record), live);
+      next.status.revision = crypto.randomUUID();
+      next.touchedAt = now;
+      return f.repo.change(record, next);
+    }),
+  );
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  const loserIndex = results.findIndex(
+    (result) => result.status === "rejected",
+  );
+  assert.ok(executionBusy(results[loserIndex].reason));
+  assert.deepEqual(
+    await f.repo.load(candidates[loserIndex].status.intakeId),
+    candidates[loserIndex],
+  );
+  assert.equal((await f.usage()).active, 20);
+  assert.equal((await f.usage()).executing, 5);
+  await assert.rejects(f.upload(), uploadCapacityError);
+  assert.deepEqual(await oldEvidence(f, executing), before);
+});
