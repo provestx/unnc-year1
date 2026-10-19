@@ -640,7 +640,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     name: "确认保存资料与所选待办",
   });
   await saveButton.scrollIntoViewIfNeeded();
-  await saveButton.evaluate((element) => {
+  await saveButton.evaluate(() => {
     const body = document.querySelector(".processing-review-body");
     body.scrollTop = body.scrollHeight;
   });
