@@ -61,6 +61,7 @@ import {
 } from "../materials/service";
 import {
   IntakeRepository,
+  MAX_PENDING_INTAKES,
   type IntakeOperation,
   type Statement,
   type VisualUploadArtifact,
@@ -495,7 +496,7 @@ export class IntakeService implements IntakePort {
       stamp.slice(0, 10),
       stamp,
     );
-    if (usage.active >= 5)
+    if (usage.active >= MAX_PENDING_INTAKES)
       throw new UploadResourceError({
         reason: "ACTIVE_INTAKES",
         stage: "preflight",
@@ -629,7 +630,7 @@ export class IntakeService implements IntakePort {
         currentStamp.slice(0, 10),
         currentStamp,
       );
-      if (currentUsage.active >= 5)
+      if (currentUsage.active >= MAX_PENDING_INTAKES)
         throw new UploadResourceError({
           reason: "ACTIVE_INTAKES",
           stage: "after_write_failure",

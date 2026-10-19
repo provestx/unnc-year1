@@ -155,7 +155,7 @@ function safeLogs(f, reason, stage) {
 }
 
 for (const [reason, usage] of [
-  ["ACTIVE_INTAKES", { active: 5, bytes: 0 }],
+  ["ACTIVE_INTAKES", { active: 20, bytes: 0 }],
   ["DAILY_UPLOAD_BYTES", { active: 0, bytes: 100 * 1024 * 1024 }],
 ]) {
   test(`${reason}: preflight is a definite 429 with fixed diagnostics and no writes`, async (t) => {
@@ -211,7 +211,7 @@ test("committed response loss and replay precede resource rejection, without dup
     puts: f.flags.puts,
     rows: await f.rowCount(),
   };
-  f.flags.usage.push({ active: 5, bytes: 100 * 1024 * 1024 });
+  f.flags.usage.push({ active: 20, bytes: 100 * 1024 * 1024 });
   assert.deepEqual(await f.upload(op), first);
   assert.deepEqual(
     { reads: f.flags.usageReads, puts: f.flags.puts, rows: await f.rowCount() },
@@ -225,7 +225,7 @@ test("unknown operation read remains 503 without inferred resource tags or delet
   f.flags.create = "unknown";
   f.flags.usage.push(
     { active: 0, bytes: 0 },
-    { active: 5, bytes: 100 * 1024 * 1024 },
+    { active: 20, bytes: 100 * 1024 * 1024 },
   );
   await assert.rejects(
     f.upload(),

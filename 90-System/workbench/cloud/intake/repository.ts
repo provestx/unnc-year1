@@ -61,16 +61,16 @@ export type VisualUploadArtifact = Readonly<{
   privateRef: string;
 }>;
 const json = (value: unknown) => JSON.stringify(value);
+export const MAX_PENDING_INTAKES = 20;
+export const MAX_EXECUTING_INTAKES = 5;
 const activeStates = [
   "staged",
   "validating",
   "parsing",
   "awaiting_confirmation",
 ];
-// Capacity only: never reclaim bytes, mutate work or authorize model replay.
-// Expired staged originals have no runnable work; a live/malformed lease,
-// model job, work deadline or retained draft keeps the slot. Existing expired
-// running nondraft handling stays unchanged. One server clock binds each use.
+// Read-only capacity projection: expiry never reclaims originals, changes jobs,
+// releases fees, or authorizes a model replay. Invalid legacy work stays bounded.
 const activeCapacitySql = `state IN ('staged','validating','parsing','awaiting_confirmation')
   AND COALESCE(
     json_extract(payload,'$.status.state')=state
@@ -105,8 +105,65 @@ const activeCapacitySql = `state IN ('staged','validating','parsing','awaiting_c
     )
     AND CASE WHEN state='staged'
       THEN max(retention_until,COALESCE(json_extract(payload,'$.autoProcess.lease.until'),retention_until))
-      ELSE json_extract(payload,'$.workDeadline') END<=?,
+      ELSE json_extract(payload,'$.workDeadline') END<=capacity_now,
     0)=0`;
+// Human review and uncertain delivery are retained outside the runnable queue.
+// A live worker lease still reserves execution until its own deadline. A queued
+// model job remains runnable even if an older editable draft is retained.
+const canonicalDate = (expression: string) =>
+  `json_type(payload,'${expression}')='text'
+    AND length(json_extract(payload,'${expression}'))=24
+    AND strftime('%Y-%m-%dT%H:%M:%fZ',json_extract(payload,'${expression}'),'+0 seconds')=json_extract(payload,'${expression}')`;
+const deadline = "json_extract(payload,'$.workDeadline')";
+const leaseUntil = "json_extract(payload,'$.autoProcess.lease.until')";
+const retainedDraftSql = (field: string) => `(
+  COALESCE(json_type(payload,'${field}'),'null')='null'
+  OR (json_type(payload,'${field}')='object'
+    AND json_type(payload,'${field}.revision')='text'
+    AND json_extract(payload,'${field}.value.schemaVersion')='unnc-stage2-v1'
+    AND json_type(payload,'${field}.value.classification')='object'
+    AND json_type(payload,'${field}.value.tasks')='array'))`;
+const automaticArchivePendingSql = `COALESCE(
+  json_extract(payload,'$.autoProcess.version')=1
+  AND json_type(payload,'$.autoProcess.revokedAt')='null'
+  AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+  AND json_type(payload,'$.draft.value.tasks')='array'
+  AND json_array_length(payload,'$.draft.value.tasks')=0,0)`;
+const parkedCapacitySql = `COALESCE(state='awaiting_confirmation'
+  AND json_extract(payload,'$.status.state')=state
+  AND (
+    json_extract(payload,'$.status.modelJob.state')='unknown'
+    OR (json_extract(payload,'$.status.modelJob.state')='running'
+      AND (${canonicalDate("$.workDeadline")}) AND ${deadline}<=capacity_now
+      AND ${retainedDraftSql("$.draft")} AND ${retainedDraftSql("$.status.draft")})
+    OR (json_type(payload,'$.workDeadline')='null'
+      AND ((json_extract(payload,'$.status.modelJob.state')='complete'
+          AND NOT (${automaticArchivePendingSql}))
+        OR (COALESCE(json_type(payload,'$.status.modelJob'),'null')='null'
+          AND json_type(payload,'$.status.receipt')='object')))
+  ),0)`;
+const executionCapacitySql = `(state IN ('staged','validating','parsing','awaiting_confirmation')
+  OR (state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'))
+  AND (
+    (NOT (${parkedCapacitySql}) AND (
+      (COALESCE(json_type(payload,'$.workDeadline'),'null')!='null'
+        AND (NOT COALESCE((${canonicalDate("$.workDeadline")}),0) OR ${deadline}>capacity_now))
+      OR (json_extract(payload,'$.status.modelJob.state')='running'
+        AND NOT COALESCE((${canonicalDate("$.workDeadline")}) AND ${deadline}<=capacity_now,0))
+    ))
+    OR (COALESCE(json_type(payload,'$.autoProcess.lease'),'null')!='null'
+      AND (NOT COALESCE((${canonicalDate("$.autoProcess.lease.until")}),0)
+        OR ${leaseUntil}>capacity_now))
+  )`;
+// One clock parameter and owner predicate for all counters, including atomic
+// create/CAS guards. Pending includes running work, so the retained queue is
+// bounded by 20 total runnable records, with at most five executions among them.
+const capacityColumnsSql = `payload,
+  (((${activeCapacitySql}) AND NOT (${parkedCapacitySql}))
+    OR (state IN ('staged','validating','parsing','awaiting_confirmation') AND (${executionCapacitySql}))) pending,
+  (${executionCapacitySql}) executing`;
+const capacityProjectionSql = `SELECT ${capacityColumnsSql}
+  FROM material_intakes CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?`;
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
 const checkpoint = (
@@ -116,6 +173,43 @@ const checkpoint = (
   sql: `SELECT CASE WHEN (${condition}) THEN 1 ELSE json('stage2-transaction-guard-failed') END AS stage2_guard`,
   bindings,
 });
+
+// Existing work may complete even if legacy rows already exceed a new bound.
+// A new upload acquires a queue slot without acquiring an execution slot.
+// Only a capacity increase must acquire a free slot. Project both versions at
+// the same clock, so expired lease renewal cannot masquerade as an old claim.
+function capacityChangeCheckpoint(
+  previous: IntakeRecord | null,
+  next: IntakeRecord,
+  cas = false,
+): Statement {
+  return checkpoint(
+    `${cas ? "changes()=0 OR " : ""}(WITH
+    intake_capacity AS (${capacityProjectionSql}),
+    mutation_capacity AS (SELECT before,${capacityColumnsSql} FROM (
+      SELECT ? AS state,? AS retention_until,? AS payload,1 AS before
+      UNION ALL SELECT ?,?,?,0
+    ) CROSS JOIN (SELECT ? AS capacity_now))
+    SELECT (count(CASE WHEN pending THEN 1 END)<=${MAX_PENDING_INTAKES}
+      OR (SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=0)
+        <=(SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=1))
+    AND (count(CASE WHEN executing THEN 1 END)<=${MAX_EXECUTING_INTAKES}
+      OR (SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=0)
+        <=(SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=1))
+    FROM intake_capacity)`,
+    [
+      next.touchedAt,
+      next.ownerId,
+      previous?.status.state ?? "reclaimed",
+      previous?.status.retentionUntil ?? next.status.retentionUntil,
+      json(previous ?? next),
+      next.status.state,
+      next.status.retentionUntil,
+      json(next),
+      next.touchedAt,
+    ],
+  );
+}
 
 export class IntakeRepository implements MaterialReadRepository {
   constructor(
@@ -267,12 +361,7 @@ export class IntakeRepository implements MaterialReadRepository {
         json(previous),
       );
     const capacity = activeStates.includes(next.status.state)
-      ? this.statement(
-          checkpoint(
-            `changes()=0 OR (SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5`,
-            [next.ownerId, next.touchedAt],
-          ),
-        )
+      ? this.statement(capacityChangeCheckpoint(previous, next, true))
       : null;
     const result =
       checks.length || capacity
@@ -414,14 +503,10 @@ export class IntakeRepository implements MaterialReadRepository {
           json(record),
         ],
       },
+      capacityChangeCheckpoint(null, record),
       checkpoint(
-        `(SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5 AND (SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600`,
-        [
-          record.ownerId,
-          record.uploadedAt,
-          record.ownerId,
-          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
-        ],
+        `(SELECT COALESCE(sum(COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength'))),0) FROM material_intakes WHERE owner_id=? AND json_extract(payload,'$.uploadedAt')>=?)<=104857600`,
+        [record.ownerId, record.uploadedAt.slice(0, 10) + "T00:00:00.000Z"],
       ),
       this.writeOperation(op),
       checkpoint(
@@ -535,16 +620,12 @@ export class IntakeRepository implements MaterialReadRepository {
       this.cas(previous, next),
       this.recordCheckpoint(next),
     ];
-    // Also fence an excluded expired row gaining a draft or renewed work while
-    // its SQL state stays active; it must not become a sixth editable task.
-    const checksCapacity = activeStates.includes(next.status.state);
-    if (checksCapacity)
-      writes.push(
-        checkpoint(
-          `(SELECT count(*) FROM material_intakes WHERE owner_id=? AND ${activeCapacitySql})<=5`,
-          [next.ownerId, next.touchedAt],
-        ),
-      );
+    // Fence both queue admission and execution claims, including regeneration
+    // of an already committed material. Completion never replays model work.
+    const checksCapacity =
+      activeStates.includes(next.status.state) ||
+      next.status.modelJob?.intent === "recall_questions";
+    if (checksCapacity) writes.push(capacityChangeCheckpoint(previous, next));
     if (next.status.receipt && !next.status.receipt.materialVersionId) {
       const r = next.status.receipt;
       writes.push({
@@ -598,17 +679,17 @@ export class IntakeRepository implements MaterialReadRepository {
       }
       const current = await this.load(previous.status.intakeId);
       if (current?.status.revision !== previous.status.revision) return false;
-      if (
-        checksCapacity &&
-        (
-          await this.usage(
-            next.ownerId,
-            next.uploadedAt.slice(0, 10),
-            next.touchedAt,
-          )
-        ).active >= 5
-      )
-        throw new IntakeError("INVALID_INPUT", 413);
+      if (checksCapacity) {
+        const usage = await this.usage(
+          next.ownerId,
+          next.uploadedAt.slice(0, 10),
+          next.touchedAt,
+        );
+        if (usage.executing >= MAX_EXECUTING_INTAKES)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        if (usage.active >= MAX_PENDING_INTAKES)
+          throw new IntakeError("INVALID_INPUT", 413);
+      }
       throw new IntakeError("UNAVAILABLE", 503, true);
     }
   }
@@ -1140,18 +1221,20 @@ export class IntakeRepository implements MaterialReadRepository {
       .first();
     return !!row;
   }
+  // `active` is the runnable queue (including execution), not retained review
+  // or UNKNOWN records. This internal counter is never a client-supplied quota.
   async usage(
     ownerId: string,
     day: string,
     now = new Date().toISOString(),
-  ): Promise<{ active: number; bytes: number }> {
+  ): Promise<{ active: number; executing: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        `SELECT count(CASE WHEN ${activeCapacitySql} THEN 1 END) active,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM material_intakes WHERE owner_id=?`,
+        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END),0) bytes FROM intake_capacity`,
       )
-      .bind(now, day + "T00:00:00.000Z", ownerId)
-      .first<{ active: number; bytes: number }>();
-    return row || { active: 0, bytes: 0 };
+      .bind(now, ownerId, day + "T00:00:00.000Z")
+      .first<{ active: number; executing: number; bytes: number }>();
+    return row || { active: 0, executing: 0, bytes: 0 };
   }
   async pendingJobs(): Promise<readonly IntakeRecord[]> {
     const result = await this.db

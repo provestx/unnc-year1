@@ -57,6 +57,10 @@ const uploadCapacityError = (error) =>
     (error.code === "UNAVAILABLE" &&
       error.status === 503 &&
       error.diagnostic.stage === "after_write_failure"));
+const executionBusy = (error) =>
+  error.code === "UNAVAILABLE" &&
+  error.status === 503 &&
+  error.retryable === true;
 const conflict = (error) =>
   error.code === "REVISION_CONFLICT" && error.status === 409;
 function running(record, deadline = expired) {
@@ -262,7 +266,11 @@ test("five expired running nondrafts release capacity without mutating old rows,
     )
     .run();
   const before = await oldEvidence(f, old);
-  assert.deepEqual(await f.usage(), { active: 0, bytes: pdfBytes.length * 5 });
+  assert.deepEqual(await f.usage(), {
+    active: 0,
+    executing: 0,
+    bytes: pdfBytes.length * 5,
+  });
   for (const record of old) {
     const status = await f.service.status(who, record.status.intakeId);
     assert.equal(status.modelJob.state, "unknown");
@@ -284,8 +292,8 @@ test("five expired running nondrafts release capacity without mutating old rows,
   assert.deepEqual(await oldEvidence(f, old), before);
 });
 
-for (const kind of ["live", "root-draft", "status-draft"])
-  test(`five ${kind} records still reject a sixth upload`, async (t) => {
+for (const kind of ["live", "root-draft", "status-draft", "unknown", "manual"])
+  test(`five ${kind} records allow a new queued upload without changing old evidence`, async (t) => {
     const f = await fixture(t);
     const records = await f.seed(5, (record) => {
       running(record, kind === "live" ? live : expired);
@@ -295,11 +303,20 @@ for (const kind of ["live", "root-draft", "status-draft"])
       };
       if (kind === "root-draft") record.draft = editable;
       if (kind === "status-draft") record.status.draft = editable;
+      if (kind === "unknown" || kind === "manual") {
+        record.workDeadline = null;
+        record.status.modelJob.state =
+          kind === "unknown" ? "unknown" : "complete";
+        record.draft = editable;
+        record.status.draft = editable;
+      }
       return record;
     });
     const before = await oldEvidence(f, records);
-    assert.equal((await f.usage()).active, 5);
-    await assert.rejects(f.upload(), uploadCapacityError);
+    assert.equal((await f.usage()).active, kind === "live" ? 5 : 0);
+    assert.equal((await f.usage()).executing, kind === "live" ? 5 : 0);
+    assert.equal((await f.upload()).state, "staged");
+    assert.equal((await f.usage()).active, kind === "live" ? 6 : 1);
     assert.deepEqual(await oldEvidence(f, records), before);
   });
 
@@ -328,7 +345,7 @@ test("active projection fails closed on missing, malformed or noncanonical deadl
     ].map((deadline) => (value) => {
       value.workDeadline = deadline;
     }),
-    ...["queued", "unknown", "complete", "failed"].map((state) => (value) => {
+    ...["queued", "complete", "failed"].map((state) => (value) => {
       value.status.modelJob.state = state;
     }),
     (value) => {
@@ -375,32 +392,32 @@ test("active projection fails closed on missing, malformed or noncanonical deadl
   assert.equal((await f.usage()).active, 1);
 });
 
-test("native D1 concurrent uploads admit exactly five new active rows beside expired nondrafts", async (t) => {
+test("native D1 concurrent uploads admit exactly twenty pending rows beside expired nondrafts", async (t) => {
   const f = await fixture(t);
   const old = await f.seed(5, (record) => running(record));
   const before = await oldEvidence(f, old);
   const results = await Promise.allSettled(
-    Array.from({ length: 10 }, () => f.upload()),
+    Array.from({ length: 30 }, () => f.upload()),
   );
   assert.equal(
     results.filter((result) => result.status === "fulfilled").length,
-    5,
+    20,
   );
   for (const result of results.filter((result) => result.status === "rejected"))
     assert.ok(uploadCapacityError(result.reason));
-  assert.equal((await f.usage()).active, 5);
+  assert.equal((await f.usage()).active, 20);
   assert.equal(
     (await f.db.prepare("SELECT count(*) AS n FROM material_intakes").first())
       .n,
-    10,
+    25,
   );
   assert.deepEqual(await oldEvidence(f, old), before);
 });
 
-for (const state of ["failed", "expired-projection", "expired-to-draft"])
-  test(`native D1 change checkpoint rejects ${state} becoming active above five`, async (t) => {
+for (const state of ["failed", "expired-projection"])
+  test(`native D1 change checkpoint rejects ${state} claiming a sixth execution`, async (t) => {
     const f = await fixture(t);
-    const records = await f.seed(5);
+    const records = await f.seed(5, (record) => running(record, live));
     const previous = structuredClone(records[0]);
     previous.status.intakeId = crypto.randomUUID();
     previous.status.revision = crypto.randomUUID();
@@ -421,13 +438,10 @@ for (const state of ["failed", "expired-projection", "expired-to-draft"])
       .run();
     const next = structuredClone(previous);
     next.status.revision = crypto.randomUUID();
-    next.status.state =
-      state === "expired-to-draft" ? "awaiting_confirmation" : "validating";
+    next.status.state = "validating";
     next.touchedAt = now;
-    if (state === "expired-to-draft")
-      next.draft = { revision: next.status.revision, value: draft(false) };
-    else next.workDeadline = live;
-    await assert.rejects(f.repo.change(previous, next), capacityError);
+    next.workDeadline = live;
+    await assert.rejects(f.repo.change(previous, next), executionBusy);
     assert.deepEqual(await f.repo.load(previous.status.intakeId), previous);
     assert.equal((await f.usage()).active, 5);
   });
@@ -441,7 +455,11 @@ test("expired jobs still consume the unchanged 100 MiB daily byte allowance", as
     return record;
   });
   const before = await oldEvidence(f, records);
-  assert.deepEqual(await f.usage(), { active: 0, bytes: 100 * 1024 * 1024 });
+  assert.deepEqual(await f.usage(), {
+    active: 0,
+    executing: 0,
+    bytes: 100 * 1024 * 1024,
+  });
   await assert.rejects(
     f.upload(),
     (error) =>
@@ -488,7 +506,7 @@ test("expired staged nondrafts free only active slots, retaining rows, originals
   f.setNow(now);
   const before = await oldEvidence(f, old);
   assert.ok(old.every((record) => record.status.retentionUntil === expired));
-  assert.deepEqual(await f.usage(), { active: 0, bytes: 0 });
+  assert.deepEqual(await f.usage(), { active: 0, executing: 0, bytes: 0 });
   assert.equal(
     (await f.service.status(who, old[0].status.intakeId)).state,
     "staged",
@@ -502,7 +520,11 @@ test("expired staged nondrafts free only active slots, retaining rows, originals
     false,
   );
   assert.equal((await f.upload()).state, "staged");
-  assert.deepEqual(await f.usage(), { active: 1, bytes: pdfBytes.length });
+  assert.deepEqual(await f.usage(), {
+    active: 1,
+    executing: 0,
+    bytes: pdfBytes.length,
+  });
   assert.deepEqual(await oldEvidence(f, old), before);
 });
 
@@ -685,20 +707,20 @@ test("staged expiry is canonical and fail-closed; retained work, drafts and live
   }
 });
 
-test("concurrent uploads beside expired staged records still admit exactly five new active rows", async (t) => {
+test("concurrent uploads beside expired staged records still admit exactly twenty pending rows", async (t) => {
   const f = await fixture(t),
     old = await f.seed(5, expiredStaged),
     before = await oldEvidence(f, old);
   const results = await Promise.allSettled(
-    Array.from({ length: 10 }, () => f.upload()),
+    Array.from({ length: 30 }, () => f.upload()),
   );
   assert.equal(
     results.filter((result) => result.status === "fulfilled").length,
-    5,
+    20,
   );
   for (const result of results.filter((result) => result.status === "rejected"))
     assert.ok(uploadCapacityError(result.reason));
-  assert.equal((await f.usage()).active, 5);
+  assert.equal((await f.usage()).active, 20);
   assert.deepEqual(await oldEvidence(f, old), before);
 });
 
@@ -707,7 +729,7 @@ test("a delayed automatic lease cannot reactivate an excluded staged row as the 
     [previous] = await f.seed(1, (value) =>
       withAutomatic(expiredStaged(value)),
     );
-  await f.seed(5);
+  await f.seed(5, (record) => running(record, live));
   const before = await oldEvidence(f, [previous]);
   const next = structuredClone(previous);
   next.autoProcess.state = "processing";
@@ -729,10 +751,10 @@ test("a delayed automatic lease cannot reactivate an excluded staged row as the 
   assert.equal((await f.usage()).active, 5);
 });
 
-test("staged TTL renewal, new work or a draft cannot reactivate a sixth task through the general CAS", async (t) => {
+test("staged TTL renewal, new work or a draft cannot reactivate a twenty-first queued task through the general CAS", async (t) => {
   const f = await fixture(t),
     [previous] = await f.seed(1, expiredStaged);
-  await f.seed(5);
+  await f.seed(20);
   const before = await oldEvidence(f, [previous]);
   for (const mutate of [
     (value) => {
@@ -751,6 +773,166 @@ test("staged TTL renewal, new work or a draft cannot reactivate a sixth task thr
     mutate(next);
     await assert.rejects(f.repo.change(previous, next), capacityError);
     assert.deepEqual(await oldEvidence(f, [previous]), before);
-    assert.equal((await f.usage()).active, 5);
+    assert.equal((await f.usage()).active, 20);
   }
+});
+
+// New policy boundaries, with actual D1 rollback and no parser/provider calls.
+test("two execution claims race for the fifth slot while queued uploads remain admitted", async (t) => {
+  const f = await fixture(t);
+  const runningRows = await f.seed(4, (record) => running(record, live));
+  const waiting = await f.seed(2);
+  const before = await oldEvidence(f, runningRows);
+  const claims = waiting.map((record) => {
+    const next = running(structuredClone(record), live);
+    next.status.revision = crypto.randomUUID();
+    next.touchedAt = now;
+    return f.repo.change(record, next);
+  });
+  const results = await Promise.allSettled(claims);
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  assert.ok(
+    executionBusy(
+      results.find((result) => result.status === "rejected").reason,
+    ),
+  );
+  assert.equal((await f.usage()).executing, 5);
+  assert.equal((await f.upload()).state, "staged");
+  assert.equal((await f.usage()).active, 7);
+  assert.equal((await f.usage()).executing, 5);
+  assert.deepEqual(await oldEvidence(f, runningRows), before);
+});
+
+test("late completed draft can be stored at full queue and execution capacity without releasing unknown fees", async (t) => {
+  const f = await fixture(t);
+  const [old] = await f.seed(1, (record) => running(record));
+  await f.seed(5, (record) => running(record, live));
+  await f.seed(15);
+  const attemptId = crypto.randomUUID();
+  await f.db
+    .prepare("INSERT INTO material_model_calls VALUES(?,?,'pending',?)")
+    .bind(
+      attemptId,
+      old.status.intakeId,
+      JSON.stringify({
+        billing: "unknown",
+        sentCount: 1,
+        reservedCostMicros: 1000000,
+      }),
+    )
+    .run();
+  const evidence = await oldEvidence(f, [old]);
+  const next = structuredClone(old);
+  next.status.revision = crypto.randomUUID();
+  next.status.modelJob.state = "complete";
+  next.workDeadline = null;
+  next.draft = next.status.draft = {
+    revision: next.status.revision,
+    value: draft(false),
+  };
+  next.touchedAt = now;
+  assert.equal(await f.repo.change(old, next), true);
+  assert.equal((await f.usage()).active, 20);
+  assert.equal((await f.usage()).executing, 5);
+  const after = await oldEvidence(f, [next]);
+  assert.deepEqual(after.calls, evidence.calls);
+  assert.deepEqual(after.dailyUsage, evidence.dailyUsage);
+  assert.deepEqual(after.budget, evidence.budget);
+  assert.deepEqual(after.originals, evidence.originals);
+  await assert.rejects(f.upload(), uploadCapacityError);
+});
+
+test("review drafts are parked but automatic archive-ready drafts stay bounded until archived", async (t) => {
+  const f = await fixture(t);
+  const [base] = await f.seed(1, (record) => {
+    running(record);
+    record.workDeadline = null;
+    record.status.modelJob.state = "complete";
+    return record;
+  });
+  for (const [state, tasks, active] of [
+    ["needs_review", true, 0],
+    ["queued", true, 0],
+    ["queued", false, 1],
+    ["processing", false, 1],
+    ["paused", false, 0],
+  ]) {
+    const record = withAutomatic(structuredClone(base));
+    record.autoProcess.state = state;
+    record.draft = record.status.draft = {
+      revision: record.status.revision,
+      value: draft(tasks),
+    };
+    await f.save(record);
+    assert.equal((await f.usage()).active, active, state + ":" + tasks);
+    assert.equal((await f.usage()).executing, 0);
+  }
+});
+
+test("committed question regeneration shares execution slots and account ownership remains isolated", async (t) => {
+  const f = await fixture(t);
+  await f.seed(5, (record) => running(record, live));
+  const [base] = await f.seed(1, (record) => {
+    record.status.state = "committed";
+    return record;
+  });
+  const next = running(structuredClone(base), live);
+  next.status.state = "committed";
+  next.status.modelJob.intent = "recall_questions";
+  next.status.revision = crypto.randomUUID();
+  next.touchedAt = now;
+  await assert.rejects(f.repo.change(base, next), executionBusy);
+  assert.deepEqual(await f.repo.load(base.status.intakeId), base);
+  const otherOwner = crypto.randomUUID();
+  const other = structuredClone(next);
+  other.ownerId = otherOwner;
+  other.status.intakeId = crypto.randomUUID();
+  await f.db
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?,?,?,NULL)")
+    .bind(
+      other.status.intakeId,
+      otherOwner,
+      other.status.state,
+      other.status.revision,
+      other.status.attempt,
+      other.status.retentionUntil,
+      JSON.stringify(other),
+    )
+    .run();
+  assert.equal(
+    (await f.repo.usage(otherOwner, now.slice(0, 10), now)).executing,
+    1,
+  );
+  assert.equal((await f.usage()).executing, 5);
+});
+
+test("legacy executions above the new bound may finish but cannot acquire another slot", async (t) => {
+  const f = await fixture(t);
+  const records = await f.seed(7);
+  for (const record of records) {
+    running(record, live);
+    record.status.state = "committed";
+    record.status.modelJob.intent = "recall_questions";
+    await f.save(record);
+  }
+  assert.equal((await f.usage()).executing, 7);
+  const next = structuredClone(records[0]);
+  next.status.modelJob.state = "complete";
+  next.workDeadline = null;
+  next.status.revision = crypto.randomUUID();
+  next.touchedAt = now;
+  assert.equal(await f.repo.change(records[0], next), true);
+  assert.equal((await f.usage()).executing, 6);
+  assert.equal((await f.upload()).state, "staged");
+  assert.equal((await f.usage()).active, 1);
+  assert.equal((await f.usage()).executing, 6);
+  const renewed = running(structuredClone(next), live);
+  renewed.status.state = "committed";
+  renewed.status.modelJob.intent = "recall_questions";
+  renewed.status.revision = crypto.randomUUID();
+  await assert.rejects(f.repo.change(next, renewed), executionBusy);
+  assert.equal((await f.usage()).executing, 6);
 });
