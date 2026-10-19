@@ -900,6 +900,7 @@ function relationships(
   if (root.name !== "Relationships" || root.attributes.xmlns !== relNs)
     throw bad();
   const result = new Map<string, string>();
+  const seen = new Set<string>();
   for (const rel of root.children) {
     if (typeof rel === "string") {
       if (rel.trim()) throw bad();
@@ -917,7 +918,18 @@ function relationships(
       Target: target,
       TargetMode: mode,
     } = rel.attributes;
-    if (!id || !type || !target || result.has(id)) throw bad();
+    if (!id || !type || seen.has(id)) throw bad();
+    seen.add(id);
+    // Hyperlink targets are inert metadata, not package resources. Never put
+    // them in the resolution map, fetch them, or turn them into HTML/actions.
+    // Empty targets, URI schemes and document-local anchors do not affect text.
+    if (
+      type === officeDocumentRelNs + "/hyperlink" ||
+      type ===
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/hyperlink"
+    )
+      continue;
+    if (!target) throw bad();
     if (
       (mode !== undefined && mode !== "Internal") ||
       /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
