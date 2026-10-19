@@ -649,10 +649,10 @@ export class LearningMutationQueue {
                 throw proofFailure;
             }
           }
-          // Only a definite answer revision rejection authorizes GET-only
+          // A definite answer/archive revision rejection authorizes GET-only
           // recovery. Unknown delivery retains the exact operation and body.
           if (
-            pending.route === "answer" &&
+            (pending.route === "answer" || pending.route === "archive") &&
             error instanceof LearningResponseError &&
             error.code === "REVISION_CONFLICT" &&
             error.status === 409 &&
@@ -683,16 +683,22 @@ export class LearningMutationQueue {
     if (!this.pending?.conflict || this.inFlight)
       throw new LearningClientError("PENDING_OPERATION");
     const pending = this.pending;
-    if (pending.route !== "answer" || !("questionId" in pending.payload))
+    if (
+      (pending.route !== "answer" && pending.route !== "archive") ||
+      !("sessionId" in pending.payload)
+    )
       throw invalid();
     this.inFlight = true;
     try {
       const session = await this.client.session(pending.payload.sessionId);
       // The retained draft must never silently become an answer to another
       // question. Archived/read-only state is returned for the UI to explain.
-      const questionId = pending.payload.questionId;
-      if (!session.source.questions.some((q) => q.questionId === questionId))
-        throw invalid();
+      if (pending.route === "answer") {
+        if (!("questionId" in pending.payload)) throw invalid();
+        const questionId = pending.payload.questionId;
+        if (!session.source.questions.some((q) => q.questionId === questionId))
+          throw invalid();
+      }
       this.pending = null;
       return session;
     } finally {

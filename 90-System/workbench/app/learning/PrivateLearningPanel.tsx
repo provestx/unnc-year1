@@ -464,7 +464,9 @@ function BoundPrivateLearningPanel({
                   failure.code === "USAGE_LIMIT"
                 ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
                 : scope.queue.hasConflict
-                  ? "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+                  ? operationRoute === "archive" || route === "archive"
+                    ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
+                    : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
                   : scope.queue.hasPending
                     ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
                     : "操作未完成，请重试。",

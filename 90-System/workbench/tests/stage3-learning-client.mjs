@@ -941,3 +941,44 @@ for (const scenario of [
       assert.deepEqual(bodies[1], bodies[0]);
     } else await rejects(queue.retry(), "PENDING_OPERATION");
   });
+
+test("archive revision races recover only by owned GET, retaining the rejected operation until readback", async () => {
+  let posts = 0,
+    gets = 0;
+  const queue = new LearningMutationQueue(
+    client(async (url) => {
+      if (url.includes("/session?")) {
+        if (++gets === 1) throw Error("synthetic lost readback");
+        return json(envelope(session({ revision: ids.newer })));
+      }
+      posts++;
+      return json(
+        {
+          contractVersion: version,
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: ids.operation,
+          },
+        },
+        409,
+      );
+    }),
+  );
+  await rejects(
+    queue.perform("archive", {
+      sessionId: ids.session,
+      expectedRevision: ids.revision,
+    }),
+    "REVISION_CONFLICT",
+  );
+  assert.equal(queue.hasConflict, true);
+  assert.equal(queue.hasPending, true);
+  await rejects(queue.retry(), "CONFLICT_REQUIRES_REFRESH");
+  await assert.rejects(queue.recoverConflict());
+  assert.equal(queue.hasPending, true);
+  assert.equal((await queue.recoverConflict()).revision, ids.newer);
+  assert.equal(queue.hasPending, false);
+  assert.equal(posts, 1);
+  assert.equal(gets, 2);
+});
