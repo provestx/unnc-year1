@@ -140,12 +140,16 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     },
   });
   const automaticRecord = await f.read(f.automaticDraft.intakeId);
-  const originalWarnings = [
-    "截图底部截断，请核对原始内容。",
-    "材料未写明课程名称。",
-  ];
+  const originalWarnings = ["原文没有待办或截止日期", "原文未明确学年、学期"];
   automaticRecord.draft.value.warnings = originalWarnings;
-  automaticRecord.draft.value.classification.confidence = "low";
+  automaticRecord.draft.value.classification.confidence = "medium";
+  automaticRecord.draft.value.tasks = [];
+  automaticRecord.draft.value.recallQuestions = [
+    {
+      prompt: "请概括这份合成讲义的主要内容。",
+      sources: automaticRecord.draft.value.classification.evidence,
+    },
+  ];
   automaticRecord.status.draft = structuredClone(automaticRecord.draft);
   automaticRecord.autoProcess.state = "needs_review";
   await f.save(automaticRecord);
@@ -238,6 +242,15 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await automatic
     .getByText("识别完成，请核对后归档。", { exact: false })
     .waitFor();
+  await automatic
+    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
+    .waitFor();
+  assert.equal(
+    await automatic
+      .getByText("状态代码：INVALID_INPUT", { exact: true })
+      .count(),
+    0,
+  );
   await automatic.getByRole("button", { name: "核对资料与待办" }).click();
   dialog = page.getByRole("dialog");
   await dialog
@@ -250,18 +263,43 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog
     .getByText("识别完成，请核对后归档。", { exact: false })
     .waitFor();
+  await dialog
+    .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
+    .waitFor();
+  await dialog
+    .getByText("识别结果附有提示，需要核对下方保留的原始提示。", {
+      exact: true,
+    })
+    .waitFor();
+  await dialog
+    .getByText("草稿和已生成题目已保留；确认使用已有结果，无需重新识别。", {
+      exact: false,
+    })
+    .waitFor();
+  await dialog
+    .getByText("已保留 1 道练习题，确认归档时一并保存。", { exact: true })
+    .waitFor();
+  await dialog
+    .getByText("本次只保存资料，不新增待办。", { exact: true })
+    .waitFor();
   for (const warning of originalWarnings)
     await dialog.getByText(warning, { exact: true }).waitFor();
   assert.equal(
     (await f.read(f.automaticDraft.intakeId)).draft.value.classification
       .confidence,
-    "low",
+    "medium",
   );
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
   await dialog.getByRole("button", { name: "确认保存资料与所选待办" }).click();
   await automatic.getByRole("button", { name: "查看归档资料" }).waitFor();
+  const retained = await f.read(f.automaticDraft.intakeId);
+  assert.deepEqual(retained.draft.value.warnings, originalWarnings);
+  assert.deepEqual(
+    retained.draft.value.recallQuestions,
+    automaticRecord.draft.value.recallQuestions,
+  );
   const beforeView = calls.length;
   delayArchivedRead = true;
   failArchivedRead = true;

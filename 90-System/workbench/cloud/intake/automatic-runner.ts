@@ -4,7 +4,11 @@ import {
   assertMaintenanceOpen,
   maintenanceOpenChecks,
 } from "../access/release-maintenance";
-import { automaticClaim, automaticIntent } from "./automatic-processing";
+import {
+  AutomaticReviewRequired,
+  automaticClaim,
+  automaticIntent,
+} from "./automatic-processing";
 import {
   acquireAutomaticRunner,
   automaticRunnerChecks,
@@ -45,7 +49,12 @@ export async function runAutomaticUploads(
       return;
     const next = structuredClone(record);
     next.touchedAt = new Date().toISOString();
-    next.autoProcess = { ...record.autoProcess, state, errorCode, lease: null };
+    next.autoProcess = {
+      ...record.autoProcess,
+      state,
+      errorCode,
+      lease: null,
+    };
     if (await repository.compareAutomatic(record, next, await guards()))
       ownedToken = null;
   }
@@ -105,12 +114,6 @@ export async function runAutomaticUploads(
         await finish(claimed, "needs_review", "MODEL_DISABLED");
         break;
       }
-      // Extracted tasks are proposals. Only the user's explicit confirmation
-      // may create tasks; leave the complete draft available in the review UI.
-      if (stage === "archive" && claimed.draft?.value.tasks.length) {
-        await finish(claimed, "needs_review");
-        break;
-      }
       const authority = await authorizeAutomaticIntake(repository, claimed);
       if (stage === "parse") await service.parseAutomatic(authority, claimed);
       else if (stage === "recognize")
@@ -144,8 +147,23 @@ export async function runAutomaticUploads(
     }
     return [id];
   } catch (error) {
-    logIntakeFailure("intake_background", error, id);
     const latest = await repository.load(id);
+    if (error instanceof AutomaticReviewRequired) {
+      if (
+        latest?.status.modelJob?.state === "complete" &&
+        latest.status.state === "awaiting_confirmation" &&
+        latest.draft &&
+        !latest.autoProcess?.revokedAt
+      ) {
+        try {
+          await finish(latest, "needs_review");
+        } catch {
+          /* An expired/stolen lease still cannot write. */
+        }
+      }
+      return [id];
+    }
+    logIntakeFailure("intake_background", error, id);
     if (
       latest &&
       latest.status.state !== "committed" &&

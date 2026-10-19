@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
   uploadQueueItemSchema,
+  type IntakeReviewReason,
+  type CourseIdentity,
   uuid,
   sha256,
   type UploadQueueItem,
 } from "../../lib/stage2-contracts";
+import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
 import type { IntakeRecord } from "./ports";
 
@@ -34,6 +37,12 @@ export const automaticUploadIntentSchema = z
       .nullable(),
   })
   .strict();
+export class AutomaticReviewRequired extends Error {
+  constructor(readonly reasons: IntakeReviewReason[]) {
+    super("AUTOMATIC_REVIEW_REQUIRED");
+    this.name = "AutomaticReviewRequired";
+  }
+}
 export type AutomaticUploadIntent = z.infer<typeof automaticUploadIntentSchema>;
 
 // Data is not authority. Only the internal adapter can bind a persisted intent
@@ -82,6 +91,7 @@ export function automaticQueueCursor(record: IntakeRecord): string {
 export function automaticQueueItem(
   record: IntakeRecord,
   now = new Date(),
+  selectedCourse?: CourseIdentity,
 ): UploadQueueItem {
   const intent = automaticIntent(record);
   if (!intent) throw new IntakeError("INVALID_INPUT", 422);
@@ -127,6 +137,18 @@ export function automaticQueueItem(
     state = "failed";
     errorCode = record.status.failure?.code ?? "UNAVAILABLE";
   }
+  const reviewReasons =
+    state === "needs_review" &&
+    record.status.modelJob?.state === "complete" &&
+    record.draft
+      ? intakeReviewReasons(
+          record.draft.value,
+          selectedCourse ?? { courseId: intent.courseId },
+        )
+      : [];
+  // Old workers stored this normal review gate as INVALID_INPUT. Project the
+  // known reasons without rewriting the record or hiding other input failures.
+  if (reviewReasons.length && errorCode === "INVALID_INPUT") errorCode = null;
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,
     filename: record.filename,
@@ -140,6 +162,7 @@ export function automaticQueueItem(
     errorCode,
     materialVersionId,
     reviewRequired: intent.reviewRequired,
+    reviewReasons,
   });
 }
 
