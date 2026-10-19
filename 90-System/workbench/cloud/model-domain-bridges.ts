@@ -347,159 +347,172 @@ function bridge(
         ? ("approved_live" as const)
         : ("synthetic" as const),
     async classify(raw: DraftInput) {
-      dataRecord(raw, [
-        "intakeId",
-        "extractedPages",
-        "document",
-        "generateExercises",
-        "generationIntent",
-        "courses",
-        "signal",
-        "operationId",
-      ]);
-      const { signal, ...wire } = raw;
-      const input = parse(intakeSchema, wire);
-      validateDraftInput(input);
-      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-      const resolved = Object.freeze({
-        ...(await options.resolveIntake(structuredClone(input))),
-      });
-      account(resolved.actor, "own:uploads:write");
-      if (
-        !uuid.safeParse(resolved.attemptId).success ||
-        resolved.operationId !== input.operationId ||
-        !sha256.safeParse(resolved.originalSha256).success ||
-        (resolved.automaticAuthorizationHash !== undefined &&
-          !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
-        (resolved.generateExercises ?? true) !==
-          (input.generateExercises ?? true) ||
-        (resolved.committedQuestionGeneration === true) !==
-          (input.generationIntent === "recall_questions")
-      )
-        throw new IntakeError("FORBIDDEN", 403);
-      const actorHash = await requestHash(resolved.actor);
-      const text = bounded({
-        domain: "unnc-intake-model-v1",
-        actorHash,
-        ...input,
-      });
-      const upstream =
-        resolved.upstreamOcr && resolveVerifiedOcrSource(resolved.upstreamOcr);
-      const committedQuestions = resolved.committedQuestionGeneration === true;
-      if (
-        committedQuestions &&
-        (resolved.image || resolved.images || resolved.upstreamOcr)
-      )
-        throw new IntakeError("INVALID_INPUT");
-      if (
-        !committedQuestions &&
-        input.document?.visualPageCount !== undefined &&
-        !resolved.images
-      )
-        throw new IntakeError("INVALID_INPUT");
-      if (
-        input.document?.sourceUnit === "image" &&
-        !committedQuestions &&
-        !resolved.image &&
-        (!upstream ||
-          upstream.realm !== realm ||
-          input.extractedPages.length !== 1 ||
-          input.extractedPages[0].text !== upstream.text ||
-          resolved.originalSha256 !== upstream.originalSha256)
-      )
-        throw new IntakeError("INVALID_INPUT");
-      if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
-        throw new IntakeError("INVALID_INPUT");
-      if (
-        resolved.images &&
-        (resolved.image ||
-          resolved.upstreamOcr ||
-          input.document?.mediaType !== "application/pdf" ||
-          input.document.visualPageCount !== resolved.images.length ||
-          input.document.visualPageCount !==
-            Math.min(input.document.unitCount ?? 0, 8) ||
-          input.extractedPages.some((page) => page.text.trim()))
-      )
-        throw new IntakeError("INVALID_INPUT");
-      if (
-        resolved.image &&
-        (input.document?.sourceUnit !== "image" ||
-          input.document.mediaType !== resolved.image.mediaType ||
-          upstream)
-      )
-        throw new IntakeError("INVALID_INPUT");
-      // Domain metadata must be serialized too; the OCR token proves the actual
-      // extracted page, while its immutable capture hash is bound in this body.
-      const sourceText = upstream
-        ? bounded({
-            domain: "unnc-intake-model-v1",
-            actorHash,
-            ...input,
-            upstreamOcrCaptureSha256: upstream.captureHash,
-          })
-        : text;
-      const templateId =
-        input.generationIntent === "recall_questions"
-          ? options.templates.intakeRecall
-          : input.generateExercises === false
-            ? options.templates.intakeNoExercises
-            : options.templates.intake;
-      if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
-      const evidenceKinds =
-        input.generateExercises === false
-          ? "classification/task evidence"
-          : "classification/task evidence and recall question source";
-      // Only server-resolved consent selects this branch; executor revalidation
-      // verifies the same authorization hash before send and result disclosure.
-      const reviewInstruction = resolved.automaticAuthorizationHash
-        ? "The system retains an AI-recognized, not-human-verified source marker. Use draft.warnings only for actual OCR or classification ambiguity; do not add a generic review warning merely because the upload is automatic or an image. Preserve every real uncertainty: do not suppress warnings or inflate classification confidence."
-        : "Recognition requires user review.";
-      const prepared = await prepareModelRequest(
-        options.authority,
-        {
-          actor: resolved.actor,
-          purpose: "intake_draft",
-          operationId: resolved.operationId,
-          attemptId: resolved.attemptId,
-          resource: { kind: "intake", id: input.intakeId },
-          templateId,
-          maxOutputTokens:
-            input.generationIntent === "recall_questions"
-              ? Math.min(options.outputTokens.intake, 4096)
-              : options.outputTokens.intake,
-          source:
-            resolved.image || resolved.images
-              ? {
-                  ...(resolved.image
-                    ? { kind: "image" as const, ...resolved.image }
-                    : { kind: "images" as const, images: resolved.images! }),
-                  text:
-                    sourceText +
-                    (resolved.images
-                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
-                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
-                  originalSha256: resolved.originalSha256,
-                }
-              : {
-                  kind: "text",
-                  text: sourceText,
-                  originalSha256: resolved.originalSha256,
-                },
-        },
-        now(),
-      );
-      contexts.set(prepared, {
-        kind: "intake",
-        input: { ...input, signal },
-        resolved,
-        actorHash,
-      });
-      const receipt = await send(prepared, signal);
-      return input.generationIntent === "recall_questions"
-        ? validateRecallQuestionsDraft(receipt.output, input)
-        : resolved.image || resolved.images
-          ? validateVisualDraft(receipt.output, input)
-          : draftValidator.validate(receipt.output, input);
+      let executionEntered = false;
+      try {
+        dataRecord(raw, [
+          "intakeId",
+          "extractedPages",
+          "document",
+          "generateExercises",
+          "generationIntent",
+          "courses",
+          "signal",
+          "operationId",
+        ]);
+        const { signal, ...wire } = raw;
+        const input = parse(intakeSchema, wire);
+        validateDraftInput(input);
+        if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+        const resolved = Object.freeze({
+          ...(await options.resolveIntake(structuredClone(input))),
+        });
+        account(resolved.actor, "own:uploads:write");
+        if (
+          !uuid.safeParse(resolved.attemptId).success ||
+          resolved.operationId !== input.operationId ||
+          !sha256.safeParse(resolved.originalSha256).success ||
+          (resolved.automaticAuthorizationHash !== undefined &&
+            !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
+          (resolved.generateExercises ?? true) !==
+            (input.generateExercises ?? true) ||
+          (resolved.committedQuestionGeneration === true) !==
+            (input.generationIntent === "recall_questions")
+        )
+          throw new IntakeError("FORBIDDEN", 403);
+        const actorHash = await requestHash(resolved.actor);
+        const text = bounded({
+          domain: "unnc-intake-model-v1",
+          actorHash,
+          ...input,
+        });
+        const upstream =
+          resolved.upstreamOcr &&
+          resolveVerifiedOcrSource(resolved.upstreamOcr);
+        const committedQuestions =
+          resolved.committedQuestionGeneration === true;
+        if (
+          committedQuestions &&
+          (resolved.image || resolved.images || resolved.upstreamOcr)
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (
+          !committedQuestions &&
+          input.document?.visualPageCount !== undefined &&
+          !resolved.images
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (
+          input.document?.sourceUnit === "image" &&
+          !committedQuestions &&
+          !resolved.image &&
+          (!upstream ||
+            upstream.realm !== realm ||
+            input.extractedPages.length !== 1 ||
+            input.extractedPages[0].text !== upstream.text ||
+            resolved.originalSha256 !== upstream.originalSha256)
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (input.document?.sourceUnit !== "image" && resolved.upstreamOcr)
+          throw new IntakeError("INVALID_INPUT");
+        if (
+          resolved.images &&
+          (resolved.image ||
+            resolved.upstreamOcr ||
+            input.document?.mediaType !== "application/pdf" ||
+            input.document.visualPageCount !== resolved.images.length ||
+            input.document.visualPageCount !==
+              Math.min(input.document.unitCount ?? 0, 8) ||
+            input.extractedPages.some((page) => page.text.trim()))
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (
+          resolved.image &&
+          (input.document?.sourceUnit !== "image" ||
+            input.document.mediaType !== resolved.image.mediaType ||
+            upstream)
+        )
+          throw new IntakeError("INVALID_INPUT");
+        // Domain metadata must be serialized too; the OCR token proves the actual
+        // extracted page, while its immutable capture hash is bound in this body.
+        const sourceText = upstream
+          ? bounded({
+              domain: "unnc-intake-model-v1",
+              actorHash,
+              ...input,
+              upstreamOcrCaptureSha256: upstream.captureHash,
+            })
+          : text;
+        const templateId =
+          input.generationIntent === "recall_questions"
+            ? options.templates.intakeRecall
+            : input.generateExercises === false
+              ? options.templates.intakeNoExercises
+              : options.templates.intake;
+        if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
+        const evidenceKinds =
+          input.generateExercises === false
+            ? "classification/task evidence"
+            : "classification/task evidence and recall question source";
+        // Only server-resolved consent selects this branch; executor revalidation
+        // verifies the same authorization hash before send and result disclosure.
+        const reviewInstruction = resolved.automaticAuthorizationHash
+          ? "The system retains an AI-recognized, not-human-verified source marker. Use draft.warnings only for actual OCR or classification ambiguity; do not add a generic review warning merely because the upload is automatic or an image. Preserve every real uncertainty: do not suppress warnings or inflate classification confidence."
+          : "Recognition requires user review.";
+        const prepared = await prepareModelRequest(
+          options.authority,
+          {
+            actor: resolved.actor,
+            purpose: "intake_draft",
+            operationId: resolved.operationId,
+            attemptId: resolved.attemptId,
+            resource: { kind: "intake", id: input.intakeId },
+            templateId,
+            maxOutputTokens:
+              input.generationIntent === "recall_questions"
+                ? Math.min(options.outputTokens.intake, 4096)
+                : options.outputTokens.intake,
+            source:
+              resolved.image || resolved.images
+                ? {
+                    ...(resolved.image
+                      ? { kind: "image" as const, ...resolved.image }
+                      : { kind: "images" as const, images: resolved.images! }),
+                    text:
+                      sourceText +
+                      (resolved.images
+                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":1,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry per page 1..${resolved.images.length}; blank pages may have empty text. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                        : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
+                    originalSha256: resolved.originalSha256,
+                  }
+                : {
+                    kind: "text",
+                    text: sourceText,
+                    originalSha256: resolved.originalSha256,
+                  },
+          },
+          now(),
+        );
+        contexts.set(prepared, {
+          kind: "intake",
+          input: { ...input, signal },
+          resolved,
+          actorHash,
+        });
+        executionEntered = true;
+        const receipt = await send(prepared, signal);
+        return input.generationIntent === "recall_questions"
+          ? validateRecallQuestionsDraft(receipt.output, input)
+          : resolved.image || resolved.images
+            ? validateVisualDraft(receipt.output, input)
+            : draftValidator.validate(receipt.output, input);
+      } catch (error) {
+        // Preparation cannot have reserved money or entered transport. Once the
+        // executor is entered, only its own typed proof can establish not-sent.
+        if (executionEntered) throw error;
+        if (error instanceof IntakeError)
+          throw new ModelNotSentError(error.code, error.status);
+        throw new ModelNotSentError();
+      }
     },
   });
   const learningModel: LearningModelPort = Object.freeze({
