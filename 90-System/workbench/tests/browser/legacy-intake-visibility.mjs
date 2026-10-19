@@ -114,6 +114,18 @@ test("mobile history list and safe details support pagination, retry and privacy
   }
   aliceBoot = await boot(ALICE);
   bobBoot = await boot(BOB);
+  // Old manual staged work consumes capacity but never enters /queue. A newer
+  // automatic row must not be the only immediately visible pending upload.
+  for (const source of f.records.slice(2, 4)) {
+    const record = structuredClone(source);
+    record.status.state = "staged";
+    record.status.failure = null;
+    await f.DB.prepare(
+      "UPDATE material_intakes SET state='staged',payload=? WHERE intake_id=?",
+    )
+      .bind(JSON.stringify(record), record.status.intakeId)
+      .run();
+  }
   const before = await f.snapshot();
   await build({
     stdin: {
@@ -143,6 +155,16 @@ test("mobile history list and safe details support pagination, retry and privacy
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(origin);
+  const pending = page.getByRole("region", {
+    name: "占用上传名额的资料",
+    exact: true,
+  });
+  await pending.getByText("old-02.png", { exact: true }).waitFor();
+  await pending.getByText("old-03.png", { exact: true }).waitFor();
+  await pending.getByText("automatic.png", { exact: true }).waitFor();
+  assert.equal(await pending.locator("li").count(), 4);
+  assert.ok(calls.some((call) => call.url.includes("/intake/pending")));
+  assert.doesNotMatch(await pending.textContent(), /FOREIGN_FILENAME_SENTINEL/);
   const history = page.getByRole("region", {
     name: "历史上传记录",
     exact: true,

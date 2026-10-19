@@ -280,6 +280,7 @@ export type IntakeClient = {
   }): Promise<IntakeStatus>;
   queue(cursor?: string): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
+  pending(cursor?: string): Promise<LegacyIntakePage>;
   metadata(intakeId: string): Promise<IntakeMetadata>;
   status(intakeId: string): Promise<IntakeStatus>;
   draft(input: IntakeOperation): Promise<IntakeStatus>;
@@ -448,6 +449,25 @@ export function createIntakeClient(
         intakeId,
         options.accountId,
       );
+    },
+    async pending(cursor) {
+      if (cursor !== undefined && (!cursor || cursor.length > 240))
+        throw invalidInput();
+      const value = legacyIntakePageSchema.safeParse(
+        await request(
+          "pending?limit=20" +
+            (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
+        ),
+      );
+      if (
+        !value.success ||
+        new Set(value.data.items.map((item) => item.intakeId)).size !==
+          value.data.items.length ||
+        (value.data.nextCursor !== null &&
+          (!value.data.items.length || value.data.nextCursor === cursor))
+      )
+        throw invalid();
+      return value.data;
     },
     async legacy(cursor) {
       if (cursor !== undefined && (!cursor || cursor.length > 240))

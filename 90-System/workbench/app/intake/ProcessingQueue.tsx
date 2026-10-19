@@ -487,6 +487,15 @@ export function ProcessingQueue({
         </Button>
       </div>
       <LegacyIntakeList
+        pending
+        client={client}
+        isBlocked={privacyBlocked}
+        privacyAttributes={privacyAttributes}
+        onReview={(item, entry, reconcile) =>
+          openReview(item.intakeId, entry, true, item.hasDraft, reconcile)
+        }
+      />
+      <LegacyIntakeList
         client={client}
         isBlocked={privacyBlocked}
         privacyAttributes={privacyAttributes}
@@ -496,7 +505,7 @@ export function ProcessingQueue({
       />
       <div className="processing-summary" aria-label="已读取的资料状态">
         {[
-          ["待处理", items.filter(active).length],
+          ["自动整理待处理", items.filter(active).length],
           ["需关注", items.filter(attention).length],
           ["已归档", items.filter((item) => item.state === "archived").length],
         ].map(([label, count]) => (

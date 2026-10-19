@@ -350,7 +350,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "authenticated",
     scope: "self",
   },
-  ...["legacy", "metadata"].map((name) => ({
+  ...["legacy", "metadata", "pending"].map((name) => ({
     method: "GET" as const,
     path: "/api/local/v2/intake/" + name,
     module: "B" as const,
@@ -903,6 +903,10 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  pending?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof uploadQueueQuerySchema>,
+  ): Promise<LegacyIntakePage>;
   legacy?(
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,
