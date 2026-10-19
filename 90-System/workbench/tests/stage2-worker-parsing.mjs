@@ -57,6 +57,17 @@ test("workerd resolves root-relative OOXML parts without network, filesystem esc
       );
       parts[name] = strToU8(xml);
     }
+    parts["docProps/core.xml"] = strToU8(
+      '<Properties xmlns="urn:synthetic-metadata"/>',
+    );
+    parts["_rels/.rels"] = strToU8(
+      new TextDecoder()
+        .decode(parts["_rels/.rels"])
+        .replace(
+          "</Relationships>",
+          '<Relationship Id="properties" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="/docProps/core.xml"/></Relationships>',
+        ),
+    );
     const safe = await w.parse(zipSync(parts), `rooted.${kind}`);
     assert.equal(safe.status, 200, JSON.stringify(safe));
     assert.equal(safe.value.unitCount, 1);

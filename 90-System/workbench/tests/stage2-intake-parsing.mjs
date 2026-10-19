@@ -614,6 +614,11 @@ test("OOXML root-relative internal relationships resolve within the package in i
       parts["ppt/_rels/presentation.xml.rels"] = parts[
         "ppt/_rels/presentation.xml.rels"
       ].replaceAll('Target="slides/', 'Target="/ppt/slides/');
+    parts["docProps/core.xml"] = '<Properties xmlns="urn:synthetic-metadata"/>';
+    parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+      "</Relationships>",
+      `<Relationship Id="properties" Type="${relNs}/metadata/core-properties" Target="/docProps/core.xml"/></Relationships>`,
+    );
     const bytes = officeFixture(parts);
     assert.equal(
       p.inspectDocument(bytes, `rooted.${kind}`).byteLength,
