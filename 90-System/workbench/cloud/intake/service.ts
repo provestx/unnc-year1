@@ -97,6 +97,7 @@ import {
   automaticUploadIntentSchema,
   automaticQueueItem,
   readAutomaticQueueCursor,
+  automaticIntent,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;

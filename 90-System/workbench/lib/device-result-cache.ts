@@ -208,6 +208,14 @@ export function removeResourceResults(
   resourceId: string,
 ): void {
   if (!resourceId) return;
+  for (const [id, query] of queries)
+    if (
+      id.startsWith(accountId + ":") &&
+      JSON.stringify(query.value)?.includes(resourceId)
+    ) {
+      query.version++;
+      queries.delete(id);
+    }
   try {
     for (const item of entries())
       if (

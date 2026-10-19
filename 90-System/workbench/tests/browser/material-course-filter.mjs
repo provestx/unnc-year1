@@ -208,7 +208,7 @@ const server = http.createServer(async (req, res) => {
     return json({}, 503);
   }
   if (
-    ["/api/local/v2/intake/pending", "/api/local/v2/intake/legacy"].includes(
+    ["/api/local/v2/intake/pending", "/api/local/v2/intake/review"].includes(
       url.pathname,
     )
   )
@@ -583,10 +583,13 @@ test("material-scoped followup never chooses another source and legacy entry sta
       requests.slice(before).includes("/api/local/v2/intake/queue"),
       false,
     );
-    await page
-      .getByRole("button", { name: "查看历史上传记录", exact: true })
-      .click();
-    await page.getByText("没有历史上传记录。", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "查看历史上传记录", exact: true })
+        .count(),
+      0,
+    );
+    await page.getByText("没有待核对资料。", { exact: true }).waitFor();
     await page.evaluate(() => window.__drill());
     await page
       .getByText("有 1 项来自本人已检查作答的追问。", { exact: true })

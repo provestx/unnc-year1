@@ -436,8 +436,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     true,
   );
 
-  const unknownRow = page
-    .getByRole("region", { name: "占用上传名额的资料", exact: true })
+  const unknownRow = history
     .locator("li")
     .filter({ hasText: "legacy-unknown.pdf" });
   await unknownRow.getByRole("button", { name: "核对上次识别结果" }).click();
@@ -510,8 +509,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await f.save(live);
   assert.equal((await f.status(late.intakeId)).modelJob.state, "unknown");
   await page.reload();
-  const lateRow = page
-    .getByRole("region", { name: "占用上传名额的资料", exact: true })
+  const lateRow = history
     .locator("li")
     .filter({ hasText: "legacy-late-result.pdf" });
   await lateRow.getByRole("button", { name: "核对上次识别结果" }).click();
@@ -679,7 +677,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   const queuedReview = reopened
     .locator(".processing-item")
     .filter({ hasText: "legacy-unfinished.pdf" });
-  await queuedReview.getByRole("button", { name: "继续核对并归档" }).click();
+  await queuedReview.getByRole("button", { name: "核对资料与待办" }).click();
   dialog = reopened.getByRole("dialog");
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })

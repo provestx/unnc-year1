@@ -206,13 +206,13 @@ test("mobile pending/review lists remove historical browsing while retaining pag
     false,
   );
   failLegacy = true;
-  await history.getByRole("button", { name: "读取更早的记录" }).click();
+  await history.getByRole("button", { name: "读取更多待处理资料" }).click();
   await history.getByRole("alert").waitFor();
   assert.equal(await history.locator("li").count(), 20);
   const failedCursor = calls
     .filter((call) => call.url.includes("/review"))
     .at(-1).url;
-  await history.getByRole("button", { name: "读取更早的记录" }).click();
+  await history.getByRole("button", { name: "读取更多待处理资料" }).click();
   await history.locator("li").nth(22).waitFor();
   assert.equal(await history.locator("li").count(), 23);
   assert.equal(

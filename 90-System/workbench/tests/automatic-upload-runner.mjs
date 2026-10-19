@@ -189,7 +189,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(await f.repository.load(staged.intakeId), before);
     const retained = await f.stage(ALICE, textPdf(), "retained-draft.pdf");
     const drafted = await f.repository.load(retained.intakeId);
-    drafted.status.state = "failed";
+    drafted.status.state = "awaiting_confirmation";
     drafted.draft = { revision: drafted.status.revision, value: draft(false) };
     drafted.status.draft = structuredClone(drafted.draft);
     await f.persist(drafted);
