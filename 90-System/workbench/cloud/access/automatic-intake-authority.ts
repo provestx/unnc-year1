@@ -57,21 +57,35 @@ export async function authorizeAutomaticIntake(
   const persisted = await repository.load(record.status.intakeId);
   const payload = JSON.stringify(record);
   if (!persisted || JSON.stringify(persisted) !== payload) return denied();
-  const expectedUploadHash = await requestHash({
-    contractVersion: CONTRACT_VERSION,
-    operationId: intent.uploadOperationId,
-    filename: record.filename,
-    serverSha256: record.original.serverSha256,
-    byteLength: record.byteLength,
-    ...(record.images?.length ? { images: record.images } : {}),
-    autoProcess: {
-      courseId: intent.courseId,
-      generateExercises: intent.generateExercises,
-    },
-  });
+  const consentRoute = intent.authorizationRoute ?? "/intake/upload";
+  const expectedUploadHash = await requestHash(
+    intent.authorizationRoute
+      ? {
+          contractVersion: CONTRACT_VERSION,
+          operationId: intent.uploadOperationId,
+          intakeId: record.status.intakeId,
+          expectedRevision: intent.consentBaseRevision,
+          autoProcess: {
+            courseId: intent.courseId,
+            generateExercises: intent.generateExercises,
+          },
+        }
+      : {
+          contractVersion: CONTRACT_VERSION,
+          operationId: intent.uploadOperationId,
+          filename: record.filename,
+          serverSha256: record.original.serverSha256,
+          byteLength: record.byteLength,
+          ...(record.images?.length ? { images: record.images } : {}),
+          autoProcess: {
+            courseId: intent.courseId,
+            generateExercises: intent.generateExercises,
+          },
+        },
+  );
   const upload = await repository.operation(
     record.ownerId,
-    "/intake/upload",
+    consentRoute,
     intent.uploadOperationId,
   );
   const original = await repository.original(record.original.originalId);
@@ -119,11 +133,12 @@ export async function authorizeAutomaticIntake(
     ...(await accountLifecycleChecks(repository.db, record.ownerId)),
     {
       sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations
-      WHERE actor_id=? AND route='/intake/upload' AND operation_id=? AND request_hash=?
+      WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=?
       AND intake_id=? AND state='complete') AND EXISTS(SELECT 1 FROM material_originals
       WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END`,
       bindings: [
         record.ownerId,
+        consentRoute,
         intent.uploadOperationId,
         intent.uploadRequestHash,
         record.status.intakeId,

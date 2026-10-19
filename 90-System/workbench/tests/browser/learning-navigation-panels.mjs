@@ -707,7 +707,7 @@ try {
     "HIDDEN_KEEP",
   );
   await inactive
-    .getByRole("button", { name: "刷新追问与最近记录", exact: true })
+    .getByRole("heading", { name: "当前小问题", exact: true })
     .waitFor();
   await inactive.waitForFunction(
     () => document.querySelector("textarea")?.value === "HIDDEN_KEEP",
@@ -721,6 +721,7 @@ try {
   await dontKnow
     .getByRole("button", { name: "开始一个小问题", exact: true })
     .click();
+  await dontKnow.getByText("暂时不会或稍后继续", { exact: true }).click();
   await dontKnow
     .getByRole("button", { name: "不会，保存并看要点", exact: true })
     .click();

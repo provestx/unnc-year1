@@ -81,6 +81,11 @@ import {
 import appVersion from "virtual:workbench-version";
 import type { Data, Task, RecallMode, Session } from "@/lib/workbench-types";
 import { confirmedSiteTask } from "@/lib/site-task-save";
+import { cacheTaskWorkspace, readTaskWorkspace } from "@/lib/task-result-cache";
+import {
+  clearResultQueries,
+  revalidateResultQueries,
+} from "@/lib/device-result-cache";
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canUseIntake } from "@/lib/intake/client";
@@ -286,6 +291,32 @@ export default function Workbench() {
             window.dispatchEvent(new Event("workbench-private-write"));
         })
         .then((response) => {
+          if (
+            changesPrivateData &&
+            response.ok &&
+            confirmedAccountSession.current?.account.id
+          ) {
+            const prefixes = url.pathname.includes("/tasks/")
+              ? ["tasks:", "courses:", "reports:"]
+              : url.pathname.includes("/intake/")
+                ? ["queue:", "materials:", "courses:", "tasks:", "reports:"]
+                : url.pathname.includes("/materials/")
+                  ? [
+                      "materials:",
+                      "queue:",
+                      "courses:",
+                      "learning:",
+                      "followup:",
+                      "reports:",
+                    ]
+                  : url.pathname.includes("/learning/")
+                    ? ["learning:", "followup:", "reports:"]
+                    : [];
+            revalidateResultQueries(
+              confirmedAccountSession.current.account.id,
+              prefixes,
+            );
+          }
           if (
             response.status === 503 &&
             response.headers.get("X-Workbench-Maintenance") === "1"
@@ -548,6 +579,7 @@ export default function Workbench() {
   const [openedSession, setOpenedSession] = useState<Session | null>(null),
     [archivedSessionIds, setArchivedSessionIds] = useState<string[]>([]);
   const login = useCallback(() => {
+    clearResultQueries();
     cancelFocusRestore.current?.();
     cancelFocusRestore.current = null;
     sessionEnded.current = true;
@@ -737,6 +769,8 @@ export default function Workbench() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           setData(d);
+          if (sessionIdentity.current)
+            cacheTaskWorkspace(sessionIdentity.current, d);
           setError("");
           setTaskReadError("");
         }
@@ -758,7 +792,7 @@ export default function Workbench() {
   );
   const refreshTasks = useCallback(async () => {
     if (isAccountPreview) {
-      await refresh();
+      await refresh(false);
       return;
     }
     const sequence = ++readSequence.current,
@@ -1114,6 +1148,15 @@ export default function Workbench() {
               return;
           }
           sessionIdentity.current = session.account.id;
+          const cachedWorkspace = readTaskWorkspace(session.account.id);
+          if (cachedWorkspace)
+            setData(
+              (current) =>
+                current ?? {
+                  ...cachedWorkspace,
+                  userRole: session.account.role,
+                },
+            );
           confirmedSession.current = true;
           confirmedAccountSession.current = session;
           setStage2Confirmation(access);
@@ -1650,6 +1693,7 @@ export default function Workbench() {
               <WorkbenchPageTransition
                 location={location}
                 cacheScope={uploadScopeKey}
+                cacheAccountId={accountSession?.account.id}
               >
                 <div
                   className="page-heading"

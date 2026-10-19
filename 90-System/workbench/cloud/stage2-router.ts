@@ -23,6 +23,7 @@ import {
   confirmationSchema,
   eligibilitySchema,
   intakeOperationSchema,
+  enqueueIntakeSchema,
   regenerateQuestionsSchema,
   uuid,
   type AdminAuditPort,
@@ -510,6 +511,17 @@ async function dispatch(
     );
   if (path.startsWith("/api/local/v2/intake/")) {
     const intake = requireAdapter(adapters.intake);
+    if (path.endsWith("/enqueue"))
+      return json(
+        await requireAdapter(intake.enqueue)(
+          principal,
+          parsed(enqueueIntakeSchema, await readJson(request)),
+        ),
+      );
+    if (path.endsWith("/review"))
+      return json(
+        await requireAdapter(intake.review)(principal, query(url, queryQueue)),
+      );
     if (path.endsWith("/pending"))
       return json(
         await requireAdapter(intake.pending)(principal, query(url, queryQueue)),

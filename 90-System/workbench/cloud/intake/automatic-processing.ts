@@ -23,6 +23,8 @@ export const automaticUploadIntentSchema = z
     requestedAt: timestamp,
     uploadOperationId: uuid,
     uploadRequestHash: sha256,
+    authorizationRoute: z.literal("/intake/enqueue").optional(),
+    consentBaseRevision: z.string().min(1).max(120).optional(),
     sourceSha256: sha256,
     parseOperationId: uuid,
     archiveOperationId: uuid,

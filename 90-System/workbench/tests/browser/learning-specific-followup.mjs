@@ -115,6 +115,11 @@ import { MasteryAnswerPage } from ${JSON.stringify(path.join(app, "app/learning/
 import { PrivateLearningPanel } from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import { NativeFollowupPanel } from ${JSON.stringify(path.join(app, "app/learning/NativeFollowupPanel.tsx"))};
 import { readLocation, locationHref } from ${JSON.stringify(path.join(app, "lib/workbench-state.mjs"))};
+import { readDeviceResult, writeDeviceResult, clearResultQueries, revalidateResultQueries } from ${JSON.stringify(path.join(app, "lib/device-result-cache.ts"))};
+window.__readCache=(id=${JSON.stringify(owner)})=>readDeviceResult(id, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)});
+window.__writeCache=(value)=>writeDeviceResult(${JSON.stringify(owner)}, ${JSON.stringify("followup:")}+${JSON.stringify(drillId)}, value);
+window.__clearCache=()=>clearResultQueries();
+window.__revalidateCache=()=>revalidateResultQueries(${JSON.stringify(owner)}, ["followup:"]);
 const principal=${JSON.stringify(principal)}, parent=${JSON.stringify(parent)};
 function App(){
   const [route,setRoute]=useState(()=>{const next=readLocation(location.search, location.pathname);if(next.view==='practice')history.replaceState(null,'',locationHref(next));return next;});
@@ -245,9 +250,35 @@ const server = http.createServer(async (request, response) => {
     }
     if (id !== drillId || !state.session) return failure("NOT_FOUND", 404);
     state.sessionReads++;
+    const readSnapshot = state.captureReads
+      ? structuredClone(state.session)
+      : null;
+    state.readStarted?.();
+    state.readStarted = null;
+    if (state.delayReads)
+      await new Promise((resolve) => setTimeout(resolve, state.delayReads));
+    if (state.failReads) return failure();
+    if (scenario === "polish" && state.session.job?.state === "queued") {
+      const answer = state.session.answers.at(-1);
+      answer.grade = {
+        answerId: answer.answerId,
+        questionId: "Q2",
+        verdict: state.session.answers.length === 1 ? "partial" : "correct",
+        errorKind: state.session.answers.length === 1 ? "minor" : "none",
+        feedback:
+          state.session.answers.length === 1
+            ? "SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE"
+            : "SYNTHETIC_FEEDBACK_CONFIRMED",
+        nextPrompt: "Which condition was missing?",
+        sources,
+      };
+      state.session.job.state = "complete";
+      state.session.guided.state =
+        state.session.answers.length === 1 ? "needs_correction" : "passed";
+    }
     if (scenario === "readback-lost" && state.sessionReads === 1)
       return failure();
-    return json({ session: state.session });
+    return json({ session: readSnapshot ?? state.session });
   }
   if (request.method !== "POST") return failure();
   const bytes = [];
@@ -265,6 +296,8 @@ const server = http.createServer(async (request, response) => {
     if (!state.session) state.session = fresh(body.basis);
     if (scenario === "open-lost" && state.posts.length === 1) return failure();
   } else if (route === "answer") {
+    if (scenario === "polish")
+      await new Promise((resolve) => setTimeout(resolve, 250));
     state.session.answers.push({
       answerId: randomUUID(),
       questionId: "Q2",
@@ -284,9 +317,13 @@ const server = http.createServer(async (request, response) => {
         scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
     };
     state.session.revision = randomUUID();
-    return scenario === "unsent-preparation"
-      ? failure("INVALID_INPUT", 400)
-      : failure("GRADE_UNCERTAIN", 409);
+    if (scenario === "polish") {
+      state.session.job.state = "queued";
+      state.session.job.delivery = "not_sent";
+    } else
+      return scenario === "unsent-preparation"
+        ? failure("INVALID_INPUT", 400)
+        : failure("GRADE_UNCERTAIN", 409);
   } else return failure();
   const receipt = {
     status: "saved",
@@ -346,6 +383,13 @@ const contextPanel = (page) =>
   page.getByRole("region", { name: "追问来源与原反馈", exact: true });
 async function assertContext(page) {
   const panel = contextPanel(page);
+  await panel.locator("details > summary").waitFor();
+  const disclosure = panel.locator("details");
+  if (
+    (await disclosure.count()) &&
+    (await disclosure.getAttribute("open")) === null
+  )
+    await disclosure.locator("summary").click();
   await panel.getByText("ORIGINAL_QUESTION_2", { exact: true }).waitFor();
   assert.equal(
     await panel.getByText("ORIGINAL_ANSWER_2", { exact: true }).isVisible(),
@@ -613,6 +657,313 @@ test("ordinary next-question opening also records drill psid and resumes without
     assert.equal(posts("ordinary", "open").length, 1);
     assert.equal(posts("ordinary", "grade").length, 0);
     assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("polished flow retains a tab draft/position, distinguishes queued work from feedback, and never auto-grades", async () => {
+  const f = await open("polish");
+  const { page } = f;
+  const evidence = process.env.FOLLOWUP_EVIDENCE_DIR;
+  const capture = async (name) => {
+    if (!evidence) return;
+    fs.mkdirSync(evidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(evidence, name + ".png"),
+      fullPage: true,
+    });
+  };
+  try {
+    await assertContext(page);
+    await page
+      .getByLabel("追问流程")
+      .locator('[aria-current="step"]')
+      .filter({ hasText: "看问题" })
+      .waitFor();
+    await capture("followup-01-question-mobile");
+    await start(page).click();
+    const input = page.getByRole("textbox", { name: "我的作答", exact: true });
+    await input.fill("SYNTHETIC_LOCAL_DRAFT");
+    await page
+      .getByText("草稿已保留在本标签页，尚未保存到云端。", { exact: true })
+      .waitFor();
+    await page
+      .getByLabel("追问流程")
+      .locator('[aria-current="step"]')
+      .filter({ hasText: "独立作答" })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "不会，保存并看要点", exact: true })
+        .isVisible(),
+      false,
+    );
+    assert.equal(
+      await page.locator(".followup-context details").getAttribute("open"),
+      null,
+    );
+    await input.scrollIntoViewIfNeeded();
+    const position = await page.evaluate(() => scrollY);
+    await page.reload();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), "SYNTHETIC_LOCAL_DRAFT");
+    await page
+      .getByText("已恢复本标签页草稿，请核对后保存到云端。", { exact: true })
+      .waitFor();
+    await page.waitForFunction(
+      (position) => Math.abs(scrollY - position) < 80,
+      position,
+    );
+    assert.equal(posts("polish", "answer").length, 0);
+    assert.equal(posts("polish", "grade").length, 0);
+    await capture("followup-02-draft-restored-mobile");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page.getByText("正在保存并核对作答…", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    await page
+      .getByText("作答已保存，检查处理中；请稍后读取已有结果。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByText("作答与反馈已确认保存，请查看反馈。", { exact: true })
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter((key) =>
+            key.startsWith("learning:followup-draft:"),
+          ).length,
+      ),
+      0,
+    );
+    await capture("followup-03-queued-mobile");
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
+      .waitFor();
+    await page
+      .getByLabel("追问流程")
+      .locator('[aria-current="step"]')
+      .filter({ hasText: "看反馈" })
+      .waitFor();
+    await capture("followup-04-correction-mobile");
+    await page
+      .getByRole("textbox", { name: "我的补答", exact: true })
+      .fill("SYNTHETIC_CORRECTION");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByText("作答已保存，检查处理中；请稍后读取已有结果。", {
+        exact: true,
+      })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "读取已有批改结果", exact: true })
+      .click();
+    await page
+      .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
+      .waitFor();
+    await page
+      .getByLabel("追问流程")
+      .locator('[aria-current="step"]')
+      .filter({ hasText: "继续追问" })
+      .waitFor();
+    assert.equal(posts("polish", "answer").length, 2);
+    assert.equal(posts("polish", "grade").length, 2);
+    await capture("followup-04-feedback-mobile");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await capture("followup-05-feedback-desktop");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("device-cached followup is immediate but read-only until revalidated; cache loss/corruption never sends work", async () => {
+  const f = await open("cache");
+  const { page } = f;
+  try {
+    await assertContext(page);
+    await start(page).click();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_CACHE_SAVED");
+    await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    assert.equal(
+      (await page.evaluate(() => window.__readCache())).answers.at(-1).text,
+      "SYNTHETIC_CACHE_SAVED",
+    );
+    assert.equal(
+      await page.evaluate((id) => window.__readCache(id), randomUUID()),
+      null,
+      "another account cannot reuse the entry",
+    );
+    const state = states.get("cache");
+    state.delayReads = 500;
+    state.failReads = true;
+    await page.reload();
+    await page
+      .getByText("正在显示设备缓存；云端状态尚未核对，暂不能提交或修改。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .isDisabled(),
+      true,
+    );
+    await page
+      .getByRole("button", { name: "重新核对云端状态", exact: true })
+      .waitFor();
+    if (process.env.FOLLOWUP_EVIDENCE_DIR)
+      await page.screenshot({
+        path: path.join(
+          process.env.FOLLOWUP_EVIDENCE_DIR,
+          "followup-06-cache-offline-mobile.png",
+        ),
+        fullPage: true,
+      });
+    state.failReads = false;
+    state.delayReads = 0;
+    await page
+      .getByRole("button", { name: "重新核对云端状态", exact: true })
+      .click();
+    await page
+      .getByText("正在显示设备缓存；云端状态尚未核对，暂不能提交或修改。", {
+        exact: true,
+      })
+      .waitFor({ state: "hidden" });
+    const correction = page.getByRole("textbox", {
+      name: "我的补答",
+      exact: true,
+    });
+    assert.equal(await correction.isEnabled(), true);
+    await page.evaluate(() => {
+      for (let i = 0; i < 25; i++)
+        sessionStorage.setItem(
+          `learning:followup-draft:synthetic:${i}`,
+          JSON.stringify({
+            text: "Synthetic bounded draft",
+            updatedAt: Date.now() - i * 1000,
+          }),
+        );
+      sessionStorage.setItem(
+        "learning:followup-draft:synthetic:expired",
+        JSON.stringify({ text: "Expired", updatedAt: Date.now() - 86400001 }),
+      );
+    });
+    await correction.fill("SYNTHETIC_DRAFT_TO_CLEAR");
+    state.session.answers.at(-1).text = "SYNTHETIC_BACKGROUND_CONFIRMED";
+    state.session.revision = randomUUID();
+    await page.evaluate(() => window.__revalidateCache());
+    await page
+      .getByText("SYNTHETIC_BACKGROUND_CONFIRMED", { exact: true })
+      .waitFor();
+    assert.equal(
+      await correction.inputValue(),
+      "SYNTHETIC_DRAFT_TO_CLEAR",
+      "background GET retains the student's input",
+    );
+    state.captureReads = true;
+    state.delayReads = 300;
+    const readStarted = new Promise((resolve) => {
+      state.readStarted = resolve;
+    });
+    await page.evaluate(() => window.__revalidateCache());
+    await readStarted;
+    await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await page
+      .getByText("作答已保存并核对，可以稍后继续检查。", { exact: true })
+      .waitFor();
+    await page.waitForTimeout(350);
+    assert.equal(
+      (await page.evaluate(() => window.__readCache())).answers.at(-1).text,
+      "SYNTHETIC_DRAFT_TO_CLEAR",
+      "a pre-mutation GET cannot replace the confirmed write cache",
+    );
+    assert.equal(await correction.inputValue(), "");
+    state.captureReads = false;
+    state.delayReads = 0;
+    await correction.fill("SYNTHETIC_NEW_LOCAL_DRAFT_TO_CLEAR");
+    assert.ok(
+      await page.evaluate(
+        () =>
+          Object.keys(sessionStorage).filter((key) =>
+            key.startsWith("learning:followup-draft:"),
+          ).length <= 20,
+      ),
+    );
+    assert.equal(
+      await page.evaluate(() =>
+        sessionStorage.getItem("learning:followup-draft:synthetic:expired"),
+      ),
+      null,
+    );
+    assert.ok(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-draft:"),
+        ),
+      ),
+    );
+    await page.evaluate(() => window.__clearCache());
+    assert.equal(await correction.inputValue(), "");
+    assert.equal(await page.evaluate(() => window.__readCache()), null);
+    assert.equal(
+      await page.evaluate(() =>
+        Object.keys(sessionStorage).some((key) =>
+          key.startsWith("learning:followup-draft:"),
+        ),
+      ),
+      false,
+    );
+    await page.evaluate(() =>
+      window.__writeCache({ sessionId: "forged", answers: [] }),
+    );
+    await page.reload();
+    await page
+      .getByRole("textbox", { name: "我的补答", exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByText("正在显示设备缓存；云端状态尚未核对，暂不能提交或修改。", {
+          exact: true,
+        })
+        .count(),
+      0,
+    );
+    assert.equal(posts("cache", "answer").length, 2);
+    assert.equal(posts("cache", "grade").length, 0);
+    assert.equal(posts("cache", "open").length, 1);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
   } finally {
     await f.context.close();
   }

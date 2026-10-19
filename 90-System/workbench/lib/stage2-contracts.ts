@@ -350,7 +350,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "authenticated",
     scope: "self",
   },
-  ...["legacy", "metadata", "pending"].map((name) => ({
+  ...["legacy", "metadata", "pending", "review"].map((name) => ({
     method: "GET" as const,
     path: "/api/local/v2/intake/" + name,
     module: "B" as const,
@@ -381,6 +381,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "POST",
     path: "/api/local/v2/intake/resume",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/enqueue",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",
@@ -562,6 +569,9 @@ export type Confirmation = z.infer<typeof confirmationSchema>;
 export type Operation = z.infer<typeof operationSchema>;
 export const intakeOperationSchema = operationSchema
   .extend({ intakeId: uuid })
+  .strict();
+export const enqueueIntakeSchema = intakeOperationSchema
+  .extend({ autoProcess: uploadAutoProcessSchema })
   .strict();
 export const adminAssignmentSchema = operationSchema
   .extend({
@@ -906,6 +916,14 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
+  enqueue?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof enqueueIntakeSchema>,
+  ): Promise<IntakeStatus>;
+  review?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof uploadQueueQuerySchema>,
+  ): Promise<LegacyIntakePage>;
   pending?(
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,

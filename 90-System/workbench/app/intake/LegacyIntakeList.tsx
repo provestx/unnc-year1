@@ -62,7 +62,7 @@ export function LegacyIntakeList({
 }) {
   const [page, setPage, beginPageRead] =
     useRetainedState<LegacyIntakePage | null>(
-      pending ? "queue:pending" : "queue:legacy",
+      pending ? "queue:pending" : "queue:review",
       null,
     );
   const [busy, setBusy] = useState(false),
@@ -92,7 +92,7 @@ export function LegacyIntakeList({
     stop();
     const hide = () => {
       if (isBlocked() || document.visibilityState !== "visible") invalidate();
-      else if (pending) void loadLatestRef.current?.();
+      else void loadLatestRef.current?.();
     };
     const observer = new MutationObserver(hide);
     observer.observe(document.documentElement, {
@@ -133,7 +133,7 @@ export function LegacyIntakeList({
     setError("");
     const confirmPage = beginPageRead();
     try {
-      let next = await (pending ? client.pending : client.legacy)(
+      let next = await (pending ? client.pending : client.review)(
         more ? (page?.nextCursor ?? undefined) : undefined,
       );
       if (!current(token)) return;
@@ -191,7 +191,7 @@ export function LegacyIntakeList({
         setError(
           pending
             ? "占用上传名额的资料读取失败，已读取的记录仍保留。请重试。"
-            : "历史上传记录读取失败，已读取的记录仍保留。请重试。",
+            : "待核对资料读取失败，已读取的记录仍保留。请重试。",
         );
     } finally {
       finish(token);
@@ -201,7 +201,6 @@ export function LegacyIntakeList({
     loadLatestRef.current = load;
   });
   useEffect(() => {
-    if (!pending) return;
     let mounted = true;
     const refresh = () => {
       if (mounted) void loadLatestRef.current?.();
@@ -249,24 +248,24 @@ export function LegacyIntakeList({
   return (
     <section
       className="legacy-intake-history"
-      aria-label={pending ? "占用上传名额的资料" : "历史上传记录"}
+      aria-label={pending ? "占用上传名额的资料" : "待核对资料"}
     >
       <div className="legacy-intake-heading">
-        <h3>{pending ? "占用上传名额的资料" : "历史上传记录"}</h3>
+        <h3>{pending ? "占用上传名额的资料" : "待核对资料"}</h3>
         <Button variant="outline" disabled={busy} onClick={() => void load()}>
           {busy
             ? "正在读取…"
             : pending
               ? "刷新占用名额资料"
               : page
-                ? "刷新历史记录"
-                : "查看历史上传记录"}
+                ? "刷新待核对资料"
+                : "查看待核对资料"}
         </Button>
       </div>
       <p className="processing-help">
         {pending
           ? "这里列出实际占用上传名额的资料，包括较早的手动上传，不受课程和下方队列筛选影响。"
-          : "查看较早上传的资料状态，已有草稿和归档成果会保留。"}
+          : "只列出仍需核对的资料，已有草稿与识别结果保留。"}
       </p>
       <p className="processing-help">
         上传名额与执行名额分别计算，以下标识来自服务器本次读取；归档、处理结束或暂存到期后，可刷新核对。
@@ -287,7 +286,7 @@ export function LegacyIntakeList({
       )}
       {page && page.items.length === 0 && (
         <p role="status">
-          {pending ? "当前没有占用上传名额的资料。" : "没有历史上传记录。"}
+          {pending ? "当前没有占用上传名额的资料。" : "没有待核对资料。"}
         </p>
       )}
       {page && page.items.length > 0 && (
@@ -333,9 +332,7 @@ export function LegacyIntakeList({
                     disabled={busy}
                     aria-haspopup="dialog"
                     onClick={(event) =>
-                      onReview(item, event.currentTarget, () =>
-                        pending ? void load() : void inspect(item.intakeId),
-                      )
+                      onReview(item, event.currentTarget, () => void load())
                     }
                   >
                     {canContinueLegacyIntake(item)
@@ -396,7 +393,7 @@ export function LegacyIntakeList({
           disabled={busy}
           onClick={() => void load(true)}
         >
-          读取更早的记录
+          读取更多待处理资料
         </Button>
       )}
     </section>

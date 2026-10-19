@@ -475,6 +475,8 @@ export function createStage2Modules(
         return items;
       }),
     intake: {
+      enqueue: (actor, input) => safe(() => intake.enqueue(actor, input)),
+      review: (actor, query) => safe(() => intake.review(actor, query)),
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
       pending: (actor, query) => safe(() => intake.pending(actor, query)),
       metadata: (actor, id) => safe(() => intake.metadata(actor, id)),

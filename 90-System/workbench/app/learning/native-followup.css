@@ -81,3 +81,107 @@
   background: #fffef9;
   min-width: 0;
 }
+
+.native-followup .followup-header h3 {
+  margin-top: 0;
+  font-size: clamp(1.2rem, 4vw, 1.5rem);
+}
+.native-followup .followup-header p {
+  color: #52685a;
+  margin-bottom: 16px;
+}
+.native-followup .followup-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin-block: 18px;
+}
+.native-followup .followup-steps li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px;
+  border-bottom: 3px solid #d9e3da;
+  color: #52685a;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.native-followup .followup-steps span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #eaf0e9;
+}
+.native-followup .followup-steps [aria-current="step"] {
+  color: #203d31;
+  font-weight: 700;
+  border-color: #366747;
+  background: #eef3ec;
+  border-radius: 8px 8px 0 0;
+}
+.native-followup .followup-steps [aria-current="step"] span {
+  background: #366747;
+  color: white;
+}
+.native-followup summary {
+  min-height: 44px;
+  padding-block: 8px;
+  box-sizing: border-box;
+  cursor: pointer;
+  font-weight: 600;
+}
+.native-followup summary:focus-visible {
+  outline: 3px solid #3b7457;
+  outline-offset: 3px;
+}
+.native-followup .followup-help,
+.native-followup .followup-secondary {
+  margin-block: 12px;
+  border-top: 1px solid #d9e3da;
+  color: #52685a;
+}
+.native-followup .followup-status-area {
+  min-height: 48px;
+}
+.native-followup .followup-status-area p {
+  margin-block: 8px;
+}
+.native-followup button.followup-primary {
+  border-color: #366747;
+  background: #366747;
+  color: #fff;
+  font-weight: 650;
+  text-align: center;
+}
+.native-followup .followup-prompt {
+  font-size: 1.1rem;
+  border-left: 4px solid #527661;
+}
+.native-followup .followup-round {
+  margin-block: 12px;
+}
+.native-followup .followup-round > summary {
+  color: #3e634b;
+}
+.native-followup .followup-round .followup-answer {
+  margin-top: 0;
+}
+.native-followup .followup-complete {
+  padding: 16px;
+  border-radius: 10px;
+  background: #eaf0e9;
+}
+@media (max-width: 480px) {
+  .native-followup .followup-actions > button {
+    flex: 1 1 130px;
+    text-align: center;
+  }
+  .native-followup .followup-actions > .followup-primary {
+    flex-basis: 100%;
+  }
+}
