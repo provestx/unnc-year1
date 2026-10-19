@@ -64,6 +64,7 @@ export const intakeReviewReasonSchema = z.enum([
   "MODEL_NOTES",
   "SOURCE_EVIDENCE",
   "COURSE_CONFLICT",
+  "COURSE_SUGGESTION",
   "YEAR_CONFLICT",
   "TERM_CONFLICT",
   "TASK_SELECTION",
@@ -472,6 +473,7 @@ export const classificationSchema = z
     ]),
     title: shortText,
     confidence: z.enum(["high", "medium", "low"]),
+    confidenceReason: z.literal("missing_course_metadata").optional(),
     evidence: z.array(sourceEvidence).max(10),
   })
   .strict();
@@ -525,6 +527,10 @@ export const aiDraftSchema = z
     classification: classificationSchema,
     tasks: z.array(taskDraftSchema).max(30),
     warnings: z.array(z.string().min(1).max(500)).max(20),
+    notices: z
+      .array(z.enum(["no_tasks", "course_metadata_from_selection"]))
+      .max(2)
+      .optional(),
     // Generated in the same upload-recognition request. References contain
     // literal excerpts; the server verifies them and computes their hashes.
     recallQuestions: z

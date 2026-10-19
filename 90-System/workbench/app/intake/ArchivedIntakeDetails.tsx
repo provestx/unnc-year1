@@ -8,6 +8,7 @@ import {
   type PersonalOriginal,
 } from "../../lib/materials/display";
 import { MaterialPreview } from "../materials/material-preview";
+import { intakeNoticeMessages } from "../../lib/intake/review-policy";
 export function ArchivedIntakeDetails({
   status,
   courses,
@@ -88,6 +89,13 @@ export function ArchivedIntakeDetails({
       </dl>
       {status.draft ? (
         <>
+          {!!status.draft.value.notices?.length && (
+            <ul aria-label="资料说明">
+              {status.draft.value.notices.map((notice) => (
+                <li key={notice}>{intakeNoticeMessages[notice]}</li>
+              ))}
+            </ul>
+          )}
           <h4>识别时的原始警告</h4>
           {status.draft.value.warnings.length ? (
             <ul>

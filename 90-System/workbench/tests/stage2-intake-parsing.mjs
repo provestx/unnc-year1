@@ -599,6 +599,115 @@ test("PPTX follows explicit presentation order and DOCX reports a document unit,
   assert.equal(docx.pages[0].text, "Read & prepare.\nTwo paragraphs.");
   assert.ok(docx.fidelity.includes("docx_not_paginated"));
 });
+test("PPTX internal relationships resolve package-root presentation, slide and document-property parts", async () => {
+  // Synthetic OPC structures, not the unavailable original artifact-tool bytes.
+  for (const rooted of ["presentation", "slides", "properties", "all"]) {
+    const parts = officeParts();
+    if (rooted === "presentation" || rooted === "all")
+      parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+        'Target="ppt/',
+        'Target="/ppt/',
+      );
+    if (rooted === "slides" || rooted === "all")
+      parts["ppt/_rels/presentation.xml.rels"] = parts[
+        "ppt/_rels/presentation.xml.rels"
+      ].replaceAll('Target="slides/', 'Target="/ppt/slides/');
+    if (rooted === "properties" || rooted === "all") {
+      parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+        "</Relationships>",
+        `<Relationship Id="core" Type="${relNs}/metadata/core-properties" Target="/docProps/core.xml" TargetMode="Internal"/><Relationship Id="app" Type="${officeRelNs}/extended-properties" Target="/docProps/app.xml"/></Relationships>`,
+      );
+      parts["docProps/core.xml"] =
+        '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>';
+      parts["docProps/app.xml"] =
+        '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"/>';
+    }
+    const bytes = officeFixture(parts);
+    assert.equal(
+      p.inspectDocument(bytes, "rooted.pptx").mediaType,
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      rooted,
+    );
+    const parsed = await p.parseDocument(bytes, "rooted.pptx");
+    assert.equal(parsed.unitKind, "slide");
+    assert.equal(parsed.cleanliness, "unverified");
+    assert.deepEqual(
+      parsed.pages.map((page) => page.text),
+      ["Second file; first displayed slide.", "First file."],
+      rooted,
+    );
+  }
+});
+test("Office rooted relationship support retains internal URI, traversal and active-content guards", async () => {
+  const parts = officeParts();
+  const relation = (target, attributes = "") => ({
+    ...parts,
+    "ppt/_rels/presentation.xml.rels": parts[
+      "ppt/_rels/presentation.xml.rels"
+    ].replace('Target="slides/slide1.xml"', `Target="${target}" ${attributes}`),
+  });
+  for (const target of [
+    "//invalid.example/ppt/slides/slide1.xml",
+    "///ppt/slides/slide1.xml",
+    "https://invalid.example/slide1.xml",
+    "file:/ppt/slides/slide1.xml",
+    "data:text/plain,slide",
+    "\\ppt\\slides\\slide1.xml",
+    "/ppt/slides/%2e%2e/slide1.xml",
+    "/ppt%2fslides/slide1.xml",
+    "/ppt/slides/%5cslide1.xml",
+    "/ppt/slides/%252e%252e/slide1.xml",
+    "/../ppt/slides/slide1.xml",
+    "/ppt/../../ppt/slides/slide1.xml",
+    "../../ppt/slides/slide1.xml",
+    "/ppt/slides/slide1.xml?query",
+    "/ppt/slides/slide1.xml#fragment",
+  ])
+    await assert.rejects(
+      p.parseDocument(officeFixture(relation(target)), "unsafe.pptx"),
+      code("UNSAFE_OUTPUT"),
+      target,
+    );
+  for (const mode of ["External", "external", "Unknown"])
+    await assert.rejects(
+      p.parseDocument(
+        officeFixture(
+          relation("/ppt/slides/slide1.xml", `TargetMode="${mode}"`),
+        ),
+        "unsafe.pptx",
+      ),
+      code("UNSAFE_OUTPUT"),
+    );
+  for (const type of [
+    "vbaProject",
+    "macro",
+    "oleObject",
+    "activeX",
+    "attachedTemplate",
+  ])
+    await assert.rejects(
+      p.parseDocument(
+        officeFixture({
+          ...parts,
+          "ppt/_rels/presentation.xml.rels": parts[
+            "ppt/_rels/presentation.xml.rels"
+          ].replace(
+            `Type="${officeRelNs}/slide" Target="slides/slide1.xml"`,
+            `Type="${officeRelNs}/${type}" Target="/ppt/slides/slide1.xml"`,
+          ),
+        }),
+        "unsafe.pptx",
+      ),
+      code("UNSAFE_OUTPUT"),
+    );
+  await assert.rejects(
+    p.parseDocument(
+      officeFixture(relation("/ppt/slides/missing.xml")),
+      "missing.pptx",
+    ),
+    code("INVALID_INPUT"),
+  );
+});
 test("Office package subtype and stored/deflated integrity are verified", async () => {
   await assert.rejects(
     p.parseDocument(officeFixture(), "wrong.docx"),

@@ -291,6 +291,14 @@ const server = http.createServer(async (request, response) => {
         status.draft.value.classification.title = invalidSecret;
         status.draft.value.ownerId = ID.firstContributor;
       }
+      if (scenario === "ordinary-notices") {
+        const draft = status.draft.value;
+        draft.tasks = [];
+        draft.classification.academicYear = null;
+        draft.classification.term = null;
+        draft.classification.confidenceReason = "missing_course_metadata";
+        draft.notices = ["no_tasks", "course_metadata_from_selection"];
+      }
       if (scenario === "lost" && lostFirstResponse) {
         status.state = "committed";
         status.receipt.materialVersionId = ID.material;
@@ -383,7 +391,8 @@ const server = http.createServer(async (request, response) => {
         return;
       }
       const status = fixtureStatus();
-      const scanned = scenario.startsWith("upload-scanned");
+      const scanned =
+        scenario.startsWith("upload-scanned") || scenario === "upload-passive";
       status.document = {
         mediaType: "application/pdf",
         sourceUnit: "page",
@@ -446,6 +455,7 @@ const server = http.createServer(async (request, response) => {
       "poll-exhausted",
       "poll-unmount",
       "restore",
+      "ordinary-notices",
       "invalid",
       "preview",
       "legacy",
@@ -453,7 +463,7 @@ const server = http.createServer(async (request, response) => {
       "upload-scanned",
       "upload-scanned-lost",
       "upload-text",
-      "upload-unsafe",
+      "upload-passive",
     ].includes(url.pathname.slice(1))
   ) {
     response.writeHead(404);
@@ -528,7 +538,18 @@ async function open(scenario) {
   page.on("pageerror", (error) => errors.push(error.message));
   if (scenario.startsWith("poll-")) await page.clock.install();
   await page.goto(origin + "/" + scenario);
-  await page.getByRole("heading", { name: "上传资料", exact: true }).waitFor();
+  if (scenario === "invalid") await page.getByRole("alert").waitFor();
+  else if (["preview", "legacy"].includes(scenario))
+    await page
+      .getByText(
+        "当前账号不能上传或确认新资料。请使用已获得上传权限的正式账号。",
+        { exact: true },
+      )
+      .waitFor();
+  else
+    await page
+      .getByRole("heading", { name: "上传资料", exact: true })
+      .waitFor();
   return { context, page, external, errors };
 }
 
@@ -774,10 +795,10 @@ test("an intake status revision cannot reset a pending course-creation operation
   }
 });
 test(
-  "active scanned PDF is rejected before rendering can send private page images",
+  "a PDF catalog action remains passive while bounded scan images upload once",
   { timeout: 15000 },
   async () => {
-    const { context, page, external, errors } = await open("upload-unsafe");
+    const { context, page, external, errors } = await open("upload-passive");
     try {
       await page.locator("input[type=file]").setInputFiles({
         name: "unsafe.pdf",
@@ -787,12 +808,20 @@ test(
       await page
         .getByRole("button", { name: "上传并读取", exact: true })
         .click();
-      await page.getByRole("alert").waitFor();
-      assert.equal(
-        requests.filter((request) => request.scenario === "upload-unsafe")
-          .length,
-        0,
+      await page.getByLabel("资料标题", { exact: true }).waitFor();
+      const posted = requests.filter(
+        (request) =>
+          request.scenario === "upload-passive" && request.method === "POST",
       );
+      assert.equal(posted.length, 1);
+      assert.equal(posted[0].path, "/api/local/v2/intake/upload");
+      const form = Object.fromEntries(posted[0].upload);
+      assert.deepEqual(form.file.bytes, uploadPdf(9, "", true));
+      assert.equal(
+        Object.keys(form).filter((key) => key.startsWith("image")).length,
+        8,
+      );
+      assert.equal(await page.evaluate(() => window.__injected), undefined);
       await assertPrivateStorage(page);
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
@@ -965,7 +994,9 @@ test(
       await page
         .getByRole("button", { name: "确认上次保存结果", exact: true })
         .click();
-      await page.getByText("已确认保存到网站", { exact: true }).waitFor();
+      await page
+        .getByText("资料已归档，当前为只读详情。", { exact: true })
+        .waitFor();
       const posted = requests.filter(
         (request) => request.scenario === "lost" && request.method === "POST",
       );
@@ -1203,6 +1234,35 @@ test("a new account selects a file then creates its course before starting recog
     await assertPrivateStorage(page);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
+  } finally {
+    await context.close();
+  }
+});
+
+test("ordinary notices remain readable on mobile without becoming warnings or sending recognition", async () => {
+  const { context, page, external, errors } = await open("ordinary-notices");
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const notices = page.getByRole("list", { name: "资料说明" });
+    await notices.waitFor();
+    assert.match(await notices.innerText(), /材料中没有待办，无需创建任务/);
+    assert.match(await notices.innerText(), /学年或学期将使用你所选课程的信息/);
+    assert.equal(await page.locator(".intake-warnings").count(), 0);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    assert.equal(
+      requests.filter(
+        (r) => r.scenario === "ordinary-notices" && r.method === "POST",
+      ).length,
+      0,
+    );
+    await assertPrivateStorage(page);
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
   } finally {
     await context.close();
   }

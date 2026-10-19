@@ -496,6 +496,7 @@ for (const runtime of ["SQLite", "D1"]) {
     "medium",
     "warning",
     "medium-notes",
+    "metadata-ocr",
     "course",
     "year",
     "term",
@@ -514,6 +515,14 @@ for (const runtime of ["SQLite", "D1"]) {
             c.academicYear = null;
             c.term = null;
             value.warnings = ["原文没有待办或截止日期", "原文未明确学年、学期"];
+          }
+          if (variant === "metadata-ocr") {
+            c.confidence = "medium";
+            c.confidenceReason = "missing_course_metadata";
+            c.academicYear = null;
+            c.term = null;
+            value.notices = ["no_tasks", "course_metadata_from_selection"];
+            value.warnings = ["OCR recovery has not been manually checked"];
           }
           if (variant === "course") c.courseId = otherId;
           if (variant === "year") {
@@ -550,6 +559,7 @@ for (const runtime of ["SQLite", "D1"]) {
         medium: ["CONFIDENCE_MEDIUM"],
         warning: ["MODEL_NOTES"],
         "medium-notes": ["CONFIDENCE_MEDIUM", "MODEL_NOTES"],
+        "metadata-ocr": ["MODEL_NOTES"],
         course: ["COURSE_CONFLICT"],
         year: ["YEAR_CONFLICT"],
         term: ["TERM_CONFLICT"],
@@ -626,6 +636,51 @@ for (const runtime of ["SQLite", "D1"]) {
       }
     });
   }
+
+  for (const generateExercises of [false, true])
+    test(`${runtime}: metadata-only medium and typed notices archive into the selected course, exercises=${generateExercises}`, async (t) => {
+      const f = await setup(t, runtime, {
+        async classify(input) {
+          const value = await trustedDraft(input);
+          value.classification.confidence = "medium";
+          value.classification.confidenceReason = "missing_course_metadata";
+          value.classification.academicYear = null;
+          value.classification.term = null;
+          value.notices = ["no_tasks", "course_metadata_from_selection"];
+          return value;
+        },
+      });
+      const uploaded = await f.upload(generateExercises);
+      await f.runAutomatic();
+      const record = await f.repository.load(uploaded.intakeId);
+      assert.equal(record.status.state, "committed");
+      assert.equal(record.status.modelJob.state, "complete");
+      assert.equal(record.autoProcess.state, "archived");
+      assert.equal(record.autoProcess.errorCode, null);
+      assert.equal(record.draft.value.classification.confidence, "medium");
+      assert.equal(record.draft.value.classification.academicYear, null);
+      assert.deepEqual(record.draft.value.notices, [
+        "no_tasks",
+        "course_metadata_from_selection",
+      ]);
+      const version = await f.repository.version(
+        record.status.receipt.materialVersionId,
+      );
+      assert.equal(version.version.courseId, COURSE_ID);
+      const operation = await f.repository.operation(
+        record.ownerId,
+        "/intake/confirm",
+        record.autoProcess.archiveOperationId,
+      );
+      assert.equal(operation.state, "complete");
+      assert.equal(operation.receipt.saved, true);
+      assert.deepEqual(operation.receipt.taskIds, []);
+      assert.equal(operation.receipt.requestHash, operation.requestHash);
+      assert.equal(f.calls(), 1);
+      assert.deepEqual(await f.runAutomatic(), []);
+      assert.equal(f.calls(), 1);
+      assert.deepEqual(await f.repository.load(uploaded.intakeId), record);
+    });
 
   test(`${runtime}: an explicit selected course fills null model course metadata without weakening review checks`, async (t) => {
     const f = await setup(t, runtime, {

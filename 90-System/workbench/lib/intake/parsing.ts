@@ -850,11 +850,17 @@ function relationships(
     if (!id || !type || !target || result.has(id)) throw bad();
     if (
       (mode !== undefined && mode !== "Internal") ||
-      /^(?:[A-Za-z][\w+.-]*:|\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
+      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
       /vba|macro|oleObject|activeX|attachedTemplate/i.test(type)
     )
       throw unsafe();
-    const base = part === "_rels/.rels" ? [] : part.split("/").slice(0, -2);
+    // OPC permits a single leading slash for an internal package-root part.
+    // It resets the relationship source directory, never names a filesystem
+    // path; authority URLs, encoded paths and traversal above root stay denied.
+    const base =
+      target.startsWith("/") || part === "_rels/.rels"
+        ? []
+        : part.split("/").slice(0, -2);
     for (const segment of target.split("/")) {
       if (segment === "..") {
         if (!base.length) throw unsafe();
