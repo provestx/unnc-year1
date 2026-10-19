@@ -202,6 +202,20 @@ export type GradeJob = {
   validatedGrade?: ValidatedGrade;
   delivery?: "not_sent" | "possibly_sent" | "returned";
 };
+// validated is durable model output awaiting atomic answer/mastery projection;
+// it becomes complete only after that projection commits. A cancelled job can
+// still have uncertain delivery, so its state alone cannot permit archiving.
+export function archiveBlockedByGrade(
+  job: GradeJob | null | undefined,
+): boolean {
+  return (
+    !!job &&
+    (["queued", "running", "validated", "unknown"].includes(job.state) ||
+      job.delivery === "possibly_sent")
+  );
+}
+export const learningArchiveBlockedMessage =
+  "批改仍在处理或结果待确认，暂不能删除此练习。请刷新当前练习核对状态，待批改完成或明确失败后再删除；状态持续未决时请联系管理员核对原批改，不要重复提交批改。";
 export type LearningSession = {
   ownerId: string;
   sessionId: string;
@@ -334,7 +348,8 @@ export class LearningError extends Error {
       | "MODEL_DISABLED"
       | "UNSAFE_OUTPUT"
       | "UNAVAILABLE"
-      | "GRADE_UNCERTAIN",
+      | "GRADE_UNCERTAIN"
+      | "ARCHIVE_BLOCKED",
     readonly status = 400,
     readonly retryable = false,
   ) {

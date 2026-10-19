@@ -198,6 +198,7 @@ const errorEnvelope = z
           "UNSAFE_OUTPUT",
           "UNAVAILABLE",
           "GRADE_UNCERTAIN",
+          "ARCHIVE_BLOCKED",
           "USAGE_LIMIT",
           "ATTEMPT_REPLAY",
           "DAY_CHANGED",
@@ -620,6 +621,16 @@ export class LearningMutationQueue {
           receipt = confirmed.receipt;
           confirmedSession = confirmed.session;
         } catch (error) {
+          // This exact server rejection precedes archive commit. It rejects
+          // only this archive, never cancels/retries/refunds the grading job.
+          if (
+            pending.route === "archive" &&
+            error instanceof LearningResponseError &&
+            error.code === "ARCHIVE_BLOCKED" &&
+            error.status === 409 &&
+            error.retryable === false
+          )
+            this.pending = null;
           // An HTTP input rejection alone is not delivery evidence. Only a
           // current, owner-validated GET for this exact grade operation may
           // release the pending request after the server proves not_sent.

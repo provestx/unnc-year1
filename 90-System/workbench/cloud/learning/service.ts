@@ -12,6 +12,7 @@ import {
   mutationSchema,
   selectionSchema,
   usableGuidedPrompt,
+  archiveBlockedByGrade,
   LearningError,
   type LearningSession,
   type Mastery,
@@ -1035,6 +1036,10 @@ export class PrivateLearningService {
       hash,
     );
     if (receipt) return receipt;
+    // Replays above return their original receipt. Only a new soft archive is
+    // blocked; restoration and ordinary material archival use their own rules.
+    if (archive && archiveBlockedByGrade(old.job))
+      throw new LearningError("ARCHIVE_BLOCKED", 409);
     if ((old.state === "archived") === archive)
       throw new LearningError("REVISION_CONFLICT", 409);
     if (

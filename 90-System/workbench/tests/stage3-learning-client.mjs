@@ -897,3 +897,47 @@ test("history opts into safe summaries, accepts legacy lists, and rejects extra 
       ).history(),
     );
 });
+
+for (const scenario of [
+  "server-rejection",
+  "network-lookalike",
+  "wrong-status",
+  "retryable",
+  "other-route",
+])
+  test(`archive refusal only unlocks a definite authenticated rejection: ${scenario}`, async () => {
+    const bodies = [];
+    const queue = new LearningMutationQueue(
+      client(async (_url, init) => {
+        bodies.push(JSON.parse(init.body));
+        if (scenario === "network-lookalike")
+          throw Object.assign(new Error("synthetic transport loss"), {
+            code: "ARCHIVE_BLOCKED",
+            status: 409,
+            retryable: false,
+          });
+        return json(
+          {
+            contractVersion: version,
+            error: {
+              code: "ARCHIVE_BLOCKED",
+              retryable: scenario === "retryable",
+              requestId: ids.operation,
+            },
+          },
+          scenario === "wrong-status" ? 503 : 409,
+        );
+      }),
+    );
+    await assert.rejects(
+      queue.perform(scenario === "other-route" ? "restore" : "archive", {
+        sessionId: ids.session,
+        expectedRevision: ids.revision,
+      }),
+    );
+    assert.equal(queue.hasPending, scenario !== "server-rejection");
+    if (queue.hasPending) {
+      await assert.rejects(queue.retry());
+      assert.deepEqual(bodies[1], bodies[0]);
+    } else await rejects(queue.retry(), "PENDING_OPERATION");
+  });

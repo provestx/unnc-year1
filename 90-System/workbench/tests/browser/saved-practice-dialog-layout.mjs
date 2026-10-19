@@ -33,11 +33,12 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
     import {useRef,useState} from 'react';
     import {createRoot} from 'react-dom/client';
     import {SavedPracticeDialog} from './app/learning/SavedPracticeDialog';
+    import {learningArchiveBlockedMessage} from './lib/learning/domain';
     import './app/learning/learning-records.css';
     const entry={sessionId:'synthetic',state:'active',summary:{materialTitle:'Synthetic saved practice title',answeredQuestions:1,totalQuestions:1},mode:'mastery'};
     const session={state:'active',mode:'mastery',source:{questions:[{questionId:'Q1',prompt:'Synthetic question'}]},answers:[{answerId:'A1',questionId:'Q1',text:'Long saved synthetic answer. '.repeat(500),grade:null}],job:null};
     const noop=()=>{};
-    function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={entry} session={loaded?session:null} busy={!loaded} writing={false} pending={false} error='' recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={noop} onRetry={noop}/>}</>}
+    function App(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false),[job,setJob]=useState(null),[error,setError]=useState(''),entryButton=useRef(null);window.finishLoading=()=>setLoaded(true);window.setGradeJob=setJob;window.rejectArchive=()=>setError(learningArchiveBlockedMessage);window.refreshes??=0;return <><button ref={entryButton} onClick={()=>{setLoaded(false);setOpen(true)}}>Open saved practice</button>{open&&<SavedPracticeDialog entry={entry} session={loaded?{...session,job}:null} busy={!loaded} writing={false} pending={false} error={error} recovery={null} entryButton={entryButton} onClose={()=>setOpen(false)} onContinue={noop} onDelete={()=>{throw Error('Deletion must not run')}} onRestore={noop} onRetry={()=>{window.refreshes++;setJob(null);setError('')}}/>}</>}
     createRoot(document.getElementById('root')).render(<App/>);`,
       loader: "tsx",
       resolveDir: app,
@@ -166,6 +167,56 @@ test("saved practice uses one centering offset with complete Tailwind CSS before
         await card.getByRole("status").waitFor();
       }
     }
+    const deleteButton = page.getByRole("button", {
+      name: "删除该练习",
+      exact: true,
+    });
+    for (const job of [
+      { state: "queued", delivery: "not_sent" },
+      { state: "running", delivery: "possibly_sent" },
+      { state: "validated", delivery: "returned" },
+      { state: "unknown", delivery: "possibly_sent" },
+      { state: "cancelled", delivery: "possibly_sent" },
+    ]) {
+      await page.evaluate(async (job) => {
+        window.setGradeJob(job);
+        await new Promise(requestAnimationFrame);
+      }, job);
+      assert.equal(await deleteButton.isDisabled(), true);
+      await card
+        .getByText(/批改仍在处理或结果待确认，暂不能删除此练习/)
+        .waitFor();
+      await card
+        .getByRole("button", { name: "刷新当前练习", exact: true })
+        .click();
+      await page.waitForFunction(
+        () =>
+          !document.querySelector(".saved-practice-actions button:last-child")
+            .disabled,
+      );
+      assert.equal(await deleteButton.isEnabled(), true);
+    }
+    for (const job of [
+      { state: "complete", delivery: "returned" },
+      { state: "failed", delivery: "not_sent" },
+      { state: "failed", delivery: "returned" },
+      { state: "cancelled", delivery: "not_sent" },
+    ]) {
+      await page.evaluate(async (job) => {
+        window.setGradeJob(job);
+        await new Promise(requestAnimationFrame);
+      }, job);
+      assert.equal(await deleteButton.isEnabled(), true);
+    }
+    await page.evaluate(async () => {
+      window.rejectArchive();
+      await new Promise(requestAnimationFrame);
+    });
+    assert.equal(await deleteButton.isDisabled(), true);
+    await card
+      .getByRole("button", { name: "刷新当前练习", exact: true })
+      .click();
+    assert.equal(await page.evaluate(() => window.refreshes), 6);
     await page.getByRole("button", { name: "删除该练习", exact: true }).click();
     const confirmation = page.getByRole("alertdialog");
     await withinViewport(confirmation, `${width} delete confirmation`);
