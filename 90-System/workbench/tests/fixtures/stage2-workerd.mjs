@@ -42,7 +42,10 @@ export async function startParserWorker(
       `--cpu=${cpuSeconds}:${cpuSeconds}`,
       "--core=0:0",
       "--",
-      require.resolve("workerd/bin/workerd"),
+      // The npm JS shim inherits only stdio 0..2, dropping control fd 3 and
+      // leaving the native child outside our PID-based resource/cleanup guard.
+      // Use the package's resolved native binary so prlimit owns that process.
+      require("workerd").default,
       "serve",
       "-I" + path.join(app, "node_modules"),
       path.join(temp, "parser.capnp"),

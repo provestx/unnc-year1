@@ -42,6 +42,63 @@ test("workerd accepts standard DEFLATE compression flags used by Office, while e
     );
 });
 
+test("workerd resolves root-relative OOXML parts without network, filesystem escape or external actions", async (t) => {
+  const w = await startParserWorker(t);
+  for (const kind of ["pptx", "docx"]) {
+    const parts = unzipSync(officeSample(kind));
+    for (const name of Object.keys(parts).filter((name) =>
+      name.endsWith(".rels"),
+    )) {
+      let xml = new TextDecoder().decode(parts[name]);
+      xml = xml.replace(
+        /Target="([^"]+)"/g,
+        (_, target) =>
+          `Target="/${name === "_rels/.rels" ? target : "ppt/" + target}"`,
+      );
+      parts[name] = strToU8(xml);
+    }
+    const safe = await w.parse(zipSync(parts), `rooted.${kind}`);
+    assert.equal(safe.status, 200, JSON.stringify(safe));
+    assert.equal(safe.value.unitCount, 1);
+    assert.equal(safe.value.textChars, 41);
+  }
+  const parts = unzipSync(officeSample("pptx"));
+  const key = "ppt/_rels/presentation.xml.rels";
+  const xml = new TextDecoder().decode(parts[key]);
+  for (const target of [
+    "//external.invalid/slide.xml",
+    "/../ppt/slides/slide1.xml",
+    "/ppt/../../ppt/slides/slide1.xml",
+    "/ppt/%2e%2e/slides/slide1.xml",
+  ]) {
+    const result = await w.parse(
+      zipSync({
+        ...parts,
+        [key]: strToU8(
+          xml.replace('Target="slides/slide1.xml"', `Target="${target}"`),
+        ),
+      }),
+      "blocked.pptx",
+    );
+    assert.equal(result.status, 422);
+    assert.equal(result.value.code, "UNSAFE_OUTPUT");
+  }
+  const external = xml.replace(
+    'Target="slides/slide1.xml"',
+    'Target="/ppt/slides/slide1.xml" TargetMode="External"',
+  );
+  assert.equal(
+    (
+      await w.parse(
+        zipSync({ ...parts, [key]: strToU8(external) }),
+        "external.pptx",
+      )
+    ).value.code,
+    "UNSAFE_OUTPUT",
+  );
+  assert.equal(w.metrics().resourceFailure, null);
+});
+
 test("unread Office metadata can reuse a namespace prefix; extracted main-part namespace shadowing still fails", async (t) => {
   const w = await startParserWorker(t);
   const parts = unzipSync(officeSample("pptx"));

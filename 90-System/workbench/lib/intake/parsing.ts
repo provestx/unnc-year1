@@ -850,11 +850,17 @@ function relationships(
     if (!id || !type || !target || result.has(id)) throw bad();
     if (
       (mode !== undefined && mode !== "Internal") ||
-      /^(?:[A-Za-z][\w+.-]*:|\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
+      /^(?:[A-Za-z][\w+.-]*:|\/\/|\\)|[\x00-\x1f\\%#?]/.test(target) ||
       /vba|macro|oleObject|activeX|attachedTemplate/i.test(type)
     )
       throw unsafe();
-    const base = part === "_rels/.rels" ? [] : part.split("/").slice(0, -2);
+    // A single leading slash addresses the package root, never the host
+    // filesystem. Resolve only against validated ZIP entries; keep rejecting
+    // authority URLs and any dot segment that escapes above the package root.
+    const base =
+      target.startsWith("/") || part === "_rels/.rels"
+        ? []
+        : part.split("/").slice(0, -2);
     for (const segment of target.split("/")) {
       if (segment === "..") {
         if (!base.length) throw unsafe();

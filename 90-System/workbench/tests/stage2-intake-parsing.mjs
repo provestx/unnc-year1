@@ -599,6 +599,97 @@ test("PPTX follows explicit presentation order and DOCX reports a document unit,
   assert.equal(docx.pages[0].text, "Read & prepare.\nTwo paragraphs.");
   assert.ok(docx.fidelity.includes("docx_not_paginated"));
 });
+test("OOXML root-relative internal relationships resolve within the package in inspection and parsing", async () => {
+  for (const kind of ["pptx", "docx"]) {
+    const parts = officeParts(kind);
+    const original = await p.parseDocument(
+      officeFixture(parts),
+      `relative.${kind}`,
+    );
+    parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+      'Target="',
+      'Target="/',
+    );
+    if (kind === "pptx")
+      parts["ppt/_rels/presentation.xml.rels"] = parts[
+        "ppt/_rels/presentation.xml.rels"
+      ].replaceAll('Target="slides/', 'Target="/ppt/slides/');
+    const bytes = officeFixture(parts);
+    assert.equal(
+      p.inspectDocument(bytes, `rooted.${kind}`).byteLength,
+      bytes.length,
+    );
+    assert.deepEqual(
+      (await p.parseDocument(bytes, `rooted.${kind}`)).pages,
+      original.pages,
+    );
+  }
+});
+
+test("root-relative relationship compatibility still refuses package escape, external targets and actions", async () => {
+  const parts = officeParts();
+  const key = "ppt/_rels/presentation.xml.rels";
+  for (const target of [
+    "//external.invalid/ppt/slides/slide1.xml",
+    "///ppt/slides/slide1.xml",
+    "/../ppt/slides/slide1.xml",
+    "/ppt/../../ppt/slides/slide1.xml",
+    "/ppt/%2e%2e/slides/slide1.xml",
+    "/ppt/slides/slide1.xml#fragment",
+    "/ppt/slides/slide1.xml?query",
+    "https://external.invalid/slide.xml",
+    "file:/ppt/slides/slide1.xml",
+    "C:/ppt/slides/slide1.xml",
+    String.raw`\\external.invalid\slide.xml`,
+    String.raw`/ppt\slides/slide1.xml`,
+  ]) {
+    const modified = {
+      ...parts,
+      [key]: parts[key].replace(
+        'Target="slides/slide1.xml"',
+        `Target="${target}"`,
+      ),
+    };
+    const bytes = officeFixture(modified);
+    assert.throws(
+      () => p.inspectDocument(bytes, "unsafe.pptx"),
+      code("UNSAFE_OUTPUT"),
+      target,
+    );
+    await assert.rejects(
+      p.parseDocument(bytes, "unsafe.pptx"),
+      code("UNSAFE_OUTPUT"),
+      target,
+    );
+  }
+  for (const attribute of [
+    'TargetMode="External"',
+    `Type="${officeRelNs}/oleObject"`,
+  ]) {
+    const rel = `<Relationships xmlns="${relNs}"><Relationship Id="first" Type="${officeRelNs}/slide" Target="/ppt/slides/slide1.xml"/></Relationships>`;
+    const xml = attribute.startsWith("Type=")
+      ? rel.replace(`Type="${officeRelNs}/slide"`, attribute)
+      : rel.replace("/>", ` ${attribute}/>`);
+    await assert.rejects(
+      p.parseDocument(officeFixture({ ...parts, [key]: xml }), "actions.pptx"),
+      code("UNSAFE_OUTPUT"),
+    );
+  }
+  await assert.rejects(
+    p.parseDocument(
+      officeFixture({
+        ...parts,
+        [key]: parts[key].replace(
+          'Target="slides/slide1.xml"',
+          'Target="/missing/slide1.xml"',
+        ),
+      }),
+      "missing.pptx",
+    ),
+    code("INVALID_INPUT"),
+  );
+});
+
 test("Office package subtype and stored/deflated integrity are verified", async () => {
   await assert.rejects(
     p.parseDocument(officeFixture(), "wrong.docx"),
