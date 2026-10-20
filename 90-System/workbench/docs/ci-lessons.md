@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-20：PR153 扩展相关范围后发现七项身份与批改恢复失败
+
+- [39365326232/job118440748088](https://github.com/provestx/unnc-year1/actions/runs/39365326232/job/118440748088)，候选与实际 checkout `2b63462e5e7344e9192aeb48a16d6395265796c1`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。格式与TypeScript通过，相关35文件分两批：首批224/224，次批189项182 pass / 7 fail / 0 cancelled；总计406 pass / 7 fail。运行器正确失败，不能计尾部文件整体通过；不是超时。
+- 精确80c独立worktree与最终候选同样7/7失败，逐项状态与堆栈一致。确认是旧夹具/断言：stage3 未启用生产 materialLifecycle 选项时未授权初始题返回 null，clean-page 仍403；为该资格测试安装已有0010并开启真实生命周期守卫，保留两种外人读取403。取消实际中断发送返回503/UNAVAILABLE，继续断言cancelled、无晚到评分、无掌握度写入和一次发送。旧UNKNOWN会话归档应为409/ARCHIVE_BLOCKED并逐字保留历史；维护入口应断言现有中文维护响应及维护/重试头、零写入、原cookie恢复。已验证回执后的重试只GET、不再期待重复POST；archive的明确revision409也应只读恢复，普通grade仍保留未知投递。产品代码、权限、状态机和门禁均未修改。相同7项修复后7/7通过。
+- 整合来源 [39365373495/job118440899795](https://github.com/provestx/unnc-year1/actions/runs/39365373495/job/118440899795)，候选/checkout `201aa45c9a1c846bd49d4b3518abd571fffcebfc`：44文件中首20文件234/234；第二20文件276 pass / 3 fail / 4 cancelled，因共用420000ms截止只剩214556ms而ETIMEDOUT，其余未确认。三个断言失败与上述相同；不把超时尾部算通过。按原计划先完成并合并PR153的35文件相关验证，再让PR154基于该真实main验证自身差异和最终整合tree；不修改选择器/时限，不跳过本应选中的文件，不重跑旧失败run。
+- 未合并或发布，真实AI与生产数据写入均0。旧基线和修复日志为本地合成隔离环境，不能称生产验收。
+
 ## 2026-10-20：PR153 上传测试仍混淆 20 份待处理与 5 个执行名额
 
 - 同一装配问题也出现在已创建的整合候选 `6fba9486140a76c226c6d79cf8684a02b5bf6854`：[39364700912/job118438744577](https://github.com/provestx/unnc-year1/actions/runs/39364700912/job/118438744577)，实际 checkout 同候选；首批259项258 pass / 1 fail / 0 cancelled，TypeScript和格式通过，尾部未完成。该来源未合并或发布，须由修复后的最终整合候选重新验证。
