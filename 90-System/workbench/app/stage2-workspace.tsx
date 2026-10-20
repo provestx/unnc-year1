@@ -90,7 +90,7 @@ type WorkspaceProps = {
   invalidFollowupTarget?: boolean;
   onFollowup?: (basis: FollowupBasis) => void;
   onPracticeSessionClose?: () => void;
-  onViewReport?: (sessionId: string) => void;
+  onViewReport?: (sessionId: string, operationId?: string) => void;
   reportOpen?: boolean;
   onPractice?: (
     sessionId?: string,

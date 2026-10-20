@@ -59,16 +59,18 @@ fs.writeFileSync(
   path.join(temp, "harness.tsx"),
   `
 
+import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {GradingReportPage} from ${JSON.stringify(path.join(app, "app/learning/GradingReportPage.tsx"))};
 import {ViewReadCacheProvider} from ${JSON.stringify(path.join(app, "hooks/use-retained-state.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import {useWorkbenchLocation} from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
 function Harness(){
+ const [practiceRequestId,setPracticeRequestId]=useState(0);
  const {location:route,navigate,backFromReport}=useWorkbenchLocation(()=>false);
  return <ViewReadCacheProvider scope='synthetic'><button onClick={()=>navigate({view:'practice',mode:'drill'})}>切换精细追问</button><div hidden={route.view==='report'}><PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken='${"c".repeat(64)}' mode='synthetic' presentation='practice' materialVersionId='${material}' practiceSessionId={route.psid||undefined}
  onSessionOpen={value=>navigate({view:'practice',mode:'mastery',psid:value})}
- onViewReport={id=>navigate({view:'report',rroute:id})} onSessionClose={()=>navigate({psid:''})}/></div>{route.view==='report'&&<GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={route.rroute} onBack={backFromReport}/>}</ViewReadCacheProvider>;
+ practiceRequestId={practiceRequestId} suspended={route.view==='report'} onViewReport={(id,op)=>navigate({view:'report',rroute:id,rop:op||''})} onSessionClose={()=>navigate({psid:''})}/></div>{route.view==='report'&&<GradingReportPage principal={${JSON.stringify(principal)}} csrfToken='synthetic' sessionId={route.rroute} operationId={route.rop||undefined} onBack={backFromReport} onResume={()=>{setPracticeRequestId(n=>n+1);navigate({view:'practice',mode:'mastery',psid:route.rroute});}}/>}</ViewReadCacheProvider>;
 }
 createRoot(document.getElementById('root')).render(<Harness/>);`,
 );
@@ -171,7 +173,10 @@ const server = http.createServer(async (request, response) => {
           verdict: "correct",
           errorKind: "none",
           feedback: `Feedback for ${answer.questionId} in current session.`,
-          keyPoints: ["Synthetic explanation"],
+          report: {
+            missingPoints: [],
+            allPoints: ["Synthetic explanation", "Synthetic complete point"],
+          },
           nextPrompt: "Explain again?",
           sources,
         };
@@ -235,6 +240,7 @@ const server = http.createServer(async (request, response) => {
   }
   if (route === "grade") {
     gradeCalls++;
+    assert.equal(request.headers["x-learning-execution"], "background");
     assert.ok(
       questions.every((question) =>
         session.answers
@@ -424,35 +430,133 @@ try {
     true,
   );
   await grade.click();
-  await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
+  await page.waitForURL(
+    (url) => url.pathname === `/practice/reports/${session.sessionId}`,
+  );
+  await page
+    .getByRole("heading", { name: "等待开始批改", exact: true })
+    .waitFor();
+  const reportUrl = page.url();
+  assert.equal(
+    new URL(reportUrl).searchParams.get("rop"),
+    session.job.operationId,
+  );
+  assert.equal(completeGrade, false, "navigation precedes completion");
   assert.equal(gradeCalls, 1);
-  completeGrade = true;
-  // GET-only background completion exposes the report without a manual refresh
-  // or automatic navigation away from the current editor.
-  const feedback = page.getByRole("link", {
-    name: "查看批改报告",
-    exact: true,
-  });
-  await feedback.waitFor();
-  assert.equal(new URL(page.url()).pathname, "/practice/mastery");
+  assert.equal(await page.locator(".grading-report-page nav").count(), 0);
+  await page.waitForFunction(
+    () => document.activeElement?.textContent === "批改报告",
+  );
   assert.equal(
     await page
-      .getByRole("region", { name: "本轮批改反馈", exact: true })
-      .count(),
-    0,
+      .locator(".report-status-motion")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "report-status-spin",
   );
-  await feedback.click();
-  await page.getByRole("region", { name: "批改报告", exact: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(
+    await page
+      .locator(".report-status-motion")
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const evidence = process.env.UNNC_SUBMIT_EVIDENCE_DIR;
+  if (evidence) {
+    fs.mkdirSync(evidence, { recursive: true });
+    await page.locator(".grading-report-page").screenshot({
+      path: path.join(evidence, "queued-390.png"),
+    });
+  }
+  await page.reload();
   await page
-    .getByText("Feedback for Q1 in current session.", { exact: false })
+    .getByRole("heading", { name: "等待开始批改", exact: true })
+    .waitFor();
+  assert.equal(gradeCalls, 1);
+  await page.getByRole("button", { name: "返回", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/practice/mastery");
+  await page.getByRole("button", { name: "AI 批改中…", exact: true }).waitFor();
+  assert.equal(gradeCalls, 1);
+  await page.goForward();
+  await page.waitForURL(reportUrl);
+  await page
+    .getByRole("heading", { name: "等待开始批改", exact: true })
+    .waitFor();
+  completeGrade = true;
+  await page.locator('[data-report-phase="complete"]').waitFor();
+  await page
+    .getByText("Feedback for Q1 in current session.", { exact: true })
+    .waitFor();
+  await page
+    .getByText("Synthetic complete point", { exact: true })
+    .first()
+    .waitFor();
+  assert.equal(page.url(), reportUrl, "completion stays on the same report");
+  assert.equal(gradeCalls, 1);
+  if (evidence) {
+    await page.locator(".grading-report-page").screenshot({
+      path: path.join(evidence, "complete-390.png"),
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.locator(".grading-report-page").screenshot({
+      path: path.join(evidence, "complete-1280.png"),
+    });
+  }
+  session.job.state = "failed";
+  session.job.delivery = "not_sent";
+  session.job.failureCode = "USAGE_LIMIT";
+  session.revision = randomUUID();
+  session.answers.forEach((a) => (a.grade = null));
+  await page.reload();
+  await page.getByText("本次批改未完成", { exact: true }).waitFor();
+  await page
+    .getByText(
+      "批改额度不足，本次未发送。 回答已保留，可返回练习核对后重试。",
+      { exact: true },
+    )
+    .waitFor();
+  await page
+    .getByRole("button", { name: "重新读取批改状态", exact: true })
+    .click();
+  await page.getByText("本次批改未完成", { exact: true }).waitFor();
+  assert.equal(gradeCalls, 1, "controlled retry is GET-only");
+  if (evidence) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".grading-report-page").screenshot({
+      path: path.join(evidence, "failed-390.png"),
+    });
+  }
+  await page
+    .getByRole("button", { name: "返回作答页核对后重试", exact: true })
+    .click();
+  await page.waitForURL((url) => url.pathname === "/practice/mastery");
+  await page
+    .getByRole("button", { name: "开始 AI 批改", exact: true })
     .waitFor();
   assert.equal(
-    new URL(page.url()).pathname,
-    `/practice/reports/${session.sessionId}`,
+    await page
+      .getByRole("button", { name: "开始 AI 批改", exact: true })
+      .isEnabled(),
+    true,
   );
+  assert.equal(gradeCalls, 1, "returning to edit does not start another grade");
+  await page.goBack();
+  await page
+    .getByRole("heading", { name: "本次批改未完成", exact: true })
+    .waitFor();
+  session.job.state = "unknown";
+  session.job.delivery = "possibly_sent";
+  session.job.failureCode = "GRADE_UNCERTAIN";
+  session.revision = randomUUID();
+  await page.reload();
+  await page
+    .getByRole("heading", { name: "批改结果待确认", exact: true })
+    .waitFor();
   assert.equal(
-    await page.evaluate(() => document.activeElement.textContent),
-    "批改报告",
+    await page
+      .getByRole("button", { name: "返回作答页核对后重试", exact: true })
+      .count(),
+    0,
   );
   assert.equal(gradeCalls, 1);
   await page.getByRole("button", { name: "切换精细追问", exact: true }).click();
@@ -460,7 +564,7 @@ try {
   assert.equal(new URL(page.url()).searchParams.has("psid"), false);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; one complete grade; independent report navigation; mobile layout; no real AI.",
+    "PASS: focused all-question page; autosave; reload/resume; whitespace and clearing block grading; read failure is distinct from empty/loading; failed readback blocks grade; lost save reply reuses operation; accepted grade immediately navigates; GET-only polling, refresh/back and controlled failures; reduced motion; mobile layout; no real AI.",
   );
 } finally {
   await browser.close();

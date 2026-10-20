@@ -68,6 +68,7 @@ export type Stage2Adapters = {
   ) => Promise<unknown>;
   saveTask?: (principal: TrustedPrincipal, input: unknown) => Promise<unknown>;
   learning?: PrivateLearningService;
+  learningBackground?: boolean;
   materialLibrary?: (
     principal: TrustedPrincipal,
   ) => Promise<readonly OwnedMaterial[]>;
@@ -409,14 +410,19 @@ async function dispatch(
     else if (path.endsWith("/restore"))
       receipt = await learning.restore(principal, input);
     else if (path.endsWith("/grade")) {
+      const background =
+        request.headers.get("X-Learning-Execution") === "background";
+      if (background && !adapters.learningBackground)
+        throw new Stage2BoundaryError("UNAVAILABLE", 503);
       receipt = await learning.requestGrade(principal, input);
       // Same authenticated principal remains in this HTTP request; never
       // reconstruct it from a queue/job or serialize the session credentials.
-      await learning.executeGrade(
-        principal,
-        receipt.sessionId,
-        receipt.operationId,
-      );
+      if (!background)
+        await learning.executeGrade(
+          principal,
+          receipt.sessionId,
+          receipt.operationId,
+        );
     } else throw new Stage2BoundaryError("NOT_FOUND");
     // Older clients require a receipt-only envelope. Opt in explicitly so mixed
     // asset versions keep their existing strict response validation.

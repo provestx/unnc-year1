@@ -1,3 +1,4 @@
+import { acceptedLearningPrincipal } from "./learning/background-authority";
 import { createCourseCreation } from "./materials/course-creation";
 import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { MaterialLifecycleService } from "./materials/lifecycle";
@@ -398,6 +399,7 @@ export function createStage2Modules(
       ...receipt,
       contributor: await projectContributor(db, receipt.contributor),
     }),
+    learningBackground: Boolean(options.learning),
     learningModelMode: options.modelDomainPorts
       ? "reviewed"
       : options.learning?.model?.enabled
@@ -585,6 +587,61 @@ export function createStage2Modules(
         (await repository.courses(accountId)).map(validateCourseIdentity),
       ),
     background: {
+      async learning(dryRun) {
+        if (!modules.learning) return [];
+        if (!dryRun) await assertMaintenanceOpen(db);
+        const rows = await db
+          .prepare(
+            "SELECT session_id,json_extract(payload,'$.job.operationId') operation_id FROM private_learning_sessions WHERE state='active' AND json_extract(payload,'$.mode') IS NOT 'drill' AND json_extract(payload,'$.job.state') IN ('queued','validated') AND json_type(payload,'$.job.authorizationRevision')='text' AND json_extract(payload,'$.job.authorizationRevision')=('g:'||COALESCE((SELECT revision FROM account_grant_state WHERE user_id=owner_id),'ungranted')||'.o:'||COALESCE((SELECT revision FROM platform_owner WHERE singleton=1 AND user_id=owner_id),'-')) ORDER BY updated_at,session_id LIMIT 2",
+          )
+          .all<{ session_id: string; operation_id: string }>();
+        if (!rows.success) throw new AccessError("UNAVAILABLE", 503, true);
+        if (dryRun) return rows.results.map((row) => row.session_id);
+        const completed: string[] = [];
+        for (const row of rows.results) {
+          let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
+            null;
+          try {
+            actor = await acceptedLearningPrincipal(
+              db,
+              row.session_id,
+              row.operation_id,
+            );
+            if (!actor) continue;
+            await modules.learning.executeGrade(
+              actor,
+              row.session_id,
+              row.operation_id,
+            );
+            completed.push(row.session_id);
+          } catch (error) {
+            // A durable running/UNKNOWN claim is never re-sent by this scanner.
+            const code = (error as { code?: unknown })?.code;
+            if (actor) {
+              try {
+                await modules.learning.rejectQueuedGrade(
+                  actor,
+                  row.session_id,
+                  row.operation_id,
+                  typeof code === "string" ? code : "UNAVAILABLE",
+                );
+              } catch {
+                /* Concurrent claim/revocation stays fenced for read-only recovery. */
+              }
+            }
+            console.warn(
+              JSON.stringify({
+                step: "learning_background",
+                code:
+                  typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
+                    ? code
+                    : "UNAVAILABLE",
+              }),
+            );
+          }
+        }
+        return completed;
+      },
       automatic: (dryRun = true) =>
         runAutomaticUploads(repository, intake, dryRun),
       async process(job) {
