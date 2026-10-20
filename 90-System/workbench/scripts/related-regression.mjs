@@ -68,6 +68,10 @@ const domains = [
     /^(?:cloud\/access|lib\/access)\/|^cloud\/accounts\.ts$/,
     ["native-account-policy-1-1", "stage2-access-identity-d1"],
   ],
+  [
+    /^cloud\/accounts\.ts$/,
+    ["multiuser-accounts", "login-form-challenge", "ordinary-site-maintenance"],
+  ],
   // Reset pages and reset persistence enter the shared handler graph. Select
   // every reset suite and its identity/audit seams rather than treating all
   // unrelated server fixtures that assemble that handler as reset consumers.

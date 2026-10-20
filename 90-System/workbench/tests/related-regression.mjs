@@ -322,6 +322,36 @@ test("CI bash pipeline preserves selector failure through tee", (t) => {
   );
 });
 
+test("auth router changes retain CSRF, challenge, native identity and maintenance checks", (t) => {
+  const f = fixture(t);
+  const names = [
+    "multiuser-accounts",
+    "login-form-challenge",
+    "ordinary-site-maintenance",
+    "native-account-policy-1-1",
+    "stage2-access-identity-d1",
+  ];
+  f.write("cloud/accounts.ts", "export const version = 1;\n");
+  f.write("cloud/handler.ts", "import './accounts.ts';\n");
+  for (const name of names)
+    f.write(`tests/${name}.mjs`, "// Required authentication guard.\n");
+  f.write("tests/unrelated-handler.mjs", "import '../cloud/handler.ts';\n");
+  const base = f.commit();
+  f.write("cloud/accounts.ts", "export const version = 2;\n");
+  const head = f.commit();
+  assert.deepEqual(
+    selectRelatedRegression({ cwd: f.cwd, base, head }).selectedFiles,
+    names.map((name) => `tests/${name}.mjs`).sort(),
+  );
+  f.write(
+    "tests/multiuser-accounts.mjs",
+    "console.error('AUTH_CSRF_FAILURE_SENTINEL');process.exit(17);\n",
+  );
+  const result = f.child(f.commit(), { RELATED_BASE_SHA: base });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout + result.stderr, /AUTH_CSRF_FAILURE_SENTINEL/);
+});
+
 test("durable upload scheduler keeps direct alarm and runner coverage without global handler fan-out", (t) => {
   const f = fixture(t);
   const names = [
