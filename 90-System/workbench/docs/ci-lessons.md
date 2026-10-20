@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-20：中间main未登记为最终固定发布来源，被来源检查拒绝
+
+- [39369813050/job118454905404](https://github.com/provestx/unnc-year1/actions/runs/39369813050/job/118454905404)，候选及实际checkout `6f673fc0e51c4bd7b7f265c916e5c82724555ed2`。失败作业为`promotion_provenance`，命令`node scripts/release-ci-status.mjs --promotion-provenance`，报`Main must be the merge of the final integration pull request`。其余四个测试作业跳过；这是部署来源校验拒绝，不是产品测试失败。
+- 该main是PR153的普通合并，tree `50f9ea337e9e7517ba086c3dda8a7e0e0f5b34bb`与已通过413/413相关检查的来源`6bab72ddc7562501f35e5f4b6e5a033c8d9beb99`一致。153未登记固定热修来源，脚本因此进入默认`codex/1.1-integration`规则并正确拒绝；不能补登记153来假装中间版本是最终来源，也不能重跑已不再是当前main的旧run。
+- 后续PR154已合并且登记其精确分支；最终PR155候选`9020a126ceee88e0308487d593d4f86b4290e453`基于真实main`a00128b6ca99250ee28a5afa0177508ab4a63ca5`，登记155精确分支并保留全部原校验。应待155最终CI通过后正常合并，回读该新main与来源树及分支head，再观察其新的promotion_provenance；旧失败不rerun，不放宽来源检查，不额外执行全量回归。
+- 本复盘单独保存在已关闭的PR153云端隔离分支，便于后续文档整合；不改动正在验证的155最终树。工作流实读确认仅push main或固定integration，以及pull_request事件才启动；此闭合分支的文档保存不触发重复CI，不作为发布来源或测试通过证据。
+
 ## 2026-10-20：PR153 串行相关测试耗尽受限运行预算
 
 - [39367351024/job118447092017](https://github.com/provestx/unnc-year1/actions/runs/39367351024/job/118447092017)，候选及实际 checkout `9bcb5bff6cac4f7bfd1578ba030ef19e0b8c7cef`，base仍为`80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。安装、格式、TypeScript通过。前两个10文件批次分别110/110、114/114，耗时95830ms及198032ms；第三批只剩216035ms，144 pass / 0 assertion fail / 3 cancelled后ETIMEDOUT，最后5文件未启动。仅20文件完整确认，不能把其余15文件计通过。
