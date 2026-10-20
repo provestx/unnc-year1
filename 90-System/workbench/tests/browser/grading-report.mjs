@@ -425,9 +425,9 @@ try {
     .waitFor();
   assert.equal(await page.getByText("正确", { exact: true }).count(), 0);
   for (const [next, message] of [
-    ["running", "批改仍在处理中。可以稍后返回查看，当前不会重新提交批改。"],
-    ["job-failed", "本轮批改未完成，已保存的回答仍在。这里仅展示已有反馈。"],
-    ["unknown", "本轮批改结果尚未确认或已停止，仅展示已有反馈。"],
+    ["running", "后台正在检查你的回答，完成后会直接显示在此页。"],
+    ["job-failed", "本次批改未完成"],
+    ["unknown", "批改结果待确认"],
     ["explicit-empty", "本次批改明确记录：未发现遗漏要点。"],
   ]) {
     behavior = next;

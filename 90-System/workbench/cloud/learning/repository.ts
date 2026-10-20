@@ -61,6 +61,11 @@ const sessionSchema = z
           "unknown",
           "cancelled",
         ]),
+        authorizationRevision: z.string().min(1).max(120).optional(),
+        failureCode: z
+          .string()
+          .regex(/^[A-Z_]{1,40}$/)
+          .optional(),
         answerIds: z.array(uuid).min(1).max(20),
         validatedGrade: gradeSchema.optional(),
         delivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),

@@ -21,9 +21,10 @@ async function bundle(t, native = false) {
   await build({
     stdin: {
       contents: `export {RoutineFire} from "./cloud/routine-fire.ts";
-      ${native ? "" : 'export * from "./cloud/intake/automatic-wakeup.ts";'}
+      ${native ? "" : 'export * from "./cloud/intake/automatic-wakeup.ts"; export * from "./cloud/learning/background-wakeup.ts";'}
+      import {notifyLearningGradeWakeup} from "./cloud/learning/background-wakeup.ts";
       import {notifyAutomaticUploadWakeup} from "./cloud/intake/automatic-wakeup.ts";
-      export default {async fetch(request,env){await notifyAutomaticUploadWakeup(request,new Response("saved"),env.ROUTINE_FIRE);return new Response("saved");}};`,
+      export default {async fetch(request,env){await notifyAutomaticUploadWakeup(request,new Response("saved"),env.ROUTINE_FIRE);await notifyLearningGradeWakeup(request,new Response("saved"),env.ROUTINE_FIRE);return new Response("saved");}};`,
       resolveDir: app,
       loader: "ts",
     },
@@ -56,7 +57,7 @@ async function bundle(t, native = false) {
                   ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
                   : name === "assembly"
                     ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                    : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();}',
+                    : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
             }),
           );
         },
@@ -275,5 +276,44 @@ test("native workerd alarm continues after successful upload notification return
   assert.deepEqual(events, [
     { kind: "assembly", value: "" },
     { kind: "automatic", value: "* * * * *" },
+  ]);
+});
+
+test("native workerd learning alarm persists after accepted grade returns and invokes only the dedicated learning runner", async (t) => {
+  const { outfile } = await bundle(t, true);
+  const mf = new Miniflare({
+    modules: true,
+    modulesRoot: path.dirname(outfile),
+    scriptPath: outfile,
+    compatibilityDate: "2026-05-15",
+    durableObjects: {
+      ROUTINE_FIRE: { className: "RoutineFire", useSQLite: true },
+    },
+    d1Databases: ["DB"],
+    log: new NoOpLog(),
+    outboundService() {
+      throw Error("NETWORK_DISABLED");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db.exec("CREATE TABLE events(kind TEXT,value TEXT)");
+  const response = await mf.dispatchFetch(
+    "https://synthetic.invalid/api/local/v2/learning/grade",
+    { method: "POST", headers: { "X-Learning-Execution": "background" } },
+  );
+  assert.equal(await response.text(), "saved");
+  const deadline = Date.now() + 5000;
+  let events;
+  do {
+    events = (
+      await db.prepare("SELECT kind,value FROM events ORDER BY rowid").all()
+    ).results;
+    if (events.length === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } while (Date.now() < deadline);
+  assert.deepEqual(events, [
+    { kind: "assembly", value: "" },
+    { kind: "learning", value: "" },
   ]);
 });

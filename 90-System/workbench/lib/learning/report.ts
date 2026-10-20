@@ -15,6 +15,10 @@ export type GradingReport = {
   state: LearningSession["state"];
   readOnly: boolean;
   mode: "mastery" | "drill";
+  jobOperationId?: string;
+  jobDelivery?: NonNullable<LearningSession["job"]>["delivery"];
+  jobAnswerIds?: readonly string[];
+  failureCode?: string;
   jobState: NonNullable<LearningSession["job"]>["state"] | null;
   questions: { questionId: string; prompt: string; answers: Answer[] }[];
 };
@@ -29,6 +33,13 @@ const reportSchema = z
     state: z.enum(["active", "archived"]),
     readOnly: z.boolean(),
     mode: z.enum(["mastery", "drill"]),
+    jobOperationId: uuid.optional(),
+    jobDelivery: z.enum(["not_sent", "possibly_sent", "returned"]).optional(),
+    jobAnswerIds: z.array(uuid).min(1).max(20).optional(),
+    failureCode: z
+      .string()
+      .regex(/^[A-Z_]{1,40}$/)
+      .optional(),
     jobState: z
       .enum([
         "queued",
@@ -110,6 +121,18 @@ export function gradingReport(session: LearningSession): GradingReport {
     readOnly: Boolean(session.readOnly),
     mode: session.mode || "mastery",
     jobState: session.job?.state ?? null,
+    ...(session.job
+      ? {
+          jobOperationId: session.job.operationId,
+          jobAnswerIds: [...session.job.answerIds],
+          ...(session.job.delivery
+            ? { jobDelivery: session.job.delivery }
+            : {}),
+          ...(session.job.failureCode
+            ? { failureCode: session.job.failureCode }
+            : {}),
+        }
+      : {}),
     questions: session.source.questions.map((question) => ({
       questionId: question.questionId,
       // Guided sessions snapshot the actual question separately from its basis.

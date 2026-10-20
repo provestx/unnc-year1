@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-20：PR153 上传测试仍混淆 20 份待处理与 5 个执行名额
+
+- Run [39363697800/job118435511130](https://github.com/provestx/unnc-year1/actions/runs/39363697800/job/118435511130)，候选及实际 checkout 均 `40a32c5538fd9eaa1edaa4dc3a3121c8fd339ad6`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。格式、TypeScript 成功；选中90文件，首20文件183 pass / 1 fail / 0 cancelled，child exit1；尾部未执行，不能算通过。
+- 已确认：course-image-upload.mjs:136 仍要求第6份上传触发 ACTIVE_INTAKES；当前明确的待处理上限是20，执行上限5。相同旧文件在本地现有main产品代码重现 Missing expected rejection，并非报告后台处理造成上传放宽。修复前原文件失败，改为逐份接收至20、第21份拒绝后完整文件3/3通过；保留归属、文件内容、幂等、原件零意外写入及零模型调用断言。
+- 同次选择中该用例由共享 fixtures/stage2-api.mjs 依赖选入。新增 acceptedLearningPrincipal 测试导出只被 phase15-production-model-ports 消费，移到该文件既有 additionalExports，恢复共享夹具；不修改选择器、时限或原产品门禁，不以减少依赖扩散掩盖旧断言。
+- 下次最小检查：上传和执行名额分开验证，测试辅助导出放在直接消费者；最终来源重新执行真实相关选择与全部选中尾部。此 run 不 rerun，不合并失败来源，不执行真实AI或生产数据写入。
+
 ## 2026-10-20：PR152 去重状态提示后旧操作测试仍期待重复 notice
 
 - Run [39362407745/job118431357596](https://github.com/provestx/unnc-year1/actions/runs/39362407745/job/118431357596)，候选及实际 checkout 均为 `20cd175991c92f778031602a6f5acbc9767ed935`，base `e42b26f505222182989ad383ebe59ae938824e0d`。格式、TypeScript 成功，相关 5 文件 43 项中 42 pass / 1 fail，取消 0，退出 1；独立格式 run39362407729 成功。未将失败候选合并或发布。
