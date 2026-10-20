@@ -45,6 +45,7 @@ export const browserRegressionNames = Object.freeze([
   "admin-target-controls",
   "admin-body-directory",
   "site-maintenance-page",
+  "login-challenge-recovery",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

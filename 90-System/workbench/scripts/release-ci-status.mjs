@@ -105,6 +105,7 @@ const timeoutUiSources = [
   [154, "codex/fix-legacy-intake-cancel-dirty-20261020"],
   [155, "codex/math-font-compatibility-20261020"],
   [157, "codex/admin-user-resource-ui-20261020"],
+  [158, "codex/fix-login-challenge-expiry-20261020"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,
