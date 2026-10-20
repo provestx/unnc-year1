@@ -868,7 +868,7 @@ test(
       )
     ).mastery;
     assert.equal(mastery[0].sessionId, fresh.sessionId);
-    await json(
+    const blockedArchive = await json(
       await f.call(ALICE, "/learning/archive", {
         method: "POST",
         input: mutation({
@@ -877,15 +877,21 @@ test(
           expectedRevision: historical.revision,
         }),
       }),
+      409,
     );
-    const archived = (
+    assert.equal(blockedArchive.error.code, "ARCHIVE_BLOCKED");
+    const protectedSession = (
       await json(
         await f.call(ALICE, "/learning/session?sessionId=" + old.sessionId),
       )
     ).session;
-    assert.equal(archived.state, "archived");
-    assert.equal(archived.answers[0].text, "SYNTHETIC_SOURCE_ONLY");
-    assert.equal(archived.answers[0].grade, null);
+    assert.deepEqual(
+      protectedSession,
+      historical,
+      "an unresolved old job cannot be archived or discarded",
+    );
+    assert.equal(protectedSession.answers[0].text, "SYNTHETIC_SOURCE_ONLY");
+    assert.equal(protectedSession.answers[0].grade, null);
     assert.equal(f.sendCount, 2);
   },
 );

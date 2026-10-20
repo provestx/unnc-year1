@@ -254,8 +254,9 @@ test("receipt followed by readback 409 retains the original operation and writes
   const result = await queue.retry();
   assert.deepEqual(
     f.requests.filter((r) => r.body).map((r) => r.body),
-    [original, original],
+    [original],
   );
+  assert.equal(await f.count(original.operationId), 1);
   assert.equal(result.session.answers.length, 1);
   assert.equal(queue.hasPending, false);
 });
@@ -276,10 +277,15 @@ test("a previously validated receipt cannot become an uncommitted conflict on re
   f.intercept(null);
   const result = await queue.retry();
   const bodies = f.requests.filter((r) => r.body).map((r) => r.body);
-  assert.deepEqual(bodies, [bodies[0], bodies[0], bodies[0]]);
+  assert.deepEqual(
+    bodies,
+    [bodies[0]],
+    "a validated receipt only retries GET readback",
+  );
+  assert.equal(await f.count(bodies[0].operationId), 1);
   assert.equal(result.session.answers.length, 1);
 });
-test("only a validated nonretryable answer mutation revision 409 enables recovery", async (t) => {
+test("only a validated nonretryable answer/archive mutation revision 409 enables recovery", async (t) => {
   const f = await setup(t);
   for (const [name, reply, code] of [
     [
@@ -339,9 +345,18 @@ test("only a validated nonretryable answer mutation revision 409 enables recover
     );
     assert.equal(
       queue.hasConflict,
-      false,
-      "other routes are outside the answer-rejection fix",
+      route === "archive",
+      "archive conflict is GET-recoverable; ordinary grade delivery stays pending",
     );
+    if (route === "archive") {
+      const readsStart = f.requests.length;
+      f.intercept(null);
+      await queue.recoverConflict();
+      assert.equal(
+        f.requests.slice(readsStart).every((request) => !request.body),
+        true,
+      );
+    }
   }
 });
 test("one conflict read is in flight; abort rejects a late reply without unlocking", async (t) => {
