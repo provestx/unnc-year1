@@ -208,14 +208,13 @@ export async function withSiteMaintenanceRequest<T>(
       ? await readAccountAuthority(env.DB, identity.id)
       : null;
   const admin =
-    identity?.role === "admin" ||
     authority?.principal.role === "platform_owner" ||
     authority?.principal.role === "administrator";
   if (path === "/api/local/v2/admin/maintenance") {
     if (
       !identity ||
-      (identity.role !== "admin" &&
-        authority?.principal.role !== "platform_owner")
+      identity.role !== "user" ||
+      authority?.principal.role !== "platform_owner"
     )
       return Response.json({ error: "没有管理权限" }, { status: 403, headers });
     if (request.method === "GET") return Response.json(state, { headers });
@@ -257,27 +256,15 @@ export async function withSiteMaintenanceRequest<T>(
         { status: 422, headers },
       );
     const sessionHash = await tokenHash(identity.token);
-    const management =
-      identity.role === "admin"
-        ? identity.legacy
-          ? {
-              sql: `NOT EXISTS(SELECT 1 FROM auth_revoked_legacy WHERE token_hash=?) AND ?>${currentTime}`,
-              bindings: [
-                sessionHash,
-                Number(identity.token.split(".")[1]) * 1000,
-              ],
-            }
-          : {
-              sql: `EXISTS(SELECT 1 FROM auth_sessions s WHERE s.token_hash=? AND s.role='admin' AND s.user_id IS NULL AND ${currentSession})`,
-              bindings: [sessionHash],
-            }
-        : {
-            sql: `EXISTS(SELECT 1 FROM platform_owner o JOIN auth_sessions s ON s.user_id=o.user_id
-              JOIN auth_users u ON u.id=o.user_id
-              WHERE o.singleton=1 AND o.user_id=? AND o.revision=? AND s.token_hash=?
-              AND s.role='user' AND u.role='user' AND ${currentSession})`,
-            bindings: [identity.id, authority!.ownerRevision!, sessionHash],
-          };
+    // Legacy admin sessions (including signed cookies) have no maintenance
+    // permission. Recheck the native owner and exact session inside the write.
+    const management = {
+      sql: `EXISTS(SELECT 1 FROM platform_owner o JOIN auth_sessions s ON s.user_id=o.user_id
+        JOIN auth_users u ON u.id=o.user_id
+        WHERE o.singleton=1 AND o.user_id=? AND o.revision=? AND s.token_hash=?
+        AND s.role='user' AND u.role='user' AND ${currentSession})`,
+      bindings: [identity.id, authority!.ownerRevision!, sessionHash],
+    };
     const result = await env.DB.prepare(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${management.sql}
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`,

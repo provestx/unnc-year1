@@ -103,7 +103,7 @@ function fixture({
         { headers: { "Set-Cookie": `${prefix}-csrf=${FORM}${attributes}` } },
       );
     if (path === "/auth/login" && method === "POST") {
-      assert.equal(options.body.get("username"), "admin");
+      assert.equal(options.body.get("username"), "provest");
       assert.equal(options.body.get("password"), ADMIN_PASSWORD);
       assert.equal(options.body.get("csrfToken"), FORM);
       assert.equal(options.headers.Cookie, `${prefix}-csrf=${FORM}`);
@@ -120,7 +120,12 @@ function fixture({
     assert.equal(options.headers.Cookie, `${prefix}=${SESSION}`);
     if (path === "/auth/me")
       return json({
-        account: { role: "admin", username: "admin", id: "legacy:admin" },
+        account: {
+          role: "user",
+          username: "provest",
+          id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          canResetPasswords: true,
+        },
         csrfToken: CSRF,
       });
     if (path === "/auth/reset-accounts")
@@ -334,7 +339,7 @@ for (const accounts of [
   });
 }
 
-test("server must confirm admin identity; a normal account cannot list or reset", async () => {
+test("server must confirm provest reset permission; a normal account cannot list or reset", async () => {
   const f = fixture({
     overrides: {
       "GET /auth/me": () =>
@@ -350,6 +355,26 @@ test("server must confirm admin identity; a normal account cannot list or reset"
     false,
   );
   assertNoReset(f);
+});
+
+test("CLI refuses admin and provestx even when a response claims reset permission", async () => {
+  for (const username of ["admin", "provestx"]) {
+    const f = fixture({
+      overrides: {
+        "GET /auth/me": () =>
+          json({
+            account: { role: "admin", username, canResetPasswords: true },
+            csrfToken: CSRF,
+          }),
+      },
+    });
+    assert.equal((await f.run()).status, "failed");
+    assert.equal(
+      f.calls.some((call) => call.path === "/auth/reset-accounts"),
+      false,
+    );
+    assertNoReset(f);
+  }
 });
 
 test("static reset error output never prints remote error bodies or network exceptions", async () => {
@@ -612,7 +637,7 @@ test("the complete reset flow works through a raw TTY without displaying either 
     t.type(answer);
     t.input.write("\r");
   };
-  await enter("管理员密码：", ADMIN_PASSWORD);
+  await enter("provest 密码：", ADMIN_PASSWORD);
   await enter("选择序号", "1");
   await enter("输入 VERIFIED", "VERIFIED");
   await enter("请原样输入目标 ID", `${ID} ${USERNAME}`);

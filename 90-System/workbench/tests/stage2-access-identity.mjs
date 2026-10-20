@@ -695,6 +695,7 @@ test("flagged registration atomically saves display; case-insensitive login and 
     id: user.id,
     username: "MiXeD_1",
     role: "user",
+    canResetPasswords: false,
     usernameNormalized: "mixed_1",
     usernameDisplay: "MiXeD_1",
   });

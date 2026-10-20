@@ -50,6 +50,7 @@ import {
   accountLifecycleState,
 } from "./access/account-lifecycle";
 import { assertAccessReadActive } from "./access/grants";
+import { passwordResetAuthority } from "./access/password-reset-authority";
 import {
   readLegacyOwnerBinding,
   resolveLegacyOwnerLogin,
@@ -731,8 +732,8 @@ async function adminResetRequest(
   request: Request,
   identity: Identity,
 ) {
-  if (identity.role !== "admin")
-    return resetJson({ error: "此功能仅管理员可用" }, 403);
+  const authority = await passwordResetAuthority(env.DB, identity);
+  if (!authority) return resetJson({ error: "此功能仅 provest 可用" }, 403);
   const url = new URL(request.url),
     path = url.pathname;
   if (path === "/auth/accounts") {
@@ -745,7 +746,7 @@ async function adminResetRequest(
     if (request.method !== "GET")
       return resetJson({ error: "请求方法不允许" }, 405);
     return resetJson({
-      accounts: await listResetAccounts(env.DB),
+      accounts: await listResetAccounts(env.DB, authority),
       csrfToken: await csrfToken(identity),
     });
   }
@@ -765,7 +766,11 @@ async function adminResetRequest(
   if (path === "/auth/reset-links") {
     await reserve(env, request, "reset-admin", id.slice(0, 128));
     return resetJson(
-      await issueResetLink(env.DB, { id, username, origin: url.origin }),
+      await issueResetLink(
+        env.DB,
+        { id, username, origin: url.origin },
+        authority,
+      ),
     );
   }
   const releaseKdf = await kdfSlot(1);
@@ -781,6 +786,7 @@ async function adminResetRequest(
           confirmPassword: form.get("confirmPassword") || "",
         },
         releaseKdf,
+        authority,
       ),
     );
   } finally {
@@ -1127,6 +1133,10 @@ export async function accountAuth(
                   id: identity.id,
                   username: identity.username,
                   role: identity.role,
+                  canResetPasswords: !!(await passwordResetAuthority(
+                    env.DB,
+                    identity,
+                  ).catch(() => null)),
                   ...(env.STAGE2_ACCESS_ENABLED === "true"
                     ? {
                         usernameNormalized:

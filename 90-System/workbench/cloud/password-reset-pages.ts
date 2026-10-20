@@ -158,15 +158,15 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
       try {
         const me=await read('/auth/me',controller.signal);
         if(ended||sequence!==checkSequence||version!==expectedVersion)return;
-        if(me?.account?.role!=='admin'||me.account.id!==expectedId||me.csrfToken!==expectedCsrf){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
+        if(me?.account?.canResetPasswords!==true||me.account.id!==expectedId||me.csrfToken!==expectedCsrf){deny('登录或权限已变化，请重新以 provest 登录。');return;}
         validating=false;suspended=false;update();
-      } catch {if(!ended&&sequence===checkSequence)deny('无法确认管理员登录，请重新打开页面。');}
+      } catch {if(!ended&&sequence===checkSequence)deny('无法确认 provest 登录，请重新打开页面。');}
       finally {clearTimeout(timeout);if(validationController===controller)validationController=null;}
     };
     try {
       if(typeof BroadcastChannel!=='undefined'){
         channel=new BroadcastChannel('unnc-workbench-session-v1');
-        channel.onmessage=event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='session-ended'||(message.type==='account-changed'&&typeof message.id==='string'&&message.id&&message.id!==sessionId))deny('登录或权限已变化，请重新以管理员身份登录。');};
+        channel.onmessage=event=>{const message=event.data;if(!message||typeof message!=='object')return;if(message.type==='session-ended'||(message.type==='account-changed'&&typeof message.id==='string'&&message.id&&message.id!==sessionId))deny('登录或权限已变化，请重新以 provest 登录。');};
       }
     } catch {}
     window.addEventListener('blur',suspend);
@@ -190,12 +190,12 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
         const data=await response.json().catch(()=>null);
         if(ended||!allowed||validating||suspended||issuedVersion!==version||csrfToken!==issuedCsrf||document.visibilityState==='hidden')return;
         if(!response.ok){
-          if(response.status===401||response.status===403){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
+          if(response.status===401||response.status===403){deny('登录或权限已变化，请重新以 provest 登录。');return;}
           announce(response.status===429?'操作过于频繁，请稍后再试。':'暂时无法生成链接，请重新核对账号后再试。',true);return;
         }
         const current=await read('/auth/me',controller.signal);
         if(ended||!allowed||validating||suspended||issuedVersion!==version||document.visibilityState==='hidden')return;
-        if(current?.account?.role!=='admin'||current.account.id!==sessionId||current.csrfToken!==issuedCsrf){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
+        if(current?.account?.canResetPasswords!==true||current.account.id!==sessionId||current.csrfToken!==issuedCsrf){deny('登录或权限已变化，请重新以 provest 登录。');return;}
         const url=new URL(data?.url,window.location.origin),expiration=new Date(data?.expiresAt);
         if(url.origin!==window.location.origin||url.pathname!=='/auth/reset'||url.search||!/^#token=[a-f0-9]{64}$/.test(url.hash)||!Number.isFinite(expiration.getTime())||expiration.getTime()<=Date.now())throw new Error('invalid response');
         link.value=url.href;expires.textContent='有效期至 '+expiration.toLocaleString('zh-CN')+'，只能使用一次。';result.hidden=false;copy.disabled=false;
@@ -213,19 +213,19 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
       try {
         const me=await read('/auth/me');
         if(ended)return;
-        if(me?.account?.role!=='admin'||typeof me.account.id!=='string'||!me.account.id||typeof me.csrfToken!=='string'||!me.csrfToken){deny('只有管理员可以生成重置链接。请以管理员身份登录。');return;}
+        if(me?.account?.canResetPasswords!==true||typeof me.account.id!=='string'||!me.account.id||typeof me.csrfToken!=='string'||!me.csrfToken){deny('只有 provest 可以生成重置链接。请以 provest 登录。');return;}
         csrfToken=me.csrfToken;sessionId=me.account.id;
         const data=await read('/auth/reset-accounts');
         if(ended)return;
         const current=await read('/auth/me');
         if(ended)return;
-        if(current?.account?.role!=='admin'||current.account.id!==sessionId||current.csrfToken!==csrfToken){deny('登录或权限已变化，请重新以管理员身份登录。');return;}
+        if(current?.account?.canResetPasswords!==true||current.account.id!==sessionId||current.csrfToken!==csrfToken){deny('登录或权限已变化，请重新以 provest 登录。');return;}
         if(!Array.isArray(data?.accounts))throw new Error('invalid response');
         accounts=data.accounts.filter(account=>account&&typeof account.id==='string'&&account.id&&typeof account.username==='string'&&account.username&&account.id!==me.account.id&&(!account.role||account.role==='user')&&!${JSON.stringify(PROTECTED_RESET_USERNAMES)}.includes(account.username.toLowerCase()));
         const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='请选择用户名';select.replaceChildren(placeholder);
         accounts.forEach(account=>{const option=document.createElement('option');option.value=account.id;option.textContent=account.username;select.append(option);});
         allowed=true;announce(accounts.length?'请选择账号并核对身份。':'当前没有可重置的普通账号。');update();
-      } catch {if(!ended)deny('暂时无法读取账号，请确认管理员登录后重新打开页面。');}
+      } catch {if(!ended)deny('暂时无法读取账号，请确认 provest 登录后重新打开页面。');}
     })();
     window.addEventListener('pagehide',()=>{deny('请重新打开管理页面。');channel?.close();});
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
@@ -239,7 +239,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
 <label class="check" for="identityVerified"><input id="identityVerified" type="checkbox" required><span>我已核实账号本人的身份，并确认要重置此账号的密码</span></label>
 <label for="confirmUsername">再次输入用户名确认</label><input id="confirmUsername" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" required aria-describedby="confirmHint"><p class="hint" id="confirmHint">核实本人身份后，输入上方显示的完整用户名。</p>
 <button id="generateLink" type="submit" disabled>生成一次性链接</button></fieldset></form>
-<p class="status" id="adminStatus" role="status" aria-live="polite" aria-atomic="true">正在验证管理员身份…</p>
+<p class="status" id="adminStatus" role="status" aria-live="polite" aria-atomic="true">正在验证 provest 权限…</p>
 <section class="result" id="resetResult" hidden aria-labelledby="resultTitle"><h2 id="resultTitle">本人重置链接</h2><p>请仅私下发给账号本人，不要转发到群聊。本人完成改密后，原来的登录会话将全部退出。</p><label for="resetLink">复制此链接</label><input id="resetLink" type="text" readonly autocomplete="off" spellcheck="false" aria-describedby="linkExpires"><p class="hint" id="linkExpires"></p><button id="copyLink" type="button" disabled>复制链接</button><p class="hint">切换标签页后会清除链接显示。为同一账号重新生成链接后，之前的链接将失效。</p></section>
 <noscript><p class="notice">请开启 JavaScript 后重新打开页面。</p></noscript><footer><a href="/">返回工作台</a> · <a href="/auth/login">返回登录</a></footer>`,
     script,

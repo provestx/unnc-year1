@@ -29,7 +29,7 @@ const accounts = [
   { id: "synthetic-admin", username: "admin", role: "admin" },
   { id: "synthetic-preview", username: "preview", role: "preview" },
 ];
-let role = "admin",
+let role = "provest",
   adminCsrf = csrf,
   resetStatus = 200,
   resetLinksStatus = 200,
@@ -89,7 +89,12 @@ const server = http.createServer(async (request, response) => {
   }
   if (url.pathname === "/auth/me")
     return json(response, {
-      account: { id: "synthetic-admin", username: role, role },
+      account: {
+        id: "synthetic-provest",
+        username: role,
+        role: role === "provest" ? "user" : role,
+        canResetPasswords: role === "provest",
+      },
       csrfToken: adminCsrf,
     });
   if (url.pathname === "/auth/reset-accounts")
@@ -430,7 +435,7 @@ try {
   await check(
     "ordinary and preview identities never fetch account list",
     async () => {
-      for (const deniedRole of ["user", "preview"]) {
+      for (const deniedRole of ["admin", "provestx", "user", "preview"]) {
         const { ctx, page } = await context();
         role = deniedRole;
         requests.length = 0;
@@ -448,7 +453,7 @@ try {
         assert(await page.locator("#generateLink").isDisabled());
         await ctx.close();
       }
-      role = "admin";
+      role = "provest";
     },
   );
   await check(
@@ -649,7 +654,7 @@ try {
           () => document.getElementById("accountId").options.length === 0,
         );
         await assertAdminCleared(page);
-        role = "admin";
+        role = "provest";
         adminCsrf = csrf;
         await ctx.close();
       }
