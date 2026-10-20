@@ -133,10 +133,21 @@ test("valid PNG/PDF MIME metadata cannot block an ordinary owned course upload; 
     { code: "FORBIDDEN", status: 403 },
   );
   actor = ALICE;
+  assert.deepEqual([...f.objects.keys()].sort(), before);
+  // Twenty waiting uploads and five executing jobs are separate limits.
+  for (let index = 5; index < 20; index++) {
+    const accepted = await client.upload({
+      operationId: crypto.randomUUID(),
+      file: new File([screenshotPng()], `capacity-${index + 1}.png`),
+    });
+    assert.equal(accepted.state, "staged");
+    assert.equal(await count(), index + 1);
+  }
+  const fullObjects = [...f.objects.keys()].sort();
   await assert.rejects(
     client.upload({
       operationId: crypto.randomUUID(),
-      file: new File([screenshotPng()], "sixth.png"),
+      file: new File([screenshotPng()], "twenty-first.png"),
     }),
     (error) => {
       assert.equal(error.code, "USAGE_LIMIT");
@@ -156,8 +167,8 @@ test("valid PNG/PDF MIME metadata cannot block an ordinary owned course upload; 
     for (const key of ["classification", "tasks", "deadline"])
       assert.equal(form.has(key), false);
   }
-  assert.equal(await count(), 5);
-  assert.deepEqual([...f.objects.keys()].sort(), before);
+  assert.equal(await count(), 20);
+  assert.deepEqual([...f.objects.keys()].sort(), fullObjects);
   assert.equal(models, 0);
   assert.equal(f.jobs.length, 0);
   assert.equal(

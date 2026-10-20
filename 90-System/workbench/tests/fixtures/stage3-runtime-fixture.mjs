@@ -6,6 +6,7 @@ export { ALICE, BOB } from "./stage2-runtime-fixture.mjs";
 export async function stage3Fixture(
   t,
   {
+    api,
     runtime = "D1",
     origin = "http://127.0.0.1",
     modelMode = "synthetic",
@@ -21,6 +22,7 @@ export async function stage3Fixture(
   let bridge;
   let model;
   const f = await runtimeFixture(t, {
+    api,
     runtime,
     origin,
     ownerPreview,

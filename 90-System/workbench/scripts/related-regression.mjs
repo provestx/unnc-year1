@@ -223,7 +223,7 @@ export function runRelatedRegression({
     // Native D1/HTTP boundary suites can legitimately span several minutes.
     // Keep every selected file, bounded children and a bounded overall run;
     // never describe an interrupted or unattempted tail as passing.
-    const deadline = now() + 420000;
+    const deadline = now() + 510000;
     for (let offset = 0; offset < report.selectedFiles.length; offset += 20) {
       const remaining = deadline - now();
       if (remaining <= 0) {
@@ -235,7 +235,7 @@ export function runRelatedRegression({
       const timeout = Math.min(300000, remaining);
       const result = execute(
         process.execPath,
-        ["--test", "--test-concurrency=1", ...files],
+        ["--test", "--test-concurrency=2", ...files],
         { cwd, env: childEnv, stdio: "inherit", timeout },
       );
       status =

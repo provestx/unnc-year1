@@ -25,6 +25,7 @@ import {
 import { usableGuidedPrompt, type Answer } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import "./grading-report.css";
+import { reportProgress } from "../../lib/learning/report-progress";
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
 export function GradingAnswerFeedback({ answer }: { answer?: Answer }) {
@@ -117,13 +118,17 @@ export function GradingReportPage({
   principal,
   csrfToken,
   sessionId,
+  operationId,
   onBack,
+  onResume,
   onFollowup,
 }: {
   principal: TrustedPrincipal;
   csrfToken: string;
   sessionId: string;
+  operationId?: string;
   onBack: () => void;
+  onResume?: () => void;
   onFollowup?: (basis: FollowupBasis) => void;
 }) {
   const [reports, setReports] = useRetainedState<GradingReportCache>(
@@ -154,10 +159,12 @@ export function GradingReportPage({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
-  }, [sessionId]);
+  }, [sessionId, operationId]);
   useEffect(() => {
     if (!eligible) return;
     const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = Date.now() + 120000;
     const key = `learning:reports:session:${sessionId}`;
     const unsubscribe = registerResultQuery(
       accountId,
@@ -191,38 +198,69 @@ export function GradingReportPage({
           setReports((previous) => rememberGradingReport(previous, value));
       },
     );
-    void refreshResultQuery(accountId, key)
-      .then(() => {
-        if (controller.signal.aborted) return;
-        setState("ready");
-        setError("");
-      })
-      .catch((failure) => {
-        if (controller.signal.aborted) return;
-        if (
-          failure instanceof LearningClientError &&
-          [
-            "AUTH_REQUIRED",
-            "FORBIDDEN",
-            "NOT_FOUND",
-            "SOURCE_UNAVAILABLE",
-          ].includes(failure.code)
-        ) {
-          setLoaded(null);
-          setReports((previous) =>
-            Object.fromEntries(
-              Object.entries(previous).filter(([id]) => id !== sessionId),
-            ),
-          );
-          setError("这份报告暂不可访问，请核对登录账号和练习状态。");
-        } else setError("报告读取失败，请重试。已缓存内容可能不是最新版本。");
+    const read = () => {
+      void refreshResultQuery<NonNullable<typeof cached>>(accountId, key)
+        .then((value) => {
+          if (controller.signal.aborted) return;
+          if (!value) {
+            schedule();
+            return;
+          }
+          setState("ready");
+          setError("");
+          if (reportProgress(value, operationId, true).active) schedule();
+        })
+        .catch((failure) => {
+          if (controller.signal.aborted) return;
+          if (
+            failure instanceof LearningClientError &&
+            [
+              "AUTH_REQUIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "SOURCE_UNAVAILABLE",
+            ].includes(failure.code)
+          ) {
+            setLoaded(null);
+            setReports((previous) =>
+              Object.fromEntries(
+                Object.entries(previous).filter(([id]) => id !== sessionId),
+              ),
+            );
+            setError("这份报告暂不可访问，请核对登录账号和练习状态。");
+          } else setError("报告读取失败，请重试。已缓存内容可能不是最新版本。");
+          setState("failed");
+        });
+    };
+    const schedule = () => {
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline) {
+        setError("批改仍未确认完成，已暂停自动核对。请重新读取批改状态。");
         setState("failed");
-      });
+        return;
+      }
+      timer = setTimeout(() => {
+        if (document.visibilityState === "visible") read();
+        else schedule();
+      }, 3000);
+    };
+    read();
     return () => {
       controller.abort();
+      clearTimeout(timer);
       unsubscribe();
     };
-  }, [eligible, accountId, csrfToken, sessionId, retry, setReports, setLoaded]);
+  }, [
+    eligible,
+    accountId,
+    csrfToken,
+    sessionId,
+    operationId,
+    retry,
+    setReports,
+    setLoaded,
+  ]);
+  const progress = reportProgress(report, operationId, state === "ready");
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
@@ -245,6 +283,47 @@ export function GradingReportPage({
         <p role="alert">报告链接无效或当前账号无权读取。</p>
       ) : (
         <>
+          <section
+            className={`report-status report-status-${progress.phase}`}
+            data-report-phase={
+              state === "failed" ? "read-failed" : progress.phase
+            }
+            role={progress.phase === "failed" ? "alert" : "status"}
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <h3>{state === "failed" ? "批改状态读取中断" : progress.title}</h3>
+            {progress.active && state !== "failed" && (
+              <span className="report-status-motion" aria-hidden="true" />
+            )}
+            <p>
+              {state === "failed"
+                ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
+                : progress.detail}
+            </p>
+            {!progress.active &&
+              state !== "failed" &&
+              progress.phase !== "complete" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setState("loading");
+                    setRetry((n) => n + 1);
+                  }}
+                >
+                  重新读取批改状态
+                </button>
+              )}
+            {progress.canRetry &&
+              onResume &&
+              report?.mode === "mastery" &&
+              report.state === "active" &&
+              !report.readOnly && (
+                <button type="button" onClick={onResume}>
+                  返回作答页核对后重试
+                </button>
+              )}
+          </section>
           {state === "loading" && (
             <p role="status">
               {report
@@ -277,27 +356,21 @@ export function GradingReportPage({
                 })}{" "}
                 北京时间{report.state === "archived" ? " · 已归档" : ""}
               </p>
-              {processing && (
-                <p role="status">
-                  批改仍在处理中。可以稍后返回查看，当前不会重新提交批改。
-                </p>
-              )}
-              {report.jobState === "failed" && (
-                <p role="alert">
-                  本轮批改未完成，已保存的回答仍在。这里仅展示已有反馈。
-                </p>
-              )}
-              {(report.jobState === "unknown" ||
-                report.jobState === "cancelled") && (
-                <p role="status">
-                  本轮批改结果尚未确认或已停止，仅展示已有反馈。
-                </p>
-              )}
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
               {report.questions.map((question, index) => {
-                const answer = reportedAnswer(question);
+                const target =
+                  operationId && report.jobOperationId === operationId
+                    ? question.answers.findLast((a) =>
+                        report.jobAnswerIds?.includes(a.answerId),
+                      )
+                    : undefined;
+                const latest = question.answers.at(-1);
+                const answer =
+                  operationId && report.jobOperationId !== operationId
+                    ? latest && { ...latest, grade: null }
+                    : (target ?? reportedAnswer(question));
                 const earlier = question.answers.filter(
                   (item) => item !== answer && item.grade,
                 );

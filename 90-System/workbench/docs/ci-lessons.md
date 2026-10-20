@@ -1,5 +1,31 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-20：PR153 串行相关测试耗尽受限运行预算
+
+- [39367351024/job118447092017](https://github.com/provestx/unnc-year1/actions/runs/39367351024/job/118447092017)，候选及实际 checkout `9bcb5bff6cac4f7bfd1578ba030ef19e0b8c7cef`，base仍为`80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。安装、格式、TypeScript通过。前两个10文件批次分别110/110、114/114，耗时95830ms及198032ms；第三批只剩216035ms，144 pass / 0 assertion fail / 3 cancelled后ETIMEDOUT，最后5文件未启动。仅20文件完整确认，不能把其余15文件计通过。
+- 日志确认本次是按文件串行执行的累计时间耗尽，未观察到先于截止的断言失败。保持原35文件、300000ms子进程与510000ms整轮上限及十分钟job不变，将Node隔离文件并发从1调整为2，并恢复20文件批次以减少等待长文件时的空闲并发槽；不修改选择规则、工作流、权限或产品门禁。夹具使用独立临时目录、内存数据库及随机回环端口；选中集合内只有stage6-preview-startup创建其检查的预览目录。
+- 最小验证加入真实两个子文件相互等待启动的检查，证明同时运行而非只检查参数；继续验证全部文件恰好一次、失败/截止后的未完成尾部。最终20文件批次的运行器/选择器24/24通过，日志`/tmp/unnc-parallel-runner.log`。精确9bcb产品树加运行器补丁，以两个隔离进程执行同一35文件，413/413、0失败/取消/跳过，311977ms完成，日志`/tmp/unnc-pr153-parallel35.log`；没有真实AI或生产账号操作。最终新SHA仍须完成GitHub相关检查，旧run不rerun，不能复用旧失败作通过。
+
+- [39366505575/job118444467529](https://github.com/provestx/unnc-year1/actions/runs/39366505575/job/118444467529)，候选及实际 checkout `ad0b0bd48be9a5b71f709010e543e9708b24f12f`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。安装、格式、TypeScript通过；相关35文件的首20文件在300000ms子进程上限被ETIMEDOUT终止，215 pass / 0 assertion fail / 2 cancelled，其余未确认。没有把被中止项或未运行尾部计通过。
+- 前轮七项已经在精确旧main重现并逐项修复，原七项本地7/7通过；本轮已观察失败是运行器时间边界，不能说断言仍失败或全套通过。D1/HTTP集成文件批次大小从20降至10，单子进程仍上限300000ms；总体从420000ms调整为510000ms（8分30秒），仍受原十分钟job硬限时。保留同一全部相关选择、100文件拒绝、任一批失败立即停止并报告未完成项，未修改工作流权限、job配置或产品安全门禁。
+- 最小验证保持真实多批Node子进程、每文件恰好一次、失败后的尾部未确认、剩余20秒预算传播、整体截止后不启动下一批。最终新SHA必须完成实际选中集合，再按原顺序合并153并验证154自身差异；不重跑旧run、不跳过测试。
+
+## 2026-10-20：PR153 扩展相关范围后发现七项身份与批改恢复失败
+
+- [39365326232/job118440748088](https://github.com/provestx/unnc-year1/actions/runs/39365326232/job/118440748088)，候选与实际 checkout `2b63462e5e7344e9192aeb48a16d6395265796c1`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。格式与TypeScript通过，相关35文件分两批：首批224/224，次批189项182 pass / 7 fail / 0 cancelled；总计406 pass / 7 fail。运行器正确失败，不能计尾部文件整体通过；不是超时。
+- 精确80c独立worktree与最终候选同样7/7失败，逐项状态与堆栈一致。确认是旧夹具/断言：stage3 未启用生产 materialLifecycle 选项时未授权初始题返回 null，clean-page 仍403；为该资格测试安装已有0010并开启真实生命周期守卫，保留两种外人读取403。取消实际中断发送返回503/UNAVAILABLE，继续断言cancelled、无晚到评分、无掌握度写入和一次发送。旧UNKNOWN会话归档应为409/ARCHIVE_BLOCKED并逐字保留历史；维护入口应断言现有中文维护响应及维护/重试头、零写入、原cookie恢复。已验证回执后的重试只GET、不再期待重复POST；archive的明确revision409也应只读恢复，普通grade仍保留未知投递。产品代码、权限、状态机和门禁均未修改。相同7项修复后7/7通过。
+- 整合来源 [39365373495/job118440899795](https://github.com/provestx/unnc-year1/actions/runs/39365373495/job/118440899795)，候选/checkout `201aa45c9a1c846bd49d4b3518abd571fffcebfc`：44文件中首20文件234/234；第二20文件276 pass / 3 fail / 4 cancelled，因共用420000ms截止只剩214556ms而ETIMEDOUT，其余未确认。三个断言失败与上述相同；不把超时尾部算通过。按原计划先完成并合并PR153的35文件相关验证，再让PR154基于该真实main验证自身差异和最终整合tree；不修改选择器/时限，不跳过本应选中的文件，不重跑旧失败run。
+- 未合并或发布，真实AI与生产数据写入均0。旧基线和修复日志为本地合成隔离环境，不能称生产验收。
+
+## 2026-10-20：PR153 上传测试仍混淆 20 份待处理与 5 个执行名额
+
+- 同一装配问题也出现在已创建的整合候选 `6fba9486140a76c226c6d79cf8684a02b5bf6854`：[39364700912/job118438744577](https://github.com/provestx/unnc-year1/actions/runs/39364700912/job/118438744577)，实际 checkout 同候选；首批259项258 pass / 1 fail / 0 cancelled，TypeScript和格式通过，尾部未完成。该来源未合并或发布，须由修复后的最终整合候选重新验证。
+- 修复装配复核：[39364550082/job118438255761](https://github.com/provestx/unnc-year1/actions/runs/39364550082/job/118438255761)，候选/实际 checkout `056ce3868fa3cfeee2f7e51a624f3a264ec93505`，相关首批263项262 pass / 1 fail / 0 cancelled。移到直接消费者 additionalExports 后，D1 用例仍从另一套 h.api 读取函数，抛 acceptedLearningPrincipal is not a function。本地进一步确认：只换 f.api 会因两套 bundle 的 WeakMap 身份不共享而被正确拒绝 FORBIDDEN。让 stage3 合成夹具接受可选现有 api，该用例明确复用 f.api，使受理对象、身份校验和模型端口属于同一真实模块实例；默认夹具行为不变，不改生产 WeakMap、权限或断言。新候选先运行这两个实际 D1 前后台用例，再核对最终完整相关集合；未合并失败来源。
+- Run [39363697800/job118435511130](https://github.com/provestx/unnc-year1/actions/runs/39363697800/job/118435511130)，候选及实际 checkout 均 `40a32c5538fd9eaa1edaa4dc3a3121c8fd339ad6`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。格式、TypeScript 成功；选中90文件，首20文件183 pass / 1 fail / 0 cancelled，child exit1；尾部未执行，不能算通过。
+- 已确认：course-image-upload.mjs:136 仍要求第6份上传触发 ACTIVE_INTAKES；当前明确的待处理上限是20，执行上限5。相同旧文件在本地现有main产品代码重现 Missing expected rejection，并非报告后台处理造成上传放宽。修复前原文件失败，改为逐份接收至20、第21份拒绝后完整文件3/3通过；保留归属、文件内容、幂等、原件零意外写入及零模型调用断言。
+- 同次选择中该用例由共享 fixtures/stage2-api.mjs 依赖选入。新增 acceptedLearningPrincipal 测试导出只被 phase15-production-model-ports 消费，移到该文件既有 additionalExports，恢复共享夹具；不修改选择器、时限或原产品门禁，不以减少依赖扩散掩盖旧断言。
+- 下次最小检查：上传和执行名额分开验证，测试辅助导出放在直接消费者；最终来源重新执行真实相关选择与全部选中尾部。此 run 不 rerun，不合并失败来源，不执行真实AI或生产数据写入。
+
 ## 2026-10-20：PR152 去重状态提示后旧操作测试仍期待重复 notice
 
 - Run [39362407745/job118431357596](https://github.com/provestx/unnc-year1/actions/runs/39362407745/job/118431357596)，候选及实际 checkout 均为 `20cd175991c92f778031602a6f5acbc9767ed935`，base `e42b26f505222182989ad383ebe59ae938824e0d`。格式、TypeScript 成功，相关 5 文件 43 项中 42 pass / 1 fail，取消 0，退出 1；独立格式 run39362407729 成功。未将失败候选合并或发布。

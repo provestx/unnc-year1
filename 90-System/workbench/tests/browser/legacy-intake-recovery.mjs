@@ -60,6 +60,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
           url: req.url,
           method: req.method,
           input: body.length ? JSON.parse(body.toString()) : null,
+          csrf: req.headers["x-workbench-csrf"],
         });
         assert.ok(
           req.method === "GET" ||
@@ -221,7 +222,12 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   });
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("dialog", (dialog) => dialog.accept());
+  let approveDialogs = true;
+  const prompts = [];
+  page.on("dialog", (dialog) => {
+    prompts.push(dialog.message());
+    return approveDialogs ? dialog.accept() : dialog.dismiss();
+  });
   await page.goto(origin);
   const history = page.getByRole("region", {
     name: "待核对资料",
@@ -620,6 +626,134 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(pageErrors, []);
+
+  // The legacy list uses the same authenticated cancel route. This fixture
+  // has a saved draft with eight questions; no real user data is involved.
+  const discard = await f.drafted("legacy-discard-eight.pdf");
+  const discardRecord = await f.read(discard.intakeId);
+  discardRecord.draft.value.recallQuestions = Array.from(
+    { length: 8 },
+    (_, i) => ({
+      prompt: `Synthetic question ${i + 1}?`,
+      sources: discardRecord.draft.value.classification.evidence,
+    }),
+  );
+  discardRecord.status.draft = structuredClone(discardRecord.draft);
+  discardRecord.status.failure = { code: "UNAVAILABLE", retryable: false };
+  await f.save(discardRecord);
+  const originalBytes = Uint8Array.from(
+    f.objects.get(discardRecord.original.privateStorageKey),
+  );
+  await page.reload();
+  const discardRow = history
+    .locator("li")
+    .filter({ hasText: "legacy-discard-eight.pdf" });
+  const clearLabel = "取消并清除草稿和未归档题";
+  await discardRow
+    .getByRole("button", { name: clearLabel, exact: true })
+    .waitFor();
+  const beforeDecline = calls.length;
+  approveDialogs = false;
+  await discardRow
+    .getByRole("button", { name: clearLabel, exact: true })
+    .click();
+  await page.waitForFunction(() => window.protected === false);
+  assert.match(
+    prompts.at(-1),
+    /8 道未归档题目.*无法保证恢复.*历史记录保留.*不是移入回收站/,
+  );
+  assert.equal(
+    calls.slice(beforeDecline).every((call) => call.method === "GET"),
+    true,
+  );
+  assert.deepEqual(await f.read(discard.intakeId), discardRecord);
+  approveDialogs = true;
+  loseCancel = true;
+  const beforeDiscard = calls.length;
+  await discardRow
+    .getByRole("button", { name: clearLabel, exact: true })
+    .click();
+  await discardRow
+    .getByRole("button", { name: "核对取消操作", exact: true })
+    .waitFor();
+  await page.waitForFunction(() => window.protected === true);
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "取消结果尚未确认" })
+    .waitFor();
+  const cancelPosts = calls
+    .slice(beforeDiscard)
+    .filter((call) => call.url.endsWith("/cancel"));
+  assert.equal(cancelPosts.length, 1);
+  assert.equal(cancelPosts[0].csrf, boot.csrfToken);
+  assert.equal(cancelPosts[0].input.expectedRevision, discard.revision);
+  assert.match(cancelPosts[0].input.operationId, /^[a-f0-9-]{36}$/);
+  const beforeDiscardReconcile = calls.length;
+  await discardRow
+    .getByRole("button", { name: "核对取消操作", exact: true })
+    .click();
+  await discardRow.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => window.protected === false);
+  assert.equal(
+    calls.slice(beforeDiscardReconcile).every((call) => call.method === "GET"),
+    true,
+  );
+  const discarded = await f.read(discard.intakeId);
+  assert.equal(discarded.status.state, "cancelled");
+  assert.equal(discarded.draft, null);
+  assert.equal(discarded.status.draft, null);
+  assert.deepEqual(
+    f.objects.get(discardRecord.original.privateStorageKey),
+    originalBytes,
+  );
+  assert.ok(
+    await f.client.metadata(discard.intakeId),
+    "cancel preserves the history record",
+  );
+
+  // A stale legacy UNAVAILABLE row must not cancel a now-running model.
+  const moving = await f.drafted("legacy-stale-running.pdf");
+  await page.reload();
+  const movingRow = history
+    .locator("li")
+    .filter({ hasText: "legacy-stale-running.pdf" });
+  await movingRow
+    .getByRole("button", { name: clearLabel, exact: true })
+    .waitFor();
+  const movingRecord = await f.read(moving.intakeId);
+  movingRecord.status.modelJob.state = "running";
+  movingRecord.status.failure = { code: "UNAVAILABLE", retryable: false };
+  movingRecord.workDeadline = new Date(Date.now() + 60000).toISOString();
+  await f.save(movingRecord);
+  const beforeMoving = calls.length;
+  await movingRow
+    .getByRole("button", { name: clearLabel, exact: true })
+    .click();
+  await page
+    .getByText("识别结果尚未确认，已保留等待结果的机会。", { exact: false })
+    .waitFor();
+  await movingRow.waitFor({ state: "hidden" });
+  assert.equal(
+    (await f.client.metadata(moving.intakeId)).modelState,
+    "running",
+  );
+  assert.equal(
+    calls.slice(beforeMoving).every((call) => call.method === "GET"),
+    true,
+  );
+  assert.equal(
+    await movingRow
+      .getByRole("button", { name: clearLabel, exact: true })
+      .count(),
+    0,
+  );
+  assert.deepEqual(await f.read(moving.intakeId), movingRecord);
+  assert.equal(
+    await unknownRow
+      .getByRole("button", { name: clearLabel, exact: true })
+      .count(),
+    0,
+  );
 
   // New explicit continuation is separate from all UNKNOWN/read-only checks
   // above. No original user operation is cancelled or replayed by this test.

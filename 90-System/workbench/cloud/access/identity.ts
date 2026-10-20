@@ -1,4 +1,8 @@
 import {
+  revalidateAcceptedLearning,
+  acceptedLearningChecks,
+} from "../learning/background-authority";
+import {
   STAGE2_ROUTES,
   isLegacyOwnerPrincipal,
   CONTRACT_VERSION,
@@ -282,6 +286,13 @@ export function createIdentityPort(
     },
     async revalidate(principal, capability, signal) {
       assertAccessReadActive(signal);
+      const accepted = await revalidateAcceptedLearning(
+        env.DB,
+        principal,
+        capability,
+        signal,
+      );
+      if (accepted) return accepted;
       const context = contexts.get(principal);
       if (!context || principal.kind !== "account")
         throw new AccessError("FORBIDDEN");
@@ -300,6 +311,8 @@ export function createIdentityPort(
     },
     async transactionChecks(principal, signal) {
       assertAccessReadActive(signal);
+      const accepted = await acceptedLearningChecks(env.DB, principal, signal);
+      if (accepted) return accepted;
       const context = contexts.get(principal);
       const fresh = await port.revalidate(principal, undefined, signal);
       assertAccessReadActive(signal);

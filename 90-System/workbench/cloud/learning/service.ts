@@ -121,7 +121,9 @@ export class PrivateLearningService {
     }[] = [],
     verifiedSource?: VerifiedSource,
   ) {
-    const lifecycle = ["cancel", "archive", "recover"].includes(route);
+    const lifecycle = ["cancel", "archive", "recover", "grade.unsent"].includes(
+      route,
+    );
     const source = lifecycle
       ? null
       : (verifiedSource ??
@@ -706,6 +708,9 @@ export class PrivateLearningService {
       state: "queued",
       answerIds: latest.map((a) => a.answerId),
       delivery: "not_sent",
+      ...(principal.grantRevision
+        ? { authorizationRevision: principal.grantRevision }
+        : {}),
     };
     return (
       await this.commit(
@@ -719,6 +724,36 @@ export class PrivateLearningService {
         old.source,
       )
     ).receipt;
+  }
+  // Server-only recovery of failures BEFORE a sender claimed the queued job.
+  // The revision CAS and queued predicate prohibit downgrading a running send.
+  async rejectQueuedGrade(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    operationId: string,
+    failureCode: string,
+  ) {
+    const old = await this.owned(principal, sessionId);
+    if (
+      old.job?.operationId !== operationId ||
+      old.job.state !== "queued" ||
+      old.job.delivery !== "not_sent"
+    )
+      return false;
+    const next = this.next(old);
+    next.job!.state = "failed";
+    next.job!.failureCode = /^[A-Z_]{1,40}$/.test(failureCode)
+      ? failureCode
+      : "UNAVAILABLE";
+    await this.commit(
+      principal,
+      "grade.unsent",
+      operationId,
+      old.job.requestHash,
+      old,
+      next,
+    );
+    return true;
   }
   // Worker entry, not a browser DTO. Persisted queued->running CAS permits only
   // one sender across processes. A running/unknown job is never automatically resent.
@@ -845,6 +880,9 @@ export class PrivateLearningService {
           next.job!.state = ["not_sent", "reported"].includes(outcome)
             ? "failed"
             : "unknown";
+          const code = (error as { code?: unknown })?.code;
+          if (typeof code === "string" && /^[A-Z_]{1,40}$/.test(code))
+            next.job!.failureCode = code;
           if (outcome === "not_sent") next.job!.delivery = "not_sent";
           if (outcome === "reported") next.job!.delivery = "returned";
           await this.commit(

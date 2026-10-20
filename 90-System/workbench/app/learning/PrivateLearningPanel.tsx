@@ -59,7 +59,7 @@ type Props = {
   practiceRequestId?: number;
   suspended?: boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
-  onViewReport?: (sessionId: string) => void;
+  onViewReport?: (sessionId: string, operationId?: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onSessionOpen?: (sessionId: string) => void;
   onSessionClose?: () => void;
@@ -117,16 +117,24 @@ function BoundPrivateLearningPanel({
     GRADING_REPORT_CACHE_KEY,
     {},
   );
-  const viewReport = (sessionId: string, value?: LearningSession) => {
+  const viewReport = (
+    sessionId: string,
+    value?: LearningSession,
+    operationId?: string,
+  ) => {
     if (
       value?.sessionId === sessionId &&
-      value.answers.some((answer) => answer.grade)
+      (operationId || value.answers.some((answer) => answer.grade))
     )
       setReportCache((cache) =>
         rememberGradingReport(cache, gradingReport(value)),
       );
-    onViewReport?.(sessionId);
+    onViewReport?.(sessionId, operationId);
   };
+  const visiblePractice = useRef(presentation === "practice" && !suspended);
+  useEffect(() => {
+    visiblePractice.current = presentation === "practice" && !suspended;
+  }, [presentation, suspended]);
   const scopeRef = useRef<LearningScope | null>(null);
   const inProgress = useRef(false);
   const statusRead = useRef<string | null>(null);
@@ -496,7 +504,30 @@ function BoundPrivateLearningPanel({
     try {
       const work =
         route && input
-          ? scope.queue.perform(route, input)
+          ? scope.queue.perform(
+              route,
+              input,
+              route === "grade" &&
+                presentation === "practice" &&
+                session?.mode !== "drill" &&
+                onViewReport
+                ? {
+                    backgroundGrade: true,
+                    onAccepted: (receipt) => {
+                      if (
+                        !scope.controller.signal.aborted &&
+                        scopeRef.current === scope &&
+                        visiblePractice.current
+                      )
+                        viewReport(
+                          receipt.sessionId,
+                          session ?? undefined,
+                          receipt.operationId,
+                        );
+                    },
+                  }
+                : undefined,
+            )
           : scope.queue.retry();
       if (route === "grade" || (!route && operationRoute === "grade"))
         setGradeOperationId(scope.queue.pendingOperationId);
@@ -579,15 +610,18 @@ function BoundPrivateLearningPanel({
             : failure instanceof ConfirmedUnsentGrade
               ? "本轮检查未发送，作答已保留。请调整作答或题数后重试。"
               : failure instanceof LearningClientError &&
-                  failure.code === "USAGE_LIMIT"
-                ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
-                : scope.queue.hasConflict
-                  ? operationRoute === "archive" || route === "archive"
-                    ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
-                    : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
-                  : scope.queue.hasPending
-                    ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
-                    : "操作未完成，请重试。",
+                  failure.code === "MODEL_DISABLED"
+                ? "AI 批改暂未启用，回答已保存。请核对上次状态后再试。"
+                : failure instanceof LearningClientError &&
+                    failure.code === "USAGE_LIMIT"
+                  ? "批改额度不足，此轮未发送。作答已保留，请在额度恢复后继续核对原操作。"
+                  : scope.queue.hasConflict
+                    ? operationRoute === "archive" || route === "archive"
+                      ? "练习状态已变化，删除未执行。请刷新当前练习，核对批改状态后再决定是否删除。"
+                      : "本题保存因练习状态变化被拒绝，未保存的作答已保留。请刷新当前练习，核对后再决定是否保存。"
+                    : scope.queue.hasPending
+                      ? "此次操作结果尚未确认。将按同一操作编号确认上次结果，不会创建新一轮批改；确认前暂不能改写答案。"
+                      : "操作未完成，请重试。",
         );
       }
     } finally {

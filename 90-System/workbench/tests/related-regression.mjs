@@ -359,6 +359,26 @@ test("related suites run in bounded batches and confirm every selected file exac
       `tests/batch-${String(i).padStart(2, "0")}.mjs`,
       'import "../lib/concept.mjs";\n',
     );
+  for (const [own, peer] of [
+    ["00", "01"],
+    ["01", "00"],
+  ])
+    f.write(
+      `tests/batch-${own}.mjs`,
+      `import "../lib/concept.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+test("isolated files actually overlap", async () => {
+  fs.writeFileSync(new URL("./started-${own}", import.meta.url), "ready");
+  const peer = new URL("./started-${peer}", import.meta.url);
+  const deadline = Date.now() + 5000;
+  while (!fs.existsSync(peer) && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(fs.existsSync(peer), "second file must start before the first finishes");
+});
+`,
+    );
   const base = f.commit();
   f.write("lib/concept.mjs", "export const value=3;\n");
   const head = f.commit();
@@ -406,9 +426,10 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
         calls++;
         assert.equal(options.env.NODE_TEST_CONTEXT, undefined);
         assert.equal(args.length, 22);
+        assert.equal(args[1], "--test-concurrency=2");
         if (calls === 1) {
           assert.equal(options.timeout, 300000);
-          clock = 400000;
+          clock = 490000;
           return { status: 0 };
         }
         assert.equal(options.timeout, 20000);
@@ -433,7 +454,7 @@ test("batch failure or overall deadline cannot confirm the remaining selected ta
       now: () => clock,
       execute() {
         calls++;
-        clock = 420001;
+        clock = 510001;
         return { status: 0 };
       },
     }),

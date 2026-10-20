@@ -1,7 +1,7 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 # 字体与数学公式显示核验 · 2026-10-20
 
-基线 main：`80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。独立分支：`codex/math-font-compatibility-20261020`；由父任务整合，未合并或发布。
+原字体开发基线 main：`80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。最终整合基线 main：`a00128b6ca99250ee28a5afa0177508ab4a63ca5`（PR151/152/153/154已合并），tree `e96f6c2270cd9d9f40f9d9c90547eb69317906fb`。分支：`codex/math-font-compatibility-20261020`；登记本PR155为最终固定发布来源，尚未发布。
 
 ## 已确认与修复
 
@@ -20,14 +20,25 @@ KaTeX 固定 0.16.47，与 Markdown 插件共用同一版本，避免排版代�
 - `node --test tests/study-math.mjs tests/learning-followup-context.mjs tests/learning-progress.mjs tests/audit-navigation.mjs`：22/22。
 - 既有精细追问浏览器检查 15/15；`tests/browser/grading-report.mjs` 与 `tests/browser/learning-navigation-panels.mjs` 通过。
 - 本地完整构建、字体资源定位、TypeScript、npm ci 锁文件校验及修改文件格式检查通过；定向 ESLint 无错误，保留课程预览图片及旧版工作台已有的 4 条 warning。
-- 旧整套 `tests/browser/workbench.mjs` 未进入测试断言：隔离 Worker 就绪检查 `GET /auth/login` 返回 404，日志 `/tmp/unnc-browser-failures/unnc-browser-tPjR34-worker.log`。根因未确认；不算通过，也不据此宣称本次显示代码有错。未绕过登录或访问真实账号。
+- 旧整套 `tests/browser/workbench.mjs` 未进入测试断言：隔离 Worker 就绪检查 `GET /auth/login` 返回404。整合复核在同一 `c2a82fc` 上对照构建模式：`CLOUDFLARE_DEPLOY=0 npm run build` 生成 Sites Worker（无 RoutineFire），原夹具读取登录404；`CLOUDFLARE_DEPLOY=1 npm run build` 生成 Cloud Worker，完全相同的隔离夹具登录检查200，版本头及“进入工作台”表单均存在。源码 vite.config.ts 也明确区分两个入口。根因为非Cloud产物被用于要求Cloud认证入口的夹具，不修改产品登录逻辑。日志 `/tmp/unnc-font-preview-login-smoke.log`、`/tmp/unnc-font-cloud-login-smoke.log`；只验证登录就绪，未把整套旧浏览器记为通过，也未绕过登录或访问真实账号。
 - 均为本地合成内容，无真实 AI、生产数据修改或生产浏览器验收。PDF/图片原件继续走原查看器，未重排源文件；没有对所有原件字体嵌入作保证。Safari/WebKit、Firefox、Windows/Android/iOS 真机和屏幕阅读器未实测。
 
 ## PR #153 接缝
 
 `GradingReportPage.tsx`、`PrivateLearningPanel.tsx` 的改动仅为显示内容包装，未修改受理后跳转、operationId、状态轮询或恢复逻辑；路由、服务端及 page/stage2 接口均未改。整合时须保留 #153 的受理后立即跳转及 GET-only 状态读取行为。
 
-本次代码提交 `e61d01bf07ad1779ba97b60d2541a613fbcf4ee4` 与 #153 最新 `ad0b0bd48be9a5b71f709010e543e9708b24f12f` 的 merge-tree 无冲突，合成树为 `706adedc47582644aeeb14f19906570c7aa6aa6e`。仅在项目外临时导出此树，执行其 `tests/browser/mastery-completion.mjs` 通过：含受理立即跳转、GET-only 轮询、刷新/返回、失败控制、减少动态效果及手机布局。临时目录已删除，没有把 #153 合入本分支，也没有发布。
+已合并 #153 来源 `6bab72ddc7562501f35e5f4b6e5a033c8d9beb99` 与 #154 来源 `3cdae39a962a61905c4161861593d667812431c0` 后，实际main `a00128b6ca99250ee28a5afa0177508ab4a63ca5` 的tree与本地预先合成完全一致。与字体分支c2a82fc的实际三方合并tree仍为`1670eea67f5bd1dbf84be5a36fcde60c5504d172`，无冲突。保留受理后立即跳转、不可变操作回执及 GET-only 轮询，保留取消前新鲜状态核对、UNKNOWN/正在运行拒绝取消和真实编辑保护。远端已按153→154顺序正常合并，二者最终CI分别413/413与176/176；本PR基于该真实main提交最终候选，不重复发布旧来源。
+
+## 合成后本地定向核验
+
+复用本分支已完成的隔离 npm ci，package-lock 未变；以下检查对应整合后的产品内容，不代表生产或全站验收。
+
+- `CLOUDFLARE_DEPLOY=1 npm run build` 完成；构建 CSS 的59个 KaTeX 字体引用全部解析成功，Cloud入口及RoutineFire保留。相同隔离夹具的合成后登录检查200，版本头及表单存在，日志`/tmp/unnc-combined-cloud-login-smoke.log`；构建日志 `/tmp/unnc-combined-font-build.log`。
+- `MATH_BUILT_ASSET_DIR=dist/server MATH_EVIDENCE_DIR=/workspace/unnc-study-deliverables-20261020/math-final-preview CHROMIUM_EXECUTABLE=/usr/bin/chromium node --test tests/browser/study-math.mjs`：6/6，六条显示路径分别320/390/1280px；使用本次构建 CSS/字体。图为合成内容，人工复看报告390px及掌握检测320px。
+- 掌握提交、既有精细追问、旧资料取消与核对四个浏览器文件21/21，`/tmp/unnc-combined-font-learning-intake.log`；独立报告浏览器1/1，320/390/1280px、旧报告缺项、刷新/返回、账号隔离、源码转义与只读导航，`/tmp/unnc-combined-font-report.log`。共28项相关浏览器检查通过。
+- `node --test tests/study-math.mjs tests/release-promotion.mjs`：22/22，含最终PR155固定来源登记与错误来源拒绝；`/tmp/unnc-combined-font-unit.log`。
+- TypeScript、修改文件 Prettier、git diff --check 通过。定向 ESLint0错误，保留上述4条既有warning。相同锁文件，无追加依赖安装或全量回归、真实AI、生产清理和发布动作。
+- 新的 GitHub 最终候选及实际main/source tree由PR整合记录和Actions终态核对，不能复用c2a82fc的独立89/89替代最终来源。
 
 ## Library 截图
 

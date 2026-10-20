@@ -102,6 +102,8 @@ const timeoutUiSources = [
   [148, "codex/fix-legacy-intake-completion-20261019"],
   [150, "codex/materials-responsive-actions-20261019"],
   [151, "codex/fix-material-list-single-column-20261020"],
+  [154, "codex/fix-legacy-intake-cancel-dirty-20261020"],
+  [155, "codex/math-font-compatibility-20261020"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

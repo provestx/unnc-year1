@@ -2,6 +2,7 @@ import {
   bindLegacyOwnerBridge,
   type LegacyOwnerBridge,
 } from "./access/legacy-owner";
+import { notifyLearningGradeWakeup } from "./learning/background-wakeup";
 import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
   hasSiteMaintenance,
@@ -66,6 +67,7 @@ export type Stage2Package = {
   ) => Promise<import("../lib/stage2-contracts").ConfirmationReceipt>;
   materials: MaterialPort;
   learning?: PrivateLearningService;
+  learningBackground?: boolean;
   learningModelMode?: "disabled" | "synthetic" | "reviewed";
   materialLibrary?: (
     principal: TrustedPrincipal,
@@ -82,6 +84,7 @@ export type Stage2Package = {
   provider: DraftProviderPort;
   catalog: (accountId?: string) => Promise<readonly CourseIdentity[]>;
   background: {
+    learning?(dryRun: boolean): Promise<readonly string[]>;
     automatic?(dryRun: boolean): Promise<readonly string[]>;
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
@@ -325,6 +328,13 @@ export function createStage2Runtime(
         access.request(request),
       );
       if (!response) return null;
+      if (modules.learningBackground)
+        await notifyLearningGradeWakeup(
+          request,
+          response,
+          (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
+            .ROUTINE_FIRE,
+        );
       if (options.requestDrivenIntake)
         await notifyAutomaticUploadWakeup(
           request,
@@ -422,6 +432,16 @@ export function createStage2Runtime(
         return modules.background.reclaim(dryRun);
       });
     },
+    async reconcileLearning(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        return modules.background.learning?.(dryRun) ?? [];
+      });
+    },
     async automatic(dryRun = true) {
       if (options.productionAuthority)
         assertProductionBinding(env, options.productionAuthority);
@@ -478,6 +498,7 @@ export async function commitReviewedProductionRuntime(
 export async function reconcileScheduledStage2(
   env: AccountEnv & { STAGE2_MAINTENANCE_ENABLED?: string },
   cron?: string,
+  scope?: "automatic_upload",
 ) {
   const runtime = stage2Runtime(env);
   if (!runtime) return;
@@ -489,9 +510,15 @@ export async function reconcileScheduledStage2(
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
   // Existing afternoon schedules keep their previous behavior. Only the
   // separately installed minute trigger executes the new opted-in queue.
-  return cron === "* * * * *"
-    ? runtime.automatic(dryRun)
-    : runtime.reconcile(dryRun);
+  if (scope === "automatic_upload") return runtime.automatic(dryRun);
+  if (cron === "* * * * *") {
+    const learning = await runtime.reconcileLearning(dryRun);
+    return [...learning, ...(await runtime.automatic(dryRun))];
+  }
+  return runtime.reconcile(dryRun);
+}
+export async function reconcileAcceptedLearning(env: AccountEnv) {
+  return stage2Runtime(env)?.reconcileLearning(false);
 }
 
 export async function stage2PublicRequest(
