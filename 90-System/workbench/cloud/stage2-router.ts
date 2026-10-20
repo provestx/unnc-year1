@@ -20,6 +20,9 @@ import {
   adminTargetQuerySchema,
   adminTargetResponseSchema,
   adminBodySchema,
+  adminBodyTargetResponseSchema,
+  adminBodyResourcesQuerySchema,
+  adminBodyResourcesResponseSchema,
   confirmationSchema,
   eligibilitySchema,
   intakeOperationSchema,
@@ -53,6 +56,14 @@ export type Stage2Adapters = {
   materials?: MaterialPort;
   audit?: AdminAuditPort;
   bodyReader?: BodyReaderPort;
+  lookupBodyTarget?: (
+    principal: TrustedPrincipal,
+    username: string,
+  ) => Promise<unknown>;
+  listBodyResources?: (
+    principal: TrustedPrincipal,
+    input: z.infer<typeof adminBodyResourcesQuerySchema>,
+  ) => Promise<unknown>;
   courses?: (principal: TrustedPrincipal) => Promise<readonly CourseIdentity[]>;
   createCourse?: (
     principal: TrustedPrincipal,
@@ -306,7 +317,11 @@ async function readUpload(request: Request) {
   };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
-  if (route.path.endsWith("/admins/target"))
+  if (route.path.endsWith("/admin/body-target"))
+    requireAdapter(adapters.lookupBodyTarget);
+  else if (route.path.endsWith("/admin/body-resources"))
+    requireAdapter(adapters.listBodyResources);
+  else if (route.path.endsWith("/admins/target"))
     requireAdapter(adapters.lookupAdminTarget);
   else if (route.path.endsWith("/admins/assign"))
     requireAdapter(adapters.assignAdmin);
@@ -481,12 +496,46 @@ async function dispatch(
     if (!response.success) throw new Stage2BoundaryError("UNAVAILABLE", 503);
     return json(response.data);
   }
+  if (path === "/api/local/v2/admin/body-target") {
+    const input = query(url, adminTargetQuerySchema);
+    const response = adminBodyTargetResponseSchema.safeParse({
+      contractVersion: CONTRACT_VERSION,
+      target: await requireAdapter(adapters.lookupBodyTarget)(
+        principal,
+        input.username,
+      ),
+    });
+    if (!response.success) throw new Stage2BoundaryError("UNAVAILABLE", 503);
+    return json(response.data);
+  }
+  if (path === "/api/local/v2/admin/body-resources") {
+    const input = query(url, adminBodyResourcesQuerySchema);
+    const data = await requireAdapter(adapters.listBodyResources)(
+      principal,
+      input,
+    );
+    const response = adminBodyResourcesResponseSchema.safeParse({
+      contractVersion: CONTRACT_VERSION,
+      ...(data && typeof data === "object" ? data : {}),
+    });
+    if (!response.success) throw new Stage2BoundaryError("UNAVAILABLE", 503);
+    return json(response.data);
+  }
   if (path === "/api/local/v2/admin/body") {
     const input = parsed(adminBodySchema, await readJson(request));
     return requireAdapter(adapters.audit).read(
       principal,
       requireAdapter(adapters.bodyReader),
-      { ...input, requestId },
+      {
+        kind: input.kind,
+        resourceId: input.resourceId,
+        page: input.page,
+        purpose: input.purpose,
+        ...(input.expectedOwnerId !== undefined
+          ? { expectedOwnerId: input.expectedOwnerId }
+          : {}),
+        requestId,
+      },
     );
   }
   if (path === "/api/local/v2/tasks/save") {

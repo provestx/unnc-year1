@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useLayoutEffect, useRef, useCallback, useId } from "react";
 import {
   adminTargetResponseSchema,
   isLegacyOwnerPrincipal,
@@ -7,8 +7,10 @@ import {
 } from "../../lib/stage2-contracts";
 import {
   AdminAssignmentView,
+  type AdminAssignmentInput,
   type AdminAssignmentTarget,
 } from "./assignment-view";
+import "./target-view.css";
 
 export function AdminTargetView({
   principal,
@@ -17,6 +19,13 @@ export function AdminTargetView({
   principal: TrustedPrincipal;
   csrfToken: string;
 }) {
+  // Losing permission unmounts the entire lookup scope, including pending reads.
+  if (
+    (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal)) ||
+    principal.role !== "platform_owner" ||
+    !principal.capabilities.includes("platform:admins:assign")
+  )
+    return null;
   return (
     <TargetPanel
       key={
@@ -41,19 +50,15 @@ function TargetPanel({
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const generation = useRef(0);
-  useEffect(
+  const id = useId();
+  useLayoutEffect(
     () => () => {
       generation.current++;
     },
     [],
   );
-  if (
-    (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal)) ||
-    principal.role !== "platform_owner" ||
-    !principal.capabilities.includes("platform:admins:assign")
-  )
-    return null;
-  const lookup = async () => {
+  const lookup = useCallback(async () => {
+    if (busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)) return;
     const requestGeneration = ++generation.current;
     setTarget(null);
     setMessage("");
@@ -74,54 +79,73 @@ function TargetPanel({
     } finally {
       if (generation.current === requestGeneration) setBusy(false);
     }
-  };
+  }, [username, busy]);
+  // AssignmentPanel deliberately resets on transport/host callback changes.
+  // Ordinary host renders must retain the original operation and retry scope.
+  const assign = useCallback(
+    (input: AdminAssignmentInput) =>
+      fetch("/api/local/v2/admins/assign", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Workbench-CSRF": csrfToken,
+        },
+        body: JSON.stringify(input),
+      }),
+    [csrfToken],
+  );
   return (
-    <section aria-label="管理员账号查询">
+    <section className="admin-target-view" aria-label="管理员账号查询">
       <h3>平台管理员账号查询</h3>
+      <p id={id + "-help"} className="admin-target-help">
+        先输入完整用户名并查询；核对到可任免账号后，才能选择任免动作。
+        用户名支持 1–32 位英文字母、数字和下划线。
+      </p>
       <form
+        className="admin-target-query"
+        aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();
           void lookup();
         }}
       >
         <label>
-          完整用户名
+          <span>完整用户名</span>
           <input
             value={username}
+            aria-describedby={id + "-help"}
             maxLength={32}
             disabled={busy}
             autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
             onChange={(event) => {
               setUsername(event.target.value);
               setTarget(null);
+              setMessage("");
             }}
           />
         </label>
-        <button disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}>
-          查询账号
+        <button
+          type="submit"
+          disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
+        >
+          {busy ? "正在查询…" : "查询账号"}
         </button>
       </form>
+      {busy && <p role="status">正在查询账号，查询完成前无法选择任免动作。</p>}
       {message && <p role="status">{message}</p>}
       {target && (
-        <p>
+        <p className="admin-target-result">
           已核对账号：{target.username} · {target.accountId}
         </p>
       )}
       <AdminAssignmentView
         principal={principal}
         selectedTarget={target}
-        assign={(input) =>
-          fetch("/api/local/v2/admins/assign", {
-            method: "POST",
-            credentials: "same-origin",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Workbench-CSRF": csrfToken,
-            },
-            body: JSON.stringify(input),
-          })
-        }
-        onAssigned={() => lookup()}
+        assign={assign}
+        onAssigned={lookup}
       />
     </section>
   );

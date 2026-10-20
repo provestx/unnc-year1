@@ -309,6 +309,20 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "audited-business",
   },
   {
+    method: "GET",
+    path: "/api/local/v2/admin/body-target",
+    module: "A",
+    capability: "business:body:read",
+    scope: "audited-business",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/admin/body-resources",
+    module: "A",
+    capability: "business:body:read",
+    scope: "audited-business",
+  },
+  {
     method: "POST",
     path: "/api/local/v2/tasks/save",
     module: "A",
@@ -591,6 +605,43 @@ export const adminBodySchema = z
     resourceId: uuid,
     page: z.number().int().min(1).max(2000).nullable(),
     purpose: z.enum(["support", "moderation", "integrity_review"]),
+    // Restricts a selected account; it never grants permission or ownership.
+    expectedOwnerId: uuid.optional(),
+  })
+  .strict();
+export const adminBodyTargetSchema = z
+  .object({ accountId: uuid, username: z.string().min(1).max(32) })
+  .strict();
+export const adminBodyTargetResponseSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    target: adminBodyTargetSchema.nullable(),
+  })
+  .strict();
+export const adminBodyResourceSchema = z
+  .object({
+    kind: z.enum(["material_original", "material_clean_page", "practice_body"]),
+    resourceId: uuid,
+    label: z.string().min(1).max(240),
+    page: z.number().int().min(1).max(2000).nullable(),
+  })
+  .strict()
+  .refine((value) =>
+    value.kind === "material_clean_page"
+      ? value.page !== null
+      : value.page === null,
+  );
+export const adminBodyResourcesQuerySchema = z
+  .object({
+    accountId: uuid,
+    cursor: z.string().min(1).max(120).optional(),
+  })
+  .strict();
+export const adminBodyResourcesResponseSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    resources: z.array(adminBodyResourceSchema).max(20),
+    nextCursor: z.string().min(1).max(120).nullable(),
   })
   .strict();
 export const eligibilitySchema = z
@@ -874,6 +925,7 @@ export interface AdminAuditPort {
       resourceId: string;
       page: number | null;
       purpose: "support" | "moderation" | "integrity_review";
+      expectedOwnerId?: string;
       requestId: string;
     },
   ): Promise<Response>;

@@ -1,4 +1,7 @@
 .admin-body-view {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
   max-width: 48rem;
   margin: 0 auto;
   padding: 1.25rem;
@@ -17,6 +20,7 @@
 }
 
 .admin-body-view fieldset {
+  min-width: 0;
   display: grid;
   gap: 1rem;
   margin-top: 1rem;
@@ -30,13 +34,17 @@
   gap: 0.375rem;
 }
 
-.admin-body-view input,
+.admin-body-view input:not([type="checkbox"]),
 .admin-body-view select,
 .admin-body-view button {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.5rem 0.75rem;
-  border: 1px solid currentColor;
+  border: 1px solid var(--border, currentColor);
   border-radius: 0.375rem;
-  background: transparent;
+  background: var(--background, transparent);
   color: inherit;
   font: inherit;
 }
@@ -44,6 +52,25 @@
 .admin-body-view button {
   width: fit-content;
   cursor: pointer;
+}
+
+.admin-body-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.admin-body-target,
+.admin-body-hint {
+  margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.admin-body-hint {
+  font-size: 0.875rem;
 }
 
 .admin-body-view :disabled {
@@ -60,11 +87,24 @@
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  cursor: pointer;
   line-height: 1.6;
 }
 
-.admin-body-confirmation input {
-  margin-top: 0.4rem;
+.admin-body-confirmation input[type="checkbox"] {
+  appearance: auto;
+  -webkit-appearance: checkbox;
+  box-sizing: border-box;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  margin: 0.2rem 0 0;
+  accent-color: var(--primary, #285b91);
+  cursor: pointer;
 }
 
 .admin-body-result {
@@ -95,4 +135,18 @@
   max-height: 60vh;
   object-fit: contain;
   margin-bottom: 1rem;
+}
+
+@media (max-width: 36rem) {
+  .admin-body-view {
+    padding: 0.75rem;
+  }
+
+  .admin-body-lookup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-body-view button {
+    width: 100%;
+  }
 }

@@ -1,0 +1,72 @@
+.admin-target-view {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.admin-target-view > h3,
+.admin-target-view > p {
+  margin: 0;
+}
+
+.admin-target-help {
+  max-width: 42rem;
+  color: var(--muted-foreground, #46546a);
+  line-height: 1.7;
+}
+
+.admin-target-query {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  max-width: 42rem;
+}
+
+.admin-target-query label {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.admin-target-query input,
+.admin-target-query button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--input, #aeb9c8);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.admin-target-query input {
+  width: 100%;
+  min-width: 0;
+  background: var(--background, #f3f6fa);
+  color: var(--foreground, #172033);
+}
+
+.admin-target-query button {
+  min-width: 7rem;
+  background: var(--primary, #173e73);
+  color: var(--primary-foreground, #fff);
+}
+
+.admin-target-query :disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.admin-target-query :focus-visible {
+  outline: 3px solid var(--ring, #4a82c9);
+  outline-offset: 3px;
+}
+
+.admin-target-result {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .admin-target-query {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
