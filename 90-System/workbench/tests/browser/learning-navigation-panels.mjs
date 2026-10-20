@@ -567,7 +567,7 @@ try {
   await layout(page);
   for (let repeat = 0; repeat < 2; repeat++) {
     await page
-      .getByRole("button", { name: "返回追问列表", exact: true })
+      .getByRole("button", { name: "返回追问准备", exact: true })
       .click();
     await page
       .getByRole("button", { name: "开始一个小问题", exact: true })
@@ -672,7 +672,8 @@ try {
   await unknown
     .getByRole("button", { name: "查看上次批改状态", exact: true })
     .click();
-  await unknown.getByText(/发送状态尚不确定或检查不可用时/).waitFor();
+  await unknown.locator('[data-learning-phase="uncertain"]').waitFor();
+  await unknown.getByText(/发送结果尚未确认时/).waitFor();
   assert.equal(
     requests.filter(
       (r) =>

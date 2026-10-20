@@ -585,7 +585,20 @@ test("guided submit preserves answer/grade readbacks and unlocks before candidat
     f.context.sessionRef.current.revision,
     f.context.session.revision,
   );
-  assert.match(f.context.notice, /检查结果尚待核对/);
+  assert.equal(
+    f.context.notice,
+    "",
+    "the rendered session status replaces duplicate mutation notices",
+  );
+  assert.equal(
+    f.context.session.answers.at(-1).text,
+    "synthetic followup answer",
+  );
+  assert.equal(
+    f.context.session.answers.at(-1).grade,
+    null,
+    "an acknowledged grade operation alone must not invent checked feedback",
+  );
   assert.deepEqual(
     f.calls.map((item) => item.kind),
     ["POST answer", "session", "POST grade", "session", "followups", "history"],

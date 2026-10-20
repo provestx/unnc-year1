@@ -1230,7 +1230,11 @@ function WorkspaceSession({
                 principal={principal}
                 csrfToken={csrfToken}
                 mode={learningMode}
-                active={presentation === "practice" && practiceMode === "drill"}
+                active={
+                  presentation === "practice" &&
+                  practiceMode === "drill" &&
+                  !reportOpen
+                }
                 materialVersionId={practiceMaterialVersionId}
                 practiceSessionId={
                   practiceMode === "drill" ? practiceSessionId : undefined

@@ -81,6 +81,43 @@
   background: #fffef9;
   min-width: 0;
 }
+.native-followup .followup-context h4 {
+  margin-top: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.native-followup .followup-context > details > summary {
+  color: #52685a;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.6;
+}
+.native-followup .followup-context h5 {
+  margin-block: 20px 6px;
+  color: #52685a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.native-followup .followup-context h5 + p {
+  margin-block: 0;
+  color: #203d31;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.8;
+}
+.native-followup .followup-context > .followup-primary {
+  margin-top: 20px;
+}
+.native-followup .followup-context-compact {
+  margin-block: 8px 16px;
+  padding: 0 0 8px;
+  border: 0;
+  border-bottom: 1px solid #d9e3da;
+  border-radius: 0;
+  background: transparent;
+}
 
 .native-followup .followup-header h3 {
   margin-top: 0;
@@ -89,6 +126,19 @@
 .native-followup .followup-header p {
   color: #52685a;
   margin-bottom: 16px;
+  font-size: 0.875rem;
+}
+.native-followup .followup-meta {
+  color: #52685a;
+  font-size: 0.8125rem;
+}
+.native-followup .followup-meta .followup-help {
+  margin-block: 0;
+  border: 0;
+}
+.native-followup .followup-meta .learning-quota {
+  margin-block: 0 8px;
+  font-size: inherit;
 }
 .native-followup .followup-steps {
   display: grid;
@@ -146,7 +196,7 @@
   color: #52685a;
 }
 .native-followup .followup-status-area {
-  min-height: 48px;
+  font-size: 0.875rem;
 }
 .native-followup .followup-status-area p {
   margin-block: 8px;
@@ -163,18 +213,126 @@
   border-left: 4px solid #527661;
 }
 .native-followup .followup-round {
-  margin-block: 12px;
+  margin-block: 16px;
+  border-top: 1px solid #d9e3da;
 }
 .native-followup .followup-round > summary {
   color: #3e634b;
+  font-size: 0.875rem;
+  font-weight: 500;
 }
 .native-followup .followup-round .followup-answer {
   margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.native-followup .followup-round :is(h4, h5),
+.native-followup .followup-input-label {
+  display: block;
+  color: #52685a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.native-followup .followup-round p,
+.native-followup .followup-round ul {
+  font-size: 1rem;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+.native-followup .followup-input-label textarea {
+  margin-top: 8px;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.8;
+}
+.native-followup .followup-save-status,
+.native-followup .followup-round .followup-caption {
+  margin-block: 8px;
+  color: #52685a;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.native-followup .followup-save-status p {
+  margin-block: 4px;
 }
 .native-followup .followup-complete {
   padding: 16px;
   border-radius: 10px;
   background: #eaf0e9;
+}
+/* A resumed session is its own page surface; the mounted workspace keeps its
+   navigation and editor state, but cannot be reached behind the practice. */
+body:has(> [data-followup-focus="true"])
+  > :not([data-followup-focus="true"]):not(#workbench-session-validation):not(
+    #workbench-maintenance
+  ) {
+  display: none !important;
+}
+.native-followup.followup-focus-page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(100%, 800px);
+  min-height: calc(100dvh - 24px);
+  margin-inline: auto;
+  padding: clamp(16px, 4vw, 40px);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.followup-focus-page .followup-focus-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: clamp(24px, 5vh, 48px);
+  color: #52685a;
+  font-size: 0.8125rem;
+}
+.native-followup .followup-focus-header button {
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.875rem;
+}
+.followup-focus-page .followup-current {
+  order: 1;
+}
+.native-followup .followup-current > h2 {
+  margin: 0 0 12px;
+  color: #52685a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.native-followup .followup-current > h2:focus,
+.native-followup .followup-header h3:focus {
+  outline: none;
+}
+.followup-focus-page .followup-current > .followup-prompt {
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: clamp(1.25rem, 3vw, 1.5rem);
+  font-weight: 600;
+  line-height: 1.65;
+}
+.followup-focus-page .followup-context {
+  order: 2;
+  margin-top: 24px;
+}
+.followup-focus-page .followup-meta {
+  order: 3;
+}
+.followup-focus-page .followup-actions {
+  margin-block: 20px;
+}
+.followup-focus-page .followup-secondary {
+  font-size: 0.8125rem;
 }
 @media (max-width: 480px) {
   .native-followup .followup-actions > button {
