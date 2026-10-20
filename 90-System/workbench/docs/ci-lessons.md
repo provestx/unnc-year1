@@ -2,6 +2,8 @@
 
 ## 2026-10-20：PR153 上传测试仍混淆 20 份待处理与 5 个执行名额
 
+- 同一装配问题也出现在已创建的整合候选 `6fba9486140a76c226c6d79cf8684a02b5bf6854`：[39364700912/job118438744577](https://github.com/provestx/unnc-year1/actions/runs/39364700912/job/118438744577)，实际 checkout 同候选；首批259项258 pass / 1 fail / 0 cancelled，TypeScript和格式通过，尾部未完成。该来源未合并或发布，须由修复后的最终整合候选重新验证。
+- 修复装配复核：[39364550082/job118438255761](https://github.com/provestx/unnc-year1/actions/runs/39364550082/job/118438255761)，候选/实际 checkout `056ce3868fa3cfeee2f7e51a624f3a264ec93505`，相关首批263项262 pass / 1 fail / 0 cancelled。移到直接消费者 additionalExports 后，D1 用例仍从另一套 h.api 读取函数，抛 acceptedLearningPrincipal is not a function。本地进一步确认：只换 f.api 会因两套 bundle 的 WeakMap 身份不共享而被正确拒绝 FORBIDDEN。让 stage3 合成夹具接受可选现有 api，该用例明确复用 f.api，使受理对象、身份校验和模型端口属于同一真实模块实例；默认夹具行为不变，不改生产 WeakMap、权限或断言。新候选先运行这两个实际 D1 前后台用例，再核对最终完整相关集合；未合并失败来源。
 - Run [39363697800/job118435511130](https://github.com/provestx/unnc-year1/actions/runs/39363697800/job/118435511130)，候选及实际 checkout 均 `40a32c5538fd9eaa1edaa4dc3a3121c8fd339ad6`，base `80c2564acbb16cb6f1b8a1f46053eaeb8971e118`。格式、TypeScript 成功；选中90文件，首20文件183 pass / 1 fail / 0 cancelled，child exit1；尾部未执行，不能算通过。
 - 已确认：course-image-upload.mjs:136 仍要求第6份上传触发 ACTIVE_INTAKES；当前明确的待处理上限是20，执行上限5。相同旧文件在本地现有main产品代码重现 Missing expected rejection，并非报告后台处理造成上传放宽。修复前原文件失败，改为逐份接收至20、第21份拒绝后完整文件3/3通过；保留归属、文件内容、幂等、原件零意外写入及零模型调用断言。
 - 同次选择中该用例由共享 fixtures/stage2-api.mjs 依赖选入。新增 acceptedLearningPrincipal 测试导出只被 phase15-production-model-ports 消费，移到该文件既有 additionalExports，恢复共享夹具；不修改选择器、时限或原产品门禁，不以减少依赖扩散掩盖旧断言。

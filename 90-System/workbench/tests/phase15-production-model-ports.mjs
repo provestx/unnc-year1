@@ -1297,7 +1297,11 @@ test("approved CNY ceilings cannot increase; bounded valid response usage settle
 for (const background of [false, true])
   test(`D1: ${background ? "accepted background" : "foreground"} native account grades its own real job once; forged actors, altered answers and withdrawn sources refuse before dispatch`, async (t) => {
     const f = await setup(t);
-    const h = await stage3Fixture(t, { runtime: "D1", modelMode: "disabled" });
+    const h = await stage3Fixture(t, {
+      api: f.api,
+      runtime: "D1",
+      modelMode: "disabled",
+    });
     for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
       .statements)
       await h.run(sql);
@@ -1482,7 +1486,7 @@ for (const background of [false, true])
     };
     const queued = await service.requestGrade(actor, gradeInput);
     const executor = background
-      ? await h.api.acceptedLearningPrincipal(
+      ? await f.api.acceptedLearningPrincipal(
           h.DB,
           queued.sessionId,
           queued.operationId,
