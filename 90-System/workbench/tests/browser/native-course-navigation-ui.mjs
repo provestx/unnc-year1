@@ -795,6 +795,16 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
         materialVersionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         filename: "Synthetic notes.pdf",
       },
+      {
+        ...material,
+        materialVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        filename: "Synthetic photo 3.png",
+      },
+      {
+        ...material,
+        materialVersionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        filename: "Synthetic-photo-with-a-longer-name-4.jpeg",
+      },
     ],
   });
   const { page, requests } = f;
@@ -819,7 +829,7 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
     await panel.getByText("前往本人资料列表 →", { exact: true }).count(),
     0,
   );
-  assert.equal(await library.locator(".material-library-list > li").count(), 2);
+  assert.equal(await library.locator(".material-library-list > li").count(), 4);
   await library
     .getByRole("button", { name: material.filename, exact: true })
     .evaluate((element) => {
@@ -850,8 +860,44 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
   const evidence =
     process.env.BROWSER_EVIDENCE_DIR ?? "/tmp/course-ui-native-layout";
   fs.mkdirSync(evidence, { recursive: true });
-  for (const width of [1280, 390, 320]) {
+  for (const width of [1920, 1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
+    const layout = await library
+      .locator(".material-library-list")
+      .evaluate((list) => {
+        const bounds = list.getBoundingClientRect();
+        return {
+          width: bounds.width,
+          columns: getComputedStyle(list).gridTemplateColumns,
+          rows: [...list.children].map((item) => {
+            const r = item.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, bottom: r.bottom };
+          }),
+        };
+      });
+    assert.equal(layout.rows.length, 4);
+    assert.equal(
+      layout.columns.split(" ").length,
+      1,
+      `one column at ${width}px: ${JSON.stringify(layout)}`,
+    );
+    for (let index = 0; index < layout.rows.length; index++) {
+      const row = layout.rows[index];
+      assert.ok(
+        Math.abs(row.width - layout.width) < 1,
+        `full-width material row at ${width}px`,
+      );
+      assert.ok(Math.abs(row.x - layout.rows[0].x) < 1);
+      if (index)
+        assert.ok(
+          row.y >= layout.rows[index - 1].bottom - 0.5,
+          `four separate vertical rows at ${width}px`,
+        );
+    }
+    await library
+      .getByRole("navigation", { name: "资料分页", exact: true })
+      .getByText("每页 10 份 · 共 4 份 · 第 1 / 1 页", { exact: true })
+      .waitFor();
     await page.screenshot({
       path: path.join(evidence, `course-materials-${width}.png`),
       fullPage: true,

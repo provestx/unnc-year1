@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   CONTRACT_VERSION,
   type TrustedPrincipal,
@@ -44,7 +45,7 @@ import {
 } from "../../lib/learning/followup-context";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import "./native-followup.css";
-import { LearningProgressStatus } from "./LearningProgressStatus";
+import { learningProgress } from "../../lib/learning/progress";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -697,15 +698,7 @@ function BoundFollowupPanel({
           sessionId: saved.sessionId,
           expectedRevision: saved.revision,
         });
-        if (live(scope))
-          setNotice(
-            grading(sessionRef.current ?? saved)
-              ? "作答已保存，检查处理中；请稍后读取已有结果。"
-              : sessionRef.current?.answers.at(-1)?.grade
-                ? "作答与反馈已确认保存，请查看反馈。"
-                : "作答已保存，检查结果尚待核对。",
-          );
-      } else setNotice("作答已保存并核对，可以稍后继续检查。");
+      }
       void refresh(scope);
     });
   };
@@ -813,22 +806,30 @@ function BoundFollowupPanel({
   };
   const latest = session?.answers.at(-1),
     locked = busy || pending || cachedRead;
+  const immersive = active && Boolean(session?.guided);
+  const questionHeading = useRef<HTMLHeadingElement>(null);
+  const preparationHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (immersive) questionHeading.current?.focus({ preventScroll: true });
+  }, [immersive, session?.sessionId]);
+  const exitPractice = () => {
+    if (!session || busy || pending || (draft && !localDraftSaved)) return;
+    if (draft) retainDraft(session, draft);
+    setSession(null);
+    sessionRef.current = null;
+    setDraft("");
+    setNotice("");
+    onProtectionChange?.(false);
+    onSessionClose?.();
+    if (scopeRef.current) void refresh(scopeRef.current);
+    requestAnimationFrame(() => {
+      preparationHeading.current?.focus({ preventScroll: true });
+    });
+  };
   const canChoose =
     !session ||
     session.state === "archived" ||
     session.guided?.state === "passed";
-  const returnToList = () => {
-    if (!canChoose || locked || !allowReplacement()) return;
-    void run(async (scope) => {
-      if (live(scope)) {
-        setSession(null);
-        sessionRef.current = null;
-        setDraft("");
-        onSessionClose?.();
-      }
-      void refresh(scope);
-    });
-  };
   const saved = history
     .filter(
       (entry) =>
@@ -849,23 +850,27 @@ function BoundFollowupPanel({
       : latest?.grade && !draft
         ? 3
         : 2;
-  return (
-    <section className="native-followup" aria-label="精细追问" hidden={!active}>
-      <header className="followup-header">
-        <h3>一次弄懂一个小问题</h3>
-        <p>先自己解释，再看反馈、补答。每次只专注当前一问。</p>
-      </header>
-      <ol className="followup-steps" aria-label="追问流程">
-        {["看问题", "独立作答", "看反馈", "继续追问"].map((label, index) => (
-          <li
-            key={label}
-            aria-current={step === index + 1 ? "step" : undefined}
-          >
-            <span>{index + 1}</span>
-            {label}
-          </li>
-        ))}
-      </ol>
+  const progress = learningProgress(session, {
+    requestPending: busy && operationRoute === "grade",
+    operationId: gradeOperationId,
+  });
+  const inputStatus = draft.trim()
+    ? pending && operationRoute === "answer"
+      ? "保存结果待确认，请确认上次保存结果。"
+      : busy && operationRoute === "answer"
+        ? "正在保存并确认作答…"
+        : error
+          ? "作答尚未确认保存，当前输入已保留。"
+          : localDraftSaved
+            ? "草稿已保留在本标签页，尚未保存到云端。"
+            : "当前输入待保存；请保存到云端后再关闭页面。"
+    : !progress && latest
+      ? latest.grade
+        ? "作答与反馈已保存，可从练习记录回看。"
+        : "作答已保存并核对，可以稍后继续检查。"
+      : "";
+  const metadata = (
+    <div className="followup-meta">
       <details className="followup-help">
         <summary>检查方式与隐私说明</summary>
         <p>
@@ -883,6 +888,139 @@ function BoundFollowupPanel({
                 : "AI 检查已启用，仅在你点击检查后发送。"}
         </p>
       </details>
+      {remaining && (
+        <p className="learning-quota">
+          {temporaryQuota ||
+            `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
+        </p>
+      )}
+    </div>
+  );
+  const source = contextKey && !invalidFollowupTarget && (
+    <section
+      aria-label="追问来源与原反馈"
+      className={`followup-context${session ? " followup-context-compact" : ""}`}
+    >
+      {!session && (
+        <h4>
+          {followupBasis && !currentInProgress
+            ? "指定错题的上下文"
+            : "这次追问来自哪道题"}
+        </h4>
+      )}
+      {(!context || context.state === "loading") && (
+        <p role="status">正在只读核对原题、原答和反馈…</p>
+      )}
+      {context?.state === "failed" && (
+        <p role="alert">
+          原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。
+        </p>
+      )}
+      {context?.state === "unavailable" && (
+        <p role="status">指定原作答或反馈当前不可用，未创建或改开其他题。</p>
+      )}
+      {context?.value && (
+        <>
+          {!session && (
+            <p className="followup-prompt">{context.value.prompt}</p>
+          )}
+          <details open={!session}>
+            <summary>回看原题、我的原答与反馈</summary>
+            <h5>掌握检测原题</h5>
+            <p>{context.value.question}</p>
+            <h5>掌握检测原答</h5>
+            <p style={{ whiteSpace: "pre-wrap" }}>{context.value.answer}</p>
+            <h5>原批改反馈</h5>
+            <p>{context.value.feedback}</p>
+            <h5>
+              {context.value.candidate
+                ? "对应小问题"
+                : "原反馈中的追问（仅供回看）"}
+            </h5>
+            <p>{context.value.prompt}</p>
+          </details>
+          {!context.value.candidate && (
+            <p>这条反馈当前没有可用的可靠小问题。原题、原答和反馈仍可查看。</p>
+          )}
+        </>
+      )}
+      {followupBasis && targetDiffers && currentInProgress && (
+        <p role="status">
+          当前还有另一道追问，请先保存并提前结束，再开始指定错题的追问。
+        </p>
+      )}
+      {followupBasis &&
+        sameFollowupBasis(context?.value?.basis, followupBasis) &&
+        context?.value?.candidate &&
+        canChoose && (
+          <button
+            type="button"
+            className="followup-primary"
+            disabled={
+              locked ||
+              Boolean(session && (grading(session) || uncertain(session)))
+            }
+            onClick={() => openCandidate(context.value?.candidate)}
+          >
+            开始这题追问
+          </button>
+        )}
+      {(context?.state === "failed" || context?.state === "unavailable") && (
+        <button
+          type="button"
+          disabled={locked}
+          onClick={() => setContextRetry((value) => value + 1)}
+        >
+          重新读取原题与反馈
+        </button>
+      )}
+    </section>
+  );
+  const surface = (
+    <section
+      className={`native-followup${immersive ? " followup-focus-page" : ""}`}
+      aria-label="精细追问"
+      hidden={!active}
+      data-followup-focus={immersive || undefined}
+    >
+      {immersive ? (
+        <header className="followup-focus-header">
+          <button
+            type="button"
+            onClick={exitPractice}
+            disabled={busy || pending || Boolean(draft && !localDraftSaved)}
+          >
+            返回追问准备
+          </button>
+          <span data-followup-step={step}>
+            精细追问 ·{" "}
+            {step === 4 ? "已完成" : step === 3 ? "看反馈" : "独立作答"}
+          </span>
+        </header>
+      ) : (
+        <>
+          <header className="followup-header">
+            <h3 ref={preparationHeading} tabIndex={-1}>
+              一次弄懂一个小问题
+            </h3>
+            <p>先自己解释，再看反馈、补答。每次只专注当前一问。</p>
+          </header>
+          <ol className="followup-steps" aria-label="追问流程">
+            {["看问题", "独立作答", "看反馈", "继续追问"].map(
+              (label, index) => (
+                <li
+                  key={label}
+                  aria-current={step === index + 1 ? "step" : undefined}
+                >
+                  <span>{index + 1}</span>
+                  {label}
+                </li>
+              ),
+            )}
+          </ol>
+        </>
+      )}
+      {!immersive && metadata}
       <div className="followup-status-area" aria-busy={busy}>
         {cachedRead && (
           <div role="status" className="followup-cached">
@@ -897,7 +1035,7 @@ function BoundFollowupPanel({
             )}
           </div>
         )}
-        {busy && (
+        {busy && !(session?.guided && operationRoute === "grade") && (
           <p role="status">
             {operationRoute === "grade"
               ? "正在检查作答，请稍候…"
@@ -908,13 +1046,7 @@ function BoundFollowupPanel({
         )}
         {error && <p role="alert">{error}</p>}
         {refreshError && <p role="alert">{refreshError}</p>}
-        {remaining && (
-          <p role="status" className="learning-quota">
-            {temporaryQuota ||
-              `北京时间 ${remaining.day} 剩余 ${remaining.questions}/100 题。`}
-          </p>
-        )}
-        {notice && <p role="status">{notice}</p>}
+        {notice && !session?.guided && <p role="status">{notice}</p>}
         {pending && (
           <button type="button" disabled={busy} onClick={reconcile}>
             {conflict
@@ -933,86 +1065,7 @@ function BoundFollowupPanel({
           追问链接无效，请从具体反馈重新进入。未创建或改开其他题。
         </p>
       )}
-      {contextKey && !invalidFollowupTarget && (
-        <section aria-label="追问来源与原反馈" className="followup-context">
-          <h4>
-            {followupBasis && !currentInProgress
-              ? "指定错题的上下文"
-              : "这次追问来自哪道题"}
-          </h4>
-          {(!context || context.state === "loading") && (
-            <p role="status">正在只读核对原题、原答和反馈…</p>
-          )}
-          {context?.state === "failed" && (
-            <p role="alert">
-              原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。
-            </p>
-          )}
-          {context?.state === "unavailable" && (
-            <p role="status">
-              指定原作答或反馈当前不可用，未创建或改开其他题。
-            </p>
-          )}
-          {context?.value && (
-            <>
-              {!session && (
-                <p className="followup-prompt">{context.value.prompt}</p>
-              )}
-              <details open={!session}>
-                <summary>回看原题、我的原答与反馈</summary>
-                <h5>掌握检测原题</h5>
-                <p>{context.value.question}</p>
-                <h5>掌握检测原答</h5>
-                <p style={{ whiteSpace: "pre-wrap" }}>{context.value.answer}</p>
-                <h5>原批改反馈</h5>
-                <p>{context.value.feedback}</p>
-                <h5>
-                  {context.value.candidate
-                    ? "对应小问题"
-                    : "原反馈中的追问（仅供回看）"}
-                </h5>
-                <p>{context.value.prompt}</p>
-              </details>
-              {!context.value.candidate && (
-                <p>
-                  这条反馈当前没有可用的可靠小问题。原题、原答和反馈仍可查看。
-                </p>
-              )}
-            </>
-          )}
-          {followupBasis && targetDiffers && currentInProgress && (
-            <p role="status">
-              当前还有另一道追问，请先保存并提前结束，再开始指定错题的追问。
-            </p>
-          )}
-          {followupBasis &&
-            sameFollowupBasis(context?.value?.basis, followupBasis) &&
-            context?.value?.candidate &&
-            canChoose && (
-              <button
-                type="button"
-                className="followup-primary"
-                disabled={
-                  locked ||
-                  Boolean(session && (grading(session) || uncertain(session)))
-                }
-                onClick={() => openCandidate(context.value?.candidate)}
-              >
-                开始这题追问
-              </button>
-            )}
-          {(context?.state === "failed" ||
-            context?.state === "unavailable") && (
-            <button
-              type="button"
-              disabled={locked}
-              onClick={() => setContextRetry((value) => value + 1)}
-            >
-              重新读取原题与反馈
-            </button>
-          )}
-        </section>
-      )}
+      {!immersive && source}
       {!session && !followupBasis && !invalidFollowupTarget && (
         <div>
           <h4>可继续的追问</h4>
@@ -1046,7 +1099,7 @@ function BoundFollowupPanel({
           )}
         </div>
       )}
-      {canChoose && saved.length > 0 && (
+      {!immersive && canChoose && saved.length > 0 && (
         <details aria-label="最近保存的追问" className="followup-secondary">
           <summary>最近保存的追问</summary>
           <ul>
@@ -1075,13 +1128,10 @@ function BoundFollowupPanel({
         </button>
       )}
       {session?.guided && (
-        <div aria-label="当前追问">
-          {canChoose && (
-            <button type="button" disabled={locked} onClick={returnToList}>
-              返回追问列表
-            </button>
-          )}
-          <h4>当前小问题</h4>
+        <div aria-label="当前追问" className="followup-current">
+          <h2 ref={questionHeading} tabIndex={-1}>
+            当前小问题
+          </h2>
           <p className="followup-prompt">{session.guided.prompt}</p>
           {session.readOnly && (
             <p role="status">材料资格已更新，此份追问只读，现有作答仍保留。</p>
@@ -1089,29 +1139,42 @@ function BoundFollowupPanel({
           {session.state === "archived" && (
             <p role="status">此追问已结束，可在保留期内恢复。</p>
           )}
-          <LearningProgressStatus
-            session={session}
-            requestPending={busy && operationRoute === "grade"}
-            operationId={gradeOperationId}
-            unconfirmedInput={Boolean(
-              draft || (pending && operationRoute === "answer"),
+          {progress && (progress.phase !== "complete" || !draft.trim()) && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              aria-label="本轮批改进度"
+              data-learning-phase={progress.phase}
+              className="followup-save-status"
+            >
+              {progress.phase === "complete" ? (
+                <p>{notice || "作答与反馈已保存，可从练习记录回看。"}</p>
+              ) : (
+                <>
+                  <strong>{progress.title}</strong>
+                  <p>
+                    {progress.phase === "running"
+                      ? "正在检查已保存的作答，可以稍后回到本轮查看结果。"
+                      : progress.phase === "submitting"
+                        ? "正在确认这次检查请求，请保留本页，稍候核对。"
+                        : progress.detail}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+          {(!progress || (progress.phase === "complete" && draft.trim())) &&
+            (notice || inputStatus) && (
+              <p role="status" className="followup-save-status">
+                {notice || inputStatus}
+              </p>
             )}
-          />
-          <p role="status">
-            {draft.trim()
-              ? pending && operationRoute === "answer"
-                ? "保存结果待确认，请确认上次保存结果。"
-                : busy && operationRoute === "answer"
-                  ? "正在保存并确认作答…"
-                  : error
-                    ? "作答尚未确认保存，当前输入已保留。"
-                    : localDraftSaved
-                      ? "草稿已保留在本标签页，尚未保存到云端。"
-                      : "当前输入待保存；请保存到云端后再关闭页面。"
-              : latest
-                ? "作答已确认保存。"
-                : "尚未作答。"}
-          </p>
+          {progress && progress.phase !== "complete" && inputStatus && (
+            <p role="status" className="followup-save-status">
+              {inputStatus}
+            </p>
+          )}
           {latest?.grade && draft && (
             <a
               className="followup-feedback-link"
@@ -1165,7 +1228,7 @@ function BoundFollowupPanel({
                     ) : null}
                   </div>
                 ) : (
-                  <p>作答已保存，尚无已核对的检查结果。</p>
+                  <p className="followup-caption">尚无已核对的检查结果。</p>
                 )}
               </article>
             </details>
@@ -1176,7 +1239,7 @@ function BoundFollowupPanel({
             </p>
           )}
           {session.guided.state !== "passed" && (
-            <label>
+            <label className="followup-input-label">
               我的{session.answers.length ? "补答" : "作答"}
               <textarea
                 aria-label={`我的${session.answers.length ? "补答" : "作答"}`}
@@ -1187,6 +1250,7 @@ function BoundFollowupPanel({
                   locked || !writable || grading(session) || uncertain(session)
                 }
                 onChange={(event) => {
+                  setNotice("");
                   setDraft(event.target.value);
                   retainDraft(session, event.target.value);
                 }}
@@ -1311,6 +1375,11 @@ function BoundFollowupPanel({
           )}
         </div>
       )}
+      {immersive && source}
+      {immersive && metadata}
     </section>
   );
+  return immersive && typeof document !== "undefined"
+    ? createPortal(surface, document.body)
+    : surface;
 }

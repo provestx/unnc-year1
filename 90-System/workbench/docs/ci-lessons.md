@@ -1,5 +1,12 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-10-20：PR152 去重状态提示后旧操作测试仍期待重复 notice
+
+- Run [39362407745/job118431357596](https://github.com/provestx/unnc-year1/actions/runs/39362407745/job/118431357596)，候选及实际 checkout 均为 `20cd175991c92f778031602a6f5acbc9767ed935`，base `e42b26f505222182989ad383ebe59ae938824e0d`。格式、TypeScript 成功，相关 5 文件 43 项中 42 pass / 1 fail，取消 0，退出 1；独立格式 run39362407729 成功。未将失败候选合并或发布。
+- 确认根因：精细追问改用已核验 session 派生的 inputStatus / learningProgress 展示一处状态，submit 因而移除了重复 setNotice。`learning-background-refresh.mjs:588` 仍要求旧 notice 包含“检查结果尚待核对”，实际为空。本地原文件原样重现 11 pass / 1 fail；失败不来自队列读回、后台刷新或站点权限，也不是准备页定位问题。
+- 最小修复：仅同步这项操作测试，明确 notice 不重复、原作答保留且没有凭空产生 grade；保留原答案/批改两次必需读回、解锁顺序、迟到历史与候选隔离、独立新草稿保护等全部行为断言。本地完整该文件 12/12、Prettier/diff 检查通过。产品代码不变，浏览器仍覆盖实际排队、UNKNOWN、成功与保存失败的可见状态及不重复批改。
+- 下次最小检查：状态改为从已核验 session 派生时，同时检查旧 operation-function 消费者与实际 React 可见状态，不能只运行新界面截图用例。新候选验证与 GitHub 终态按实际新 SHA/run 核对，不复用本次失败作为通过。
+
 ## 2026-10-19：PR150 关联集合达到单子进程五分钟限时
 
 - [run39280894948/job118154559764](https://github.com/provestx/unnc-year1/actions/runs/39280894948/job/118154559764)，候选及实际 checkout 均为 `33797f51daadca230d4c799f63143849c054ca84`，base `b1fe724991e26e4b133b144542d5557f4daba7e5`。安装、格式、TypeScript 通过；独立格式 run39280894976 成功。关联 41 文件的单子进程在 300059 ms 被运行器终止：508 pass / 0 assertion fail / 4 cancelled，结果 `spawnError: ETIMEDOUT`。未合并、未发布；被中止和未运行的尾部不能算通过。

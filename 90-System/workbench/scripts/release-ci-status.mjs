@@ -101,6 +101,7 @@ const timeoutUiSources = [
   [147, "codex/fix-real-pptx-compat-20261019"],
   [148, "codex/fix-legacy-intake-completion-20261019"],
   [150, "codex/materials-responsive-actions-20261019"],
+  [151, "codex/fix-material-list-single-column-20261020"],
   ...uploadScheduleSources.map(({ pullRequest, branch }) => [
     pullRequest,
     branch,

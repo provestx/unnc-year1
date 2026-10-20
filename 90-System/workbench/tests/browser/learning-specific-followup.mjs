@@ -246,6 +246,18 @@ const server = http.createServer(async (request, response) => {
     const id = url.searchParams.get("sessionId");
     if (id === parentId) {
       if (scenario === "foreign") return failure("FORBIDDEN", 403);
+      if (scenario === "typography" || scenario.startsWith("presentation-")) {
+        const sample = structuredClone(parent);
+        sample.source.questions[1].prompt =
+          "解释机会成本的含义，并说明它与货币支出的区别。Explain opportunity cost using a simple example.";
+        sample.answers[1].text =
+          "我认为机会成本就是做一件事情花掉的钱。\n例如，用一小时去图书馆学习，就花掉了这一小时。";
+        sample.answers[1].grade.feedback =
+          "你注意到了时间也涉及取舍，但机会成本还需要说明所放弃的最佳替代选择。请区分支出与选择的代价。";
+        sample.answers[1].grade.nextPrompt =
+          "当你选择用一小时学习时，如何判断这次选择的机会成本？";
+        return json({ session: sample });
+      }
       return json({
         session:
           scenario === "readonly" ? { ...parent, readOnly: true } : parent,
@@ -297,8 +309,12 @@ const server = http.createServer(async (request, response) => {
     assert.deepEqual(body.basis, basis);
     assert.deepEqual(body.source, { ...selection, questionIds: ["Q2"] });
     if (!state.session) state.session = fresh(body.basis);
+    if (scenario.startsWith("presentation-"))
+      state.session.guided.prompt =
+        "当你选择用一小时学习时，如何判断这次选择的机会成本？";
     if (scenario === "open-lost" && state.posts.length === 1) return failure();
   } else if (route === "answer") {
+    if (scenario === "presentation-failure") return failure();
     if (scenario === "polish")
       await new Promise((resolve) => setTimeout(resolve, 250));
     state.session.answers.push({
@@ -320,7 +336,23 @@ const server = http.createServer(async (request, response) => {
         scenario === "unsent-preparation" ? "not_sent" : "possibly_sent",
     };
     state.session.revision = randomUUID();
-    if (scenario === "polish") {
+    if (scenario === "presentation-success") {
+      const answer = state.session.answers.at(-1);
+      answer.grade = {
+        answerId: answer.answerId,
+        questionId: "Q2",
+        verdict: "partial",
+        errorKind: "minor",
+        feedback:
+          "已经说明需要考虑放弃的选择。还需要进一步明确：机会成本对应其中价值最高的替代选择。",
+        keyPoints: ["先列出可行的替代选择，再说明其中被放弃的最佳选择。"],
+        nextPrompt: "如何找出其中被放弃的最佳替代选择？",
+        sources,
+      };
+      state.session.job.state = "complete";
+      state.session.job.delivery = "returned";
+      state.session.guided.state = "needs_correction";
+    } else if (scenario === "polish") {
       state.session.job.state = "queued";
       state.session.job.delivery = "not_sent";
     } else
@@ -407,6 +439,262 @@ async function assertContext(page) {
     0,
   );
 }
+test("source labels and original content have readable typography at mobile and desktop widths", async () => {
+  const f = await open("typography");
+  try {
+    const { page } = f;
+    // Reuse the app's actual base font rule in this isolated React harness.
+    const globals = fs.readFileSync(path.join(app, "app/globals.css"), "utf8");
+    await page.addStyleTag({
+      content:
+        globals.match(/^:root \{[^}]+\}/m)[0] +
+        globals.match(/^body \{[^}]+\}/m)[0],
+    });
+    const panel = contextPanel(page);
+    await panel.locator("h5").first().waitFor();
+    const originalAnswer = await panel.locator("h5 + p").nth(1).textContent();
+    const evidence = process.env.FOLLOWUP_TYPOGRAPHY_EVIDENCE_DIR;
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      const fields = await panel.locator("h5").evaluateAll((labels) =>
+        labels.map((label) => {
+          const content = label.nextElementSibling;
+          const labelStyle = getComputedStyle(label);
+          const contentStyle = getComputedStyle(content);
+          return {
+            labelSize: parseFloat(labelStyle.fontSize),
+            contentSize: parseFloat(contentStyle.fontSize),
+            labelWeight: Number(labelStyle.fontWeight),
+            contentWeight: Number(contentStyle.fontWeight),
+            labelColor: labelStyle.color,
+            contentColor: contentStyle.color,
+            lineHeight: parseFloat(contentStyle.lineHeight),
+            gap: parseFloat(labelStyle.marginBottom),
+            sectionGap: parseFloat(labelStyle.marginTop),
+            wraps: content.scrollWidth <= content.clientWidth,
+          };
+        }),
+      );
+      assert.equal(fields.length, 4);
+      for (const field of fields) {
+        assert.ok(field.contentSize >= 16);
+        assert.ok(field.contentSize - field.labelSize >= 3);
+        assert.ok(field.labelWeight >= 500 && field.labelWeight <= 600);
+        assert.ok(field.contentWeight < field.labelWeight);
+        assert.notEqual(field.labelColor, field.contentColor);
+        assert.ok(field.lineHeight >= field.contentSize * 1.7);
+        assert.ok(field.sectionGap > field.gap && field.gap > 0);
+        assert.equal(field.wraps, true);
+      }
+      assert.equal(
+        await panel.locator("h5 + p").nth(1).textContent(),
+        originalAnswer,
+      );
+      assert.equal(
+        await panel
+          .locator("h5 + p")
+          .nth(1)
+          .evaluate((node) => getComputedStyle(node).whiteSpace),
+        "pre-wrap",
+      );
+      assert.equal(await start(page).isEnabled(), true);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      if (evidence) {
+        fs.mkdirSync(evidence, { recursive: true });
+        await page.screenshot({
+          path: path.join(evidence, `followup-typography-${width}.png`),
+          fullPage: true,
+        });
+      }
+    }
+    await panel.locator("summary").click();
+    assert.equal(await panel.locator("h5").first().isVisible(), false);
+    await panel.locator("summary").click();
+    assert.equal(await panel.locator("h5").first().isVisible(), true);
+    assert.equal(posts("typography").length, 0);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("focused practice isolates the workspace, preserves exit/reload drafts, and shows one saved status or a recoverable failure", async () => {
+  const evidence = process.env.FOLLOWUP_TYPOGRAPHY_EVIDENCE_DIR;
+  for (const failure of [false, true]) {
+    const scenario = failure ? "presentation-failure" : "presentation-success";
+    const f = await open(scenario);
+    const { page } = f;
+    const capture = async (state) => {
+      if (!evidence) return;
+      fs.mkdirSync(evidence, { recursive: true });
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: path.join(evidence, `followup-${state}-${width}.png`),
+          fullPage: true,
+        });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+      }
+    };
+    try {
+      const globals = fs.readFileSync(
+        path.join(app, "app/globals.css"),
+        "utf8",
+      );
+      await page.addStyleTag({
+        content:
+          globals.match(/^:root \{[^}]+\}/m)[0] +
+          globals.match(/^body \{[^}]+\}/m)[0],
+      });
+      await start(page).waitFor();
+      if (!failure) await capture("initial");
+      await start(page).click();
+      const input = page.getByRole("textbox", {
+        name: "我的作答",
+        exact: true,
+      });
+      await input.waitFor();
+      assert.equal(
+        await page.locator("body > .followup-focus-page").count(),
+        1,
+      );
+      assert.equal(await page.locator("#root").isVisible(), false);
+      assert.equal(
+        await contextPanel(page).locator("details").getAttribute("open"),
+        null,
+      );
+      assert.ok((await contextPanel(page).boundingBox()).height <= 80);
+      await input.fill(
+        "我会比较这一小时可以做的其他事情，说明学习时放弃了什么。\n这是合成测试作答。 ",
+      );
+      const answer = await input.inputValue();
+      for (let tab = 0; tab < 4; tab++) {
+        await page.keyboard.press("Tab");
+        assert.ok(
+          await page.evaluate(() =>
+            document
+              .querySelector(".followup-focus-page")
+              .contains(document.activeElement),
+          ),
+        );
+      }
+      if (!failure) {
+        const savedUrl = page.url();
+        await page
+          .getByRole("button", { name: "返回追问准备", exact: true })
+          .click();
+        assert.equal(await page.locator(".followup-focus-page").count(), 0);
+        assert.equal(await page.locator("#root").isVisible(), true);
+        assert.equal(posts(scenario, "answer").length, 0);
+        await page.goto(savedUrl);
+        await page.addStyleTag({
+          content:
+            globals.match(/^:root \{[^}]+\}/m)[0] +
+            globals.match(/^body \{[^}]+\}/m)[0],
+        });
+        await input.waitFor();
+        assert.equal(await input.inputValue(), answer);
+        assert.equal(posts(scenario, "open").length, 1);
+        assert.equal(posts(scenario, "grade").length, 0);
+        await capture("answering");
+      }
+      await page
+        .getByRole("button", { name: "提交并检查", exact: true })
+        .click();
+      if (failure) {
+        await page
+          .getByRole("button", { name: "确认上次保存结果", exact: true })
+          .waitFor();
+        assert.equal(await input.inputValue(), answer);
+        assert.equal(
+          await page
+            .getByText("作答与反馈已保存，可从练习记录回看。", { exact: true })
+            .count(),
+          0,
+        );
+        assert.equal(
+          await page
+            .getByRole("button", { name: "返回追问准备", exact: true })
+            .isDisabled(),
+          true,
+        );
+        assert.equal(posts(scenario, "grade").length, 0);
+        await capture("failure");
+      } else {
+        await page
+          .getByText(
+            "已经说明需要考虑放弃的选择。还需要进一步明确：机会成本对应其中价值最高的替代选择。",
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(await page.getByText(answer, { exact: true }).count(), 1);
+        assert.equal(await page.locator(".followup-save-status").count(), 1);
+        assert.equal(
+          await page
+            .getByText("作答与反馈已保存，可从练习记录回看。", { exact: true })
+            .count(),
+          1,
+        );
+        assert.equal(
+          await page
+            .getByText("服务端已确认保存本轮反馈。", { exact: true })
+            .count(),
+          0,
+        );
+        await capture("feedback");
+        await page.reload();
+        await page
+          .getByRole("textbox", { name: "我的补答", exact: true })
+          .waitFor();
+        assert.equal(posts(scenario, "grade").length, 1);
+      }
+      assert.deepEqual(f.errors, []);
+      assert.deepEqual(f.external, []);
+    } finally {
+      await f.context.close();
+    }
+  }
+});
+test("a draft cannot be abandoned when local storage is unavailable", async () => {
+  const f = await open("storage-unavailable");
+  try {
+    await start(f.page).click();
+    const input = f.page.getByRole("textbox", {
+      name: "我的作答",
+      exact: true,
+    });
+    await input.waitFor();
+    await f.page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error("synthetic storage unavailable");
+      };
+    });
+    await input.fill("SYNTHETIC_UNSAVED_DRAFT");
+    await f.page
+      .getByText("当前输入待保存；请保存到云端后再关闭页面。", { exact: true })
+      .waitFor();
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "返回追问准备", exact: true })
+        .isDisabled(),
+      true,
+    );
+    assert.equal(await input.inputValue(), "SYNTHETIC_UNSAVED_DRAFT");
+    assert.equal(posts("storage-unavailable", "answer").length, 0);
+    assert.equal(posts("storage-unavailable", "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
 for (const entry of ["feedback", "history"])
   test(`${entry} individual feedback selects the exact answer, opens explicitly, and resumes by drill psid`, async () => {
     const scenario = "entry-" + entry,
@@ -695,11 +983,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page
       .getByText("草稿已保留在本标签页，尚未保存到云端。", { exact: true })
       .waitFor();
-    await page
-      .getByLabel("追问流程")
-      .locator('[aria-current="step"]')
-      .filter({ hasText: "独立作答" })
-      .waitFor();
+    await page.locator('[data-followup-step="2"]').waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "不会，保存并看要点", exact: true })
@@ -734,7 +1018,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
       true,
     );
     await page
-      .getByText("作答已保存，检查处理中；请稍后读取已有结果。", {
+      .getByText("等待开始批改", {
         exact: true,
       })
       .waitFor();
@@ -760,18 +1044,14 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page
       .getByText("SYNTHETIC_FEEDBACK_CORRECT_ONCE_MORE", { exact: true })
       .waitFor();
-    await page
-      .getByLabel("追问流程")
-      .locator('[aria-current="step"]')
-      .filter({ hasText: "看反馈" })
-      .waitFor();
+    await page.locator('[data-followup-step="3"]').waitFor();
     await capture("followup-04-correction-mobile");
     await page
       .getByRole("textbox", { name: "我的补答", exact: true })
       .fill("SYNTHETIC_CORRECTION");
     await page.getByRole("button", { name: "提交并检查", exact: true }).click();
     await page
-      .getByText("作答已保存，检查处理中；请稍后读取已有结果。", {
+      .getByText("等待开始批改", {
         exact: true,
       })
       .waitFor();
@@ -781,11 +1061,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
     await page
       .getByText("SYNTHETIC_FEEDBACK_CONFIRMED", { exact: true })
       .waitFor();
-    await page
-      .getByLabel("追问流程")
-      .locator('[aria-current="step"]')
-      .filter({ hasText: "继续追问" })
-      .waitFor();
+    await page.locator('[data-followup-step="4"]').waitFor();
     assert.equal(posts("polish", "answer").length, 2);
     assert.equal(posts("polish", "grade").length, 2);
     await capture("followup-04-feedback-mobile");
