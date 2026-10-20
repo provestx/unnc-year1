@@ -295,12 +295,11 @@ function OwnedIntakePanel({
     file ||
     (courseChoiceTouched && selectedCourseId) ||
     courseDraft ||
-    draft ||
+    session.hasUnsavedEdits ||
     pending ||
     pendingUpload ||
     pendingOperation ||
-    backgroundAttempt.current ||
-    session.retainedEdits,
+    backgroundAttempt.current,
   );
   // Exact editor/selection/operation changes are tracked inside this private
   // component. The host receives only a page-memory instance/version token.

@@ -783,6 +783,7 @@ export class IntakeSession {
   private conflicted = false;
   private confirming = false;
   private retained: AiDraft | null = null;
+  private retainedDirty = false;
   private draftAttempt: number | null = null;
   constructor(
     public client: IntakeClient,
@@ -805,8 +806,24 @@ export class IntakeSession {
   get retainedEdits(): AiDraft | null {
     return this.retained ? copy(this.retained) : null;
   }
+  private get editorChanged(): boolean {
+    return Boolean(
+      this.editedDraft &&
+      (JSON.stringify(this.editedDraft) !==
+        JSON.stringify(this.evidenceBaseline) ||
+        this.editedDraft.tasks.some(
+          (task) => !this.selected.has(task.draftTaskId),
+        )),
+    );
+  }
+  get hasUnsavedEdits(): boolean {
+    return this.retainedDirty || this.editorChanged;
+  }
   private resetEditor(status: IntakeStatus) {
-    if (this.editedDraft) this.retained = copy(this.editedDraft);
+    if (this.editedDraft) {
+      this.retainedDirty ||= this.editorChanged;
+      this.retained = copy(this.editedDraft);
+    }
     this.editedDraft = copy(status.draft?.value ?? blankDraft());
     this.evidenceBaseline = copy(this.editedDraft);
     this.draftRevision = status.draft?.revision ?? status.revision;
@@ -833,6 +850,7 @@ export class IntakeSession {
         (before && status.attempt !== before.attempt) ||
         (status.draft && status.draft.revision !== this.draftRevision))
     ) {
+      this.retainedDirty ||= this.editorChanged;
       this.retained = copy(this.editedDraft);
       this.editedDraft = null;
       this.evidenceBaseline = null;
@@ -940,6 +958,7 @@ export class IntakeSession {
       this.editedDraft &&
       this.draftAttempt === status.attempt
     ) {
+      this.retainedDirty ||= this.editorChanged;
       this.retained = copy(this.editedDraft);
       this.evidenceBaseline = copy(fresh);
       this.draftRevision = status.draft?.revision ?? status.revision;

@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   canContinueLegacyIntake,
+  canCancelLegacyIntake,
   legacyCapacityReason,
 } from "../../lib/intake/legacy-actions";
 import type { IntakeClient } from "../../lib/intake/client";
@@ -49,11 +50,17 @@ export function LegacyIntakeList({
   privacyAttributes,
   onReview,
   pending = false,
+  onCancel,
+  cancelling = false,
+  pendingCancelId,
 }: {
   client: IntakeClient;
   isBlocked: () => boolean;
   privacyAttributes: readonly string[];
   pending?: boolean;
+  onCancel?: (id: string, onChanged: () => void) => void;
+  cancelling?: boolean;
+  pendingCancelId?: string;
   onReview?: (
     item: IntakeMetadata,
     entry: HTMLButtonElement,
@@ -383,6 +390,25 @@ export function LegacyIntakeList({
                   )}
                 </section>
               )}
+              {onCancel &&
+                (canCancelLegacyIntake(item) ||
+                  pendingCancelId === item.intakeId) && (
+                  <Button
+                    variant="outline"
+                    disabled={
+                      busy ||
+                      cancelling ||
+                      Boolean(
+                        pendingCancelId && pendingCancelId !== item.intakeId,
+                      )
+                    }
+                    onClick={() => onCancel(item.intakeId, () => void load())}
+                  >
+                    {pendingCancelId === item.intakeId
+                      ? "核对取消操作"
+                      : "取消并清除草稿和未归档题"}
+                  </Button>
+                )}
             </li>
           ))}
         </ul>

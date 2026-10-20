@@ -1042,6 +1042,31 @@ test("late course and client inputs can confirm an existing private draft", asyn
   );
 });
 
+test("stored draft reads are clean while edits, task choices and retained changed drafts remain protected", () => {
+  const controller = session(async () => {
+    throw Error("No network expected");
+  });
+  assert.equal(controller.hasUnsavedEdits, false);
+  controller.applyStatus(status());
+  assert.equal(controller.hasUnsavedEdits, false);
+  controller.selectTask(ID.task, false);
+  assert.equal(controller.hasUnsavedEdits, true);
+  controller.selectTask(ID.task, true);
+  assert.equal(controller.hasUnsavedEdits, false);
+  const original = structuredClone(controller.editedDraft);
+  const changed = structuredClone(original);
+  changed.classification.title = "User changed title";
+  controller.setEditedDraft(changed);
+  assert.equal(controller.hasUnsavedEdits, true);
+  controller.setEditedDraft(original);
+  assert.equal(controller.hasUnsavedEdits, false);
+  controller.setEditedDraft(changed);
+  controller.applyStatus(
+    status({ state: "failed", revision: "failed-2", draft: null }),
+  );
+  assert.equal(controller.hasUnsavedEdits, true);
+});
+
 test("P2 cancel/resume/new draft rebuilds task IDs, evidence baseline, selections and revision while retaining old edits separately", async () => {
   const sent = [];
   const controller = session(async (_url, init) => {
