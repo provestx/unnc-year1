@@ -224,18 +224,18 @@ export function runRelatedRegression({
     // Keep every selected file, bounded children and a bounded overall run;
     // never describe an interrupted or unattempted tail as passing.
     const deadline = now() + 510000;
-    for (let offset = 0; offset < report.selectedFiles.length; offset += 10) {
+    for (let offset = 0; offset < report.selectedFiles.length; offset += 20) {
       const remaining = deadline - now();
       if (remaining <= 0) {
         status = 1;
         report.spawnError = "ETIMEDOUT";
         break;
       }
-      const files = report.selectedFiles.slice(offset, offset + 10);
+      const files = report.selectedFiles.slice(offset, offset + 20);
       const timeout = Math.min(300000, remaining);
       const result = execute(
         process.execPath,
-        ["--test", "--test-concurrency=1", ...files],
+        ["--test", "--test-concurrency=2", ...files],
         { cwd, env: childEnv, stdio: "inherit", timeout },
       );
       status =
