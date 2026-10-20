@@ -131,7 +131,7 @@
   color: var(--primary-foreground);
   border-color: var(--primary);
 }
-.workspace .stage2-workspace #owned-material-library > .material-library-list {
+#owned-material-library > .material-library-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
